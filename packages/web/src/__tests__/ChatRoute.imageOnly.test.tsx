@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ChatRoute } from '../routes/ChatRoute.js';
+import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import type { AttachmentRef } from '@patch/wire';
 

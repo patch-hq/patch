@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import { ChatHeader } from '../components/ChatHeader.js';
+import { ChatBar } from '../components/ChatBar.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
@@ -169,22 +169,22 @@ describe('ConfirmModal + uiStore.confirm', () => {
     confirmSpy.mockRestore();
   });
 
-  // Wiring: the ChatHeader delete action must drive the CUSTOM modal, not the
+  // Wiring: the ChatBar delete action must drive the CUSTOM modal, not the
   // OS-native confirm(), and only delete after the user confirms in it.
-  it('ChatHeader delete opens the custom modal and deletes after confirm', async () => {
+  it('ChatBar delete opens the custom modal and deletes after confirm', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm');
     useChatStore
       .getState()
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
     render(
       <MemoryRouter>
-        <ChatHeader row={row()} />
+        <ChatBar row={row()} />
         <ConfirmModal />
       </MemoryRouter>,
     );
-    // Delete lives behind the header's ⋯ overflow menu (spec/14 § Chat panel header).
+    // Delete lives behind the bar's ⋯ overflow menu.
     fireEvent.click(screen.getByTestId('action-more'));
-    fireEvent.click(screen.getByTestId('action-delete'));
+    fireEvent.click(screen.getByTestId('head-menu-delete'));
     // Native confirm never fires; the custom modal appears instead.
     expect(confirmSpy).not.toHaveBeenCalled();
     const modal = await screen.findByTestId('confirm-modal');
@@ -197,16 +197,16 @@ describe('ConfirmModal + uiStore.confirm', () => {
     confirmSpy.mockRestore();
   });
 
-  it('ChatHeader delete does nothing when the modal is cancelled', async () => {
+  it('ChatBar delete does nothing when the modal is cancelled', async () => {
     render(
       <MemoryRouter>
-        <ChatHeader row={row()} />
+        <ChatBar row={row()} />
         <ConfirmModal />
       </MemoryRouter>,
     );
-    // Delete lives behind the header's ⋯ overflow menu (spec/14 § Chat panel header).
+    // Delete lives behind the bar's ⋯ overflow menu.
     fireEvent.click(screen.getByTestId('action-more'));
-    fireEvent.click(screen.getByTestId('action-delete'));
+    fireEvent.click(screen.getByTestId('head-menu-delete'));
     await screen.findByTestId('confirm-modal');
     fireEvent.click(screen.getByTestId('confirm-cancel'));
     await vi.waitFor(() => {

@@ -37,7 +37,7 @@ vi.mock('../api/rest.js', async (importOriginal) => {
   };
 });
 
-const { ChatRoute } = await import('../routes/ChatRoute.js');
+const { RoutedChat: ChatRoute } = await import('./helpers/routedChat.js');
 const { useChatStore } = await import('../stores/chatStore.js');
 
 function hydrate(chatId: string): void {

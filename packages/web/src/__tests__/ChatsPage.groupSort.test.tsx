@@ -2,7 +2,7 @@
 // menu's "Advanced" fold (spec/14 § Sidebar ordering).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { SettingsFrame } from './helpers/settingsFrame.js';
 import { ChatsPage } from '../routes/settings/ChatsPage.js';
 import { useUiStore } from '../stores/uiStore.js';
 
@@ -15,9 +15,9 @@ describe('Settings → Chats → Order projects by', () => {
 
   it('defaults to following the chats and persists a change', () => {
     render(
-      <MemoryRouter>
+      <SettingsFrame>
         <ChatsPage />
-      </MemoryRouter>,
+      </SettingsFrame>,
     );
     const select = screen.getByTestId('group-sort-select') as HTMLSelectElement;
     expect(select.value).toBe('same-as-chats');

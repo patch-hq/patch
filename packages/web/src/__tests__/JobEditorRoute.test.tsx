@@ -4529,10 +4529,7 @@ describe('JobEditorRoute (single-page form)', () => {
       renderNew();
       await chooseSkill('plant');
       fireEvent.click(await screen.findByTestId('job-spawn-skill-edit'));
-      // The rail renders whichever chat is active, so the chat sharing the
-      // action's (host, folder) becomes active and the path is relative to it.
-      expect(useChatStore.getState().activeChatId).toBe('c_seed');
-      // …and the file opened as its own tab, ready to edit.
+      // The file opens as its own tab, rooted at the chat sharing the action's (host, folder).
       expect(
         findByRef(useLayoutStore.getState(), {
           kind: 'file',

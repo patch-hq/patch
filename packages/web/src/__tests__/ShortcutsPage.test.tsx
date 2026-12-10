@@ -5,13 +5,13 @@ import { useShortcuts, type ShortcutHandlers } from '../lib/shortcuts.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { DEFAULT_DICTATE_CHORD } from '../lib/dictateChord.js';
 import type { JSX } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { SettingsFrame } from './helpers/settingsFrame.js';
 
 function ShortcutsPageInRouter(): JSX.Element {
   return (
-    <MemoryRouter>
+    <SettingsFrame>
       <ShortcutsPage />
-    </MemoryRouter>
+    </SettingsFrame>
   );
 }
 

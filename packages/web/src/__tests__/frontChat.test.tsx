@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
 import { useFrontChatReport } from '../lib/frontChat.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { focusChat } from './helpers/focusChat.js';
 
 function Probe(): null {
   useFrontChatReport();
@@ -39,14 +40,14 @@ describe('useFrontChatReport', () => {
   });
 
   it('reports the chat on change and again on window focus', () => {
-    act(() => useChatStore.setState({ activeChatId: 'c1' }));
+    focusChat('c1');
     render(<Probe />);
     expect(report).toHaveBeenLastCalledWith({
       chatId: 'c1',
       name: 'Fix login',
       folder: '/p/portfolio',
     });
-    act(() => useChatStore.setState({ activeChatId: 'c2' }));
+    focusChat('c2');
     expect(report).toHaveBeenLastCalledWith({
       chatId: 'c2',
       name: 'Other',
@@ -61,13 +62,13 @@ describe('useFrontChatReport', () => {
 
   it('a window without focus does not report on change', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    act(() => useChatStore.setState({ activeChatId: 'c1' }));
+    focusChat('c1');
     render(<Probe />);
     expect(report).not.toHaveBeenCalled();
   });
 
   it('reports no chat when none is open', () => {
-    act(() => useChatStore.setState({ activeChatId: null }));
+    focusChat(null);
     render(<Probe />);
     expect(report).toHaveBeenLastCalledWith({ chatId: null, name: null, folder: null });
   });

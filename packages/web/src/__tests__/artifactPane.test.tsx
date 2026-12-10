@@ -10,6 +10,7 @@ import { artifactRef } from '../lib/artifactRef.js';
 import { ArtifactPane } from '../components/ArtifactPane.js';
 import * as newWindow from '../lib/newWindow.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useArtifactNavStore } from '../stores/artifactNavStore.js';
 import { refreshArtifact } from '../lib/artifactRefresh.js';
 import type { WireEvent } from '@patch/wire';
 
@@ -94,16 +95,15 @@ describe('ArtifactPane', () => {
     expect(set).toHaveBeenCalledTimes(1);
   });
 
-  it('back and forward follow what the page reports, and ask the page to move', async () => {
+  it('reports what the page can do for the top bar, and asks the page to move', async () => {
     render(pane);
     const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
-    const back = screen.getByTestId('artifact-pane-back');
-    expect(back).toBeDisabled();
     const post = vi.fn();
     Object.defineProperty(frame, 'contentWindow', {
       configurable: true,
       value: { postMessage: post },
     });
+    expect(useArtifactNavStore.getState().byArtifact['abc']).toBeUndefined();
     act(() => {
       window.dispatchEvent(
         new MessageEvent('message', {
@@ -112,8 +112,10 @@ describe('ArtifactPane', () => {
         }),
       );
     });
-    expect(back).toBeEnabled();
-    fireEvent.click(back);
+    const nav = useArtifactNavStore.getState().byArtifact['abc']!;
+    expect(nav.canGoBack).toBe(true);
+    expect(nav.canGoForward).toBe(false);
+    nav.go('back');
     expect(post).toHaveBeenCalledWith({ type: 'patch:artifact-go', dir: 'back' }, '*');
   });
 });

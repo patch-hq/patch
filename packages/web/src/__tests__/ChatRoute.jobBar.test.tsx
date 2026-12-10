@@ -5,11 +5,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import { ChatRoute } from '../routes/ChatRoute.js';
+import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
+import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -79,13 +80,9 @@ describe('ChatRoute — job bar', () => {
 
   it('opens the job in a new tab', () => {
     seed('j_bus');
-    const openTab = vi.spyOn(useLayoutStore.getState(), 'openTab');
     renderChat();
     fireEvent.click(screen.getByTestId('job-bar-link'));
-    expect(openTab).toHaveBeenCalledWith(
-      { kind: 'page', page: 'job', jobId: 'j_bus' },
-      { placement: 'tab' },
-    );
+    expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'job', jobId: 'j_bus' });
   });
 
   it('names the job that ran the chat', async () => {

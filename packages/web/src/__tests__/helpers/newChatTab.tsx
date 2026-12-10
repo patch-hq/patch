@@ -31,7 +31,9 @@ export function NewChatTab({
   return (
     <MemoryRouter>
       {ref?.kind === 'newChat' ? <NewChatRoute tabRef={ref} tabId={tab!.id} ws={ws} /> : null}
-      {ref?.kind === 'chat' && chat === 'route' ? <ChatRoute ws={ws} chatId={ref.chatId} /> : null}
+      {ref?.kind === 'chat' && chat === 'route' ? (
+        <ChatRoute ws={ws} chatId={ref.chatId} focused initialSeq={null} />
+      ) : null}
       {ref?.kind === 'chat' && chat === 'marker' ? (
         <div data-testid="navigated" data-chat-id={ref.chatId} />
       ) : null}

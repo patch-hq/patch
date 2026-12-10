@@ -241,8 +241,7 @@ describe('/chats/new', () => {
     fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
     expect(screen.getByTestId('call-btn')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('new-chat-action-editor'));
-    await waitFor(() => expect(screen.getByTestId('navigated')).toBeInTheDocument());
-    expect(fetchMock).toHaveBeenCalled(); // chat was created before acting
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled()); // chat was created before acting
     await waitFor(() =>
       expect(
         findByRef(useLayoutStore.getState(), { kind: 'files', chatId: 'c-act' }),
@@ -472,7 +471,7 @@ describe('/chats/new', () => {
   // The other half of spec/14 §8 § New-chat setup row: once the first message
   // has spawned the chat, the setup "moves up" — the folder reads as the live
   // chat's title hover and the in-body setup row is gone.
-  it('after the first message the folder moves up into the chat title hover', async () => {
+  it('after the first message the folder moves up into the chat bar', async () => {
     const fetchMock = vi.fn(async (url: string | URL) =>
       String(url).endsWith('/artifacts')
         ? new Response(JSON.stringify({ artifacts: [] }), {
@@ -498,10 +497,8 @@ describe('/chats/new', () => {
     fireEvent.change(composer, { target: { value: 'first message' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
 
-    await waitFor(() =>
-      expect(screen.getByTestId('chat-title').getAttribute('title') ?? '').toContain('x'),
-    );
-    expect(screen.getByTestId('chat-head')).toContainElement(screen.getByTestId('chat-title'));
+    await waitFor(() => expect(screen.getByTestId('chat-bar-where').textContent).toContain('x'));
+    expect(screen.getByTestId('chat-head')).toContainElement(screen.getByTestId('chat-bar-where'));
     expect(screen.queryByTestId('new-chat-setup')).toBeNull();
   });
 

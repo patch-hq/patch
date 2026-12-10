@@ -13,7 +13,7 @@ vi.mock('@patch/wire', async (importOriginal) => ({
 
 import { TimeZoneOffer } from '../components/TimeZoneOffer.js';
 import { AccountPage } from '../routes/settings/AccountPage.js';
-import { MemoryRouter } from 'react-router-dom';
+import { SettingsFrame } from './helpers/settingsFrame.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -100,11 +100,11 @@ describe('Settings → Account time zone', () => {
     vi.spyOn(api, 'healthz').mockResolvedValue({ gitSha: 'x' } as never);
     vi.spyOn(api, 'relay').mockResolvedValue({ enabled: false } as never);
     render(
-      <MemoryRouter>
+      <SettingsFrame>
         <QueryClientProvider client={new QueryClient()}>
           <AccountPage />
         </QueryClientProvider>
-      </MemoryRouter>,
+      </SettingsFrame>,
     );
     const select = screen.getByTestId('timezone-select') as HTMLSelectElement;
     expect(select.value).toBe('Europe/London');

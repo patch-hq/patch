@@ -1,4 +1,3 @@
-import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -122,6 +121,13 @@ function renderInRouter(opts: { standalone?: boolean; path?: string } = {}): voi
 function selectUnreadView(): void {
   fireEvent.click(screen.getByTestId('sidebar-view-trigger'));
   fireEvent.click(screen.getByTestId('sidebar-view-option-unread'));
+}
+
+/** What opening a chat does: it is the focused tab, and the chat claims itself as read. */
+function attend(chatId: string | null): void {
+  if (chatId === null) useLayoutStore.getState()._reset();
+  else openRef(chat(chatId));
+  useChatStore.getState().setActiveChat(chatId);
 }
 
 describe('Sidebar', () => {
@@ -563,7 +569,6 @@ describe('Sidebar', () => {
       },
       rowFixture({ chatId: 'other-chat', folder: '/home/tom/projects/foo' }),
     ]);
-    useChatStore.getState().setActiveChat('other-chat');
     renderInRouter({ path: '/chats/other-chat' });
 
     // Voice note.
@@ -2288,7 +2293,7 @@ describe('Sidebar', () => {
     // drops out of the list first), so its badge only flips to `read` once
     // `useSettledBadge`'s anti-flicker debounce elapses — assert via
     // `waitFor` rather than expecting it synchronously.
-    act(() => useChatStore.getState().setActiveChat('hold-a'));
+    act(() => attend('hold-a'));
     const rowA = screen.getByTestId('chat-row-hold-a');
     expect(rowA).toBeInTheDocument();
     await waitFor(() => expect(rowA.className).toContain('is-read'));
@@ -2296,14 +2301,14 @@ describe('Sidebar', () => {
 
     // Navigating to hold-b releases the hold on hold-a — it disappears —
     // while hold-b is now held in its place.
-    act(() => useChatStore.getState().setActiveChat('hold-b'));
+    act(() => attend('hold-b'));
     expect(screen.queryByTestId('chat-row-hold-a')).not.toBeInTheDocument();
     const rowB = screen.getByTestId('chat-row-hold-b');
     expect(rowB).toBeInTheDocument();
     await waitFor(() => expect(rowB.className).toContain('is-read'));
 
     // Navigating off entirely (closing the chat) releases hold-b too.
-    act(() => useChatStore.getState().setActiveChat(null));
+    act(() => attend(null));
     expect(screen.queryByTestId('chat-row-hold-b')).not.toBeInTheDocument();
   });
 
@@ -2321,7 +2326,7 @@ describe('Sidebar', () => {
       .hydrate([rowFixture({ chatId: 'notif-a', hostId: 'd1', name: 'a', folder: '~/nf' })]);
     // Activate (and thereby mark read) BEFORE the Sidebar ever mounts/renders
     // — the same order a notification or deep link produces.
-    act(() => useChatStore.getState().setActiveChat('notif-a'));
+    act(() => attend('notif-a'));
     renderInRouter();
     selectUnreadView();
     const row = screen.getByTestId('chat-row-notif-a');
@@ -2343,7 +2348,7 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('chat-row-reply-a')).toBeInTheDocument();
 
     // Open it — held, greyed, still the only row.
-    act(() => useChatStore.getState().setActiveChat('reply-a'));
+    act(() => attend('reply-a'));
     await waitFor(() =>
       expect(screen.getByTestId('chat-row-reply-a').className).toContain('is-read'),
     );

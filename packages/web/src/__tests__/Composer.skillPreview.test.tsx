@@ -203,7 +203,6 @@ describe('Composer — skill list and chip preview', () => {
         }),
       ).toBeDefined();
     });
-    expect(useChatStore.getState().activeChatId).toBe('c1');
   });
 
   it('older host answering with only descriptions (no frontmatter field) still shows the description', async () => {

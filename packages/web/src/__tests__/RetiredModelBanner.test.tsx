@@ -1,12 +1,11 @@
 // A chat on Patch's retired local-model loop says it cannot continue and
 // offers a new chat in the same folder, on the same host, on the model's
 // successor in Codex (spec/02 § Provider adapters).
-import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { shownPath } from './layoutFixtures.js';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { RetiredModelBanner } from '../components/RetiredModelBanner.js';
 import type { ChatRow } from '../stores/types.js';
 

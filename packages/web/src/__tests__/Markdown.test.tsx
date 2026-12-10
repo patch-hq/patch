@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { chat, group, layout, shownPath } from './layoutFixtures.js';
 import hljs from 'highlight.js';
 import type { JSX } from 'react';
 import {
@@ -379,17 +381,8 @@ describe('useStreamingMarkdownText', () => {
 
 describe('Markdown chat links', () => {
   function renderLinked(content: string) {
-    return render(
-      <MemoryRouter initialEntries={['/chats/here']}>
-        <Routes>
-          <Route path="/chats/:chatId" element={<Markdown content={content} />} />
-        </Routes>
-        <Where />
-      </MemoryRouter>,
-    );
-  }
-  function Where(): JSX.Element {
-    return <span data-testid="where">{useLocation().pathname}</span>;
+    useLayoutStore.getState().load(layout(group('g1', [chat('here')]), 'g1'));
+    return render(<Markdown content={content} />);
   }
 
   it.each([
@@ -403,11 +396,11 @@ describe('Markdown chat links', () => {
   });
 
   it('a plain click navigates in-app without a page load', () => {
-    const { container, getByTestId } = renderLinked('[other](/chats/abc-123)');
+    const { container } = renderLinked('[other](/chats/abc-123)');
     const a = container.querySelector('a[data-chat-link]') as HTMLAnchorElement;
     const notPrevented = fireEvent.click(a);
     expect(notPrevented).toBe(false);
-    expect(getByTestId('where').textContent).toBe('/chats/abc-123');
+    expect(shownPath()).toBe('/chats/abc-123');
   });
 
   it('leaves a modified click to the browser', () => {
@@ -447,10 +440,10 @@ describe('Markdown chat links', () => {
   });
 
   it('a click on a patch:// pad link navigates in-app', () => {
-    const { container, getByTestId } = renderLinked('[p](patch://pads/x1)');
+    const { container } = renderLinked('[p](patch://pads/x1)');
     const a = container.querySelector('a[data-chat-link]') as HTMLAnchorElement;
     expect(fireEvent.click(a)).toBe(false);
-    expect(getByTestId('where').textContent).toBe('/pads/x1');
+    expect(shownPath()).toBe('/pads/x1');
   });
 
   it('turns bare patch:// text into an in-app link', () => {

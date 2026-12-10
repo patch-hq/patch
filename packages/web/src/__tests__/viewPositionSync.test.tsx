@@ -3,7 +3,6 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
 import { parseUrl } from '../layout/tabKinds.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -44,12 +43,9 @@ describe('position <-> ref', () => {
 function mount(path: string): { send: ReturnType<typeof vi.fn> } {
   const ref = parseUrl(path);
   useLayoutStore.getState().load(layout(group('g1', ref ? [ref] : []), 'g1'));
+  window.history.replaceState(null, '', path);
   const send = vi.fn();
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <ViewPositionSync ws={{ send } as unknown as PatchWs} />
-    </MemoryRouter>,
-  );
+  render(<ViewPositionSync ws={{ send } as unknown as PatchWs} />);
   return { send };
 }
 
@@ -71,6 +67,7 @@ describe('ViewPositionSync', () => {
   });
   afterEach(() => {
     cleanup();
+    window.history.replaceState(null, '', '/');
     vi.useRealTimers();
   });
 

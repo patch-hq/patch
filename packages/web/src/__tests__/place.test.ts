@@ -42,7 +42,7 @@ const rows: Row[] = [
     layout: one(),
     ref: chat('n'),
     open: 'here',
-    plan: { op: 'navigate', groupId: 'g1', tabId: 'g1-t0', ref: chat('n'), replace: false },
+    plan: { op: 'navigate', groupId: 'g1', tabId: 'g1-t0', ref: chat('n') },
   },
   {
     intent: 'here: dirty active tab is kept, a new tab goes after it',
@@ -98,7 +98,7 @@ const rows: Row[] = [
     layout: two(),
     ref: chat('n'),
     open: 'side',
-    plan: { op: 'navigate', groupId: 'g2', tabId: 'g2-t0', ref: chat('n'), replace: false },
+    plan: { op: 'navigate', groupId: 'g2', tabId: 'g2-t0', ref: chat('n') },
   },
   {
     intent: 'side: neighbour with a dirty active tab gets a new tab',
@@ -183,13 +183,6 @@ const rows: Row[] = [
     open: { type: 'drop-edge', groupId: 'g2', edge: 'bottom' },
     plan: { op: 'split', groupId: 'g2', edge: 'bottom', ref: chat('n') },
   },
-  {
-    intent: 'promote: replaces the active tab entry',
-    layout: one(),
-    ref: chat('n'),
-    open: { type: 'promote', tabId: 'g1-t0' },
-    plan: { op: 'navigate', groupId: 'g1', tabId: 'g1-t0', ref: chat('n'), replace: true },
-  },
 ];
 
 describe('place: one row per intent', () => {
@@ -197,18 +190,26 @@ describe('place: one row per intent', () => {
     expect(place(l, ref, open)).toEqual(plan);
   });
 
-  it('promote names its tab, wherever the focus is', () => {
-    expect(place(two(), chat('n'), { type: 'promote', tabId: 'g2-t0' })).toEqual({
+  it('an open ref with different data is navigated to the new data, wherever it is', () => {
+    const l = layout(
+      split(
+        's',
+        'row',
+        group('g1', [chat('a')]),
+        group('g2', [{ kind: 'settings', page: 'usage' }]),
+      ),
+      'g1',
+    );
+    const voice: Ref = { kind: 'settings', page: 'voice' };
+    expect(place(l, voice, 'here')).toEqual({
       op: 'navigate',
       groupId: 'g2',
       tabId: 'g2-t0',
-      replace: true,
-      ref: chat('n'),
+      ref: voice,
     });
-  });
-
-  it('promote of a tab that is not in the layout is an error', () => {
-    expect(() => place(one(), chat('n'), { type: 'promote', tabId: 'gone' })).toThrow(/gone/);
+    const out = applyPlan(l, place(l, voice, 'here'));
+    expect(out.focusedGroupId).toBe('g2');
+    expect(focusedRef(out)).toEqual(voice);
   });
 
   it('carries seq on the plan', () => {
@@ -227,13 +228,12 @@ describe('place: a singleton open anywhere is focused, except by an explicit win
     'tab',
     'side',
     'tool',
-    { type: 'promote', tabId: 'g1-t0' },
     { type: 'drop-tab', groupId: 'g1', index: 0 },
     { type: 'drop-edge', groupId: 'g1', edge: 'left' },
   ];
 
   it.each(intents)('%j', (intent) => {
-    expect(place(l, { kind: 'settings', page: 'usage' }, intent)).toEqual({
+    expect(place(l, settings, intent)).toEqual({
       op: 'focus',
       groupId: 'g2',
       tabId: 'g2-t0',
@@ -263,13 +263,6 @@ describe('applyPlan', () => {
     expect(tab.entries).toEqual([chat('a'), chat('n')]);
     expect(current(tab)).toEqual(chat('n'));
     expect(focusedGroup(out).tabs).toHaveLength(2);
-  });
-
-  it('promote replaces the entry: same tab, no history', () => {
-    const out = applyPlan(one(), place(one(), chat('n'), { type: 'promote', tabId: 'g1-t0' }));
-    const tab = focusedGroup(out).tabs[0]!;
-    expect(tab.id).toBe('g1-t0');
-    expect(tab.entries).toEqual([chat('n')]);
   });
 
   it('insert adds an active tab at the index and focuses the group', () => {

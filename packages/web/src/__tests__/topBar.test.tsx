@@ -10,7 +10,7 @@ import { chat, group, layout } from './layoutFixtures.js';
 const send = vi.fn();
 
 const store = () => useLayoutStore.getState();
-const key = (init: KeyboardEventInit, target: EventTarget = document.body) =>
+const key = (init: KeyboardEventInit, target: Element = document.body) =>
   fireEvent.keyDown(target, init);
 
 beforeEach(() => {

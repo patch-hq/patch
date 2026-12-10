@@ -1,5 +1,5 @@
 // Putting a chat away (archive, snooze, delete) closes its tabs and opens
-// nothing in their place (spec/04 § Lifecycle) — from whichever control did it.
+// nothing in their place — from whichever control did it.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';

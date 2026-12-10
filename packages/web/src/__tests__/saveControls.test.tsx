@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { SettingsFrame } from './helpers/settingsFrame.js';
 import { HostsPage } from '../routes/settings/HostsPage.js';
 import { useSettingsHostStore } from '../routes/settings/hostScope.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -90,9 +90,9 @@ describe('the host rename commits from the field', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter>
+        <SettingsFrame>
           <HostsPage />
-        </MemoryRouter>
+        </SettingsFrame>
       </QueryClientProvider>,
     );
   }

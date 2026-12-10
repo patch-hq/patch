@@ -14,51 +14,16 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render, screen, cleanup } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
-import { ChatHeader } from '../components/ChatHeader.js';
+import { TopBar } from '../components/TopBar.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
 
 const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
-
-function row(): ChatRow {
-  return {
-    pendingWake: null,
-    todos: [],
-    snoozedUntil: null,
-    chatId: 'c1',
-    hostId: 'd1',
-    permissionMode: 'bypassPermissions',
-    name: 'fix layout',
-    folder: '~/projects/foo',
-    chatStatus: { state: 'idle', since: 0 },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 0,
-    lastUserActivity: 0,
-    lastReadSeq: -1,
-    preview: null,
-    goal: null,
-    goalProgress: null,
-    lastGoal: null,
-    reminder: null,
-    statusSummary: null,
-    statusKind: null,
-    statusDeclared: null,
-    pendingPermissions: [],
-    lastSeq: 0,
-    jobId: null,
-    model: null,
-    effort: null,
-  };
-}
 
 describe('the sidebar brand row', () => {
   beforeEach(() => {
@@ -114,34 +79,13 @@ describe('the sidebar brand row', () => {
   });
 });
 
-describe('the chat panel header', () => {
-  beforeEach(() => {
-    useChatStore.getState()._reset();
-    useUiStore.getState().clearToasts();
-  });
+describe('the top bar', () => {
   afterEach(cleanup);
 
-  it('leads with Back / Forward alone in the left zone; the title zone has no second line', () => {
-    render(
-      <MemoryRouter initialEntries={['/chats/c1']}>
-        <Routes>
-          <Route path="*" element={<ChatHeader row={row()} />} />
-        </Routes>
-      </MemoryRouter>,
-    );
+  it('leads with Back / Forward, both real buttons, so it is walkable by keyboard', () => {
+    render(<TopBar />);
     const nav = screen.getByTestId('nav-history');
-    const left = nav.closest('.chat-head-left');
-    expect(left).not.toBeNull();
-    // The zone carries only the nav controls: a fourth flex child (the crumb,
-    // previously) would drag the centred chat name off centre by its own
-    // half-width (spec/14 § Chat panel header).
-    expect(left!.firstElementChild).toBe(nav);
-    expect(left!.querySelector('.chat-head-crumb')).toBeNull();
-    // And no folder/host line or usage bar sits under the title any more.
-    const title = screen.getByTestId('chat-head').querySelector('.chat-head-title');
-    expect(title!.querySelector('.chat-head-crumb')).toBeNull();
-    expect(title!.querySelector('.chat-head-subline')).toBeNull();
-    // Both controls are real buttons, so the header is walkable by keyboard.
+    expect(nav.firstElementChild).toBe(screen.getByTestId('nav-back'));
     expect(screen.getByTestId('nav-back').tagName).toBe('BUTTON');
     expect(screen.getByTestId('nav-forward').tagName).toBe('BUTTON');
   });

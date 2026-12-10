@@ -9,7 +9,6 @@ import type { WireEvent } from '@patch/wire';
 import type { VoiceCatalog } from '@patch/wire/audio';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
 import { reportHost, setAccountKeys } from './presenceHelpers.js';
 import {

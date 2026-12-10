@@ -149,6 +149,8 @@ afterEach(async () => {
   localStorage.removeItem('patch.browse.byChat.v1');
   // Unsaved job-form drafts persist per job; none may carry into the next test.
   useJobDraftStore.getState()._reset();
+  // What is open is per test too.
+  (await import('../stores/layoutStore.js')).useLayoutStore.getState()._reset();
 });
 
 // A call keeps time in a dedicated worker (lib/callClock.ts), which jsdom does

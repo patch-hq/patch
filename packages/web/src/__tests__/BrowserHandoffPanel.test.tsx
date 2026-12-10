@@ -257,7 +257,7 @@ describe('a chat with no browser tab', () => {
 
   it('starts with the address box focused and nobody driving, and typing an address asks the host to open a tab', () => {
     const sent = fakeWs();
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     const input = screen.getByTestId('browser-address-input');
     expect(input).toBe(document.activeElement);
     expect(screen.queryByTestId('browser-drive-chip')).toBeNull();
@@ -286,7 +286,7 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     const surface = placeSurface();
     fireEvent.pointerDown(surface, {
       pointerId: 1,
@@ -324,7 +324,7 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     const keys = screen.getByTestId('browser-handoff-keys') as HTMLInputElement;
     expect(keys).toBe(document.activeElement);
     fireEvent.input(keys, { target: { value: 'tom@example.com' } });
@@ -347,10 +347,9 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     expect(screen.queryByTestId('browser-shrink')).toBeNull();
     expect(screen.queryByTestId('browser-live-close')).toBeNull();
-    expect(screen.queryByTestId('browser-live-minimise')).toBeNull();
   });
 
   it('goes to an address the user types', () => {
@@ -359,7 +358,7 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     expect(screen.getByTestId('browser-handoff-url').textContent).toBe(
       'accounts.example.com/signin',
     );
@@ -377,7 +376,7 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     expect(screen.getByTestId('browser-drive-chip').textContent).toBe('Agent driving');
     act(() =>
       useBrowserHandoffStore.getState().applyStatus(
@@ -413,7 +412,7 @@ describe('the large view', () => {
       );
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     expect(screen.getByTestId('browser-agent-cursor')).toBeTruthy();
   });
 
@@ -424,7 +423,7 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyFrame('c1', old);
       useBrowserHandoffStore.getState().applyState(waiting);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     const surface = placeSurface();
     fireEvent.pointerDown(surface, { pointerId: 1, button: 0, clientX: 260, clientY: 145 });
     fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 260, clientY: 145 });
@@ -438,7 +437,7 @@ describe('the large view', () => {
     expect(screen.queryByTestId('browser-take-over')).toBeNull();
   });
 
-  it('on a phone, offers the page’s sign-in form as its own fields', () => {
+  it('offers the page’s sign-in form as its own fields', () => {
     const sent = fakeWs();
     act(() => {
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
@@ -455,7 +454,7 @@ describe('the large view', () => {
         ],
       });
     });
-    render(<BrowserView chatId="c1" layout="screen" />);
+    render(<BrowserView chatId="c1" />);
     fireEvent.change(screen.getByTestId('browser-signin-email'), {
       target: { value: 'tom@example.com' },
     });
@@ -587,7 +586,7 @@ describe('the large view in the Patch app', () => {
       right: 1200,
       bottom: 748,
     } as DOMRect);
-    const { unmount } = render(<BrowserView chatId="c1" layout="pane" />);
+    const { unmount } = render(<BrowserView chatId="c1" />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -643,7 +642,7 @@ describe('the large view in the Patch app', () => {
       );
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     await act(async () => {
       await Promise.resolve();
     });

@@ -2,7 +2,6 @@
 // top band, debounced server search, only the latest query's answer renders,
 // a local stand-in while waiting, and every unsearched host named.
 
-import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';

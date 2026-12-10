@@ -9,7 +9,6 @@ import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, shownPath } from './layoutFixtures.js';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { ReactElement } from 'react';
 import type { HostAccountSummary, WireEvent } from '@patch/wire';
 import { OutOfUsageBanner } from '../components/OutOfUsageBanner.js';
 import { usePresenceStore } from '../stores/presenceStore.js';

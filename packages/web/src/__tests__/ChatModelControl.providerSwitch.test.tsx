@@ -10,7 +10,6 @@ import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, shownPath } from './layoutFixtures.js';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import type { ReactElement } from 'react';
 import type { WireEvent } from '@patch/wire';
 import { ChatModelControl } from '../components/ChatModelControl.js';
 import type { ChatRow } from '../stores/types.js';

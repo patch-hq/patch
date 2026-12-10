@@ -6,9 +6,9 @@
 import { markDictatedSend } from '../lib/dictatedSends.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ChatRoute } from '../routes/ChatRoute.js';
+import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { api, ApiError, type ChatSummaryRow } from '../api/rest.js';
 import * as copyImage from '../lib/copyImage.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -20,11 +20,11 @@ import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 import { setActiveWs } from '../api/ws.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
-import type { ChatStatusInfo, WireEvent } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, type ChatStatusInfo, type WireEvent } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findByRef } from '../model/select.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { chat, group, layout, shownPath } from './layoutFixtures.js';
 
 // G3-1/G3-4: opening the diff for a tool-call line fetches the FULL current
 // on-disk file content (modified side) from the host so Save commits a whole
@@ -715,22 +715,13 @@ describe('ChatRoute regression', () => {
         chats: { ...s.chats, [chatId]: { ...s.chats['c-agents']!, chatId, name } },
       }));
     }
-    // The chat under test, or a stand-in page for any other chat a link opens.
-    function ChatOrOther() {
-      const { chatId } = useParams();
-      return chatId === 'c-agents' ? (
-        <ChatRoute ws={null} />
-      ) : (
-        <div data-testid="other-chat-page" />
-      );
-    }
     function renderWithChatPage(chatId: string) {
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       return render(
         <QueryClientProvider client={client}>
           <MemoryRouter initialEntries={[`/chats/${chatId}`]}>
             <Routes>
-              <Route path="/chats/:chatId" element={<ChatOrOther />} />
+              <Route path="/chats/:chatId" element={<ChatRoute ws={null} />} />
             </Routes>
           </MemoryRouter>
         </QueryClientProvider>,
@@ -841,7 +832,7 @@ describe('ChatRoute regression', () => {
       expect(screen.queryByTestId('tool-result')).toBeNull();
       expect(document.body.textContent).not.toContain('patch send to');
       fireEvent.click(screen.getByTestId('agent-msg-link'));
-      expect(screen.getByTestId('other-chat-page')).toBeInTheDocument();
+      expect(shownPath()).toBe('/chats/c-target');
     });
 
     it('names a chat the roster leaves out by asking the server', async () => {
@@ -912,7 +903,7 @@ describe('ChatRoute regression', () => {
       renderWithChatPage('c-agents');
       expect(screen.getByTestId('agent-msg-from').textContent).toContain('Release notes');
       fireEvent.click(screen.getByTestId('agent-msg-link'));
-      expect(screen.getByTestId('other-chat-page')).toBeInTheDocument();
+      expect(shownPath()).toBe('/chats/c-sender');
     });
 
     it('draws another chat\'s answer to a call as a formatted "From" card that opens it', () => {
@@ -5681,9 +5672,9 @@ describe('ChatRoute regression', () => {
       await waitFor(() => expect(screen.getByTestId('chat-main-empty')).toBeInTheDocument());
       expect(screen.getByText('Chat not found')).toBeInTheDocument();
       expect(screen.getByTestId('chat-missing-detail').textContent).toBe('c-unknown');
-      // `/` resolves to the Manager thread, so this is one route rather than a
-      // second copy of that resolution.
-      expect(screen.getByTestId('chat-missing-manager').getAttribute('href')).toBe('/');
+      expect(screen.getByTestId('chat-missing-manager').getAttribute('href')).toBe(
+        `/chats/${SPECIAL_THREAD_IDS.manager}`,
+      );
       expect(screen.getByTestId('chat-missing-retry')).toBeInTheDocument();
     });
 

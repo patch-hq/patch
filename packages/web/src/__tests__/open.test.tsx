@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { openPath, openRef, toggleRef } from '../lib/open.js';
+import { openPath, openRef, promoteTab, toggleRef } from '../lib/open.js';
 import { useOpenable } from '../lib/useOpenable.js';
-import { openRefInNewWindow } from '../lib/newWindow.js';
 import { focusedRef } from '../model/select.js';
 import { current } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
@@ -10,13 +10,19 @@ import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, group, layout } from './layoutFixtures.js';
 
-vi.mock('../lib/newWindow.js', () => ({ openRefInNewWindow: vi.fn() }));
+// A window opens through the desktop bridge; no module is mocked, so the real URL is asserted.
+const openWindow = vi.fn();
 
 const store = () => useLayoutStore.getState();
 const settings: Ref = { kind: 'settings' };
 
+afterEach(() => {
+  delete (window as unknown as { patch?: unknown }).patch;
+});
+
 beforeEach(() => {
-  vi.mocked(openRefInNewWindow).mockClear();
+  openWindow.mockClear();
+  (window as unknown as { patch?: unknown }).patch = { openWindow };
   store().load(layout(group('g1', [chat('a')]), 'g1'));
 });
 
@@ -38,19 +44,33 @@ describe('openRef', () => {
   it('window opens a window with the seq and leaves the layout alone', () => {
     const before = store().root;
     openRef(chat('b'), 'window', 7);
-    expect(openRefInNewWindow).toHaveBeenCalledWith(chat('b'), 7);
+    expect(openWindow).toHaveBeenCalledWith('/chats/b?tabWindow=1&sidebar=hidden&seq=7', undefined);
     expect(store().root).toBe(before);
   });
 
   it('an explicit window opens a window even for an open singleton', () => {
     openRef(settings, 'tab');
     openRef(settings, 'window');
-    expect(openRefInNewWindow).toHaveBeenCalledWith(settings, undefined);
+    expect(openWindow).toHaveBeenCalledWith('/settings?tabWindow=1&sidebar=hidden', undefined);
   });
 
-  it('promote replaces the named tab without history', () => {
-    openRef(chat('b'), { type: 'promote', tabId: 'g1-t0' });
+  it('promote replaces the named tab without history or a change of focus', () => {
+    store().load(layout(group('g1', [chat('a')]), 'g1'));
+    promoteTab('g1-t0', chat('b'));
     expect(groupsOf(store().root)[0]!.tabs[0]!.entries).toEqual([chat('b')]);
+  });
+
+  it('promoting a tab that was closed opens nothing', () => {
+    const before = store().root;
+    promoteTab('closed', chat('b'));
+    expect(store().root).toBe(before);
+  });
+
+  it('opening a settings ref on an open Settings tab switches its page', () => {
+    openRef({ kind: 'settings' });
+    openRef({ kind: 'settings', page: 'voice' });
+    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(1);
+    expect(focusedRef(store())).toEqual({ kind: 'settings', page: 'voice' });
   });
 });
 
@@ -89,7 +109,7 @@ describe('toggleRef', () => {
   });
 });
 
-function Link({ intent }: { intent?: 'side' }): JSX.Element {
+function Link({ intent }: { intent?: 'side' }): ReactElement {
   const o = useOpenable(chat('b'), intent);
   return (
     <>
@@ -116,7 +136,7 @@ describe('useOpenable', () => {
   it('⌘-click opens a window and middle-click a new tab', () => {
     render(<Link />);
     fireEvent.click(screen.getByText('link'), { metaKey: true });
-    expect(openRefInNewWindow).toHaveBeenCalledWith(chat('b'), undefined);
+    expect(openWindow).toHaveBeenCalledWith('/chats/b?tabWindow=1&sidebar=hidden', undefined);
     fireEvent(screen.getByText('link'), new MouseEvent('auxclick', { button: 1, bubbles: true }));
     expect(groupsOf(store().root)[0]!.tabs).toHaveLength(2);
   });
