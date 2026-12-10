@@ -51,7 +51,8 @@ export const ToolGroup = memo(
     const liveCall =
       matched?.live === true || runningCall !== undefined ? calls[calls.length - 1] : undefined;
     const sources = [...new Set(calls.map((c) => toolSource(c.tool)))].join(', ');
-    const failedCall = runs.some((r) => r.result?.toolIsError === true);
+    // Only the latest result decides: an earlier failure the run recovered from is not a warning.
+    const failedCall = runs.findLast((r) => r.result)?.result?.toolIsError === true;
     const state: ToolBoxState =
       runningCall !== undefined || matched?.live === true
         ? 'working'

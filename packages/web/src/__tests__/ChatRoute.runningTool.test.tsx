@@ -377,6 +377,32 @@ describe('cancel one running command', () => {
     expect(screen.getByTestId('tool-call').getAttribute('data-state')).toBe('failed');
   });
 
+  // 10 Dec 2026: a run whose first call timed out but whose retries succeeded
+  // still wore the red warning. Only the latest result decides.
+  it.each([
+    ['an earlier failure the run recovered from', [true, false, false], 'done'],
+    ['a failure at the end of the run', [false, false, true], 'failed'],
+    ['a run where every call failed', [true, true], 'failed'],
+  ] as const)('marks a collapsed group by its latest result: %s', (_name, errors, expected) => {
+    seed();
+    const store = useChatStore.getState();
+    errors.forEach((isError, i) => {
+      const callId = `g-${i}`;
+      store.applyEvent({ ...call, callId, seq: i * 2 + 1 });
+      store.applyEvent({
+        type: 'chat.tool_result',
+        chatId: 'c1',
+        seq: i * 2 + 2,
+        tool: 'Bash',
+        result: isError ? 'timed out' : 'ok',
+        isError,
+        callId,
+      });
+    });
+    renderChat();
+    expect(screen.getByTestId('tool-group').getAttribute('data-state')).toBe(expected);
+  });
+
   it('offers no cancel on a non-Bash call', () => {
     seed();
     useChatStore.getState().applyEvent({ ...call, tool: 'Read', args: { file_path: '/x' } });
