@@ -16,7 +16,7 @@ export const callSurface = new CallSurface({
   surfaceId: mySurfaceId,
   surfaceKind: () => decodeSurfaceClaims()?.surfaceKind ?? null,
   store: () => useVoiceStore.getState(),
-  commands: callCommands,
+  commands: { request: (request) => callCommands.request(request) },
 });
 
 export const quiet = new QuietPause({

@@ -6,7 +6,7 @@
 // Surfaces:
 //   - dispatches into chatStore / presenceStore / voiceStore
 //   - exposes `send(event)` for outbound (chat.input, chat.permission_response,
-//     chat.archive_request, chat.pin_request, chat.call_response, etc.)
+//     chat.archive_request, chat.pin_request, call.command, etc.)
 
 import { deviceIdentity } from '../lib/deviceIdentity.js';
 import { reloadForCurrentBundle, __resetReloadGuardForTests } from '../lib/clientTooOld.js';

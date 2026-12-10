@@ -1,8 +1,8 @@
 // react-native-callkeep wrapper. Per spec/15 ## Manager incoming-call UX:
-// - chat.call_request arrives via FCM data message OR live WS.
+// - A ringing call arrives as a call record over the WS, or as an FCM data message.
 // - We trigger the native ConnectionService UI (full-screen incoming call).
-// - On accept → emit chat.call_response { decision: 'accept' } and open the
-//   voice-call overlay, opening with the reason the agent rang.
+// - On accept → ask the host to accept the call (`call.command`), and open it with the
+//   reason the agent rang.
 // - Answer automatically in hands-free (spec/07 § Agent-initiated voice): the
 //   same call is answered on its own the moment it arrives — through
 //   ConnectionService like a tapped answer, so the call runs as a phone call

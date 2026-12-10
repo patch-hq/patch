@@ -300,28 +300,12 @@ describe('WS hub — live voice calls', () => {
       message: 'pick up',
     });
 
-    it("is put on record by the chat's host, and rings the phone and desktop in older builds' terms", async () => {
-      built.chatRegistry.observe({
-        type: 'chat.spawned',
-        chatId: 'c1',
-        hostId: 'd1',
-        folder: '/tmp/x',
-      } as never);
-      expect(
-        built.wsHub.ringCall({ type: 'chat.call_request', callId: 'call-1', chatId: 'c1' }),
-      ).toBe(true);
-      expect(sentToHost('chat.call_request')).toHaveLength(1);
+    it("is announced to every surface by the chat's host record", async () => {
       const { client } = await connect();
       const seen = client.waitFor('call.record');
       hostLink.emit({ type: 'call.record', record: RINGING });
       expect((await seen).record).toMatchObject({ state: 'ringing', callId: 'call-1' });
       await client.close();
-    });
-
-    it('cannot be rung when no host holds the chat', () => {
-      expect(
-        built.wsHub.ringCall({ type: 'chat.call_request', callId: 'x', chatId: 'nowhere' }),
-      ).toBe(false);
     });
 
     it('is answered by an older build with chat.call_response, which is an accept for the host', async () => {

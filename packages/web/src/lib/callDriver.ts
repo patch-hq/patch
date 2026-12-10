@@ -8,6 +8,7 @@ import { CallController, startAgentLine, type CallDriver } from '@patch/wire/cal
 import type { CallLine } from '@patch/wire/call-line';
 import type { CallRecord } from '@patch/wire/call-model';
 import { errorCopy } from '@patch/wire';
+import { handsFreeSpeechSettings } from '@patch/wire/smart-turn';
 import { callClock } from './callClock.js';
 import { callSurface, mySurfaceId, quiet } from './callSurface.js';
 import { startCallVideo, stopCallVideo } from './callVideo.js';
@@ -15,7 +16,7 @@ import { playCallSound } from './callSound.js';
 import { openAudioSession, type AudioSessionDeps } from './audioSession.js';
 import { dialDirect, directLine, hangUpDirect, reannounceDirect } from './direct/directCall.js';
 import { openFeatureSetup } from './featureSetup.js';
-import { addressWordOrNull } from '../stores/preferencesStore.js';
+import { addressWordOrNull, usePreferencesStore } from '../stores/preferencesStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -132,6 +133,8 @@ async function openCallSession(
   opts: { callReason?: string; video?: 'camera' },
 ): Promise<void> {
   const addressWord = addressWordOrNull();
+  const prefs = usePreferencesStore.getState().preferences;
+  const followUpSeconds = prefs.handsFreeFollowUpSeconds;
   const current = (): boolean => agent?.line === l && l.isCurrent(attempt);
   try {
     const session = await openImpl({
@@ -140,6 +143,8 @@ async function openCallSession(
       callId,
       mode: useVoiceStore.getState().call?.mode ?? 'call',
       ...(addressWord !== null ? { addressWord } : {}),
+      ...(followUpSeconds > 0 ? { followUpSeconds } : {}),
+      speech: handsFreeSpeechSettings(prefs),
       ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
       deps: deps ?? {},
       callbacks: {
@@ -198,6 +203,12 @@ async function openCallSession(
           const s = useVoiceStore.getState();
           s.setCallSpeaking(false);
           s.setCallLine('YOU', '');
+        },
+        onFollowUp: (seconds) => {
+          if (!current()) return;
+          useVoiceStore
+            .getState()
+            .setCallFollowUp(seconds > 0 ? Date.now() + seconds * 1000 : null);
         },
         onLevel: (lv) => useVoiceStore.getState().setCallLevel(lv),
         onNotice: (m) =>

@@ -16,12 +16,12 @@ export const callSurface = new CallSurface({
   surfaceId: mySurfaceId,
   surfaceKind: () => 'mobile',
   store: () => useVoiceStore.getState(),
-  commands: callCommands,
+  commands: { request: (request) => callCommands.request(request) },
 });
 
 export const quiet = new QuietPause({
   clock: nativeCallClock,
-  minutes: pauseWhenQuietMinutes,
+  minutes: () => pauseWhenQuietMinutes(),
   counts: () => {
     const st = useVoiceStore.getState();
     return st.activeSession !== null && st.callPaused === null && st.callMode === 'call';

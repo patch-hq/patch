@@ -146,6 +146,7 @@ describe('call modes', () => {
       return stubOpener(opts).then((s) => ({ ...s, runsDirect: () => opened.length === 1 }));
     });
     await startVoiceCall('c1', 'call');
+    await vi.waitFor(() => expect(useVoiceStore.getState().session).not.toBeNull());
     setCallMode('hands-free');
     await vi.waitFor(() => expect(opened).toHaveLength(2));
     expect(opened[1]).toMatchObject({ chatId: 'c1', mode: 'hands-free' });

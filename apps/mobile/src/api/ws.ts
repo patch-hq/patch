@@ -51,7 +51,6 @@ import { useFolderStore } from '../stores/folderStore';
 import { useHostRefusalStore } from '../stores/hostRefusalStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { usePresenceStore } from '../stores/presenceStore';
-import { useVoiceStore } from '../stores/voiceStore';
 import { useSignInStore } from '../stores/signInStore';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore';
 import { useTerminalStore } from '../stores/terminalStore';

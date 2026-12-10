@@ -197,7 +197,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const activity = buildActivityArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core);
-  const notifications = buildNotificationsArea(app, opts, core, settings, devices, jobs);
+  const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
     settings,

@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import type { NotifyEvent } from '@patch/wire';
-import type { BuildOptions } from '../app.js';
 import { BatchStore } from '../batch/store.js';
 import { registerBatchRoutes } from '../batch/routes.js';
 import { registerDevDiagRoutes } from '../dev-diag.js';
@@ -33,7 +32,6 @@ export interface NotificationsArea {
  */
 export function buildNotificationsArea(
   app: FastifyInstance,
-  opts: BuildOptions,
   core: CoreArea,
   settings: SharedSettingsService,
   devices: DevicesArea,
