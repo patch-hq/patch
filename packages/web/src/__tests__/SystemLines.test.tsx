@@ -46,6 +46,15 @@ describe('SystemLines', () => {
     expect(line.querySelector('.sl-detail')).toHaveTextContent('the sweep');
   });
 
+  it('words a host that was away from its name and clock span', () => {
+    draw([
+      { type: 'host_offline', hostName: 'Mac', from: 1_700_000_000_000, to: 1_700_000_600_000 },
+    ]);
+    const line = typed('host_offline');
+    expect(line.querySelector('.sl-label')).toHaveTextContent('Mac was offline');
+    expect(line.querySelector('.sl-detail')).toHaveTextContent(/\d\d:\d\d.\d\d:\d\d/);
+  });
+
   it('opens a body only on a line that has one, and shows the chevron for those alone', () => {
     draw([
       { type: 'goal_outcome', outcome: 'met', reason: 'CI is green' },

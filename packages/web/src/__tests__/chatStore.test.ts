@@ -3213,7 +3213,8 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(1);
-    expect(tl[0]?.line).toMatchObject({ type: 'error', code: 'sdk_error' });
+    expect(tl[0]?.kind).toBe('error');
+    expect(tl[0]?.errorCode).toBe('sdk_error');
   });
 });
 
@@ -3267,7 +3268,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
   it('holds the notice while the chat is still errored', () => {
     blip();
     expect(errorRows()).toHaveLength(1);
-    expect(errorRows()[0]?.line).toMatchObject({ code: 'daemon_unavailable' });
+    expect(errorRows()[0]?.errorCode).toBe('daemon_unavailable');
     expect(useChatStore.getState().chats['c1']?.chatStatus?.state).toBe('host_offline');
   });
 
@@ -3331,7 +3332,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
     });
     const rows = errorRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.line).toMatchObject({ code: 'claude_oauth_missing' });
+    expect(rows[0]?.errorCode).toBe('claude_oauth_missing');
   });
 
   it('clears only the blipped chat — a chat on another host is untouched', () => {
