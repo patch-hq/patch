@@ -60,6 +60,20 @@ test('the chat bar’s tools collapse to icons when the group is narrow', async 
   await expect(tool).toBeVisible();
 });
 
+test('with room to spare, tabs keep their full width instead of squeezing the names', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto(HARNESS);
+  await openInNewTab(page, 'nav-jobs');
+  await openInNewTab(page, 'nav-pads');
+  const widths = await tabs(page).evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect().width),
+  );
+  expect(widths).toHaveLength(3);
+  for (const w of widths) expect(w).toBeGreaterThanOrEqual(190);
+});
+
 test('the chat bar’s tools each fit their own label and sit clear of each other', async ({
   page,
 }) => {
