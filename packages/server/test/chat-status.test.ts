@@ -79,7 +79,6 @@ describe('deriveStatus: every status from its facts', () => {
       'paused',
     ],
     ['a turn about to start', facts({ pending: 1 }), 'running'],
-    ['a retry scheduled', facts({ retrying: {}, failed: { code: 'x', message: 'y' } }), 'running'],
     [
       'a signed-out account',
       facts({ failed: { code: 'claude_oauth_missing', message: 'm' } }),
@@ -99,14 +98,6 @@ describe('deriveStatus: every status from its facts', () => {
     expect(deriveStatus(facts(), true, undefined, away('offline'))).toEqual({
       state: 'queued_offline',
       ...fields,
-    });
-  });
-
-  test('a timed retry reads running with the reason retrying and when it goes round again', () => {
-    expect(deriveStatus(facts({ retrying: { retryAt: 9_000 } }))).toEqual({
-      state: 'running',
-      reason: 'retrying',
-      retryAt: 9_000,
     });
   });
 

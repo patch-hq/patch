@@ -126,7 +126,7 @@ async function* refusedRun(refusal: {
  */
 
 export { OUT_OF_BAND_SEQ } from '@patch/wire';
-import { OUT_OF_BAND_SEQ, recoveryLabel } from '@patch/wire';
+import { OUT_OF_BAND_SEQ } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from './chatLog.js';
 import { readTrack } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
@@ -184,8 +184,7 @@ export class Daemon implements ChatContext {
    * or the user changes it by hand — an acceptable edge case for a state that
    * is inherently transient within one turn's tool-call sequence.
    */
-  /** Turns the log shows open at start, until resume carries one on or closes it as interrupted. */
-  /** The one owner of a cut-off or owed turn (`owedTurn.ts`). */
+  /** The one owner of owed turns (`chat/recovery.ts`). */
   readonly recovery: RecoveryOwner = new RecoveryOwner({
     logger: {
       info: (...a: Parameters<Logger['info']>) => this.opts.logger.info(...a),
@@ -194,20 +193,9 @@ export class Daemon implements ChatContext {
     },
     send: (req) => this.pump.sendInput({ ...req, own: true }),
     persist: (chatId) => this.pump.persistPendingTurn(chatId),
-    emitState: (chatId) => this.emitState(chatId),
-    announce: (chatId, line) =>
-      this.chatEvents.notice(chatId, recoveryLabel(line), null, { recovery: line }),
-    drawnSeqOf: (chatId, localId) => this.chatLog.drawnSeqOf(chatId, localId),
-    setInterruptedFact: (chatId, interrupted) =>
-      this.opts.metaStore.update(chatId, (meta) => {
-        if (interrupted) return { ...meta, interrupted: true };
-        const { interrupted: _gone, ...rest } = meta;
-        return rest;
-      }),
     currentSessionId: (chatId) => this.chatState.get(chatId)?.sessionId,
     model: (chatId) => this.chatState.get(chatId)?.model,
     cannotContinue: (chatId, message) => this.refusals.fail(chatId, 'sdk_error', message),
-    isUnattendedChild: (chatId) => this.delegates.isUnattended(chatId),
     restartPending: (chatId) => this.startup.awaitingRecovery.has(chatId),
   });
   readonly sessionProbe: SessionProbe;
@@ -535,18 +523,12 @@ export class Daemon implements ChatContext {
    */
   /**
    * Continue (`chat.continue_request`, spec/12 § Continue): the one way a
-   * cut-off turn carries on. An interrupted chat, or one whose last turn failed
-   * (the error row's Continue), gets one visible message; any other chat is left alone.
+   * failed turn carries on. A chat whose last turn failed (the error row's Continue)
+   * gets one visible message; any other chat is left alone.
    */
   async continueChat(chatId: string): Promise<boolean> {
-    if (
-      !this.recovery.isInterrupted(chatId) &&
-      this.chatState.get(chatId)?.activity !== 'errored'
-    ) {
-      this.opts.logger.info(
-        { chatId },
-        'continue: the chat is neither interrupted nor failed; ignored',
-      );
+    if (this.chatState.get(chatId)?.lastError == null) {
+      this.opts.logger.info({ chatId }, 'continue: the chat has not failed; ignored');
       return false;
     }
     return this.recovery.continue(chatId);

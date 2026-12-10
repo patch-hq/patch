@@ -298,15 +298,11 @@ export class ServerQueue {
     this.hostFactsChanged(chatId, hostId);
   }
 
-  /** The host's own facts show work it holds for the chat: running, about to start, owed or retrying. */
+  /** The host's own facts show work it holds for the chat: running, about to start or owed. */
   private hostHolds(chatId: string): boolean {
     const facts = this.deps.chats.factsOf(chatId)?.host;
     return (
-      facts !== undefined &&
-      (facts.turns.length > 0 ||
-        facts.pending > 0 ||
-        facts.owed !== null ||
-        facts.retrying !== null)
+      facts !== undefined && (facts.turns.length > 0 || facts.pending > 0 || facts.owed !== null)
     );
   }
 

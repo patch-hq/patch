@@ -226,13 +226,6 @@ function stateOf(
   if (facts.heldExpired !== null) {
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
   }
-  if (host.retrying) {
-    return {
-      state: 'running',
-      reason: 'retrying',
-      ...(host.retrying.retryAt !== undefined ? { retryAt: host.retrying.retryAt } : {}),
-    };
-  }
   if (owed || host.pending > 0) return { state: 'running' };
   if (host.owed) {
     const accountId = host.owed.accountId ?? host.accountId ?? undefined;

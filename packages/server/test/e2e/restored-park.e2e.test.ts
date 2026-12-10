@@ -1,6 +1,6 @@
 // e2e: a chat parked on a limit across a REAL host restart (the 20 Nov self-update
 // on the Mac). The server reads it paused before, during and after the restart,
-// never idle while the host owes its turn; and once released it runs.
+// never idle while the host owes its turn; and once its stated reset arrives it runs.
 
 import { describe, it, expect, afterEach } from 'vitest';
 import type { WireEvent } from '@patch/wire';
@@ -80,10 +80,12 @@ describe('e2e: a parked chat across a host restart', () => {
       `frames told: ${told().join(',')} (restart at ${before})`,
     ).not.toContain('idle');
 
-    // The accounts are known and one has credit: the park is released.
+    // The accounts are known: the stated reset is still ahead, so it is re-armed, and the turn
+    // runs when it arrives.
     provider.limited = false;
     provider.ran.length = 0;
-    expect(h.daemon.parks.releaseRestored().released).toEqual([chatId]);
+    expect(h.daemon.parks.releaseRestored()).toEqual({ released: [], armed: [chatId] });
+    h.daemon.parks.armReset(chatId, 0);
     await until(() => provider.ran.length > 0, 5000, 'the owed turn runs');
     expect(provider.ran).toEqual(['the owed turn']);
     await until(() => status() === 'idle', 5000, 'the turn finishes');

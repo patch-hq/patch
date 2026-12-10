@@ -673,8 +673,6 @@ async function startHost(
   });
   selfUpdate.start();
   claude.start();
-  // A restart forgot which accounts were out; re-arm from the failed chats on disk.
-  claudeAccounts.armCreditRetryFromDisk();
 
   const app = await assembleControl({
     hostId: selfHostId,

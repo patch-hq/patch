@@ -174,8 +174,6 @@ export interface ChatRow {
    * batch. Absent or false is settled.
    */
   awaitingState?: boolean;
-  /** The host said the last failure is being retried (from `chat.state.turnRetrying`). */
-  turnRetrying?: boolean;
   /** Pending permission requests (unanswered). */
   pendingPermissions: PendingPermission[];
   /** Highest seq we've seen — the cursor history reads catch up from. */

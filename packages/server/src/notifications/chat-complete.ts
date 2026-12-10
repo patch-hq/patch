@@ -233,16 +233,13 @@ export class ChatCompletionNotifier {
   /**
    * spec/09 § A turn that failed. Same audience as a completion — the user's
    * own turns, on chats they can see — because it is the same news: the thing
-   * they were waiting on is not coming. What differs is that `errored` is not
-   * always the end: a rung of the SDK retry ladder is armed on the same frame
-   * (`turnRetrying`), and `daemon_unavailable` is the server's own stand-in for
-   * a link that dropped, which the host resolves on reconnect. Neither is a
-   * failure yet, so neither rings; the frame that ends the ladder does.
+   * they were waiting on is not coming. `daemon_unavailable` is the server's own
+   * stand-in for a link that dropped, which the host resolves on reconnect, so it
+   * is not a failure yet and does not ring.
    */
   private notifyFailed(event: Extract<WireEvent, { type: 'chat.state' }>): void {
     const chatId = event.chatId;
     this.owed.delete(chatId);
-    if (event.turnRetrying === true) return;
     // The turn an expired question was silencing has ended here, so the mark
     // goes with it rather than muting whatever the user sends next.
     this.expired.delete(chatId);

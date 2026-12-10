@@ -180,8 +180,9 @@ the one thing that skips the guard.
 
 A turn that is owed and cannot be reattached (its runner is gone, or it was
 never started) is handed to a single hook in restart resume
-(`owedTurnNotReattached`); what is said to the provider for it is decided there,
-not by the matching.
+(`owedTurnNotReattached`). A message the log never drew was not started, and is
+delivered once as the person sent it. A turn the log drew died with its process
+and is reported as `turn_stopped`; nothing is sent to the provider for it.
 
 Each runner states the protocol it speaks in `runner.json` (`protocol`; absent means
 1). Runners are tiny and change rarely. Because a runner lives for exactly one turn,
@@ -191,11 +192,11 @@ A host asked to reattach to a runner whose protocol it does not speak fails that
 turn loudly rather than guessing.
 
 A turn whose process did not survive (the machine went down) is not re-sent. Its
-chat shows it as interrupted with a Continue action, and Continue goes through
-the provider's own resume where the adapter declares one, otherwise it sends a
-visible message (`12-error-and-offline.md`). Nothing is added to the turn
-without the user seeing it. A turn that was only queued never began, and is sent
-as it was.
+chat settles errored with `turn_stopped`, which carries Retry and Continue, and
+Continue goes through the provider's own resume where the adapter declares one,
+otherwise it sends a visible message (`12-error-and-offline.md`). Nothing is
+added to the turn without the user seeing it. A turn that was only queued never
+began, and is sent as it was.
 
 ### Stopping the host
 
@@ -1175,7 +1176,7 @@ epoch, sent in `hello`.
 
 A turn's start and end go into the outbox the moment the chat's own log writes
 them, with each entry's `nativeRef`, so the end a restarted host writes for a
-turn its process left open (`interrupted`) reaches the server too. Chats the
+turn its process left open reaches the server too. Chats the
 host held before the server's record kept everything are sent once, whole, by
 the record import (`01-server.md` § Record import); its progress is
 `<state dir>/record-import.json`.

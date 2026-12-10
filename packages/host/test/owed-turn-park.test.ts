@@ -1,5 +1,4 @@
-// A chat's owed turn is one record (spec/12 § Chat status): sending, parked, or
-// interrupted. What a limit adds to it — when it will be released, whether
+// A chat's owed turn is one record (spec/12 § Chat status): sending or parked. What a limit adds to it — when it will be released, whether
 // credit came back — lives on that record, so the host's facts read it from one place.
 import { describe, expect, it, vi } from 'vitest';
 import { RecoveryOwner, type PendingTurn } from '../src/chat/recovery.js';
@@ -10,15 +9,10 @@ function make() {
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
     send: () => Promise.resolve(),
     persist: (chatId) => persisted.push(chatId),
-    emitState: () => undefined,
-    announce: () => undefined,
-    drawnSeqOf: () => undefined,
     restartPending: () => false,
-    setInterruptedFact: () => undefined,
     currentSessionId: () => 's1',
     model: () => 'claude-opus-5',
     cannotContinue: vi.fn(),
-    isUnattendedChild: () => false,
   });
   return { owed, persisted };
 }
@@ -84,17 +78,7 @@ describe('a turn whose pause is lifted', () => {
   });
 });
 
-describe('a turn cut off', () => {
-  it('is interrupted until Continue, and is not a park', () => {
-    const { owed } = make();
-    owed.markInterrupted('c1');
-    expect(owed.isInterrupted('c1')).toBe(true);
-    expect(owed.isOwed('c1')).toBe(false);
-    expect(owed.parkState('c1')).toEqual({});
-    owed.clearInterrupted('c1');
-    expect(owed.isInterrupted('c1')).toBe(false);
-  });
-
+describe('shutdown', () => {
   it('forgets its parks on shutdown without touching the disk record', () => {
     const { owed, persisted } = make();
     owed.park('c1', turn('credit'));

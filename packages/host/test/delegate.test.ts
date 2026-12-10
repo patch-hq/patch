@@ -1200,7 +1200,7 @@ describe('patch_delegate across a host restart', () => {
     },
   } as unknown as SdkBackend;
 
-  it('a background subagent cut off by a restart still delivers its result to the parent', async () => {
+  it('a background subagent cut off by a restart fails, and the parent is told', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-delegate-restart-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-restart-f-')));
     let parentChatId = '';
@@ -1220,7 +1220,7 @@ describe('patch_delegate across a host restart', () => {
     sdk.enqueue([{ type: 'assistant', content: 'all done' }, { type: 'result' }]);
     const { daemon, events } = host(home, sdk);
     daemon.startup.hydrate();
-    // The cut-off subagent is continued by the host itself: nobody is watching it.
+    // The cut-off subagent is reported stopped, not continued: it fails, and its parent is told.
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${childId}`)),
     );
@@ -1228,7 +1228,7 @@ describe('patch_delegate across a host restart', () => {
       messagesOn(events, parentChatId)
         .map((m) => m.content)
         .join('\n'),
-    ).toContain('all done');
+    ).toContain('FAILED');
     daemon.shutdown();
   });
 

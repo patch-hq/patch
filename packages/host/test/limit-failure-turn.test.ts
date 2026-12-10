@@ -13,12 +13,12 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { ChatErrorEvent, ChatStateEvent, WireEvent } from '@patch/wire';
+import type { ChatErrorEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/sdkBackend.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees, lastOwed } from './serverView.js';
+import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
@@ -84,8 +84,6 @@ const statedLimit = (): TurnFailedError =>
 
 const errorsIn = (events: WireEvent[]): ChatErrorEvent[] =>
   events.filter((e): e is ChatErrorEvent => e.type === 'chat.error');
-const statesIn = (events: WireEvent[]): ChatStateEvent[] =>
-  asServerSees(events).filter((e): e is ChatStateEvent => e.type === 'chat.state');
 
 describe('a limit failure nobody parked', () => {
   it('reports it in patch’s words, not the provider’s', async () => {
@@ -239,7 +237,6 @@ describe('a limit failure that WAS parked for auto-resume', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
-    expect(statesIn(events).at(-1)?.turnRetrying).not.toBe(true);
     // The host states the turn's end and the provider's words; the server
     // decides what that makes the chat (spec/12 § Limits and sign-in).
     const end = events.findLast(

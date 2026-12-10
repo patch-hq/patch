@@ -121,10 +121,9 @@ export class AccountUsageTracker {
        * `onChange` means "a number a surface shows has moved"; this one carries
        * the reading itself, so the host can act on what it says — above all on
        * an account it had recorded as spent turning out to be spendable again,
-       * which is one of only three events that can restart work parked for
-       * credit (`creditResume.ts`). Turn-observed windows do NOT fire it: they
-       * cover only the account a turn just ran on, and a spent account cannot
-       * produce one, so they can never carry this news.
+       * which is told to the chats stopped for credit. Turn-observed windows do
+       * NOT fire it: they cover only the account a turn just ran on, and a spent
+       * account cannot produce one, so they can never carry this news.
        */
       onReading?: (accountId: string, reading: ClaudeUsageReading) => void;
       /**

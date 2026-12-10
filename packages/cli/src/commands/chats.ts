@@ -333,7 +333,7 @@ export function registerChatsCommands(program: Command): void {
         const path = pickPath(t, `/chats/${id}/continue-turn`, `/api/chats/${id}/continue-turn`);
         const res = await t.post<{ ok: true; continued: boolean }>(path);
         if (opts.json) emitJson(res);
-        else emitText(res.continued ? 'continued' : 'not interrupted');
+        else emitText(res.continued ? 'continued' : 'not failed');
       });
     });
 

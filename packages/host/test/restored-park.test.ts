@@ -9,8 +9,8 @@
 // still owed its turn.
 //
 // A restored park now reports the same hold as a live one (`limitHold`), and
-// once the accounts are known it is released straight away when it may run, or
-// its reset re-armed when that is still ahead.
+// once the accounts are known it is released when its stated reset has passed, or
+// its reset re-armed when that is still ahead. Credit alone releases nothing.
 
 import { lastFacts } from './serverView.js';
 import { describe, expect, it } from 'vitest';
@@ -129,25 +129,7 @@ describe('a park carried across a restart', () => {
     second.daemon.shutdown();
   });
 
-  it('is released within seconds when an account it may use has credit', async () => {
-    const { home, chatId, p } = await parkThenRestart(Date.now() + 3_600_000);
-    p.limited = false;
-    const second = host(home, p, { outOfCredit: () => false });
-    second.daemon.startup.hydrate();
-    // Nothing runs on its own before the accounts are known.
-    await new Promise((r) => setTimeout(r, 100));
-    expect(p.ran).toEqual([]);
-    const t0 = Date.now();
-    expect(second.daemon.parks.releaseRestored()).toEqual({ released: [chatId], armed: [] });
-    await until(() => p.ran.length > 0);
-    expect(p.ran).toEqual(['the owed turn']);
-    expect(Date.now() - t0).toBeLessThan(3000);
-    await until(() => second.owed(chatId) === null);
-    expect(second.owed(chatId)).toBeNull();
-    second.daemon.shutdown();
-  });
-
-  it('is released when its stated reset has already passed, credit or not', async () => {
+  it('is released when its stated reset has already passed', async () => {
     const { home, chatId, p } = await parkThenRestart(Date.now() + 200);
     await new Promise((r) => setTimeout(r, 300));
     p.limited = false;
@@ -159,7 +141,7 @@ describe('a park carried across a restart', () => {
     second.daemon.shutdown();
   });
 
-  it('with no credit and its reset ahead, re-arms the reset and is released at it', async () => {
+  it('with its reset ahead, re-arms the reset and is released at it', async () => {
     const { home, chatId, p, resetsAt } = await parkThenRestart((at) => at + 2000);
     p.limited = false;
     const second = host(home, p, { outOfCredit: () => true });
