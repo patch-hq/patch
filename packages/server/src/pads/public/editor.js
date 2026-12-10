@@ -118,8 +118,7 @@
     ) {
       var r = p.getBoundingClientRect();
       // A page- or pane-sized wrapper (a main area beside a sidebar) isn't an object.
-      if ((r.width >= vw * 0.9 && r.height >= vh * 0.5) || r.width * r.height >= vw * vh * 0.4)
-        break;
+      if ((r.width >= vw * 0.9 && r.height >= vh * 0.5) || r.width * r.height >= vw * vh * 0.4) break;
       if (drawsBox(p)) return p;
     }
     return t;
@@ -1695,8 +1694,7 @@
     var live = dict ? dict.btn : null;
     var box = document.activeElement;
     var btn = live;
-    if (!btn && box && box.tagName === 'TEXTAREA' && box.parentNode)
-      btn = box.parentNode.querySelector('button.mic');
+    if (!btn && box && box.tagName === 'TEXTAREA' && box.parentNode) btn = box.parentNode.querySelector('button.mic');
     if (!btn) return reply('no-box');
     var stopping = !!(dict && dict.state === 'recording');
     btn.click();
