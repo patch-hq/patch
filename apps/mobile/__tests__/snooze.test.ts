@@ -152,13 +152,13 @@ describe('formatWakeTime', () => {
     expect(formatWakeTime(new Date(2026, 7, 25, 17, 30, 0).getTime())).toBe('17:30');
     expect(formatWakeTime(new Date(2026, 7, 27, 9, 30, 0).getTime())).toBe('Thu 09:30');
     expect(formatWakeTime(new Date(2026, 8, 7, 8, 0, 0).getTime())).toBe('Mon 7 Sep');
-    expect(formatWakeTime(SNOOZE_UNTIL_COMPLETE)).toBe('when done');
+    expect(formatWakeTime(SNOOZE_UNTIL_COMPLETE)).toBe('done');
   });
 });
 
 describe('formatWakeTimeCompact — sized for the row timestamp slot', () => {
-  it("says 'when done' for an until-complete snooze, not the sentinel's date", () => {
-    expect(formatWakeTimeCompact(SNOOZE_UNTIL_COMPLETE)).toBe('when done');
+  it("says 'done' for an until-complete snooze, not the sentinel's date", () => {
+    expect(formatWakeTimeCompact(SNOOZE_UNTIL_COMPLETE)).toBe('done');
   });
 
   it('a bare time for a wake later today', () => {

@@ -135,7 +135,7 @@ export function resolvePreset(preset: SnoozePreset): number {
  * A wake time where a surface names one outside the sheet — the banner on an
  * open snoozed chat, a row's accessibility label. The same wording as the
  * sheet (spec/04 § Snooze): `HH:MM` today, `Fri 08:00` within six days,
- * `Thu 22 Oct` beyond, always 24-hour; "when done" for a snooze until complete.
+ * `Thu 22 Oct` beyond, always 24-hour; "done" for a snooze until complete.
  */
 export function formatWakeTime(at: number, goalSet = false): string {
   return formatWakeAt(at, Date.now(), goalSet);
@@ -144,7 +144,7 @@ export function formatWakeTime(at: number, goalSet = false): string {
 /**
  * Wake time sized for a row's right-hand timestamp slot: `14:00` today, `Tue`
  * within the coming week, `30 Sep` beyond — a bare weekday a week out would
- * name today. "when done" for a snooze until complete.
+ * name today. "done" for a snooze until complete.
  */
 export function formatWakeTimeCompact(at: number): string {
   if (isSnoozeUntilComplete(at)) return formatWakeAt(at);
