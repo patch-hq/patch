@@ -59,6 +59,22 @@ test.describe('voice bar', () => {
     await expect(page.getByTestId('voice-bar-cost')).toHaveCount(0);
   });
 
+  test('the timer and cost have fixed slots, so a growing cost moves nothing to their right', async ({
+    page,
+  }) => {
+    await page.goto(`${CALL}&voiceCost=0.0048`);
+    const line = page.getByTestId('voice-bar-line');
+    const before = (await line.boundingBox())!.x;
+    const timerBefore = (await page.getByTestId('voice-bar-timer').boundingBox())!.width;
+    await page.goto(`${CALL}&voiceCost=12.3456`);
+    expect((await line.boundingBox())!.x).toBe(before);
+    expect((await page.getByTestId('voice-bar-timer').boundingBox())!.width).toBe(timerBefore);
+    const nums = await page
+      .getByTestId('voice-bar-cost')
+      .evaluate((el) => getComputedStyle(el).fontVariantNumeric);
+    expect(nums).toContain('tabular-nums');
+  });
+
   test('hands-free says the word that wakes it', async ({ page }) => {
     await page.goto(HANDS_FREE);
     await expect(page.getByTestId('voice-bar-head')).toContainText('Hands-free');

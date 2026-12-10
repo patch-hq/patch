@@ -14543,8 +14543,19 @@ input.browse-filter {
 .vb-timer,
 .vb-cost {
   font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
   color: #cfc8b8;
   flex: 0 0 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Fixed slots: ticking digits and a growing cost never move what is to their right. */
+.vb-timer {
+  width: 7ch; /* h:mm:ss */
+}
+.vb-cost {
+  width: 10ch; /* ≈ $12.3456, or "cost unknown" clipped */
 }
 .vb-setup {
   color: #cfc8b8;
