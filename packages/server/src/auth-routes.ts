@@ -35,6 +35,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
+import { clientIp } from './client-ip.js';
 import { lookupIp, type GeoResult } from './ip-geo.js';
 import { signInPlaceName, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
@@ -781,7 +782,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // POST /api/auth/signin/request — no bearer: the asking device has none.
   app.post(
     '/api/auth/signin/request',
-    { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
+    {
+      config: {
+        rateLimit: {
+          max: 5,
+          timeWindow: '1 minute',
+          keyGenerator: (r: FastifyRequest) => clientIp(r),
+        },
+      },
+    },
     async (req, reply) => {
       if (!deps.registry.getAccount()) {
         return reply.code(400).send({ error: 'no account bootstrapped' });
@@ -791,10 +800,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const label = parsed.data.label ?? parsed.data.clientType.replace('surface-', '');
-      const geo = await (deps.locateIp ?? lookupIp)(req.ip);
+      const ip = clientIp(req);
+      const geo = await (deps.locateIp ?? lookupIp)(ip);
       const context: SignInContext = {
         requestedAt: now(),
-        ip: req.ip,
+        ip,
         clientType: parsed.data.clientType,
         knownDevice: knownDeviceName(parsed.data.deviceId),
         place: geo.place,
@@ -816,13 +826,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         throw e;
       }
       for (const id of superseded) deps.broadcast?.({ type: 'signin.resolved', id });
-      // Behind cloudflared + Caddy req.ip is ::1; the real client is in Cf-Connecting-Ip.
-      const cfIp = req.headers['cf-connecting-ip'];
       deps.logger.info(
         {
           ...SIGNIN_LOG_FIELDS(created.id),
           label: created.label,
-          clientIp: (Array.isArray(cfIp) ? cfIp[0] : cfIp) ?? req.ip,
+          clientIp: ip,
         },
         'sign-in requested',
       );

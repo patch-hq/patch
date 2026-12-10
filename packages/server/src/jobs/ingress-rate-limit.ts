@@ -35,6 +35,7 @@
 // 404s on an unknown job). Those refusals go to the server logger instead.
 
 import type { FastifyRequest } from 'fastify';
+import { clientIp } from '../client-ip.js';
 import type { Logger } from 'pino';
 import { JOB_ID_REGEX, type JobLogs, type WebhookLogEntry } from './logs.js';
 import type { Job, JobsInterface } from './types.js';
@@ -76,7 +77,7 @@ export function ingressRateLimit(deps: IngressRateLimitDeps): {
   return {
     max: INGRESS_RATE_LIMIT_MAX,
     timeWindow: INGRESS_RATE_LIMIT_WINDOW,
-    keyGenerator: (req) => `${jobIdOf(req)}|${req.ip}`,
+    keyGenerator: (req) => `${jobIdOf(req)}|${clientIp(req)}`,
     errorResponseBuilder: (req, context) => {
       const jobId = jobIdOf(req);
       const job = JOB_ID_REGEX.test(jobId) ? deps.jobs.get(jobId) : undefined;
@@ -93,7 +94,7 @@ export function ingressRateLimit(deps: IngressRateLimitDeps): {
         });
       } else {
         deps.logger.warn(
-          { jobId, ip: req.ip, url: req.url },
+          { jobId, ip: clientIp(req), url: req.url },
           'webhook ingress: rate limited (no job in scope — not written to a per-job log)',
         );
       }

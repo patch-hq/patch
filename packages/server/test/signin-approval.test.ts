@@ -251,21 +251,25 @@ describe('SignInRequestStore', () => {
       issuedAt: 1,
       deviceId: 'device-known',
     });
+    const located: string[] = [];
     const { app } = await buildAll({
       logger: false,
       registry,
       hostLink: new InProcessHostLink(),
-      locateIp: async () => ({
-        place: {
-          city: 'Bristol',
-          region: 'England',
-          country: 'United Kingdom',
-          latitude: 51.45,
-          longitude: -2.58,
-          network: 'Example ISP',
-          timezone: 'Europe/London',
-        },
-      }),
+      locateIp: async (ip: string) => {
+        located.push(ip);
+        return {
+          place: {
+            city: 'Bristol',
+            region: 'England',
+            country: 'United Kingdom',
+            latitude: 51.45,
+            longitude: -2.58,
+            network: 'Example ISP',
+            timezone: 'Europe/London',
+          },
+        };
+      },
     });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
@@ -278,8 +282,10 @@ describe('SignInRequestStore', () => {
         method: 'POST',
         url: '/api/auth/signin/request',
         payload: { clientType: 'surface-web', deviceId: 'device-known', label: 'Chrome on Mac' },
-        remoteAddress: '198.51.100.9',
+        remoteAddress: '::1',
+        headers: { 'cf-connecting-ip': '198.51.100.9', 'x-forwarded-for': '192.0.2.99' },
       });
+      expect(located).toEqual(['198.51.100.9']);
       const pending = await app.inject({
         method: 'GET',
         url: '/api/auth/signin/pending',

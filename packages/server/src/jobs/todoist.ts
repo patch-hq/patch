@@ -14,6 +14,7 @@
 // base64-encoded in `X-Todoist-Hmac-SHA256`.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { clientIp } from '../client-ip.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { evaluateFilter, filterContext, FilterError } from './filter.js';
@@ -210,13 +211,13 @@ export function registerTodoistRoutes(app: FastifyInstance, deps: TodoistIngress
         // NO FALLBACK: nothing configured to verify against refuses rather
         // than accepting unverified posts (spec/08 § Shared ingress).
         deps.logger.error(
-          { ip: req.ip },
+          { ip: clientIp(req) },
           'todoist: refused — no todoist webhook job with a secret, cannot verify the signature',
         );
         return reply.code(503).send({ error: 'no todoist webhook job with a secret configured' });
       }
       if (!sig) {
-        deps.logger.warn({ ip: req.ip }, 'todoist (shared): missing signature header');
+        deps.logger.warn({ ip: clientIp(req) }, 'todoist (shared): missing signature header');
         return reply.code(401).send({ error: 'missing x-todoist-hmac-sha256' });
       }
       const matches = (secret: string | undefined): boolean =>
@@ -225,7 +226,7 @@ export function registerTodoistRoutes(app: FastifyInstance, deps: TodoistIngress
         (j) => j.trigger.type === 'webhook' && matches(j.trigger.secret),
       );
       if (targets.length === 0) {
-        deps.logger.warn({ ip: req.ip }, 'todoist (shared): signature rejected');
+        deps.logger.warn({ ip: clientIp(req) }, 'todoist (shared): signature rejected');
         return reply.code(401).send({ error: 'signature rejected' });
       }
       const payload = filterContext(nowMs(), req.body as unknown);

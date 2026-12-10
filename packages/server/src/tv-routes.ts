@@ -64,22 +64,18 @@ export function registerTvRoutes(
     if (!(await guard(req))) return reply.code(401).send({ error: 'unauthenticated' });
     const body = BedtimeBody.safeParse(req.body);
     if (!body.success) {
-      return reply
-        .code(400)
-        .send({
-          error: 'invalid_input',
-          message: 'start is a time like 22:00; end is a time or null',
-        });
+      return reply.code(400).send({
+        error: 'invalid_input',
+        message: 'start is a time like 22:00; end is a time or null',
+      });
     }
     try {
       deps.tv.setBedtime(body.data.start, body.data.end);
     } catch (err) {
-      return reply
-        .code(400)
-        .send({
-          error: 'invalid_input',
-          message: err instanceof Error ? err.message : String(err),
-        });
+      return reply.code(400).send({
+        error: 'invalid_input',
+        message: err instanceof Error ? err.message : String(err),
+      });
     }
     return { ok: true };
   });
@@ -92,12 +88,10 @@ export function registerTvRoutes(
     try {
       deps.tv.setPin(body.data.pin);
     } catch (err) {
-      return reply
-        .code(400)
-        .send({
-          error: 'invalid_input',
-          message: err instanceof Error ? err.message : String(err),
-        });
+      return reply.code(400).send({
+        error: 'invalid_input',
+        message: err instanceof Error ? err.message : String(err),
+      });
     }
     return { ok: true };
   });
