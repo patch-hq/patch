@@ -76,7 +76,9 @@ import { ServerQueue } from './server-queue.js';
 import { registerManagerFinishedRoutes } from './manager-finished-routes.js';
 import { ThreadRotator } from './thread-rotation.js';
 import { type HostLink, InboundHostLink } from './host-link.js';
-import { WsHub } from './ws-hub.js';
+import type { WsHub } from './ws-hub.js';
+import { createWsHub } from './ws/index.js';
+import { SurfaceConnections } from './areas/connections.js';
 import { IngressReader } from './wire-ingress.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import type { GeoResult } from './ip-geo.js';
@@ -840,13 +842,12 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // Same dataDir resolution as the jobs subsystem: absent one (a test that
   // injects a bare registry with no disk), there is nowhere to persist
   // settings, so there is no store and the defaults stand.
-  let broadcastSettings: (event: WireEvent) => void = () => undefined;
   const accountSettings = jobChatLinksDataDir
     ? new SharedSettingsService({
         dataDir: jobChatLinksDataDir,
         sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
         onlineHostIds: () => hostLink.onlineHostIds(),
-        broadcast: (event) => broadcastSettings(event),
+        broadcast: (event) => void connections.sendToAll(event),
         hostName: (hostId) => registry.hostLabel(hostId),
         ...(opts.validateClaudeToken ? { validateClaude: opts.validateClaudeToken } : {}),
         ...(opts.validateOpenAIKey ? { validateOpenAIKey: opts.validateOpenAIKey } : {}),
@@ -970,6 +971,10 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // announcement waits here, by session, until the device joins its session.
   let deviceControl: DeviceControlHandle | undefined;
   const pendingDeviceSpeech = new Map<string, string>();
+  const connections = new SurfaceConnections({
+    logger: log.child({ component: 'ws-hub' }),
+    presence,
+  });
   const notificationRouter = new NotificationRouter({
     announce: (a) => deviceControl?.announce(a) ?? 0,
     logger: log.child({ component: 'notification-router' }),
@@ -977,7 +982,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     presence,
     deviceLevel: (surfaceId) =>
       (accountSettings?.current() ?? DEFAULT_SETTINGS).deviceNotifications[surfaceId],
-    wsHub: undefined as unknown as WsHub, // backfilled below
+    connections,
     dataDir: notificationsDataDir,
     pushBackend,
     isChatSnoozed: (chatId) => {
@@ -987,14 +992,13 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
   });
 
-  // spec/09 § bell — what agents sent, with read state. `wsHub` is backfilled
-  // below, so the change broadcast reads it lazily.
-  let broadcastNotifications: (unread: number) => void = () => undefined;
+  // spec/09 § bell — what agents sent, with read state.
   const notificationLog = new NotificationLog({
     ...(notificationsDataDir ? { dataDir: notificationsDataDir } : {}),
     logger: log.child({ component: 'notification-log' }),
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
-    onChange: (snap) => broadcastNotifications(snap.unread),
+    onChange: (snap) =>
+      void connections.sendToAll({ type: 'notifications.changed', unread: snap.unread }),
   });
 
   notificationLogRef = notificationLog;
@@ -1023,7 +1027,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   const callOrchestrator = new CallOrchestrator({
     logger: log.child({ component: 'call-orchestrator' }),
-    wsHub: undefined as unknown as WsHub, // backfilled below
+    connections,
     router: notificationRouter,
     isChatSnoozed: (chatId) => {
       const until = chatRegistry.get(chatId)?.snoozedUntil ?? null;
@@ -1068,70 +1072,70 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // served below, and read by the hub to bring connecting hosts in step.
   const downloadsDir = process.env.PATCH_DOWNLOADS_DIR ?? '/app/downloads';
 
-  const wsHub = (wsHubRef = new WsHub({
-    hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),
-    onHostSleep: (hostId, asleep) => hostHealth.noteAsleep(hostId, asleep),
-    logger: log.child({ component: 'ws-hub' }),
-    onChatLinkLost: (chatId) => chatCompletionNotifier.hostLinkLost(chatId),
-    ...(accountSettings ? { sharedSettings: () => accountSettings.changedEvent() } : {}),
-    timersSnapshot: () => ({ type: 'timers.changed', timers: timers.list() }),
-    cardsSnapshot: () => ({ type: 'cards.changed', cards: screens.allCards() }),
-    registry,
-    presence,
-    hostLink,
-    chatRegistry,
-    activity: activityLog,
-    ...(opts.hostAway !== undefined ? { hostAway: opts.hostAway } : {}),
-    ...(opts.terminalLossWindowMs !== undefined
-      ? { terminalLossWindowMs: opts.terminalLossWindowMs }
-      : {}),
-    queueTracker,
-    serverQueue,
-    chatLogStore,
-    ingest: hostIngest,
-    composerDrafts,
-    viewPosition,
-    speechEngines,
-    newChatDrafts,
-    composerAttachments,
-    newChatAttachments,
-    idGenerator,
-    getAppVersion: () => readServedBundleVersion?.() ?? appBundleVersion,
-    serverVersion: VERSION,
-    autoUpdateHosts: () => updateControl.mayUpdate(),
-    autoContinueInterrupted: () =>
-      (accountSettings?.current() ?? DEFAULT_SETTINGS).autoContinueInterrupted,
-    // Read per connect, not cached: a deploy publishes the host and restarts
-    // this server in one run, but a hand-published host must count too. A
-    // missing or unreadable manifest is null — "nothing published", which the
-    // hub reports as an error for a host that is behind.
-    publishedHost: () => {
-      try {
-        const manifest = JSON.parse(
-          readFileSync(join(downloadsDir, 'host-latest.json'), 'utf8'),
-        ) as { version?: unknown; artifacts?: { target?: unknown }[] };
-        if (typeof manifest.version !== 'string') return null;
-        const targets = (manifest.artifacts ?? [])
-          .map((a) => a.target)
-          .filter((t): t is string => typeof t === 'string');
-        return { version: manifest.version, targets };
-      } catch {
-        return null;
-      }
+  const wsHub = (wsHubRef = createWsHub(
+    {
+      hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),
+      onHostSleep: (hostId, asleep) => hostHealth.noteAsleep(hostId, asleep),
+      logger: log.child({ component: 'ws-hub' }),
+      onChatLinkLost: (chatId) => chatCompletionNotifier.hostLinkLost(chatId),
+      ...(accountSettings ? { sharedSettings: () => accountSettings.changedEvent() } : {}),
+      timersSnapshot: () => ({ type: 'timers.changed', timers: timers.list() }),
+      cardsSnapshot: () => ({ type: 'cards.changed', cards: screens.allCards() }),
+      registry,
+      presence,
+      hostLink,
+      chatRegistry,
+      activity: activityLog,
+      ...(opts.hostAway !== undefined ? { hostAway: opts.hostAway } : {}),
+      ...(opts.terminalLossWindowMs !== undefined
+        ? { terminalLossWindowMs: opts.terminalLossWindowMs }
+        : {}),
+      queueTracker,
+      serverQueue,
+      chatLogStore,
+      ingest: hostIngest,
+      composerDrafts,
+      viewPosition,
+      speechEngines,
+      newChatDrafts,
+      composerAttachments,
+      newChatAttachments,
+      idGenerator,
+      getAppVersion: () => readServedBundleVersion?.() ?? appBundleVersion,
+      serverVersion: VERSION,
+      autoUpdateHosts: () => updateControl.mayUpdate(),
+      autoContinueInterrupted: () =>
+        (accountSettings?.current() ?? DEFAULT_SETTINGS).autoContinueInterrupted,
+      // Read per connect, not cached: a deploy publishes the host and restarts
+      // this server in one run, but a hand-published host must count too. A
+      // missing or unreadable manifest is null — "nothing published", which the
+      // hub reports as an error for a host that is behind.
+      publishedHost: () => {
+        try {
+          const manifest = JSON.parse(
+            readFileSync(join(downloadsDir, 'host-latest.json'), 'utf8'),
+          ) as { version?: unknown; artifacts?: { target?: unknown }[] };
+          if (typeof manifest.version !== 'string') return null;
+          const targets = (manifest.artifacts ?? [])
+            .map((a) => a.target)
+            .filter((t): t is string => typeof t === 'string');
+          return { version: manifest.version, targets };
+        } catch {
+          return null;
+        }
+      },
+      // Only an InboundHostLink can accept a live host socket; a stand-in link has
+      // none, so host hellos are rejected by the gate (no attachHost wired).
+      ...(hostLink instanceof InboundHostLink
+        ? { attachHost: (socket, hostId, o) => hostLink.attach(socket, hostId, o) }
+        : {}),
+      ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
+      ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
+      onCallResponse: (surfaceId, event) => callOrchestrator.handleResponse(surfaceId, event),
     },
-    // Only an InboundHostLink can accept a live host socket; a stand-in link has
-    // none, so host hellos are rejected by the gate (no attachHost wired).
-    ...(hostLink instanceof InboundHostLink
-      ? { attachHost: (socket, hostId, o) => hostLink.attach(socket, hostId, o) }
-      : {}),
-    ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
-    ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
-    onCallResponse: (surfaceId, event) => callOrchestrator.handleResponse(surfaceId, event),
-  }));
+    { connections },
+  ));
 
-  broadcastSettings = (event) => void wsHub.sendToAll(event);
-  broadcastNotifications = (unread) =>
-    void wsHub.sendToAll({ type: 'notifications.changed', unread });
   // Catch the host build being published after this server started — see
   // WsHub.recheckHostVersions. Cheap: one small file read per tick.
   const expireUnreported = () => {
@@ -1182,7 +1186,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     ...(opts.nowMs ? { now: opts.nowMs } : {}),
     onChanged: (all) => {
       deviceControl?.syncTimers(all);
-      void wsHub.sendToAll({ type: 'timers.changed', timers: all });
+      void connections.sendToAll({ type: 'timers.changed', timers: all });
     },
     // A phone that is put away holds no live connection: wake it (spec/16).
     onRing: (t) => void ringPhones(t),
@@ -1206,7 +1210,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     onChanged: (id) => deviceControl?.syncScreen(id),
     onCardsChanged: () => {
       deviceControl?.syncScreens();
-      void wsHub.sendToAll({ type: 'cards.changed', cards: screens.allCards() });
+      void connections.sendToAll({ type: 'cards.changed', cards: screens.allCards() });
     },
     ...(opts.nowMs ? { now: opts.nowMs } : {}),
   });
@@ -1250,14 +1254,10 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     chatLogStore,
   });
 
-  // Backfill the wsHub references on the router + orchestrator (cycle).
-  (notificationRouter as unknown as { deps: { wsHub: WsHub } }).deps.wsHub = wsHub;
-  (callOrchestrator as unknown as { deps: { wsHub: WsHub } }).deps.wsHub = wsHub;
-
   // spec/09 § Chat completion. Subscribed after the chat registry (line ~317),
   // so the mirror it reads the chat's name and status summary from has already
   // applied the very `chat.state` being handled.
-  // Backfilled below for the same reason the wsHub references above are: the
+  // Backfilled below: the
   // jobs store is built much later in this function, while this notifier must
   // subscribe to the host link HERE, after the chat registry. Read through a
   // holder rather than captured, so the notifier always consults the live store.
@@ -1352,7 +1352,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       // Experimental: relay to every connected phone. No confirmation comes
       // back, so a phone that is not connected is said so in the bell rather
       // than dropped.
-      const reached = wsHub.sendToKind('mobile', event);
+      const reached = connections.sendToKind('mobile', event);
       if (reached === 0) {
         log.warn(
           { chatId: event.chatId, kind: event.command.kind },
@@ -2160,7 +2160,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         hostId,
         hostName: hostName.trim(),
       });
-      wsHub.sendToAll({ type: 'host.rename', hostId, hostName: hostName.trim() });
+      connections.sendToAll({ type: 'host.rename', hostId, hostName: hostName.trim() });
       return { ok: true, hosts: wsHub.hosts() };
     });
   }
@@ -2516,7 +2516,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     registry,
     hostLink,
     presence,
-    wsHub,
+    connections,
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     idGenerator,
   });
@@ -2537,7 +2537,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
       internalToken: opts.internalToken,
       idGenerator,
       callOrchestrator,
-      wsHub,
+      connections,
     });
   }
 
@@ -2690,8 +2690,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     ...(accountSettings ? { accountSettings } : {}),
     // A changed default model reaches every host that is up; one that is down
     // is corrected by the `host.host` reconcile when it comes back.
-    terminateSurface: (surfaceId: string) => wsHub.terminateSurface(surfaceId),
-    broadcast: (event) => wsHub.sendToAll(event),
+    terminateSurface: (surfaceId: string) => connections.terminateSurface(surfaceId),
+    broadcast: (event) => connections.sendToAll(event),
     pushSignInRequest: ({ label, place }) =>
       notificationRouter.route({
         type: 'notify',
@@ -2916,7 +2916,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   // ...and tails the account's events the same way (`patch logs`).
   const detachEventsBridge = attachEventsRpcBridge({
     link: hostLink,
-    onBroadcast: (tap) => wsHub.onBroadcast(tap),
+    onBroadcast: (tap) => connections.onBroadcast(tap),
     logger: log.child({ component: 'events-rpc-bridge' }),
   });
 

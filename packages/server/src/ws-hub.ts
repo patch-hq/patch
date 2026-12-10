@@ -49,6 +49,12 @@ import {
   isDeviceSurfaceKind,
   type SurfaceKind as AuthSurfaceKind,
 } from '@patch/auth';
+import {
+  closeSide,
+  serverClose,
+  type ConnectedSurface,
+  type SurfaceConnections,
+} from './areas/connections.js';
 import type { Registry } from './registry.js';
 import type { ActivityLog } from './activity-log.js';
 import type { PresenceTracker, ClientBuildInfo } from './presence.js';
@@ -89,20 +95,6 @@ const AUTH_BUFFER_LIMIT = 50;
 // REFUSED credential, so they are protocol, not server internals. Re-exported
 // here because every existing caller imports them from the hub.
 export { CLOSE_BAD_FRAME, CLOSE_AUTH_FAILED };
-/** Sockets this server closed itself, so a close it hears about can say which side ended it. */
-const closedByServer = new WeakSet<WebSocket>();
-
-function serverClose(socket: WebSocket, code?: number, reason?: string): void {
-  closedByServer.add(socket);
-  socket.close(code, reason);
-}
-
-/** Which side ended a socket: this server, the peer (a close frame), or the transport (none arrived). */
-function closeSide(socket: WebSocket, code: number): 'server' | 'peer' | 'transport' {
-  if (closedByServer.has(socket)) return 'server';
-  return code === 1006 ? 'transport' : 'peer';
-}
-
 /** Requests about a live turn: sent now or not at all, and the sender is told which. */
 const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
   'chat.stop_request',
@@ -120,31 +112,6 @@ type ConnState = 'awaiting-hello' | 'authenticating' | 'authed' | 'daemon' | 'cl
 const HOST_CONN = Symbol('daemon-connection');
 
 export type SurfaceKind = AuthSurfaceKind;
-
-interface ConnectedSurface {
-  socket: WebSocket;
-  accountId: string;
-  surfaceId: string;
-  surfaceKind: SurfaceKind;
-  /**
-   * Chats this surface is actively watching for *detail-level* events
-   * (chat.message / chat.tool_call / chat.tool_result). Populated by
-   * `chat.focus_change {chatId}`. State-level events (chat.spawned /
-   * chat.state / chat.stopped) are always fanned out per spec/04.
-   *
-   * A history request adds the chatId too, so a surface that reads a chat's
-   * history doesn't have to also `chat.focus_change` first.
-   */
-  watchedChats: Set<string>;
-  /**
-   * The chats the device follows on the account feed (`feed.resume` /
-   * `feed.follow`, spec/03 § Account feed). Always a subset of
-   * `watchedChats`; `chat.focus_change {chatId: null}` drops what the device
-   * merely had open, not what it follows. Absent until the device resumes
-   * the feed.
-   */
-  followedChats?: Set<string>;
-}
 
 /**
  * Detail-level chat events that surfaces must explicitly subscribe to via
@@ -354,24 +321,6 @@ export class WsHub {
     log.warn(fields, 'hello rejected: client too old');
   }
 
-  /**
-   * surfaceId → EVERY live socket authed as that surface.
-   *
-   * A surface can hold MORE THAN ONE connection at a time: the desktop app
-   * opens extra windows (`/app/sidebar-window`, the tray popover) that auth
-   * with the SAME surface credential. This used to be `surfaceId → conn`,
-   * last-writer-wins — and that silently broke the first window: the second
-   * connection evicted it from the map, then the second window's `close`
-   * deleted the entry that (by then) belonged to nobody, leaving the FIRST
-   * socket alive but unroutable. Its uplink still worked (`chat.input` kept
-   * arriving) and heartbeats still pong'd on the socket directly, so nothing
-   * on either side noticed — while every downstream event addressed to the
-   * surface was dropped, and the chat sat on "Sending…" forever.
-   *
-   * So: a SET, fanned out to on every send, from which `close` removes only
-   * the socket that actually closed.
-   */
-  private readonly surfaces = new Map<string, Set<ConnectedSurface>>();
   private hostStatusUnsub: (() => void) | null = null;
   private statusUnsub: (() => void) | null = null;
   private hostEventUnsub: (() => void) | null = null;
@@ -715,7 +664,7 @@ export class WsHub {
     const cutoff = Date.now() - 60_000;
     for (const sent of list) {
       if (sent.at < cutoff) continue;
-      this.sendToConns(sent.surfaceId, {
+      this.connections.sendToSurface(sent.surfaceId, {
         type: 'chat.error',
         chatId: sent.chatId,
         error: {
@@ -731,7 +680,7 @@ export class WsHub {
   private announceHostStatus(hostId: string, status: 'online' | 'offline'): void {
     const ev: WireEvent =
       status === 'online' ? { type: 'host.online', hostId } : this.hostOfflineEvent(hostId);
-    for (const conn of this.allConns()) {
+    for (const conn of this.connections.allConns()) {
       conn.socket.send(encode(ev));
     }
     // Hosts need the roster too: an agent's cross-chat call naming another
@@ -901,7 +850,7 @@ export class WsHub {
   broadcastChatState(event: Extract<WireEvent, { type: 'chat.state' }>): void {
     this.noteStatus(event.chatId, event.chatStatus?.state);
     const wire = encode(event);
-    for (const conn of this.allConns()) conn.socket.send(wire);
+    for (const conn of this.connections.allConns()) conn.socket.send(wire);
   }
 
   /** The label the server's own sends to a host carry, in place of a surface's. */
@@ -928,7 +877,10 @@ export class WsHub {
     return true;
   }
 
-  constructor(private readonly deps: WsHubDeps) {
+  constructor(
+    private readonly deps: WsHubDeps,
+    private readonly connections: SurfaceConnections,
+  ) {
     this.hostAway = new HostAway({
       timers: deps.hostAway,
       isLinkUp: (hostId) => deps.hostLink.isOnline(hostId),
@@ -1103,28 +1055,7 @@ export class WsHub {
     this.newChatDraftsUnsub?.();
     this.composerAttachmentsUnsub?.();
     this.newChatAttachmentsUnsub?.();
-    for (const conn of this.allConns()) {
-      try {
-        serverClose(conn.socket, CLOSE_SERVER_RESTARTING, restartingReason(restartTarget));
-      } catch {
-        // ignore — socket already gone
-        // (intentional swallow during teardown only)
-      }
-    }
-    this.surfaces.clear();
-  }
-
-  // ---- surface socket registry ----
-
-  /** Every live surface socket, across every surfaceId. */
-  private *allConns(): Generator<ConnectedSurface> {
-    for (const conns of this.surfaces.values()) yield* conns;
-  }
-
-  /** Live sockets for one surface (a snapshot — safe to send while iterating). */
-  private connsFor(surfaceId: string): ConnectedSurface[] {
-    const conns = this.surfaces.get(surfaceId);
-    return conns ? [...conns] : [];
+    this.connections.closeAll(CLOSE_SERVER_RESTARTING, restartingReason(restartTarget));
   }
 
   /** Note a device was heard from. A time that cannot be saved is logged, never thrown. */
@@ -1136,49 +1067,6 @@ export class WsHub {
         'ws-hub: could not save when this device was last used',
       );
     }
-  }
-
-  private addConn(conn: ConnectedSurface): void {
-    let conns = this.surfaces.get(conn.surfaceId);
-    if (!conns) {
-      conns = new Set();
-      this.surfaces.set(conn.surfaceId, conns);
-    }
-    conns.add(conn);
-  }
-
-  /** Remove one socket. Returns true when it was the surface's LAST one. */
-  private removeConn(conn: ConnectedSurface): boolean {
-    const conns = this.surfaces.get(conn.surfaceId);
-    if (!conns) return false;
-    conns.delete(conn);
-    if (conns.size > 0) return false;
-    this.surfaces.delete(conn.surfaceId);
-    return true;
-  }
-
-  /**
-   * Send to every live socket of one surface. Returns the number reached — 0
-   * means the surface is genuinely gone (its windows all closed), which is the
-   * only case in which an addressed event may be dropped.
-   */
-  private sendToConns(surfaceId: string, event: WireEvent): number {
-    const conns = this.connsFor(surfaceId);
-    if (conns.length === 0) return 0;
-    const wire = encode(event);
-    let sent = 0;
-    for (const conn of conns) {
-      try {
-        conn.socket.send(wire);
-        sent++;
-      } catch (err) {
-        this.deps.logger.error(
-          { err: (err as Error).message, type: event.type, surfaceId },
-          'failed to send addressed event to surface socket',
-        );
-      }
-    }
-    return sent;
   }
 
   // ---- connection lifecycle ----
@@ -1317,7 +1205,7 @@ export class WsHub {
               // the hello had gone on to register a surface, the close handler
               // missed it (it ran first): undo that here, or the surface reads
               // as online for ever.
-              if (conn && conn !== HOST_CONN && this.removeConn(conn)) {
+              if (conn && conn !== HOST_CONN && this.connections.removeConn(conn)) {
                 this.deps.presence.offline(conn.accountId, conn.surfaceId);
               }
               return;
@@ -1399,7 +1287,7 @@ export class WsHub {
       state = 'closed';
       if (authed) {
         const conn = authed;
-        const lastForSurface = this.removeConn(conn);
+        const lastForSurface = this.connections.removeConn(conn);
         log.info({ surfaceId: conn.surfaceId, lastForSurface, ...closeInfo }, 'ws close');
         // Presence goes offline only when the surface's LAST socket goes: a
         // second window closing must not mark the whole surface offline (nor,
@@ -1532,7 +1420,7 @@ export class WsHub {
       surfaceKind: claims.surface_kind as ConnectedSurface['surfaceKind'],
       watchedChats: new Set(),
     };
-    this.addConn(conn);
+    this.connections.addConn(conn);
     this.noteSeen(claims.surface_id);
     // Record the client's self-reported build alongside presence, so
     // `GET /api/version` can report what each DEVICE is running (spec/11 §
@@ -1891,7 +1779,7 @@ export class WsHub {
     const updated = this.withServerOwnedHostFields(cached);
     this.lastHostReport.set(hostId, cached);
     const wire = encode(updated);
-    for (const conn of this.allConns()) conn.socket.send(wire);
+    for (const conn of this.connections.allConns()) conn.socket.send(wire);
   }
 
   // ---- surface → host ----
@@ -1921,7 +1809,7 @@ export class WsHub {
         'could not save a message for the host; refusing it',
       );
       if (chatId === undefined) return;
-      this.sendToConns(conn.surfaceId, {
+      this.connections.sendToSurface(conn.surfaceId, {
         type: 'chat.error',
         chatId,
         error: {
@@ -1944,8 +1832,8 @@ export class WsHub {
     const status = this.deps.chatRegistry.get(chatId)?.chatStatus;
     if (status?.state !== 'failed' || status.reason !== 'held_message_expired') return;
     const state = this.deps.chatRegistry.stateEventFor(chatId);
-    if (state) this.sendToConns(conn.surfaceId, state);
-    this.sendToConns(conn.surfaceId, {
+    if (state) this.connections.sendToSurface(conn.surfaceId, state);
+    this.connections.sendToSurface(conn.surfaceId, {
       type: 'chat.error',
       chatId,
       error: { code: 'held_message_expired', message: status.message ?? 'A held message expired.' },
@@ -2270,7 +2158,7 @@ export class WsHub {
             { chatId: event.chatId, seq: event.seq, type: event.type },
             'fork refused: no fork point for this seq in the record',
           );
-          this.sendToConns(conn.surfaceId, {
+          this.connections.sendToSurface(conn.surfaceId, {
             type: 'chat.error',
             chatId: event.chatId,
             error: {
@@ -2351,7 +2239,7 @@ export class WsHub {
           typeof event.chatId === 'string' &&
           LIVE_CHAT_REQUESTS.has(event.type)
         ) {
-          this.sendToConns(conn.surfaceId, {
+          this.connections.sendToSurface(conn.surfaceId, {
             type: 'chat.error',
             chatId: event.chatId,
             error: {
@@ -2770,7 +2658,7 @@ export class WsHub {
     // What surfaces are about to see, for the host-link event relay. Addressed
     // (per-surface) frames are not account events and are not tapped.
     if (!('forSurfaceId' in event)) {
-      for (const tap of this.eventTaps) tap(event);
+      this.connections.tap(event);
     }
     // Addressed events: route only to the requesting surface.
     if (
@@ -2780,8 +2668,8 @@ export class WsHub {
       const targetId = (event as { forSurfaceId: string }).forSurfaceId;
       const { forSurfaceId: _strip, ...rest } = event as WireEvent & { forSurfaceId?: string };
       void _strip;
-      const sent = this.sendToConns(targetId, rest as WireEvent);
-      if (sent === 0) {
+      const delivered = this.connections.sendToSurface(targetId, rest as WireEvent);
+      if (!delivered) {
         // An addressed event with nowhere to go. A surface that disconnects
         // while its request is in flight (phone backgrounded, tab closed) is
         // routine, and it resyncs on reconnect — that is a warning. The one
@@ -2792,7 +2680,7 @@ export class WsHub {
           {
             type: event.type,
             targetId,
-            connectedSurfaceIds: Array.from(this.surfaces.keys()),
+            connectedSurfaceIds: this.connections.connectedSurfaceIds(),
           },
           'addressed event undeliverable: no live socket for surface; dropping',
         );
@@ -2805,7 +2693,7 @@ export class WsHub {
       const isDetail = DETAIL_LEVEL_EVENT_TYPES.has(event.type);
       const wire = encode(event);
       let fanout = 0;
-      for (const conn of this.allConns()) {
+      for (const conn of this.connections.allConns()) {
         if (isDetail && !conn.watchedChats.has(chatId)) continue;
         conn.socket.send(wire);
         fanout++;
@@ -2819,7 +2707,7 @@ export class WsHub {
 
     // Account-scoped (notifications, daemon.online/offline, etc.)
     const wire = encode(event);
-    for (const conn of this.allConns()) {
+    for (const conn of this.connections.allConns()) {
       conn.socket.send(wire);
     }
   }
@@ -2832,93 +2720,31 @@ export class WsHub {
   // ---- introspection (used by /api/presence) ----
 
   connectedSurfaceIds(): string[] {
-    return Array.from(this.surfaces.keys());
+    return this.connections.connectedSurfaceIds();
   }
 
-  /** Public: list connected surfaces with their kinds. Used by notification router. */
   listConnectedSurfaces(): { surfaceId: string; accountId: string; surfaceKind: string }[] {
-    return Array.from(this.surfaces.values(), (conns) => [...conns][0]!).map((c) => ({
-      surfaceId: c.surfaceId,
-      accountId: c.accountId,
-      surfaceKind: c.surfaceKind,
-    }));
+    return this.connections.listConnectedSurfaces();
   }
 
-  /**
-   * spec/10 ## Revocation — terminate a live WebSocket for a revoked surface.
-   * Sends `auth.revoked` then closes with CLOSE_AUTH_FAILED. The registry
-   * record is the source of truth for revocation (set before this is called);
-   * this severs any currently-open socket so the surface can't keep relaying.
-   * Returns true if a live connection was found and closed.
-   */
-  terminateSurface(surfaceId: string, reason = 'surface revoked'): boolean {
-    const conns = this.connsFor(surfaceId);
-    if (conns.length === 0) return false;
-    // EVERY window of a revoked surface is severed, not just the newest.
-    for (const conn of conns) {
-      try {
-        conn.socket.send(encode({ type: 'auth.revoked', reason }));
-      } catch {
-        // ignore — closing anyway
-      }
-      try {
-        serverClose(conn.socket, CLOSE_AUTH_FAILED, reason);
-      } catch {
-        // ignore — socket may already be gone
-      }
-    }
-    // `close` handler removes from surfaces + presence; do it eagerly too so a
-    // synchronous caller observes the removal immediately.
-    this.surfaces.delete(surfaceId);
-    this.deps.presence.offline(conns[0]!.accountId, surfaceId);
-    return true;
+  terminateSurface(surfaceId: string, reason?: string): boolean {
+    return this.connections.terminateSurface(surfaceId, reason);
   }
 
-  /** Send an event to a single surface by id. Returns true if delivered. */
   sendToSurface(surfaceId: string, event: WireEvent): boolean {
-    return this.sendToConns(surfaceId, event) > 0;
+    return this.connections.sendToSurface(surfaceId, event);
   }
 
-  /**
-   * Send to all surfaces whose kind is in `surfaceKinds`. Returns count
-   * delivered. Used by the call orchestrator (group 12 DX-3) so only
-   * ringer-capable surfaces (mobile + desktop per spec/09) receive
-   * `chat.call_request` — terminal/web/voice-device sit out of the ring.
-   */
   sendToKinds(surfaceKinds: ReadonlySet<SurfaceKind>, event: WireEvent): number {
-    let count = 0;
-    const wire = encode(event);
-    for (const conn of this.allConns()) {
-      if (!surfaceKinds.has(conn.surfaceKind)) continue;
-      try {
-        conn.socket.send(wire);
-        count++;
-      } catch {
-        // ignore write failures — caller does its own retry/log
-      }
-    }
-    return count;
+    return this.connections.sendToKinds(surfaceKinds, event);
   }
 
-  /** Send to all surfaces of a given kind. Returns count delivered. */
   sendToKind(
     surfaceKind: string,
     event: WireEvent,
     allow?: (surfaceId: string) => boolean,
   ): number {
-    let count = 0;
-    const wire = encode(event);
-    for (const conn of this.allConns()) {
-      if (conn.surfaceKind !== surfaceKind) continue;
-      if (allow && !allow(conn.surfaceId)) continue;
-      try {
-        conn.socket.send(wire);
-        count++;
-      } catch {
-        // ignore write failures — caller does its own retry/log
-      }
-    }
-    return count;
+    return this.connections.sendToKind(surfaceKind, event, allow);
   }
 
   /**
@@ -2952,26 +2778,11 @@ export class WsHub {
     for (const hostId of this.registeredHostIds()) this.republishHost(hostId);
   }
 
-  private readonly eventTaps = new Set<(event: WireEvent) => void>();
-
-  /** Observe every account-scoped event headed for surfaces. Returns unsub. */
   onBroadcast(tap: (event: WireEvent) => void): () => void {
-    this.eventTaps.add(tap);
-    return () => this.eventTaps.delete(tap);
+    return this.connections.onBroadcast(tap);
   }
 
-  /** Send to all connected surfaces. Returns count delivered. */
   sendToAll(event: WireEvent): number {
-    let count = 0;
-    const wire = encode(event);
-    for (const conn of this.allConns()) {
-      try {
-        conn.socket.send(wire);
-        count++;
-      } catch {
-        // ignore
-      }
-    }
-    return count;
+    return this.connections.sendToAll(event);
   }
 }

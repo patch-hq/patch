@@ -51,7 +51,7 @@ async function setup(): Promise<{
     registry,
     hostLink: new InProcessHostLink(),
     presence,
-    wsHub: wsHub as never,
+    connections: wsHub as never,
     idGenerator: () => 'id1',
   });
   presence.online(accountId, 'desk', 'desktop', 1000);

@@ -61,7 +61,7 @@ function harness(): {
     logger: pino({ level: 'silent' }),
     registry,
     presence,
-    wsHub: {
+    connections: {
       broadcast: () => {},
       broadcastToClientTypes: () => {},
       sendToKind: toast,

@@ -10,11 +10,11 @@ import { Writable } from 'node:stream';
 import pino from 'pino';
 import type WebSocket from 'ws';
 import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
-import { WsHub } from '../src/ws-hub.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { newHub } from './helpers/new-hub.js';
 
 class FakeSocket extends EventEmitter {
   closed: { code?: number; reason?: string }[] = [];
@@ -36,7 +36,7 @@ describe('client too old', () => {
     });
     const registry = Registry.load(mkdtempSync(join(tmpdir(), 'patch-too-old-')));
     registry.bootstrapAccount();
-    const hub = new WsHub({
+    const hub = newHub({
       logger: pino({ level: 'info' }, sink),
       registry,
       presence: new PresenceTracker(),

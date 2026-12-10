@@ -25,11 +25,11 @@ import pino from 'pino';
 import type WebSocket from 'ws';
 import { encode, type WireEvent } from '@patch/wire';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { WsHub } from '../src/ws-hub.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { newHub } from './helpers/new-hub.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -55,7 +55,7 @@ describe('WsHub — onConnect low-level edge cases', () => {
   it('closes 4401 when the first frame is not hello', () => {
     const registry = Registry.load(makeDir());
     registry.bootstrapAccount();
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -74,7 +74,7 @@ describe('WsHub — onConnect low-level edge cases', () => {
   it('logs but does not throw on a raw socket error event', () => {
     const registry = Registry.load(makeDir());
     registry.bootstrapAccount();
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -92,7 +92,7 @@ describe('WsHub — onConnect low-level edge cases', () => {
   it('closeOnce swallows a throwing socket.close() (malformed-frame path)', () => {
     const registry = Registry.load(makeDir());
     registry.bootstrapAccount();
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -130,7 +130,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       expiresAt: 1_000_000 + 3600,
     });
     let calls = 0;
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -184,7 +184,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       }
       return originalIsRevoked(id);
     };
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -229,7 +229,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       label: 'browser',
     });
     const presence = new PresenceTracker();
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence,
@@ -277,7 +277,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
     registry.isRevoked = (): boolean => {
       throw new Error('unexpected registry failure');
     };
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -327,7 +327,7 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
       label: 'browser',
     });
     const hostLink = new InProcessHostLink();
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -378,7 +378,7 @@ describe('WsHub — onCallResponse configured (true branch)', () => {
     const registry = Registry.load(makeDir());
     registry.bootstrapAccount();
     const received: Array<{ surfaceId: string; event: WireEvent }> = [];
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -418,7 +418,7 @@ describe('WsHub — onHostEvent forSurfaceId success path', () => {
   it('routes a forSurfaceId-tagged event to the matching connected surface, stripping the tag', () => {
     const registry = Registry.load(makeDir());
     registry.bootstrapAccount();
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -437,10 +437,7 @@ describe('WsHub — onHostEvent forSurfaceId success path', () => {
       surfaceKind: 'web' as const,
       watchedChats: new Set<string>(),
     };
-    (hub as unknown as { surfaces: Map<string, Set<unknown>> }).surfaces.set(
-      'srf-target',
-      new Set([fakeConn]),
-    );
+    hub['connections'].addConn(fakeConn as never);
     (hub as unknown as { onHostEvent: (event: WireEvent) => void }).onHostEvent({
       type: 'chat.input_ack',
       chatId: 'chat-1',
@@ -457,7 +454,7 @@ describe('WsHub — shutdown() defensive catch branch', () => {
   it('swallows a throwing socket.close() while tearing down connected surfaces', () => {
     const registry = Registry.load(makeDir());
     registry.bootstrapAccount();
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -477,10 +474,7 @@ describe('WsHub — shutdown() defensive catch branch', () => {
       surfaceKind: 'web' as const,
       watchedChats: new Set<string>(),
     };
-    (hub as unknown as { surfaces: Map<string, Set<unknown>> }).surfaces.set(
-      'srf-shutdown',
-      new Set([fakeConn]),
-    );
+    hub['connections'].addConn(fakeConn as never);
     expect(() => hub.shutdown()).not.toThrow();
   });
 });
@@ -499,7 +493,7 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
       label: 'browser',
     });
     const hostLink = new InProcessHostLink();
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -559,7 +553,7 @@ describe('WsHub — terminateSurface defensive catch branches', () => {
     registry.bootstrapAccount();
     const presence = new PresenceTracker();
     presence.online('acc', 'srf-term', 'web', 1000);
-    const hub = new WsHub({
+    const hub = newHub({
       logger: silentLogger,
       registry,
       presence,
@@ -581,10 +575,7 @@ describe('WsHub — terminateSurface defensive catch branches', () => {
       surfaceKind: 'web' as const,
       watchedChats: new Set<string>(),
     };
-    (hub as unknown as { surfaces: Map<string, Set<unknown>> }).surfaces.set(
-      'srf-term',
-      new Set([fakeConn]),
-    );
+    hub['connections'].addConn(fakeConn as never);
     expect(hub.terminateSurface('srf-term')).toBe(true);
     expect(hub.connectedSurfaceIds()).not.toContain('srf-term');
   });

@@ -17,7 +17,8 @@ import type {
 } from '@patch/wire';
 import type { NotificationRouter } from './router.js';
 import type { SpeakTarget } from '../presence.js';
-import type { SurfaceKind, WsHub } from '../ws-hub.js';
+import type { SurfaceKind } from '@patch/auth';
+import type { SurfaceConnections } from '../areas/connections.js';
 
 /**
  * Group 12 (DX-3): only ringer-capable surfaces (mobile + desktop per spec/09)
@@ -42,7 +43,7 @@ export interface CallState {
 
 export interface CallOrchestratorDeps {
   logger: Logger;
-  wsHub: WsHub;
+  connections: SurfaceConnections;
   router: NotificationRouter;
   /** Default 30000. */
   timeoutMs?: number;
@@ -112,7 +113,7 @@ export class CallOrchestrator {
     if (this.deps.isChatSnoozed?.(event.chatId)) {
       state.status = 'timeout';
       const ev: ChatCallTimeoutEvent = { type: 'chat.call_timeout', callId };
-      this.deps.wsHub.sendToAll(ev);
+      this.deps.connections.sendToAll(ev);
       this.scheduleGc(callId);
       this.deps.logger.info({ callId, chatId: event.chatId }, 'call: not placed, chat is snoozed');
       return callId;
@@ -127,7 +128,7 @@ export class CallOrchestrator {
     if (!agentCalls.canCall && event.speakOnly !== true) {
       state.status = 'declined';
       const ev: ChatCallTimeoutEvent = { type: 'chat.call_timeout', callId };
-      this.deps.wsHub.sendToAll(ev);
+      this.deps.connections.sendToAll(ev);
       this.scheduleGc(callId);
       this.deps.logger.info({ callId, chatId: event.chatId }, 'call: not placed, calls are off');
       return callId;
@@ -146,7 +147,7 @@ export class CallOrchestrator {
           chatId: event.chatId,
           message: event.message,
         };
-        const sent = this.deps.wsHub.sendToSurface(target.surfaceId, speak);
+        const sent = this.deps.connections.sendToSurface(target.surfaceId, speak);
         this.deps.logger.info(
           { callId, chatId: event.chatId, surfaceId: target.surfaceId, sent, why: target.evidence },
           sent
@@ -192,7 +193,7 @@ export class CallOrchestrator {
         autoAnswer: true,
         ...(event.message !== undefined ? { message: event.message } : {}),
       };
-      this.deps.wsHub.sendToKinds(PHONE_KINDS, answer);
+      this.deps.connections.sendToKinds(PHONE_KINDS, answer);
       try {
         await this.deps.router.route({
           type: 'notify',
@@ -221,7 +222,7 @@ export class CallOrchestrator {
     };
     // Ringer-only fanout (mobile + desktop). Other surfaces still receive
     // chat.call_winner / chat.call_timeout below to clear any UI state.
-    this.deps.wsHub.sendToKinds(RINGER_KINDS, ring);
+    this.deps.connections.sendToKinds(RINGER_KINDS, ring);
 
     const desktopNotify: NotifyEvent = {
       type: 'notify',
@@ -302,7 +303,7 @@ export class CallOrchestrator {
         callId: event.callId,
         acceptedSurfaceId: surfaceId,
       };
-      this.deps.wsHub.sendToAll(winner);
+      this.deps.connections.sendToAll(winner);
       this.deps.logger.info(
         { callId: event.callId, surfaceId, chatId: state.chatId },
         'call: accepted',
@@ -327,7 +328,7 @@ export class CallOrchestrator {
     state.status = 'timeout';
     if (state.timeoutHandle) clearTimeout(state.timeoutHandle);
     const ev: ChatCallTimeoutEvent = { type: 'chat.call_timeout', callId };
-    this.deps.wsHub.sendToAll(ev);
+    this.deps.connections.sendToAll(ev);
     // Fallback push.
     const fallback: NotifyEvent = {
       type: 'notify',

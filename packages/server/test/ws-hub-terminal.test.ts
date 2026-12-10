@@ -17,6 +17,7 @@ import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { newHub } from './helpers/new-hub.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -42,7 +43,7 @@ function makeHub(extra: { terminalLossWindowMs?: number } = {}): {
   // registered (spec/03 § Host events) — so the fixture registers it.
   registry.setDaemonKey({ hostId: 'd1', publicKey: account.userPublicKey, issuedAt: 1 });
   const link = new InProcessHostLink();
-  const hub = new WsHub({
+  const hub = newHub({
     logger: silentLogger,
     registry,
     presence: new PresenceTracker(),
@@ -98,10 +99,8 @@ describe('WsHub — terminal frames', () => {
     const { hub, link } = makeHub();
     const a = new FakeSocket();
     const b = new FakeSocket();
-    // @ts-expect-error — private map, seeded directly (no full hello handshake)
-    hub['surfaces'].set('srf-A', new Set([conn('srf-A', a)]));
-    // @ts-expect-error — private map, seeded directly
-    hub['surfaces'].set('srf-B', new Set([conn('srf-B', b)]));
+    hub['connections'].addConn(conn('srf-A', a) as never);
+    hub['connections'].addConn(conn('srf-B', b) as never);
 
     link.emit({
       type: 'patch.terminal.output',
@@ -122,10 +121,8 @@ describe('WsHub — terminal frames', () => {
     const { hub } = makeHub({ terminalLossWindowMs: 40 });
     const a = new FakeSocket();
     const b = new FakeSocket();
-    // @ts-expect-error — private map, seeded directly
-    hub['surfaces'].set('srf-A', new Set([conn('srf-A', a)]));
-    // @ts-expect-error — private map, seeded directly
-    hub['surfaces'].set('srf-B', new Set([conn('srf-B', b)]));
+    hub['connections'].addConn(conn('srf-A', a) as never);
+    hub['connections'].addConn(conn('srf-B', b) as never);
     // @ts-expect-error — private method, direct unit coverage
     hub['handleSurfaceEvent'](
       conn('srf-A', a),
@@ -150,8 +147,7 @@ describe('WsHub — terminal frames', () => {
     const exitsOf = (sock: FakeSocket) =>
       sock.sent.map((m) => decode(Buffer.from(m))).filter((e) => e.type === 'patch.terminal.exit');
     const openPty = (hub: WsHub, sock: FakeSocket): void => {
-      // @ts-expect-error — private map, seeded directly
-      hub['surfaces'].set('srf-A', new Set([conn('srf-A', sock)]));
+      hub['connections'].addConn(conn('srf-A', sock) as never);
       // @ts-expect-error — private method, direct unit coverage
       hub['handleSurfaceEvent'](
         conn('srf-A', sock),

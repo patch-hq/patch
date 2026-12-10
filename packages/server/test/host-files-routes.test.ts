@@ -380,18 +380,12 @@ describe('host files routes', () => {
     const { built } = await boot(link);
     try {
       const sent: string[] = [];
-      // @ts-expect-error — seeding a connected surface without a full handshake
-      built.wsHub['surfaces'].set(
-        'srf-phone',
-        new Set([
-          {
-            socket: { send: (d: string) => sent.push(d), close: () => undefined },
-            surfaceId: 'srf-phone',
-            surfaceKind: 'mobile',
-            watchedChats: new Set(),
-          },
-        ]),
-      );
+      built.wsHub['connections'].addConn({
+        socket: { send: (d: string) => sent.push(d), close: () => undefined },
+        surfaceId: 'srf-phone',
+        surfaceKind: 'mobile',
+        watchedChats: new Set(),
+      } as never);
       link.emit({
         type: 'patch.host_files.response',
         requestId: 'orphan',

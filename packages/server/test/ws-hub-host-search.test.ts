@@ -17,6 +17,7 @@ import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { newHub } from './helpers/new-hub.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -37,7 +38,7 @@ function makeHub(): { hub: WsHub; link: InProcessHostLink } {
   const account = registry.bootstrapAccount();
   registry.setDaemonKey({ hostId: 'd1', publicKey: account.userPublicKey, issuedAt: 1 });
   const link = new InProcessHostLink();
-  const hub = new WsHub({
+  const hub = newHub({
     logger: silentLogger,
     registry,
     presence: new PresenceTracker(),
@@ -103,10 +104,8 @@ describe('WsHub — host search frames', () => {
     const { hub, link } = makeHub();
     const a = new FakeSocket();
     const b = new FakeSocket();
-    // @ts-expect-error — private map, seeded directly (no full hello handshake)
-    hub['surfaces'].set('srf-A', new Set([conn('srf-A', a)]));
-    // @ts-expect-error — private map, seeded directly
-    hub['surfaces'].set('srf-B', new Set([conn('srf-B', b)]));
+    hub['connections'].addConn(conn('srf-A', a) as never);
+    hub['connections'].addConn(conn('srf-B', b) as never);
 
     link.emit({
       type: 'patch.host_search.result',

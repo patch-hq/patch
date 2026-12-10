@@ -10,7 +10,7 @@ import type { ChatSpeakEvent } from '@patch/wire';
 import { PushTokenDeadError, type Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
 import type { PresenceTracker } from '../presence.js';
-import type { WsHub } from '../ws-hub.js';
+import type { SurfaceConnections } from '../areas/connections.js';
 import { authed } from '../http/authed.js';
 
 export interface NotificationRoutesDeps {
@@ -18,7 +18,7 @@ export interface NotificationRoutesDeps {
   registry: Registry;
   hostLink: HostLink;
   presence: PresenceTracker;
-  wsHub: WsHub;
+  connections: SurfaceConnections;
   nowMs?: () => number;
   idGenerator?: () => string;
 }
@@ -130,7 +130,7 @@ export function registerNotificationRoutes(
         chatId: body.chatId,
         message: body.text,
       };
-      if (!deps.wsHub.sendToSurface(target.surfaceId, speak)) {
+      if (!deps.connections.sendToSurface(target.surfaceId, speak)) {
         deps.logger.warn(
           { surfaceId: target.surfaceId, callId },
           'speak-test: surface has no open socket',

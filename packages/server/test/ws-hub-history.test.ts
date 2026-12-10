@@ -10,12 +10,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { decode, type WireEvent } from '@patch/wire';
-import { WsHub, type WsHubDeps } from '../src/ws-hub.js';
+import type { WsHubDeps } from '../src/ws-hub.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { ChatLogStore } from '../src/chat-log-store.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { newHub } from './helpers/new-hub.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -56,7 +57,7 @@ function setup(over: Partial<WsHubDeps> = {}, graph = true) {
   }
   const link = new InProcessHostLink();
   const store = new ChatLogStore({ logger: silentLogger });
-  const hub = new WsHub({
+  const hub = newHub({
     logger: silentLogger,
     registry,
     presence: new PresenceTracker(),
