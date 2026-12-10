@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest, RouteGenericInterface } from 'fastify';
-import { verifySurfaceCredential, type SurfaceKind } from '@patch/auth';
+import { verifyDaemonKey, verifySurfaceCredential, type SurfaceKind } from '@patch/auth';
 import type { Registry } from '../registry.js';
 
 export interface AuthedCaller {
@@ -50,5 +50,43 @@ export function authed<R extends RouteGenericInterface = RouteGenericInterface>(
     const auth = await authenticate(req, registry);
     if (!auth) return replyUnauthenticated(reply);
     return handler(req, reply, auth);
+  };
+}
+
+/** Whether the request carries a surface credential, or the key of a registered host that has not been replaced or revoked. */
+async function isSurfaceOrHost(req: FastifyRequest, registry: Registry): Promise<boolean> {
+  const account = registry.getAccount();
+  const header = req.headers.authorization;
+  if (!account || !header?.startsWith('Bearer ')) return false;
+  const credential = header.slice('Bearer '.length).trim();
+  try {
+    const claims = await verifySurfaceCredential(credential, {
+      userPublicKey: account.userPublicKey,
+    });
+    return !registry.isRevoked(claims.surface_id);
+  } catch {
+    try {
+      const claims = await verifyDaemonKey(credential, { userPublicKey: account.userPublicKey });
+      return (
+        registry.registeredHostIds().includes(claims.daemon_id) &&
+        !registry.isDaemonKeySuperseded(claims.daemon_id, claims.iat)
+      );
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * Like `authed`, but a host may also call with its own key: a tool call running
+ * on a host has no surface credential to present.
+ */
+export function authedOrHost<R extends RouteGenericInterface = RouteGenericInterface>(
+  registry: Registry,
+  handler: (req: FastifyRequest<R>, reply: FastifyReply) => unknown,
+): (req: FastifyRequest<R>, reply: FastifyReply) => Promise<unknown> {
+  return async (req, reply) => {
+    if (!(await isSurfaceOrHost(req, registry))) return replyUnauthenticated(reply);
+    return handler(req, reply);
   };
 }

@@ -108,3 +108,5 @@ export function createLogging(requested: boolean | object | undefined) {
     },
   };
 }
+
+export type Logging = ReturnType<typeof createLogging>;

@@ -72,6 +72,7 @@ export function buildJobsArea(
     log,
     registry,
     accountDir,
+    secret,
     idGenerator,
     notificationLog,
     jobChatLinks,
@@ -176,13 +177,12 @@ export function buildJobsArea(
   if (
     process.env.NODE_ENV !== 'production' &&
     process.env['PATCH_JOBS_DIAG'] === '1' &&
-    opts.internalToken &&
-    opts.internalToken.length >= 16
+    secret !== undefined
   ) {
     registerJobsDiagRoutes(app, {
       logger: log.child({ component: 'jobs-diag' }),
       cronScheduler,
-      internalToken: opts.internalToken,
+      internalToken: secret,
     });
   }
 

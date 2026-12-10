@@ -55,7 +55,8 @@ export function buildDevicesArea(
   core: CoreArea,
   settings: SharedSettingsService,
 ): DevicesArea {
-  const { log, registry, accountDir, now, push, connections, chatRegistry, hostLink } = core;
+  const { log, registry, accountDir, now, secret, push, connections, chatRegistry, hostLink } =
+    core;
 
   const speechEngines = new SpeechEngineStore({
     dataDir: accountDir,
@@ -152,7 +153,7 @@ export function buildDevicesArea(
   });
 
   const control: DeviceControlHandle =
-    opts.internalToken && opts.internalToken.length >= 16
+    secret !== undefined
       ? registerDeviceControlRoute(app, {
           logger: log.child({ component: 'device-control' }),
           timers,
@@ -165,7 +166,7 @@ export function buildDevicesArea(
           },
           registry,
           chatRegistry,
-          internalToken: opts.internalToken,
+          internalToken: secret,
           isHostOnline: (hostId) => hostLink.isOnline(hostId),
           recordSessionHost: (sessionId, hostId) => audioSessions.record(sessionId, hostId),
           nowMs: now,

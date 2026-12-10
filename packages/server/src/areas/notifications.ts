@@ -44,6 +44,7 @@ export function buildNotificationsArea(
     registry,
     accountDir,
     now,
+    secret,
     idGenerator,
     presence,
     connections,
@@ -221,11 +222,11 @@ export function buildNotificationsArea(
   // Hard-gated off in production; each route also needs the internal token.
   const devDiag = process.env.NODE_ENV !== 'production' && process.env['PATCH_DEV_DIAG'] === '1';
   if (devDiag) log.warn({}, 'PATCH_DEV_DIAG=1 — dev diagnostic routes enabled (DEV/TEST ONLY)');
-  if (devDiag && opts.internalToken && opts.internalToken.length >= 16) {
+  if (devDiag && secret !== undefined) {
     registerDevDiagRoutes(app, {
       logger: log.child({ component: 'dev-diag' }),
       hostLink,
-      internalToken: opts.internalToken,
+      internalToken: secret,
       idGenerator,
       callOrchestrator,
       connections,

@@ -3,7 +3,7 @@ import websocketPlugin from '@fastify/websocket';
 import multipartPlugin from '@fastify/multipart';
 import rateLimitPlugin from '@fastify/rate-limit';
 import { CLOSE_SERVER_RESTARTING, restartingReason } from '@patch/wire';
-import { createLogging } from '../logging.js';
+import { createLogging, type Logging } from '../logging.js';
 import { registerErrorEnvelope } from './error-handler.js';
 
 /** How long a socket has to answer the going-away notice before a stop cuts it. */
@@ -21,7 +21,7 @@ export interface ServerOptions {
 /** The bare Fastify instance: logging, error envelope, WebSocket and upload plugins, restart-aware close. */
 export async function createServer(
   opts: ServerOptions,
-): Promise<{ app: FastifyInstance; logging: ReturnType<typeof createLogging> }> {
+): Promise<{ app: FastifyInstance; logging: Logging }> {
   const logging = createLogging(opts.logger);
   // A restart never waits on a request still open.
   const app = Fastify({

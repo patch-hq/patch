@@ -29,6 +29,8 @@ export interface CoreArea {
   accountDir: string;
   now: () => number;
   idGenerator: () => string;
+  /** The shared HMAC secret for voice sessions and the diagnostic routes, when long enough to be one. */
+  secret: string | undefined;
   presence: PresenceTracker;
   connections: SurfaceConnections;
   push: PushBackend;
@@ -55,6 +57,8 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
     : registry.dataDir;
   const now = opts.nowMs ?? ((): number => Date.now());
   const idGenerator = opts.idGenerator ?? ((): string => ulid());
+  const secret =
+    opts.internalToken && opts.internalToken.length >= 16 ? opts.internalToken : undefined;
 
   const presence = new PresenceTracker();
   // Nothing else ages a silent surface to `stale`, so /api/presence would call it online forever.
@@ -133,6 +137,7 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
     accountDir,
     now,
     idGenerator,
+    secret,
     presence,
     connections,
     push,
