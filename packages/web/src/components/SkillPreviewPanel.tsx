@@ -11,7 +11,7 @@
 // description" filler line (spec/14 § Skill autocomplete).
 
 import type { JSX } from 'react';
-import { resolveSkillLink } from '../routes/JobEditorRoute.js';
+import { resolveSkillLink } from '../routes/job/pickers.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 

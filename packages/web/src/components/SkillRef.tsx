@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { resolveSkillLink, type SkillLinkTarget } from '../routes/JobEditorRoute.js';
+import { resolveSkillLink, type SkillLinkTarget } from '../routes/job/pickers.js';
 
 /** The chat whose folder resolves skill names; Markdown rendered outside a chat has none. */
 export const SkillRefChatContext = createContext<string | null>(null);

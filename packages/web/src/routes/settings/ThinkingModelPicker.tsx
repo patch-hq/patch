@@ -12,7 +12,7 @@ import {
   type LocalModelGroup,
   type LocalModelProvider,
 } from '@patch/wire/audio';
-import { useUiStore } from '../../stores/uiStore.js';
+import { useSettingsNav } from './ui.js';
 import { usePopupPlacement } from '../../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 
@@ -35,6 +35,7 @@ export function ThinkingModelPicker({
   disabled: boolean;
   onSelect: (m: LocalModelChoice) => void;
 }): JSX.Element {
+  const showSettingsPage = useSettingsNav();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -171,7 +172,7 @@ export function ThinkingModelPicker({
             type="button"
             className="set-link set-models-addkey"
             data-testid={`voice-local-model-${g.provider}-addkey`}
-            onClick={() => useUiStore.getState().requestSettingsPage(g.setup.page)}
+            onClick={() => showSettingsPage(g.setup.page)}
           >
             {g.setup.text}
           </button>

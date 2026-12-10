@@ -1,20 +1,13 @@
-// LifecycleRoute — /lifecycle/:kind, the main-window view of one of the
-// sidebar's cold-storage sections (Hidden / Archived / Snoozed / Deleted /
-// Automations). App Updates: "can also open in main window" — the sidebar's
-// own icon row (components/Sidebar.tsx § LifecyclePanel) opens the section
-// inline for a quick check; this route is the same section's list, reached
-// from that panel's "Open in main window" link, with the main panel's room
-// rather than the sidebar's capped, scrolling band (spec/14 § Sidebar →
-// Scroll regions caps an expanded lifecycle list at `min(33%, 300px)`).
+// LifecycleRoute: one of the sidebar's cold-storage sections (Hidden / Archived /
+// Snoozed / Deleted / Automations) in the main panel, with its room rather than
+// the sidebar's capped, scrolling band (spec/14 § Sidebar → Scroll regions).
 //
-// Reuses the exact section components the sidebar renders inline — same
-// fetch-on-mount, same rows, same actions (Show / Unsnooze / Restore) — so
-// there is one implementation of "what an Archived row looks like", not two.
+// Reuses the exact section components the sidebar renders inline: same
+// fetch-on-mount, same rows, same actions, so there is one implementation of
+// "what an Archived row looks like".
 
 import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { StableNavigateProvider } from '../lib/useStableNavigate.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { ChatSearchResults } from '../components/ChatSearch.js';
@@ -47,8 +40,7 @@ function isKind(v: string | undefined): v is Kind {
   return v !== undefined && v in LABELS;
 }
 
-export function LifecycleRoute(): JSX.Element {
-  const { kind } = useParams<{ kind: string }>();
+export function LifecycleRoute({ section: kind }: { section: string }): JSX.Element {
   const chats = useChatStore((s) => s.chats);
   const folderRoster = useChatStore((s) => s.folderRoster);
   const activeChatId = useChatStore((s) => s.activeChatId);
@@ -76,65 +68,59 @@ export function LifecycleRoute(): JSX.Element {
   const searched = searchSection === null ? null : searchableQuery(query);
 
   return (
-    <StableNavigateProvider>
-      <main
-        className="lifecycle-route"
-        data-testid="lifecycle-route"
-        data-scroll-host
-        onScroll={(e) => {
-          if (isNearScrollBottom(e.currentTarget)) bumpLifecycleScrollTick();
-        }}
-      >
-        <header className="route-head">
-          <div className="route-head-title">
-            <h1 className="display">{LABELS[kind]}</h1>
-          </div>
-          {searchSection !== null && (
-            <input
-              type="search"
-              className="jobs-search"
-              data-testid="lifecycle-search"
-              data-search-input
-              placeholder={`Search ${LABELS[kind].toLowerCase()} chats`}
-              aria-label={`Search ${LABELS[kind].toLowerCase()} chats`}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          )}
-        </header>
-        {searched !== null && searchSection !== null ? (
-          <div className="lifecycle-route-body" data-testid="lifecycle-search-results">
-            <ChatSearchResults
-              query={searched}
-              activeChatId={activeChatId}
-              section={searchSection}
-            />
-          </div>
-        ) : (
-          <div className="lifecycle-route-body" data-testid={`lifecycle-route-${kind}`}>
-            {sectionCount === 0 && (
-              <div className="empty-hint" data-testid="lifecycle-route-empty">
-                No {LABELS[kind].toLowerCase()} chats
-              </div>
-            )}
-            {kind === 'hidden' && (
-              <HiddenSection hidden={grouped.hidden} activeChatId={activeChatId} />
-            )}
-            {kind === 'archived' && (
-              <ArchivedSection archived={grouped.archived} activeChatId={activeChatId} />
-            )}
-            {kind === 'snoozed' && (
-              <SnoozedSection snoozed={grouped.snoozed} activeChatId={activeChatId} />
-            )}
-            {kind === 'deleted' && (
-              <DeletedSection deleted={grouped.deleted} activeChatId={activeChatId} />
-            )}
-            {kind === 'automations' && (
-              <AutomationsSection automations={grouped.automations} activeChatId={activeChatId} />
-            )}
-          </div>
+    <main
+      className="lifecycle-route"
+      data-testid="lifecycle-route"
+      data-scroll-host
+      onScroll={(e) => {
+        if (isNearScrollBottom(e.currentTarget)) bumpLifecycleScrollTick();
+      }}
+    >
+      <header className="route-head">
+        <div className="route-head-title">
+          <h1 className="display">{LABELS[kind]}</h1>
+        </div>
+        {searchSection !== null && (
+          <input
+            type="search"
+            className="jobs-search"
+            data-testid="lifecycle-search"
+            data-search-input
+            placeholder={`Search ${LABELS[kind].toLowerCase()} chats`}
+            aria-label={`Search ${LABELS[kind].toLowerCase()} chats`}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         )}
-      </main>
-    </StableNavigateProvider>
+      </header>
+      {searched !== null && searchSection !== null ? (
+        <div className="lifecycle-route-body" data-testid="lifecycle-search-results">
+          <ChatSearchResults query={searched} activeChatId={activeChatId} section={searchSection} />
+        </div>
+      ) : (
+        <div className="lifecycle-route-body" data-testid={`lifecycle-route-${kind}`}>
+          {sectionCount === 0 && (
+            <div className="empty-hint" data-testid="lifecycle-route-empty">
+              No {LABELS[kind].toLowerCase()} chats
+            </div>
+          )}
+          {kind === 'hidden' && (
+            <HiddenSection hidden={grouped.hidden} activeChatId={activeChatId} />
+          )}
+          {kind === 'archived' && (
+            <ArchivedSection archived={grouped.archived} activeChatId={activeChatId} />
+          )}
+          {kind === 'snoozed' && (
+            <SnoozedSection snoozed={grouped.snoozed} activeChatId={activeChatId} />
+          )}
+          {kind === 'deleted' && (
+            <DeletedSection deleted={grouped.deleted} activeChatId={activeChatId} />
+          )}
+          {kind === 'automations' && (
+            <AutomationsSection automations={grouped.automations} activeChatId={activeChatId} />
+          )}
+        </div>
+      )}
+    </main>
   );
 }

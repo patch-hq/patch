@@ -17,7 +17,6 @@ import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
 import { loadCachedJobs, saveCachedJobs } from '../lib/jobsCache.js';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import type { Job, JobAction, JobLatestRun } from '@patch/wire/jobs';
 import { compactModelLabel, errorCopy } from '@patch/wire';
@@ -32,6 +31,8 @@ import { groupJobs, isArchivedJob, isExpiredJob, type JobGroups } from '../lib/j
 import { groupByUserGroup } from '../lib/jobUserGroups.js';
 import { JOB_SORTS, sortJobs, type JobSort } from '../lib/jobSort.js';
 import { OpenableLink } from '../components/OpenableLink.js';
+import { openRef } from '../lib/open.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
 import {
   JOB_STATUS_FILTERS,
@@ -103,7 +104,6 @@ export function JobsRoute(): JSX.Element {
   const archivedOpen = useUiStore((s) => s.archivedJobsOpen);
   const setArchivedOpen = useUiStore((s) => s.setArchivedJobsOpen);
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const sort = useUiStore((s) => s.jobsSort);
   const setSort = useUiStore((s) => s.setJobsSort);
   const filter = useUiStore((s) => s.jobsFilter);
@@ -151,7 +151,10 @@ export function JobsRoute(): JSX.Element {
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => api.deleteJob(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
+    onSuccess: (_r, id) => {
+      useLayoutStore.getState().closeWhere((r) => r.kind === 'job' && r.jobId === id);
+      return qc.invalidateQueries({ queryKey: ['jobs'] });
+    },
     onError: (e) => pushError(errorCopy.failed('delete'), { detail: (e as Error).message }),
   });
 
@@ -161,7 +164,7 @@ export function JobsRoute(): JSX.Element {
     mutationFn: (id: string) => api.runJob(id),
     onSuccess: (_r, id) => {
       void qc.invalidateQueries({ queryKey: ['jobs'] });
-      navigate(`/jobs/${id}`);
+      openRef({ kind: 'job', jobId: id });
     },
     onError: (e) => pushError(errorCopy.failed('run'), { detail: (e as Error).message }),
   });
@@ -218,9 +221,13 @@ export function JobsRoute(): JSX.Element {
     <main className="jobs-route" data-testid="jobs-route">
       <header className="route-head">
         <div className="route-head-title"></div>
-        <Link to="/jobs/new" className="primary-btn pads-new" data-testid="jobs-new">
+        <OpenableLink
+          opens={{ kind: 'job', jobId: 'new' }}
+          className="primary-btn pads-new"
+          data-testid="jobs-new"
+        >
           <Plus size={16} aria-hidden /> New job
-        </Link>
+        </OpenableLink>
         {!isLoading && jobs.length > 0 ? (
           <>
             <input
@@ -626,11 +633,7 @@ function JobRow({
       data-testid={`job-${job.id}`}
     >
       <div className="job-row-main">
-        <OpenableLink
-          to={`/jobs/${job.id}`}
-          opens={{ kind: 'page', page: 'job', jobId: job.id }}
-          className="job-link"
-        >
+        <OpenableLink opens={{ kind: 'job', jobId: job.id }} className="job-link">
           <span className="job-name">{job.name}</span>
           <span className="job-trigger" data-testid={`job-trigger-${job.id}`}>
             {jobTriggerLabel(job)}
@@ -657,7 +660,6 @@ function JobRow({
         ) : null}
         {chatId ? (
           <OpenableLink
-            to={`/chats/${chatId}`}
             opens={{ kind: 'chat', chatId }}
             className="job-chat-link"
             data-testid={`job-chat-${job.id}`}
@@ -746,7 +748,6 @@ function InlineRuns({ jobId }: { jobId: string }): JSX.Element {
               {r.action?.chatId ? (
                 <OpenableLink
                   className="run-chat-link"
-                  to={`/chats/${r.action.chatId}`}
                   opens={{ kind: 'chat', chatId: r.action.chatId }}
                 >
                   Open chat

@@ -143,7 +143,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../routes/NewChatRoute.js').then((m) => m.NewChatRoute),
-      (NewChat, { ws }) => <NewChat ws={ws} />,
+      (NewChat, { ref, tab, ws }) => <NewChat tabRef={ref} tabId={tab.id} ws={ws} />,
     ),
   },
   terminal: {
@@ -250,7 +250,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../routes/JobEditorRoute.js').then((m) => m.JobEditorRoute),
-      (Editor, { ref }) => <Editor jobId={ref.jobId} />,
+      (Editor, { ref, tab }) => <Editor key={ref.jobId} jobId={ref.jobId} tabId={tab.id} />,
     ),
   },
   settings: {
@@ -267,7 +267,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../routes/SettingsRoute.js').then((m) => m.SettingsRoute),
-      (Settings) => <Settings />,
+      (Settings, { ref, tab }) => <Settings page={ref.page} tabId={tab.id} />,
     ),
   },
   pads: {
@@ -360,7 +360,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../routes/LifecycleRoute.js').then((m) => m.LifecycleRoute),
-      (Lifecycle) => <Lifecycle />,
+      (Lifecycle, { ref }) => <Lifecycle key={ref.section} section={ref.section} />,
     ),
   },
 };
