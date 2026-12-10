@@ -478,9 +478,27 @@ export const ChatErrorCode = openEnum([
   // spec/01 § Host outbox — the server would not record an entry a host sent for this
   // chat; it was set aside in the server's dead-letter file and the chat carries on.
   'record_refused',
+  // The agent's process ended before the provider stated a result or an error.
+  // The message is empty: there is nothing to say beyond the fact.
+  'turn_stopped',
 ]);
 /** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
 export type ChatErrorCode = (typeof ChatErrorCode.options)[number];
+
+/**
+ * What the provider said about a failure, verbatim. `text` is its own error
+ * text; `status` and `type` appear only where the provider stated them (an HTTP
+ * status, an `error.type`). `name` is the provider the chat uses.
+ */
+export const ProviderError = z
+  .object({
+    name: z.string().min(1),
+    status: z.number().int().optional(),
+    type: z.string().optional(),
+    text: z.string(),
+  })
+  .strict();
+export type ProviderError = z.infer<typeof ProviderError>;
 
 /**
  * Chat error codes that describe a TRANSIENT condition of the control plane
@@ -2647,6 +2665,7 @@ export const ChatErrorEvent = z
       .object({
         code: ChatErrorCode,
         message: z.string(),
+        provider: ProviderError.optional(),
       })
       .strict(),
     /**
@@ -8612,7 +8631,10 @@ export const ChatTurnEndedEvent = z
     outcome: TurnOutcome,
     /** On a `stopped` outcome: who ended it (a newer message counts as `other`). */
     stoppedBy: StoppedBy.optional(),
-    error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
+    error: z
+      .object({ code: ChatErrorCode, message: z.string(), provider: ProviderError.optional() })
+      .strict()
+      .optional(),
     branchId: z.string().min(1).optional(),
   })
   .strict();

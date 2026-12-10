@@ -24,6 +24,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { fakeAgent } from './fixtures/acpFake.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { TurnStoppedError } from '../src/turnStopped.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -195,14 +196,13 @@ describe('an ACP turn', () => {
     expect(requests().some((r) => r.method === 'session/cancel')).toBe(true);
   }, 30_000);
 
-  it('fails loudly when the agent dies mid-turn, keeping what it said', async () => {
+  it('says the turn stopped when the agent dies mid-turn, keeping what it said', async () => {
     const { backend, cwd } = setup();
     const envs: SdkEnvelope[] = [];
     const err = await (async () => {
       for await (const e of backend.run(opts({ cwd, prompt: 'crash' }))) envs.push(e);
     })().catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(TurnFailedError);
-    expect((err as Error).message).toMatch(/^Fake ACP exited \(3\) before finishing the turn/);
+    expect(err).toBeInstanceOf(TurnStoppedError);
     expect(said(envs)).toEqual(['about to crash']);
   }, 30_000);
 

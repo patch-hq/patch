@@ -5,6 +5,7 @@ import type { SdkEnvelope } from '../sdkBackend.js';
 import { untilAborted } from '../untilAborted.js';
 import { removeFinishedTurn } from '../durableTurn.js';
 import { acknowledged } from '../providerAck.js';
+import { TurnStoppedError } from '../turnStopped.js';
 import type { ChatPart } from './context.js';
 import type { TurnRun } from './turnRun.js';
 
@@ -69,11 +70,7 @@ export async function runLoop(
       ended.name = 'AbortError';
       throw ended;
     }
-    // A stream that closes without the provider's final `result` (or an error it already
-    // reported) was cut off mid-work, and takes the retry ladder like any dropped stream.
-    if (!sawResult) {
-      throw new Error('Model stream ended before the turn finished (no final result)');
-    }
+    if (!sawResult) throw new TurnStoppedError();
     run.naturalEnd = 'completed';
     if (policy.settlesChat) return settleChat(host, run);
     host.recovery.endRetries(turnKey(chatId, run.track));

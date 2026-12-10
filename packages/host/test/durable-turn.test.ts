@@ -22,6 +22,7 @@ import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import {
   DurableTurn,
   detachDurableTurns,
+  LiveRunnerLeftoverError,
   hasDurableTurn,
   inspectTurn,
   mapHookIds,
@@ -257,31 +258,23 @@ describe('a durable turn', () => {
     second.release();
   }, 30000);
 
-  it('a replaced turn releasing leaves the newer turn of the same chat running', async () => {
+  it('refuses to start a turn over a chat whose runner is still live, and leaves that runner alone', async () => {
     const { cfg, cwd } = fresh();
     const first = new DurableTurn({ config: cfg, chatId: 'c5', localId: 'L5a', log });
     const d1 = drive(first.spawn({ ...spawnOpts, cwd }));
     d1.send(initialize('r1'));
     d1.send(prompt);
     await d1.until(() => texts(d1.lines).includes('a1'), 'first a1');
-    // A new message arrives before the first turn has been released.
     const second = new DurableTurn({ config: cfg, chatId: 'c5', localId: 'L5b', log });
-    const d2 = drive(second.spawn({ ...spawnOpts, cwd }));
-    d2.send(initialize('r1'));
-    d2.send(prompt);
-    await d2.until(() => texts(d2.lines).includes('a1'), 'second a1');
-    first.release();
-    // Past the 5s the replaced turn gives its runner before retiring it.
-    await sleep(5600);
-    expect(existsSync(second.dir)).toBe(true);
+    expect(() => second.spawn({ ...spawnOpts, cwd })).toThrow(LiveRunnerLeftoverError);
     expect(inspectTurn(cfg, 'c5')?.state).toBe('live');
     writeFileSync(join(cwd, 'go'), '');
-    await d2.until(() => d2.lines.some((l) => l['type'] === 'result'), 'second result');
-    d2.send({ type: 'control_request', request_id: 'x', request: { subtype: 'noop' } });
-    await d2.exited;
-    second.release();
-    removeFinishedTurn(cfg, 'c5', 'L5b');
-    expect(existsSync(second.dir)).toBe(false);
+    await d1.until(() => d1.lines.some((l) => l['type'] === 'result'), 'first result');
+    d1.send({ type: 'control_request', request_id: 'x', request: { subtype: 'noop' } });
+    await d1.exited;
+    first.release();
+    removeFinishedTurn(cfg, 'c5', 'L5a');
+    expect(existsSync(first.dir)).toBe(false);
   }, 30000);
 
   it('keeps runner.log when the runner dies without reporting claude exit', async () => {
@@ -299,17 +292,15 @@ describe('a durable turn', () => {
     };
     writeFileSync(join(turn.dir, 'runner.log'), 'runner stderr marker\n');
     process.kill(info.pid, 'SIGKILL');
-    await sleep(300);
-    turn.release();
-    await sleep(6000);
-    expect(existsSync(turn.dir)).toBe(false);
+    await d.exited;
+    expect(turn.endedWithoutResult()).toEqual({ code: null, signal: null });
     const kept = join(root, 'turn-failures');
     const files = readdirSync(kept);
     expect(files).toHaveLength(1);
     expect(readFileSync(join(kept, files[0] as string), 'utf8')).toContain('runner stderr marker');
   }, 30000);
 
-  it('a claude that exits with no result: describeCut reports its exit and keeps its stderr', async () => {
+  it('a claude that exits with no result: endedWithoutResult reports its exit and keeps its stderr', async () => {
     const { cfg, cwd } = fresh();
     const turn = new DurableTurn({ config: cfg, chatId: 'c8', localId: 'L8', log });
     const d = drive(turn.spawn({ ...spawnOpts, cwd }));
@@ -319,12 +310,12 @@ describe('a durable turn', () => {
     writeFileSync(join(cwd, 'die'), '');
     await d.exited;
     expect(d.lines.some((l) => l['type'] === 'result')).toBe(false);
-    expect(turn.describeCut()).toBe('claude exited code=0 signal=null');
+    expect(turn.endedWithoutResult()).toEqual({ code: 0, signal: null });
     turn.release();
     const kept = join(root, 'turn-failures');
     const files = readdirSync(kept);
     expect(files).toHaveLength(1);
-    expect(files[0]).toMatch(/-cut\.log$/);
+    expect(files[0]).toMatch(/-stopped\.log$/);
     expect(readFileSync(join(kept, files[0] as string), 'utf8')).toContain(
       'fake claude stderr marker',
     );
@@ -348,23 +339,6 @@ describe('a durable turn', () => {
     for (const pid of [info.pid, info.claudePid]) {
       expect(() => process.kill(pid, 0)).toThrow();
     }
-  }, 20000);
-
-  it('a turn replaced by a newer one of the same chat ends as killed, not as an unexplained runner exit', async () => {
-    const { cfg, cwd } = fresh();
-    const first = new DurableTurn({ config: cfg, chatId: 'c-dup', localId: 'L1', log });
-    const p1 = first.spawn({ ...spawnOpts, cwd });
-    const errors: Error[] = [];
-    p1.on('error', (e) => errors.push(e));
-    const ended = new Promise<void>((r) => p1.once('exit', () => r()));
-    const second = new DurableTurn({ config: cfg, chatId: 'c-dup', localId: 'L2', log });
-    const d2 = drive(second.spawn({ ...spawnOpts, cwd }));
-    await ended;
-    expect(errors).toEqual([]);
-    d2.send(initialize('r1'));
-    d2.send(prompt);
-    await d2.until(() => texts(d2.lines).includes('a1'), 'a1');
-    retireTurn(second.dir);
   }, 20000);
 
   it('a runner retired before it connected ends as killed, not as an unexplained runner exit', async () => {
@@ -433,24 +407,6 @@ describe('a durable turn', () => {
     expect(err.message).toContain('kaboom-reason');
     turn.release();
   }, 20000);
-
-  it('ends a turn nobody is attached to once claude has been silent too long', async () => {
-    const { cfg, cwd } = fresh();
-    process.env['PATCH_TURN_ORPHAN_IDLE_MS'] = '800';
-    try {
-      const turn = new DurableTurn({ config: cfg, chatId: 'c6', localId: 'L6', log });
-      const d = drive(turn.spawn({ ...spawnOpts, cwd }));
-      d.send(initialize('r1'));
-      d.send(prompt);
-      await d.until(() => texts(d.lines).includes('a1'), 'a1');
-      // The host goes and never comes back; claude is left waiting for `go`.
-      detachDurableTurns();
-      for (let i = 0; i < 200 && inspectTurn(cfg, 'c6')?.state !== 'exited'; i++) await sleep(50);
-      expect(inspectTurn(cfg, 'c6')?.state).toBe('exited');
-    } finally {
-      delete process.env['PATCH_TURN_ORPHAN_IDLE_MS'];
-    }
-  }, 30000);
 
   it('reports a turn whose runner was killed as lost', () => {
     const { cfg } = fresh();

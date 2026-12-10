@@ -1,7 +1,6 @@
 // A turn whose model stream closes without the provider's final `result` was
 // recorded as completed, so a dropped connection ended the turn in silence with
-// the work half done. It is a failure: the chat says so and the retry ladder
-// runs it again.
+// the work half done. The chat says the turn stopped, and nothing is sent again.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
@@ -39,7 +38,7 @@ describe('a stream that ends without a result', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('reports an error instead of completing, and retries the turn', async () => {
+  it('reports the turn as stopped instead of completing, and sends nothing again', async () => {
     let calls = 0;
     const backend: SdkBackend = {
       async *run() {
@@ -50,8 +49,8 @@ describe('a stream that ends without a result', () => {
     const { daemon, folder, events } = makeHost(backend);
     await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(400_000);
-    expect(errors(events)[0]?.error.message).toMatch(/ended before the turn finished/);
-    expect(calls).toBeGreaterThan(1);
+    expect(errors(events)[0]?.error).toEqual({ code: 'turn_stopped', message: '' });
+    expect(calls).toBe(1);
     daemon.shutdown();
   });
 
