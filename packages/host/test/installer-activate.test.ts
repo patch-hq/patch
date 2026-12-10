@@ -114,6 +114,7 @@ describe('an update', () => {
     });
     expect(steps).toEqual([]);
     expect(current()).toBe('1.0.0');
+    expect(existsSync(join(patchHome, 'versions', '2.0.0'))).toBe(false);
     expect(res.code).toBe(EXIT.selfcheck);
     expect(err).toContain('cannot start');
   });
@@ -144,6 +145,7 @@ describe('an update', () => {
     expect(res.code).toBe(EXIT.service);
     expect(starts).toEqual(['2.0.0', '1.0.0']);
     expect(current()).toBe('1.0.0');
+    expect(existsSync(join(patchHome, 'versions', '2.0.0'))).toBe(false);
   });
 
   it('a service that starts and will not stay up is rolled back, and the record says so', async () => {
