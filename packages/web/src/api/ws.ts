@@ -767,6 +767,7 @@ export class PatchWs {
       this.reconnectTimer = null;
     }
     this.backoff = INITIAL_BACKOFF_MS;
+    usePresenceStore.getState().setNextRetryAt(null);
     this.stopHeartbeat();
     const existing = this.ws;
     this.ws = null;
@@ -830,8 +831,10 @@ export class PatchWs {
       usePresenceStore.getState().setRestarting(null);
       this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
     }
+    usePresenceStore.getState().setNextRetryAt(Date.now() + delay);
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
+      usePresenceStore.getState().setNextRetryAt(null);
       this.openOnce();
     }, delay);
   }

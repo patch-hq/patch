@@ -316,6 +316,33 @@ describe('serverLink', () => {
     expect(seen).toEqual(['1.2.4', null]);
   });
 
+  it('asks for an update on a too-old refusal and waits before redialling', async () => {
+    const sockets: FakeSocket[] = [];
+    const refused: string[] = [];
+    const link = track(
+      createServerLink({
+        outbox: memoryOutbox(),
+        inbox: memoryInbox(),
+        url: 'ws://127.0.0.1:1/ws',
+        daemonKey: 'jwt',
+        clientVersion: '1.0.0',
+        logger: silent,
+        backoffSchedule: [10],
+        onClientTooOld: (r) => refused.push(r),
+        wsFactory: () => {
+          const s = new FakeSocket();
+          sockets.push(s);
+          return s as never;
+        },
+      }),
+    );
+    link.start();
+    sockets[0]!.close(4426, 'client too old, update');
+    expect(refused).toEqual(['client too old, update']);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(sockets.length).toBe(1);
+  });
+
   it('keeps the normal backoff for an unplanned drop', async () => {
     const sockets: FakeSocket[] = [];
     const link = track(
