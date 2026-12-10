@@ -227,6 +227,7 @@ export * from './openEnum.js';
 export * from './compatContract.js';
 export * from './host-health.js';
 export * from './host-update-stuck.js';
+export * from './host-update-status.js';
 export * from './chat-status-label.js';
 export * from './running.js';
 export * from './notification-display.js';
