@@ -60,6 +60,19 @@ describe('voiceRecorder', () => {
     expect(new DataView(buf).getUint32(40, true)).toBe(6);
   });
 
+  it('replays audio captured before onPcm was registered, in order, then streams on', async () => {
+    const rec = await startRecording();
+    mic.emit([1, 2]);
+    mic.emit([3]);
+    const frames: number[][] = [];
+    rec.onPcm((pcm) => frames.push([...pcm]));
+    expect(frames).toEqual([[1, 2], [3]]);
+    mic.emit([4]);
+    expect(frames).toEqual([[1, 2], [3], [4]]);
+    const buf = await (await rec.stop()).arrayBuffer();
+    expect(new DataView(buf).getUint32(40, true)).toBe(8);
+  });
+
   it('a recording that streams only keeps no clip', async () => {
     const rec = await startRecording({ keepClip: false });
     const frames: Int16Array[] = [];
