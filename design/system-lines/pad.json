@@ -1,0 +1,4 @@
+{ "screens": [
+  { "id": "current", "name": "Today — every system line", "path": "current.html" },
+  { "id": "lines", "name": "Proposed — one style", "path": "system-lines.html" }
+] }
