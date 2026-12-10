@@ -2868,6 +2868,10 @@ const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const VOICE_START_MESSAGES_MIN = 1;
 export const VOICE_START_MESSAGES_MAX = 100;
 export const DEFAULT_VOICE_START_MESSAGES = 10;
+export const DIRECT_CALL_VAD_THRESHOLD_MIN = 0.1;
+export const DIRECT_CALL_VAD_THRESHOLD_MAX = 0.9;
+export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
+export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
 export const DICTATION_PAUSE_SECONDS_MAX = 30;
 /** The pauses Settings offers; any value in range can be set through the CLI. */
@@ -3146,6 +3150,23 @@ export const SharedSettings = z
       .max(DICTATION_PAUSE_SECONDS_MAX),
     /** Dictation mode asks Smart Turn at each short pause whether the speaker has finished. */
     dictationTurnDetection: z.boolean(),
+    /**
+     * Direct calls: Silero's speech probability at or above which the microphone
+     * is speech (spec/07 § Direct calls). Absent is Silero's default, 0.5; absent
+     * rather than defaulted so a build from before it existed still reads settings.
+     */
+    directCallVadThreshold: z
+      .number()
+      .min(DIRECT_CALL_VAD_THRESHOLD_MIN)
+      .max(DIRECT_CALL_VAD_THRESHOLD_MAX)
+      .optional(),
+    /** Direct calls: speech shorter than this many ms is not an utterance and does not cut a reply being read. Absent is Silero's default, 250. */
+    directCallMinSpeechMs: z
+      .number()
+      .int()
+      .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
+      .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
+      .optional(),
     /** Absent until one is chosen: each host then uses its Kokoro default. */
     kokoroVoice: z.string().min(1).optional(),
     /** Which engine speaks: absent is Kokoro. */

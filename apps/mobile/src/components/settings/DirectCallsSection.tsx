@@ -22,6 +22,11 @@ import {
 } from '@patch/wire/direct-call';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
 import { compactModelLabel } from '@patch/wire';
+import {
+  MIN_SPEECH_MS_CHOICES,
+  VAD_THRESHOLD_CHOICES,
+  directCallVadSettings,
+} from '@patch/wire/silero-vad';
 import type { AccountPreferences, LinkedDevice } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
@@ -294,5 +299,45 @@ export function DirectCallRows({
     <View style={{ paddingHorizontal: space.md + 2, paddingVertical: space.md }}>
       <Muted testID="direct-unreported">This phone has not reported its speech engines yet.</Muted>
     </View>
+  );
+}
+
+/**
+ * How a direct call tells speech from noise (spec/07 § Direct calls): Silero
+ * VAD's speech probability threshold, and the least speech that counts. Absent
+ * is Silero's own default.
+ */
+export function DirectCallSpeechRows({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
+  const { threshold, minSpeechMs } = directCallVadSettings(preferences);
+  return (
+    <>
+      <Row title="Speech sensitivity threshold" testID="direct-vad-threshold-row" stack>
+        <Chips
+          options={VAD_THRESHOLD_CHOICES}
+          selected={String(threshold) as (typeof VAD_THRESHOLD_CHOICES)[number]}
+          testIDPrefix="direct-vad-threshold"
+          labelPrefix="Speech threshold"
+          onSelect={(c) =>
+            void patchShared('Speech threshold', { directCallVadThreshold: Number(c) })
+          }
+        />
+      </Row>
+      <Row title="Shortest speech that counts" testID="direct-vad-min-speech-row" stack>
+        <Chips
+          options={MIN_SPEECH_MS_CHOICES}
+          selected={String(minSpeechMs) as (typeof MIN_SPEECH_MS_CHOICES)[number]}
+          testIDPrefix="direct-vad-min-speech"
+          labelPrefix="Shortest speech"
+          labelOf={(c) => `${c} ms`}
+          onSelect={(c) =>
+            void patchShared('Shortest speech', { directCallMinSpeechMs: Number(c) })
+          }
+        />
+      </Row>
+    </>
   );
 }

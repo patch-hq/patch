@@ -18,7 +18,7 @@ import {
   VoiceInstructionsRow,
   VoiceRelayRows,
 } from './VoiceAgentGroup.js';
-import { DirectCallReplyRow, DirectCallRows } from './DirectCallsGroup.js';
+import { DirectCallReplyRow, DirectCallRows, DirectCallSpeechRows } from './DirectCallsGroup.js';
 import { Disclosure, Group, Pills, Row, SettingsPage } from './ui.js';
 import {
   PAUSE_WHEN_QUIET_CHOICES,
@@ -104,6 +104,7 @@ function CallGroup(): JSX.Element {
       ) : (
         <>
           <DirectCallRows />
+          <DirectCallSpeechRows />
           <DirectCallReplyRow />
         </>
       )}

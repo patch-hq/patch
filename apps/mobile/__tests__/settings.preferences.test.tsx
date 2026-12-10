@@ -1422,9 +1422,48 @@ describe('Voice page: frame', () => {
     expect(findHost(r.root, byTestId('direct-stt-row'))).toBeTruthy();
     expect(findHost(r.root, byTestId('direct-agent-row'))).toBeTruthy();
     expect(findHost(r.root, byTestId('direct-tts-row'))).toBeTruthy();
+    // Silero's defaults show until picked, and a pick is written.
+    expect(
+      findHost(r.root, byTestId('direct-vad-threshold-0.5')).props.accessibilityState,
+    ).toMatchObject({
+      selected: true,
+    });
+    expect(
+      findHost(r.root, byTestId('direct-vad-min-speech-250')).props.accessibilityState,
+    ).toMatchObject({
+      selected: true,
+    });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-vad-threshold-0.7')).props.onPress();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallVadThreshold: 0.7 });
     // Video is a section of its own, and the cost guards apply to every call.
     expect(findHost(r.root, byTestId('settings-video'))).toBeTruthy();
     expect(findHost(r.root, byTestId('settings-cost'))).toBeTruthy();
+  });
+
+  it('the shortest speech that counts is written when picked', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: { ...settingsFixture().preferences, callMode: 'direct' },
+    });
+    const r = renderRN(<VoicePage />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-vad-min-speech-400')).props.onPress();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallMinSpeechMs: 400 });
   });
 
   it('Dictation is its own page: engines and when to send; Meetings has its own', () => {

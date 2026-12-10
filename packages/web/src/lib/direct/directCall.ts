@@ -23,7 +23,9 @@ import {
   type DirectCallPost,
   type DirectCallStreamPost,
   type DirectTurnDetector,
+  type DirectVad,
 } from '@patch/wire/direct-call-runtime';
+import { directCallVadSettings, SILERO_VAD_LABEL } from '@patch/wire/silero-vad';
 import { api } from '../../api/rest.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -36,6 +38,7 @@ import { startRecording, type VoiceRecording } from '../voiceRecorder.js';
 import { buildSpeechToText, buildTextToSpeech, currentSpeechEngines } from './engines.js';
 import { createPcmPlayer, type PcmPlayer } from './pcmPlayer.js';
 import { loadSmartTurn, SMART_TURN_LABEL } from './smartTurn.js';
+import { loadSileroVad } from './sileroVad.js';
 import { playCallSound } from '../callSound.js';
 import { useReadAloud } from '../readAloud.js';
 import { errorCopy } from '@patch/wire';
@@ -44,6 +47,7 @@ export interface DirectCallDeps {
   recorder?: () => Promise<VoiceRecording>;
   player?: () => PcmPlayer;
   turn?: () => Promise<DirectTurnDetector>;
+  vad?: () => Promise<DirectVad>;
   post?: DirectCallPost;
   stream?: DirectCallStreamPost;
 }
@@ -178,10 +182,25 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
     label: SMART_TURN_LABEL,
     probability: async (pcm) => (await turnLoad).probability(pcm),
   };
+  // Silero VAD decides what is speech, so until it has loaded every window waits
+  // on the load itself: a model that will not load is reported naming Silero VAD
+  // and nothing else decides what was said.
+  const vadLoad = (deps.vad ?? loadSileroVad)();
+  vadLoad.catch(() => undefined);
+  const vad: DirectVad = {
+    label: SILERO_VAD_LABEL,
+    probability: async (window) => (await vadLoad).probability(window),
+    reset: () =>
+      void vadLoad.then(
+        (v) => v.reset(),
+        () => undefined,
+      ),
+  };
+  const speech = directCallVadSettings(prefs);
   let runtime: DirectCall;
   try {
     runtime = startRuntime(
-      { stt: buildSpeechToText(resolved, ctx), tts: buildTextToSpeech(resolved, ctx), turn },
+      { stt: buildSpeechToText(resolved, ctx), tts: buildTextToSpeech(resolved, ctx), turn, vad },
       {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });
@@ -189,6 +208,8 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         longPauseMs: prefs.dictationPauseSeconds * 1000,
         detectTurns: prefs.dictationTurnDetection,
         onTiming: logTiming,
+        vadThreshold: speech.threshold,
+        minSpeechMs: speech.minSpeechMs,
       },
       // The agent-working sound follows this status (voiceController's call-sound loops).
       (status) => useVoiceStore.getState().setDirectStatus(status),

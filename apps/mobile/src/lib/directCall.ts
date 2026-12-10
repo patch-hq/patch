@@ -40,9 +40,11 @@ import {
   type DirectTextToSpeech,
   type DirectTurnDetector,
   type PcmStreamPlayer,
+  type DirectVad,
   type PreparedSpeech,
 } from '@patch/wire/direct-call-runtime';
 import { SMART_TURN_MODEL } from '@patch/wire/smart-turn';
+import { directCallVadSettings, SILERO_VAD_LABEL, SILERO_VAD_MODEL } from '@patch/wire/silero-vad';
 import { api } from '../api/rest';
 import { apiUrl } from '../config';
 import { useChatStore } from '../stores/chatStore';
@@ -75,6 +77,9 @@ export interface PatchDirectCallModule {
   finishPcmStream?(): Promise<void>;
   loadSmartTurn(url: string, sha256: string): Promise<void>;
   turnProbability(pcmBase64: string): Promise<number>;
+  loadSileroVad(url: string, sha256: string): Promise<void>;
+  vadReset(): Promise<void>;
+  vadProbability(pcmBase64: string): Promise<number>;
 }
 
 /** The native module; null off Android. A missing module on Android is a broken build. */
@@ -281,6 +286,25 @@ function nativeTurnDetector(mod: PatchDirectCallModule): DirectTurnDetector {
   };
 }
 
+/** Silero VAD on the phone, from the model the Patch server serves with the app. */
+function nativeVad(mod: PatchDirectCallModule): DirectVad {
+  const loaded = mod.loadSileroVad(apiUrl(SILERO_VAD_MODEL.path), SILERO_VAD_MODEL.sha256);
+  loaded.catch(() => undefined);
+  return {
+    label: SILERO_VAD_LABEL,
+    async probability(window) {
+      await loaded;
+      return mod.vadProbability(pcmToBase64(window));
+    },
+    reset() {
+      void loaded.then(
+        () => mod.vadReset(),
+        () => undefined,
+      );
+    },
+  };
+}
+
 // ---- the call ----
 
 export interface DirectCallDeps {
@@ -393,6 +417,14 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
   await openLine(call);
 }
 
+function speechSettings(prefs: Parameters<typeof directCallVadSettings>[0]): {
+  vadThreshold: number;
+  minSpeechMs: number;
+} {
+  const { threshold, minSpeechMs } = directCallVadSettings(prefs);
+  return { vadThreshold: threshold, minSpeechMs };
+}
+
 async function openLine(spec: Spec): Promise<void> {
   const { chatId, resolved, deps } = spec;
   const prefs = useSettingsStore.getState().data!.preferences;
@@ -412,6 +444,7 @@ async function openLine(spec: Spec): Promise<void> {
         stt: buildSpeechToText(resolved, ctx),
         tts: buildTextToSpeech(resolved, ctx),
         turn: nativeTurnDetector(mod),
+        vad: nativeVad(mod),
       },
       {
         sendTurn: async (text) => {
@@ -419,6 +452,7 @@ async function openLine(spec: Spec): Promise<void> {
         },
         longPauseMs: prefs.dictationPauseSeconds * 1000,
         detectTurns: prefs.dictationTurnDetection,
+        ...speechSettings(prefs),
       },
       (status) => useVoiceStore.getState().setDirectStatus(status),
     );

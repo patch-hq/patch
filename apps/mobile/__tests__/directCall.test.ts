@@ -35,6 +35,10 @@ function fakeModule(over: Partial<PatchDirectCallModule> = {}) {
     playPcm: async () => {},
     stopPcm: async () => {},
     loadSmartTurn: async () => {},
+    loadSileroVad: async () => {},
+    vadReset: async () => {},
+    // Silent audio is all zero bytes, which base64 writes as only A and =.
+    vadProbability: async (b64: string) => (b64.replace(/[A=]/g, '') === '' ? 0.01 : 0.9),
     turnProbability: async () => {
       calls.turn++;
       return 0.9;
@@ -164,6 +168,32 @@ describe('a direct call on the phone', () => {
         },
       },
     ]);
+  });
+
+  it('a Silero VAD model that will not load is named, and nothing is sent', async () => {
+    const { mod } = fakeModule({
+      loadSileroVad: async () => {
+        throw new Error("the server's Silero VAD model does not match its pinned checksum");
+      },
+    });
+    const { mic, say } = fakeMic();
+    const posts: string[] = [];
+    await startDirectCall('c1', {
+      mod,
+      mic,
+      holdAudio: vi.fn(async () => {}),
+      post: (async (path: string) => {
+        posts.push(path);
+        return {};
+      }) as never,
+    });
+    say(1500, true);
+    say(3500, false);
+    await flush();
+    expect(useVoiceStore.getState().callDirect?.status.failure).toMatch(
+      /^Silero VAD failed — .*pinned checksum/,
+    );
+    expect(posts.some((p) => p.endsWith('/turn'))).toBe(false);
   });
 
   it('reads the reply a sentence at a time as its text streams in', async () => {

@@ -59,7 +59,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { ThinkingModelPicker } from './ThinkingModelPicker';
-import { DirectCallRows } from './DirectCallsSection';
+import { DirectCallRows, DirectCallSpeechRows } from './DirectCallsSection';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
 import { TextPromptLink } from './PromptRows';
@@ -760,6 +760,7 @@ export function CallSection(): React.ReactElement {
             ) : (
               <>
                 <DirectCallRows devices={data.devices} preferences={data.preferences} />
+                <DirectCallSpeechRows preferences={data.preferences} />
                 <TextPromptLink layer="voice-direct-call-reply" preferences={data.preferences} />
               </>
             )}
