@@ -60,6 +60,27 @@ test('the chat bar’s tools collapse to icons when the group is narrow', async 
   await expect(tool).toBeVisible();
 });
 
+test('the chat bar’s tools each fit their own label and sit clear of each other', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto(HARNESS);
+  const tools = page.locator('.chat-bar .group-tool');
+  await expect(tools.first()).toBeVisible();
+  expect(await tools.count()).toBeGreaterThan(1);
+  const fit = await tools.evaluateAll((els) =>
+    els.map((el) => {
+      const box = el.getBoundingClientRect();
+      const label = el.querySelector('.group-tool-label')!.getBoundingClientRect();
+      return { left: box.left, right: box.right, labelRight: label.right };
+    }),
+  );
+  fit.forEach((t, i) => {
+    expect(t.labelRight).toBeLessThanOrEqual(t.right);
+    if (i > 0) expect(t.left).toBeGreaterThanOrEqual(fit[i - 1].right);
+  });
+});
+
 test('only the focused group’s tab row carries the accent', async ({ page }) => {
   await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto(HARNESS);

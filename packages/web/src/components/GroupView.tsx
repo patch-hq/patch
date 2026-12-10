@@ -43,7 +43,9 @@ export const GroupView = memo(function GroupView({
   useEffect(() => {
     const el = section.current;
     if (!el) return;
-    const focus = (): void => {
+    const focus = (e: Event): void => {
+      // Back and Forward sit in the first group's row but drive whichever tab is focused.
+      if ((e.target as Element).closest('.nav-history')) return;
       const layout = useLayoutStore.getState();
       if (layout.focusedGroupId !== groupId) layout.focusGroup(groupId);
     };

@@ -18800,6 +18800,7 @@ select.permission-mode.is-pending {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  width: auto;
   height: 30px;
   padding: 0 8px;
   background: transparent;

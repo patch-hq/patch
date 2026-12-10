@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openInNewTab, tabNamed, tabs } from './support/layout';
+import { groups, openInNewTab, splitRight, tabNamed, tabs } from './support/layout';
 
 // Each tab has its own history: opening in a tab pushes, Back and Forward in the top bar
 // step through it, and opening after Back drops what was forward.
@@ -46,4 +46,18 @@ test('tabs keep separate histories', async ({ page }) => {
 
   await tabs(page).first().click();
   await expect(page.getByTestId('nav-back')).toBeEnabled();
+});
+
+test('Back pressed in the first group’s row steps the focused group, not the first', async ({
+  page,
+}) => {
+  await page.goto(HARNESS);
+  await splitRight(page);
+  await page.getByTestId('chat-row-chat_md').click();
+  const second = groups(page).nth(1);
+  await expect(second.locator('.pane-tab.active')).toContainText('July Seasonal Food');
+
+  await page.getByTestId('nav-back').click();
+  await expect(second.locator('.pane-tab.active')).not.toContainText('July Seasonal Food');
+  await expect(second).toHaveAttribute('data-focused', 'true');
 });
