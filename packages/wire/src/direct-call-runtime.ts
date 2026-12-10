@@ -162,6 +162,7 @@ export function startDirectCall(
     minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
     onPause: (pcm, seq, final) => {
       if (final) {
+        if (failure?.engine === engines.turn.label) return;
         const utterance = segmenter.cut(seq);
         if (utterance) deliver(utterance);
         return;
