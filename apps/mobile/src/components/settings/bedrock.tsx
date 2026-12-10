@@ -21,7 +21,7 @@ import {
   prefixLabel,
 } from '../../lib/bedrock';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
-import { usePresenceStore } from '../../stores/presenceStore';
+import { usePresenceStore, hostNameOf } from '../../stores/presenceStore';
 import { writeShared } from './sharedWrite';
 import { ButtonRow, Chips, Field, FieldLabel, Muted, SettingsButton } from './ui';
 
@@ -136,9 +136,7 @@ export function BedrockLines({
   now?: number;
 }): React.ReactElement {
   const colors = useTheme();
-  const hostName = usePresenceStore(
-    (s) => s.hosts[bedrock.hostId]?.host?.hostName ?? bedrock.hostId,
-  );
+  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[bedrock.hostId], bedrock.hostId));
   const spent = bedrockSpentThisMonth(bedrock, now);
   const share = spent / bedrock.monthlyCapUsd;
   const pct = Math.min(100, Math.round(share * 100));
@@ -202,7 +200,7 @@ function useBedrockHosts(): Array<{ hostId: string; name: string; profiles: AwsP
     .filter((h) => h.host?.awsProfiles !== undefined)
     .map((h) => ({
       hostId: h.hostId,
-      name: h.host?.hostName ?? h.hostId,
+      name: hostNameOf(h, h.hostId),
       profiles: h.host?.awsProfiles ?? [],
     }))
     .sort((a, b) => a.name.localeCompare(b.name));

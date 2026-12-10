@@ -51,7 +51,12 @@ import { adoptNewChatDictation } from '../src/stores/dictationSessionStore';
 import { deriveChatTitle } from '../src/lib/labels';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { defaultHostId, hostDefaultModel, usePresenceStore } from '../src/stores/presenceStore';
+import {
+  defaultHostId,
+  hostDefaultModel,
+  usePresenceStore,
+  hostNameOf,
+} from '../src/stores/presenceStore';
 import { newChatRoute } from '../src/lib/newChat';
 import { startCall as startCallOnChat, startVoiceCall } from '../src/lib/voiceCall';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
@@ -210,7 +215,7 @@ export default function NewChat(): React.ReactElement {
     if (h && !h.online) {
       useUiStore
         .getState()
-        .pushError(errorCopy.title('hostOffline'), { detail: h.host?.hostName ?? id });
+        .pushError(errorCopy.title('hostOffline'), { detail: hostNameOf(h, id) });
       return;
     }
     if (id !== hostId) {
@@ -318,7 +323,7 @@ export default function NewChat(): React.ReactElement {
     router.replace(newChatRoute(chatId) as `/chats/${string}`);
   };
 
-  const hostLabel = (id: string): string => hosts[id]?.host?.hostName ?? id;
+  const hostLabel = (id: string): string => hostNameOf(hosts[id], id);
   const pickerHosts = Object.values(hosts)
     .map((h) => ({ hostId: h.hostId, name: hostLabel(h.hostId), online: h.online }))
     .sort((a, b) => a.name.localeCompare(b.name));

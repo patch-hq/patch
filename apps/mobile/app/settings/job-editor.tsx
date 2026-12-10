@@ -1,5 +1,5 @@
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
-import { defaultHostId, usePresenceStore } from '../../src/stores/presenceStore';
+import { defaultHostId, usePresenceStore, hostNameOf } from '../../src/stores/presenceStore';
 // Full mobile job editor (spec/15 § Job editor). Parity with the
 // web editor (packages/web/src/routes/JobEditorRoute.tsx): name + enable,
 // trigger type + natural-language cron config, JSONata filter for payload
@@ -238,13 +238,13 @@ export default function JobEditor(): React.ReactElement {
       Object.values(hosts)
         .map((h) => ({
           hostId: h.hostId,
-          name: h.host?.hostName ?? h.hostId,
+          name: hostNameOf(h, h.hostId),
           online: h.online,
         }))
         .sort((x, y) => x.name.localeCompare(y.name)),
     [hosts],
   );
-  const hostName = (id: string): string => hosts[id]?.host?.hostName ?? id;
+  const hostName = (id: string): string => hostNameOf(hosts[id], id);
 
   // When the stored group isn't one of the known options it's ad-hoc: the
   // picker drops into "New group…" free-text mode, same rule as Folder above.

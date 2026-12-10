@@ -12,7 +12,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { create } from 'zustand';
 import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore';
+import { usePresenceStore, type HostPresence, hostNameOf } from '../../stores/presenceStore';
 import { Dot, Row } from './ui';
 
 interface HostChoice {
@@ -29,7 +29,7 @@ export const useSettingsHostChoice = create<HostChoice>((set) => ({
 
 /** The name a host goes by: its reported name, else its id. */
 export function hostName(h: HostPresence): string {
-  return h.host?.hostName ?? h.hostId;
+  return hostNameOf(h, h.hostId);
 }
 
 /** Hosts in a stable order: by name. */

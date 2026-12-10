@@ -32,7 +32,7 @@ import { useGoBack } from '../../../src/lib/goBack';
 import { KEY_BAR, applyCtrl, keySequence, type BarKey } from '../../../src/lib/terminalKeys';
 import { buildTerminalPage, pageCall, parsePageMessage } from '../../../src/lib/terminalPage';
 import { useFolderStore } from '../../../src/stores/folderStore';
-import { usePresenceStore } from '../../../src/stores/presenceStore';
+import { usePresenceStore, hostNameOf } from '../../../src/stores/presenceStore';
 import { undrawn, useTerminalStore } from '../../../src/stores/terminalStore';
 import { useUiStore } from '../../../src/stores/uiStore';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
@@ -46,7 +46,7 @@ export default function HostTerminal(): React.ReactElement {
   const params = useLocalSearchParams<{ hostId: string; folder?: string; command?: string }>();
   const hostId = params.hostId;
   const goBack = useGoBack(`/hosts/${hostId}`);
-  const hostName = usePresenceStore((s) => s.hosts[hostId]?.host?.hostName ?? hostId);
+  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
   const hostFolders = useFolderStore((s) => s.byHost[hostId]);
 
   const [folder, setFolder] = React.useState<string | null>(params.folder ?? null);
