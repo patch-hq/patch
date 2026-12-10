@@ -4,24 +4,9 @@
 
 import type { JSX } from 'react';
 import { Target } from 'lucide-react';
-import type { ChatGoalEvent } from '@patch/wire';
+import { goalEventSummary, type ChatGoalEvent } from '@patch/wire';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
-
-const DONE = (e: ChatGoalEvent): string => `${e.done} of ${e.total} done`;
-
-function summary(e: ChatGoalEvent): string {
-  switch (e.kind) {
-    case 'started':
-      return `Goal started — ${e.title}`;
-    case 'checked':
-      return e.total > 0 ? `Goal checked · ${DONE(e)}` : 'Goal checked';
-    case 'met':
-      return `Goal met — ${e.title}`;
-    case 'impossible':
-      return `Goal impossible — ${e.title}`;
-  }
-}
 
 function detail(e: ChatGoalEvent): JSX.Element {
   if (e.kind === 'started') return <code>{e.told ?? e.title}</code>;
@@ -45,7 +30,7 @@ export function GoalEventLine({ event }: { event: ChatGoalEvent }): JSX.Element 
       testid="goal-event"
       variant={`trigger goal-${event.kind}`}
       badge={<Target size={14} className="goal-outcome-icon" aria-hidden />}
-      summary={summary(event)}
+      summary={goalEventSummary(event)}
       detail={detail(event)}
     />
   );

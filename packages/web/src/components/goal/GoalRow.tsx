@@ -6,6 +6,7 @@
 import { useState, type JSX } from 'react';
 import { CircleCheck, CircleX, Target, X } from 'lucide-react';
 import {
+  GOAL_PHASE_LABEL,
   GOAL_STRICTNESS_LABELS,
   count,
   goalPosition,
@@ -13,7 +14,6 @@ import {
   goalTitle,
   shortSpan,
   type GoalMark,
-  type GoalPhase,
   type GoalSetView,
   type GoalView,
 } from '@patch/wire';
@@ -21,15 +21,6 @@ import { useUiStore } from '../../stores/uiStore.js';
 import type { ChatRow } from '../../stores/types.js';
 import { StatusPill, StatusRow } from '../StatusRow.js';
 import { setGoal } from './setGoal.js';
-
-const PHASE_LABEL: Record<GoalPhase, string> = {
-  working: 'Working',
-  needs_you: 'Needs you',
-  waiting: 'Waiting',
-  paused: 'Paused',
-  met: 'Met',
-  impossible: 'Impossible',
-};
 
 const MARK_GLYPH: Record<GoalMark, string> = { open: '○', done: '✓', needs_you: '○' };
 
@@ -125,7 +116,7 @@ export function GoalRow({ row }: { row: ChatRow }): JSX.Element | null {
         onToggle={() => setExpanded((v) => !v)}
         label={expanded ? 'Hide goal details' : 'Show goal details'}
       >
-        {PHASE_LABEL[set.phase]}
+        {GOAL_PHASE_LABEL[set.phase]}
       </StatusPill>
       <button
         type="button"
