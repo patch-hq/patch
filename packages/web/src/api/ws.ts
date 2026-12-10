@@ -1185,7 +1185,7 @@ export class PatchWs {
       return;
     }
     if (event.type === 'notify' && event.channel === 'desktop') {
-      showServerNotify(event);
+      void showServerNotify(event);
       return;
     }
     // A physical voice device opening/closing a session (spec/16).

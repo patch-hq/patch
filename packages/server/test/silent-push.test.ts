@@ -81,7 +81,7 @@ const notify = (priority: NotifyEvent['priority']): NotifyEvent => ({
 });
 
 describe('the server picks the surface, not the agent', () => {
-  it('goes to the desktop when he is at a computer, and the phone when he is not', async () => {
+  it('always goes to the desktop, and to the phone only when he is not at a computer', async () => {
     const away = harness();
     await away.router.route({
       type: 'notify',
@@ -89,7 +89,8 @@ describe('the server picks the surface, not the agent', () => {
       message: 'bins',
       priority: 'normal',
     });
-    expect(away.sent, 'nobody at a computer — the phone is the only thing there').toHaveLength(1);
+    expect(away.sent, 'nobody at a computer — the phone gets it too').toHaveLength(1);
+    expect(away.toasts, 'the computer is sent it whether or not he is there').toHaveLength(1);
 
     const atDesk = harness();
     atDesk.presence.online(atDesk.accountId, 'srf-desktop', 'desktop');
@@ -100,10 +101,10 @@ describe('the server picks the surface, not the agent', () => {
       message: 'bins',
       priority: 'normal',
     });
-    expect(
-      atDesk.sent,
-      'the toast is already in front of him; a push would be a second copy',
-    ).toHaveLength(0);
+    expect(atDesk.sent, 'the toast is in front of him; a push would be a second copy').toHaveLength(
+      0,
+    );
+    expect(atDesk.toasts).toHaveLength(1);
   });
 
   // spec/09 § Reaching the user — urgent goes through regardless of presence,

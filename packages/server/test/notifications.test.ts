@@ -1645,13 +1645,13 @@ describe('NotificationRouter — a notification must land somewhere', () => {
     expect(push.sent).toHaveLength(1);
   });
 
-  it('routed to the phone because nobody is at a computer, it is not dropped for the app being open', async () => {
+  it('with nobody at the computer, the computer still gets it and the phone gets it too', async () => {
     const { router, push, toasts, presence } = setup(undefined);
     presence.input(ACCOUNT.publicKey, 'mac', 10 * 60_000, T);
     presence.online(ACCOUNT.publicKey, 'phone', 'mobile', T);
     presence.heartbeat(ACCOUNT.publicKey, 'phone', T);
     await router.route({ type: 'notify', chatId: 'job_1', message: 'wake failed' });
-    expect(toasts).toHaveLength(0);
+    expect(toasts).toHaveLength(1);
     expect(push.sent).toHaveLength(1);
   });
 });
