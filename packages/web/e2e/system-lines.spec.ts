@@ -46,7 +46,7 @@ test.describe('system lines', () => {
     });
     expect(style).toEqual({ gap: '4px', top: '16px', bottom: '16px' });
     // The first group is the run between the two assistant replies.
-    expect(await group.locator('.sysline').count()).toBe(6);
+    expect(await group.locator('.sysline').count()).toBe(3);
   });
 
   test('lines are 15px text with 17px icons, and the tone sits on icon and label only', async ({

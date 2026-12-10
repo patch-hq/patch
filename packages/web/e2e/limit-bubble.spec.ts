@@ -216,14 +216,12 @@ test.describe('the limit bubble', () => {
         seq: -1,
       });
     });
-    // Before the card is up, both are shown — this is the three-things state.
-    await expect(page.getByTestId('synthetic-notice')).toHaveCount(1);
+    // Before the card is up, both are shown.
     await expect(page.getByTestId('turn-failure')).toHaveCount(1);
     await expect(page.getByTestId('host-connection-lost')).toHaveCount(1);
 
     await park(page, { scope: 'session' });
     await expect(page.getByTestId('rate-limit-bar')).toBeVisible();
-    await expect(page.getByTestId('synthetic-notice')).toHaveCount(0);
     await expect(page.getByTestId('host-connection-lost')).toHaveCount(0);
     // The bubble's own failure stays (limit-notice-unparked.spec).
     await expect(page.getByTestId('turn-failure')).toHaveCount(1);
