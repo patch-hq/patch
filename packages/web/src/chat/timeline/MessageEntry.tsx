@@ -39,7 +39,6 @@ import {
 import { CloseIcon } from '../../components/icons.js';
 import { MessageAttachments } from './MessageAttachments.js';
 import { CallMark } from './NoticeLines.js';
-import { TurnFailure } from './TurnFailure.js';
 import {
   HookAdviseNote,
   LONG_MESSAGE_CHAR_THRESHOLD,
@@ -70,7 +69,6 @@ export function MessageEntry({
   onEditQueued,
   onRetryDelivery,
   onRetryTurn,
-  onContinueTurn,
   onEditTurn,
   branchPoint,
   editAnchor,
@@ -99,7 +97,6 @@ export function MessageEntry({
   onRetryTurn?(entry: ChatEventEntry): void;
   /** Nudge a `turnStopped` chat onward with a fresh turn. */
   /** Set only on the newest failed turn of an idle chat: the failure then offers Continue and Retry. */
-  onContinueTurn?(): void;
   /** Whether an edit or a side thread here would fork. */
   branchPoint?: { edit: boolean; side: boolean };
   onEditTurn?(seq: number, text: string): void;
@@ -177,7 +174,6 @@ export function MessageEntry({
   const attemptIdx = Math.min(attemptAt ?? attemptCount - 1, attemptCount - 1);
   const setAttemptAt = (idx: number): void =>
     onAttemptAt?.(entry.seq, idx, attempts?.[attemptCount - 1]?.seq ?? entry.seq);
-  const shownAttempt = pagedAttempts?.[attemptIdx];
   // A voice note's bubble renders before any transcript exists, so an empty `transcribing` entry must not be dropped here.
   if (
     text.length === 0 &&
@@ -382,10 +378,6 @@ export function MessageEntry({
           </button>
         </div>
       ) : null}
-      {/* The failure of the attempt the pager is parked on. */}
-      {shownAttempt?.failure !== undefined ? (
-        <TurnFailure chatId={chatId} failure={shownAttempt.failure} />
-      ) : null}
       {/* A turn sent from this browser draws its files from the local copies — they are on screen before any upload lands. */}
       {entry.localAttachments && entry.localAttachments.length > 0 ? (
         <MessageAttachments
@@ -492,14 +484,6 @@ export function MessageEntry({
             </button>
           ) : null}
         </div>
-      ) : entry.turnFailure ? (
-        <TurnFailure
-          chatId={chatId}
-          failure={entry.turnFailure}
-          {...(onContinueTurn
-            ? { onRetry: () => onRetryTurn?.(entry), onContinue: onContinueTurn }
-            : {})}
-        />
       ) : entry.deliveryPending && !entry.queued ? (
         <div
           className="delivery-status pending"

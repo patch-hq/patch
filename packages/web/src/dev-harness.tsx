@@ -2367,9 +2367,26 @@ useChatStore.setState((s) => ({
         content: 'On your question two, the check is part of hands-free mode. Since',
         at: 1,
       },
+      {
+        seq: 2,
+        kind: 'tool_call',
+        tool: 'Read',
+        toolArgs: { file_path: 'CHANGELOG.md' },
+        callId: 'call-stopped-1',
+        at: 2,
+      },
     ],
     chat_old_host_failure: [{ seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 }],
-    chat_failure_attempt: [{ seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 }],
+    chat_failure_attempt: [
+      { seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'Starting the migration, then',
+        at: 1,
+      },
+    ],
     chat_limit_blocked: [
       { seq: 0, kind: 'message', role: 'user', content: 'ship the thing', at: 0 },
     ],
@@ -3238,7 +3255,7 @@ useChatStore.getState().applyEvent({
   type: 'chat.error',
   chatId: 'chat_turn_stopped',
   error: { code: 'turn_stopped', message: '' },
-  seq: 2,
+  seq: 3,
   causeSeq: 0,
 });
 useChatStore.getState().applyEvent({
@@ -3259,7 +3276,7 @@ useChatStore.getState().applyEvent({
     message: '',
     provider: { name: 'claude', status: 529, type: 'overloaded_error', text: 'Overloaded' },
   },
-  seq: 1,
+  seq: 2,
   causeSeq: 0,
 });
 useChatStore.getState().applyEvent({
@@ -3267,7 +3284,7 @@ useChatStore.getState().applyEvent({
   chatId: 'chat_failure_attempt',
   role: 'user',
   content: 'carry on',
-  seq: 2,
+  seq: 3,
   retryOfSeq: 0,
 });
 useChatStore.getState().applyEvent({
@@ -3275,7 +3292,7 @@ useChatStore.getState().applyEvent({
   chatId: 'chat_failure_attempt',
   role: 'assistant',
   content: 'Picked it up again and finished the migration.',
-  seq: 3,
+  seq: 4,
 });
 // The Stop the user pressed on `chat_stopped`, with nothing queued behind it
 // (spec/14 § Running-turn controls) — the host's own event, run through the

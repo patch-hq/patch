@@ -150,7 +150,9 @@ describe('a message sent into a live chat', () => {
       causeSeq: 0,
     });
 
-    const errors = useChatStore.getState().timelines[CHAT]!.filter((e) => e.kind === 'error');
+    const errors = useChatStore
+      .getState()
+      .timelines[CHAT]!.filter((e) => e.kind === 'error' && e.turnFailure === undefined);
     expect(errors).toHaveLength(0);
     const failedMessage = useChatStore
       .getState()

@@ -29,6 +29,15 @@ for (const [name, viewport] of [
       expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
     });
 
+    // A turn's failure is its last outcome: below everything the turn drew.
+    const below = async (page: import('@playwright/test').Page, above: string[]) => {
+      const failure = (await page.getByTestId('turn-failure').boundingBox())!;
+      for (const text of above) {
+        const drawn = (await page.getByText(text).first().boundingBox())!;
+        expect(drawn.y + drawn.height).toBeLessThanOrEqual(failure.y);
+      }
+    };
+
     test('a turn that stopped without a result is one plain line with no Details', async ({
       page,
     }) => {
@@ -39,6 +48,11 @@ for (const [name, viewport] of [
       );
       await expect(page.getByTestId('turn-failure-details')).toHaveCount(0);
       await expect(page.getByTestId('turn-failure-continue')).toBeVisible();
+      await below(page, [
+        'tidy the changelog',
+        'the check is part of hands-free mode',
+        'CHANGELOG.md',
+      ]);
     });
 
     test('a host that states no provider shows its message under Details', async ({ page }) => {
@@ -56,6 +70,9 @@ for (const [name, viewport] of [
       await page.getByTestId('attempt-prev').click();
       await expect(page.getByTestId('turn-failure-head')).toHaveText('Claude returned an error');
       await expect(page.getByTestId('turn-failure-retry')).toHaveCount(0);
+      await below(page, ['Starting the migration']);
+      await page.getByTestId('attempt-next').click();
+      await expect(page.getByTestId('turn-failure')).toHaveCount(0);
     });
   });
 }

@@ -216,7 +216,8 @@ export function TurnErrorRow({
     return (
       <TurnFailure
         chatId={chatId}
-        failure={{ code: entry.errorCode, message: entry.content ?? '' }}
+        failure={entry.turnFailure ?? { code: entry.errorCode, message: entry.content ?? '' }}
+        {...(entry.turnSeq !== undefined ? { turnSeq: entry.turnSeq } : {})}
       />
     );
   }
