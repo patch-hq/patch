@@ -1,7 +1,7 @@
 // Where an open lands: one pure function from (layout, ref, intent) to a plan, and
 // the pure application of that plan. Rows follow docs/plans/tabs-rework.md §5.
 import { newTab, push, replace } from './tab.js';
-import { activeTab, chatIdOf, findByRef, focusedGroup } from './select.js';
+import { activeTab, chatIdOf, findByRef, focusedGroup, groupOf } from './select.js';
 import { emptyGroup, insertTab, mapTab, rightNeighbour, splitGroup, updateGroup } from './tree.js';
 import { KINDS, type Edge, type Group, type Layout, type Ref, type Tab } from './types.js';
 
@@ -11,7 +11,7 @@ export type Intent =
   | 'side'
   | 'window'
   | 'tool'
-  | 'promote'
+  | { type: 'promote'; tabId: string }
   | { type: 'drop-tab'; groupId: string; index: number }
   | { type: 'drop-edge'; groupId: string; edge: Edge };
 
@@ -56,15 +56,15 @@ function tool(layout: Layout, ref: Ref): Plan {
   return { op: 'insert', groupId: group.id, index: afterActive(group), ref };
 }
 
-function promote(layout: Layout, ref: Ref): Plan {
-  const group = focusedGroup(layout);
-  const active = activeTab(group);
-  if (!active) throw new Error('Nothing to promote: the focused group has no active tab');
-  return { op: 'navigate', groupId: group.id, tabId: active.id, ref, replace: true };
+function promote(layout: Layout, ref: Ref, tabId: string): Plan {
+  const group = groupOf(layout, tabId);
+  if (!group) throw new Error(`Cannot promote tab ${tabId}: it is not in the layout`);
+  return { op: 'navigate', groupId: group.id, tabId, ref, replace: true };
 }
 
 function route(layout: Layout, ref: Ref, intent: Intent): Plan {
   if (typeof intent === 'object') {
+    if (intent.type === 'promote') return promote(layout, ref, intent.tabId);
     return intent.type === 'drop-tab'
       ? { op: 'insert', groupId: intent.groupId, index: intent.index, ref }
       : { op: 'split', groupId: intent.groupId, edge: intent.edge, ref };
@@ -81,15 +81,12 @@ function route(layout: Layout, ref: Ref, intent: Intent): Plan {
       return { op: 'window', ref };
     case 'tool':
       return focusOpen(layout, ref) ?? tool(layout, ref);
-    case 'promote':
-      return promote(layout, ref);
   }
 }
 
 export function place(layout: Layout, ref: Ref, intent: Intent, seq?: number): Plan {
-  const plan =
-    ('singleton' in KINDS[ref.kind] ? focusOpen(layout, ref) : undefined) ??
-    route(layout, ref, intent);
+  const focusSingleton = 'singleton' in KINDS[ref.kind] && intent !== 'window';
+  const plan = (focusSingleton ? focusOpen(layout, ref) : undefined) ?? route(layout, ref, intent);
   return seq === undefined ? plan : { ...plan, seq };
 }
 

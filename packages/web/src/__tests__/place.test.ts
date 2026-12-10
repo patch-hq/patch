@@ -187,7 +187,7 @@ const rows: Row[] = [
     intent: 'promote: replaces the active tab entry',
     layout: one(),
     ref: chat('n'),
-    open: 'promote',
+    open: { type: 'promote', tabId: 'g1-t0' },
     plan: { op: 'navigate', groupId: 'g1', tabId: 'g1-t0', ref: chat('n'), replace: true },
   },
 ];
@@ -197,8 +197,18 @@ describe('place: one row per intent', () => {
     expect(place(l, ref, open)).toEqual(plan);
   });
 
-  it('promote with nothing to replace is an error', () => {
-    expect(() => place(one(group('g1', [])), chat('n'), 'promote')).toThrow(/Nothing to promote/);
+  it('promote names its tab, wherever the focus is', () => {
+    expect(place(two(), chat('n'), { type: 'promote', tabId: 'g2-t0' })).toEqual({
+      op: 'navigate',
+      groupId: 'g2',
+      tabId: 'g2-t0',
+      replace: true,
+      ref: chat('n'),
+    });
+  });
+
+  it('promote of a tab that is not in the layout is an error', () => {
+    expect(() => place(one(), chat('n'), { type: 'promote', tabId: 'gone' })).toThrow(/gone/);
   });
 
   it('carries seq on the plan', () => {
@@ -207,7 +217,7 @@ describe('place: one row per intent', () => {
   });
 });
 
-describe('place: a singleton open anywhere is focused, whatever the intent', () => {
+describe('place: a singleton open anywhere is focused, except by an explicit window', () => {
   const l = layout(
     split('s', 'row', group('g1', [chat('a')]), group('g2', [settings, terminal('a')])),
     'g1',
@@ -216,9 +226,8 @@ describe('place: a singleton open anywhere is focused, whatever the intent', () 
     'here',
     'tab',
     'side',
-    'window',
     'tool',
-    'promote',
+    { type: 'promote', tabId: 'g1-t0' },
     { type: 'drop-tab', groupId: 'g1', index: 0 },
     { type: 'drop-edge', groupId: 'g1', edge: 'left' },
   ];
@@ -230,6 +239,10 @@ describe('place: a singleton open anywhere is focused, whatever the intent', () 
       tabId: 'g2-t0',
     });
     expect(place(l, terminal('a'), intent)).toEqual({ op: 'focus', groupId: 'g2', tabId: 'g2-t1' });
+  });
+
+  it('an explicit window opens a window even for an open singleton', () => {
+    expect(place(l, settings, 'window')).toEqual({ op: 'window', ref: settings });
   });
 
   it('a singleton not open follows its intent', () => {
@@ -253,7 +266,7 @@ describe('applyPlan', () => {
   });
 
   it('promote replaces the entry: same tab, no history', () => {
-    const out = applyPlan(one(), place(one(), chat('n'), 'promote'));
+    const out = applyPlan(one(), place(one(), chat('n'), { type: 'promote', tabId: 'g1-t0' }));
     const tab = focusedGroup(out).tabs[0]!;
     expect(tab.id).toBe('g1-t0');
     expect(tab.entries).toEqual([chat('n')]);

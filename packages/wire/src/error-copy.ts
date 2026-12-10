@@ -215,6 +215,8 @@ const TITLES = {
   // The rest.
   cantCallDirect: 'Can’t call direct',
   backForwardBlocked: 'Can’t go back',
+  layoutUnreadable: 'Tabs reset',
+  pageNotFound: 'Page not found',
   noUnread: 'No unread chats',
   padNoNoteBox: 'No note box open',
   padDictationFailed: 'Dictation failed',
