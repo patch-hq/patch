@@ -55,6 +55,8 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
   const accountDir = opts.dataDir
     ? prepareAccountData(opts.dataDir, log.child({ component: 'account-data' }))
     : registry.dataDir;
+  if (!accountDir)
+    throw new Error('build(): dataDir required for jobs and every other file of the account');
   const now = opts.nowMs ?? ((): number => Date.now());
   const idGenerator = opts.idGenerator ?? ((): string => ulid());
   const secret =
