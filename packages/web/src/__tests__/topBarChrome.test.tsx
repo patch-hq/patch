@@ -109,16 +109,10 @@ describe('the top row stylesheet', () => {
     expect(gap(brandRight![1]!)).toBe('8px');
   });
 
-  it('gives the chat header left and action zones the flex share that keeps the name centred', () => {
-    expect(css).toMatch(/\.chat-head-left\s*\{[^}]*flex:\s*1 1 0;/);
-    // And the title zone  is the part that yields.
-    expect(css).toMatch(/\.chat-head-title\s*\{[^\}]*min-width:\s*0;/);
-  });
-
-  it('punches the left zone out of the desktop drag region', () => {
+  it('punches the tab row’s controls out of the desktop drag region', () => {
     // An element inside a `-webkit-app-region: drag` region takes no clicks at
-    // all, so Back / Forward would go dead in the Electron shell without this.
-    expect(css).toMatch(/\.overlay-titlebar \.chat-head-left,/);
+    // all, so Back / Forward and the tabs would go dead in the Electron shell without this.
+    expect(css).toMatch(/\.overlay-titlebar \.tab-row-origin :is\(/);
   });
 
   it('moves banners below the content and keeps their buttons clickable', () => {

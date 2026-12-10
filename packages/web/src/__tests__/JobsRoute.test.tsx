@@ -249,13 +249,16 @@ describe('JobsRoute', () => {
     renderJobs();
     // ensure → its deterministic persistent chat
     await waitFor(() =>
-      expect(screen.getByTestId('job-chat-en')).toHaveAttribute('href', '/chats/jobchat-en'),
+      expect(screen.getByTestId('job-chat-en')).toHaveAttribute('href', '/app/chats/jobchat-en'),
     );
     // message → the fixed target chat
-    expect(screen.getByTestId('job-chat-msg')).toHaveAttribute('href', '/chats/thread_manager');
+    expect(screen.getByTestId('job-chat-msg')).toHaveAttribute('href', '/app/chats/thread_manager');
     // spawn → the most-recent run's chat
     await waitFor(() =>
-      expect(screen.getByTestId('job-chat-sp')).toHaveAttribute('href', '/chats/c_spawn_latest'),
+      expect(screen.getByTestId('job-chat-sp')).toHaveAttribute(
+        'href',
+        '/app/chats/c_spawn_latest',
+      ),
     );
   });
 
@@ -425,7 +428,7 @@ describe('JobsRoute', () => {
   it('the New job link points at /jobs/new', async () => {
     renderJobs();
     await waitFor(() => expect(screen.getByTestId('job-bus')).toBeInTheDocument());
-    expect(screen.getByTestId('jobs-new')).toHaveAttribute('href', '/jobs/new');
+    expect(screen.getByTestId('jobs-new')).toHaveAttribute('href', '/app/jobs/new');
   });
 
   it('Run now on a row POSTs /api/jobs/:id/run and lands on the job (spec/14 § Jobs view)', async () => {
@@ -630,7 +633,7 @@ describe('JobsRoute', () => {
     });
     const panel = screen.getByTestId('inline-runs-bus');
     const link = panel.querySelector('.run-chat-link');
-    expect(link).toHaveAttribute('href', '/chats/c-run-1');
+    expect(link).toHaveAttribute('href', '/app/chats/c-run-1');
   });
 
   it('relativeTime: covers just-now, minutes, hours, weeks, months, years, and future (scheduled)', async () => {

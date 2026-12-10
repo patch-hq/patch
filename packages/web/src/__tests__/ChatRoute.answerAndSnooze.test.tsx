@@ -47,7 +47,7 @@ describe('Send answer and snooze', () => {
     setActiveWs(null);
   });
 
-  it('closes the chat and opens nothing in its place', async () => {
+  it('moves its tab on to the next chat', async () => {
     useChatStore.getState().hydrate([
       {
         ...base,
@@ -112,6 +112,6 @@ describe('Send answer and snooze', () => {
     );
     fireEvent.click(screen.getByTestId('question-submit-snooze'));
     await waitFor(() => expect(api.snoozeChat).toHaveBeenCalled());
-    await waitFor(() => expect(shownPath()).toBe(''));
+    await waitFor(() => expect(shownPath()).toBe('/chats/c2'));
   });
 });

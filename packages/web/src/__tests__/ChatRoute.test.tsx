@@ -5673,7 +5673,7 @@ describe('ChatRoute regression', () => {
       expect(screen.getByText('Chat not found')).toBeInTheDocument();
       expect(screen.getByTestId('chat-missing-detail').textContent).toBe('c-unknown');
       expect(screen.getByTestId('chat-missing-manager').getAttribute('href')).toBe(
-        `/chats/${SPECIAL_THREAD_IDS.manager}`,
+        `/app/chats/${SPECIAL_THREAD_IDS.manager}`,
       );
       expect(screen.getByTestId('chat-missing-retry')).toBeInTheDocument();
     });

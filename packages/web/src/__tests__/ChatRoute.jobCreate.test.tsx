@@ -116,7 +116,9 @@ describe('ChatRoute — patch_job_* rows', () => {
     expect(screen.getByTestId('tool-source').textContent).toBe(
       `Jobs · ${describeTrigger(JOB.trigger as Parameters<typeof describeTrigger>[0])}`,
     );
-    expect(screen.getByTestId('tool-call-job-link').getAttribute('href')).toBe(`/jobs/${JOB.id}`);
+    expect(screen.getByTestId('tool-call-job-link').getAttribute('href')).toBe(
+      `/app/jobs/${JOB.id}`,
+    );
   });
 
   it('reads the job out of an MCP text block, not just a direct object', () => {
@@ -124,7 +126,9 @@ describe('ChatRoute — patch_job_* rows', () => {
     emitCreate({ content: [{ type: 'text', text: JSON.stringify({ jobId: JOB.id, job: JOB }) }] });
     renderChat();
     expect(screen.getByTestId('tool-call-summary').textContent).toContain('Job created');
-    expect(screen.getByTestId('tool-call-job-link').getAttribute('href')).toBe(`/jobs/${JOB.id}`);
+    expect(screen.getByTestId('tool-call-job-link').getAttribute('href')).toBe(
+      `/app/jobs/${JOB.id}`,
+    );
   });
 
   it('still announces the change when there is no usable result', () => {
@@ -140,7 +144,9 @@ describe('ChatRoute — patch_job_* rows', () => {
     renderChat();
     expect(screen.getByTestId('tool-call-summary').textContent).toContain('Job disabled');
     // The id came from the args, so the row can still be followed to the job.
-    expect(screen.getByTestId('tool-call-job-link').getAttribute('href')).toBe(`/jobs/${JOB.id}`);
+    expect(screen.getByTestId('tool-call-job-link').getAttribute('href')).toBe(
+      `/app/jobs/${JOB.id}`,
+    );
   });
 
   it('leaves a non-job patch tool on the ordinary collapsed row', () => {

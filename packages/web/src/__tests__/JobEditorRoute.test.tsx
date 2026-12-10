@@ -2421,12 +2421,12 @@ describe('JobEditorRoute (single-page form)', () => {
     await waitFor(() =>
       expect(screen.getByTestId('recent-runs-chat')).toHaveAttribute(
         'href',
-        '/chats/jobchat-j_test1',
+        '/app/chats/jobchat-j_test1',
       ),
     );
     // Each run also links to its chat.
     const runLink = document.querySelector('.recent-runs .run-chat-link');
-    expect(runLink?.getAttribute('href')).toBe('/chats/jobchat-j_test1');
+    expect(runLink?.getAttribute('href')).toBe('/app/chats/jobchat-j_test1');
     vi.unstubAllGlobals();
   });
 
@@ -2984,7 +2984,7 @@ describe('JobEditorRoute (single-page form)', () => {
       renderEdit();
       await waitFor(() =>
         expect(document.querySelector('.recent-runs .run-chat-link')?.getAttribute('href')).toBe(
-          '/chats/01M2SPAWNED',
+          '/app/chats/01M2SPAWNED',
         ),
       );
       // The announcement is machinery; the line above it is the verdict.
@@ -3248,7 +3248,7 @@ describe('JobEditorRoute (single-page form)', () => {
     expect(running).toHaveLength(1);
     // The fire that is actually running has a chat to open.
     expect(running[0]?.querySelector('.run-chat-link')?.getAttribute('href')).toBe(
-      '/chats/c-running',
+      '/app/chats/c-running',
     );
     const waiting = screen.getAllByTestId('job-queue-waiting');
     expect(waiting).toHaveLength(1);
