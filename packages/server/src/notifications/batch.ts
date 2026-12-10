@@ -85,13 +85,20 @@ export class BatchNotifier {
     return turnPhase(chat.chatStatus) !== 'running';
   }
 
-  /** An archived or deleted chat is out of sight, so it can neither be waited on nor opened. */
+  /** An archived, deleted, hidden or snoozed chat is out of sight, so it can neither be
+   *  waited on nor opened, and never belongs to a batch (spec/14 § Batch mode). */
   private isGone(chatId: string): boolean {
-    const status = this.deps.chats.get(chatId)?.status;
-    return status === 'archived' || status === 'deleted';
+    const chat = this.deps.chats.get(chatId);
+    if (!chat) return false;
+    return (
+      chat.status === 'archived' ||
+      chat.status === 'deleted' ||
+      chat.hidden ||
+      this.deps.chats.isSnoozed(chat)
+    );
   }
 
-  /** Drop archived/deleted chats from the running batch. Idempotent; called before
+  /** Drop out-of-sight chats from the running batch. Idempotent; called before
    *  any batch read or trigger evaluation. */
   pruneGone(): void {
     const batch = this.deps.store.current();
@@ -130,6 +137,11 @@ export class BatchNotifier {
    *  every relevant chat.state AND after a REST mutation (remove/opened) that
    *  could complete either. */
   recomputeTriggers(): void {
+    if (!this.deps.store.isEnabled()) {
+      this.deps.store.stop();
+      this.clearTimer();
+      return;
+    }
     this.pruneGone();
     const batch = this.deps.store.current();
     if (!batch) {

@@ -1378,6 +1378,7 @@ export const api = {
     request<BatchResponse>(`/api/batch/members/${encodeURIComponent(chatId)}`, {
       method: 'DELETE',
     }),
+  endBatch: () => request<BatchResponse>('/api/batch/end', { method: 'POST' }),
   checkInBatchNow: () => request<BatchResponse>('/api/batch/check-in-now', { method: 'POST' }),
   markBatchOpened: (chatId: string) =>
     request<BatchResponse>('/api/batch/opened', { method: 'POST', body: { chatId } }),

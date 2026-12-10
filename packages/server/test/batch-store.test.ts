@@ -12,9 +12,11 @@ const logger = pino({ level: 'silent' });
 describe('BatchStore', () => {
   let dir: string;
   let now: number;
+  let enabled: boolean;
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-batch-'));
+    enabled = true;
     now = Date.parse('2026-10-02T10:00:00Z');
   });
   afterEach(() => {
@@ -25,6 +27,7 @@ describe('BatchStore', () => {
     let id = 0;
     return new BatchStore({
       dataDir: dir,
+      enabled: () => enabled,
       logger,
       nowMs: () => now,
       idGenerator: () => `batch_${++id}`,
@@ -151,13 +154,47 @@ describe('BatchStore', () => {
     const store = makeStore();
     store.start({ type: 'time', minutes: 20 });
     store.ensureMember('c1');
-    const reloaded = new BatchStore({ dataDir: dir, logger, nowMs: () => now });
+    const reloaded = new BatchStore({
+      dataDir: dir,
+      enabled: () => enabled,
+      logger,
+      nowMs: () => now,
+    });
     expect(reloaded.current()).toEqual(store.current());
   });
 
   test('NO FALLBACK: a corrupt file resets to no batch running', () => {
     writeFileSync(join(dir, 'batch.json'), '{ not json', 'utf8');
-    const store = new BatchStore({ dataDir: dir, logger, nowMs: () => now });
+    const store = new BatchStore({
+      dataDir: dir,
+      enabled: () => enabled,
+      logger,
+      nowMs: () => now,
+    });
+    expect(store.current()).toBeNull();
+    expect(store.carryoverMembers()).toEqual([]);
+  });
+
+  test('with the switch off nothing starts, joins or suppresses', () => {
+    const store = makeStore();
+    store.start({ type: 'time', minutes: 20 });
+    store.ensureMember('c1');
+    expect(store.isSuppressedMember('c1')).toBe(true);
+    enabled = false;
+    expect(store.isSuppressedMember('c1')).toBe(false);
+    store.ensureMember('c2');
+    expect(store.current()?.members).toEqual(['c1']);
+    expect(() => store.start({ type: 'all-done' })).toThrow('batch mode is off');
+  });
+
+  test('stop() ends the batch and drops carry-over', () => {
+    const store = makeStore();
+    store.start({ type: 'time', minutes: 20 });
+    store.ensureMember('c1');
+    store.end(() => false);
+    expect(store.carryoverMembers()).toEqual(['c1']);
+    store.start({ type: 'time', minutes: 20 });
+    store.stop();
     expect(store.current()).toBeNull();
     expect(store.carryoverMembers()).toEqual([]);
   });

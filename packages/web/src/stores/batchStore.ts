@@ -1,7 +1,6 @@
 // batchStore — spec/14 § Batch mode. The batch itself is server-owned
 // (`BatchStore` on the server, `GET /api/batch`): this store is a thin,
-// polling mirror of that REST resource, plus the purely-local "which sidebar
-// view is showing" preference (`mode`) every other view keeps the same way.
+// polling mirror of that REST resource, plus the local "start picker open" flag.
 //
 // There is nothing to compute here — no ready/done derivation, no
 // notification-firing decision — because the server already decides when to
@@ -9,24 +8,11 @@
 // (spec/09 § Chat completion). This store only shows what the server says.
 
 import { create } from 'zustand';
-import { api, type BatchCheckInChoice, type BatchRecord } from '../api/rest.js';
+import { useExperimental } from './preferencesStore.js';
+import { api, type BatchCheckInChoice, type BatchRecord, type BatchResponse } from '../api/rest.js';
 
+/** `batch` is the start picker the view dropdown opens; a running batch needs no mode (see `useBatchView`). */
 export type BatchMode = 'regular' | 'batch';
-
-const MODE_KEY = 'patch.batch.mode';
-
-function loadMode(): BatchMode {
-  /* v8 ignore next -- jsdom always defines localStorage; SSR guard unreachable under vitest. */
-  if (typeof localStorage === 'undefined') return 'regular';
-  const m = localStorage.getItem(MODE_KEY);
-  return m === 'batch' ? m : 'regular';
-}
-
-function persistMode(m: BatchMode): void {
-  /* v8 ignore next -- jsdom always defines localStorage; SSR guard unreachable under vitest. */
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(MODE_KEY, m);
-}
 
 interface BatchState {
   mode: BatchMode;
@@ -42,49 +28,69 @@ interface BatchState {
   start(checkIn: BatchCheckInChoice): Promise<void>;
   removeMember(chatId: string): Promise<void>;
   checkInNow(): Promise<void>;
+  end(): Promise<void>;
   markOpened(chatId: string): Promise<void>;
 
   // Test / lifecycle helper.
   _reset(): void;
 }
 
-export const useBatchStore = create<BatchState>((set) => ({
-  mode: loadMode(),
-  batch: null,
-  carryover: [],
-  loaded: false,
+export const useBatchStore = create<BatchState>((set, get) => {
+  // A batch ending hands the sidebar back to the normal list, not to the start picker.
+  const settle = (next: BatchResponse): void => {
+    const ended = get().batch !== null && next.batch === null;
+    set({
+      batch: next.batch,
+      carryover: next.carryover,
+      loaded: true,
+      ...(ended ? { mode: 'regular' as const } : {}),
+    });
+  };
+  const apply = async (request: Promise<BatchResponse>): Promise<void> => settle(await request);
+  return {
+    mode: 'regular',
+    batch: null,
+    carryover: [],
+    loaded: false,
 
-  setMode(m) {
-    persistMode(m);
-    set({ mode: m });
-  },
+    setMode(m) {
+      set({ mode: m });
+    },
 
-  async refresh() {
-    const res = await api.getBatch();
-    set({ batch: res.batch, carryover: res.carryover, loaded: true });
-  },
+    async refresh() {
+      await apply(api.getBatch());
+    },
 
-  async start(checkIn) {
-    const res = await api.startBatch(checkIn);
-    set({ batch: res.batch, carryover: res.carryover, loaded: true });
-  },
+    async start(checkIn) {
+      await apply(api.startBatch(checkIn));
+    },
 
-  async removeMember(chatId) {
-    const res = await api.removeBatchMember(chatId);
-    set({ batch: res.batch, carryover: res.carryover, loaded: true });
-  },
+    async removeMember(chatId) {
+      await apply(api.removeBatchMember(chatId));
+    },
 
-  async checkInNow() {
-    const res = await api.checkInBatchNow();
-    set({ batch: res.batch, carryover: res.carryover, loaded: true });
-  },
+    async checkInNow() {
+      await apply(api.checkInBatchNow());
+    },
 
-  async markOpened(chatId) {
-    const res = await api.markBatchOpened(chatId);
-    set({ batch: res.batch, carryover: res.carryover, loaded: true });
-  },
+    async end() {
+      await apply(api.endBatch());
+    },
 
-  _reset() {
-    set({ mode: 'regular', batch: null, carryover: [], loaded: false });
-  },
-}));
+    async markOpened(chatId) {
+      await apply(api.markBatchOpened(chatId));
+    },
+
+    _reset() {
+      set({ mode: 'regular', batch: null, carryover: [], loaded: false });
+    },
+  };
+});
+
+/** Whether the sidebar shows the batch view: always while one runs, else only when the dropdown opened the start picker. */
+export function useBatchView(): { running: boolean; shown: boolean } {
+  const enabled = useExperimental('experimentalBatch');
+  const running = useBatchStore((s) => s.batch !== null) && enabled;
+  const picking = useBatchStore((s) => s.mode === 'batch') && enabled;
+  return { running, shown: running || picking };
+}

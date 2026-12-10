@@ -36,6 +36,7 @@ export function BatchPanel(): JSX.Element {
   const batch = useBatchStore((s) => s.batch);
   const removeMember = useBatchStore((s) => s.removeMember);
   const checkInNow = useBatchStore((s) => s.checkInNow);
+  const end = useBatchStore((s) => s.end);
   const start = useBatchStore((s) => s.start);
   const pushError = useUiStore((s) => s.pushError);
 
@@ -55,7 +56,7 @@ export function BatchPanel(): JSX.Element {
     return (
       <section className="batch-panel" data-testid="batch-panel">
         <div className="batch-empty empty-hint" data-testid="batch-empty">
-          Nothing batched — press Batch to start one.
+          Start a batch
         </div>
         <div className="batch-start" data-testid="batch-start">
           {CHECK_IN_CHOICES.map(({ label, choice }) => (
@@ -85,23 +86,40 @@ export function BatchPanel(): JSX.Element {
 
   return (
     <section className="batch-panel" data-testid="batch-panel">
+      <div className="batch-running" data-testid="batch-running">
+        Batch running
+      </div>
       <div className="batch-checkin" data-testid="batch-checkin-time">
         {batch.checkedIn ? `Checked in — ${checkInLabel}` : checkInLabel}
       </div>
-      {!batch.checkedIn ? (
+      <div className="batch-actions">
+        {!batch.checkedIn ? (
+          <button
+            type="button"
+            className="batch-checkin-now-btn"
+            data-testid="batch-checkin-now"
+            onClick={() =>
+              void checkInNow().catch((err: unknown) =>
+                pushError(errorCopy.failed('check-in'), { detail: (err as Error).message }),
+              )
+            }
+          >
+            Check in now
+          </button>
+        ) : null}
         <button
           type="button"
           className="batch-checkin-now-btn"
-          data-testid="batch-checkin-now"
+          data-testid="batch-end"
           onClick={() =>
-            void checkInNow().catch((err: unknown) =>
-              pushError(errorCopy.failed('check-in'), { detail: (err as Error).message }),
+            void end().catch((err: unknown) =>
+              pushError(errorCopy.failed('end batch'), { detail: (err as Error).message }),
             )
           }
         >
-          Check in now
+          End batch
         </button>
-      ) : null}
+      </div>
       {rows.map(({ chatId, row }) => (
         <div
           key={chatId}

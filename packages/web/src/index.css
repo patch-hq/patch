@@ -2163,9 +2163,17 @@ body {
   font-size: var(--text-min);
   color: var(--ink-2);
 }
-.batch-checkin-now-btn {
-  align-self: flex-start;
-  margin: 4px 0 6px calc(var(--sb-inset) + 8px);
+.batch-running {
+  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 0 8px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px var(--sb-inset-right) 8px calc(var(--sb-inset) + 8px);
 }
 .batch-waiting {
   flex: 0 0 auto;

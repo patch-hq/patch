@@ -971,7 +971,10 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         dataDir: jobChatLinksDataDir,
         sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
         onlineHostIds: () => hostLink.onlineHostIds(),
-        broadcast: (event) => broadcastSettings(event),
+        broadcast: (event) => {
+          broadcastSettings(event);
+          if (event.type === 'settings.changed') batchNotifier.recomputeTriggers();
+        },
         hostName: (hostId) => registry.hostLabel(hostId),
         ...(opts.validateClaudeToken ? { validateClaude: opts.validateClaudeToken } : {}),
         ...(opts.validateOpenAIKey ? { validateOpenAIKey: opts.validateOpenAIKey } : {}),
@@ -1133,6 +1136,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const batchDataDir = accountDir;
   const batchStore = new BatchStore({
     ...(batchDataDir ? { dataDir: batchDataDir } : {}),
+    enabled: () => accountSettings?.current().experimentalBatch ?? false,
     logger: log.child({ component: 'batch-store' }),
     ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
   });

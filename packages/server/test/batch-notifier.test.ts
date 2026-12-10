@@ -53,13 +53,15 @@ describe('BatchNotifier', () => {
   let notifier: BatchNotifier;
   let routed: Routed[];
   let now: number;
+  let enabled: boolean;
   let pendingTimers: { cb: () => void; ms: number }[];
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-batch-notifier-'));
+    enabled = true;
     chats = new ChatRegistry({ logger });
     hostFacts = createHostFacts();
-    store = new BatchStore({ dataDir: dir, logger, nowMs: () => now });
+    store = new BatchStore({ dataDir: dir, enabled: () => enabled, logger, nowMs: () => now });
     routed = [];
     pendingTimers = [];
     now = 1_000_000;
@@ -251,5 +253,39 @@ describe('BatchNotifier', () => {
     store.start({ type: 'time', minutes: 20 });
     feed(state('c3', { activity: 'running', status: 'archived' }));
     expect(store.current()?.members).toEqual([]);
+  });
+
+  test('hidden and snoozed chats never join, and one that becomes so leaves', () => {
+    store.start({ type: 'time', minutes: 20 });
+    notifier.start();
+    feed(spawned('h'));
+    feed(state('h', { activity: 'running', hidden: true }));
+    feed(spawned('z'));
+    feed(state('z', { activity: 'running', snoozedUntil: Date.now() + 60_000 }));
+    expect(store.current()?.members).toEqual([]);
+
+    seedRunning('c1');
+    seedRunning('c2');
+    feed(state('c1', { activity: 'running', hidden: true }));
+    feed(state('c2', { activity: 'running', snoozedUntil: Date.now() + 60_000 }));
+    expect(store.current()?.members).toEqual([]);
+  });
+
+  test('turning the switch off ends a running batch and drops carry-over', () => {
+    store.start({ type: 'time', minutes: 20 });
+    notifier.start();
+    seedRunning('c1');
+    enabled = false;
+    notifier.recomputeTriggers();
+    expect(store.current()).toBeNull();
+    expect(store.carryoverMembers()).toEqual([]);
+    expect(pendingTimers).toHaveLength(0);
+  });
+
+  test('a batch restored on boot with the switch off is ended', () => {
+    store.start({ type: 'time', minutes: 20 });
+    enabled = false;
+    notifier.start();
+    expect(store.current()).toBeNull();
   });
 });

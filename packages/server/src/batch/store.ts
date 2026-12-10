@@ -60,12 +60,15 @@ export class BatchStore {
   private readonly path: string | null;
   private readonly logger: Pick<Logger, 'warn'> | undefined;
   private readonly nowMs: () => number;
+  private readonly enabled: () => boolean;
   private readonly idGenerator: () => string;
   private batch: BatchRecord | null;
   private carryover: string[];
 
   constructor(opts: {
     dataDir?: string;
+    /** The account-wide `experimentalBatch` switch: with it off, batch mode does not exist. */
+    enabled: () => boolean;
     logger?: Pick<Logger, 'warn'>;
     nowMs?: () => number;
     idGenerator?: () => string;
@@ -73,6 +76,7 @@ export class BatchStore {
     this.path = opts.dataDir ? join(opts.dataDir, 'batch.json') : null;
     this.logger = opts.logger;
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
+    this.enabled = opts.enabled;
     this.idGenerator = opts.idGenerator ?? ((): string => ulid());
     const loaded = this.load();
     this.batch = loaded.batch;
@@ -115,13 +119,17 @@ export class BatchStore {
     return this.batch;
   }
 
+  isEnabled(): boolean {
+    return this.enabled();
+  }
+
   carryoverMembers(): string[] {
     return [...this.carryover];
   }
 
   /** Whether `chatId` is a member of the currently-running batch (spec/09 § Chat completion). */
   isSuppressedMember(chatId: string): boolean {
-    return this.batch !== null && this.batch.members.includes(chatId);
+    return this.enabled() && this.batch !== null && this.batch.members.includes(chatId);
   }
 
   private checkInAtFor(checkIn: BatchCheckInChoice, startedAt: number): number {
@@ -134,8 +142,10 @@ export class BatchStore {
    * the last one that ended (spec/14 § Batch mode — "members still running
    * roll into the next batch"). A no-op, returning the existing record, if a
    * batch is already running — the UI only offers Start when there is none.
+   * Throws when the batch switch is off.
    */
   start(checkIn: BatchCheckInChoice): BatchRecord {
+    if (!this.enabled()) throw new Error('batch mode is off');
     if (this.batch) return this.batch;
     const startedAt = this.nowMs();
     this.batch = {
@@ -158,7 +168,7 @@ export class BatchStore {
    * batch is running.
    */
   ensureMember(chatId: string): void {
-    if (!this.batch || this.batch.members.includes(chatId)) return;
+    if (!this.enabled() || !this.batch || this.batch.members.includes(chatId)) return;
     this.batch = { ...this.batch, members: [...this.batch.members, chatId] };
     this.persist();
   }
@@ -202,6 +212,14 @@ export class BatchStore {
     if (!this.batch) return;
     this.carryover = this.batch.members.filter((id) => !isReady(id));
     this.batch = null;
+    this.persist();
+  }
+
+  /** End the batch on the user's say-so (`End batch`) or because the switch went off: nothing rolls over. */
+  stop(): void {
+    if (!this.batch && this.carryover.length === 0) return;
+    this.batch = null;
+    this.carryover = [];
     this.persist();
   }
 }

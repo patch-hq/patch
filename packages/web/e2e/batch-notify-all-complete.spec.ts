@@ -61,8 +61,6 @@ test.describe('"When all done" and post-check-in ordering', () => {
       }),
     );
     await page.goto(HARNESS);
-    await page.getByTestId('sidebar-view-trigger').click();
-    await page.getByTestId('sidebar-view-option-batch').click();
 
     const rows = page.locator('[data-testid^="batch-row-"]');
     await expect(rows).toHaveCount(2);

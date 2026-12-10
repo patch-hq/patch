@@ -80,7 +80,16 @@ export function registerBatchRoutes(app: FastifyInstance, deps: BatchRoutesDeps)
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
     }
+    if (!deps.store.isEnabled()) return reply.code(409).send({ error: 'batch mode is off' });
     deps.store.start(parsed.data.checkIn);
+    deps.notifier.recomputeTriggers();
+    return reply.code(200).send(snapshot(deps));
+  });
+
+  // `End batch`: ends it now, no notification, nothing rolls over (spec/14 § Batch mode).
+  app.post('/api/batch/end', async (req, reply) => {
+    if (!(await authOr401(req, reply, deps.registry))) return;
+    deps.store.stop();
     deps.notifier.recomputeTriggers();
     return reply.code(200).send(snapshot(deps));
   });

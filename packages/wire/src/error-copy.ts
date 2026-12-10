@@ -85,6 +85,7 @@ const FAILED_VERBS = [
   'stop loop',
   'start batch',
   'drop from batch',
+  'end batch',
   'dismiss wake',
   'save wake',
   'update tasks',

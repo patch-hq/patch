@@ -64,7 +64,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useBatchStore } from '../stores/batchStore.js';
+import { useBatchView } from '../stores/batchStore.js';
 import {
   useExperimental,
   useExperimentalInbox,
@@ -241,8 +241,7 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   // Manager and Batch are experimental: absent unless Settings → Experimental
   // features is on, whatever mode the batch store last persisted.
   const managerOn = useExperimental('experimentalManager');
-  const batchOn = useExperimental('experimentalBatch');
-  const batchMode = useBatchStore((s) => s.mode) === 'batch' && batchOn;
+  const { running: batchRunning, shown: batchMode } = useBatchView();
   const navigate = useNavigate();
 
   // The folder roster seeds Recent projects with folders whose chats are all
@@ -475,9 +474,11 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
       {/* The sidebar's one view dropdown (spec/14 § Sidebar §1b). */}
       {batchMode ? (
         <>
-          <div className="sidebar-controls">
-            <SidebarViewMenu />
-          </div>
+          {batchRunning ? null : (
+            <div className="sidebar-controls">
+              <SidebarViewMenu />
+            </div>
+          )}
           {/* Manager stays reachable from its top slot even in batch view. */}
           {managerOn ? <ManagerRow row={grouped.manager} active={highlightedChatId} /> : null}
           <div className="sb-scroll" data-testid="sb-scroll">
