@@ -26,8 +26,6 @@ export const SILERO_WINDOW_MS = (SILERO_WINDOW / SILERO_SAMPLE_RATE) * 1000;
 /** Silero's own defaults (silero-vad `get_speech_timestamps`). */
 export const DEFAULT_VAD_THRESHOLD = 0.5;
 export const DEFAULT_MIN_SPEECH_MS = 250;
-/** Silero's `neg_threshold` sits this far under the speech threshold. */
-export const VAD_NEGATIVE_MARGIN = 0.15;
 
 /** One model step: `input` is [context ++ window] (576 floats), `state` the recurrent state (256 floats). */
 export type SileroRun = (

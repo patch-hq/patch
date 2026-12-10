@@ -1,11 +1,10 @@
 // Cuts a direct call's microphone into utterances from Silero's per-window
 // speech probabilities (spec/07 § Direct calls). No loudness is looked at: the
-// model decides what is speech. The rules are Silero's own (`get_speech_timestamps`):
-//
-//   speech starts at a window whose probability is at or above `threshold`;
-//   quiet is a window under `threshold - 0.15` (windows between the two leave
-//   the quiet count alone); `minSpeechMs` of speech makes it real, and a stretch
-//   that never got there is dropped once speech has stopped for `MIN_SILENCE_MS`.
+// model decides what is speech. Every window is either speech (probability at
+// or above `threshold`) or quiet, so however high the threshold, an utterance
+// always ends once the speaker stops: there is no band between the two that
+// holds one open. `minSpeechMs` of speech makes it real, and a stretch that
+// never got there is dropped once speech has stopped for `MIN_SILENCE_MS`.
 //
 // Speech that has stopped for `MIN_SILENCE_MS` (Silero's own end of a speech
 // segment) calls `onPause` with the utterance so far; nothing else ends an
@@ -14,12 +13,7 @@
 //
 // Time is counted in windows of 512 samples (32 ms), never wall-clock.
 
-import {
-  DEFAULT_MIN_SPEECH_MS,
-  DEFAULT_VAD_THRESHOLD,
-  SILERO_WINDOW_MS,
-  VAD_NEGATIVE_MARGIN,
-} from './silero-vad.js';
+import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD, SILERO_WINDOW_MS } from './silero-vad.js';
 
 export interface VadSegmenterOptions {
   /** Speech probability at or above which a window is speech. */
@@ -70,7 +64,6 @@ function concat(chunks: Int16Array[]): Int16Array {
 
 export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   const threshold = opts.threshold ?? DEFAULT_VAD_THRESHOLD;
-  const negThreshold = Math.max(threshold - VAD_NEGATIVE_MARGIN, 0.01);
   const w = SILERO_WINDOW_MS;
   const minSpeechWindows = Math.ceil((opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS) / w);
   const minSilenceWindows = Math.ceil(MIN_SILENCE_MS / w);
@@ -129,7 +122,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
         quiet = 0;
         paused = false;
         if (voiced >= minSpeechWindows) confirmed = true;
-      } else if (probability < negThreshold) {
+      } else {
         quiet++;
       }
       if (!confirmed && quiet >= minSilenceWindows) {
