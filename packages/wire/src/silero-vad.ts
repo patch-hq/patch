@@ -93,3 +93,14 @@ export function directCallVadSettings(prefs: {
     turnEndQuietMs: prefs.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
   };
 }
+
+/** OpenAI Whisper's own `no_speech_threshold`: a segment whose `no_speech_prob` is above it is not speech. */
+export const DEFAULT_NO_SPEECH_THRESHOLD = 0.6;
+
+/** What Settings → Voice calls → Direct calls offers; the CLI may set any value in the preference's range. */
+export const NO_SPEECH_CHOICES = ['0.3', '0.4', '0.5', '0.6', '0.7', '0.8'] as const;
+
+/** The speech-to-text "no speech" threshold, an absent one at Whisper's default. */
+export function sttNoSpeechThreshold(prefs: { sttNoSpeechThreshold?: number | undefined }): number {
+  return prefs.sttNoSpeechThreshold ?? DEFAULT_NO_SPEECH_THRESHOLD;
+}

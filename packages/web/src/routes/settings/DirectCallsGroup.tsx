@@ -19,10 +19,12 @@ import {
   DirectTtsChoice,
 } from '@patch/wire/direct-call';
 import {
+  directCallVadSettings,
   INTERRUPT_MIN_SPEECH_MS_CHOICES,
   MIN_SPEECH_MS_CHOICES,
+  NO_SPEECH_CHOICES,
+  sttNoSpeechThreshold,
   TURN_END_QUIET_MS_CHOICES,
-  directCallVadSettings,
 } from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
@@ -356,6 +358,7 @@ export function DirectCallSpeechRows(): JSX.Element {
   const { threshold, minSpeechMs, interruptMinSpeechMs, turnEndQuietMs } =
     directCallVadSettings(prefs);
   const turnComplete = directCallTurnComplete(prefs);
+  const noSpeech = sttNoSpeechThreshold(prefs);
   return (
     <>
       <Row
@@ -436,6 +439,24 @@ export function DirectCallSpeechRows(): JSX.Element {
           testid="direct-turn-complete"
           onChange={(next) =>
             void patchShared('finished threshold', { directCallTurnComplete: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="No-speech confidence"
+        sub="A transcribed segment the speech model itself rates this likely to be silence or noise is dropped. Lower drops more."
+        testid="stt-no-speech-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="No-speech confidence"
+          options={NO_SPEECH_CHOICES}
+          labels={Object.fromEntries(NO_SPEECH_CHOICES.map((c) => [c, c]))}
+          value={String(noSpeech) as (typeof NO_SPEECH_CHOICES)[number]}
+          disabled={!loaded}
+          testid="stt-no-speech"
+          onChange={(next) =>
+            void patchShared('no-speech confidence', { sttNoSpeechThreshold: Number(next) })
           }
         />
       </Row>

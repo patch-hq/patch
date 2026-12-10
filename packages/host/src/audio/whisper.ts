@@ -25,7 +25,8 @@ import { PersistentWsClient } from './persistent-ws.js';
 import { pcmFromWav } from './smartTurn.js';
 import { readKey, type KeySource } from './keySource.js';
 import { ParakeetWhisperBackend } from './parakeet.js';
-import { judgeSegments, type SttSegment } from './stt-confidence.js';
+import { speechOf, type VerboseTranscription } from './stt-confidence.js';
+import { DEFAULT_NO_SPEECH_THRESHOLD } from '@patch/wire/silero-vad';
 import { killOnHostExit, reclaimPort, tailOutput, waitForSidecar } from './sidecarGuard.js';
 
 /** Subset of the host's audio config the credential check needs. */
@@ -138,10 +139,8 @@ export interface WhisperBackend {
    * re-asking about once a second is worth the live text; a model running on
    * this host's own CPU is not.
    *
-   * The two costs of doing it are paid elsewhere, not by reporting false here:
-   * the quota reserve keeps the final's request slots (`admit`), and the
-   * partial-side hallucination filter drops the stock phrases Whisper answers a
-   * near-silent prefix with (`partial-filter.ts`).
+   * The cost of doing it is paid elsewhere, not by reporting false here: the
+   * quota reserve keeps the final's request slots (`admit`).
    */
   readonly supportsLivePartials: boolean;
   /**
@@ -245,6 +244,12 @@ export interface CreateWhisperOptions {
   parakeetModelDir?: string;
   /** Where sherpa-onnx-node lives (the voice component's copy on an installed host). */
   sherpaEntry?: () => string | undefined;
+  /**
+   * The account's `sttNoSpeechThreshold`, read per request; undefined is
+   * Whisper's own default. A Whisper-family segment whose `no_speech_prob` is
+   * above it is dropped.
+   */
+  noSpeechThreshold?: () => number | undefined;
   /** Test hook: substitute fetch (used by groq-backend tests). */
   fetchImpl?: typeof fetch;
   /** Test hook: injectable clock for the request-quota window. */
@@ -480,16 +485,7 @@ export class GroqWhisperBackend implements WhisperBackend {
         signal: AbortSignal.timeout(this.opts.requestTimeoutMs ?? GROQ_REQUEST_TIMEOUT_MS),
       });
       if (res.ok) {
-        const reply = (await res.json()) as { text?: string; segments?: SttSegment[] };
-        if (typeof reply.text !== 'string') {
-          throw new Error('groq whisper: response missing .text');
-        }
-        const text = reply.text.trim();
-        if (text.length === 0) return '';
-        if (!Array.isArray(reply.segments)) {
-          throw new Error('groq whisper: verbose_json response missing .segments');
-        }
-        return this.keepConfident(reply.segments, text, priority);
+        return this.speech((await res.json()) as VerboseTranscription, priority);
       }
       const text = await res.text();
       lastError = `groq whisper ${res.status}: ${text}`;
@@ -503,32 +499,27 @@ export class GroqWhisperBackend implements WhisperBackend {
   }
 
   /**
-   * The words of the segments Whisper believed. A rejected segment is logged with
-   * why (a final at warn: it is a turn that did not happen; a partial at debug,
-   * since a growing prefix is re-read every second).
+   * The words of the segments Whisper believed. A dropped segment is logged with
+   * its probability (a final at warn: it is a turn that did not happen; a partial
+   * at debug, since a growing prefix is re-read every second).
    */
-  private keepConfident(
-    segments: readonly SttSegment[],
-    whole: string,
-    priority: 'final' | 'partial',
-  ): string {
-    const verdicts = judgeSegments(segments);
-    for (const v of verdicts) {
-      if (v.reason === undefined) continue;
-      const log = priority === 'final' ? this.opts.logger.warn : this.opts.logger.debug;
+  private speech(reply: VerboseTranscription, priority: 'final' | 'partial'): string {
+    const read = speechOf(
+      'groq whisper',
+      reply,
+      this.opts.noSpeechThreshold?.() ?? DEFAULT_NO_SPEECH_THRESHOLD,
+    );
+    const log = priority === 'final' ? this.opts.logger.warn : this.opts.logger.debug;
+    for (const r of read.rejected) {
       log.call(
         this.opts.logger,
-        { text: v.segment.text.trim(), priority },
-        `groq whisper: segment rejected as not speech: ${v.reason}`,
+        { text: r.text, noSpeechProb: r.noSpeechProb, priority },
+        'groq whisper: segment dropped, the model says it is not speech',
       );
     }
-    if (verdicts.every((v) => v.reason === undefined)) return whole;
-    return verdicts
-      .filter((v) => v.reason === undefined)
-      .map((v) => v.segment.text.trim())
-      .join(' ')
-      .trim();
+    return read.text;
   }
+
   /**
    * Upload path (spec/07): the Groq transcribe endpoint accepts compressed
    * audio (m4a/wav) directly, so we post the clip bytes as-is — no PCM→WAV
@@ -544,7 +535,7 @@ export class GroqWhisperBackend implements WhisperBackend {
     const form = new FormData();
     form.set('file', new Blob([audio], { type: mime }), `clip.${format}`);
     form.set('model', this.model);
-    form.set('response_format', 'json');
+    form.set('response_format', 'verbose_json');
     form.set('language', 'en');
     form.set('temperature', '0');
     if (opts?.prompt) form.set('prompt', opts.prompt);
@@ -591,11 +582,7 @@ export class GroqWhisperBackend implements WhisperBackend {
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
     if (!res) throw new Error(lastError);
-    const body = (await res.json()) as { text?: string };
-    if (typeof body.text !== 'string') {
-      throw new Error('groq whisper: response missing .text');
-    }
-    return body.text.trim();
+    return this.speech((await res.json()) as VerboseTranscription, 'final');
   }
   async close(): Promise<void> {}
 }

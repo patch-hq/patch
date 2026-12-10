@@ -33,10 +33,12 @@ import {
 } from '@patch/wire';
 import {
   DEFAULT_VAD_THRESHOLD,
+  directCallVadSettings,
   INTERRUPT_MIN_SPEECH_MS_CHOICES,
   MIN_SPEECH_MS_CHOICES,
+  NO_SPEECH_CHOICES,
+  sttNoSpeechThreshold,
   TURN_END_QUIET_MS_CHOICES,
-  directCallVadSettings,
 } from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import type { AccountPreferences, LinkedDevice } from '../../api/rest';
@@ -338,6 +340,7 @@ export function DirectCallSpeechRows({
   const { threshold, minSpeechMs, interruptMinSpeechMs, turnEndQuietMs } =
     directCallVadSettings(preferences);
   const turnComplete = directCallTurnComplete(preferences);
+  const noSpeech = sttNoSpeechThreshold(preferences);
   return (
     <>
       <Row title="Speech sensitivity threshold" testID="direct-vad-threshold-row" stack>
@@ -397,6 +400,17 @@ export function DirectCallSpeechRows({
           labelPrefix="Finished threshold"
           onSelect={(c) =>
             void patchShared('Finished threshold', { directCallTurnComplete: Number(c) })
+          }
+        />
+      </Row>
+      <Row title="No-speech confidence" testID="stt-no-speech-row" stack>
+        <Chips
+          options={NO_SPEECH_CHOICES}
+          selected={String(noSpeech) as (typeof NO_SPEECH_CHOICES)[number]}
+          testIDPrefix="stt-no-speech"
+          labelPrefix="No-speech confidence"
+          onSelect={(c) =>
+            void patchShared('No-speech confidence', { sttNoSpeechThreshold: Number(c) })
           }
         />
       </Row>

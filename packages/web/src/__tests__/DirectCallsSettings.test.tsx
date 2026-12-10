@@ -285,6 +285,14 @@ describe('Direct calls', () => {
     await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnComplete: 0.7 }));
   });
 
+  it('no-speech confidence: Whisper’s 0.6 shows until picked, and a pick is written', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('stt-no-speech-0.6')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('stt-no-speech-0.4'));
+    await waitFor(() => expect(server.writes).toContainEqual({ sttNoSpeechThreshold: 0.4 }));
+  });
+
   it('a cloud engine: its model, voice and sound — ElevenLabs shows tone, stability, similarity, style and speed', async () => {
     setup(CLOUD);
     renderSettings('/settings/voice');

@@ -39,7 +39,14 @@ function fakeFetch(res: Response): { fetch: typeof fetch; calls: [string, Reques
 
 describe('directTranscribe', () => {
   it('reads an utterance with Groq on the chosen model', async () => {
-    const f = fakeFetch(new Response(JSON.stringify({ text: ' hello there ' })));
+    const f = fakeFetch(
+      new Response(
+        JSON.stringify({
+          text: ' hello there ',
+          segments: [{ text: ' hello there ', no_speech_prob: 0.01 }],
+        }),
+      ),
+    );
     const text = await directTranscribe(
       { engine: 'groq', model: 'whisper-large-v3', audioBase64: 'UklGRg==' },
       { key: keys({ groq: 'g' }), fetchImpl: f.fetch, logger },
@@ -51,6 +58,42 @@ describe('directTranscribe', () => {
     const form = init.body as FormData;
     expect(form.get('model')).toBe('whisper-large-v3');
     expect(form.get('language')).toBe('en');
+    expect(form.get('response_format')).toBe('verbose_json');
+  });
+
+  it('drops a Groq segment the model scores above the account’s no-speech threshold, and says so', async () => {
+    const warn = vi.fn();
+    const reply = {
+      text: ' open the garage. Thank you.',
+      segments: [
+        { text: ' open the garage.', no_speech_prob: 0.02 },
+        { text: ' Thank you.', no_speech_prob: 0.7 },
+      ],
+    };
+    const read = (threshold?: number) =>
+      directTranscribe(
+        { engine: 'groq', audioBase64: 'UklGRg==' },
+        {
+          key: keys({ groq: 'g' }),
+          fetchImpl: fakeFetch(new Response(JSON.stringify(reply))).fetch,
+          logger: { warn },
+          ...(threshold !== undefined ? { noSpeechThreshold: () => threshold } : {}),
+        },
+      );
+    expect(await read()).toBe('open the garage.');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(await read(0.8)).toBe('open the garage. Thank you.');
+    expect(await read(0.01)).toBe('');
+  });
+
+  it('a Groq answer without no_speech_prob is an error, not a pass', async () => {
+    const f = fakeFetch(new Response(JSON.stringify({ text: 'hello' })));
+    await expect(
+      directTranscribe(
+        { engine: 'groq', audioBase64: 'UklGRg==' },
+        { key: keys({ groq: 'g' }), fetchImpl: f.fetch, logger },
+      ),
+    ).rejects.toThrow(/no_speech_prob/);
   });
 
   it('reads an utterance with ElevenLabs Scribe', async () => {
@@ -129,7 +172,11 @@ describe('directSpeak', () => {
 describe('handlers answer every request', () => {
   it('a transcription answers with the text', async () => {
     const sent: WireEvent[] = [];
-    const f = fakeFetch(new Response(JSON.stringify({ text: 'ok' })));
+    const f = fakeFetch(
+      new Response(
+        JSON.stringify({ text: 'ok', segments: [{ text: 'ok', no_speech_prob: 0.01 }] }),
+      ),
+    );
     await handleDirectTranscribe(
       {
         type: 'patch.voice.direct_transcribe_request',
@@ -384,6 +431,33 @@ describe('directTranscribe with OpenAI', () => {
     expect(url).toBe('https://api.openai.com/v1/audio/transcriptions');
     expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer o');
     expect((init.body as FormData).get('model')).toBe('gpt-4o-transcribe');
+  });
+
+  it('gpt-4o transcribe models answer json only, so they are read as they come; whisper-1 is filtered', async () => {
+    // OpenAI documents `json` as the only response_format of the gpt-4o transcribe models.
+    const f4o = fakeFetch(new Response(JSON.stringify({ text: ' Thank you. ' })));
+    expect(
+      await directTranscribe(
+        { engine: 'openai', model: 'gpt-4o-mini-transcribe', audioBase64: 'UklGRg==' },
+        { key: keys({ openai: 'o' }), fetchImpl: f4o.fetch, logger },
+      ),
+    ).toBe('Thank you.');
+    expect((f4o.calls[0]![1].body as FormData).get('response_format')).toBe('json');
+    const fw = fakeFetch(
+      new Response(
+        JSON.stringify({
+          text: ' Thank you.',
+          segments: [{ text: ' Thank you.', no_speech_prob: 0.9 }],
+        }),
+      ),
+    );
+    expect(
+      await directTranscribe(
+        { engine: 'openai', model: 'whisper-1', audioBase64: 'UklGRg==' },
+        { key: keys({ openai: 'o' }), fetchImpl: fw.fetch, logger },
+      ),
+    ).toBe('');
+    expect((fw.calls[0]![1].body as FormData).get('response_format')).toBe('verbose_json');
   });
 
   it('with no key, or an answer with no text, fails naming why', async () => {

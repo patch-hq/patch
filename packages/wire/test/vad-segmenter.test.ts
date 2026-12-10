@@ -7,6 +7,7 @@ import {
   DEFAULT_TURN_END_QUIET_MS,
   directCallVadSettings,
   SILERO_WINDOW,
+  sttNoSpeechThreshold,
 } from '../src/silero-vad.js';
 
 const W = SILERO_WINDOW;
@@ -243,6 +244,16 @@ describe('direct-call speech preferences on the wire', () => {
     expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
     expect(SharedSettings.safeParse({ ...set, directCallVadThreshold: 1.5 }).success).toBe(false);
     expect(SharedSettings.safeParse({ ...set, directCallMinSpeechMs: 0 }).success).toBe(false);
+  });
+
+  it('the no-speech threshold: absent is Whisper’s 0.6, it round-trips, and out-of-range is refused', () => {
+    expect(DEFAULT_SHARED_SETTINGS.sttNoSpeechThreshold).toBeUndefined();
+    expect(sttNoSpeechThreshold({})).toBe(0.6);
+    expect(sttNoSpeechThreshold({ sttNoSpeechThreshold: 0.4 })).toBe(0.4);
+    const set = { ...DEFAULT_SHARED_SETTINGS, sttNoSpeechThreshold: 0.4 };
+    expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
+    expect(SharedSettings.safeParse({ ...set, sttNoSpeechThreshold: 1.5 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, sttNoSpeechThreshold: 0.01 }).success).toBe(false);
   });
 
   it('the finished threshold: absent is Smart Turn’s 0.5, it round-trips, and out-of-range is refused', () => {
