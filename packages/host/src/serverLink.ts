@@ -43,6 +43,7 @@
 import WebSocket from 'ws';
 import type { Logger } from 'pino';
 import {
+  CLOSE_CLIENT_TOO_OLD,
   CLOSE_SERVER_RESTARTING,
   MIN_SERVER_PROTOCOL,
   RESTART_RETRY_MS,
@@ -69,6 +70,9 @@ import { classifyDrop, describeDrop, type LinkDrop } from './linkDropCause.js';
  * cap.
  */
 export const BACKOFF_SCHEDULE_MS = [250, 1_000, 2_000, 5_000, 10_000, 30_000] as const;
+
+/** Wait between dials while the server refuses this host as too old: the update is on its way, so redialling sooner only fills the log. */
+export const CLIENT_TOO_OLD_RETRY_MS = 5_000;
 
 /** Default `heartbeatIntervalMs` (see heartbeat note above). */
 export const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
@@ -119,6 +123,12 @@ export interface ServerLinkOptions {
    * restarting into (null for a plain restart). Fires after `onDisconnected`.
    */
   onServerRestarting?: (intoVersion: string | null) => void;
+  /**
+   * Called when the server refuses this host's hello as too old (close 4426):
+   * the server is ahead, so the caller should fetch the matching build now
+   * instead of waiting for a scheduled check.
+   */
+  onClientTooOld?: (reason: string) => void;
   /**
    * Called when a frame arrives BEFORE `auth.ok` that this host cannot decode
    * — in practice the greeting itself. The server and host ship in lockstep,
@@ -307,6 +317,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
   let attempt = 0;
   // Until when redials stay fast after the server's going-away notice (0 = none).
   let restartingUntil = 0;
+  let refusedAsTooOld = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -451,6 +462,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     let wait = backoffMs();
     if (restartingUntil > Date.now()) wait = RESTART_RETRY_MS;
     else restartingUntil = 0;
+    if (refusedAsTooOld) wait = Math.max(wait, CLIENT_TOO_OLD_RETRY_MS);
     attempt += 1;
     log.info({ wait, attempt }, 'server-link: scheduling reconnect');
     reconnectTimer = setTimeout(connect, wait);
@@ -561,6 +573,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
         offlineSince = null;
         attempt = 0;
         restartingUntil = 0;
+        refusedAsTooOld = false;
         log.info('server-link: authenticated (auth.ok)');
         flushOutbox();
         flushBuffer();
@@ -619,6 +632,10 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
         opts.onServerRestarting?.(into);
         connect();
         return;
+      }
+      if (code === CLOSE_CLIENT_TOO_OLD) {
+        refusedAsTooOld = true;
+        opts.onClientTooOld?.(reason.toString('utf8'));
       }
       scheduleReconnect();
     });

@@ -123,6 +123,9 @@ interface PresenceState {
   hostsSeeded: boolean;
   failedAttempts: number;
   lastClose: WsCloseInfo | null;
+  /** ms-epoch of the next scheduled dial; null when none is waiting. */
+  nextRetryAt: number | null;
+  setNextRetryAt(at: number | null): void;
   /**
    * Set by a going-away notice (close 4503) and kept until a connection opens or
    * the surface gives up waiting. `version` is the release the server said it is
@@ -223,6 +226,7 @@ export const usePresenceStore = create<PresenceState>((set) => ({
   hostsSeeded: false,
   failedAttempts: 0,
   lastClose: null,
+  nextRetryAt: null,
   restarting: null,
   updateNeeded: null,
   setUpdateNeeded(u) {
@@ -326,10 +330,19 @@ export const usePresenceStore = create<PresenceState>((set) => ({
     });
   },
   noteWsOpen(url) {
-    set({ wsUrl: url, everConnected: true, failedAttempts: 0, restarting: null });
+    set({
+      wsUrl: url,
+      everConnected: true,
+      failedAttempts: 0,
+      restarting: null,
+      nextRetryAt: null,
+    });
   },
   setRestarting(r) {
     set({ restarting: r });
+  },
+  setNextRetryAt(at) {
+    set({ nextRetryAt: at });
   },
   noteWsClose(info) {
     set((s) => ({ lastClose: info, failedAttempts: s.failedAttempts + 1 }));

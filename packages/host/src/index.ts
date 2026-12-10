@@ -371,6 +371,17 @@ async function startHost(
       );
     },
     onServerRestarting: (version) => selfUpdate.swapToStaged(version),
+    // The server is ahead of this host: fetch the matching build now, not at the next scheduled check.
+    onClientTooOld: (reason) => {
+      void selfUpdate.update().then(
+        (result) =>
+          logger.warn(
+            { applied: result.applied, deferred: result.deferred, result: result.message, reason },
+            'self-update: requested because the server refused this host as too old',
+          ),
+        (err: unknown) => logger.error({ err }, 'self-update: failed after a too-old refusal'),
+      );
+    },
     onAuthed: greeting.onAuthed,
     onFrame: router.route,
     onDisconnected: greeting.onDisconnected,

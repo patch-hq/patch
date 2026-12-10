@@ -304,6 +304,10 @@ Opening is as fresh as Retry. A surface that is not connected dials immediately 
 
 On mobile, Settings → Account → Reconnect to server opens diagnostics even while offline. Diagnostics includes Pair again, available while checks are running, which closes the overlay and opens the pairing scanner. A saved credential without a server route is incomplete pairing: startup opens pairing instead of the tabs and does not start network services. Completing pairing starts the connection and app services immediately, without restarting the app.
 
+A window is never blank. The web page ships its own boot markup in `#root` and the desktop window paints the theme colour before the page does. The desktop shell, which cannot rely on the SPA to report its own failure to load, shows the same kind of page for every failure to put the app on screen (document load failure, an HTTP error status on the document, an app that never mounts, a dead renderer): one plain-language line, "Trying again in Ns", a Try now button, and a collapsed Details section (what failed, address, shell version, attempt, time). It retries on a ladder that ends in a steady 30 s and never gives up. The SPA's diagnostics screen shows the same countdown to the next scheduled dial.
+
+A host the server refuses as too old (close 4426) asks for its update at once and redials no faster than every 5 s while it waits, rather than waiting for the next scheduled check.
+
 Retry cancels the reconnect backoff and dials immediately (backoff resets to its first step), then re-runs the checks.
 
 Report copies a plain-text diagnostic report — timestamp, origin, WS URL, surface build version/sha, connection state, and every check line — to the clipboard, so a broken surface can be reported from the surface itself.
