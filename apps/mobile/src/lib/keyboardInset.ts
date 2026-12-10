@@ -8,7 +8,9 @@
 // and the field being typed in is hidden behind it.
 //
 // So the app does the resize itself, once, at the root: the root view's bottom
-// padding is the larger of the navigation bar inset and the keyboard height.
+// padding is the navigation bar inset plus the keyboard height. React Native
+// reports the keyboard's height ABOVE the navigation bar (its IME inset minus
+// the system-bar inset), so the two add up to the keyboard's top edge.
 // Every in-tree screen gets the old behaviour back without knowing about it;
 // nothing else in the tree should pad for the keyboard on Android. iOS keeps
 // its per-screen KeyboardAvoidingViews and gets 0 here.
@@ -16,9 +18,9 @@
 import React from 'react';
 import { Keyboard, Platform, type KeyboardEvent } from 'react-native';
 
-/** Bottom padding for the root: the keyboard when it is up, else the nav bar. */
+/** Bottom padding for the root: the nav bar, plus the keyboard above it when it is up. */
 export function rootBottomInset(navBarInset: number, keyboardHeight: number): number {
-  return Math.max(navBarInset, keyboardHeight);
+  return navBarInset + keyboardHeight;
 }
 
 /** The keyboard's current height in dp on Android; always 0 on iOS. */
