@@ -55,6 +55,7 @@ const HostedTab = memo(function HostedTab({
     <AppErrorBoundary resetKey={refKey(ref)}>
       <Suspense fallback={null}>
         <Content
+          key={`${tab.id}:${refKey(ref)}`}
           ref={ref}
           tab={tab}
           focused={focused}

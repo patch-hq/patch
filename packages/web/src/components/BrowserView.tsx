@@ -22,7 +22,6 @@ import {
 } from 'react';
 import {
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -365,13 +364,7 @@ interface Ripple {
   y: number;
 }
 
-export function BrowserView({
-  chatId,
-  layout,
-}: {
-  chatId: string;
-  layout: 'pane' | 'screen';
-}): JSX.Element {
+export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
   const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
   const status = useBrowserHandoffStore((s) => s.status[chatId]);
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
@@ -732,66 +725,40 @@ export function BrowserView({
     shown !== undefined &&
     Date.now() - cursor.at < CURSOR_FRESH_MS;
   const k = shown && fit.width > 0 ? fit.width / shown.width : 1;
-  const showSignIn =
-    layout === 'screen' &&
-    state === 'needs' &&
-    form !== undefined &&
-    handoff !== undefined &&
-    !usePage;
-
-  const backToChat = (): void => useBrowserHandoffStore.getState().setView(chatId, undefined);
+  const showSignIn = state === 'needs' && form !== undefined && handoff !== undefined && !usePage;
 
   return (
     <section
-      className={`bv bv-${layout}${state ? ` is-${state}` : ''}`}
+      className={`bv bv-pane${state ? ` is-${state}` : ''}`}
       aria-label="Agent browser"
       data-testid="browser-live"
     >
       <header className="bv-toolbar">
-        {layout === 'screen' ? (
+        <div className="bv-nav">
           <button
             type="button"
             className="bv-icon"
-            aria-label="Back to the chat"
-            data-testid="browser-live-minimise"
-            onClick={backToChat}
+            aria-label="Reload"
+            data-testid="browser-reload"
+            disabled={!v2}
+            onClick={() => nav('reload')}
           >
-            <ChevronDown size={18} aria-hidden />
+            <RotateCw size={15} aria-hidden />
           </button>
-        ) : (
-          <div className="bv-nav">
-            <button
-              type="button"
-              className="bv-icon"
-              aria-label="Reload"
-              data-testid="browser-reload"
-              disabled={!v2}
-              onClick={() => nav('reload')}
-            >
-              <RotateCw size={15} aria-hidden />
-            </button>
-          </div>
-        )}
+        </div>
         <AddressField
           url={shown?.url ?? tabInfo?.url ?? ''}
           disabled={tabId ? !v2 : false}
           onGo={(t) => (tabId ? nav('goto', t) : sendOpen(chatId, t))}
         />
-        {state ? (
-          <DriveChip
-            state={state}
-            short={layout === 'screen' || (stage.width > 0 && stage.width < 640)}
-          />
-        ) : null}
-        {layout === 'pane' ? (
-          <DriveAction
-            chatId={chatId}
-            tabId={tabId}
-            state={state}
-            handoffId={handoff?.handoffId}
-            canDrive={v2}
-          />
-        ) : null}
+        {state ? <DriveChip state={state} short={stage.width > 0 && stage.width < 640} /> : null}
+        <DriveAction
+          chatId={chatId}
+          tabId={tabId}
+          state={state}
+          handoffId={handoff?.handoffId}
+          canDrive={v2}
+        />
         <button
           type="button"
           className="bv-icon"
@@ -799,13 +766,7 @@ export function BrowserView({
           data-testid="browser-tabs"
           onClick={(e) => tabsMenu.openAt(e)}
         >
-          {layout === 'pane' ? (
-            <Layers size={15} aria-hidden />
-          ) : (
-            <span className="bv-more" aria-hidden>
-              ···
-            </span>
-          )}
+          <Layers size={15} aria-hidden />
         </button>
       </header>
       <div
@@ -917,22 +878,6 @@ export function BrowserView({
           </div>
         ) : null}
       </div>
-      {layout === 'screen' ? (
-        <footer className="bv-foot">
-          <DriveAction
-            chatId={chatId}
-            tabId={tabId}
-            state={state}
-            handoffId={handoff?.handoffId}
-            canDrive={v2}
-          />
-          {state === 'needs' && handoff ? (
-            <span className="bv-foot-reason" data-testid="browser-handoff-title">
-              {handoff.reason}
-            </span>
-          ) : null}
-        </footer>
-      ) : null}
       <ContextMenu
         anchor={menu.anchor}
         items={pageMenu}

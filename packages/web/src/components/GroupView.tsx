@@ -38,15 +38,17 @@ export const GroupView = memo(function GroupView({
   const origin = useLayoutStore((s) => groupsOf(s.root)[0]?.id === groupId);
   const zen = useUiStore((s) => s.zenMode);
   if (!group) return null;
+  const focus = (): void => {
+    if (!focused) useLayoutStore.getState().focusGroup(groupId);
+  };
   const active = activeTab(group);
   return (
     <section
       className={`group-view${focused ? ' group-view-focused' : ''}`}
       data-testid={`group-${groupId}`}
       data-focused={focused}
-      onPointerDownCapture={() => {
-        if (!focused) useLayoutStore.getState().focusGroup(groupId);
-      }}
+      onPointerDownCapture={focus}
+      onFocusCapture={focus}
     >
       {zen ? null : <TabRow group={group} focused={focused} origin={origin} />}
       <div className="group-content" data-testid={`group-content-${groupId}`}>

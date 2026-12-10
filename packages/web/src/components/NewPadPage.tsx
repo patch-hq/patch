@@ -14,7 +14,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { openRef } from '../lib/open.js';
+import { promoteTab } from '../lib/open.js';
 import { chatIdOf, focusedGroup } from '../model/select.js';
 import { current } from '../model/tab.js';
 import { PATCH_SCREENS, PHONE_SIZE, DESKTOP_SIZE, captureRoute } from '../lib/padCapture.js';
@@ -114,7 +114,7 @@ export function NewPadPage({
       });
       void usePadsStore.getState().refresh();
       void qc.invalidateQueries({ queryKey: ['pad-library'] });
-      openRef({ kind: 'pad', padId: pad.id }, { type: 'promote', tabId });
+      promoteTab(tabId, { kind: 'pad', padId: pad.id });
     } catch (e) {
       pushError(errorCopy.title('padNotCreated'), { detail: (e as Error).message });
     } finally {

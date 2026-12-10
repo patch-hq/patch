@@ -29,7 +29,6 @@ import {
   type Overrides,
 } from '../lib/keymap.js';
 import { loadDictateChord, saveDictateChord, type DictateChord } from '../lib/dictateChord.js';
-import type { SettingsPageId } from '../routes/settings/pages.js';
 import { place } from '../model/place.js';
 import { useLayoutStore } from './layoutStore.js';
 
@@ -881,13 +880,6 @@ interface UiState {
    */
   fileDiff: FileDiff | null;
   /**
-   * spec/14 § Panes and tabs: a banner/link elsewhere asking Settings to open
-   * on a specific sub-page — there is no more `/settings/<page>` route to
-   * deep-link to (Settings is one pane tab now; see `routes/SettingsRoute.tsx`).
-   * Consumed once by the Settings tab, then cleared.
-   */
-  settingsPageRequest: SettingsPageId | null;
-  /**
    * Where each chat's file tree was left (spec/14 § File browser) — tree
    * position only now (expanded dirs, filter, last-active dir); the open
    * file and its draft moved to `FileEditorTab`'s own per-tab state.
@@ -1030,8 +1022,6 @@ interface UiState {
    * companion clear/reset; the record is just superseded by the next push.
    */
   recordFileChanged(chatId: string, path: string): void;
-  requestSettingsPage(page: SettingsPageId): void;
-  clearSettingsPageRequest(): void;
   /** Group 20 fix DX-8: open/close the ⌘P file-picker modal. */
   setFilePickerOpen(v: boolean): void;
   /** Open the Tools panel for a chat (pass null to close). */
@@ -1141,7 +1131,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   artifactsOpen: loadBool(ARTIFACTS_OPEN_KEY),
   pendingDiffByChat: {},
   fileDiff: null,
-  settingsPageRequest: null,
   browseByChat: loadBrowseState(),
   lastFileChanged: {},
   filePickerOpen: false,
@@ -1359,12 +1348,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   clearFileDiff() {
     set({ fileDiff: null });
-  },
-  requestSettingsPage(p) {
-    set({ settingsPageRequest: p });
-  },
-  clearSettingsPageRequest() {
-    set({ settingsPageRequest: null });
   },
   setBrowseState(chatId, patch) {
     const cur = get().browseByChat[chatId] ?? EMPTY_BROWSE_STATE;

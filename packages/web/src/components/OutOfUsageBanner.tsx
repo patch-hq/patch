@@ -21,7 +21,7 @@
 // broken, and it comes back on its own at a time this says.
 
 import { useEffect, useState, type JSX } from 'react';
-import { Link } from 'react-router-dom';
+import { OpenableLink } from './OpenableLink.js';
 import {
   backendIdForModel,
   harnessForModel,
@@ -126,7 +126,7 @@ export function OutOfUsageBanner({
             {providerLabelForModel(model)} gave no reset time.
           </span>
         )}{' '}
-        <Link to="/settings/usage">Usage</Link>
+        <OpenableLink opens={{ kind: 'settings', page: 'usage' }}>Usage</OpenableLink>
       </span>
       {chatId !== undefined && (
         <span className="out-of-usage-switch">

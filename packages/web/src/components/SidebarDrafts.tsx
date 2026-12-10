@@ -5,7 +5,7 @@ import { FileText } from 'lucide-react';
 import { CloseIcon } from './icons.js';
 import { isKeptDraft, useDraftStore, type Draft } from '../stores/draftStore.js';
 import { hrefOf } from '../layout/url.js';
-import { useOpenable } from '../lib/open.js';
+import { useOpenable } from '../lib/useOpenable.js';
 import { focusedRef } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';

@@ -6,7 +6,7 @@ import type { Job, JobCreateBody } from '@patch/wire/jobs';
 import { errorCopy, parseRecurrenceFields } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
-import { openRef } from '../lib/open.js';
+import { promoteTab } from '../lib/open.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
 import { UNSAVED_BADGE_LABEL, isDirty } from '../lib/unsavedChanges.js';
@@ -40,11 +40,13 @@ import { TriggerSection } from './job/TriggerSection.js';
 interface JobEditorProps {
   /** The job's id, or `new`. */
   jobId: string;
+  /** A run to scroll into view and mark, from a notification link. */
+  run?: string | undefined;
   /** The tab this editor fills: it carries the dirty flag, and a new job is promoted in place. */
   tabId: string;
 }
 
-export function JobEditorRoute({ jobId, tabId }: JobEditorProps): JSX.Element {
+export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Element {
   const isNew = jobId === 'new';
   const pushError = useUiStore((s) => s.pushError);
   const qc = useQueryClient();
@@ -132,7 +134,7 @@ export function JobEditorRoute({ jobId, tabId }: JobEditorProps): JSX.Element {
     mutationFn: (body: JobCreateBody) => api.createJob(body) as Promise<Job>,
     onSuccess: (job) => {
       saved();
-      openRef({ kind: 'job', jobId: job.id }, { type: 'promote', tabId });
+      promoteTab(tabId, { kind: 'job', jobId: job.id });
     },
     onError: (e) => pushError(errorCopy.failed('create'), { detail: describeApiError(e) }),
   });
@@ -346,7 +348,7 @@ export function JobEditorRoute({ jobId, tabId }: JobEditorProps): JSX.Element {
         </div>
       </form>
       {!isNew && job && job.concurrency !== undefined ? <JobQueuePanel job={job} /> : null}
-      {!isNew && job ? <RecentRunsPanel job={job} /> : null}
+      {!isNew && job ? <RecentRunsPanel job={job} linkedRun={run} /> : null}
     </main>
   );
 }

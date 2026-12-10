@@ -7,6 +7,7 @@
 // status badges show, done first.
 
 import { formatClock } from '../lib/formatDateTime.js';
+import { useFocusedChatId } from '../stores/layoutStore.js';
 import type { JSX } from 'react';
 import { useMemo } from 'react';
 import { OpenableLink } from './OpenableLink.js';
@@ -32,7 +33,7 @@ function formatTime(ms: number): string {
 
 export function BatchPanel(): JSX.Element {
   const chats = useChatStore((s) => s.chats);
-  const activeChatId = useChatStore((s) => s.activeChatId);
+  const activeChatId = useFocusedChatId();
   const batch = useBatchStore((s) => s.batch);
   const removeMember = useBatchStore((s) => s.removeMember);
   const checkInNow = useBatchStore((s) => s.checkInNow);

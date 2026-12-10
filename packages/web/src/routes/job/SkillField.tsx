@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { useChatStore } from '../../stores/chatStore.js';
-import { useUiStore } from '../../stores/uiStore.js';
+import { openFile } from '../../lib/openFile.js';
 import { resolveSkillLink } from './pickers.js';
 
 interface SkillFieldProps {
@@ -26,8 +26,6 @@ export function SkillField({
   needs,
 }: SkillFieldProps): JSX.Element {
   const chatList = Object.values(useChatStore((s) => s.chats));
-  const setActiveChat = useChatStore((s) => s.setActiveChat);
-  const openFileInBrowser = useUiStore((s) => s.openFileInBrowser);
   const { data: skillsData } = useQuery({
     queryKey: ['skills', folder, hostId],
     queryFn: () => api.skills(folder, hostId),
@@ -60,8 +58,7 @@ export function SkillField({
         className="link-btn skill-edit"
         data-testid={`${testid}-edit`}
         onClick={() => {
-          setActiveChat(target.chatId);
-          openFileInBrowser(target, { placement: 'tab' });
+          void openFile(target);
         }}
       >
         Edit

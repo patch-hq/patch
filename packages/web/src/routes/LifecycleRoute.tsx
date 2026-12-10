@@ -43,7 +43,6 @@ function isKind(v: string | undefined): v is Kind {
 export function LifecycleRoute({ section: kind }: { section: string }): JSX.Element {
   const chats = useChatStore((s) => s.chats);
   const folderRoster = useChatStore((s) => s.folderRoster);
-  const activeChatId = useChatStore((s) => s.activeChatId);
   const sectionCount = useChatStore((s) =>
     s.sectionCounts && isKind(kind) ? s.sectionCounts[kind] : null,
   );
@@ -95,7 +94,7 @@ export function LifecycleRoute({ section: kind }: { section: string }): JSX.Elem
       </header>
       {searched !== null && searchSection !== null ? (
         <div className="lifecycle-route-body" data-testid="lifecycle-search-results">
-          <ChatSearchResults query={searched} activeChatId={activeChatId} section={searchSection} />
+          <ChatSearchResults query={searched} section={searchSection} />
         </div>
       ) : (
         <div className="lifecycle-route-body" data-testid={`lifecycle-route-${kind}`}>
@@ -104,21 +103,11 @@ export function LifecycleRoute({ section: kind }: { section: string }): JSX.Elem
               No {LABELS[kind].toLowerCase()} chats
             </div>
           )}
-          {kind === 'hidden' && (
-            <HiddenSection hidden={grouped.hidden} activeChatId={activeChatId} />
-          )}
-          {kind === 'archived' && (
-            <ArchivedSection archived={grouped.archived} activeChatId={activeChatId} />
-          )}
-          {kind === 'snoozed' && (
-            <SnoozedSection snoozed={grouped.snoozed} activeChatId={activeChatId} />
-          )}
-          {kind === 'deleted' && (
-            <DeletedSection deleted={grouped.deleted} activeChatId={activeChatId} />
-          )}
-          {kind === 'automations' && (
-            <AutomationsSection automations={grouped.automations} activeChatId={activeChatId} />
-          )}
+          {kind === 'hidden' && <HiddenSection hidden={grouped.hidden} />}
+          {kind === 'archived' && <ArchivedSection archived={grouped.archived} />}
+          {kind === 'snoozed' && <SnoozedSection snoozed={grouped.snoozed} />}
+          {kind === 'deleted' && <DeletedSection deleted={grouped.deleted} />}
+          {kind === 'automations' && <AutomationsSection automations={grouped.automations} />}
         </div>
       )}
     </main>

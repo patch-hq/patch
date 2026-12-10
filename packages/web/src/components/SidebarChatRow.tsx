@@ -2,7 +2,8 @@
 
 import { hrefOf } from '../layout/url.js';
 import { closeChatTabs } from '../lib/closeChatTabs.js';
-import { openClicks, openItems } from '../lib/open.js';
+import { openClicks, openItems } from '../lib/useOpenable.js';
+import { refDragSource } from './useTabDrag.js';
 import { visibleChatIds } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -44,7 +45,7 @@ import { api, ApiError } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
 import type { ChatRow, DisplayBadge } from '../stores/types.js';
 import { formatWakeTime } from './SnoozeMenu.js';
-import { useStableNavigate } from '../lib/useStableNavigate.js';
+import { Link } from 'react-router-dom';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { rowBack } from '../lib/snoozeBack.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -153,7 +154,6 @@ export const ChatRowView = memo(function ChatRowView({
   // Lit while any visible tab shows this chat. A boolean, so a switch re-renders two rows, not all.
   const active = useLayoutStore((s) => visibleChatIds(s).includes(row.chatId));
   // Stable and context-free: a row must not re-render just because the location changed.
-  const navigate = useStableNavigate();
   const menu = useContextMenu();
   // Multi-select (spec/14 § Sidebar → Selecting multiple rows). Only ordinary
   // list rows take part: special threads, and the Archived/Deleted/Automations
@@ -537,11 +537,12 @@ export const ChatRowView = memo(function ChatRowView({
   // A file dragged from the desktop onto a row attaches to that chat's draft
   // without opening it (same upload path as the composer's own drop).
   const fileDroppable = !special && !deleted;
+  const tabDrag = refDragSource(ref);
   const dragProps = {
     draggable: true,
     onDragStart: (e: DragEvent) => {
       e.dataTransfer.setData('application/x-patch-chat', row.chatId);
-      e.dataTransfer.effectAllowed = 'move';
+      tabDrag.onDragStart(e);
     },
     onDragOver: (e: DragEvent) => {
       if (fileDroppable && Array.from(e.dataTransfer.types).includes('Files')) {
@@ -608,19 +609,16 @@ export const ChatRowView = memo(function ChatRowView({
           // Waiting for sign-in carries its Sign in action on the row too
           // (spec/05 § Chat status): the badge itself goes to the sign-in,
           // so the row keeps its three-column shape.
-          <button
-            type="button"
+          <Link
+            to={CONNECT_PATH}
             className="row-signin"
             data-testid={`row-signin-${row.chatId}`}
             aria-label="Sign in"
             title="Sign in"
-            onClick={(e) => {
-              e.stopPropagation();
-              navigate(CONNECT_PATH);
-            }}
+            onClick={(e) => e.stopPropagation()}
           >
             <StatusBadge badge={badge} pendingWake={null} failureReason={null} />
-          </button>
+          </Link>
         ) : (
           <StatusBadge
             badge={badge}

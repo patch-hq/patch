@@ -10,7 +10,7 @@ import { X, Zap } from 'lucide-react';
 import { useState } from 'react';
 import type { Job } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
-import { useOpenable } from '../lib/open.js';
+import { useOpenable } from '../lib/useOpenable.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 
 // Chats whose bar the user dismissed, for the life of the page.

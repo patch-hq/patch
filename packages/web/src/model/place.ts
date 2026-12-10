@@ -1,6 +1,6 @@
 // Where an open lands: one pure function from (layout, ref, intent) to a plan, and
 // the pure application of that plan. Rows follow docs/plans/tabs-rework.md §5.
-import { newTab, push, replace } from './tab.js';
+import { current, newTab, push, sameRef } from './tab.js';
 import { activeTab, chatIdOf, findByRef, focusedGroup, groupOf } from './select.js';
 import { emptyGroup, insertTab, mapTab, rightNeighbour, splitGroup, updateGroup } from './tree.js';
 import { KINDS, type Edge, type Group, type Layout, type Ref, type Tab } from './types.js';
@@ -11,14 +11,13 @@ export type Intent =
   | 'side'
   | 'window'
   | 'tool'
-  | { type: 'promote'; tabId: string }
   | { type: 'drop-tab'; groupId: string; index: number }
   | { type: 'drop-edge'; groupId: string; edge: Edge };
 
 /** `seq` is a chat's one-shot jump target; it lands on whichever tab ends up showing the ref. */
 export type Plan = { seq?: number } & (
   | { op: 'focus'; groupId: string; tabId: string }
-  | { op: 'navigate'; groupId: string; tabId: string; ref: Ref; replace: boolean }
+  | { op: 'navigate'; groupId: string; tabId: string; ref: Ref }
   | { op: 'insert'; groupId: string; index: number; ref: Ref }
   | { op: 'split'; groupId: string; edge: Edge; ref: Ref }
   | { op: 'window'; ref: Ref }
@@ -29,16 +28,21 @@ const afterActive = (group: Group): number => {
   return active ? group.tabs.indexOf(active) + 1 : 0;
 };
 
+/** The tab already showing `ref`: focused as it is, or navigated when `ref` carries different data. */
 function focusOpen(layout: Layout, ref: Ref): Plan | undefined {
   const open = findByRef(layout, ref);
-  return open && { op: 'focus', groupId: open.group.id, tabId: open.tab.id };
+  if (!open) return undefined;
+  const base = { groupId: open.group.id, tabId: open.tab.id };
+  return sameRef(current(open.tab), ref)
+    ? { op: 'focus', ...base }
+    : { op: 'navigate', ...base, ref };
 }
 
 function here(ref: Ref, group: Group): Plan {
   const active = activeTab(group);
   if (!active || active.dirty)
     return { op: 'insert', groupId: group.id, index: afterActive(group), ref };
-  return { op: 'navigate', groupId: group.id, tabId: active.id, ref, replace: false };
+  return { op: 'navigate', groupId: group.id, tabId: active.id, ref };
 }
 
 function side(layout: Layout, ref: Ref): Plan {
@@ -56,15 +60,8 @@ function tool(layout: Layout, ref: Ref): Plan {
   return { op: 'insert', groupId: group.id, index: afterActive(group), ref };
 }
 
-function promote(layout: Layout, ref: Ref, tabId: string): Plan {
-  const group = groupOf(layout, tabId);
-  if (!group) throw new Error(`Cannot promote tab ${tabId}: it is not in the layout`);
-  return { op: 'navigate', groupId: group.id, tabId, ref, replace: true };
-}
-
 function route(layout: Layout, ref: Ref, intent: Intent): Plan {
   if (typeof intent === 'object') {
-    if (intent.type === 'promote') return promote(layout, ref, intent.tabId);
     return intent.type === 'drop-tab'
       ? { op: 'insert', groupId: intent.groupId, index: intent.index, ref }
       : { op: 'split', groupId: intent.groupId, edge: intent.edge, ref };
@@ -108,11 +105,10 @@ export function applyPlan(layout: Layout, plan: Plan): Layout {
       };
     case 'navigate':
       return {
-        root: updateGroup(layout.root, plan.groupId, (g) =>
-          mapTab(g, plan.tabId, (t) =>
-            jumpTo(plan.replace ? replace(t, plan.ref) : push(t, plan.ref), plan.seq),
-          ),
-        ),
+        root: updateGroup(layout.root, plan.groupId, (g) => ({
+          ...mapTab(g, plan.tabId, (t) => jumpTo(push(t, plan.ref), plan.seq)),
+          activeId: plan.tabId,
+        })),
         focusedGroupId: plan.groupId,
       };
     case 'insert':

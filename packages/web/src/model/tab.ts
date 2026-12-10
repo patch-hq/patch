@@ -1,5 +1,5 @@
 // A tab's own history: a browser-style list of refs with a cursor.
-import { KINDS, idFieldNames, type Ref, type Tab } from './types.js';
+import { KINDS, fieldNames, idFieldNames, type Ref, type Tab } from './types.js';
 
 export const HISTORY_CAP = 50;
 export const PERSISTED_HISTORY = 20;
@@ -15,6 +15,13 @@ export function refKey(ref: Ref): string {
   const values = idFieldNames(ref.kind).map((f) => (ref as Record<string, unknown>)[f] ?? null);
   return JSON.stringify([ref.kind, ...values]);
 }
+
+/** Same page and same data. */
+export const sameRef = (a: Ref, b: Ref): boolean =>
+  a.kind === b.kind &&
+  fieldNames(a.kind).every(
+    (f) => (a as Record<string, unknown>)[f] === (b as Record<string, unknown>)[f],
+  );
 
 export const canBack = (tab: Tab): boolean => tab.at > 0;
 export const canForward = (tab: Tab): boolean => tab.at < tab.entries.length - 1;

@@ -1,15 +1,16 @@
 // ArtifactPane — a published artifact open as a tab (spec/14 § Artifacts). A
-// slim address row (back, forward, reload, the artifact's title and file, open
-// in the real browser) over the page in a sandboxed frame. The page reloads
-// itself when the agent republishes it.
+// slim address row (reload, the artifact's title and file, open in the real
+// browser) over the page in a sandboxed frame. The page reloads itself when the
+// agent republishes it.
 //
-// Back and forward act inside the frame: the page is cross-origin (served
-// sandboxed), so the served page's own shim reports whether it can go either
-// way and performs the move when asked (`server/src/artifacts.ts`).
+// The top bar's back and forward act inside the frame: the page is cross-origin
+// (served sandboxed), so the served page's own shim reports whether it can go
+// either way and performs the move when asked (`server/src/artifacts.ts`).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { JSX } from 'react';
-import { AppWindow, ArrowLeft, ArrowRight, ExternalLink, RotateCw } from 'lucide-react';
+import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
+import { useArtifactNavStore } from '../stores/artifactNavStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import { useQuery } from '@tanstack/react-query';
@@ -56,7 +57,6 @@ function ArtifactFrame({
     s.timelines[chatId]?.find((e) => e.kind === 'artifact' && e.artifactId === artifactId),
   );
   const frameRef = useRef<HTMLIFrameElement | null>(null);
-  const [nav, setNav] = useState({ canGoBack: false, canGoForward: false });
   const absolute = new URL(url, window.location.origin);
 
   const href = absolute.toString();
@@ -81,10 +81,18 @@ function ArtifactFrame({
         return;
       }
       if (d?.type !== 'patch:artifact-nav') return;
-      setNav({ canGoBack: d.canGoBack === true, canGoForward: d.canGoForward === true });
+      useArtifactNavStore.getState().set(artifactId, {
+        canGoBack: d.canGoBack === true,
+        canGoForward: d.canGoForward === true,
+        go: (dir) =>
+          frameRef.current?.contentWindow?.postMessage({ type: 'patch:artifact-go', dir }, '*'),
+      });
     }
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      useArtifactNavStore.getState().set(artifactId, null);
+    };
   }, [artifactId]);
 
   const restoreScroll = (): void => {
@@ -105,34 +113,9 @@ function ArtifactFrame({
     [pathname, href],
   );
 
-  const go = (dir: 'back' | 'forward'): void =>
-    frameRef.current?.contentWindow?.postMessage({ type: 'patch:artifact-go', dir }, '*');
-
   return (
     <div className="artifact-pane" data-testid="artifact-pane">
       <div className="artifact-pane-bar" data-testid="artifact-pane-bar">
-        <button
-          type="button"
-          className="artifact-pane-btn"
-          aria-label="Back"
-          title="Back"
-          data-testid="artifact-pane-back"
-          disabled={!nav.canGoBack}
-          onClick={() => go('back')}
-        >
-          <ArrowLeft size={14} aria-hidden />
-        </button>
-        <button
-          type="button"
-          className="artifact-pane-btn"
-          aria-label="Forward"
-          title="Forward"
-          data-testid="artifact-pane-forward"
-          disabled={!nav.canGoForward}
-          onClick={() => go('forward')}
-        >
-          <ArrowRight size={14} aria-hidden />
-        </button>
         <button
           type="button"
           className="artifact-pane-btn"

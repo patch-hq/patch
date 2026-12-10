@@ -8,8 +8,8 @@
 //   ⌘/   toggle sidebar
 //   ⌘N   new chat (FAB)
 //   ⌘↑/⌘↓  prev/next chat in sidebar
-//   ⌘←/⌘→  back/forward through nav history (handled by NavHistoryControls,
-//          not this file — it owns the stack the chord walks)
+//   ⌘←/⌘→  back/forward through the focused tab's history (handled by TopBar,
+//          not this file)
 //   ⌘1   jump to Manager
 //   ⌘⌥A  archive current chat (⌘A is left to the OS: select all)
 //   ⌘⇧A  toggle archived view
@@ -231,8 +231,7 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     keys: '⌘ ← / ⌘ →',
     ids: ['historyBack', 'historyForward'],
     action: 'Back / Forward through the navigation history',
-    // Enforced by NavHistoryControls itself (mounted only on a chat view) —
-    // not by this file's handler.
+    // Enforced by TopBar itself, not by this file's handler.
     scope: other('Chat panel shown, no field focused'),
   },
   { keys: '⌘ 1', ids: ['jumpManager'], action: 'Jump to Manager', scope: CHAT_VIEW },

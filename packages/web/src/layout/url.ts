@@ -8,7 +8,7 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 export const APP_BASE = '/app';
 
 /** Window-mode parameters outlive navigation: a reload must stay the kind of window it is. */
-const WINDOW_PARAMS = ['tabWindow', 'sidebar'];
+const WINDOW_PARAMS = ['tabWindow', 'sidebar', 'capture'];
 
 /** The address a ref lives at, for anchors; clicks open it through `openRef` instead of following it. */
 export const hrefOf = (ref: Ref): string => `${APP_BASE}${pathOf(ref)}`;

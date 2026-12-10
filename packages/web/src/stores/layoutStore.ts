@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { errorCopy } from '@patch/wire';
 import { applyPlan, type Plan } from '../model/place.js';
-import { focusedTab, groupOf } from '../model/select.js';
+import { focusedChatId, focusedTab, groupOf } from '../model/select.js';
 import * as history from '../model/tab.js';
 import {
   emptyGroup,
@@ -170,3 +170,6 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
     _reset: () => set(emptyLayout()),
   };
 });
+
+/** The chat the focused tab belongs to: what the user is looking at. */
+export const useFocusedChatId = (): string | null => useLayoutStore((s) => focusedChatId(s));

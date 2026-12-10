@@ -16807,11 +16807,6 @@ select.permission-mode.is-pending {
   color: var(--line);
   cursor: default;
 }
-.bv-more {
-  font-size: 15px;
-  letter-spacing: 1px;
-  line-height: 1;
-}
 .bv-chip {
   flex: none;
   display: inline-flex;
@@ -17182,43 +17177,6 @@ select.permission-mode.is-pending {
   opacity: 0;
   border: 0;
   padding: 0;
-}
-
-/* The whole screen, on a phone */
-.bv-screen-wrap {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  background: var(--bg-elevated);
-}
-.bv-screen .bv-toolbar {
-  height: 52px;
-  padding: 0 6px 0 4px;
-}
-.bv-screen .bv-address {
-  justify-content: flex-start;
-  background: transparent;
-}
-.bv-screen .bv-address-text {
-  justify-content: flex-start;
-  font-weight: 600;
-}
-.bv-foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--line-soft);
-}
-.bv-foot-reason {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The sign-in card: the page's own form as fields on this screen */

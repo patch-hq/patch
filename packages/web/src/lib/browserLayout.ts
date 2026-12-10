@@ -2,6 +2,7 @@ import { sendBrowser } from './browserView.js';
 import { findByRef } from '../model/select.js';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { openRef } from './open.js';
 
 /**
  * Dismiss the chat's browser outright: cancel any hand-off waiting on the user,
@@ -24,4 +25,10 @@ export function dismissBrowser(chatId: string): void {
   const open = findByRef(layout, { kind: 'browser', chatId });
   if (open) layout.closeTab(open.tab.id);
   store.dismiss(chatId);
+}
+
+/** From the mini preview, or a card that offers the browser, to the full browser tab: the tab replaces the preview. */
+export function expandBrowser(chatId: string): void {
+  useBrowserHandoffStore.getState().setView(chatId, undefined);
+  openRef({ kind: 'browser', chatId }, 'tool');
 }

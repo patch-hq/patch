@@ -9,7 +9,6 @@ import {
   type UIEvent,
   type WheelEvent,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { isDictatedSend } from '../lib/dictatedSends.js';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
@@ -60,24 +59,14 @@ interface JumpTarget {
 export function useTranscriptScroll({
   chatId,
   timeline,
-  inPane,
   initialSeq,
   onSeqConsumed,
 }: {
   chatId: string;
   timeline: readonly ChatEventEntry[];
-  inPane: boolean;
   initialSeq: number | null;
   onSeqConsumed?: () => void;
 }) {
-  // `?seq=N` — a search result opens the chat AT that message. In pane/tab mode
-  // the jump rides on the tab instead of the URL, which belongs to the focused pane.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const seqParam = !inPane
-    ? searchParams.get('seq')
-    : initialSeq === null
-      ? null
-      : String(initialSeq);
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
   // Opening a chat lands on the newest message; a new message or reply scrolls into view.
@@ -404,40 +393,25 @@ export function useTranscriptScroll({
     applyInitialScroll();
   }, [chatId]);
 
-  // Take a `?seq=` jump. Declared AFTER the open effect so the jump overrides the open's own restore-or-pin.
-  // The param is removed at once (a replace); the target lives on in `jumpRef` and is retried as the
-  // timeline hydrates and on every layout change.
+  // Take the tab's jump target (a search result opens the chat AT that message). Declared AFTER the
+  // open effect so the jump overrides the open's own restore-or-pin. The tab's copy is cleared at
+  // once; the target lives on in `jumpRef` and is retried as the timeline hydrates and on every
+  // layout change.
   useEffect(() => {
-    if (seqParam === null) {
+    if (initialSeq === null) {
       if (jumpRef.current !== null && jumpRef.current.chatId !== chatId) jumpRef.current = null;
       return;
     }
-    if (!inPane) {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete('seq');
-          return next;
-        },
-        { replace: true },
-      );
-    } else {
-      onSeqConsumed?.();
-    }
-    const seq = Number(seqParam);
-    if (!Number.isInteger(seq) || seq < 0) {
-      jumpRef.current = null;
-      return;
-    }
+    onSeqConsumed?.();
     jumpRef.current = {
       chatId,
-      seq,
+      seq: initialSeq,
       found: false,
       settleUntil: 0,
       expireAt: Date.now() + SCROLL.jumpWaitMs,
     };
     tryJump();
-  }, [chatId, seqParam, inPane, setSearchParams, onSeqConsumed]);
+  }, [chatId, initialSeq, onSeqConsumed]);
 
   // The timeline hydrates over several frames after an open; retry a jump
   // whose message has not rendered yet each time it grows.

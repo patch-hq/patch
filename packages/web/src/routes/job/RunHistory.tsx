@@ -1,4 +1,10 @@
-import { useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { scriptVerdictLine, type Job } from '@patch/wire/jobs';
 import { api } from '../../api/rest.js';
@@ -89,7 +95,13 @@ function isRejectedRun(status: string): boolean {
   return status === 'filter-rejected' || status === 'gate-held';
 }
 
-export function RecentRunsPanel({ job }: { job: Job }): JSX.Element {
+export function RecentRunsPanel({
+  job,
+  linkedRun,
+}: {
+  job: Job;
+  linkedRun?: string | undefined;
+}): JSX.Element {
   const [limit, setLimit] = useState(RUNS_PAGE);
   const [showRejected, setShowRejected] = useState(false);
   const { data, error } = useQuery({
@@ -148,7 +160,7 @@ export function RecentRunsPanel({ job }: { job: Job }): JSX.Element {
       ) : (
         <ul onKeyDown={runListKeyDown}>
           {visible.map((r, i) => (
-            <RunRow key={`${r.ts}-${i}`} run={r} />
+            <RunRow key={`${r.ts}-${i}`} run={r} linked={linkedRun === String(r.ts)} />
           ))}
         </ul>
       )}
@@ -228,8 +240,12 @@ function runListKeyDown(e: ReactKeyboardEvent<HTMLElement>): void {
  * expander, and links the chat the fire announced. Which makes the two
  * outcomes tell themselves apart at a glance: a launch has a chat link.
  */
-function RunRow({ run }: { run: JobRun }): JSX.Element {
+function RunRow({ run, linked }: { run: JobRun; linked: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (linked) rowRef.current?.scrollIntoView({ block: 'center' });
+  }, [linked]);
   const output = run.action?.output ?? '';
   const verdict = scriptVerdictLine(output);
   // Only a script fire has an exit code, and only a non-zero one is worth the
@@ -240,7 +256,7 @@ function RunRow({ run }: { run: JobRun }): JSX.Element {
   // Worth expanding only when there is more than the headline already on screen.
   const hasMore = output.length > 0 && output.trim() !== verdict;
   return (
-    <li className="run-row">
+    <li className={linked ? 'run-row run-row-linked' : 'run-row'} ref={rowRef} data-linked={linked}>
       <div className="run-row-head">
         <span>{formatDateTime(run.ts)}</span>
         <span className={`status status-${run.status}`}>{run.status}</span>

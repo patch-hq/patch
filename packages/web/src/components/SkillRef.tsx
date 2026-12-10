@@ -23,7 +23,6 @@ export function useSkillTarget(
 ): { target: SkillLinkTarget; description: string | undefined; open(): void } {
   const chatRow = useChatStore((s) => s.chats[chatId]);
   const chats = useChatStore((s) => s.chats);
-  const setActiveChat = useChatStore((s) => s.setActiveChat);
   const folder = chatRow?.folder ?? '';
   const hostId = chatRow?.hostId ?? '';
   const { data } = useQuery({
@@ -50,7 +49,6 @@ export function useSkillTarget(
     description: skillName ? data?.descriptions?.[skillName] || undefined : undefined,
     open: () => {
       if (!target || 'reason' in target) return;
-      setActiveChat(target.chatId);
       void openFile(target);
     },
   };

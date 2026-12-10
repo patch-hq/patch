@@ -38,16 +38,10 @@ import {
   type PreviewPosition,
 } from '../lib/browserHandoff.js';
 import { useBrowserWatch, useNow } from '../lib/browserView.js';
-import { dismissBrowser } from '../lib/browserLayout.js';
+import { dismissBrowser, expandBrowser } from '../lib/browserLayout.js';
 import { openRef } from '../lib/open.js';
 import { findByRef } from '../model/select.js';
 import { CHIP_LABEL, DriveAction, DriveChip, SiteTile } from './BrowserView.js';
-
-/** From the preview to the full browser: the tab replaces the preview. */
-function expand(chatId: string): void {
-  useBrowserHandoffStore.getState().setView(chatId, undefined);
-  openRef({ kind: 'browser', chatId }, 'tool');
-}
 
 /** A press that moves further than this is a drag of the preview, not a tap on it. */
 const DRAG_SLOP_PX = 4;
@@ -237,7 +231,7 @@ function BrowserMini({
     if (d.moved) {
       if (pos) savePreviewPosition(pos);
     } else if ((e.target as HTMLElement).closest('.browser-mini-picture')) {
-      expand(chatId);
+      expandBrowser(chatId);
     }
   };
 
@@ -285,7 +279,7 @@ function BrowserMini({
           className="bv-icon"
           aria-label="Expand browser"
           data-testid="browser-handoff-expand"
-          onClick={() => expand(chatId)}
+          onClick={() => expandBrowser(chatId)}
         >
           <Maximize2 size={14} aria-hidden />
         </button>
@@ -327,7 +321,7 @@ function BrowserMini({
           state={state}
           handoffId={handoff?.handoffId}
           canDrive={v2}
-          onTakeOver={() => expand(chatId)}
+          onTakeOver={() => expandBrowser(chatId)}
         />
       </footer>
       <div

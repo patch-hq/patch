@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Fragment, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { OpenableLink } from '../../components/OpenableLink.js';
 import { type GoalAppealNotice, type GoalOutcomeNotice, errorCopy } from '@patch/wire';
 import { systemMessageSummary } from '../../lib/systemMessageSummary';
 import { draftLinkedChat, linkedChatError } from '../../lib/linkedChat.js';
@@ -82,11 +82,15 @@ export function SessionGoneLine({
 
 // The quiet row left behind when a chat was continued in a linked fresh chat.
 export function HandoffLinkLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
+  if (!entry.linkedChatId) throw new Error('A handoff link names no chat');
   return (
     <div className="mode-change" data-testid="handoff-link">
-      <Link className="mode-change-label" to={`/chats/${entry.linkedChatId ?? ''}`}>
+      <OpenableLink
+        className="mode-change-label"
+        opens={{ kind: 'chat', chatId: entry.linkedChatId }}
+      >
         {entry.content ?? ''}
-      </Link>
+      </OpenableLink>
     </div>
   );
 }

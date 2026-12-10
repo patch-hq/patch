@@ -10,6 +10,7 @@
 // overwrite it. Undefined bridge (a plain browser) is a no-op by design — the
 // browser has no shell to report to.
 import { useEffect } from 'react';
+import { useFocusedChatId } from '../stores/layoutStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { deriveChatTitle } from './chatTitle.js';
 import { getDesktopBridge } from './desktopBridge.js';
@@ -21,13 +22,9 @@ export interface FrontChatReport {
 }
 
 export function useFrontChatReport(): void {
-  const chatId = useChatStore((s) => s.activeChatId);
-  const rawName = useChatStore((s) =>
-    s.activeChatId === null ? null : (s.chats[s.activeChatId]?.name ?? null),
-  );
-  const folder = useChatStore((s) =>
-    s.activeChatId === null ? null : (s.chats[s.activeChatId]?.folder ?? null),
-  );
+  const chatId = useFocusedChatId();
+  const rawName = useChatStore((s) => (chatId === null ? null : (s.chats[chatId]?.name ?? null)));
+  const folder = useChatStore((s) => (chatId === null ? null : (s.chats[chatId]?.folder ?? null)));
   const name = chatId === null ? null : deriveChatTitle(rawName);
 
   useEffect(() => {

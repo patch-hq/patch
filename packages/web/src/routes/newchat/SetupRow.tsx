@@ -6,7 +6,7 @@ import { CONNECT_PATH, providerNameForModel } from '../../components/ClaudeDisco
 import { HostPicker } from '../../components/HostPicker.js';
 import { pathOf } from '../../layout/tabKinds.js';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
-import { useOpenable } from '../../lib/open.js';
+import { useOpenable } from '../../lib/useOpenable.js';
 import { usePopupPlacement } from '../../lib/popupPlacement.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { ModelRow } from './ModelRow.js';

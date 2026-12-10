@@ -11,7 +11,7 @@
 
 import type { JSX } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useOpenable } from '../lib/open.js';
+import { useOpenable } from '../lib/useOpenable.js';
 import { hrefOf } from '../layout/url.js';
 import { visibleChatIds } from '../model/select.js';
 import type { Ref } from '../model/types.js';

@@ -5,7 +5,7 @@ import type { PatchWs } from '../../api/ws.js';
 import type { SendOptions } from '../../components/composer/useSendPipeline.js';
 import { saveLastNewChat } from '../../lib/lastNewChat';
 import { startMeeting } from '../../lib/meetingControl.js';
-import { openRef } from '../../lib/open.js';
+import { openRef, promoteTab } from '../../lib/open.js';
 import { sendMessage } from '../../lib/sendQueue.js';
 import { markUnsentNewChat } from '../../lib/unsentNewChat.js';
 import { startCall } from '../../lib/voiceController.js';
@@ -263,7 +263,7 @@ export function useNewChatSend({
       ...(ws ? { send: (e) => ws.send(e) } : {}),
     });
     consumeDraftInto(chatId); // the draft is now a real chat — consume it
-    openRef({ kind: 'chat', chatId }, { type: 'promote', tabId });
+    promoteTab(tabId, { kind: 'chat', chatId });
 
     // Guard against a LATE spawn rejection that slips past the server's
     // synchronous-error window: the host can still refuse the chat (e.g.
@@ -316,7 +316,7 @@ export function useNewChatSend({
     const typed = useDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
     consumeDraftInto(chatId);
-    openRef({ kind: 'chat', chatId }, { type: 'promote', tabId });
+    promoteTab(tabId, { kind: 'chat', chatId });
     void startCall(chatId);
   }
 
@@ -350,7 +350,7 @@ export function useNewChatSend({
     const typed = useDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
     consumeDraftInto(chatId); // the draft is now a real chat — consume it
-    openRef({ kind: 'chat', chatId }, { type: 'promote', tabId });
+    promoteTab(tabId, { kind: 'chat', chatId });
     run(chatId);
   }
 

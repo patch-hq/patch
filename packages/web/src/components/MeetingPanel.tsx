@@ -6,6 +6,7 @@
 // host's MeetingState; every control goes through lib/meetingControl.
 
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
+import { OpenableLink } from './OpenableLink.js';
 import { formatDay } from '../lib/formatDateTime.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -77,7 +78,6 @@ import { Toggle } from './Toggle.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
-import { Link } from 'react-router-dom';
 import { deriveBadge, useChatStore } from '../stores/chatStore.js';
 import type { DisplayBadge } from '../stores/types.js';
 
@@ -1579,13 +1579,13 @@ function ActionRow({
         ) : null}
         {action.chatId ? <ActionChatStatus chatId={action.chatId} /> : null}
         {action.chatId ? (
-          <Link
+          <OpenableLink
             className="mm-act-btn"
             data-testid="meeting-action-open"
-            to={`/chats/${action.chatId}`}
+            opens={{ kind: 'chat', chatId: action.chatId }}
           >
             Open chat
-          </Link>
+          </OpenableLink>
         ) : done ? null : action.kind === 'agent' ? (
           <button
             type="button"

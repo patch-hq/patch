@@ -6,7 +6,6 @@
 // only when they change, and once more as the user leaves the window.
 
 import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import { openRef } from '../lib/open.js';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
 import type { ViewPositionTarget } from '../lib/viewPosition.js';
@@ -32,11 +31,10 @@ function samePosition(a: ViewPositionTarget | null, b: ViewPositionTarget | null
 }
 
 export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
-  const location = useLocation();
   // Captures and detached tabs have an explicitly requested screen. They
   // must neither adopt the account's last page nor publish their own position.
   const [isolated] = useState(() => {
-    const params = new URLSearchParams(location.search);
+    const params = new URLSearchParams(window.location.search);
     return params.get('tabWindow') === '1' || params.has('capture');
   });
   // What the focused tab shows: the page the user is on.

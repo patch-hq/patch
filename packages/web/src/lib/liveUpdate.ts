@@ -19,7 +19,6 @@
 // between reloads is the expected, supported state, not a failure to recover
 // from.
 
-import { confirmLeaveDocument, isDocumentLeaveBlocked } from './useNavigationGuard.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 
 const BUNDLE_RE = /assets\/index-[A-Za-z0-9_-]+\.js/;
@@ -52,16 +51,7 @@ export function onServerVersion(deployedBundle: string | null | undefined): void
 /** UpdateBanner's Reload button — the only path that ever reloads the SPA. */
 export function reloadNow(deps: { reload?: () => void } = {}): void {
   const reload = deps.reload ?? ((): void => window.location.reload());
-  // A page holding unsaved edits vetoes the unload with `beforeunload`, which
-  // the Electron shell answers with no dialog at all — the reload just never
-  // happens and the button looks dead. Ask through the app's own modal first.
-  if (!isDocumentLeaveBlocked()) {
-    reload();
-    return;
-  }
-  void confirmLeaveDocument().then((ok) => {
-    if (ok) reload();
-  });
+  reload();
 }
 
 /** Test seam: clear staged-update state between cases. */

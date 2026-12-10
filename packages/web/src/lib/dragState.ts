@@ -3,7 +3,7 @@
 // the elements it passes over, so this reads them once at `dragstart`.
 import { useSyncExternalStore } from 'react';
 
-/** The custom MIME type a tab drag carries: `{ tabId }` JSON. Not `text/plain`, so a
+/** The custom MIME type a tab drag carries: `{ tabId }` or `{ ref }` JSON. Not `text/plain`, so a
  *  tab title can't be "dropped" as text into a composer or an address bar. */
 export const TAB_DRAG_TYPE = 'application/x-patch-tab';
 

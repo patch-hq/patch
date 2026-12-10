@@ -5,9 +5,9 @@
 // newest, and why; "View" opens that host in Settings → Hosts. Not dismissible.
 
 import { describeUpdateStuck } from '@patch/wire';
+import { OpenableLink } from './OpenableLink.js';
 import type { JSX } from 'react';
-import { Link } from 'react-router-dom';
-import { hostSettingsPath } from '../lib/hostPath.js';
+import { hostSettingsRef } from '../lib/hostPath.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
 export function HostUpdateStuckBanner(): JSX.Element | null {
@@ -25,7 +25,7 @@ export function HostUpdateStuckBanner(): JSX.Element | null {
             <span>
               {describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)}
             </span>
-            <Link to={hostSettingsPath(h.hostId)}>View</Link>
+            <OpenableLink opens={hostSettingsRef(h.hostId)}>View</OpenableLink>
           </div>
         );
       })}

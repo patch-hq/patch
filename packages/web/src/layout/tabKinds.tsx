@@ -18,9 +18,11 @@ import type { PatchWs } from '../api/ws.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { sendViewInput } from '../lib/browserView.js';
+import { useArtifactNavStore } from '../stores/artifactNavStore.js';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '../routes/settings/pages.js';
+import { current } from '../model/tab.js';
 import type { Kind, Ref, RefOf, Tab } from '../model/types.js';
 
 export interface TitleCtx {
@@ -175,7 +177,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
       return chatId ? { kind: 'browser', chatId } : null;
     },
     useNav: (tab) => {
-      const { chatId } = tab.entries[tab.at] as RefOf<'browser'>;
+      const { chatId } = current(tab) as RefOf<'browser'>;
       const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
       const live = (frame?.inputVersion ?? 0) >= 2;
       const go = (action: 'back' | 'forward') => (): void => {
@@ -190,7 +192,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../components/BrowserView.js').then((m) => m.BrowserView),
-      (Browser, { ref }) => <Browser chatId={ref.chatId} layout="pane" />,
+      (Browser, { ref }) => <Browser chatId={ref.chatId} />,
     ),
   },
   file: {
@@ -243,31 +245,33 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
   job: {
     title: (r, ctx) => (r.jobId === 'new' ? 'New job' : (ctx.name(r) ?? 'Job')),
     icon: FolderTree,
-    path: (r) => `/jobs/${enc(r.jobId)}`,
+    path: (r) => `/jobs/${enc(r.jobId)}${query({ run: r.run })}`,
     parse: (url) => {
       const [head, jobId, ...rest] = segments(url);
-      return head === 'jobs' && jobId && rest.length === 0 ? { kind: 'job', jobId } : null;
+      return head === 'jobs' && jobId && rest.length === 0
+        ? { kind: 'job', jobId, ...pick(url, ['run']) }
+        : null;
     },
     Content: content(
       () => import('../routes/JobEditorRoute.js').then((m) => m.JobEditorRoute),
-      (Editor, { ref, tab }) => <Editor key={ref.jobId} jobId={ref.jobId} tabId={tab.id} />,
+      (Editor, { ref, tab }) => <Editor jobId={ref.jobId} run={ref.run} tabId={tab.id} />,
     ),
   },
   settings: {
     title: () => 'Settings',
     icon: Settings,
-    path: (r) => `/settings${r.page ? `/${enc(r.page)}` : ''}`,
+    path: (r) => `/settings${r.page ? `/${enc(r.page)}` : ''}${query({ host: r.host })}`,
     parse: (url) => {
       const [head, sub, ...rest] = segments(url);
       if (head !== 'settings' || rest.length > 0) return null;
       const page = sub === undefined ? undefined : (SETTINGS_PAGE_ALIASES[sub] ?? sub);
       return SETTINGS_PAGES.some((p) => p.id === page) && page
-        ? { kind: 'settings', page }
+        ? { kind: 'settings', page, ...pick(url, ['host']) }
         : { kind: 'settings' };
     },
     Content: content(
       () => import('../routes/SettingsRoute.js').then((m) => m.SettingsRoute),
-      (Settings, { ref, tab }) => <Settings page={ref.page} tabId={tab.id} />,
+      (Settings, { ref, tab }) => <Settings page={ref.page} host={ref.host} tabId={tab.id} />,
     ),
   },
   pads: {
@@ -337,6 +341,17 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
         ? { kind: 'artifact', chatId, artifactId }
         : null;
     },
+    useNav: (tab) => {
+      const nav = useArtifactNavStore(
+        (s) => s.byArtifact[(current(tab) as RefOf<'artifact'>).artifactId],
+      );
+      return {
+        canBack: nav?.canGoBack === true,
+        canForward: nav?.canGoForward === true,
+        back: () => nav?.go('back'),
+        forward: () => nav?.go('forward'),
+      };
+    },
     Content: content(
       () => import('../components/ArtifactPane.js').then((m) => m.ArtifactPane),
       (Artifact, { ref }) => <Artifact chatId={ref.chatId} artifactId={ref.artifactId} />,
@@ -354,7 +369,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../routes/LifecycleRoute.js').then((m) => m.LifecycleRoute),
-      (Lifecycle, { ref }) => <Lifecycle key={ref.section} section={ref.section} />,
+      (Lifecycle, { ref }) => <Lifecycle section={ref.section} />,
     ),
   },
 };

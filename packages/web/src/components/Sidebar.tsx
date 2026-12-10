@@ -11,6 +11,7 @@
 // (spec/14 § Sidebar §8) — starting a chat is the most-reached-for action.
 
 import type { DragEvent, JSX } from 'react';
+import { useFocusedChatId } from '../stores/layoutStore.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
@@ -44,7 +45,6 @@ import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { connectionSummary, hostsDown } from '../lib/connectionSummary.js';
 import { api } from '../api/rest.js';
 import type { ChatRow, SectionCounts } from '../stores/types.js';
-import { StableNavigateProvider } from '../lib/useStableNavigate.js';
 import { snoozedRowsForStore } from '../lib/snoozedRows.js';
 import { folderBackPill } from '../lib/snoozeBack.js';
 import {
@@ -88,15 +88,7 @@ function lifecycleTitle(label: string, count: number | null, chord?: string): st
   const withCount = count === null ? label : `${label} · ${count}`;
   return chord ? shortcutTitle(withCount, chord) : withCount;
 }
-export function Sidebar(props: { standalone?: boolean } = {}): JSX.Element {
-  return (
-    <StableNavigateProvider>
-      <SidebarInner {...props} />
-    </StableNavigateProvider>
-  );
-}
-
-function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JSX.Element {
+export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): JSX.Element {
   const collapseGlyphs = useActionGlyphs('toggleSidebar');
   const chats = useChatStore((s) => s.chats);
   const hydrated = useChatStore((s) => s.hydrated);
@@ -110,7 +102,7 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   // from flashing their RESOLVED-EMPTY shape (spec/14 § "loading is drawn, not
   // implied").
   const showSidebarSkeleton = !hydrated && Object.keys(chats).length === 0;
-  const activeChatId = useChatStore((s) => s.activeChatId);
+  const activeChatId = useFocusedChatId();
   const connection = usePresenceStore((s) => s.connection);
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const hostStates = usePresenceStore((s) => s.hosts);

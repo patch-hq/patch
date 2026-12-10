@@ -14,7 +14,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useBatchView } from '../stores/batchStore.js';
 import { groupChats } from '../lib/chatGroups.js';
 import type { ChatRow } from '../stores/types.js';
-import { useOpenable } from '../lib/open.js';
+import { useOpenable } from '../lib/useOpenable.js';
 import { useExperimental } from '../stores/preferencesStore.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
 

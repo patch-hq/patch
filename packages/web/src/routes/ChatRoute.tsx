@@ -5,7 +5,6 @@
 import type { JSX } from 'react';
 import { useCallback, useState } from 'react';
 import { useMarkChatNotificationsRead } from '../stores/notificationsStore.js';
-import { useParams } from 'react-router-dom';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
@@ -67,47 +66,18 @@ import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
 /** What the Manager is, said where a newcomer first meets it: its empty chat. */
 const MANAGER_EMPTY_LINE = 'Ask about any of your chats, or have it message them for you.';
 
-export function ChatRoute(props: {
-  ws: PatchWs | null;
-  /**
-   * Panes and tabs (spec/14 § Panes and tabs): an explicit chatId, bypassing
-   * the `:chatId` route param. Only the `/chats/:chatId` route omits it.
-   */
-  chatId?: string;
-  /** Only the focused pane's active tab may claim `chatStore.activeChatId`. */
-  focused?: boolean;
-  /** Panes and tabs: a `?seq=` jump carried on the tab instead of the URL. */
-  initialSeq?: number | null;
-  onSeqConsumed?: () => void;
-}): JSX.Element {
-  const { chatId: paramChatId = '' } = useParams<{ chatId: string }>();
-  const chatId = props.chatId ?? paramChatId;
-  // Keyed by chat: everything below is local state owned by exactly one chat.
-  return (
-    <ChatScreen
-      key={chatId}
-      chatId={chatId}
-      inPane={props.chatId !== undefined}
-      ws={props.ws}
-      focused={props.focused ?? true}
-      initialSeq={props.initialSeq ?? null}
-      onSeqConsumed={props.onSeqConsumed}
-    />
-  );
-}
-
-function ChatScreen({
+export function ChatRoute({
   ws,
   chatId,
-  inPane,
   focused,
   initialSeq,
   onSeqConsumed,
 }: {
   ws: PatchWs | null;
   chatId: string;
-  inPane: boolean;
+  /** Only the focused group's active tab claims the chat the user is looking at. */
   focused: boolean;
+  /** A search result's jump target, carried on the tab. */
   initialSeq: number | null;
   onSeqConsumed?: () => void;
 }): JSX.Element {
@@ -128,7 +98,7 @@ function ChatScreen({
   const composerBlocked: boolean = disabledThread;
 
   const { editedToBranchRef } = useChatOpen(chatId, ws, focused, row?.snoozeRecords);
-  const scroll = useTranscriptScroll({ chatId, timeline, inPane, initialSeq, onSeqConsumed });
+  const scroll = useTranscriptScroll({ chatId, timeline, initialSeq, onSeqConsumed });
   const { streamRef, contentRef, windowStart, expandTo } = scroll;
 
   const meeting = useMeetingStore((s) => s.byChat[chatId]);

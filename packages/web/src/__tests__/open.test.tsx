@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { openPath, openRef, toggleRef, useOpenable } from '../lib/open.js';
+import { openPath, openRef, toggleRef } from '../lib/open.js';
+import { useOpenable } from '../lib/useOpenable.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
 import { focusedRef } from '../model/select.js';
 import { current } from '../model/tab.js';

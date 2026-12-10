@@ -7,7 +7,7 @@
 import type { JSX } from 'react';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { driveState, siteOf, viewedTab } from '../lib/browserHandoff.js';
-import { openRef } from '../lib/open.js';
+import { expandBrowser } from '../lib/browserLayout.js';
 import { sendBrowser } from '../lib/browserView.js';
 
 export function SignInCard({ chatId }: { chatId: string }): JSX.Element | null {
@@ -36,7 +36,7 @@ export function SignInCard({ chatId }: { chatId: string }): JSX.Element | null {
           type="button"
           className="si-btn primary"
           data-testid="signin-open"
-          onClick={() => openRef({ kind: 'browser', chatId }, 'tool')}
+          onClick={() => expandBrowser(chatId)}
         >
           Open browser
         </button>

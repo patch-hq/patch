@@ -4,7 +4,7 @@
 import type { JSX, MouseEvent as ReactMouseEvent } from 'react';
 import { hrefOf } from '../layout/url.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
-import { useOpenable } from '../lib/open.js';
+import { useOpenable } from '../lib/useOpenable.js';
 import { focusedRef } from '../model/select.js';
 import type { Kind, Ref } from '../model/types.js';
 import {

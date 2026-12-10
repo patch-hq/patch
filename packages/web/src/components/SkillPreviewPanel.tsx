@@ -48,7 +48,6 @@ export function SkillPreviewPanel({
   folder,
 }: SkillPreviewPanelProps): JSX.Element | null {
   const chats = useChatStore((s) => s.chats);
-  const setActiveChat = useChatStore((s) => s.setActiveChat);
 
   if (!item) return null;
 
@@ -101,7 +100,6 @@ export function SkillPreviewPanel({
           className="link-btn composer-skill-preview-edit"
           data-testid="composer-skill-preview-edit"
           onClick={() => {
-            setActiveChat(target.chatId);
             void openFile(target);
           }}
         >

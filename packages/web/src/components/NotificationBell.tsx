@@ -2,17 +2,33 @@
 // unread ones distinct, click to read and open the source chat.
 
 import { ErrorDetail } from './ErrorDetail.js';
+import { OpenableLink } from './OpenableLink.js';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
 import { Bell, X } from 'lucide-react';
 import { useNotificationsStore } from '../stores/notificationsStore.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { relativeTime } from '../lib/relativeTime.js';
-import { hostSettingsPath } from '../lib/hostPath.js';
+import { hostSettingsRef } from '../lib/hostPath.js';
 import { useAppTasksStore, useAnyTaskRunning } from '../stores/appTasksStore.js';
 import { dismissAppTask } from '../lib/appTasks.js';
-import { openPath } from '../lib/open.js';
+import { openPath, openRef } from '../lib/open.js';
+import type { Ref } from '../model/types.js';
+import type { NotificationEntry } from '../api/rest.js';
+
+/** What a notification is about: its job (and run), its host, or its chat. */
+function notificationRef(n: NotificationEntry): Ref {
+  if (n.jobId !== undefined) {
+    return {
+      kind: 'job',
+      jobId: n.jobId,
+      ...(n.runTs !== undefined ? { run: String(n.runTs) } : {}),
+    };
+  }
+  if (n.hostId !== undefined) return hostSettingsRef(n.hostId);
+  if (n.chatId === undefined) throw new Error(`Notification ${n.id} has nothing to open`);
+  return { kind: 'chat', chatId: n.chatId };
+}
 
 export function NotificationBell(): JSX.Element {
   const { items, unread, error, load, markRead } = useNotificationsStore();
@@ -169,17 +185,7 @@ export function NotificationBell(): JSX.Element {
                         onClick={() => {
                           void markRead({ ids: [n.id] });
                           setOpen(false);
-                          if (n.jobId !== undefined) {
-                            openPath(
-                              n.runTs !== undefined
-                                ? `/jobs/${n.jobId}?run=${n.runTs}`
-                                : `/jobs/${n.jobId}`,
-                            );
-                          } else if (n.hostId !== undefined) {
-                            openPath(hostSettingsPath(n.hostId));
-                          } else {
-                            openPath(`/chats/${n.chatId}`);
-                          }
+                          openRef(notificationRef(n));
                         }}
                       >
                         <span className="notif-dot" aria-hidden />
@@ -189,27 +195,27 @@ export function NotificationBell(): JSX.Element {
                       {n.jobId !== undefined ? (
                         <span className="notif-links">
                           {n.runTs !== undefined ? (
-                            <Link
-                              to={`/jobs/${n.jobId}?run=${n.runTs}`}
+                            <OpenableLink
+                              opens={{ kind: 'job', jobId: n.jobId, run: String(n.runTs) }}
                               data-testid={`notif-run-${n.id}`}
-                              onClick={() => {
+                              onOpen={() => {
                                 void markRead({ ids: [n.id] });
                                 setOpen(false);
                               }}
                             >
                               Run
-                            </Link>
+                            </OpenableLink>
                           ) : null}
-                          <Link
-                            to={`/jobs/${n.jobId}`}
+                          <OpenableLink
+                            opens={{ kind: 'job', jobId: n.jobId }}
                             data-testid={`notif-job-${n.id}`}
-                            onClick={() => {
+                            onOpen={() => {
                               void markRead({ ids: [n.id] });
                               setOpen(false);
                             }}
                           >
                             Job
-                          </Link>
+                          </OpenableLink>
                         </span>
                       ) : null}
                     </li>

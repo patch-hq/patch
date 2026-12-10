@@ -1,23 +1,38 @@
-// Dragging a tab: the source (a tab button), the row it can be dropped on (an
-// insertion marker) and a group's outer edge (a split). A drag is a move, so
-// every drop ends in the store's `moveTab`; released outside the window it leaves
-// for a window of its own.
+// Dragging a tab, or anything that opens as one (a sidebar chat row): the source,
+// the row it can be dropped on (an insertion marker) and a group's outer edge (a
+// split). A tab moves; a ref opens through `place`. Released outside the window a
+// tab leaves for a window of its own.
 import { useState, type DragEvent } from 'react';
 import { TAB_DRAG_TYPE } from '../lib/dragState.js';
 import { openRef } from '../lib/open.js';
 import { current } from '../model/tab.js';
-import type { Edge, Tab } from '../model/types.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
+import { isRef, type Edge, type Ref, type Tab } from '../model/types.js';
+import { useLayoutStore, type MoveTarget } from '../stores/layoutStore.js';
 
 /** Where the pointer is, as a fraction of the zone: the outer quarter of a side is that edge. */
 const EDGE = 0.25;
 
-function readTabId(e: DragEvent): string {
+/** What a drag carries: an open tab, or a ref that is not open yet. */
+type Dragged = { tabId: string } | { ref: Ref };
+
+function setDragged(e: DragEvent, dragged: Dragged): void {
+  e.dataTransfer.setData(TAB_DRAG_TYPE, JSON.stringify(dragged));
+  e.dataTransfer.effectAllowed = 'move';
+}
+
+function dropOn(e: DragEvent, target: MoveTarget): void {
   const raw = e.dataTransfer.getData(TAB_DRAG_TYPE);
-  const payload: unknown = JSON.parse(raw);
-  const tabId = (payload as { tabId?: unknown }).tabId;
-  if (typeof tabId !== 'string') throw new Error(`Not a tab drag: ${raw}`);
-  return tabId;
+  const payload = JSON.parse(raw) as { tabId?: unknown; ref?: unknown };
+  if (typeof payload.tabId === 'string') {
+    useLayoutStore.getState().moveTab(payload.tabId, target);
+  } else if (isRef(payload.ref)) {
+    openRef(
+      payload.ref,
+      'index' in target ? { type: 'drop-tab', ...target } : { type: 'drop-edge', ...target },
+    );
+  } else {
+    throw new Error(`Not a tab drag: ${raw}`);
+  }
 }
 
 const isTabDrag = (e: DragEvent): boolean => e.dataTransfer.types.includes(TAB_DRAG_TYPE);
@@ -50,10 +65,7 @@ export function dragSource(tab: Tab): {
 } {
   return {
     draggable: true,
-    onDragStart: (e) => {
-      e.dataTransfer.setData(TAB_DRAG_TYPE, JSON.stringify({ tabId: tab.id }));
-      e.dataTransfer.effectAllowed = 'move';
-    },
+    onDragStart: (e) => setDragged(e, { tabId: tab.id }),
     onDragEnd: (e) => {
       const outside =
         e.clientX < 0 ||
@@ -65,6 +77,11 @@ export function dragSource(tab: Tab): {
       useLayoutStore.getState().closeTab(tab.id);
     },
   };
+}
+
+/** Props that make a row that opens `ref` draggable onto a tab row or a group's edge. */
+export function refDragSource(ref: Ref): { draggable: true; onDragStart(e: DragEvent): void } {
+  return { draggable: true, onDragStart: (e) => setDragged(e, { ref }) };
 }
 
 /** A tab row as a drop target. `marker` is the index the tab would be inserted at. */
@@ -87,7 +104,7 @@ export function useRowDrop(groupId: string): {
         e.preventDefault();
         const index = insertionIndex(e.currentTarget as HTMLElement, e.clientX);
         setMarker(null);
-        useLayoutStore.getState().moveTab(readTabId(e), { groupId, index });
+        dropOn(e, { groupId, index });
       },
     },
   };
@@ -117,7 +134,7 @@ export function useEdgeDrop(groupId: string): {
         setZone(null);
         if (!edge) return;
         e.preventDefault();
-        useLayoutStore.getState().moveTab(readTabId(e), { groupId, edge });
+        dropOn(e, { groupId, edge });
       },
     },
   };

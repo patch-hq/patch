@@ -82,16 +82,20 @@ function isPageId(page: string): page is SettingsPageId {
 interface SettingsRouteProps {
   /** The page on screen; none is the phone-width nav list (desktop still shows the default beside it). */
   page: string | undefined;
+  /** A host for the Hosts page to show. */
+  host?: string | undefined;
   tabId: string;
 }
 
-export function SettingsRoute({ page, tabId }: SettingsRouteProps): JSX.Element {
+export function SettingsRoute({ page, host, tabId }: SettingsRouteProps): JSX.Element {
   if (page !== undefined && !isPageId(page)) throw new Error(`Unknown settings page "${page}"`);
   const current = page ?? null;
-  const show = (next: SettingsPageId | null): void =>
-    useLayoutStore
-      .getState()
-      .navigate(tabId, next === null ? { kind: 'settings' } : { kind: 'settings', page: next });
+  const show = (next: SettingsPageId | null, nextHost?: string): void =>
+    useLayoutStore.getState().navigate(tabId, {
+      kind: 'settings',
+      ...(next === null ? {} : { page: next }),
+      ...(nextHost === undefined ? {} : { host: nextHost }),
+    });
 
   const {
     data: settings,
@@ -121,13 +125,13 @@ export function SettingsRoute({ page, tabId }: SettingsRouteProps): JSX.Element 
 
   const Current = PAGE_COMPONENTS[current ?? DEFAULT_SETTINGS_PAGE];
   return (
-    <SettingsNavProvider value={show}>
+    <SettingsNavProvider value={{ show, host }}>
       <main
         className={`settings-route${current ? ' open' : ''}`}
         data-testid="settings-route"
         data-page={current ?? 'index'}
       >
-        <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={show} />
+        <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={(p) => show(p)} />
         <div className="set-main" data-testid="settings-main">
           <SecretsProblem />
           <Current />

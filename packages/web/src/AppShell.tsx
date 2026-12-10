@@ -157,7 +157,6 @@ export function AppShell(): JSX.Element {
   // A chat the new-chat screen created and the user left empty is deleted
   // (spec/14 § New chat drafts).
   useDiscardUnsentNewChats();
-  const activeChatId = useChatStore((s) => s.activeChatId);
   const focusedChat = useLayoutStore((s) => focusedChatId(s));
   const newChatFocused = useLayoutStore((s) => focusedRef(s)?.kind === 'newChat');
   useStatusIndicators();
@@ -309,11 +308,11 @@ export function AppShell(): JSX.Element {
   // `auth.ok` handler), so nothing is lost.
   useEffect(() => {
     try {
-      wsRef.current?.send({ type: 'chat.focus_change', chatId: activeChatId });
+      wsRef.current?.send({ type: 'chat.focus_change', chatId: focusedChat });
     } catch {
       /* not connected yet; auth.ok resend catches up */
     }
-  }, [activeChatId]);
+  }, [focusedChat]);
 
   // Auto-open a voice call requested from the browser menu-bar surface. The
   // `/app/menubar` bare route has no overlay, so its phone control navigates
@@ -501,7 +500,7 @@ export function AppShell(): JSX.Element {
         if (manager) openChat(manager.chatId);
       },
       onArchiveCurrent: () => {
-        const row = activeChatId ? useChatStore.getState().chats[activeChatId] : undefined;
+        const row = focusedChat ? useChatStore.getState().chats[focusedChat] : undefined;
         if (row) void toggleArchive(row);
       },
       onFilePicker: () => {
@@ -511,26 +510,26 @@ export function AppShell(): JSX.Element {
         // needs a Files tab open for this chat at least once; open it now,
         // not just the picker. With no chat focused it is the host-wide ⌘P
         // instead (spec/14 § File browser — open without a chat).
-        openRef(activeChatId ? { kind: 'files', chatId: activeChatId } : { kind: 'hostFiles' });
+        openRef(focusedChat ? { kind: 'files', chatId: focusedChat } : { kind: 'hostFiles' });
         useUiStore.getState().setFilePickerOpen(true);
       },
       onDiffViewer: () => {
         if (!experimentalOn('experimentalEditor')) return;
         // ⌘' — G3-1: open the diff editor on the chat's MOST RECENT agent edit.
-        if (!activeChatId) {
+        if (!focusedChat) {
           pushError(errorCopy.title('noChatFocused'));
           return;
         }
-        void openMostRecentEditDiff(activeChatId)
+        void openMostRecentEditDiff(focusedChat)
           .then((opened) => {
             if (opened) return;
-            const diff = useUiStore.getState().pendingDiffByChat[activeChatId];
+            const diff = useUiStore.getState().pendingDiffByChat[focusedChat];
             if (diff) {
-              const folder = useChatStore.getState().chats[activeChatId]?.folder ?? '';
+              const folder = useChatStore.getState().chats[focusedChat]?.folder ?? '';
               openRef(
                 {
                   kind: 'file',
-                  chatId: activeChatId,
+                  chatId: focusedChat,
                   path: relativeToChatFolder(folder, diff.filePath),
                 },
                 'tab',
@@ -566,9 +565,9 @@ export function AppShell(): JSX.Element {
             );
           return;
         }
-        if (composerHotkeyDown(activeChatId ?? 'new', at)) return;
+        if (composerHotkeyDown(focusedChat ?? 'new', at)) return;
         const target =
-          activeChatId ?? useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.chatId;
+          focusedChat ?? useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.chatId;
         if (target) void startVoiceNote(target, 'ptt');
       },
       onVoiceHoldEnd: (heldMs, at) => {
@@ -613,7 +612,7 @@ export function AppShell(): JSX.Element {
         if (!experimentalOn('experimentalEditor')) return;
         // ⌥E — toggles the active chat's Files tab: open or focus it, or close it
         // if it is already the focused tab.
-        if (activeChatId) toggleRef({ kind: 'files', chatId: activeChatId });
+        if (focusedChat) toggleRef({ kind: 'files', chatId: focusedChat });
       },
       onCaptureScreen: () => {
         const ui = useUiStore.getState();
@@ -635,7 +634,7 @@ export function AppShell(): JSX.Element {
         if (!experimentalOn('experimentalFiles')) return;
         // ⌘⇧' — G3-8: toggle the per-chat file browser, or open the host-wide
         // one when no chat is focused (spec/14 § File browser — open without a chat).
-        if (activeChatId) toggleRef({ kind: 'files', chatId: activeChatId });
+        if (focusedChat) toggleRef({ kind: 'files', chatId: focusedChat });
         else openRef({ kind: 'hostFiles' });
       },
       onSearchInFiles: () => {
@@ -644,7 +643,7 @@ export function AppShell(): JSX.Element {
         // has no search UI (an arbitrary host directory can be huge in a way a
         // chat's folder isn't, so that UI is host-browser only) — from a chat
         // this opens the host browser rooted at the chat's OWN folder first.
-        const row = activeChatId ? useChatStore.getState().chats[activeChatId] : null;
+        const row = focusedChat ? useChatStore.getState().chats[focusedChat] : null;
         if (row) {
           useUiStore.getState().setHostBrowse({
             hostId: row.hostId,

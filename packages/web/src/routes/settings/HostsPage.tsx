@@ -33,7 +33,15 @@ import { relativeIso } from '../../lib/relativeTime.js';
 import { agoLabel, sendHostSettings, sendToHost, useHostUpdate } from './hostWrite.js';
 import { writeShared } from './sharedWrite.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { Group, Note, OnlineDot, Row, SettingsPage, useSettingsNav } from './ui.js';
+import {
+  Group,
+  Note,
+  OnlineDot,
+  Row,
+  SettingsPage,
+  useRequestedHost,
+  useSettingsNav,
+} from './ui.js';
 import { ClaudeSettingsEditor } from './ProvidersPage.js';
 import { PROVIDERS, type SharedRow } from './providers.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -71,7 +79,10 @@ export function HostsPage(): JSX.Element {
   const rows = sortHosts(Object.values(hosts));
   // Selecting a host here is the same choice the per-host pages' switcher
   // makes, so opening Agent next shows the host just looked at.
-  const { hostId: selected, select } = useSettingsHost();
+  const { hostId: stored, select } = useSettingsHost();
+  const show = useSettingsNav();
+  const requested = useRequestedHost();
+  const selected = requested !== undefined && hosts[requested] !== undefined ? requested : stored;
   const [adding, setAdding] = useState(false);
   const host = selected === null ? null : (hosts[selected] ?? null);
 
@@ -104,7 +115,10 @@ export function HostsPage(): JSX.Element {
               key={h.hostId}
               host={h}
               selected={h.hostId === selected}
-              onSelect={() => select(h.hostId)}
+              onSelect={() => {
+                select(h.hostId);
+                show('hosts', h.hostId);
+              }}
             />
           ))
         )}

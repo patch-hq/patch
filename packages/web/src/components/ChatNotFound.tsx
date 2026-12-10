@@ -17,8 +17,9 @@
 // server's own message, rather than presenting itself as "not found".
 
 import type { JSX } from 'react';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { OpenableLink } from './OpenableLink.js';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 
@@ -113,11 +114,13 @@ export function ChatNotFound({ chatId }: { chatId: string }): JSX.Element {
           {state.phase === 'absent' ? chatId : state.message}
         </p>
         <div className="chat-missing-actions">
-          {/* `/` is the Manager thread (it redirects there), so this is one
-              route rather than a second copy of that resolution. */}
-          <Link to="/" className="primary-btn" data-testid="chat-missing-manager">
+          <OpenableLink
+            opens={{ kind: 'chat', chatId: SPECIAL_THREAD_IDS.manager }}
+            className="primary-btn"
+            data-testid="chat-missing-manager"
+          >
             Back to Manager
-          </Link>
+          </OpenableLink>
           <button
             type="button"
             className="secondary-btn"
