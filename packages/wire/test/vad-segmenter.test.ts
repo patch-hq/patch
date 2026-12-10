@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createVadSegmenter, type Utterance } from '../src/vad-segmenter.js';
+import { createVadSegmenter, MIN_SILENCE_MS, type Utterance } from '../src/vad-segmenter.js';
 import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../src/events.js';
 import { directCallTurnComplete } from '../src/smart-turn.js';
 import { createSileroStepper, directCallVadSettings, SILERO_WINDOW } from '../src/silero-vad.js';
@@ -111,14 +111,20 @@ describe('VAD segmenter', () => {
     expect(seg.speaking).toBe(true);
   });
 
-  it('a dip between the thresholds does not count as quiet; one under it does', () => {
-    const { seg, pauses } = make();
-    feed(seg, ms(600), 0.9);
-    feed(seg, ms(5000), 0.4);
-    expect(pauses).toEqual([]);
-    feed(seg, ms(200), 0.1);
-    expect(pauses).toHaveLength(1);
-  });
+  it.each([0.1, 0.5, 0.8, 0.95])(
+    'at threshold %s noise just under it after speech ends the utterance within silenceMs',
+    (threshold) => {
+      const { seg, pauses, cuts } = make({ threshold, finished: true });
+      feed(seg, ms(600), Math.min(threshold + 0.04, 1));
+      expect(seg.speaking).toBe(true);
+      feed(seg, ms(MIN_SILENCE_MS) - 1, threshold - 0.01);
+      expect(pauses).toEqual([]);
+      feed(seg, 1, threshold - 0.01);
+      expect(pauses).toHaveLength(1);
+      expect(cuts).toHaveLength(1);
+      expect(seg.speaking).toBe(false);
+    },
+  );
 
   it('asks once per stop of speech, and cut ends it', () => {
     const { seg, pauses } = make();
