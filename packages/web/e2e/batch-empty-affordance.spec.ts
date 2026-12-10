@@ -16,14 +16,13 @@ function openBatchView(page: import('@playwright/test').Page) {
 }
 
 test.describe('empty batch view', () => {
-  test('names the way in, and offers the four check-in choices', async ({ page }) => {
+  test('offers the four check-in choices', async ({ page }) => {
     await page.goto(HARNESS);
     await openBatchView(page)();
 
     const empty = page.getByTestId('batch-empty');
     await expect(empty).toBeVisible();
-    await expect(empty).toContainText('Nothing batched');
-    await expect(empty).toContainText('press Batch to start one');
+    await expect(empty).toContainText('Start a batch');
 
     await expect(page.getByTestId('batch-start-15')).toBeVisible();
     await expect(page.getByTestId('batch-start-20')).toBeVisible();

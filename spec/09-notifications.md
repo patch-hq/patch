@@ -273,7 +273,7 @@ When a chat's turn settles — its status goes from running to idle — the serv
 - It is one normal notification, routed to where the user is (§ Reaching the user): a toast at the computer they are active at, otherwise a push. A surface already showing this exact chat drops it; a window that is not focused (another app in front, minimised, another tab in front) is not showing it.
 - Archived and deleted chats are skipped (and the reason logged), snoozed ones are silent (§ Snoozed chats), as are the special threads — Manager and Speakers each already reach the user through their own channel, and a Manager turn answering finished chats is caused by other chats finishing rather than being news of its own.
 - A chat a job created is skipped when that job's action sets `notifyOnComplete: false` (`08-triggers-and-jobs.md` § Action). Absent — the default — the job's chats notify like any other.
-- A chat that is a member of the currently-running batch (`14-design-web.md` § Batch mode) is skipped, and so is § A turn that failed below for the same chat — that is the suppression the feature is for. It applies for as long as the batch is running, check-in included: the one check-in notification already said what there was to say, and a member finishing afterwards must not go back to pinging one at a time. § Waiting on you is unaffected — a permission ask is not a finish, and stays live.
+- A chat that is a member of the currently-running batch (`14-design-web.md` § Batch mode) is skipped — only while the account's `Batch view` switch is on, and never a hidden or snoozed chat, which is not a member — and so is § A turn that failed below for the same chat — that is the suppression the feature is for. It applies for as long as the batch is running, check-in included: the one check-in notification already said what there was to say, and a member finishing afterwards must not go back to pinging one at a time. § Waiting on you is unaffected — a permission ask is not a finish, and stays live.
 
 It goes out at normal priority, so overnight silence is Do Not Disturb's job as it is for every other notification here.
 
@@ -359,7 +359,7 @@ While a chat is snoozed (`snoozedUntil > now`, `04-chats-and-folders.md` § Snoo
 
 ## Batch check-in
 
-A running batch's check-in (`14-design-web.md` § Batch mode) fires exactly one notification, `Batch ready: N done, M still running`, on the time elapsing or (for `When all done`) every member finishing — whichever comes first. Delivery is the same as § Chat completion, and it opens the batch view rather than a chat. Pressing `Check in now` reaches the same checked-in state without firing it — the user is already looking at the view.
+A running batch's check-in (`14-design-web.md` § Batch mode) fires exactly one notification, `Batch ready: N done, M still running`, on the time elapsing or (for `When all done`) every member finishing — whichever comes first. Delivery is the same as § Chat completion, and it opens the batch view rather than a chat. Pressing `Check in now` reaches the same checked-in state without firing it — the user is already looking at the view. `End batch` ends the batch with no notification at all.
 
 ## Account sign-in expired
 

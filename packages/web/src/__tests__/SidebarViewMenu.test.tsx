@@ -164,31 +164,6 @@ describe('SidebarViewMenu', () => {
     expect(within(selected).getByText('✓')).toBeTruthy();
   });
 
-  it('shows the batch member count on the Batch option, matching the batch view', () => {
-    seedChats(row('a', 'done'), row('b', 'working'), row('c', 'done'));
-    useBatchStore.setState({
-      batch: {
-        id: 'b1',
-        startedAt: 0,
-        checkIn: { type: 'time', minutes: 20 },
-        checkInAt: 20 * 60_000,
-        members: ['a', 'b'],
-        checkedIn: false,
-        openedMemberIds: [],
-      },
-      loaded: true,
-    });
-    renderMenu();
-    open();
-    expect(screen.getByTestId('sidebar-view-batch-count').textContent).toBe('2');
-  });
-
-  it('draws no count badge when the batch is empty', () => {
-    renderMenu();
-    open();
-    expect(screen.queryByTestId('sidebar-view-batch-count')).toBeNull();
-  });
-
   it('closes on an outside click and on Escape', () => {
     renderMenu();
     open();

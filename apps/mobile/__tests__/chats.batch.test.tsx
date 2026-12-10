@@ -43,6 +43,7 @@ const {
   snoozeChatSpy,
   startBatchSpy,
   removeBatchMemberSpy,
+  endBatchSpy,
 } = vi.hoisted(() => ({
   archiveChatSpy: vi.fn().mockResolvedValue(undefined),
   pinChatSpy: vi.fn().mockResolvedValue(undefined),
@@ -50,6 +51,7 @@ const {
   snoozeChatSpy: vi.fn().mockResolvedValue(undefined),
   startBatchSpy: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
   removeBatchMemberSpy: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
+  endBatchSpy: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -70,6 +72,7 @@ vi.mock('../src/api/rest', () => ({
     startBatch: startBatchSpy,
     removeBatchMember: removeBatchMemberSpy,
     checkInBatchNow: vi.fn(),
+    endBatch: endBatchSpy,
     markBatchOpened: vi.fn(),
   },
 }));
@@ -169,12 +172,15 @@ describe('Chats tab view dropdown', () => {
     expect(() => findHost(r.root, byTestId('attention-toggle'))).toThrow();
   });
 
-  it('shows a non-zero count on Batch once the server reports a member', () => {
+  it('a running batch replaces the list and the view dropdown, with no way to leave but End', () => {
     useChatStore.getState().hydrate([row({ chatId: 'a' })]);
     useBatchStore.setState({ batch: batchRecord({ members: ['a'] }), loaded: true });
     const r = renderRN(<ChatsScreen />);
-    openViewMenu(r);
-    expect(hasText(findHost(r.root, byTestId('chats-view-menu-option-batch')), '1')).toBe(true);
+    expect(findHost(r.root, byTestId('batch-view'))).toBeDefined();
+    expect(hasText(r.root, 'Batch running')).toBe(true);
+    expect(() => findHost(r.root, byTestId('chats-view-menu'))).toThrow();
+    actSync(() => findHost(r.root, byTestId('batch-end')).props['onPress']());
+    expect(endBatchSpy).toHaveBeenCalled();
   });
 
   it('picking Batch swaps the column for BatchView; picking All swaps back', () => {
@@ -223,11 +229,10 @@ describe('Batch view', () => {
     selectView(r, 'batch');
   }
 
-  it('with no batch running, offers the Batch start options naming the way in', () => {
+  it('with no batch running, offers the Batch start options', () => {
     const r = renderRN(<ChatsScreen />);
     openBatch(r);
-    expect(hasText(r.root, 'Nothing batched')).toBe(true);
-    expect(hasText(r.root, 'Press Batch to start one.')).toBe(true);
+    expect(hasText(r.root, 'Start a batch')).toBe(true);
     expect(findHost(r.root, byTestId('batch-start-20'))).toBeDefined();
   });
 
@@ -242,7 +247,6 @@ describe('Batch view', () => {
     useChatStore.getState().hydrate([row({ chatId: 'a', name: 'Garden plan' })]);
     useBatchStore.setState({ batch: batchRecord({ members: ['a'] }), loaded: true });
     const r = renderRN(<ChatsScreen />);
-    openBatch(r);
     expect(hasText(r.root, 'Garden plan')).toBe(true);
     expect(hasText(r.root, 'waiting')).toBe(true);
   });
@@ -252,7 +256,6 @@ describe('Batch view', () => {
     useBatchStore.setState({ batch: batchRecord({ members: ['a'] }), loaded: true });
     removeBatchMemberSpy.mockResolvedValue({ batch: batchRecord({ members: [] }), carryover: [] });
     const r = renderRN(<ChatsScreen />);
-    openBatch(r);
 
     actSync(() => findHost(r.root, byTestId('batch-remove-a')).props['onPress']());
     expect(removeBatchMemberSpy).toHaveBeenCalledWith('a');
@@ -267,7 +270,6 @@ describe('Batch view', () => {
       loaded: true,
     });
     const r = renderRN(<ChatsScreen />);
-    openBatch(r);
     expect(hasText(r.root, 'waiting')).toBe(false);
     expect(() => findHost(r.root, byTestId('batch-checkin-now'))).toThrow();
   });

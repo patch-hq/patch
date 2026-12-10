@@ -14,7 +14,7 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { useBatchStore } from '../stores/batchStore.js';
+import { useBatchStore, useBatchView } from '../stores/batchStore.js';
 import { useExperimental } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
@@ -32,19 +32,14 @@ export function SidebarViewMenu(): JSX.Element {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const experimental = useExperimental('experimentalBatch');
-  const mode = useBatchStore((s) => s.mode);
+  const { shown: batchShown } = useBatchView();
   const setMode = useBatchStore((s) => s.setMode);
-  // spec/14 § Batch mode: "the count on the `Batch` option reflects the
-  // current size" — the server's own membership count, the same the batch
-  // view lists.
-  const memberCount = useBatchStore((s) => s.batch?.members.length ?? 0);
-
   const attentionOnly = useUiStore((s) => s.attentionOnly);
   const setAttentionOnly = useUiStore((s) => s.setAttentionOnly);
   const stateFilter = useUiStore((s) => s.stateFilter);
   const setStateFilter = useUiStore((s) => s.setStateFilter);
 
-  const view = sidebarViewFrom(mode === 'batch' && experimental, attentionOnly, stateFilter);
+  const view = sidebarViewFrom(batchShown, attentionOnly, stateFilter);
 
   useDismissOnClickOff(open, [menuRef, triggerRef], () => setOpen(false));
 
@@ -101,14 +96,6 @@ export function SidebarViewMenu(): JSX.Element {
                 onClick={() => choose(opt.value)}
               >
                 <span className="sidebar-view-option-label">{opt.label}</span>
-                {opt.value === 'batch' && memberCount > 0 ? (
-                  <span
-                    className="sidebar-view-option-count"
-                    data-testid="sidebar-view-batch-count"
-                  >
-                    {memberCount}
-                  </span>
-                ) : null}
                 {opt.value === view ? (
                   <span className="sidebar-view-option-check" aria-hidden>
                     ✓
