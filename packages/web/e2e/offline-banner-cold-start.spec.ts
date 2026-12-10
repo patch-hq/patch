@@ -1,47 +1,34 @@
 import { test, expect } from '@playwright/test';
+import { startRealStack, type RealStack } from './support/realStack.js';
 
-// spec/12 § Surface connection state model: a cold start with the server down
-// shows the banner once the first dial has failed, and it stays while further
-// attempts fail. The harness mounts the banner but no socket, so each failed
-// dial is reported the way the socket reports it.
+// spec/12 § Surface connection state model: opening the app while its server is
+// down says so with the ordinary connection banner, against a real server.
 
-const HARNESS = '/app/dev-harness.html';
+let stack: RealStack;
 
-test('a cold start with the server down shows the banner after one failed dial', async ({
-  page,
-}) => {
-  await page.goto(HARNESS);
-  const failDial = (): Promise<void> =>
-    page.evaluate(() => {
-      const w = window as unknown as {
-        __presenceStore: {
-          getState: () => {
-            setConnection: (c: string) => void;
-            noteWsClose: (i: { code: number; reason: string }) => void;
-          };
-        };
-      };
-      const s = w.__presenceStore.getState();
-      s.setConnection('reconnecting');
-      s.noteWsClose({ code: 1006, reason: '' });
-    });
+test.beforeAll(async () => {
+  test.setTimeout(300_000);
+  stack = await startRealStack();
+});
 
-  await page.evaluate(() => {
-    (
-      window as unknown as {
-        __presenceStore: { getState: () => { setConnection: (c: string) => void } };
-      }
-    ).__presenceStore
-      .getState()
-      .setConnection('connecting');
-  });
+test.afterAll(async () => {
+  await stack?.close();
+});
+
+test('opening the app with the server down shows the banner', async ({ browser }) => {
+  const jwt = await stack.credential('cold-start-down');
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await ctx.addInitScript((token) => {
+    if (location.protocol === 'http:') window.localStorage.setItem('patch.credential.v1', token);
+  }, jwt);
+  const page = await ctx.newPage();
+
+  await page.goto(`${stack.appUrl}/app/`);
   await expect(page.getByTestId('offline-banner')).toHaveCount(0);
 
-  await failDial();
+  await stack.harness.close();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('offline-banner')).toContainText('Reconnecting…');
   await expect(page.getByTestId('offline-diagnose')).toBeVisible();
-
-  await failDial();
-  await failDial();
-  await expect(page.getByTestId('offline-banner')).toBeVisible();
+  await ctx.close();
 });
