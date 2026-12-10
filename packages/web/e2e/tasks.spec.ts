@@ -124,14 +124,14 @@ test.describe('Tasks grouping', () => {
     await page.getByTestId('sidebar-grouping-tasks').click();
     const row = page.getByTestId('task-task-timesheet').getByTestId('chat-row-chat_furniture');
     await expect(row).toBeVisible();
-    // The row re-renders as the grouping settles; a right-click that lands mid-render
-    // opens no menu, so open it again until the item is there.
+    // The row re-renders and the sidebar can still scroll as the grouping settles; a
+    // right-click then opens no menu, or the menu closes (it shuts on a scroll of its
+    // row) before the click. Open it and click as one step, until it takes.
     const moveToTask = page.getByTestId('chat-context-menu-chat_furniture-move-to-task');
     await expect(async () => {
       await row.click({ button: 'right' });
-      await expect(moveToTask).toBeVisible({ timeout: 2000 });
+      await moveToTask.click({ timeout: 2000 });
     }).toPass({ timeout: 20_000 });
-    await moveToTask.click();
     await expect(
       page.getByTestId('chat-context-menu-chat_furniture-task-task-timesheet'),
     ).toHaveClass(/is-current/);
