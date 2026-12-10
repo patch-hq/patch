@@ -91,7 +91,13 @@ export function useSend(opts: {
       endTurnEdit();
       return true;
     }
-    const turn = runSlashCommands(message, { chatId, row, ws, navigate });
+    const turn = runSlashCommands(message, {
+      chatId,
+      row,
+      ws,
+      navigate,
+      send: (m) => void handleSend(m),
+    });
     if (turn === null) return;
     message = turn;
     if (!ws) {

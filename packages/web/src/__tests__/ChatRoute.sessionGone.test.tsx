@@ -54,7 +54,7 @@ function seed(extra: Record<string, unknown> = {}): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
-      goal: null,
+      goalSet: null,
       reminder: null,
       ...extra,
     },

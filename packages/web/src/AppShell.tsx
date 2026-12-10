@@ -20,6 +20,7 @@ import {
 } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
+import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
 import { loadSnoozedChats } from './lib/snoozedRows.js';
 import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
 import { MiniSidebar } from './components/MiniSidebar.js';
@@ -56,6 +57,7 @@ import { ChatPaneRoute } from './routes/ChatPaneRoute.js';
 import { openMostRecentEditDiff, relativeToChatFolder } from './lib/openDiff.js';
 import { permissionDeliveryTracker } from './lib/permissionDeliveryTracker.js';
 import { navigateAfterArchive, useLeaveWhenArchivedElsewhere } from './lib/archiveNav.js';
+import { confirmArchive } from './lib/confirmArchive.js';
 import { PageNotFound } from './components/PageNotFound.js';
 import { AppErrorBoundary } from './components/AppErrorBoundary.js';
 import { NewChatRoute } from './routes/NewChatRoute.js';
@@ -514,11 +516,12 @@ export function AppShell(): JSX.Element {
         const manager = useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager];
         if (manager) navigate(`/chats/${manager.chatId}`);
       },
-      onArchiveCurrent: () => {
+      onArchiveCurrent: async () => {
         if (!activeChatId) return;
         const row = useChatStore.getState().chats[activeChatId];
         if (!row) return;
         const archived = row.status !== 'archived';
+        if (archived && !(await confirmArchive([row]))) return;
         // Archiving the chat you're on moves you to the next one (spec/04
         // § Lifecycle) — resolved before the flip, while it is still in the list.
         if (archived) navigateAfterArchive(navigate, [activeChatId]);
@@ -880,6 +883,7 @@ export function AppShell(): JSX.Element {
       <ConnectionDiagnosticsGate />
       <ErrorToasts />
       <SnoozeSheet />
+      <GoalEditorHost />
       <ConfirmModal />
       <SpeechSetupModal />
       <FeatureSetupModal />

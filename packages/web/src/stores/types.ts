@@ -9,8 +9,7 @@ import type {
   ChatContextUsage,
   ChatStatus,
   EffortLevel,
-  FinishedGoal,
-  GoalProgress,
+  GoalSetView,
   PendingWake,
   PermissionMode,
   ReminderEvery,
@@ -82,21 +81,8 @@ export interface ChatRow {
    * stays stable instead of flipping as a turn streams.
    */
   preview: string | null;
-  /**
-   * The chat's goal (patch/todo.md — `/goal`). Shown in a banner at the top of
-   * the chat. `null` when no goal is set.
-   */
-  goal: string | null;
-  /** Live progress on the active goal (spec/04 § Goals). `null` iff `goal` is `null`. */
-  goalProgress: GoalProgress | null;
-  /** The most recently finished goal (spec/04 § Goals), kept after `goal` clears. */
-  lastGoal: FinishedGoal | null;
-  /** Goals that start in order once the active one is met (spec/04 § Goals — sequence). */
-  goalQueue?: string[];
-  /** How often the active goal is restated to the agent; `null`/absent = never. */
-  goalReminderEvery?: ReminderEvery | null;
-  /** How often the evaluator is asked whether the goal is on track; `null` = never. */
-  goalCheckInEvery?: ReminderEvery | null;
+  /** The chat's goals and the judge's marks (spec/04 § Goals). `null` when none is set. */
+  goalSet: GoalSetView | null;
   /**
    * The chat's reminder (patch/todo.md — Reminders). A configurable reminder to
    * do / not do something, shown in a banner at the top of the chat. `null` when
@@ -125,6 +111,8 @@ export interface ChatRow {
    * nested under the sidebar row. `null` until the host generates one.
    */
   statusSummary: string | null;
+  /** What a declared ask wants of the user, one line each; `statusSummary` is the headline. */
+  statusItems?: string[];
   /**
    * Whether the thread is paused on a user `question` or simply `complete`
    * (stopped, nothing outstanding). Drives the sidebar's distinct treatment of
@@ -405,11 +393,4 @@ export interface SectionCounts {
   snoozed: number;
   deleted: number;
   automations: number;
-}
-
-/** What surrounds a goal when it is set from a surface (spec/04 § Goals). */
-export interface GoalPlan {
-  then?: string[];
-  remindEvery?: ReminderEvery | null;
-  checkInEvery?: ReminderEvery | null;
 }

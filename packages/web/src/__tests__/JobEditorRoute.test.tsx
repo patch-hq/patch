@@ -176,9 +176,7 @@ function makeChatRow(chatId: string, folder: string, name: string | null = null)
     lastUserActivity: Date.now(),
     lastReadSeq: -1,
     preview: null,
-    goal: null,
-    goalProgress: null,
-    lastGoal: null,
+    goalSet: null,
     reminder: null,
     statusSummary: null,
     statusKind: null,
@@ -467,30 +465,49 @@ describe('JobEditorRoute (single-page form)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('spawn: a goal alongside the prompt posts action.goal; empty posts none', async () => {
-    const calls: Array<{ body: unknown }> = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
-        if (String(url).includes('/api/jobs') && (init?.method ?? 'GET').toUpperCase() === 'POST') {
-          calls.push({ body: JSON.parse(String(init?.body)) });
-          return new Response(JSON.stringify({ id: 'j_new' }), {
-            status: 201,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-        return defaultRoute(String(url));
-      }),
-    );
-    renderNew();
-    fireEvent.change(screen.getByTestId('job-name'), { target: { value: 'goal job' } });
-    await choosePickerFolder('d1', '/Users/tom/projects/portfolio');
-    fireEvent.change(screen.getByTestId('job-spawn-prompt'), { target: { value: 'go' } });
-    fireEvent.change(screen.getByTestId('job-spawn-goal'), { target: { value: 'tests pass' } });
-    fireEvent.click(screen.getByTestId('job-save'));
-    await waitFor(() => expect(calls.length).toBe(1));
-    expect((calls[0]?.body as { action: Record<string, unknown> }).action.goal).toBe('tests pass');
-    vi.unstubAllGlobals();
+  describe('spawn: goals alongside the prompt', () => {
+    async function saveWith(goalText: string | null): Promise<Record<string, unknown>> {
+      const calls: Array<{ body: unknown }> = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init?: RequestInit) => {
+          if (
+            String(url).includes('/api/jobs') &&
+            (init?.method ?? 'GET').toUpperCase() === 'POST'
+          ) {
+            calls.push({ body: JSON.parse(String(init?.body)) });
+            return new Response(JSON.stringify({ id: 'j_new' }), {
+              status: 201,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          return defaultRoute(String(url));
+        }),
+      );
+      renderNew();
+      fireEvent.change(screen.getByTestId('job-name'), { target: { value: 'goal job' } });
+      await choosePickerFolder('d1', '/Users/tom/projects/portfolio');
+      fireEvent.change(screen.getByTestId('job-spawn-prompt'), { target: { value: 'go' } });
+      expect(screen.getByTestId('goal-editor')).toBeInTheDocument();
+      if (goalText !== null) {
+        fireEvent.change(screen.getByTestId('goal-text'), { target: { value: goalText } });
+      }
+      fireEvent.click(screen.getByTestId('job-save'));
+      await waitFor(() => expect(calls.length).toBe(1));
+      vi.unstubAllGlobals();
+      return (calls[0]?.body as { action: Record<string, unknown> }).action;
+    }
+
+    it('an untouched editor posts none', async () => {
+      expect(await saveWith(null)).not.toHaveProperty('goals');
+    });
+
+    it('a written goal is posted as action.goals', async () => {
+      const action = await saveWith('tests pass');
+      expect((action as { goals: { goals: unknown[] } }).goals.goals).toEqual([
+        expect.objectContaining({ kind: 'prose', text: 'tests pass' }),
+      ]);
+    });
   });
 
   it('spawn: a loop interval + prompt posts action.loop; half a loop is refused', async () => {

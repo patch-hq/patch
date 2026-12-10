@@ -7,6 +7,7 @@
 // and POSTed; failure reverts and toasts (NO FALLBACK). On a snoozed chat the row
 // is a direct Unsnooze.
 
+import { goalSetOf } from './goalFixtures.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { JSX } from 'react';
 import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
@@ -70,9 +71,7 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     lastUserActivity: 0,
     lastReadSeq: -1,
     preview: null,
-    goal: null,
-    goalProgress: null,
-    lastGoal: null,
+    goalSet: null,
     reminder: null,
     pendingWake: null,
     todos: [],
@@ -197,8 +196,8 @@ describe('ChatHeader — snooze', () => {
   });
 
   it('Until done on a chat with a goal snoozes at once; the host waits for the sentinel', async () => {
-    seed(row({ goal: 'ship it' }));
-    render(<ChatHeader row={row({ goal: 'ship it' })} />);
+    seed(row({ goalSet: goalSetOf('ship it') }));
+    render(<ChatHeader row={row({ goalSet: goalSetOf('ship it') })} />);
     open();
     pick('until-done');
     await waitFor(() =>
@@ -220,16 +219,21 @@ describe('ChatHeader — snooze', () => {
     open();
     pick('until-done');
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Set goal to snooze');
-    const box = screen.getByTestId('snooze-sheet-goal') as HTMLTextAreaElement;
-    expect(box).toBeDisabled();
-    expect(box.placeholder).toBe('writing a goal…');
-    expect(screen.getByTestId('snooze-sheet-goal-submit')).toBeDisabled();
+    expect(screen.getByTestId('snooze-goal-drafting')).toBeInTheDocument();
+    expect(screen.queryByTestId('goal-editor')).toBeNull();
     finish({ goal: 'Finish the billing migration' });
-    await waitFor(() => expect(box).toHaveValue('Finish the billing migration'));
+    const box = (await screen.findByTestId('goal-text')) as HTMLTextAreaElement;
+    expect(box).toHaveValue('Finish the billing migration');
+    expect(screen.getByTestId('goal-confirm')).toHaveTextContent('Set goal and snooze');
     fireEvent.change(box, { target: { value: 'Ship the billing migration' } });
-    fireEvent.click(screen.getByTestId('snooze-sheet-goal-submit'));
+    fireEvent.click(screen.getByTestId('goal-confirm'));
     await waitFor(() => expect(api.snoozeChat).toHaveBeenCalled());
-    expect(api.setGoal).toHaveBeenCalledWith('c1', 'Ship the billing migration');
+    expect(api.setGoal).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({
+        goals: [expect.objectContaining({ kind: 'prose', text: 'Ship the billing migration' })],
+      }),
+    );
     expect(vi.mocked(api.setGoal).mock.invocationCallOrder[0]!).toBeLessThan(
       vi.mocked(api.snoozeChat).mock.invocationCallOrder[0]!,
     );
@@ -255,13 +259,13 @@ describe('ChatHeader — snooze', () => {
     render(<ChatHeader row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('action-snooze-until-done'));
-    await waitFor(() => expect(screen.getByTestId('snooze-sheet-goal')).toHaveValue('g'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-goal-submit'));
+    await waitFor(() => expect(screen.getByTestId('goal-text')).toHaveValue('g'));
+    fireEvent.click(screen.getByTestId('goal-confirm'));
     await waitFor(() =>
       expect(useUiStore.getState().errors.filter((e) => e.level === 'error')).toHaveLength(1),
     );
     expect(api.snoozeChat).not.toHaveBeenCalled();
-    expect(useChatStore.getState().chats['c1']?.goal).toBeNull();
+    expect(useChatStore.getState().chats['c1']?.goalSet).toBeNull();
   });
 
   it('a failed drafting returns to the list with a toast', async () => {

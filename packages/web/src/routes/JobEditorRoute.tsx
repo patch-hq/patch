@@ -13,7 +13,17 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import type { Job, JobAction, JobCreateBody, JobTrigger, WebhookScheme } from '@patch/wire/jobs';
 import { scriptVerdictLine } from '@patch/wire/jobs';
-import type { PermissionMode } from '@patch/wire';
+import {
+  goalEditorFrom,
+  goalEditorInput,
+  goalEditorIsBlank,
+  goalEditorProblems,
+  goalEditorReduce,
+  strictnessFromSetting,
+  type GoalEditorState,
+  type PermissionMode,
+} from '@patch/wire';
+import { GoalEditor } from '../components/goal/GoalEditor.js';
 import {
   isJunkFolder,
   isReservedSpecialThread,
@@ -636,7 +646,7 @@ interface FormState {
   spawnHostId: string;
   spawnFolder: string;
   spawnPrompt: string;
-  spawnGoal: string;
+  spawnGoals: GoalEditorState;
   spawnLoopEvery: string;
   spawnLoopMessage: string;
   spawnSkill: string;
@@ -756,7 +766,7 @@ const BASE_FORM: FormState = {
   // "Select a host and folder…" prompt rather than a path with no host.
   spawnFolder: '',
   spawnPrompt: '',
-  spawnGoal: '',
+  spawnGoals: goalEditorFrom(null, { id: 'goal', strictness: 'review' }),
   spawnLoopEvery: '',
   spawnLoopMessage: '',
   spawnSkill: '',
@@ -795,8 +805,16 @@ const BASE_FORM: FormState = {
 
 /** A new job's form: schedules are read in the account's zone unless the user picks another. */
 function defaultForm(): FormState {
-  const zone = usePreferencesStore.getState().preferences.timezone;
-  return { ...BASE_FORM, cronTimezone: zone, recurrenceTimezone: zone };
+  const { timezone: zone, goalStringency } = usePreferencesStore.getState().preferences;
+  return {
+    ...BASE_FORM,
+    cronTimezone: zone,
+    recurrenceTimezone: zone,
+    spawnGoals: goalEditorFrom(null, {
+      id: 'goal',
+      strictness: strictnessFromSetting(goalStringency),
+    }),
+  };
 }
 
 function randomSecret(): string {
@@ -1140,7 +1158,7 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
 
   // Unsaved-edit tracking (spec/14 § Jobs view — Unsaved changes): the form
   // against what the server last gave us or a save last wrote.
-  const dirty = isDirty(form, baseline);
+  const dirty = isDirty(form, baseline, ['spawnGoals']);
 
   // Keep the draft in step with the form. A saved job waits for its server copy
   // first: before that the form is blank and would look clean, wiping the draft
@@ -1325,6 +1343,14 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
         pushError(errorCopy.title('promptNeeded'), { detail: 'Add a Skill or a Prompt' });
         return;
       }
+    }
+    const goalProblems =
+      usesSpawnFields && !goalEditorIsBlank(form.spawnGoals)
+        ? goalEditorProblems(form.spawnGoals)
+        : [];
+    if (goalProblems.length > 0) {
+      pushError(errorCopy.failed('set goal'), { detail: goalProblems.join('. ') });
+      return;
     }
     // A loop is an interval AND its own prompt; half of one would either arm
     // nothing silently or make the agent invent the other half.
@@ -2557,18 +2583,15 @@ export function JobEditorRoute({ jobId }: { jobId?: string } = {}): JSX.Element 
                     testid="job-spawn-prompt"
                   />
                 </div>
-                <label>
+                <div className="field-group" data-testid="job-spawn-goal">
                   Goal
-                  <textarea
-                    rows={2}
-                    value={form.spawnGoal}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setForm((f) => ({ ...f, spawnGoal: next }));
-                    }}
-                    data-testid="job-spawn-goal"
+                  <GoalEditor
+                    state={form.spawnGoals}
+                    dispatch={(action) =>
+                      setForm((f) => ({ ...f, spawnGoals: goalEditorReduce(f.spawnGoals, action) }))
+                    }
                   />
-                </label>
+                </div>
                 <label>
                   Loop every
                   <input
@@ -3191,7 +3214,10 @@ function jobToForm(job: Job): FormState {
     f.spawnHostId = job.action.hostId;
     f.spawnFolder = job.action.folder;
     f.spawnPrompt = job.action.prompt ?? '';
-    f.spawnGoal = job.action.goal ?? '';
+    f.spawnGoals = goalEditorFrom(job.action.goals ?? null, {
+      id: 'goal',
+      strictness: f.spawnGoals.strictness,
+    });
     f.spawnLoopEvery = job.action.loop?.every ?? '';
     f.spawnLoopMessage = job.action.loop?.message ?? '';
     f.spawnSkill = job.action.skill ?? '';
@@ -3270,6 +3296,7 @@ function formToBody(form: FormState): Omit<JobCreateBody, 'concurrency' | 'timeo
       break;
   }
 
+  const goals = goalEditorIsBlank(form.spawnGoals) ? null : goalEditorInput(form.spawnGoals);
   let action: JobAction;
   if (form.actionType === 'spawn' || form.actionType === 'continue') {
     // spawn (fresh chat each fire) and ensure (one durable chat) share shape.
@@ -3278,8 +3305,8 @@ function formToBody(form: FormState): Omit<JobCreateBody, 'concurrency' | 'timeo
       hostId: form.spawnHostId,
       folder: form.spawnFolder,
       ...(form.spawnPrompt ? { prompt: form.spawnPrompt } : {}),
-      // Creation-time chat goal (spec/08 ## Action); absent when empty.
-      ...(form.spawnGoal.trim() ? { goal: form.spawnGoal.trim() } : {}),
+      // Creation-time chat goals (spec/08 ## Action); absent while the editor is untouched.
+      ...(goals ? { goals } : {}),
       // Creation-time recurring loop prompt (spec/08 ## Action); both halves
       // or neither — validated before this point.
       ...(form.spawnLoopEvery.trim() && form.spawnLoopMessage.trim()

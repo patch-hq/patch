@@ -35,20 +35,30 @@ export const UNSAVED_BADGE_LABEL = 'Unsaved changes';
  * a loud failure at the first test that renders it instead of a modal nobody
  * can explain.
  *
- * The ONE deep compare this DOES do — a primitive array (e.g. the recurrence
+ * Fields named in `nested` are plain JSON data (the job's goal editor state)
+ * and are compared as JSON; naming one is the deliberate opt-in. The ONE deep
+ * compare done without it — a primitive array (e.g. the recurrence
  * builder's `recurrenceWeekdays`/`recurrenceMonths`, spec/08 § Recurrence) —
  * is order-independent: both are a SET the user is picking chips from, not a
  * sequence, so `[SU, MO]` and `[MO, SU]` are the same edit, not two different
  * ones. Extend THIS, deliberately, rather than the generic object fallback
  * the comment above refuses.
  */
-export function isDirty<T extends object>(current: T, baseline: T): boolean {
+export function isDirty<T extends object>(
+  current: T,
+  baseline: T,
+  nested: ReadonlyArray<keyof T> = [],
+): boolean {
   if (current === baseline) return false;
   const keys = new Set([...Object.keys(current), ...Object.keys(baseline)]);
   let differs = false;
   for (const key of keys) {
     const a = (current as Record<string, unknown>)[key];
     const b = (baseline as Record<string, unknown>)[key];
+    if ((nested as readonly string[]).includes(key)) {
+      if (JSON.stringify(a) !== JSON.stringify(b)) differs = true;
+      continue;
+    }
     if (isComparablePrimitiveArray(a) && isComparablePrimitiveArray(b)) {
       if (!primitiveArraysEqual(a, b)) differs = true;
       continue;

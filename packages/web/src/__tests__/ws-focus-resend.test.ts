@@ -96,7 +96,7 @@ describe('PatchWs — auth.ok resends the currently-open chat focus', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
-        goal: null,
+        goalSet: null,
         reminder: null,
         pendingWake: null,
         todos: [],

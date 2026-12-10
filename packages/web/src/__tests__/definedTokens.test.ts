@@ -112,13 +112,13 @@ function references(): { name: string; hasFallback: boolean; line: number; text:
  * taken off this list, so the numbers only ever go down. Never raise an entry.
  */
 const UNDEFINED_BASELINE: Record<string, number> = {
-  '--ink-1': 11,
+  '--ink-1': 10,
   '--text-base': 1,
   '--hover': 1,
   '--font-mono': 3,
   '--border': 1,
   '--paper': 3,
-  '--bg-1': 2,
+  '--bg-1': 1,
   '--bg-hover': 1,
   '--bg-subtle': 1,
   '--bg-2': 1,
@@ -129,7 +129,7 @@ const SHADOWED_BASELINE: Record<string, number> = {
   '--accent-tint': 3,
   '--accent-soft': 12,
   '--danger': 7,
-  '--ink-1': 11,
+  '--ink-1': 10,
   '--line': 1,
   '--text-base': 1,
   '--hover': 1,
@@ -146,7 +146,7 @@ const SHADOWED_BASELINE: Record<string, number> = {
   '--leaf': 5,
   '--waiting': 3,
   '--paper': 3,
-  '--bg-1': 2,
+  '--bg-1': 1,
   '--bg-hover': 1,
   '--bg-soft': 1,
   '--bg-2': 1,

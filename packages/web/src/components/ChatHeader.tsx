@@ -69,7 +69,7 @@ import { navigateAfterArchive } from '../lib/archiveNav.js';
 import { openChatInNewWindow } from '../lib/newWindow.js';
 import { SnoozeMenu } from './SnoozeMenu.js';
 import { MoveChatModal } from './MoveChatModal.js';
-import { GoalEditor, planOf, type GoalDraft } from './GoalEditor.js';
+import { confirmArchive } from '../lib/confirmArchive.js';
 import { WakeEditModal } from './WakeEditModal.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
@@ -222,8 +222,6 @@ export function ChatHeader({
   const zenGlyphs = useActionGlyphs('toggleZen');
   const editorGlyphs = useActionGlyphs('toggleEditor');
   const patchRow = useChatStore((s) => s.patchRow);
-  const setGoal = useChatStore((s) => s.setGoal);
-  const [goalOpen, setGoalOpen] = useState(false);
   const pushError = useUiStore((s) => s.pushError);
   const zen = useUiStore((s) => s.zenMode);
   const setZenMode = useUiStore((s) => s.setZenMode);
@@ -347,25 +345,7 @@ export function ChatHeader({
     useLayoutStore.getState().toggleTab({ kind: 'page', page: 'files', chatId: row.chatId });
   }
 
-  // Set / change / clear the chat goal from the menu — the same REST mutation
-  // as `/goal`, optimistic, reverting + toasting on failure (NO FALLBACK). An
-  // empty entry clears the goal. Unlike `/goal` it starts no turn.
-  function promptGoal(): void {
-    setGoalOpen(true);
-  }
-  function saveGoal(d: GoalDraft): void {
-    const previous = row.goal ?? null;
-    const previousPlan = planOf(row);
-    setGoal(row.chatId, d.goal, d.plan);
-    const send =
-      Object.keys(d.plan).length === 0
-        ? api.setGoal(row.chatId, d.goal)
-        : api.setGoal(row.chatId, d.goal, d.plan);
-    void send.catch((err) => {
-      setGoal(row.chatId, previous, previousPlan);
-      pushError(errorCopy.failed('set goal'), { detail: (err as Error).message });
-    });
-  }
+  const editGoal = (): void => useUiStore.getState().openGoalEditor({ chatId: row.chatId });
 
   // Archive / unarchive (spec/04 § Lifecycle) — the header's default way to
   // clear a finished chat off the active list. Optimistic flip, reverted with a
@@ -374,6 +354,7 @@ export function ChatHeader({
   // flip, while this chat is still in it.
   async function toggleArchive(): Promise<void> {
     const next = !archived;
+    if (next && !(await confirmArchive([row]))) return;
     if (next) navigateAfterArchive(navigate, [row.chatId]);
     patchRow(row.chatId, { status: next ? 'archived' : 'active' });
     try {
@@ -716,7 +697,7 @@ export function ChatHeader({
                     role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
-                      void promptGoal();
+                      editGoal();
                     }}
                   >
                     <Target size={14} aria-hidden />
@@ -982,7 +963,7 @@ export function ChatHeader({
                   role="menuitem"
                   onClick={() => {
                     setHamburgerOpen(false);
-                    void promptGoal();
+                    editGoal();
                   }}
                 >
                   <Target size={14} aria-hidden />
@@ -1147,14 +1128,6 @@ export function ChatHeader({
           />
         ) : null}
         {moveOpen ? <MoveChatModal row={row} onClose={() => setMoveOpen(false)} /> : null}
-        {goalOpen ? (
-          <GoalEditor
-            goal={row.goal ?? null}
-            plan={planOf(row)}
-            onSave={saveGoal}
-            onClose={() => setGoalOpen(false)}
-          />
-        ) : null}
         {wakeOpen ? <WakeEditModal chatId={row.chatId} onClose={() => setWakeOpen(false)} /> : null}
       </header>
     </>

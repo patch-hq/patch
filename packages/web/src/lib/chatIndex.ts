@@ -17,9 +17,8 @@ export async function loadChatIndex(): Promise<Awaited<ReturnType<typeof api.lis
       // label unnamed/archived rows distinctly even when several share a
       // folder basename.
       preview: c.preview,
-      // patch/todo.md — `/goal`: the chat's goal, shown at the top of the
-      // chat. Carried on cold-start so it's visible before the live WS.
-      goal: c.goal,
+      // Carried on cold-start so the goal row is up before the live WS.
+      goalSet: c.goalSet,
       // patch/todo.md — Reminders: the chat's reminder, shown at the top of
       // the chat. Carried on cold-start so it's visible before the live WS.
       reminder: c.reminder,

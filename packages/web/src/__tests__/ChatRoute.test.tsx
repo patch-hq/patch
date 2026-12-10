@@ -20,7 +20,7 @@ import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 import { setActiveWs } from '../api/ws.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
-import type { ChatStatusInfo, WireEvent } from '@patch/wire';
+import type { ChatGoalEvent, ChatStatusInfo, WireEvent } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 
 // G3-1/G3-4: opening the diff for a tool-call line fetches the FULL current
@@ -4326,105 +4326,99 @@ describe('ChatRoute regression', () => {
     });
   });
 
-  // spec/04 § Goals — a `not_met` resubmit, the same collapsed-furniture
-  // treatment as a hook's `block`; a `met`/`impossible` outcome has no turn to
-  // resubmit, so it is a plain system-role row instead.
-  describe('goal verdict rows (spec/04 § Goals)', () => {
-    it('renders a not_met resubmit as a collapsed disclosure naming the reason, not a message bubble', () => {
-      seedChat('c-goal-not-met', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'user',
-          content: '[goal: not met]\nGoal: ship it\n\nTests are still red',
-          goalTrigger: { reason: 'Tests are still red' },
-        },
+  // spec/04 § Goals — a goal starting, being checked, met or ruled impossible is
+  // one structured row, drawn the same live and after a reload.
+  describe('goal rows (spec/04 § Goals)', () => {
+    const event = (
+      seq: number,
+      rest: Pick<ChatGoalEvent, 'kind'> & Partial<ChatGoalEvent>,
+    ): ChatEventEntry => ({
+      seq,
+      kind: 'goal_event',
+      goalEvent: {
+        type: 'chat.goal_event',
+        chatId: 'c-goal',
+        seq,
+        index: 0,
+        title: 'Ship it',
+        done: 1,
+        total: 3,
+        ...rest,
+      },
+    });
+
+    it('draws a checked row folded, with what the judge asked and was told when opened', () => {
+      seedChat('c-goal', [
+        event(0, {
+          kind: 'checked',
+          ask: { question: 'Did you run the tests?', answer: 'Yes, all green' },
+        }),
       ]);
-      renderChat('c-goal-not-met');
-      const row = screen.getByTestId('goal-trigger');
+      renderChat('c-goal');
+      const row = screen.getByTestId('goal-event');
       expect(row.getAttribute('data-open')).toBe('false');
-      expect(screen.getByTestId('goal-trigger-summary').textContent).toContain(
-        'Tests are still red',
+      expect(screen.getByTestId('goal-event-summary').textContent).toContain(
+        'Goal checked · 1 of 3 done',
       );
-      // Transcript furniture: the resubmit turn is not a user bubble.
-      expect(screen.queryByText(/Goal: ship it/)).toBeNull();
+      fireEvent.click(screen.getByTestId('goal-event-summary'));
+      expect(screen.getByTestId('goal-event-question').textContent).toContain(
+        'Did you run the tests?',
+      );
+      expect(screen.getByTestId('goal-event-answer').textContent).toContain('Yes, all green');
     });
 
-    it('shows a long reason in the summary in full, never truncated', () => {
-      const reason = `${'The agent ended by asking a question. '.repeat(6)}Check the rerun's output.`;
-      seedChat('c-goal-long', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'user',
-          content: `[goal: not met]\nGoal: ship it\n\n${reason}`,
-          goalTrigger: { reason },
-        },
-      ]);
-      renderChat('c-goal-long');
-      expect(screen.getByTestId('goal-trigger-summary').textContent).toContain(
-        `Goal not met — ${reason}`,
-      );
+    it('a question that has no answer yet says so', () => {
+      seedChat('c-goal', [event(0, { kind: 'checked', ask: { question: 'Why?', answer: null } })]);
+      renderChat('c-goal');
+      fireEvent.click(screen.getByTestId('goal-event-summary'));
+      expect(screen.getByTestId('goal-event-answer').textContent).toContain('not yet');
     });
 
-    it("reveals the evaluator's reason verbatim on expand", () => {
-      seedChat('c-goal-not-met-open', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'user',
-          content: '[goal: not met]\nGoal: ship it\n\nTests are still red',
-          goalTrigger: { reason: 'Tests are still red' },
-        },
-      ]);
-      renderChat('c-goal-not-met-open');
-      fireEvent.click(screen.getByTestId('goal-trigger-summary'));
-      expect(screen.getByTestId('goal-trigger-detail').textContent).toContain(
-        'Tests are still red',
-      );
-      expect(screen.getByTestId('goal-trigger').getAttribute('data-open')).toBe('true');
-    });
-
-    it('renders a met outcome as a quiet system row, labelled, expandable to the full reason', () => {
-      seedChat('c-goal-met', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'system',
-          content: '[goal: met]\nAll tests pass and the release is tagged',
-        },
-      ]);
-      renderChat('c-goal-met');
-      expect(screen.getByTestId('goal-outcome-summary').textContent).toContain('Goal met');
-      fireEvent.click(screen.getByTestId('goal-outcome-summary'));
-      expect(screen.getByTestId('goal-outcome-detail').textContent).toContain(
-        'All tests pass and the release is tagged',
+    it('a started row opens to the exact text the agent was told', () => {
+      seedChat('c-goal', [event(0, { kind: 'started', told: 'Your goal: ship it by Friday.' })]);
+      renderChat('c-goal');
+      fireEvent.click(screen.getByTestId('goal-event-summary'));
+      expect(screen.getByTestId('goal-event-detail').textContent).toContain(
+        'Your goal: ship it by Friday.',
       );
     });
 
-    it('renders an appeal and the judge answer as quiet system rows', () => {
-      seedChat('c-goal-appeal', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'system',
-          content: '[goal appeal: appealed]\nThe agent argues for "blocked": step 3 says confirm',
-        },
-        {
-          seq: 1,
-          kind: 'message',
-          role: 'system',
-          content: '[goal appeal: rejected]\nStep 3 is not in the history',
-        },
+    it('met and impossible rows name the goal and, for impossible, why', () => {
+      seedChat('c-goal', [
+        event(0, { kind: 'met' }),
+        event(1, { kind: 'impossible', reason: 'The API was removed' }),
       ]);
-      renderChat('c-goal-appeal');
-      const labels = screen.getAllByTestId('goal-appeal-summary').map((n) => n.textContent);
+      renderChat('c-goal');
+      const labels = screen.getAllByTestId('goal-event-summary').map((n) => n.textContent);
       expect(labels).toEqual([
-        expect.stringContaining('Goal ruling appealed'),
-        expect.stringContaining('Appeal rejected'),
+        expect.stringContaining('Goal met — Ship it'),
+        expect.stringContaining('Goal impossible — Ship it'),
       ]);
-      fireEvent.click(screen.getAllByTestId('goal-appeal-summary')[1]!);
-      expect(screen.getByTestId('goal-appeal-detail').textContent).toContain('not in the history');
+      fireEvent.click(screen.getAllByTestId('goal-event-summary')[1]!);
+      expect(screen.getByTestId('goal-event-detail').textContent).toContain('The API was removed');
+    });
+
+    it('the turn that starts a goal is its row; nudge and question turns are not drawn', () => {
+      const turn = (seq: number, kind: 'started' | 'continue' | 'question', content: string) =>
+        ({
+          seq,
+          kind: 'message',
+          role: 'user',
+          content,
+          goalTrigger: { kind, reason: 'Ship it' },
+        }) as ChatEventEntry;
+      seedChat('c-goal', [
+        turn(0, 'started', 'Your goal: ship it.'),
+        turn(1, 'continue', 'Keep going on the tests.'),
+        turn(2, 'question', 'Did you run the tests?'),
+      ]);
+      renderChat('c-goal');
+      expect(screen.getAllByTestId('goal-event')).toHaveLength(1);
+      expect(screen.getByTestId('goal-event-summary').textContent).toContain('Goal started');
+      fireEvent.click(screen.getByTestId('goal-event-summary'));
+      expect(screen.getByTestId('goal-event-detail').textContent).toContain('Your goal: ship it.');
+      expect(screen.queryByText('Keep going on the tests.')).toBeNull();
+      expect(screen.queryByText('Did you run the tests?')).toBeNull();
     });
 
     describe('voice hand-off rows (spec/14 § Main chat panel — Hand-off rows)', () => {
@@ -4545,17 +4539,227 @@ describe('ChatRoute regression', () => {
       });
     });
 
-    it('renders an impossible outcome labelled distinctly from met', () => {
-      seedChat('c-goal-impossible', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'system',
-          content: '[goal: impossible]\nThe target repo no longer exists',
-        },
+    it('does NOT flag an ordinary turn that carries no hookTrigger', () => {
+      seedChat('c-no-hook-trigger', [
+        { seq: 0, kind: 'message', role: 'user', content: 'just a normal message' },
       ]);
-      renderChat('c-goal-impossible');
-      expect(screen.getByTestId('goal-outcome-summary').textContent).toContain('Goal impossible');
+      renderChat('c-no-hook-trigger');
+      expect(screen.queryByTestId('hook-trigger')).toBeNull();
+      expect(screen.getByText('just a normal message')).toBeInTheDocument();
+    });
+  });
+
+  // spec/04 § Goals — a goal starting, being checked, met or ruled impossible is
+  // one structured row, drawn the same live and after a reload.
+  describe('goal rows (spec/04 § Goals)', () => {
+    const event = (
+      seq: number,
+      rest: Pick<ChatGoalEvent, 'kind'> & Partial<ChatGoalEvent>,
+    ): ChatEventEntry => ({
+      seq,
+      kind: 'goal_event',
+      goalEvent: {
+        type: 'chat.goal_event',
+        chatId: 'c-goal',
+        seq,
+        index: 0,
+        title: 'Ship it',
+        done: 1,
+        total: 3,
+        ...rest,
+      },
+    });
+
+    it('draws a checked row folded, with what the judge asked and was told when opened', () => {
+      seedChat('c-goal', [
+        event(0, {
+          kind: 'checked',
+          ask: { question: 'Did you run the tests?', answer: 'Yes, all green' },
+        }),
+      ]);
+      renderChat('c-goal');
+      const row = screen.getByTestId('goal-event');
+      expect(row.getAttribute('data-open')).toBe('false');
+      expect(screen.getByTestId('goal-event-summary').textContent).toContain(
+        'Goal checked · 1 of 3 done',
+      );
+      fireEvent.click(screen.getByTestId('goal-event-summary'));
+      expect(screen.getByTestId('goal-event-question').textContent).toContain(
+        'Did you run the tests?',
+      );
+      expect(screen.getByTestId('goal-event-answer').textContent).toContain('Yes, all green');
+    });
+
+    it('a question that has no answer yet says so', () => {
+      seedChat('c-goal', [event(0, { kind: 'checked', ask: { question: 'Why?', answer: null } })]);
+      renderChat('c-goal');
+      fireEvent.click(screen.getByTestId('goal-event-summary'));
+      expect(screen.getByTestId('goal-event-answer').textContent).toContain('not yet');
+    });
+
+    it('a started row opens to the exact text the agent was told', () => {
+      seedChat('c-goal', [event(0, { kind: 'started', told: 'Your goal: ship it by Friday.' })]);
+      renderChat('c-goal');
+      fireEvent.click(screen.getByTestId('goal-event-summary'));
+      expect(screen.getByTestId('goal-event-detail').textContent).toContain(
+        'Your goal: ship it by Friday.',
+      );
+    });
+
+    it('met and impossible rows name the goal and, for impossible, why', () => {
+      seedChat('c-goal', [
+        event(0, { kind: 'met' }),
+        event(1, { kind: 'impossible', reason: 'The API was removed' }),
+      ]);
+      renderChat('c-goal');
+      const labels = screen.getAllByTestId('goal-event-summary').map((n) => n.textContent);
+      expect(labels).toEqual([
+        expect.stringContaining('Goal met — Ship it'),
+        expect.stringContaining('Goal impossible — Ship it'),
+      ]);
+      fireEvent.click(screen.getAllByTestId('goal-event-summary')[1]!);
+      expect(screen.getByTestId('goal-event-detail').textContent).toContain('The API was removed');
+    });
+
+    it('the turn that starts a goal is its row; nudge and question turns are not drawn', () => {
+      const turn = (seq: number, kind: 'started' | 'continue' | 'question', content: string) =>
+        ({
+          seq,
+          kind: 'message',
+          role: 'user',
+          content,
+          goalTrigger: { kind, reason: 'Ship it' },
+        }) as ChatEventEntry;
+      seedChat('c-goal', [
+        turn(0, 'started', 'Your goal: ship it.'),
+        turn(1, 'continue', 'Keep going on the tests.'),
+        turn(2, 'question', 'Did you run the tests?'),
+      ]);
+      renderChat('c-goal');
+      expect(screen.getAllByTestId('goal-event')).toHaveLength(1);
+      expect(screen.getByTestId('goal-event-summary').textContent).toContain('Goal started');
+      fireEvent.click(screen.getByTestId('goal-event-summary'));
+      expect(screen.getByTestId('goal-event-detail').textContent).toContain('Your goal: ship it.');
+      expect(screen.queryByText('Keep going on the tests.')).toBeNull();
+      expect(screen.queryByText('Did you run the tests?')).toBeNull();
+    });
+
+    describe('voice hand-off rows (spec/14 § Main chat panel — Hand-off rows)', () => {
+      const handoff = {
+        seq: 1,
+        kind: 'message' as const,
+        role: 'user' as const,
+        content: 'add milk to the list',
+        voiceHandoff: true,
+        at: 0,
+      };
+      const state = (
+        chatId: string,
+        seq: number,
+        rest: Partial<Extract<WireEvent, { type: 'chat.voice_handoff' }>> & {
+          state: 'waiting' | 'working' | 'answered' | 'failed';
+        },
+      ) =>
+        act(() =>
+          useChatStore.getState().applyEvent({
+            type: 'chat.voice_handoff',
+            chatId,
+            handoffId: 'h1',
+            rowSeq: 1,
+            request: 'add milk to the list',
+            sentAt: 1_000,
+            seq,
+            ...rest,
+          }),
+        );
+
+      it('is one collapsed row in the voice gutter, saying it was asked and that it is waiting', () => {
+        seedChat('c-ho-wait', [handoff]);
+        renderChat('c-ho-wait');
+        state('c-ho-wait', 2, { state: 'waiting' });
+        const row = screen.getByTestId('voice-handoff');
+        expect(row.textContent).toContain('Asked the agent');
+        expect(row.textContent).toContain('add milk to the list');
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · waiting');
+        expect(row.textContent).not.toContain('Sent to');
+        expect(screen.queryByTestId('voice-handoff-body')).toBeNull();
+      });
+
+      it('counts how long the agent has been working on it', () => {
+        seedChat('c-ho-work', [handoff]);
+        renderChat('c-ho-work');
+        state('c-ho-work', 2, { state: 'working', startedAt: Date.now() - 24_000 });
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · working 0:24');
+      });
+
+      it("holds the agent's answer: drawn inside the opened row, not again in the transcript", () => {
+        seedChat('c-ho-done', [
+          { seq: 0, kind: 'message', role: 'user', content: 'what is on it', voice: true },
+          handoff,
+          { seq: 3, kind: 'message', role: 'user', content: 'and eggs', voice: true },
+          { seq: 4, kind: 'message', role: 'assistant', content: 'Added milk.' },
+        ]);
+        renderChat('c-ho-done');
+        state('c-ho-done', 2, { state: 'waiting' });
+        state('c-ho-done', 5, {
+          state: 'answered',
+          endedAt: 39_000,
+          answer: 'Added milk.',
+          answerSeqs: [4],
+        });
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · answered in 38s');
+        expect(screen.queryByText('Added milk.')).toBeNull();
+        // Where it was made: between what was said before and after it.
+        const said = screen.getByText('what is on it');
+        const row = screen.getByTestId('voice-handoff');
+        const after = screen.getByText('and eggs');
+        expect(said.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(row.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+        fireEvent.click(screen.getByTestId('voice-handoff-summary'));
+        const body = screen.getByTestId('voice-handoff-body');
+        expect(body.textContent).toContain('Voice');
+        expect(body.textContent).toContain('add milk to the list');
+        const answer = screen.getByTestId('voice-handoff-answer');
+        expect(answer.textContent).toContain('Agent');
+        expect(answer.textContent).toContain('Added milk.');
+        expect(screen.getAllByText('Added milk.')).toHaveLength(1);
+      });
+
+      it('an older state replayed after a newer one changes nothing', () => {
+        seedChat('c-ho-replay', [handoff]);
+        renderChat('c-ho-replay');
+        state('c-ho-replay', 5, { state: 'answered', endedAt: 4_000, answer: 'x', answerSeqs: [] });
+        state('c-ho-replay', 2, { state: 'waiting' });
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · answered in 3s');
+      });
+
+      it('says when it failed, and why when opened', () => {
+        seedChat('c-ho-fail', [handoff]);
+        renderChat('c-ho-fail');
+        state('c-ho-fail', 2, { state: 'failed', endedAt: 2_000, error: 'the turn ended failed' });
+        expect(screen.getByTestId('tool-source').textContent).toBe('Hand-off · failed');
+        fireEvent.click(screen.getByTestId('voice-handoff-summary'));
+        expect(screen.getByTestId('voice-handoff-error').textContent).toContain(
+          'the turn ended failed',
+        );
+      });
+
+      it("names who sent it when it was not this call's voice agent", () => {
+        seedChat('c-ho-from', [handoff]);
+        renderChat('c-ho-from');
+        state('c-ho-from', 2, { state: 'waiting', from: 'Manager' });
+        expect(screen.getByTestId('voice-handoff').textContent).toContain(
+          'Manager asked the agent',
+        );
+      });
+
+      it('a hand-off from before its state was kept still reads as a row, with no state', () => {
+        seedChat('c-ho-old', [handoff]);
+        renderChat('c-ho-old');
+        expect(screen.getByTestId('voice-handoff').textContent).toContain('Asked the agent');
+        expect(screen.queryByTestId('voice-handoff-state')).toBeNull();
+      });
     });
 
     it('does NOT flag an ordinary turn that carries no goalTrigger', () => {
@@ -5635,7 +5839,7 @@ describe('ChatRoute regression', () => {
         chatId,
         name: 'archived one',
         preview: null,
-        goal: null,
+        goalSet: null,
         reminder: null,
         pendingWake: null,
         todos: [],

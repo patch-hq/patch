@@ -1,25 +1,20 @@
-// spec/04 § Goals — "one visible goal per chat... VISIBLE, which is what Claude
-// Code lacks".
-//
-// Typing `/goal <text>` in the composer sets the chat's goal AND starts a turn
-// with the condition as the directive; the goal then shows in a bar at the top
-// of the chat with its live progress (running time, turns evaluated, tokens
-// spent, the evaluator's latest reason). A bare `/goal` clears it, sending
-// nothing. These tests lock in: (1) a chat with a goal shows the bar, (2)
-// `/goal <text>` persists via the API AND sends the condition as a turn, (3)
-// `/goal` alone clears it and sends nothing, (4) a chat with no goal shows no
-// bar, and (5) the bar's live metrics render from `goalProgress`.
+// spec/04 § Goals — a chat's goals are one visible row under the header, set and
+// changed in the goal editor. `/goal <text>` opens the editor on the text;
+// confirming it sets the goal and sends the text as the turn.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import type { GoalSetView } from '@patch/wire';
 import { ChatRoute } from '../routes/ChatRoute.js';
+import { GoalEditorHost } from '../components/goal/GoalEditorHost.js';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { setActiveWs } from '../api/ws.js';
+import { goalSetOf } from './goalFixtures.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -33,18 +28,7 @@ vi.mock('../api/rest.js', () => ({
   },
 }));
 
-function seed(
-  goal: string | null,
-  goalProgress: {
-    startedAt: number;
-    turnsEvaluated: number;
-    tokensSpent: number;
-    lastVerdict: 'not_met' | null;
-    lastReason: string | null;
-    pausedByStop?: boolean;
-    waitingOnUser?: boolean;
-  } | null = null,
-): void {
+function seed(goalSet: GoalSetView | null, over: Record<string, unknown> = {}): void {
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -58,8 +42,8 @@ function seed(
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
-      goal,
-      goalProgress,
+      goalSet,
+      ...over,
     },
   ]);
 }
@@ -72,6 +56,7 @@ function renderChat(
       <Routes>
         <Route path="/chats/:chatId" element={<ChatRoute ws={ws as unknown as null} />} />
       </Routes>
+      <GoalEditorHost />
     </MemoryRouter>,
   );
 }
@@ -82,10 +67,32 @@ function typeAndSend(text: string): void {
   fireEvent.keyDown(input, { key: 'Enter' });
 }
 
-describe('ChatRoute — /goal command + goal banner', () => {
+const SEQUENCE = (): GoalSetView => ({
+  ...goalSetOf('Cadence designed', {
+    phase: 'needs_you',
+    checks: 1,
+    items: [
+      ['Pad published', 'done'],
+      ['My answers', 'needs_you'],
+      ['I approve', 'open'],
+    ],
+  }),
+  goals: [
+    ...goalSetOf('Cadence designed', {
+      items: [
+        ['Pad published', 'done'],
+        ['My answers', 'needs_you'],
+        ['I approve', 'open'],
+      ],
+    }).goals,
+    ...goalSetOf('Built and live').goals.map((g) => ({ ...g, id: 'g2' })),
+  ],
+});
+
+describe('ChatRoute — goals', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useUiStore.getState().clearToasts();
+    useUiStore.setState({ goalEditor: null, errors: [] } as never);
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
@@ -99,255 +106,225 @@ describe('ChatRoute — /goal command + goal banner', () => {
     setActiveWs(null);
   });
 
-  it('shows the goal banner with the goal text when the chat has a goal', () => {
-    seed('Ship the release by Friday');
-    renderChat();
-    const banner = screen.getByTestId('goal-banner');
-    expect(banner).toBeInTheDocument();
-    expect(banner).toHaveTextContent('Ship the release by Friday');
-  });
-
-  it('shows the goal as paused when the user stopped the chat', () => {
-    seed('Ship the release', {
-      startedAt: Date.now(),
-      turnsEvaluated: 1,
-      tokensSpent: 0,
-      lastVerdict: null,
-      lastReason: null,
-      pausedByStop: true,
+  describe('the goal row', () => {
+    it('shows nothing when the chat has no goal', () => {
+      seed(null);
+      renderChat();
+      expect(screen.queryByTestId('goal-row')).not.toBeInTheDocument();
     });
-    renderChat();
-    const banner = screen.getByTestId('goal-banner');
-    expect(banner).toHaveAttribute('data-paused', 'true');
-    // The note needs the user, so it shows while the row is folded.
-    expect(screen.getByTestId('goal-banner-paused-note')).toHaveTextContent(
-      'Paused because you stopped the chat',
-    );
-    expect(screen.getByTestId('goal-pill')).toHaveTextContent('Paused');
-  });
 
-  // The server's `lastEnd` decides when it states one; the goal's own flag is
-  // read only for a host too old to.
-  it('is paused when the last turn ended stopped, and not once a later turn ended another way', () => {
-    seed('Ship the release');
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        c1: {
-          ...s.chats['c1']!,
-          chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'stopped' } },
-        },
-      },
-    }));
-    renderChat();
-    expect(screen.getByTestId('goal-banner')).toHaveAttribute('data-paused', 'true');
-    cleanup();
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        c1: {
-          ...s.chats['c1']!,
-          chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't2', cause: 'completed' } },
-        },
-      },
-    }));
-    renderChat();
-    expect(screen.getByTestId('goal-banner')).not.toHaveAttribute('data-paused', 'true');
-  });
-
-  it('says the goal needs the user when the agent is blocked on them', () => {
-    seed('Deploy it', {
-      startedAt: Date.now(),
-      turnsEvaluated: 1,
-      tokensSpent: 0,
-      lastVerdict: 'not_met',
-      lastReason: 'Needs the prod password',
-      waitingOnUser: true,
+    it.each([
+      ['working', 'Working'],
+      ['needs_you', 'Needs you'],
+      ['waiting', 'Waiting'],
+      ['paused', 'Paused'],
+      ['met', 'Met'],
+      ['impossible', 'Impossible'],
+    ] as const)('says %s in its pill', (phase, label) => {
+      seed(goalSetOf('Ship the release', { phase }));
+      renderChat();
+      expect(screen.getByTestId('goal-pill')).toHaveTextContent(label);
+      expect(screen.getByTestId('goal-row')).toHaveAttribute('data-phase', phase);
     });
-    renderChat();
-    expect(screen.getByTestId('goal-banner')).toHaveAttribute('data-paused', 'true');
-    expect(screen.getByTestId('goal-banner-paused-note')).toHaveTextContent(
-      'Needs you: Needs the prod password.',
-    );
-    expect(screen.getByTestId('goal-pill')).toHaveTextContent('Needs you');
-    expect(screen.getByTestId('goal-done-btn')).toHaveTextContent("I've done it");
-  });
 
-  it('shows no done button unless the goal is waiting on the user', () => {
-    seed('Ship the release', {
-      startedAt: Date.now(),
-      turnsEvaluated: 1,
-      tokensSpent: 0,
-      lastVerdict: null,
-      lastReason: null,
+    it('folded, names the goal being worked on and its place in the set', () => {
+      seed(SEQUENCE());
+      renderChat();
+      expect(screen.getByTestId('goal-row-text')).toHaveTextContent('Cadence designed');
+      expect(screen.getByTestId('goal-row')).toHaveTextContent('1 of 2');
+      expect(screen.queryByTestId('goal-detail')).not.toBeInTheDocument();
     });
-    renderChat();
-    expect(screen.queryByTestId('goal-done-btn')).not.toBeInTheDocument();
-  });
 
-  it('never shows the goal as working when the chat is archived', () => {
-    seed('Ship the release', {
-      startedAt: Date.now(),
-      turnsEvaluated: 1,
-      tokensSpent: 0,
-      lastVerdict: null,
-      lastReason: null,
-      pausedByStop: false,
+    it('a single goal has no "1 of 1"', () => {
+      seed(goalSetOf('Ship the release'));
+      renderChat();
+      expect(screen.getByTestId('goal-row')).not.toHaveTextContent('of 1');
     });
-    useChatStore.setState((s) => ({
-      chats: { ...s.chats, c1: { ...s.chats['c1']!, status: 'archived' } },
-    }));
-    renderChat();
-    expect(screen.getByTestId('goal-pill')).toHaveTextContent('Paused');
-    expect(screen.getByTestId('goal-pill')).not.toHaveTextContent('Working');
-    expect(screen.getByTestId('goal-banner-paused-note')).toHaveTextContent('archived');
-  });
 
-  it('does not show the goal as paused while it is running', () => {
-    seed('Ship the release', {
-      startedAt: Date.now(),
-      turnsEvaluated: 1,
-      tokensSpent: 0,
-      lastVerdict: null,
-      lastReason: null,
-      pausedByStop: false,
+    it('opens to the goals in order with their checklists, then the totals and Edit goal', () => {
+      seed(SEQUENCE());
+      renderChat();
+      fireEvent.click(screen.getByTestId('goal-pill'));
+      const goals = screen.getAllByTestId('goal-list-goal');
+      expect(goals).toHaveLength(2);
+      expect(goals[0]).toHaveTextContent('Cadence designed');
+      expect(goals[1]).toHaveTextContent('Built and live');
+      const marks = within(screen.getByTestId('goal-detail'))
+        .getAllByText(/Pad published|My answers|I approve/)
+        .map((el) => el.closest('li')!.getAttribute('data-mark'));
+      expect(marks).toEqual(['done', 'needs_you', 'open']);
+      expect(screen.getByTestId('goal-detail')).toHaveTextContent('1 check · Review');
+      expect(screen.getByTestId('goal-edit-link')).toBeInTheDocument();
     });
-    renderChat();
-    expect(screen.getByTestId('goal-banner')).toHaveAttribute('data-paused', 'false');
-    expect(screen.queryByTestId('goal-banner-paused-note')).not.toBeInTheDocument();
-    expect(screen.getByTestId('goal-pill')).toHaveTextContent('Working');
-  });
 
-  it('does NOT show the goal banner when the chat has no goal', () => {
-    seed(null);
-    renderChat();
-    expect(screen.queryByTestId('goal-banner')).not.toBeInTheDocument();
-  });
-
-  it('`/goal <text>` sets the goal via the API AND starts a turn with the condition as the directive', async () => {
-    seed(null);
-    const ws = { send: vi.fn(), requestHistory: vi.fn() };
-    renderChat(ws);
-    typeAndSend('/goal Ship the release by Friday');
-
-    // Optimistic: goal is set locally, banner appears.
-    expect(useChatStore.getState().chats['c1']?.goal).toBe('Ship the release by Friday');
-    await waitFor(() => {
-      expect(api.setGoal).toHaveBeenCalledWith('c1', 'Ship the release by Friday');
+    it('a finished set is the same row, with its outcome', () => {
+      seed(goalSetOf('Ship the release', { phase: 'met', endedAt: 61_000 }));
+      renderChat();
+      expect(screen.getByTestId('goal-pill')).toHaveTextContent('Met');
     });
-    expect(screen.getByTestId('goal-banner')).toHaveTextContent('Ship the release by Friday');
 
-    // Unlike the bare-clear case below, setting a NEW goal starts a turn with
-    // the condition as the directive (Claude Code's own `/goal`) — the goal
-    // is not merely recorded, the agent is actually set working toward it.
-    expect(ws.send).toHaveBeenCalled();
-    const sent = ws.send.mock.calls.map((c) => c[0]);
-    expect(
-      sent.some((e) => e.type === 'chat.input' && e.message === 'Ship the release by Friday'),
-    ).toBe(true);
-  });
-
-  it('a bare `/goal` clears the goal', async () => {
-    seed('an old goal');
-    renderChat();
-    expect(screen.getByTestId('goal-banner')).toBeInTheDocument();
-    typeAndSend('/goal');
-    // The first Enter completes the `/goal` autocomplete row into a chip; the
-    // second sends it.
-    fireEvent.keyDown(screen.getByTestId('composer-input'), { key: 'Enter' });
-
-    expect(useChatStore.getState().chats['c1']?.goal).toBe(null);
-    await waitFor(() => {
+    it('× clears the goal at once, and puts it back if the host refuses', async () => {
+      vi.mocked(api.setGoal).mockRejectedValueOnce(new Error('network down'));
+      seed(goalSetOf('Ship the release'));
+      renderChat();
+      fireEvent.click(screen.getByTestId('goal-clear-btn'));
+      expect(screen.queryByTestId('goal-row')).not.toBeInTheDocument();
       expect(api.setGoal).toHaveBeenCalledWith('c1', null);
+      await waitFor(() => expect(screen.getByTestId('goal-row')).toBeInTheDocument());
+      expect(useUiStore.getState().errors[0]?.message).toContain('goal');
     });
-    expect(screen.queryByTestId('goal-banner')).not.toBeInTheDocument();
   });
 
-  it('reverts the goal + surfaces a toast on API failure (NO FALLBACK)', async () => {
-    vi.mocked(api.setGoal).mockRejectedValueOnce(new Error('network down'));
-    seed(null);
-    const ws = { send: vi.fn(), requestHistory: vi.fn() };
-    renderChat(ws);
-    typeAndSend('/goal try this');
-
-    // Optimistic set first.
-    expect(useChatStore.getState().chats['c1']?.goal).toBe('try this');
-    // Reverts on failure and surfaces the error.
-    await waitFor(() => {
-      expect(useChatStore.getState().chats['c1']?.goal).toBe(null);
+  describe('the editor', () => {
+    it('opens from the goal row on the current goals and saves the change', async () => {
+      seed(goalSetOf('Ship the release by Friday'));
+      renderChat({ send: vi.fn(), requestHistory: vi.fn() });
+      fireEvent.click(screen.getByTestId('goal-row-text'));
+      const text = screen.getByTestId('goal-text');
+      expect(text).toHaveValue('Ship the release by Friday');
+      fireEvent.change(text, { target: { value: 'Ship the release by Monday' } });
+      fireEvent.click(screen.getByTestId('goal-confirm'));
+      expect(screen.queryByTestId('goal-edit-modal')).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(api.setGoal).toHaveBeenCalledWith(
+          'c1',
+          expect.objectContaining({
+            goals: [expect.objectContaining({ id: 'g1', text: 'Ship the release by Monday' })],
+          }),
+        ),
+      );
     });
-    expect(useUiStore.getState().errors[0]?.message).toContain('goal');
-  });
 
-  it('shows live progress — running time, turns, tokens — once the evaluator has judged a turn', () => {
-    seed('Ship the release by Friday', {
-      startedAt: Date.now() - 9 * 60_000,
-      turnsEvaluated: 3,
-      tokensSpent: 8200,
-      lastVerdict: 'not_met',
-      lastReason: 'Tests are still red',
+    it('cancelling changes nothing', () => {
+      seed(goalSetOf('Ship the release by Friday'));
+      renderChat();
+      fireEvent.click(screen.getByTestId('goal-row-text'));
+      fireEvent.change(screen.getByTestId('goal-text'), { target: { value: 'nope' } });
+      fireEvent.click(screen.getByTestId('goal-cancel'));
+      expect(screen.queryByTestId('goal-edit-modal')).not.toBeInTheDocument();
+      expect(api.setGoal).not.toHaveBeenCalled();
     });
-    renderChat();
-    const banner = screen.getByTestId('goal-banner');
-    expect(banner).toHaveTextContent(/9m 0\ds · 3 checks/);
-    // Tokens and the evaluator's reason are behind the pill.
-    expect(screen.queryByTestId('goal-banner-reason')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('goal-pill'));
-    expect(screen.getByTestId('goal-banner-reason')).toHaveTextContent(
-      '8.2k tokens · Not met: Tests are still red',
-    );
-  });
 
-  it('opens from the pill and offers Edit goal; no bordered state badge', () => {
-    seed('Ship the release by Friday');
-    renderChat({ send: vi.fn(), requestHistory: vi.fn() });
-    expect(screen.queryByText('Goal active')).not.toBeInTheDocument();
-    const pill = screen.getByTestId('goal-pill');
-    expect(pill).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByTestId('goal-edit-link')).not.toBeInTheDocument();
-    fireEvent.click(pill);
-    expect(pill).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByTestId('goal-edit-link'));
-    expect(screen.getByTestId('goal-edit-modal')).toBeInTheDocument();
-  });
-
-  it('shows no metrics/reason before the first evaluation has landed', () => {
-    seed('Ship the release by Friday', {
-      startedAt: Date.now(),
-      turnsEvaluated: 0,
-      tokensSpent: 0,
-      lastVerdict: null,
-      lastReason: null,
+    it('a refused save toasts and leaves the goal as it was', async () => {
+      vi.mocked(api.setGoal).mockRejectedValueOnce(new Error('network down'));
+      seed(goalSetOf('Ship the release by Friday'));
+      renderChat();
+      fireEvent.click(screen.getByTestId('goal-row-text'));
+      fireEvent.click(screen.getByTestId('goal-confirm'));
+      await waitFor(() => expect(useUiStore.getState().errors[0]?.message).toContain('goal'));
+      expect(screen.getByTestId('goal-row-text')).toHaveTextContent('Ship the release by Friday');
     });
-    renderChat();
-    fireEvent.click(screen.getByTestId('goal-pill'));
-    expect(screen.queryByTestId('goal-banner-reason')).not.toBeInTheDocument();
   });
 
-  it('editing the goal text in the bar saves the new text via the API', async () => {
-    seed('Ship the release by Friday');
-    renderChat({ send: vi.fn(), requestHistory: vi.fn() });
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
-    const input = screen.getByTestId('goal-edit-input');
-    fireEvent.change(input, { target: { value: 'Ship the release by Monday' } });
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-    expect(screen.queryByTestId('goal-edit-modal')).not.toBeInTheDocument();
+  describe('/goal', () => {
+    it('<text> opens the editor on the text; Confirm sets the goal and sends the text as the turn', async () => {
+      seed(null);
+      const ws = { send: vi.fn(), requestHistory: vi.fn() };
+      renderChat(ws);
+      typeAndSend('/goal Ship the release by Friday');
+      expect(screen.getByTestId('goal-text')).toHaveValue('Ship the release by Friday');
+      expect(api.setGoal).not.toHaveBeenCalled();
+      expect(ws.send).not.toHaveBeenCalled();
 
-    expect(useChatStore.getState().chats['c1']?.goal).toBe('Ship the release by Monday');
-    await waitFor(() => {
-      expect(api.setGoal).toHaveBeenCalledWith('c1', 'Ship the release by Monday');
+      fireEvent.click(screen.getByTestId('goal-confirm'));
+      await waitFor(() =>
+        expect(api.setGoal).toHaveBeenCalledWith(
+          'c1',
+          expect.objectContaining({
+            goals: [expect.objectContaining({ text: 'Ship the release by Friday' })],
+          }),
+        ),
+      );
+      await waitFor(() =>
+        expect(
+          ws.send.mock.calls.some(
+            ([e]) => e.type === 'chat.input' && e.message === 'Ship the release by Friday',
+          ),
+        ).toBe(true),
+      );
     });
-    expect(screen.getByTestId('goal-banner')).toHaveTextContent('Ship the release by Monday');
+
+    it('cancelling the editor sends nothing', () => {
+      seed(null);
+      const ws = { send: vi.fn(), requestHistory: vi.fn() };
+      renderChat(ws);
+      typeAndSend('/goal Ship it');
+      fireEvent.click(screen.getByTestId('goal-cancel'));
+      expect(ws.send).not.toHaveBeenCalled();
+      expect(api.setGoal).not.toHaveBeenCalled();
+    });
+
+    it('a refused set does not send the turn', async () => {
+      vi.mocked(api.setGoal).mockRejectedValueOnce(new Error('network down'));
+      seed(null);
+      const ws = { send: vi.fn(), requestHistory: vi.fn() };
+      renderChat(ws);
+      typeAndSend('/goal Ship it');
+      fireEvent.click(screen.getByTestId('goal-confirm'));
+      await waitFor(() => expect(useUiStore.getState().errors[0]?.message).toContain('goal'));
+      expect(ws.send).not.toHaveBeenCalled();
+    });
+
+    it('a bare /goal clears the goal and opens nothing', async () => {
+      seed(goalSetOf('an old goal'));
+      renderChat();
+      typeAndSend('/goal');
+      // The first Enter completes the `/goal` autocomplete row into a chip; the second sends it.
+      fireEvent.keyDown(screen.getByTestId('composer-input'), { key: 'Enter' });
+      await waitFor(() => expect(api.setGoal).toHaveBeenCalledWith('c1', null));
+      expect(screen.queryByTestId('goal-row')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('goal-edit-modal')).not.toBeInTheDocument();
+    });
   });
 
-  it('cancelling the goal modal changes nothing', () => {
-    seed('Ship the release by Friday');
-    renderChat({ send: vi.fn(), requestHistory: vi.fn() });
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
-    fireEvent.change(screen.getByTestId('goal-edit-input'), { target: { value: 'nope' } });
-    fireEvent.click(screen.getByTestId('goal-edit-cancel'));
-    expect(screen.queryByTestId('goal-edit-modal')).not.toBeInTheDocument();
-    expect(api.setGoal).not.toHaveBeenCalled();
-    expect(useChatStore.getState().chats['c1']?.goal).toBe('Ship the release by Friday');
+  describe('Needs you', () => {
+    const asking = {
+      chatStatus: { state: 'waiting_for_user', since: 0 },
+      statusKind: 'question' as const,
+      statusDeclared: true,
+      statusSummary: 'Two questions',
+      statusItems: ['Video or audio?', 'Cloud or self-hosted?'],
+    };
+
+    it('lists each item on its own line and asks for a reply in the composer', () => {
+      seed(SEQUENCE(), asking);
+      renderChat();
+      const items = within(screen.getByTestId('needs-you-bar')).getAllByRole('listitem');
+      expect(items.map((li) => li.textContent)).toEqual([
+        expect.stringContaining('Video or audio?'),
+        expect.stringContaining('Cloud or self-hosted?'),
+      ]);
+      expect(screen.getByTestId('composer-input')).toHaveAttribute(
+        'placeholder',
+        'Answer, or say what to change',
+      );
+    });
+
+    it('names the goal that needs the user', () => {
+      seed(SEQUENCE(), asking);
+      renderChat();
+      expect(screen.getByTestId('needs-you-bar')).toHaveTextContent('Goal: Cadence designed');
+    });
+
+    it('typing a reply is an ordinary turn', async () => {
+      seed(SEQUENCE(), asking);
+      const ws = { send: vi.fn(), requestHistory: vi.fn() };
+      renderChat(ws);
+      typeAndSend('Audio only, self-hosted');
+      await waitFor(() =>
+        expect(
+          ws.send.mock.calls.some(
+            ([e]) => e.type === 'chat.input' && e.message === 'Audio only, self-hosted',
+          ),
+        ).toBe(true),
+      );
+    });
+
+    it('an ask with no items shows its summary as the one line', () => {
+      seed(null, { ...asking, statusItems: undefined, statusSummary: 'Plug it in' });
+      renderChat();
+      expect(within(screen.getByTestId('needs-you-bar')).getAllByRole('listitem')).toHaveLength(1);
+      expect(screen.getByTestId('needs-you-bar')).toHaveTextContent('Plug it in');
+    });
   });
 });
