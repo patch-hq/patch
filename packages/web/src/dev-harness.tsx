@@ -3713,8 +3713,10 @@ const archiveSize = Number(new URLSearchParams(window.location.search).get('arch
 }
 
 // `/waiting` reads the jobs list: serve one one-off job that messages a seeded
-// chat, so the page shows an event wait beside the seeded timers.
-{
+// chat, so the page shows an event wait beside the seeded timers. Only on that
+// route: every other page that reads the jobs list (Jobs, the job tick bar, the
+// specs that stub /api/jobs) must get its own answer, not this job.
+if (new URLSearchParams(window.location.search).get('route') === '/waiting') {
   const prevFetch = window.fetch.bind(window);
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
