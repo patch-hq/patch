@@ -4,7 +4,7 @@
 // instance so we can cheaply exercise dependency-missing branches (503s),
 // CORS/OPTIONS preflight branches, and the jobs-diag fire-cron route, none of
 // which the full-stack buildAll() wiring can reach (it always constructs a
-// real callOrchestrator/wsHub and never a bare cronScheduler-only stack).
+// real callOrchestrator and never a bare cronScheduler-only stack).
 
 import { describe, it, expect, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 describe('registerDevDiagRoutes — dependency-missing branches', () => {
-  it('POST /internal/diag/incoming-call → 503 when callOrchestrator/wsHub are not configured', async () => {
+  it('POST /internal/diag/incoming-call → 503 when callOrchestrator is not configured', async () => {
     app = Fastify();
     const link = new InProcessHostLink();
     registerDevDiagRoutes(app, { logger: silentLogger, hostLink: link, internalToken: TOKEN });
@@ -94,10 +94,9 @@ describe('registerDevDiagRoutes — voice-device/session route', () => {
 });
 
 describe('registerDevDiagRoutes — incoming-call success path', () => {
-  it('POST /internal/diag/incoming-call → 202 + callId when callOrchestrator/wsHub ARE configured', async () => {
+  it('POST /internal/diag/incoming-call → 202 + callId when callOrchestrator ARE configured', async () => {
     app = Fastify();
     const link = new InProcessHostLink();
-    const fakeWsHub = {};
     const fakeCallOrchestrator = {
       startCall: async (_event: unknown) => 'call-123',
     };
@@ -107,8 +106,6 @@ describe('registerDevDiagRoutes — incoming-call success path', () => {
       internalToken: TOKEN,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       callOrchestrator: fakeCallOrchestrator as any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      connections: fakeWsHub as any,
     });
     await app.ready();
     const res = await app.inject({
@@ -124,7 +121,6 @@ describe('registerDevDiagRoutes — incoming-call success path', () => {
   it('POST /internal/diag/incoming-call → 202 with just chatId (no optional message)', async () => {
     app = Fastify();
     const link = new InProcessHostLink();
-    const fakeWsHub = {};
     const fakeCallOrchestrator = {
       startCall: async (_event: unknown) => 'call-456',
     };
@@ -134,8 +130,6 @@ describe('registerDevDiagRoutes — incoming-call success path', () => {
       internalToken: TOKEN,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       callOrchestrator: fakeCallOrchestrator as any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      connections: fakeWsHub as any,
     });
     await app.ready();
     const res = await app.inject({

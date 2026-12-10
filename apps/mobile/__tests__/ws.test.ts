@@ -27,7 +27,7 @@ import { useFolderStore } from '../src/stores/folderStore';
 import { useHostRefusalStore } from '../src/stores/hostRefusalStore';
 import { remoteCallsOf, useVoiceStore } from '../src/stores/voiceStore';
 import { callRecord, clearCalls } from './testUtils/calls';
-import { declineIncoming } from '../src/lib/callRing';
+import { callSurface } from '../src/lib/callSurface';
 import { useTimersStore } from '../src/stores/timersStore';
 import { useTerminalStore } from '../src/stores/terminalStore';
 import { useUiStore } from '../src/stores/uiStore';
@@ -988,7 +988,7 @@ describe('message dispatch', () => {
     const sock = open();
     clearCalls();
     ring(sock, ringing());
-    declineIncoming('call1');
+    callSurface.decline('call1');
     expect(useVoiceStore.getState().incomingCall).toBeNull();
     ring(sock, ringing({ rev: 2, message: 'again' }));
     expect(useVoiceStore.getState().incomingCall).toBeNull();
