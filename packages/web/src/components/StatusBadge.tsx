@@ -32,7 +32,6 @@ import { useEffect, useState, type JSX } from 'react';
 import {
   Bot,
   Circle,
-  CirclePause,
   Clock,
   Hourglass,
   KeyRound,
@@ -52,7 +51,6 @@ const BADGE_TITLE: Record<DisplayBadge, string> = {
   working: 'Working',
   permission: 'Needs your decision',
   errored: 'Failed',
-  interrupted: 'Interrupted',
   signin: 'Waiting for sign-in',
   paused: 'Paused until reset',
   away: 'Host away',
@@ -145,7 +143,6 @@ export function StatusBadge({
     return <MonitoringBadge title={title} pendingWake={pendingWake} />;
   }
   const drawn: Partial<Record<DisplayBadge, JSX.Element>> = {
-    interrupted: <CirclePause size={14} strokeWidth={2.25} aria-hidden />,
     signin: <KeyRound size={13} strokeWidth={2.25} aria-hidden />,
     paused: <Hourglass size={13} strokeWidth={2.25} aria-hidden />,
     away:

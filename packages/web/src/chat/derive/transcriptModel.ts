@@ -1,4 +1,3 @@
-import { isInterruption } from '@patch/wire';
 import { entriesOf, pageAttempts, type Row, type RowsState } from '@patch/wire/rows';
 import { liveAttemptSelection, type AttemptSelection } from '../../lib/turnAttempts.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
@@ -20,12 +19,21 @@ export interface TranscriptModel {
   firstUserSeq: number | undefined;
   /** While the limit card is up, the trailing error/interruption lines saying the same are not drawn. */
   limitTail: ReadonlySet<string>;
-  interruptedLineSeq: number | undefined;
+  /** The newest user turn, when it failed and the chat is idle: the one failure that offers Continue and Retry. */
+  failedTurnSeq: number | undefined;
   /** Only the newest end, and only while the chat is idle, can offer Continue. */
   continueTurnId: string | null;
   /** The attempt each re-sent turn's pager is parked on, by the turn's seq. */
   attemptSel: ReadonlyMap<number, number>;
   promoteHoverPos: number | null;
+}
+
+function failedTurn(timeline: readonly ChatEventEntry[]): number | undefined {
+  for (let i = timeline.length - 1; i >= 0; i--) {
+    const e = timeline[i]!;
+    if (e.kind === 'message' && e.role === 'user') return e.turnFailure ? e.seq : undefined;
+  }
+  return undefined;
 }
 
 export function deriveTranscript(
@@ -72,13 +80,7 @@ export function deriveTranscript(
       ? timeline.find((e) => e.kind === 'message' && e.role === 'user')?.seq
       : undefined,
     limitTail,
-    // Continue sits on the newest interruption line, only while the server says Interrupted (spec/12).
-    interruptedLineSeq:
-      row.chatStatus?.state === 'interrupted'
-        ? [...timeline]
-            .reverse()
-            .find((e) => e.kind === 'message' && e.role === 'system' && isInterruption(e))?.seq
-        : undefined,
+    failedTurnSeq: isRunning(row) ? undefined : failedTurn(timeline),
     continueTurnId: lastEnd && !isRunning(row) ? lastEnd.turnId : null,
     attemptSel,
     // The queued message whose ↑ is hovered, as its 1-based place in the queued block.

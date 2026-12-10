@@ -4543,39 +4543,55 @@ button.nav-row {
   gap: 8px;
   color: var(--danger);
 }
-.delivery-status.turn-failed {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-.turn-failed-row {
+/* spec/12 § How a turn ends — the one display of a turn that did not finish.
+   `.past` is the quiet line an earlier attempt or older turn keeps. */
+.turn-failure {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  background: var(--danger-tint);
+}
+.turn-failure.past {
+  margin: 4px 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.turn-failure-row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 10px;
 }
-.turn-failed-reason {
-  overflow-wrap: anywhere;
+.turn-failure-head {
+  flex: 1;
+  color: var(--danger);
+  font-weight: 600;
 }
-.turn-failed-detail summary {
+.turn-failure.past .turn-failure-head {
+  flex: none;
+  font-weight: 500;
+}
+.turn-failure-note {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.turn-failure-details summary {
   cursor: pointer;
   color: var(--ink-3);
+  font-size: var(--text-min);
 }
-.turn-failed-detail pre {
-  margin: 4px 0 0;
+.turn-failure-details pre {
+  margin: 6px 0 0;
   max-width: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--text-min);
   color: var(--ink-3);
-}
-.delivery-status.interrupted {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink-3);
-}
-.turn-stop-marker {
-  padding: 4px 0;
 }
 .delivery-retry {
   border: 1px solid currentColor;
@@ -4643,26 +4659,6 @@ button.nav-row {
   flex: none;
   opacity: 0.75;
   font-size: var(--text-min);
-}
-
-/* spec/12 § A turn is owed until it settles — the failed content of a
-   SUPERSEDED attempt, reached with the `< >` pager on the turn's own bubble.
-   Quieter than `.turn-error`: that card is the app saying "this is where your
-   answer isn't", and this one is the record of a failure the turn has already
-   got past. Same danger hue, no border, no alert role. */
-.attempt-error {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 2px 0 4px;
-  color: var(--danger);
-  font-size: var(--text-min);
-  opacity: 0.85;
-}
-.attempt-error-body {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* spec/14 § Messages — the per-message meta strip. Facts ABOUT the turn, not

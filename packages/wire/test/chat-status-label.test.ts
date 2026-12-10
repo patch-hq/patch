@@ -22,7 +22,6 @@ describe('chatStatusLabel', () => {
       })?.text,
     ).toBe('Mac is updating');
     expect(chatStatusLabel({ state: 'queued_offline', since: 0 })?.text).toBe('Waiting');
-    expect(chatStatusLabel({ state: 'interrupted', since: 0 })?.text).toBe('Interrupted');
     expect(chatStatusLabel({ state: 'failed', since: 0, reason: 'auth' })?.text).toBe('Failed');
     expect(chatStatusLabel({ state: 'failed', since: 0, reason: 'held_message_expired' })).toEqual({
       kind: 'not_sent',

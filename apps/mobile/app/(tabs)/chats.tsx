@@ -96,7 +96,6 @@ const MANAGER_STATUS: Record<DisplayBadge, string> = {
   working: 'Working',
   permission: 'Waiting on you',
   errored: 'Failed',
-  interrupted: 'Interrupted',
   signin: 'Needs sign-in',
   paused: 'Paused',
   away: 'Host away',

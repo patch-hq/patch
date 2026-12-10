@@ -42,7 +42,7 @@ describe('ChatHostBanner', () => {
     expect(banner).toHaveTextContent('Back in about a minute');
   });
 
-  it.each(['running', 'idle', 'queued_offline', 'interrupted', 'failed'])(
+  it.each(['running', 'idle', 'queued_offline', 'failed'])(
     'renders nothing for %s, even with the host marked offline in presence',
     (state) => {
       usePresenceStore.setState({

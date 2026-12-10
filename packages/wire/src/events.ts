@@ -479,8 +479,8 @@ export const ChatErrorCode = openEnum([
   // spec/01 § Host outbox — the server would not record an entry a host sent for this
   // chat; it was set aside in the server's dead-letter file and the chat carries on.
   'record_refused',
-  // The agent's process ended before the provider stated a result or an error.
-  // The message is empty: there is nothing to say beyond the fact.
+  // spec/12 § How a turn ends — the provider process exited with no result and no
+  // error. Said by the host as a fact; `message` is empty (Patch adds no words).
   'turn_stopped',
 ]);
 /** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
@@ -502,28 +502,11 @@ export const ProviderError = z
 export type ProviderError = z.infer<typeof ProviderError>;
 
 /**
- * Chat error codes that describe a TRANSIENT condition of the control plane
- * rather than the outcome of a turn.
- *
- * Everything else in `ChatErrorCode` is a durable record: the turn really did
- * fail, and the transcript must keep saying so until the user acts on it
- * (spec/12 § No fallbacks). `daemon_unavailable` is the one that is not — the
- * server invents it when the host↔server link drops mid-turn, purely so the
- * UI unsticks instead of spinning (spec/04 § Activity), and it is emitted
- * out-of-band (`OUT_OF_BAND_SEQ`) precisely because it is NOT part of the
- * host's replayable per-chat stream. The condition it describes resolves on
- * its own: the host comes back, re-sends the interrupted turn, and the chat
- * returns to `running`/`idle` under its own steam. A surface holding the notice
- * past that point is showing a failure that is over.
- *
- * So a surface drops a transient error entry the moment the host speaks for
- * that chat again (a `chat.state` whose activity is no longer `errored`) — and
- * ONLY then. No timer, and no clearing on `host.online` alone: a host coming
- * back does not mean this chat's turn did. If the host never returns, the
- * notice stays, which is the honest outcome.
- *
- * Keep this list at exactly the codes that are self-resolving. Adding a real
- * turn failure here would silently erase it from the transcript.
+ * Chat error codes that are a connection notice rather than the outcome of a
+ * turn. `daemon_unavailable` is invented by the server when the host link drops
+ * (spec/04 § Activity) and is emitted out-of-band; a surface says "Host
+ * connection lost" and drops it when the host is online again. Keep this list
+ * to codes that resolve themselves: a real turn failure here would be erased.
  */
 export const TRANSIENT_CHAT_ERROR_CODES: readonly ChatErrorCode[] = ['daemon_unavailable'];
 
@@ -1783,7 +1766,6 @@ export const CHAT_STATUS_STATES = [
   'queued_offline',
   'host_restarting',
   'host_offline',
-  'interrupted',
   'paused',
   'waiting_for_sign_in',
   'failed',
@@ -1902,8 +1884,6 @@ export const HostChatFacts = z
     owed: OwedLimit.nullable(),
     /** Another attempt is scheduled for a turn that met a transient error; `retryAt` is when, once it is timed. */
     retrying: z.object({ retryAt: z.number().int().optional() }).strict().nullable(),
-    /** The last turn was cut off by its machine going down and nothing has continued it. */
-    interrupted: z.boolean(),
     /** The agent declared it is blocked on the user. */
     declaredQuestion: z.boolean(),
     /** When the oldest tool call still running began; null when none is. */
@@ -3290,11 +3270,6 @@ export const SharedSettings = z
     /** What a turn does after it pauses on a temporary limit (`LimitBehaviour`). */
     limitBehaviour: LimitBehaviour,
     /**
-     * Whether an interrupted turn is continued as soon as its host is back,
-     * without waiting for the Continue action (spec/12 § Continue). Off by default.
-     */
-    autoContinueInterrupted: z.boolean(),
-    /**
      * Whether hosts install a published host build on their own (spec/02 §
      * Self-update). Off: a host stays on its build until someone presses Update
      * for it (or Update all) in Settings → Updates.
@@ -3510,7 +3485,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   rotationEnabled: true,
   rotationTime: '02:00',
   suppressProviderSwitchWarning: false,
-  autoContinueInterrupted: false,
   providerContextVerbosity: 'summary',
   voiceConfig: {
     speechToText: 'groq',

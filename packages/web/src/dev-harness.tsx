@@ -1262,6 +1262,45 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
+  {
+    chatId: 'chat_turn_stopped',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'chat_turn_stopped-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'failed', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  {
+    chatId: 'chat_old_host_failure',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'chat_old_host_failure-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'failed', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  {
+    chatId: 'chat_failure_attempt',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'chat_failure_attempt-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
   // A chat blocked on a usage limit with NO resume armed — auto-resume off
   // (spec/12). The host publishes the structured block and no
   // `rateLimitResumingAt`, and reports the failure in patch's own words; the
@@ -2319,6 +2358,18 @@ useChatStore.setState((s) => ({
       },
     ],
     chat_context_overflow: [{ seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 }],
+    chat_turn_stopped: [
+      { seq: 0, kind: 'message', role: 'user', content: 'tidy the changelog', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'On your question two, the check is part of hands-free mode. Since',
+        at: 1,
+      },
+    ],
+    chat_old_host_failure: [{ seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 }],
+    chat_failure_attempt: [{ seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 }],
     chat_limit_blocked: [
       { seq: 0, kind: 'message', role: 'user', content: 'ship the thing', at: 0 },
     ],
@@ -3170,11 +3221,61 @@ useChatStore.getState().applyEvent({
   chatId: 'chat_context_overflow',
   error: {
     code: 'sdk_error',
-    message:
-      'HTTP 400 context_length_exceeded: Your input exceeds the context window of this model. Please adjust your input and try again.',
+    message: '',
+    provider: {
+      name: 'claude',
+      status: 400,
+      type: 'invalid_request_error',
+      text: 'prompt is too long: 250312 tokens > 200000 maximum',
+    },
   },
   seq: 1,
   causeSeq: 0,
+});
+// The same turn ending three other ways: the process stopped with no result, a
+// host that states no provider, and a failure an earlier attempt kept.
+useChatStore.getState().applyEvent({
+  type: 'chat.error',
+  chatId: 'chat_turn_stopped',
+  error: { code: 'turn_stopped', message: '' },
+  seq: 2,
+  causeSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.error',
+  chatId: 'chat_old_host_failure',
+  error: {
+    code: 'sdk_error',
+    message: 'The Claude Code process ended mid-turn without finishing.',
+  },
+  seq: 1,
+  causeSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.error',
+  chatId: 'chat_failure_attempt',
+  error: {
+    code: 'sdk_error',
+    message: '',
+    provider: { name: 'claude', status: 529, type: 'overloaded_error', text: 'Overloaded' },
+  },
+  seq: 1,
+  causeSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.message',
+  chatId: 'chat_failure_attempt',
+  role: 'user',
+  content: 'carry on',
+  seq: 2,
+  retryOfSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.message',
+  chatId: 'chat_failure_attempt',
+  role: 'assistant',
+  content: 'Picked it up again and finished the migration.',
+  seq: 3,
 });
 // The Stop the user pressed on `chat_stopped`, with nothing queued behind it
 // (spec/14 § Running-turn controls) — the host's own event, run through the
