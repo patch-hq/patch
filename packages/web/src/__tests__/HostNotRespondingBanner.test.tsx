@@ -54,3 +54,13 @@ describe('HostNotRespondingBanner', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe('HostNotRespondingBanner on a shell without the responding methods', () => {
+  it('renders nothing instead of throwing', () => {
+    vi.spyOn(desktopBridge, 'getDesktopBridge').mockReturnValue({
+      localHost: { status: () => Promise.resolve({ installed: true, hostId: 'h' }) },
+    } as unknown as ReturnType<typeof desktopBridge.getDesktopBridge>);
+    expect(() => render(<HostNotRespondingBanner />)).not.toThrow();
+    expect(screen.queryByTestId('host-not-responding-banner')).toBeNull();
+  });
+});
