@@ -24,7 +24,13 @@ describe('reduceEvents', () => {
   it('does not touch the input state', () => {
     const state = base();
     const d = reduceEvents(state, [note(3)])!;
-    expect(d.timelines.c1).toEqual([expect.objectContaining({ kind: 'note', seq: 3 })]);
+    expect(d.timelines.c1).toEqual([
+      expect.objectContaining({
+        kind: 'line',
+        line: expect.objectContaining({ type: 'note' }),
+        seq: 3,
+      }),
+    ]);
     expect(state.timelines).toEqual({});
   });
 

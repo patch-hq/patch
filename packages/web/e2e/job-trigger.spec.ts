@@ -11,9 +11,8 @@ const JOB_TRIGGER = '/app/dev-harness.html?chat=chat_job_trigger';
 test.describe('job trigger turn', () => {
   test('collapsed, it is one quiet line — not a user bubble', async ({ page }) => {
     await page.goto(JOB_TRIGGER);
-    const line = page.getByTestId('job-trigger');
+    const line = page.locator('[data-line-type="trigger"]');
     await expect(line).toBeVisible();
-    await expect(line).toHaveAttribute('data-open', 'false');
     await expect(line).toContainText('Job fired');
 
     // No user bubble for the trigger turn itself — the only `.msg-user` on
@@ -34,7 +33,7 @@ test.describe('job trigger turn', () => {
     expect(bg).toBe('rgba(0, 0, 0, 0)');
 
     // Nothing of the raw payload is on screen yet.
-    await expect(line.locator('.tool-detail')).toHaveCount(0);
+    await expect(page.getByTestId('system-line-body')).toHaveCount(0);
 
     // The genuine, later the user-authored turn still renders as a normal bubble.
     await expect(page.getByText('thanks, keep watching')).toBeVisible();
@@ -42,19 +41,19 @@ test.describe('job trigger turn', () => {
 
   test('expanding reveals the raw trigger payload', async ({ page }) => {
     await page.goto(JOB_TRIGGER);
-    const line = page.getByTestId('job-trigger');
-    await line.locator('.tool-summary').click();
+    const line = page.locator('[data-line-type="trigger"]');
+    await line.locator('.sl-main').click();
 
-    await expect(line).toHaveAttribute('data-open', 'true');
-    const detail = line.locator('.tool-detail');
+    await expect(line.locator('.sl-main')).toHaveAttribute('aria-expanded', 'true');
+    const detail = line.locator('.sl-body');
     await expect(detail).toBeVisible();
     await expect(detail).toContainText('"route": "36"');
     await expect(detail).toContainText('"etaMinutes": 4');
 
     // And it closes again.
-    await line.locator('.tool-summary').click();
-    await expect(line).toHaveAttribute('data-open', 'false');
-    await expect(line.locator('.tool-detail')).toHaveCount(0);
+    await line.locator('.sl-main').click();
+    await expect(line.locator('.sl-main')).toHaveAttribute('aria-expanded', 'false');
+    await expect(line.locator('.sl-body')).toHaveCount(0);
   });
 });
 
@@ -74,22 +73,21 @@ test.describe('job trigger turn — a later fire into an existing chat', () => {
     await expect(page.locator('.msg-user')).toContainText('watch this bus route for me');
 
     // The later job fire is the quiet furniture line, not a second bubble.
-    const line = page.getByTestId('job-trigger');
+    const line = page.locator('[data-line-type="trigger"]');
     await expect(line).toBeVisible();
-    await expect(line).toHaveAttribute('data-open', 'false');
     await expect(line).toContainText('Job fired');
 
-    await line.locator('.tool-summary').click();
-    await expect(line.locator('.tool-detail')).toContainText('"route": "36"');
+    await line.locator('.sl-main').click();
+    await expect(line.locator('.sl-body')).toContainText('"route": "36"');
   });
 });
 
-// Todoist "trigger font is tiny": the trigger and compaction furniture lines sat
+// Todoist "trigger font is tiny": the trigger and compaction lines sat
 // at the 13px legibility floor, a full 4px under the 17px body. Still quieter
 // than the reply, but readable.
 test('trigger line text is not at the legibility floor', async ({ page }) => {
   await page.goto(JOB_TRIGGER);
-  const line = page.getByTestId('job-trigger');
+  const line = page.locator('[data-line-type="trigger"]');
   await expect(line).toBeVisible();
   const size = await line.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(size).toBeGreaterThanOrEqual(15);

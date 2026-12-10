@@ -1545,9 +1545,14 @@ const monitorEntries: ChatEventEntry[] = [
 // compression) — the quiet one-line disclosure that expands to the figures.
 const compactionEntry: ChatEventEntry = {
   seq: 3,
-  kind: 'compaction',
-  content: 'Context compressed · 168k → 42k',
-  compaction: { trigger: 'auto', preTokens: 168165, postTokens: 42118, durationMs: 3210 },
+  kind: 'line',
+  line: {
+    type: 'compaction',
+    trigger: 'auto',
+    preTokens: 168165,
+    postTokens: 42118,
+    durationMs: 3210,
+  },
 };
 // A permission-mode change made part-way through the conversation (spec/02 §
 // Permission mode) — the quiet rule the transcript draws where it happened,
@@ -1557,9 +1562,8 @@ const permissionModeEntries: ChatEventEntry[] = [
   { seq: 2, kind: 'message', role: 'assistant', content: 'No UK spares exist for it.' },
   {
     seq: 3,
-    kind: 'permission_mode',
-    content: 'Permission mode \u2192 acceptEdits',
-    permissionMode: 'acceptEdits',
+    kind: 'line',
+    line: { type: 'approval_mode', mode: 'acceptEdits' },
   },
   { seq: 4, kind: 'message', role: 'user', content: 'try the repair caf\u00e9s then' },
 ];
@@ -1571,10 +1575,8 @@ const permissionModeAutomaticEntries: ChatEventEntry[] = [
   { seq: 1, kind: 'message', role: 'user', content: 'run the whole refactor overnight' },
   {
     seq: 2,
-    kind: 'permission_mode',
-    content: 'Permission mode \u2192 plan (set by Claude Code)',
-    permissionMode: 'plan',
-    permissionModeChangeAutomatic: true,
+    kind: 'line',
+    line: { type: 'approval_mode', mode: 'plan', automatic: true },
   },
   { seq: 3, kind: 'message', role: 'assistant', content: 'Starting in plan mode.' },
 ];
@@ -2062,9 +2064,8 @@ const handoffEntries: ChatEventEntry[] = [
   { seq: 1, kind: 'message', role: 'user', content: 'carry on with the refactor' },
   {
     seq: 2,
-    kind: 'handoff',
-    content:
-      'Handed off to openai/gpt-6-astra \u2014 carried 120 of 4,100 entries; older history readable on demand \u00b7 ~38,000 of 190,000 tokens',
+    kind: 'line',
+    line: { type: 'provider_switch', harness: 'openai', model: 'gpt-6-astra', seededMessages: 120 },
   },
   {
     seq: 3,
@@ -2075,9 +2076,8 @@ const handoffEntries: ChatEventEntry[] = [
   },
   {
     seq: 4,
-    kind: 'handoff_link',
-    content: 'Continued in a linked fresh chat',
-    linkedChatId: 'chat_md',
+    kind: 'line',
+    line: { type: 'linked_chat', chatId: 'chat_md' },
   },
 ];
 const T0 = Date.now() - 5 * 60_000;
@@ -2822,7 +2822,12 @@ useChatStore.setState((s) => ({
         kind: 'message',
         role: 'user',
         content: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
-        jobTrigger: true,
+        line: {
+          type: 'trigger',
+          source: 'job',
+          detail: '{',
+          body: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
+        },
         at: 2,
       },
     ],
@@ -2859,7 +2864,14 @@ useChatStore.setState((s) => ({
       },
       {
         seq: 1,
-        kind: 'message',
+        kind: 'line',
+        line: {
+          type: 'background_task',
+          task: 'command',
+          description: 'Build web package to compile CSS',
+          status: 'completed',
+          exitCode: 0,
+        },
         role: 'user',
         content: [
           '<task-notification>',
@@ -3435,28 +3447,122 @@ useChatStore.getState().applyEvent({
   label: 'Tokens remaining',
   text: '14,900,112 tokens left',
 });
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_furniture',
-  role: 'assistant',
-  content: 'Plain message text for comparison.',
-  seq: 1,
-});
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_furniture',
-  role: 'system',
-  content: 'No response requested.',
-  seq: 2,
-  synthetic: true,
-});
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_furniture',
-  role: 'user',
-  content: 'The goal was not met: the tests still fail.',
-  seq: 3,
-  goalTrigger: { reason: 'the tests still fail' },
+// `chat_furniture`: one chat holding every kind of transcript line, through the real reducer.
+// The first run of lines is design/system-lines/system-lines.html.
+type Furniture = Pick<Extract<WireEvent, { type: 'chat.message' }>, 'role' | 'content' | 'line'>;
+const MIN = 60_000;
+const OFFLINE_FROM = new Date('2026-12-09T12:49:00').getTime();
+const furniture: Furniture[] = [
+  { role: 'user', content: 'Fix the flaky upload test and make sure CI passes.' },
+  { role: 'assistant', content: 'Looking at the upload test now.' },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'compaction', trigger: 'auto', preTokens: 182_000, postTokens: 31_000 },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'approval_mode', mode: 'acceptEdits', automatic: true },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: {
+      type: 'host_offline',
+      hostName: 'mac',
+      from: OFFLINE_FROM,
+      to: OFFLINE_FROM + 10 * MIN,
+    },
+  },
+  {
+    role: 'assistant',
+    content: 'The test races the upload callback. Fixed by awaiting the promise.',
+  },
+  {
+    role: 'user',
+    content: 'The goal was not met: the tests still fail.',
+    line: {
+      type: 'trigger',
+      source: 'goal',
+      detail: 'the tests still fail',
+      body: 'The goal was not met: the tests still fail.',
+    },
+  },
+  {
+    role: 'user',
+    content: 'lint failed',
+    line: { type: 'trigger', source: 'hook', detail: 'lint', body: 'lint failed' },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'goal_appeal', result: 'appealed', reason: 'The suite passes locally.' },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'goal_appeal', result: 'rejected', reason: 'CI is still red.' },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'goal_outcome', outcome: 'met', reason: 'CI is green.' },
+  },
+  {
+    role: 'user',
+    content: '[wake] check the deploy finished',
+    line: {
+      type: 'trigger',
+      source: 'wake',
+      detail: 'check the deploy finished',
+      body: '[wake] check the deploy finished',
+    },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'call', text: 'Call ended · 4:12 · Gemini Flash · $0.02' },
+  },
+  { role: 'system', content: '', line: { type: 'session_gone' } },
+  { role: 'assistant', content: 'The rest of the line types, for completeness.' },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'provider_switch', harness: 'codex', model: 'gpt-6', seededMessages: 42 },
+  },
+  { role: 'system', content: '', line: { type: 'linked_chat', chatId: 'chat_md' } },
+  { role: 'system', content: '', line: { type: 'account_switch', from: 'work', to: 'personal' } },
+  {
+    role: 'system',
+    content: '',
+    line: {
+      type: 'background_task',
+      task: 'command',
+      description: 'npm test',
+      status: 'failed',
+      exitCode: 1,
+    },
+  },
+  {
+    role: 'user',
+    content: '',
+    line: { type: 'agent_returned', title: 'Scout', id: 'agent-1', reply: 'Found the **race**.' },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'note', label: 'Reminder', text: 'Keep the diff small.' },
+  },
+  { role: 'system', content: '', line: { type: 'notice', text: 'Cleared · new session' } },
+];
+furniture.forEach((e, i) => {
+  useChatStore.getState().applyEvent({
+    type: 'chat.message',
+    chatId: 'chat_furniture',
+    seq: i + 1,
+    ...e,
+  });
 });
 // `chat_system_context` (spec/02 § System-reminder disclosure): a turn carrying
 // a todo-edit reminder, re-sent after a restart with the restart reminder, then

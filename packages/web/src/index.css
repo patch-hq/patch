@@ -4144,12 +4144,6 @@ button.nav-row {
   border-top: 1px solid var(--line-soft);
   opacity: 0.5;
 }
-.call-summary-line {
-  align-self: center;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  padding: 4px 0;
-}
 /* Said in a call: an outline call icon in the gutter, outside the message. It
    hangs off the left edge of the bubble (user) or of the text (agent). */
 .msg.voice,
@@ -4623,38 +4617,6 @@ button.nav-row {
   background: var(--bg-soft);
 }
 
-/* A turn that FAILED (`chat.error`), rendered in the transcript at the seq the
-   reply would have taken (spec/12 § No fallbacks). Deliberately not a message
-   bubble: this is the app saying what went wrong, in the place you were waiting
-   for an answer. */
-.turn-error {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 4px 0;
-  padding: 10px 12px;
-  border: 1px solid var(--danger, #c0392b);
-  border-radius: 8px;
-  background: var(--danger-tint);
-  color: var(--danger);
-  font-size: 14px;
-}
-.turn-error-body {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.turn-error-action {
-  flex: none;
-  color: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-}
-.turn-error-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .turn-error-code {
   flex: none;
   opacity: 0.75;
@@ -4722,62 +4684,6 @@ button.nav-row {
   }
 }
 
-/* Background task completions (spec/14). A quiet row, not a bubble — it is the
-   layer underneath reporting, not a turn in the conversation. */
-.bg-task {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 4px 0;
-  padding: 8px 12px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--bg-soft);
-  font-size: var(--text-min);
-}
-.bg-task-badge {
-  flex: none;
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  color: var(--accent);
-}
-.bg-task-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.bg-task-meta {
-  flex: none;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
-/* The same badge on the quiet line a RAW `<task-notification>` renders as
-   (spec/14 § Background task completions). It sits inside a disclosure summary
-   that is already furniture-sized, so it shrinks to match rather than carrying
-   the card's own box. */
-.bg-task-line .bg-task-badge {
-  width: 14px;
-  height: 14px;
-  margin-right: 2px;
-}
-.bg-task-line .bg-task-badge svg {
-  width: 10px;
-  height: 10px;
-}
-/* The summary sentence is the row's whole point — let it take the width and
-   ellipsise rather than wrap the line into a block. */
-.bg-task-line .tool-summary-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* Live voice-note placeholder (the user, patch/todo.md — "Voice message should
    appear live."): the user's message bubble is up the instant they finish
@@ -5096,7 +5002,7 @@ button.nav-row {
   color: var(--ink-2);
   overflow: hidden;
 }
-.tool-call:hover:not(.compaction, .trigger, .system-context) {
+.tool-call:hover:not(.system-context) {
   border-color: var(--ink-3);
 }
 .tool-summary {
@@ -5556,85 +5462,12 @@ button.view-file-download {
   max-height: 70vh;
   background: #000;
 }
-/* spec/14 § Context compression, § Automations — transcript furniture, not a
-   tool call OR a user bubble: no panel fill, tighter, and muted, so a long
-   chat's compressions and job triggers recede rather than reading as another
-   row of agent activity (or, for `.trigger`, as something Tom typed). */
-.tool-call.compaction,
-.tool-call.trigger {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  max-width: none;
-  color: var(--ink-3);
-  /* Quieter than the reply, but above the legibility floor (--text-min). */
-  font-size: 15px;
-  margin: 4px 0;
-}
-.tool-call.compaction .tool-summary,
-.tool-call.trigger .tool-summary {
-  padding: 2px 10px;
-  gap: 8px;
-}
-.tool-call.compaction .tool-summary-text,
-.tool-call.trigger .tool-summary-text,
 .tool-call.system-context .tool-summary-text {
   color: inherit;
 }
-/* Hovering furniture shouldn't light up the way a tool call does. */
-.tool-call.compaction .tool-summary:hover,
-.tool-call.trigger .tool-summary:hover {
-  background: var(--bg-soft);
-}
-.tool-call.trigger .tool-summary {
-  text-align: left;
-}
-.tool-call.trigger .tool-summary-text {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.tool-call.compaction .tool-detail,
-.tool-call.trigger .tool-detail {
-  border-top: 0;
-  padding: 2px 10px 6px 22px;
-}
-/* One body style for every furniture row: message font, not the tool monospace. */
-.tool-call.compaction .tool-detail,
-.tool-call.trigger .tool-detail {
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
-  font-size: var(--text-min);
-  color: var(--ink-2);
-}
-/* A resolved goal: the target glyph and label take the goal colour so a win
-   reads as a win while the row stays collapsed furniture. */
-.tool-call.goal-met .goal-outcome-icon,
-.tool-call.goal-met .tool-summary-text {
-  color: var(--goal-met);
-}
-.tool-call.goal-met .tool-summary-text {
-  font-weight: 600;
-}
-.tool-call.goal-impossible .goal-outcome-icon {
-  color: var(--ink-3);
-}
-.goal-outcome-icon {
-  flex: 0 0 auto;
-}
-.tool-call.compaction .tool-detail code,
-.tool-call.trigger .tool-detail code {
-  font-family: inherit;
-  font-size: inherit;
-}
 /* spec/02 § System-reminder disclosure — what a turn actually saw beyond what
    it visibly typed, folded into the same quiet-furniture treatment as
-   `.compaction`/`.trigger`: collapsed by default, sits at the turn it
+   the quiet lines: collapsed by default, sits at the turn it
    affected, no colour or attention-grabbing. This is for verification when
    something looks off, not something read every time. */
 .system-context-group {
@@ -5714,21 +5547,6 @@ button.view-file-download {
   flex: 0 0 auto;
 }
 
-/* spec/02 § Per-turn process — a reply Claude Code wrote itself, shown quietly
-   and attributed so it never reads as the agent speaking. */
-.synthetic-notice {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 4px 0;
-  padding: 2px 10px;
-  color: var(--ink-3);
-  /* The same size as the other furniture rows (.tool-call.trigger). */
-  font-size: 15px;
-}
-.synthetic-notice-source {
-  font-weight: 500;
-}
 
 /* spec/14 § Message links — the Summarise icon next to a link, and the card
    its summary opens in. */
@@ -6315,7 +6133,7 @@ button.view-file-download {
 
 /* Flex children don't collapse margins the way block siblings do, so every
    entry's own trailing margin (`.msg`'s 28px turn separation, `.tool-call`'s
-   10px row gap, `.tool-call.compaction`'s 4px, etc.) used to ADD to
+   10px row gap, `.sysline-group`'s 16px, etc.) used to ADD to
    `.chat-stream`'s 40px bottom padding instead of being absorbed by it — the
    last entry sat up to 68px+ above the composer, and the gap changed size
    depending on which entry kind happened to end the chat (todo: "gap is too
@@ -21219,14 +21037,6 @@ button.set-row-open.vs-more-btn {
   margin-left: auto;
   color: var(--ink-3);
 }
-.host-line {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  margin: 12px 0;
-}
 .delivery-status.pending[data-waiting='true'] {
   opacity: 0.62;
 }
@@ -21464,6 +21274,109 @@ button.set-row-open.vs-more-btn {
   height: 1px;
   margin: 4px 0;
   background: var(--line-soft);
+
+/* Transcript lines (spec/14 § System lines): what Patch or the agent layer says
+   in a chat, one quiet row each. Tone colours the icon and label only. */
+.sysline-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 16px 0;
+}
+.sysline {
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--ink-3);
+  padding: 1px 0;
+}
+.sysline .sl-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.sysline .sl-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.sysline button.sl-main {
+  cursor: pointer;
+}
+.sysline svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 3.5px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sysline .sl-label {
+  min-width: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.sysline .sl-detail {
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.sysline .sl-chev {
+  width: 13px;
+  height: 13px;
+  margin: 5.5px 0 0 -2px;
+  opacity: 0.6;
+  transition: transform 0.12s;
+}
+.sysline .sl-chev.open {
+  transform: rotate(90deg);
+}
+.sysline .sl-action {
+  margin-left: 4px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.sysline .sl-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.sysline .sl-body {
+  margin: 2px 0 6px 26px;
+  font-size: var(--text-min);
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sysline .sl-body code {
+  font-family: inherit;
+  font-size: inherit;
+}
+.sysline.ok svg:first-child,
+.sysline.ok .sl-label {
+  color: var(--goal-met);
+}
+.sysline.warn svg:first-child {
+  color: var(--waiting);
+}
+.sysline.bad svg:first-child,
+.sysline.bad .sl-label {
+  color: var(--danger);
 }
 
 /* Waiting page (spec/14 § Waiting view) */
