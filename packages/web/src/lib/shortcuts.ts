@@ -265,9 +265,9 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     keys: '⌘ ⌥ ← / ⌘ ⌥ →',
     ids: ['prevTab', 'nextTab'],
     action: 'Previous / next tab',
-    scope: CHAT_VIEW,
+    scope: ANYWHERE,
   },
-  { keys: '⌘ \\', ids: ['splitPane'], action: 'Split pane', scope: CHAT_VIEW },
+  { keys: '⌘ \\', ids: ['splitPane'], action: 'Split pane', scope: ANYWHERE },
   { keys: '⌘ P', ids: ['filePicker'], action: 'File picker (project-wide)', scope: ANYWHERE },
   {
     keys: '⌘ ⇧ F',
@@ -526,21 +526,16 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
         handlers.onGlobalVoiceStart();
         return;
       }
-      // Panes and tabs (spec/14 § Keyboard shortcuts). Scoped to a chat view,
-      // but — unlike the chat-list chords above — NOT ceded to a focused text
-      // field: `scopeAllows`'s text-field exception exists so a field keeps
-      // its native editing keys, and none of these default chords collide with
-      // one. Going through it anyway would mean never firing in the ordinary
-      // case, since opening a chat puts the cursor straight into the composer
-      // (spec/14 § Composer).
+      // Panes and tabs (spec/14 § Keyboard shortcuts). Any tab is a tab, so these are not
+      // scoped to a chat view, and a focused text field does not cede them: none of these
+      // chords collide with a field's own editing keys, and opening a chat puts the cursor
+      // straight into the composer (spec/14 § Composer).
       if (is('prevTab')) {
-        if (!scope.isChatView) return;
         e.preventDefault();
         handlers.onPrevTab();
         return;
       }
       if (is('nextTab')) {
-        if (!scope.isChatView) return;
         e.preventDefault();
         handlers.onNextTab();
         return;
@@ -554,7 +549,6 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
         return;
       }
       if (is('splitPane')) {
-        if (!scope.isChatView) return;
         e.preventDefault();
         handlers.onSplitPane();
         return;
