@@ -52,6 +52,8 @@ export interface VoiceNoteState {
   transcript: string;
   /** Smoothed input level 0..1 for the waveform visualiser. */
   level: number;
+  /** True until the first audio frame has arrived: the mic is opening and nothing said yet is heard. */
+  starting: boolean;
   /** True once the user has released/⏎ and we're committing the turn. */
   sending: boolean;
   /**
@@ -200,6 +202,9 @@ interface VoiceState {
   /** Promote an in-flight PTT note to a sustained toggle session (tap gesture). */
   setNoteGesture(gesture: VoiceNoteGesture): void;
   setNoteTranscript(text: string): void;
+  setNoteListening(): void;
+  /** The first audio frame has arrived: the note is now listening. */
+  setNoteListening(): void;
   setNoteLevel(level: number): void;
   setNoteSending(sending: boolean): void;
   endNote(): void;
@@ -259,7 +264,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
 
   startNote(chatId, gesture, prefix = '') {
     set({
-      note: { chatId, gesture, transcript: '', level: 0, sending: false, prefix },
+      note: { chatId, gesture, transcript: '', level: 0, starting: true, sending: false, prefix },
     });
   },
   setNoteGesture(gesture) {
@@ -267,6 +272,9 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setNoteTranscript(text) {
     set((s) => (s.note ? { note: { ...s.note, transcript: text } } : {}));
+  },
+  setNoteListening() {
+    set((s) => (s.note ? { note: { ...s.note, starting: false } } : {}));
   },
   setNoteLevel(level) {
     set((s) => (s.note ? { note: { ...s.note, level } } : {}));

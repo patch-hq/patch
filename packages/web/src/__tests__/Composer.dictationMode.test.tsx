@@ -70,10 +70,13 @@ describe('composer dictation mode', () => {
     expect(onSend).toHaveBeenCalledWith('hello there', { dictated: true });
   });
 
-  it('shows a level bar that follows the mic while dictating, and none before', () => {
+  it('shows a level bar that follows the mic while dictating, and none before', async () => {
     mount();
     expect(screen.queryByTestId('dictation-level')).toBeNull();
     keepDictating();
+    await act(async () => {
+      await ready;
+    });
     expect(screen.getByTestId('dictation-level').getAttribute('data-level')).toBe('0.00');
     act(() => cb.onLevel?.(1));
     const loud = Number(screen.getByTestId('dictation-level').getAttribute('data-level'));
@@ -119,12 +122,35 @@ describe('composer dictation mode', () => {
     expect(screen.queryByText('Voice settings')).toBeNull();
   });
 
-  it('Keep dictating opens it and shows the status', () => {
+  it('Keep dictating opens it and shows the status', async () => {
     mount();
     keepDictating();
+    await act(async () => {
+      await ready;
+    });
     expect(factory).toHaveBeenCalledOnce();
     expect(screen.getByTestId('dictation-mode-status').textContent).toBe('Dictating…');
     expect(mic().getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('says Starting… with no level bar until the mic has delivered audio', async () => {
+    let heard!: () => void;
+    ready = new Promise<void>((r) => (heard = r));
+    mount();
+    keepDictating();
+    const status = screen.getByTestId('dictation-mode-status');
+    expect(status.textContent).toBe('Starting…');
+    expect(status.getAttribute('data-state')).toBe('starting');
+    expect(screen.queryByTestId('dictation-level')).toBeNull();
+    expect(mic().className).toContain('starting');
+    expect(mic().className).not.toContain('active');
+    await act(async () => {
+      heard();
+      await ready;
+    });
+    expect(screen.getByTestId('dictation-mode-status').textContent).toBe('Dictating…');
+    expect(screen.getByTestId('dictation-level')).toBeInTheDocument();
+    expect(mic().className).toContain('active');
   });
 
   it('cuts utterances at the pause set in Settings', () => {
@@ -152,9 +178,12 @@ describe('composer dictation mode', () => {
     expect(screen.queryByTestId('dictation-mode-status')).not.toBeNull();
   });
 
-  it('shows sending while a transcript is pending', () => {
+  it('shows sending while a transcript is pending', async () => {
     mount();
     keepDictating();
+    await act(async () => {
+      await ready;
+    });
     act(() => cb.onBusy(1));
     expect(screen.getByTestId('dictation-mode-status').getAttribute('data-state')).toBe(
       'transcribing',
