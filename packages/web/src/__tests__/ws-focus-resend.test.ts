@@ -7,6 +7,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { PatchWs } from '../api/ws.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { focusChat } from './helpers/focusChat.js';
 
 class FakeWS {
   static OPEN = 1;
@@ -52,10 +54,11 @@ describe('PatchWs — auth.ok resends the currently-open chat focus', () => {
   });
   afterEach(() => {
     useChatStore.getState()._reset();
+    useLayoutStore.getState()._reset();
   });
 
   it('resends chat.focus_change for the chat already open when the socket (re)authenticates', async () => {
-    useChatStore.setState({ activeChatId: 'c-open' });
+    focusChat('c-open');
     const ws = new PatchWs('ws://test/ws');
     ws.connect();
     await Promise.resolve();
@@ -66,7 +69,7 @@ describe('PatchWs — auth.ok resends the currently-open chat focus', () => {
   });
 
   it('resends chatId: null when no chat is open', async () => {
-    useChatStore.setState({ activeChatId: null });
+    focusChat(null);
     const ws = new PatchWs('ws://test/ws');
     ws.connect();
     await Promise.resolve();
@@ -82,7 +85,7 @@ describe('PatchWs — auth.ok resends the currently-open chat focus', () => {
   // while the chat moved on. The replay must be (re)asked AFTER the focus
   // frame so the live subscription is real.
   it('follows the held chat after the focus frame, so the subscription survives', async () => {
-    useChatStore.setState({ activeChatId: null });
+    focusChat(null);
     useChatStore.getState().hydrate([
       {
         chatId: 'c-held',

@@ -7,7 +7,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { loadTranscript, dropTranscript, setBranch, trimCache } from '../lib/transcriptCache.js';
 
 /**
- * What opening a chat does: claim it as the active one, tell the server it was
+ * What opening a chat does: mark it read, tell the server it was
  * opened (snooze Back, batch mode) and load its transcript. Returns the ref an
  * edit uses to say "I moved the chat onto this branch myself".
  */
@@ -17,28 +17,22 @@ export function useChatOpen(
   focused: boolean,
   snoozeRecords: readonly SnoozeRecord[] | undefined,
 ): { editedToBranchRef: MutableRefObject<string | null> } {
-  const setActiveChat = useChatStore((s) => s.setActiveChat);
+  const markRead = useChatStore((s) => s.markRead);
   const pushError = useUiStore((s) => s.pushError);
   const cachedBranch = useRef<string | null>(null);
   const editedToBranchRef = useRef<string | null>(null);
   const activeBranchId = useChatStore((s) => s.branchGraphs[chatId]?.activeBranchId ?? null);
 
-  // Only the focused pane may claim the singular "chat you are looking at"
-  // (sidebar highlight, voice focus-follow).
+  // A turn that finished while the window was hidden shows its green dot; it
+  // clears when the window is visible again.
   useEffect(() => {
-    if (!focused) return;
-    setActiveChat(chatId);
-    // A turn that finished while the tab was hidden shows its green dot; it
-    // clears when the tab is visible again, which setActiveChat's mark-read does.
+    markRead(chatId);
     const onVisibility = (): void => {
-      if (!document.hidden) setActiveChat(chatId);
+      if (!document.hidden) markRead(chatId);
     };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      setActiveChat(null);
-    };
-  }, [chatId, focused, setActiveChat]);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [chatId, markRead]);
 
   // Opening a snoozed-back chat clears Back for its whole set (the host does it).
   const backSetId = backRecord(snoozeRecords)?.setId ?? null;

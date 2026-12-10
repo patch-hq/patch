@@ -2,6 +2,7 @@
 // a visible tab, a bottom-nav row for the page in the focused tab. Nothing is read
 // from the URL or from `chatStore.activeChatId` (spec/14 § Sidebar §7).
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { JSX } from 'react';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
@@ -114,7 +115,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
   it('does not light a chat row because chatStore.activeChatId is still set', () => {
     // The Jobs "Edit" skill link sets it to drive the editor rail while a job is shown.
     useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
-    useChatStore.getState().setActiveChat('r1');
+    focusChat('r1');
     openRef({ kind: 'jobs' });
     mount();
     expect(screen.getByTestId('chat-row-r1')).not.toHaveClass('active');

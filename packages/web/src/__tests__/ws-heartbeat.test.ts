@@ -2,6 +2,7 @@
 // every 10s while foregrounded. This test exercises the timer cadence + the
 // document-visibility pause/resume contract.
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PatchWs, HEARTBEAT_INTERVAL_MS, HEARTBEAT_LIVENESS_TIMEOUT_MS } from '../api/ws.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -225,7 +226,7 @@ describe('PatchWs history cursor (I1-d1/d2)', () => {
         lastUpdated: 1,
       },
     ]);
-    useChatStore.getState().setActiveChat('c-cold');
+    focusChat('c-cold');
     const ws = new PatchWs('ws://test/ws');
     ws.connect();
     await Promise.resolve();

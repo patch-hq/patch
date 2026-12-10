@@ -28,7 +28,9 @@ import {
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
 import { loadCredential, decodeSurfaceClaims } from '../lib/credential.js';
+import { focusedChatId, visibleChatIds } from '../model/select.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { saveEvents } from '../lib/transcriptCache.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -267,10 +269,17 @@ export class PatchWs {
     // or moved to the top elsewhere), change what this surface follows; the
     // server hears about it with `feed.follow`.
     this.storeUnsub?.();
-    this.storeUnsub = useChatStore.subscribe((now, prev) => {
-      if (now.activeChatId !== prev.activeChatId || now.chats !== prev.chats)
+    const unsubChats = useChatStore.subscribe((now, prev) => {
+      if (now.chats !== prev.chats) this.scheduleFollowSync();
+    });
+    const unsubLayout = useLayoutStore.subscribe((now, prev) => {
+      if (now.root !== prev.root || now.focusedGroupId !== prev.focusedGroupId)
         this.scheduleFollowSync();
     });
+    this.storeUnsub = () => {
+      unsubChats();
+      unsubLayout();
+    };
   }
 
   close(): void {
@@ -433,9 +442,10 @@ export class PatchWs {
     if (this.resyncTimer !== null) return;
     this.resyncTimer = window.setInterval(() => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-      const { activeChatId, chats } = useChatStore.getState();
-      if (activeChatId === null || statusOf(chats[activeChatId]) !== 'running') return;
-      this.requestHistory(activeChatId, { force: true });
+      const { chats } = useChatStore.getState();
+      for (const chatId of visibleChatIds(useLayoutStore.getState())) {
+        if (statusOf(chats[chatId]) === 'running') this.requestHistory(chatId, { force: true });
+      }
     }, RUNNING_RESYNC_MS);
   }
 
@@ -528,9 +538,8 @@ export class PatchWs {
    * following is what subscribes this socket to it.
    */
   private followIds(): Set<string> {
-    const { chats, timelines, activeChatId } = useChatStore.getState();
-    const ids = new Set<string>();
-    if (activeChatId !== null) ids.add(activeChatId);
+    const { chats, timelines } = useChatStore.getState();
+    const ids = new Set(visibleChatIds(useLayoutStore.getState()));
     for (const chatId of Object.keys(chats)) {
       if ((timelines[chatId]?.length ?? 0) > 0) ids.add(chatId);
     }
@@ -912,7 +921,7 @@ export class PatchWs {
       // Resend this surface's currently-open chat: a reconnect starts the
       // server's record afresh. `null` when nothing is open is itself the
       // state to announce, not a no-op to skip.
-      this.send({ type: 'chat.focus_change', chatId: useChatStore.getState().activeChatId });
+      this.send({ type: 'chat.focus_change', chatId: focusedChatId(useLayoutStore.getState()) });
       // The hub reads `chatId: null` as "unsubscribe from everything" and
       // clears this socket's watched chats. Resume the feed now that the focus
       // frame is behind us: it re-subscribes every held chat and catches each

@@ -1,6 +1,9 @@
+import { focusChat } from './helpers/focusChat.js';
+import { chat, group, layout, split } from './layoutFixtures.js';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { rowsOf, rowsStateOf } from '@patch/wire/rows';
 import { useChatStore } from '../stores/chatStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveBadge } from '../stores/types.js';
 
@@ -27,6 +30,7 @@ describe('uiStore column-width persistence', () => {
 describe('chatStore reducer', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useLayoutStore.getState()._reset();
     // The read watermark now persists to localStorage so a page reload restores
     // read rows. Clear it between cases so a persisted watermark from one test
     // (e.g. a markRead at seq 5) doesn't seed the next test's hydrate.
@@ -1176,7 +1180,8 @@ describe('chatStore reducer', () => {
     useChatStore
       .getState()
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    useChatStore.getState().setActiveChat('c1'); // open it
+    focusChat('c1');
+    useChatStore.getState().markRead('c1'); // the chat's route does this when it opens
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
     // A post-open history read raises lastSeq while the chat is active — must
     // stay read, not flip to done.
@@ -1190,9 +1195,26 @@ describe('chatStore reducer', () => {
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
   });
 
+  it('events keep every visible chat read, in any group, and no other', () => {
+    const store = useChatStore.getState();
+    for (const chatId of ['a', 'b', 'hidden'])
+      store.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '~/p' });
+    useLayoutStore
+      .getState()
+      .load(
+        layout(
+          split('s', 'row', group('g1', [chat('a'), chat('hidden')]), group('g2', [chat('b')])),
+          'g1',
+        ),
+      );
+    for (const chatId of ['a', 'b', 'hidden'])
+      store.applyEvent({ type: 'chat.message', chatId, role: 'assistant', content: 'x', seq: 3 });
+    const badge = (id: string) => deriveBadge(useChatStore.getState().chats[id]!);
+    expect([badge('a'), badge('b'), badge('hidden')]).toEqual(['read', 'read', 'done']);
+  });
+
   it('a chat finishing while its tab is backgrounded still goes done, not read', () => {
-    // The route that owns `activeChatId` only unmounts on navigation — it
-    // stays mounted (and `activeChatId` stays pointed at it) while the tab or
+    // A chat on screen stays on screen while the tab or
     // window is merely backgrounded (phone locked, switched app, occluded
     // desktop window). Without a visibility check, every event the still-"active"
     // chat received while nobody was looking — including the one that finished
@@ -1201,7 +1223,8 @@ describe('chatStore reducer', () => {
     useChatStore
       .getState()
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    useChatStore.getState().setActiveChat('c1'); // open it while visible
+    focusChat('c1');
+    useChatStore.getState().markRead('c1');
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
 
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
@@ -1236,8 +1259,9 @@ describe('chatStore reducer', () => {
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('done');
 
     // Visit it — marks read and persists the watermark to localStorage.
-    useChatStore.getState().setActiveChat('c1');
-    useChatStore.getState().setActiveChat(null);
+    focusChat('c1');
+    useChatStore.getState().markRead('c1');
+    focusChat(null);
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
     expect(JSON.parse(localStorage.getItem('patch.readState.v1')!)['c1']).toBe(7);
 
@@ -2053,19 +2077,6 @@ describe('chatStore reducer', () => {
     s.failDelivery('c1', 'does-not-exist');
     s.retryDelivery('c1', 'does-not-exist');
     expect(useChatStore.getState().timelines['c1']).toBe(before);
-  });
-
-  it('removeChat clears activeChatId only when it points at the removed chat', () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '~/p' });
-    s.setActiveChat('c2');
-    // Removing an unrelated chat leaves activeChatId untouched.
-    s.removeChat('c1');
-    expect(useChatStore.getState().activeChatId).toBe('c2');
-    // Removing the active chat clears it.
-    s.removeChat('c2');
-    expect(useChatStore.getState().activeChatId).toBeNull();
   });
 
   it('an unvisited unread chat stays unread across a reload (no auto-mark-read)', () => {

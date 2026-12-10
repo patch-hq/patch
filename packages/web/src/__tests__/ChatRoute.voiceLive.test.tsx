@@ -7,6 +7,7 @@
 // This file covers the RENDER half: a message entry flagged `transcribing` must
 // render a visible live placeholder (not be dropped by the empty-content guard).
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -36,7 +37,7 @@ describe('ChatRoute — live voice-note (transcribing) bubble', () => {
     const chatId = 'c-vn';
     // A voice note committed but not yet transcribed: empty content, transcribing.
     useChatStore.getState().addTranscribingMessage(chatId, 'VN1', '/x/folder');
-    useChatStore.getState().setActiveChat(chatId);
+    focusChat(chatId);
 
     renderChat(chatId);
 
@@ -49,7 +50,7 @@ describe('ChatRoute — live voice-note (transcribing) bubble', () => {
     const chatId = 'c-vn2';
     useChatStore.getState().addTranscribingMessage(chatId, 'VN2', '/x/folder');
     useChatStore.getState().resolveTranscription(chatId, 'VN2', 'check the oven');
-    useChatStore.getState().setActiveChat(chatId);
+    focusChat(chatId);
 
     renderChat(chatId);
 

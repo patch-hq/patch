@@ -121,7 +121,6 @@ describe('ChatRoute — Skill tool call', () => {
         }),
       ).toBeDefined();
     });
-    expect(useChatStore.getState().activeChatId).toBe('c1');
   });
 
   it('shows the reason instead of a link when the skill lives outside the chat folder', async () => {

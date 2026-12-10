@@ -75,7 +75,7 @@ export function ChatRoute({
 }: {
   ws: PatchWs | null;
   chatId: string;
-  /** Only the focused group's active tab claims the chat the user is looking at. */
+  /** The focused group's tab: it alone clears snooze Back, counts towards a batch and draws the remote-call banner. */
   focused: boolean;
   /** A search result's jump target, carried on the tab. */
   initialSeq: number | null;

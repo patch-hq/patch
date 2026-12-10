@@ -4,6 +4,7 @@
 // was empty, which took the image down with it (ChatRoute § empty-message
 // guard). spec/14 § Composer — attachments render inline.
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -40,7 +41,7 @@ describe('ChatRoute — image-only message', () => {
     };
     // Empty content + one image attachment (a pasted image, no typed text).
     useChatStore.getState().addLocalMessage(chatId, '', 'L1', '/x/folder', [img]);
-    useChatStore.getState().setActiveChat(chatId);
+    focusChat(chatId);
 
     renderChat(chatId);
 
@@ -59,7 +60,7 @@ describe('ChatRoute — image-only message', () => {
       kind: 'image',
     };
     useChatStore.getState().addLocalMessage(chatId, '', 'L2', '/x/folder', [img]);
-    useChatStore.getState().setActiveChat(chatId);
+    focusChat(chatId);
 
     renderChat(chatId);
 

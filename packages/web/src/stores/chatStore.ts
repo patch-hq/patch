@@ -15,7 +15,9 @@ import {
 } from './types.js';
 import { refreshArtifact } from '../lib/artifactRefresh.js';
 import { loadReadState, resetReadWatermark, saveReadWatermark } from '../lib/readState.js';
+import { visibleChatIds } from '../model/select.js';
 import { clearComposerDraft } from './composerDraftStore.js';
+import { useLayoutStore } from './layoutStore.js';
 import { optimisticActions, type OptimisticActions } from './chat/optimistic.js';
 import { emptyHistory, historyActions, type HistoryState } from './chat/history.js';
 import { permissionActions, type PermissionActions } from './chat/permissions.js';
@@ -47,7 +49,6 @@ interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
   branchGraphs: Record<string, { activeBranchId: string; branches: ChatBranch[] }>;
   /** A side thread's own permission request, keyed `${chatId}::${branchId}`; the main transcript draws only the active track. */
   sideThreadPermissions: Record<string, PendingPermission[]>;
-  activeChatId: string | null;
   /** Chat ids the reducer remembers across batches (retracted spawns, rostered chats, settled turns). */
   ledger: Ledger;
   /** Per-chat event timeline for the main panel. */
@@ -74,7 +75,6 @@ interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
   applyEvent(event: WireEvent): void;
   /** Apply a run of events in order as a single commit. */
   applyEvents(events: WireEvent[]): void;
-  setActiveChat(chatId: string | null): void;
   /** Seed an optimistic row for a chat with no first message yet. No-op if it exists. */
   ensureChat(chatId: string, folder: string): void;
   markRead(chatId: string): void;
@@ -112,7 +112,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
   ledger: emptyLedger(),
   branchGraphs: {},
   sideThreadPermissions: {},
-  activeChatId: null,
   timelines: {},
   queueRefusal: null,
   toolRunSummaries: {},
@@ -191,15 +190,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const state = get();
     const d = reduceEvents(state, events);
     if (!d) return;
-    // The chat being viewed is read, but only while the tab is visible, or a finished turn would skip its `done` dot.
-    const active = state.activeChatId !== null ? d.chats[state.activeChatId] : undefined;
-    if (
-      active &&
-      active.lastReadSeq < active.lastSeq &&
-      (typeof document === 'undefined' || !document.hidden)
-    ) {
-      d.chats[active.chatId] = { ...active, lastReadSeq: active.lastSeq };
-      saveReadWatermark(active.chatId, active.lastSeq);
+    // Chats on screen are read, but only while the window is visible, or a finished turn would skip its `done` dot.
+    if (typeof document === 'undefined' || !document.hidden) {
+      for (const chatId of visibleChatIds(useLayoutStore.getState())) {
+        const row = d.chats[chatId];
+        if (row && row.lastReadSeq < row.lastSeq) {
+          d.chats[chatId] = { ...row, lastReadSeq: row.lastSeq };
+          saveReadWatermark(chatId, row.lastSeq);
+        }
+      }
     }
     set({
       chats: reuseUnchangedRows(state.chats, d.chats),
@@ -212,11 +211,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ledger: d.ledger,
     });
     for (const url of d.republished) refreshArtifact(url);
-  },
-
-  setActiveChat(chatId) {
-    set({ activeChatId: chatId });
-    if (chatId !== null) get().markRead(chatId);
   },
 
   ensureChat(chatId, folder) {
@@ -309,9 +303,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     clearComposerDraft(chatId);
     const { [chatId]: _row, ...restChats } = get().chats;
     const { [chatId]: _tl, ...restTimelines } = get().timelines;
-    const next: Partial<ChatState> = { chats: restChats, timelines: restTimelines };
-    if (get().activeChatId === chatId) next.activeChatId = null;
-    set(next as ChatState);
+    set({ chats: restChats, timelines: restTimelines });
   },
 
   retractChat(chatId) {
@@ -329,7 +321,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       branchGraphs: {},
       ...emptyHistory(),
       sideThreadPermissions: {},
-      activeChatId: null,
       timelines: {},
       queueRefusal: null,
       toolRunSummaries: {},

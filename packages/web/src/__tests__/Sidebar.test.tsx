@@ -1,3 +1,4 @@
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -127,7 +128,7 @@ function selectUnreadView(): void {
 function attend(chatId: string | null): void {
   if (chatId === null) useLayoutStore.getState()._reset();
   else openRef(chat(chatId));
-  useChatStore.getState().setActiveChat(chatId);
+  focusChat(chatId);
 }
 
 describe('Sidebar', () => {

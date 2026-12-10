@@ -1,6 +1,7 @@
 // spec/14 § Pads — the web half: the Pads page, a Pad card in the transcript, a
 // Pad open in a tab, New Pad, and the screen capture.
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -241,7 +242,7 @@ describe('PadPane', () => {
 describe('NewPadPage', () => {
   beforeEach(() => {
     store().load(layout(group('g1', [{ kind: 'newPad', chatId: 'c1' }], 0, ['np']), 'g1'));
-    useChatStore.getState().setActiveChat('c1');
+    focusChat('c1');
     vi.spyOn(api, 'padLibrary').mockResolvedValue({
       apps: [
         {

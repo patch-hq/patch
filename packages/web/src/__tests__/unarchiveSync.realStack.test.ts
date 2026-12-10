@@ -5,6 +5,7 @@
 // and chat store over a real socket; the phone is a wire client doing what the
 // phone app sends.
 
+import { focusChat } from './helpers/focusChat.js';
 import './helpers/nodeEncoding.js';
 import { describe, it, expect, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
@@ -167,7 +168,6 @@ describe('the web app while the phone unarchives a chat and chats in it', () => 
       'web holds the chat',
     );
     expect(seqs(chatId)).toEqual(recordSeqs(h, chatId));
-    expect(useChatStore.getState().activeChatId).toBeNull();
 
     // A reconnect resumes from what the web holds: nothing lost, nothing twice.
     const before = seqs(chatId);
@@ -205,7 +205,7 @@ describe('the web app while the phone unarchives a chat and chats in it', () => 
     useChatStore.getState().mergeChats((archived.json() as { chats: never[] }).chats);
     useChatStore.getState().patchRow(chatId, { status: 'active' });
     web!.send({ type: 'chat.archive_request', chatId, archived: false } as WireEvent);
-    useChatStore.getState().setActiveChat(chatId);
+    focusChat(chatId);
     web!.requestHistory(chatId);
     web!.send({ type: 'chat.input', chatId, message: 'from the desk', localId: 'W1' } as WireEvent);
 

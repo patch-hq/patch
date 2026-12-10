@@ -1,6 +1,7 @@
 // "Send answer and snooze" is a snooze like any other: the open chat leaves the
 // list, so its tab closes (spec/04 § Snooze, same path as the sheet).
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -96,7 +97,7 @@ describe('Send answer and snooze', () => {
         ],
       },
     }));
-    useChatStore.getState().setActiveChat('c1');
+    focusChat('c1');
     openRef(chat('c1'));
     const ws = { send: vi.fn(), requestReplay() {}, requestHistory() {} } as never;
     render(

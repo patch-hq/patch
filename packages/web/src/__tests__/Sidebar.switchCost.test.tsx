@@ -2,6 +2,7 @@
 // hand every row the open chat's id, so each switch re-rendered every row —
 // seconds on an account with thousands of chats.
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -52,10 +53,10 @@ describe('Sidebar — switching chats', () => {
         <Sidebar />
       </MemoryRouter>,
     );
-    act(() => useChatStore.getState().setActiveChat('c0'));
+    act(() => focusChat('c0'));
     expect(container.querySelectorAll('.sb-row').length).toBeGreaterThanOrEqual(ROWS);
     titleRenders.count = 0;
-    act(() => useChatStore.getState().setActiveChat('c1'));
+    act(() => focusChat('c1'));
     expect(titleRenders.count).toBeLessThanOrEqual(4);
   });
 });
