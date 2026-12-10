@@ -1,0 +1,120 @@
+// The job editor's working copy. It is the stored Job minus the fields the
+// server owns, in the same shapes the wire uses, so there is no second
+// representation to translate. `base` keeps the loaded job: whatever the form
+// does not show stays on the server untouched because a save only sends what
+// changed against it.
+
+import type { Job, JobAction, JobGate, JobTrigger, Queueing, RunWindow } from '@patch/wire/jobs';
+import { parseDateRangeFromFilter } from '../../../lib/jobDateRangeFilter.js';
+
+export interface JobDates {
+  /** ISO 8601, or null for no lower bound. */
+  start: string | null;
+  stop: string | null;
+}
+
+/** Fields a copy of a job carries into create without the editor ever showing them. */
+export type JobCarry = Partial<Pick<Job, 'autonomyPrompt' | 'oneOff' | 'wakeHost'>>;
+
+export interface JobDraft {
+  /** The job this draft was loaded from; null for a job that does not exist yet. */
+  base: Job | null;
+  name: string;
+  /** '' is ungrouped. */
+  group: string;
+  enabled: boolean;
+  trigger: JobTrigger;
+  /** UI only: what the schedule box holds. '' means untouched; never sent. */
+  schedule: { text: string };
+  dates: JobDates;
+  /** The JSONata remainder once `dates` is lifted out; '' is none. */
+  filter: string;
+  action: JobAction;
+  gate: JobGate | null;
+  window: RunWindow | null;
+  concurrency: number | null;
+  timeoutMinutes: number | null;
+  queueing: Queueing | null;
+  carry: JobCarry;
+}
+
+export const NEW_JOB_ID = 'new';
+
+export function draftFromJob(job: Job): JobDraft {
+  const { start, stop, remainder } = parseDateRangeFromFilter(job.filter);
+  return {
+    base: job,
+    name: job.name,
+    group: job.group ?? '',
+    enabled: job.enabled,
+    trigger: job.trigger,
+    schedule: { text: '' },
+    dates: { start, stop },
+    filter: remainder ?? '',
+    action: job.action,
+    gate: job.gate ?? null,
+    window: job.window ?? null,
+    concurrency: job.concurrency ?? null,
+    timeoutMinutes: job.timeoutMinutes ?? null,
+    queueing: job.queueing ?? null,
+    carry: {},
+  };
+}
+
+export function newDraft(
+  init: Partial<Omit<JobDraft, 'base'>> & Pick<JobDraft, 'action'>,
+): JobDraft {
+  return {
+    base: null,
+    name: '',
+    group: '',
+    enabled: true,
+    trigger: { type: 'cron', expression: '0 9 * * *' },
+    schedule: { text: '' },
+    dates: { start: null, stop: null },
+    filter: '',
+    gate: null,
+    window: null,
+    concurrency: null,
+    timeoutMinutes: null,
+    queueing: null,
+    carry: {},
+    ...init,
+  };
+}
+
+/** A new job that starts as a copy of `job`. */
+export function duplicateDraft(job: Job): JobDraft {
+  const { autonomyPrompt, oneOff, wakeHost } = job;
+  return {
+    ...draftFromJob(job),
+    base: null,
+    name: `${job.name} copy`,
+    carry: {
+      ...(autonomyPrompt !== undefined ? { autonomyPrompt } : {}),
+      ...(oneOff !== undefined ? { oneOff } : {}),
+      ...(wakeHost !== undefined ? { wakeHost } : {}),
+    },
+  };
+}
+
+export function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every(
+    (k) =>
+      k in b && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
+  );
+}
+
+/** Unsaved changes. The schedule text is a view of the trigger, not data. */
+export function isDirty(draft: JobDraft, fresh?: JobDraft): boolean {
+  const from = draft.base ? draftFromJob(draft.base) : fresh;
+  if (!from) throw new Error('isDirty: a new job needs the draft it started from');
+  const { schedule: _a, ...mine } = draft;
+  const { schedule: _b, ...theirs } = from;
+  return !deepEqual(mine, theirs);
+}
