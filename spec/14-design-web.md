@@ -86,8 +86,6 @@ Dragging the sidebar's divider narrower than the full sidebar can go (below 140p
 
 Below 768px the sidebar is a drawer rather than a column. Reopened at that width it is drawn over the chat panel, which keeps the full width of the window, and it is capped to most of the window's width so the chat stays visible behind it. A dimmed backdrop covers the chat panel while the drawer is open; tapping it closes the drawer, as does the sidebar's own collapse chevron. The sidebar is not drag-resizable while it is a drawer — its divider is not drawn.
 
-The chat bar's action row (§ Chat bar) collapses into a single menu button once its own width can't fit every icon cleanly, rather than shrinking the icons or widening the header.
-
 ## Groups
 
 The area right of the sidebar is a tree of groups, side by side or stacked, nested as deep as the user splits it. A group is a row of tabs above the content of its active tab (§ Panes and tabs). Groups are not tied to chats: any tab can sit in any group, and a chat is one kind of tab. Every group is drawn as a card: a 1px border, rounded corners and a small gap between neighbours. The focused group's border is tinted with the accent; clicking in a group, or opening anything into it, focuses it. A split on the same axis as the one it sits in adds a sibling rather than nesting, so repeated splits read as one row or column.
@@ -1078,7 +1076,7 @@ What remains: opening the document from a chat link/card; full-screen mode's tab
 The first row of a chat tab's content, 44px on one vertical centre-line. The chat's name and status badge live on its tab, not here. Left to right:
 
 - Where — the folder basename, then the host name, separated by `·` (full folder path on hover). A segment is drawn only where its value is known, together with its separator; the line is absent when neither is known and for special threads (Manager / Speakers). A pill naming what the chat is parked on (`Needs your approval`, `Needs your answer`, `Needs you: sign in`; inline indigo pill with `!`) follows, only while the server says the chat is waiting on the user — the same `--permission` indigo the sidebar's `permission` badge uses, because it is the same state. `working` has no mark here: the sidebar badge and the transcript's "Thinking…" dots already say it. On the Manager, a settings gear (labelled "Manager settings", opens Settings → Manager) and the reach switch follow.
-- Tool buttons, on the right — Files, Browser and Terminal, each toggling that tool's tab (§ Opening things) and lit while open. They show icon and label, and collapse to icons alone when the bar is narrow.
+- Tool buttons, on the right — Files, Browser and Terminal, each toggling that tool's tab (§ Opening things) and lit while open. They show icon and label, and drop their labels in a group narrower than about 640px.
 - Read everything aloud — a toggle.
 - Archive / unarchive — toggles `archived` (`04-chats-and-folders.md` § Chat model); the tooltip carries `⌘ ⌥ A`. While the chat is archived the icon reads as active and names Unarchive. Regular chats only. Archiving the chat on screen moves the tab on (§ Opening things).
 - More (`⋯`) — an anchored menu, dismissing on click-off and Esc. For a regular chat: Tools (opens the Tools sidebar for this chat, § Tools panel), Set goal…, Loop or wake…, Threads (when the chat has side threads, § Side threads panel), Zen mode, Copy chat ID, Snooze (opens the Snooze sheet, § Snooze sheet; on a snoozed chat it reads `Unsnooze` and acts directly), Hide, Move to… (a dialog: host, then folder there; it opens the new linked chat's draft on the new-chat screen — `04-chats-and-folders.md` § Moving to another host) and Delete (danger colour) last, a recoverable soft-delete. A special thread has no Archive, Snooze, Hide, Move or Delete and gains Clear context (`06-threads-manager-speakers.md` § Session rotation), so the menu stays the one door to Tools.
@@ -1087,7 +1085,7 @@ A chat is renamed from its tab's right-click menu. Opening a chat in a new windo
 
 Usage does not appear in the bar. Its stable home is the composer's context ring beside Send/Stop: the ring is always present, drawn as a gauge — a solid track that fills clockwise, with the percentage said beside it (`?` when the window is not yet known, `–` before the host has measured the chat; the track is empty and never dashed, since a dashed circle reads as a loading spinner) — and opens the usage popover in either state. The popover lists each shared account once, without a host name; where several hosts have read an account's usage, it shows the freshest reading. A host is only the reader of that shared account, never part of its identity.
 
-The bar's own width decides what it keeps: the where-line truncates first, and once the actions cannot fit every icon cleanly they are replaced with the `⋯` menu, which then lists them by name, rather than shrinking the icons.
+The where-line truncates first; the tool buttons drop their labels when the group is narrower than about 640px.
 
 Removed from the bar entirely: New chat (the sidebar's `+ New chat` and `⌘ N` / `⌘ ⇧ N` remain the way to start one), Pin (still on the sidebar row's right-click menu, § Row context menu), and Call (moved to the composer, § Composer).
 
