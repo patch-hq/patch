@@ -2,6 +2,7 @@
 // § Pause): new shared settings an older server's snapshot does not carry.
 
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD } from '../src/silero-vad.js';
 import { handsFreeSpeechSettings } from '../src/smart-turn.js';
 import { AudioSessionStartEvent, HANDS_FREE_FOLLOW_UP_CHOICES } from '../src/audio.js';
 import {
@@ -101,8 +102,8 @@ describe('hands-free follow-up window', () => {
     };
     expect(handsFreeSpeechSettings({})).toEqual({
       turnComplete: 0.5,
-      vadThreshold: 0.5,
-      minSpeechMs: 250,
+      vadThreshold: DEFAULT_VAD_THRESHOLD,
+      minSpeechMs: DEFAULT_MIN_SPEECH_MS,
     });
     const settings = handsFreeSpeechSettings({
       directCallTurnComplete: 0.7,

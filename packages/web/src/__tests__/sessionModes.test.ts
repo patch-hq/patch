@@ -2,6 +2,7 @@
 // toggle must reach the open session rather than reopening it, and an utterance
 // the host heard but did not send must not be echoed into the chat.
 
+import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD } from '@patch/wire/silero-vad';
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import {
   startVoiceCall,
@@ -103,7 +104,11 @@ describe('call modes', () => {
 
   it('carries the account’s direct-call speech settings so the host ends utterances as a direct call does', async () => {
     await startVoiceCall('c1', 'hands-free');
-    expect(lastOpts?.speech).toEqual({ turnComplete: 0.5, vadThreshold: 0.5, minSpeechMs: 250 });
+    expect(lastOpts?.speech).toEqual({
+      turnComplete: 0.5,
+      vadThreshold: DEFAULT_VAD_THRESHOLD,
+      minSpeechMs: DEFAULT_MIN_SPEECH_MS,
+    });
     endVoiceCall();
     usePreferencesStore.setState({
       preferences: {
