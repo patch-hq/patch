@@ -214,6 +214,7 @@ describe('direct call runtime', () => {
         },
       },
       turn: { label: 'Smart Turn', probability: async () => 0.9 },
+      vad: fakeVad(),
     };
     const call = startDirectCall(
       engines,
