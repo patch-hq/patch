@@ -20,13 +20,18 @@ import {
   DirectSttChoice,
   DirectTtsChoice,
 } from '@patch/wire/direct-call';
-import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
-import { compactModelLabel } from '@patch/wire';
 import {
-  MIN_SPEECH_MS_CHOICES,
-  VAD_THRESHOLD_CHOICES,
-  directCallVadSettings,
-} from '@patch/wire/silero-vad';
+  CALL_ROW,
+  CHATS_OWN_AGENT,
+  type CatalogProvider,
+  type SliderControl,
+} from '@patch/wire/audio';
+import {
+  DIRECT_CALL_VAD_THRESHOLD_MAX,
+  DIRECT_CALL_VAD_THRESHOLD_MIN,
+  compactModelLabel,
+} from '@patch/wire';
+import { MIN_SPEECH_MS_CHOICES, directCallVadSettings } from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import type { AccountPreferences, LinkedDevice } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
@@ -38,6 +43,7 @@ import {
   catalogText,
   refreshVoiceCatalog,
   SoundControls,
+  SoundSlider,
   useVoiceCatalog,
 } from './VoiceAgentSection';
 
@@ -303,6 +309,16 @@ export function DirectCallRows({
   );
 }
 
+const VAD_THRESHOLD_SLIDER: SliderControl = {
+  kind: 'slider',
+  key: 'directCallVadThreshold',
+  label: 'Speech threshold',
+  default: 0.5,
+  min: DIRECT_CALL_VAD_THRESHOLD_MIN,
+  max: DIRECT_CALL_VAD_THRESHOLD_MAX,
+  step: 0.05,
+};
+
 /**
  * How a direct call tells speech from noise (spec/07 § Direct calls): Silero
  * VAD's speech probability threshold, and the least speech that counts. Absent
@@ -318,14 +334,12 @@ export function DirectCallSpeechRows({
   return (
     <>
       <Row title="Speech sensitivity threshold" testID="direct-vad-threshold-row" stack>
-        <Chips
-          options={VAD_THRESHOLD_CHOICES}
-          selected={String(threshold) as (typeof VAD_THRESHOLD_CHOICES)[number]}
-          testIDPrefix="direct-vad-threshold"
-          labelPrefix="Speech threshold"
-          onSelect={(c) =>
-            void patchShared('Speech threshold', { directCallVadThreshold: Number(c) })
-          }
+        <SoundSlider
+          control={VAD_THRESHOLD_SLIDER}
+          value={threshold}
+          disabled={false}
+          testID="direct-vad-threshold"
+          onCommit={(n) => void patchShared('Speech threshold', { directCallVadThreshold: n })}
         />
       </Row>
       <Row title="Shortest speech that counts" testID="direct-vad-min-speech-row" stack>

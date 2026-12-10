@@ -18,14 +18,14 @@ import {
   DirectSttChoice,
   DirectTtsChoice,
 } from '@patch/wire/direct-call';
-import {
-  MIN_SPEECH_MS_CHOICES,
-  VAD_THRESHOLD_CHOICES,
-  directCallVadSettings,
-} from '@patch/wire/silero-vad';
+import { MIN_SPEECH_MS_CHOICES, directCallVadSettings } from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
-import { compactModelLabel } from '@patch/wire';
+import {
+  DIRECT_CALL_VAD_THRESHOLD_MAX,
+  DIRECT_CALL_VAD_THRESHOLD_MIN,
+  compactModelLabel,
+} from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { patchShared } from './sharedWrite.js';
 import { useDevices } from './DevicesPage.js';
@@ -303,6 +303,43 @@ export function DirectCallRows(): JSX.Element {
   return <Steps report={report} />;
 }
 
+function VadThresholdSlider({
+  value,
+  disabled,
+}: {
+  value: number;
+  disabled: boolean;
+}): JSX.Element {
+  const [draft, setDraft] = useState<number | null>(null);
+  const shown = draft ?? value;
+  const commit = (): void => {
+    if (draft === null) return;
+    setDraft(null);
+    if (draft !== value) void patchShared('speech threshold', { directCallVadThreshold: draft });
+  };
+  return (
+    <span className="set-slider">
+      <input
+        type="range"
+        min={DIRECT_CALL_VAD_THRESHOLD_MIN}
+        max={DIRECT_CALL_VAD_THRESHOLD_MAX}
+        step={0.05}
+        value={shown}
+        disabled={disabled}
+        aria-label="Speech threshold"
+        data-testid="direct-vad-threshold"
+        onChange={(e) => setDraft(Number(e.target.value))}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        onBlur={commit}
+      />
+      <span className="set-unit" data-testid="direct-vad-threshold-label">
+        {shown.toFixed(2)}
+      </span>
+    </span>
+  );
+}
+
 /**
  * How a direct call tells speech from noise (spec/07 § Direct calls): Silero VAD's
  * speech probability threshold, and the least speech that counts. Absent is
@@ -321,17 +358,7 @@ export function DirectCallSpeechRows(): JSX.Element {
         testid="direct-vad-threshold-row"
         className="stack set-row-choices"
       >
-        <Pills
-          label="Speech threshold"
-          options={VAD_THRESHOLD_CHOICES}
-          labels={Object.fromEntries(VAD_THRESHOLD_CHOICES.map((c) => [c, c]))}
-          value={String(threshold) as (typeof VAD_THRESHOLD_CHOICES)[number]}
-          disabled={!loaded}
-          testid="direct-vad-threshold"
-          onChange={(next) =>
-            void patchShared('speech threshold', { directCallVadThreshold: Number(next) })
-          }
-        />
+        <VadThresholdSlider value={threshold} disabled={!loaded} />
       </Row>
       <Row
         title="Shortest speech that counts"
