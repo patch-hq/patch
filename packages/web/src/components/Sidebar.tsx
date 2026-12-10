@@ -107,6 +107,7 @@ import {
   type SidebarGrouping,
 } from '../lib/chatGroups.js';
 import { navigateAfterArchive } from '../lib/archiveNav.js';
+import { confirmArchive } from '../lib/confirmArchive.js';
 import { isNearScrollBottom } from '../lib/scrollPaging.js';
 import { searchableQuery, searchHitPath } from '../lib/chatSearch.js';
 import { ChatSearchField, ChatSearchResults, SearchMatchLine } from './ChatSearch.js';
@@ -135,7 +136,7 @@ import { useChatBadge } from './ChatStatusBadge.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { NewChatSplit } from './NewChatSplit.js';
 import { isRunning, isSnoozed } from '../stores/types.js';
-import { count, plural } from '@patch/wire';
+import { count, goalSetOpen, goalTitle, plural } from '@patch/wire';
 
 // How long a row's badge must be QUIET before we show its new value.
 const BADGE_SETTLE_MS = 250;
@@ -2084,7 +2085,8 @@ const ChatRowView = memo(function ChatRowView({
   // Includes the unread-notification lift (spec/09 § Notification log), shared
   // with every other surface through `useChatBadge`.
   const badge = useSettledBadge(row);
-  const goalMet = row.goal === null && row.lastGoal?.outcome === 'met';
+  const goalSet = row.goalSet;
+  const goalMet = goalSet?.phase === 'met';
   const hostLabel = useAmbiguousHostLabel(row);
   // The server's status in words (spec/05 § Chat status), shared with the phone and the CLI.
   const serverLabel = chatStatusLabel(row.chatStatus);
@@ -2161,8 +2163,9 @@ const ChatRowView = memo(function ChatRowView({
   // The row's management actions. Each is a plain no-argument function so the
   // hover tool and the right-click menu item run exactly the same code — the
   // two affordances can never drift apart into two behaviours.
-  function applyArchive(): void {
+  async function applyArchive(): Promise<void> {
     const next = !archived; // archived rows un-archive; active rows archive.
+    if (next && !(await confirmArchive([row]))) return;
     if (next) navigateAfterArchive(navigate, [row.chatId]);
     useChatStore.getState().patchRow(row.chatId, { status: next ? 'archived' : 'active' });
     void api.archiveChat(row.chatId, next).catch((err) => {
@@ -2184,7 +2187,7 @@ const ChatRowView = memo(function ChatRowView({
     // Don't navigate into the chat — this is a sidebar-only management action.
     e.preventDefault();
     e.stopPropagation();
-    applyArchive();
+    void applyArchive();
   }
 
   // E4: the sidebar pin control toggles pinned state — optimistic flip + REST
@@ -2288,28 +2291,6 @@ const ChatRowView = memo(function ChatRowView({
       useUiStore
         .getState()
         .pushError(errorCopy.failed('rename'), { detail: (err as Error).message });
-    });
-  }
-
-  // Set / edit / clear the chat goal — the same REST mutation as `/goal` and the
-  // chat header's "Set goal". The input is seeded with the current goal; empty
-  // clears it. Optimistic, reverting + toasting on failure (NO FALLBACK).
-  async function applySetGoal(): Promise<void> {
-    const value = await useUiStore.getState().prompt({
-      title: 'Set goal',
-      initialValue: row.goal ?? '',
-      confirmLabel: 'Set goal',
-    });
-    if (value === null) return;
-    const next = value.trim() === '' ? null : value.trim();
-    const previous = row.goal ?? null;
-    if (next === previous) return;
-    useChatStore.getState().setGoal(row.chatId, next);
-    void api.setGoal(row.chatId, next).catch((err) => {
-      useChatStore.getState().setGoal(row.chatId, previous);
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('set goal'), { detail: (err as Error).message });
     });
   }
 
@@ -2434,9 +2415,9 @@ const ChatRowView = memo(function ChatRowView({
       },
       {
         id: 'set-goal',
-        label: row.goal ? 'Edit goal' : 'Set goal',
+        label: goalSetOpen(row.goalSet) ? 'Edit goal' : 'Set goal',
         icon: <Target size={14} aria-hidden />,
-        run: () => void applySetGoal(),
+        run: () => useUiStore.getState().openGoalEditor({ chatId: row.chatId }),
       },
       ...(snoozed
         ? []
@@ -2663,14 +2644,18 @@ const ChatRowView = memo(function ChatRowView({
           extra sibling, so a sibling marker gets auto-placed into the name's
           cell and shoves `.name` into an implicit next row. Only a goal row
           takes the nested shape — an ordinary row keeps the plain text node. */}
-        {row.goal !== null || goalMet ? (
+        {goalSetOpen(row.goalSet) || goalMet ? (
           <span className="name has-marks">
             <span className="name-text">{title}</span>
             <span
               className={goalMet ? 'goal-marker is-met' : 'goal-marker'}
               data-testid={`goal-marker-${row.chatId}`}
               data-goal-state={goalMet ? 'met' : 'working'}
-              title={goalMet ? `Goal met: ${row.lastGoal?.condition}` : `Goal: ${row.goal}`}
+              title={
+                goalSet
+                  ? `Goal: ${goalTitle(goalSet.goals[Math.min(goalSet.current, goalSet.goals.length - 1)]!)}`
+                  : undefined
+              }
             >
               <Target size={12} aria-label={goalMet ? 'goal met' : 'working toward a goal'} />
             </span>
@@ -3166,25 +3151,27 @@ function bulkContextItems(chatIds: string[], navigate: (to: string) => void): Co
 function archiveSelected(chatIds: string[], navigate: (to: string) => void): void {
   if (chatIds.length === 0) return;
   const ui = useUiStore.getState();
-  void ui
-    .confirm({
+  const chats = useChatStore.getState().chats;
+  void confirmArchive(
+    chatIds.map((id) => chats[id]),
+    {
       title: 'Archive chats',
       message: `Archive ${chatIds.length} selected ${plural(chatIds.length, 'chat')}? ${plural(chatIds.length, 'It moves', 'They move')} to Archived (restore ${plural(chatIds.length, 'it', 'any of them')} individually).`,
       confirmLabel: 'Archive',
-    })
-    .then((ok) => {
-      if (!ok) return;
-      const store = useChatStore.getState();
-      navigateAfterArchive(navigate, chatIds);
-      for (const chatId of chatIds) {
-        store.patchRow(chatId, { status: 'archived' });
-        void api.archiveChat(chatId, true).catch((err) => {
-          useChatStore.getState().patchRow(chatId, { status: 'active' });
-          ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
-        });
-      }
-      useSelectionStore.getState().clear();
-    });
+    },
+  ).then((ok) => {
+    if (!ok) return;
+    const store = useChatStore.getState();
+    navigateAfterArchive(navigate, chatIds);
+    for (const chatId of chatIds) {
+      store.patchRow(chatId, { status: 'archived' });
+      void api.archiveChat(chatId, true).catch((err) => {
+        useChatStore.getState().patchRow(chatId, { status: 'active' });
+        ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
+      });
+    }
+    useSelectionStore.getState().clear();
+  });
 }
 
 /**
@@ -3223,27 +3210,25 @@ function deleteSelected(chatIds: string[]): void {
 function archiveProject(name: string, rows: ChatRow[], navigate: (to: string) => void): void {
   if (rows.length === 0) return;
   const ui = useUiStore.getState();
-  void ui
-    .confirm({
-      title: 'Archive project',
-      message: `Archive the "${name}" project? ${plural(rows.length, 'Its 1 chat moves', `Its ${rows.length} chats move`)} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
-      confirmLabel: 'Archive',
-    })
-    .then((ok) => {
-      if (!ok) return;
-      const store = useChatStore.getState();
-      navigateAfterArchive(
-        navigate,
-        rows.map((c) => c.chatId),
-      );
-      for (const c of rows) {
-        store.patchRow(c.chatId, { status: 'archived' });
-        void api.archiveChat(c.chatId, true).catch((err) => {
-          store.patchRow(c.chatId, { status: 'active' });
-          ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
-        });
-      }
-    });
+  void confirmArchive(rows, {
+    title: 'Archive project',
+    message: `Archive the "${name}" project? ${plural(rows.length, 'Its 1 chat moves', `Its ${rows.length} chats move`)} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
+    confirmLabel: 'Archive',
+  }).then((ok) => {
+    if (!ok) return;
+    const store = useChatStore.getState();
+    navigateAfterArchive(
+      navigate,
+      rows.map((c) => c.chatId),
+    );
+    for (const c of rows) {
+      store.patchRow(c.chatId, { status: 'archived' });
+      void api.archiveChat(c.chatId, true).catch((err) => {
+        store.patchRow(c.chatId, { status: 'active' });
+        ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
+      });
+    }
+  });
 }
 
 /**
@@ -3261,25 +3246,23 @@ function archiveAllInProject(
   const rows = chatsInProject(Object.values(useChatStore.getState().chats), folder, hostId);
   if (rows.length === 0) return;
   const ui = useUiStore.getState();
-  void ui
-    .confirm({
-      title: 'Archive all in project',
-      message: `Archive ALL ${count(rows.length, 'chat')} in "${name}", including any pinned and snoozed ones? ${plural(rows.length, 'It moves', 'They move')} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
-      confirmLabel: 'Archive all',
-    })
-    .then((ok) => {
-      if (!ok) return;
-      const store = useChatStore.getState();
-      navigateAfterArchive(
-        navigate,
-        rows.map((c) => c.chatId),
-      );
-      for (const c of rows) {
-        store.patchRow(c.chatId, { status: 'archived' });
-        void api.archiveChat(c.chatId, true).catch((err) => {
-          store.patchRow(c.chatId, { status: 'active' });
-          ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
-        });
-      }
-    });
+  void confirmArchive(rows, {
+    title: 'Archive all in project',
+    message: `Archive ALL ${count(rows.length, 'chat')} in "${name}", including any pinned and snoozed ones? ${plural(rows.length, 'It moves', 'They move')} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
+    confirmLabel: 'Archive all',
+  }).then((ok) => {
+    if (!ok) return;
+    const store = useChatStore.getState();
+    navigateAfterArchive(
+      navigate,
+      rows.map((c) => c.chatId),
+    );
+    for (const c of rows) {
+      store.patchRow(c.chatId, { status: 'archived' });
+      void api.archiveChat(c.chatId, true).catch((err) => {
+        store.patchRow(c.chatId, { status: 'active' });
+        ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
+      });
+    }
+  });
 }

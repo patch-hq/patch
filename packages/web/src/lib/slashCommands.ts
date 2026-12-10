@@ -13,6 +13,7 @@ import type { ChatRow } from '../stores/types.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { parseClearCommand } from './clearCommand.js';
 import { parseEffortCommand } from './effortCommand.js';
+import { setGoal } from '../components/goal/setGoal.js';
 import { parseGoalCommand } from './goalCommand.js';
 import { matchJob, parseJobCommand } from './jobCommand.js';
 import { draftLinkedChat, linkedChatError } from './linkedChat.js';
@@ -26,6 +27,8 @@ export interface SlashContext {
   row: ChatRow | undefined;
   ws: PatchWs | null;
   navigate: NavigateFunction;
+  /** Sends `message` as a turn, as if typed. */
+  send(message: string): void;
 }
 
 const NO_MATCH = Symbol('no-match');
@@ -65,21 +68,24 @@ const COMMANDS: SlashCommand[] = [
     },
   ),
 
-  // /goal <text> sets the goal and still sends <text> as the turn; bare /goal clears it and sends nothing.
+  // /goal <text> opens the editor on the text; confirming sets the goal and sends the text as the turn.
+  // A bare /goal clears it and sends nothing.
   command(
     (m) => {
       const p = parseGoalCommand(m);
       return p.isGoal ? p : null;
     },
-    (p, { chatId, row }) => {
-      const prev = row?.goal ?? null;
-      const { setGoal } = useChatStore.getState();
-      setGoal(chatId, p.goal);
-      void api.setGoal(chatId, p.goal).catch((err: unknown) => {
-        setGoal(chatId, prev);
-        toast(errorCopy.failed('set goal'), (err as Error).message);
+    (p, { chatId, send }) => {
+      if (p.goal === null) {
+        void setGoal(chatId, null);
+        return p.message === '' ? undefined : { send: p.message };
+      }
+      const { message } = p;
+      useUiStore.getState().openGoalEditor({
+        chatId,
+        text: p.goal,
+        onConfirmed: () => message !== '' && send(message),
       });
-      if (p.message !== '') return { send: p.message };
     },
   ),
 

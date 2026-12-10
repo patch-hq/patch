@@ -69,7 +69,7 @@ function seed(resumeAt: number | null, block: Partial<import('@patch/wire').Owed
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
-      goal: null,
+      goalSet: null,
       reminder: null,
     },
   ]);

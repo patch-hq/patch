@@ -41,9 +41,7 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     lastReadSeq: 0,
     lastSeq: 0,
     preview: null,
-    goal: null,
-    goalProgress: null,
-    lastGoal: null,
+    goalSet: null,
     reminder: null,
     statusSummary: null,
     statusKind: null,
@@ -121,26 +119,26 @@ describe('archiving the open chat moves you on', () => {
     cleanup();
   });
 
-  it('the header archive icon opens the next chat down the list', () => {
+  it('the header archive icon opens the next chat down the list', async () => {
     seedThree();
     renderAt('r2', <ChatHeader row={row({ chatId: 'r2', lastUpdated: 200 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(loc.pathname).toBe('/chats/r3');
+    await waitFor(() => expect(loc.pathname).toBe('/chats/r3'));
     expect(useChatStore.getState().chats['r2']?.status).toBe('archived');
   });
 
-  it('archiving the last chat in the list goes back up to the one above', () => {
+  it('archiving the last chat in the list goes back up to the one above', async () => {
     seedThree();
     renderAt('r3', <ChatHeader row={row({ chatId: 'r3', lastUpdated: 100 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(loc.pathname).toBe('/chats/r2');
+    await waitFor(() => expect(loc.pathname).toBe('/chats/r2'));
   });
 
-  it('archiving the only chat leaves you on a new chat', () => {
+  it('archiving the only chat leaves you on a new chat', async () => {
     useChatStore.getState().hydrate([row({ chatId: 'r1' })]);
     renderAt('r1', <ChatHeader row={row({ chatId: 'r1' })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(loc.pathname).toBe('/chats/new');
+    await waitFor(() => expect(loc.pathname).toBe('/chats/new'));
   });
 
   it('unarchiving stays put', () => {
@@ -152,19 +150,19 @@ describe('archiving the open chat moves you on', () => {
     expect(loc.pathname).toBe('/chats/r1');
   });
 
-  it('the sidebar row archive button moves you on when it is the open chat', () => {
+  it('the sidebar row archive button moves you on when it is the open chat', async () => {
     seedThree();
     renderAt('r1', <Sidebar />);
     fireEvent.click(screen.getByTestId('archive-btn-r1'));
-    expect(loc.pathname).toBe('/chats/r2');
+    await waitFor(() => expect(loc.pathname).toBe('/chats/r2'));
   });
 
-  it('archiving some OTHER chat from its sidebar row leaves you where you are', () => {
+  it('archiving some OTHER chat from its sidebar row leaves you where you are', async () => {
     seedThree();
     renderAt('r1', <Sidebar />);
     fireEvent.click(screen.getByTestId('archive-btn-r3'));
+    await waitFor(() => expect(useChatStore.getState().chats['r3']?.status).toBe('archived'));
     expect(loc.pathname).toBe('/chats/r1');
-    expect(useChatStore.getState().chats['r3']?.status).toBe('archived');
   });
 
   it('a bulk archive skips past every chat it is archiving', async () => {
@@ -237,7 +235,7 @@ describe('archiving the open chat moves you on', () => {
       expect(loc.pathname).toBe('/chats/gone');
     });
 
-    it('an archive made here navigates once, not twice', () => {
+    it('an archive made here navigates once, not twice', async () => {
       seedThree();
       renderAt(
         'r2',
@@ -247,7 +245,7 @@ describe('archiving the open chat moves you on', () => {
         </>,
       );
       fireEvent.click(screen.getByTestId('action-archive'));
-      expect(loc.pathname).toBe('/chats/r3');
+      await waitFor(() => expect(loc.pathname).toBe('/chats/r3'));
       expect(navigations).toBe(2); // the initial entry + one move
     });
   });

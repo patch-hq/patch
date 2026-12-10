@@ -5,8 +5,6 @@ import { Link } from 'react-router-dom';
 import {
   hasTaskNotification,
   parseBackgroundTaskNotice,
-  parseGoalAppeal,
-  parseGoalOutcome,
   taskNotificationSummary,
   type BackgroundTaskNotice,
 } from '@patch/wire';
@@ -21,15 +19,13 @@ import { ASK_USER_QUESTION } from '../../lib/askUserQuestion.js';
 import { QuestionCard } from '../../components/QuestionCard.js';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { ArtifactCard } from './MessageAttachments.js';
+import { GoalEventLine, GoalTurnLine } from './GoalEventLine.js';
 import { MessageEntry } from './MessageEntry.js';
 import {
   AgentReturnLine,
   CallReplyCard,
   CompactionLine,
   FromChatCard,
-  GoalAppealLine,
-  GoalOutcomeLine,
-  GoalTriggerLine,
   HandoffLinkLine,
   HookTriggerLine,
   JobTriggerLine,
@@ -141,7 +137,7 @@ export const TimelineEntry = memo(function TimelineEntry({
   /** The attempt the pager is parked on; absent = the last. */
   attemptAt?: number;
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
-}): JSX.Element {
+}): JSX.Element | null {
   // A completion notice reported by the layer underneath is its own entry, not a system message the reader has to decode.
   if (entry.kind === 'message' && entry.role === 'system') {
     // A reply Claude Code wrote itself, not the agent.
@@ -202,11 +198,6 @@ export const TimelineEntry = memo(function TimelineEntry({
     }
     const notice = parseBackgroundTaskNotice(entry.content ?? '');
     if (notice) return <BackgroundTaskEntry notice={notice} />;
-    // A goal resolving met/impossible marks the transcript with a quiet system-role row rather than a new agent turn.
-    const goalOutcome = parseGoalOutcome(entry.content ?? '');
-    if (goalOutcome) return <GoalOutcomeLine outcome={goalOutcome} />;
-    const goalAppeal = parseGoalAppeal(entry.content ?? '');
-    if (goalAppeal) return <GoalAppealLine appeal={goalAppeal} />;
   }
   // A task completion still wrapped in its raw block (the host lifts it only on the live path) gets the quiet-line treatment.
   if (
@@ -249,6 +240,10 @@ export const TimelineEntry = memo(function TimelineEntry({
     const agentReturn = parseAgentReturn(entry.content ?? '');
     if (agentReturn) return <AgentReturnLine agentReturn={agentReturn} />;
   }
+  // The turn that starts a goal is its row; a nudge or a question turn says nothing the `checked` row has not.
+  if (entry.kind === 'message' && entry.role === 'user' && entry.goalTrigger) {
+    return entry.goalTrigger.kind === 'started' ? <GoalTurnLine entry={entry} /> : null;
+  }
   // Anything else the host started on its own (self-wake, sweep nudge, todo advancing) is system input too, not a user bubble.
   if (entry.kind === 'message' && entry.role === 'user' && entry.origin === 'machine') {
     return <JobTriggerLine entry={entry} />;
@@ -256,10 +251,8 @@ export const TimelineEntry = memo(function TimelineEntry({
   if (entry.kind === 'message' && entry.role === 'user' && entry.hookTrigger) {
     return <HookTriggerLine entry={entry} />;
   }
-  // A `not_met` resubmit, the same quiet-furniture treatment as a hook's `block` (it IS one, functionally).
-  if (entry.kind === 'message' && entry.role === 'user' && entry.goalTrigger) {
-    return <GoalTriggerLine entry={entry} />;
-  }
+  if (entry.kind === 'goal_event' && entry.goalEvent)
+    return <GoalEventLine event={entry.goalEvent} />;
   if (entry.kind === 'message') {
     return (
       <MessageEntry

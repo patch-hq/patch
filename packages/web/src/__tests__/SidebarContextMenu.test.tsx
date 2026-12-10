@@ -6,6 +6,7 @@
 // row and the chat header already have, and that it opens, closes and is
 // operable from the keyboard.
 
+import { goalSetOf } from './goalFixtures.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -172,18 +173,12 @@ describe('sidebar row context menu', () => {
     });
   });
 
-  it('Set goal prompts seeded with the current goal and sets it optimistically', async () => {
-    useChatStore.getState().hydrate([rowFixture({ goal: 'old goal' })]);
-    const spy = vi.spyOn(api, 'setGoal').mockResolvedValue(undefined as never);
+  it('Edit goal opens the goal editor on the chat', () => {
+    useChatStore.getState().hydrate([rowFixture({ goalSet: goalSetOf('old goal') })]);
     renderSidebar();
     rightClick(screen.getByTestId('chat-row-c1'));
     fireEvent.click(screen.getByText('Edit goal'));
-    const input = (await screen.findByTestId('prompt-input')) as HTMLInputElement;
-    expect(input.value).toBe('old goal');
-    fireEvent.change(input, { target: { value: ' new goal ' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(spy).toHaveBeenCalledWith('c1', 'new goal'));
-    expect(useChatStore.getState().chats['c1']?.goal).toBe('new goal');
+    expect(useUiStore.getState().goalEditor).toEqual({ chatId: 'c1' });
   });
 
   it('archives through the SAME path as the hover tool, and closes', async () => {
@@ -236,7 +231,7 @@ describe('sidebar row context menu', () => {
   });
 
   it('Snooze until done snoozes a chat that has a goal until complete at once', async () => {
-    useChatStore.getState().hydrate([rowFixture({ goal: 'ship it' })]);
+    useChatStore.getState().hydrate([rowFixture({ goalSet: goalSetOf('ship it') })]);
     const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
     renderSidebar();
 

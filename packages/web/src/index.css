@@ -11931,51 +11931,230 @@ main.empty-state p {
 .goal-icon-met {
   color: var(--goal-met);
 }
-.goal-edit-input {
-  width: 100%;
-  margin: 4px 0 12px;
-  padding: 8px 10px;
-  font: inherit;
-  font-size: 15px;
-  color: var(--ink-1, var(--ink-2));
-  background: var(--bg-1, transparent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  resize: vertical;
+.status-row[data-phase='needs_you'] .status-pill {
+  color: var(--amber);
+  border-color: var(--amber);
+  background: var(--amber-tint);
+}
+.g-seq,
+.g-seq .sub,
+.g-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.g-seq {
+  gap: 8px;
+}
+.g-seq > li,
+.g-list li,
+.g-seq .sub li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.g-seq > li {
+  color: var(--ink);
+}
+.g-seq .m,
+.g-list .m {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  color: var(--ink-3);
+}
+.g-seq .sub {
+  margin: 6px 0 2px;
+  gap: 4px;
+  color: var(--ink-3);
+}
+.g-seq .sub li.done .m {
+  color: var(--goal-met);
+}
+.g-seq .sub li.needs_you,
+.g-seq .sub li.needs_you .m,
+.g-list li.ask .m {
+  color: var(--amber);
+}
+.g-foot {
+  margin-top: 10px;
+  color: var(--ink-3);
+}
+.g-foot .status-link {
+  margin-left: 8px;
 }
 
-/* Goal editor: follow-on goals and the two cadences under the goal text. */
-.goal-then-row,
-.goal-cadence {
+/* Goal editor (spec/04 § Goals): the modal, the snooze step and the job editor share it. */
+.goal-edit-modal {
+  width: 90%;
+  max-width: 560px;
+  max-height: 86vh;
+  overflow: auto;
+}
+.ge-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ge-form h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.ge {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 600px;
+}
+.ge .gc {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+.gc-top {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
+  gap: 10px;
 }
-.goal-then-index,
-.goal-cadence-label {
-  flex: 0 0 64px;
+.gc-top .sp {
+  flex: 1;
+}
+.gc-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg-soft);
   color: var(--ink-2);
   font-size: var(--text-min);
 }
-.goal-then-input {
+.gc-tg {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.gc-tg button {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.gc-tg button.on {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.gc-x {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.gc-t {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 1px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink);
+  resize: none;
+  field-sizing: content;
+}
+.gc[data-kind='prose'] .gc-t {
+  min-height: 68px;
+}
+.gc-t::placeholder {
+  color: var(--ink-3);
+}
+.gc-cl {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gc-cl li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+  color: var(--ink-2);
+}
+.gc-cl .bx {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 4px;
+}
+.gc-cl input {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px;
+  border: 0;
+  outline: 0;
+  background: transparent;
   font: inherit;
   color: var(--ink);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
 }
-.goal-then-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 12px;
+.gc-cl li.new {
+  color: var(--ink-3);
 }
-.goal-cadence select,
-.goal-cadence input {
+.gc-cl li.new .bx {
+  border-style: dashed;
+}
+.ge-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.ge-more:hover {
+  color: var(--accent);
+}
+.ge-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.ge-opt {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.ge-opt > .l {
+  padding-top: 6px;
+  color: var(--ink-3);
+}
+.ge-opt select,
+.ge-cadence input {
   padding: 5px 8px;
   font: inherit;
   color: var(--ink);
@@ -11983,8 +12162,24 @@ main.empty-state p {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
 }
-.goal-cadence input {
+.ge-cadence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ge-cadence input {
   width: 72px;
+}
+.ge-opts .hint {
+  margin-top: 6px;
+  max-width: 380px;
+  color: var(--ink-3);
+}
+.ge-form .foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* ---------- Inline click-to-edit text (goal bar, task rows) ---------- */
@@ -17687,23 +17882,6 @@ select.permission-mode.is-pending {
   gap: 14px;
   padding: 4px 16px 8px;
 }
-.snooze-goal {
-  width: 100%;
-  min-height: 96px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-soft);
-  color: var(--ink);
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.5;
-  resize: none;
-}
-.snooze-goal:focus {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: -1px;
-}
 .snooze-foot {
   display: flex;
   justify-content: flex-end;
@@ -20023,59 +20201,62 @@ a.drop-target,
   width: 100%;
   max-width: 780px;
   box-sizing: border-box;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas: 'body actions';
-  align-items: center;
-  gap: 8px 16px;
-  padding: 14px 16px;
+}
+.ny {
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
   background: var(--bg-elevated);
-  border: 1px solid var(--accent-soft);
-  border-radius: var(--radius);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
 }
-.needs-you-bar .ask-human-icon {
-  display: none;
+.ny-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 6px;
+  font-weight: 600;
+  color: var(--amber);
 }
-.needs-you-bar .ask-human-body {
-  grid-area: body;
-  padding: 0;
+.ny-head > span:first-child {
+  white-space: nowrap;
+}
+.ny-head .src {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.ny .g-list {
+  gap: 6px;
+  padding: 2px 16px 12px;
   max-height: 40vh;
   overflow-y: auto;
 }
-.needs-you-bar .ask-human-why {
-  color: var(--accent-strong);
-  font-weight: 600;
-  margin-bottom: 2px;
+.ny-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 10px;
 }
-.needs-you-bar .ask-human-task {
-  color: var(--ink);
+.ny-actions .sp {
+  flex: 1;
 }
-.needs-you-bar .ask-human-actions {
-  grid-area: actions;
-  margin: 0;
-}
-.needs-you-bar .ask-human-done {
-  padding: 6px 14px;
-  background: transparent;
-  border-color: var(--line);
+.ny-actions .b {
+  padding: 5px 12px;
+  font: inherit;
   color: var(--ink-2);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
 }
-.needs-you-bar .ask-human-done.needs-you-primary {
+.ny-actions .b.pri {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: transparent;
   color: var(--bg-elevated);
 }
 @media (max-width: 640px) {
   .needs-you-wrap {
     padding: 0 12px;
-  }
-  .needs-you-bar {
-    grid-template-columns: 1fr;
-    grid-template-areas: 'body' 'actions';
-  }
-  .needs-you-bar .ask-human-actions {
-    justify-content: flex-end;
   }
 }
 .delegate-actions {

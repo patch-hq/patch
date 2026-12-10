@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { Fragment, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { type GoalAppealNotice, type GoalOutcomeNotice, errorCopy } from '@patch/wire';
+import { errorCopy } from '@patch/wire';
 import { systemMessageSummary } from '../../lib/systemMessageSummary';
 import { draftLinkedChat, linkedChatError } from '../../lib/linkedChat.js';
 import { type AgentReturn, type CallReply, type ChatSend } from '@patch/wire';
@@ -10,7 +10,7 @@ import { useChatStore } from '../../stores/chatStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { Markdown } from '../../components/Markdown.js';
-import { Phone, Target } from 'lucide-react';
+import { Phone } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { compactionFigures } from '@patch/wire/rows';
 import { approvalWord } from '../../lib/approvalModes.js';
@@ -270,57 +270,6 @@ export function HookTriggerLine({ entry }: { entry: ChatEventEntry }): JSX.Eleme
       variant="trigger"
       summary={names.length > 0 ? `Hook blocked — ${names}` : 'Hook blocked'}
       detail={<code>{entry.content ?? ''}</code>}
-    />
-  );
-}
-
-// A `not_met` resubmit, the SAME collapsed-furniture treatment as a hook's `block` (it is one, functionally).
-export function GoalTriggerLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
-  const reason = entry.goalTrigger?.reason ?? '';
-  return (
-    <ToolDisclosure
-      testid="goal-trigger"
-      variant="trigger"
-      summary={reason.length > 0 ? `Goal not met — ${reason}` : 'Goal not met'}
-      detail={<code>{entry.content ?? ''}</code>}
-    />
-  );
-}
-
-// A goal resolving met/impossible: no turn to attach to (the host never resubmits either of these).
-export function GoalOutcomeLine({ outcome }: { outcome: GoalOutcomeNotice }): JSX.Element {
-  const label = outcome.outcome === 'met' ? 'Goal met' : 'Goal impossible';
-  return (
-    <ToolDisclosure
-      testid="goal-outcome"
-      variant={outcome.outcome === 'met' ? 'trigger goal-met' : 'trigger goal-impossible'}
-      badge={
-        <Target
-          size={14}
-          className="goal-outcome-icon"
-          aria-label={outcome.outcome === 'met' ? 'goal met' : 'goal impossible'}
-        />
-      }
-      summary={label}
-      detail={<code>{outcome.reason}</code>}
-    />
-  );
-}
-
-// The agent disputing a goal ruling, and the judge's answer: quiet rows that expand to the argument or the judge's reason.
-export function GoalAppealLine({ appeal }: { appeal: GoalAppealNotice }): JSX.Element {
-  const label =
-    appeal.result === 'appealed'
-      ? 'Goal ruling appealed'
-      : appeal.result === 'accepted'
-        ? 'Appeal accepted'
-        : 'Appeal rejected';
-  return (
-    <ToolDisclosure
-      testid="goal-appeal"
-      variant="trigger"
-      summary={label}
-      detail={<code>{appeal.reason}</code>}
     />
   );
 }

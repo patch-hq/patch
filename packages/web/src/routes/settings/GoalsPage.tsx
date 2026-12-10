@@ -1,17 +1,20 @@
 // Settings → Goals (spec/14 § `/settings` details — Goals, spec/04 § Goals):
-// how a chat's goal is judged and when it gives up on an agent that will not do
-// the work. Account-wide: the judge runs on each chat's own host, which takes
+// how a chat's goal is judged. Account-wide: the judge runs on each chat's own host, which takes
 // these from the shared settings.
 
 import type { JSX } from 'react';
-import { GOAL_STRINGENCIES, GOAL_STRINGENCY_LABELS, errorCopy } from '@patch/wire';
+import {
+  GOAL_STRICTNESS_LABELS,
+  GOAL_STRINGENCIES,
+  errorCopy,
+  strictnessFromSetting,
+} from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useModelOptions } from './modelOptions.js';
 import { Group, Row, SettingsPage } from './ui.js';
 import { PromptRow } from './PromptRow.js';
 import { patchShared } from './sharedWrite.js';
-import { PositiveNumberInput } from './PositiveNumberInput.js';
 
 export function GoalsPage(): JSX.Element {
   const preferences = usePreferencesStore((s) => s.preferences);
@@ -27,11 +30,7 @@ export function GoalsPage(): JSX.Element {
   };
 
   return (
-    <SettingsPage
-      title="Goals"
-      intro="How a chat's goal is judged, and when it stops pushing."
-      testid="settings-goals-page"
-    >
+    <SettingsPage title="Goals" intro="How a chat's goal is judged." testid="settings-goals-page">
       <Group label="Goals" testid="settings-goals-group">
         <Row title="Judge model">
           <select
@@ -49,7 +48,7 @@ export function GoalsPage(): JSX.Element {
           </select>
           <span className="set-unit">judges every chat, whatever model the chat runs</span>
         </Row>
-        <Row title="Stringency">
+        <Row title="Default judge">
           <select
             aria-label="Goal judge stringency"
             value={preferences.goalStringency}
@@ -59,21 +58,10 @@ export function GoalsPage(): JSX.Element {
           >
             {GOAL_STRINGENCIES.map((n) => (
               <option key={n} value={n}>
-                {n} · {GOAL_STRINGENCY_LABELS[n]}
+                {n} · {GOAL_STRICTNESS_LABELS[strictnessFromSetting(n)].label}
               </option>
             ))}
           </select>
-        </Row>
-        <Row title="Stop after">
-          <PositiveNumberInput
-            integer
-            ariaLabel="Refusals in a row before a goal stops pushing"
-            value={preferences.goalRefusalLimit}
-            disabled={!loaded}
-            testid="goal-refusal-limit"
-            onCommit={(next) => write({ goalRefusalLimit: next })}
-          />
-          <span className="set-unit">refusals in a row</span>
         </Row>
         <PromptRow
           id="goal-judge"

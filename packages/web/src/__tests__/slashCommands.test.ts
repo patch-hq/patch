@@ -14,13 +14,14 @@ const ctx = (over: Partial<SlashContext> = {}): SlashContext => ({
   row: undefined,
   ws: { send, history: { reset: vi.fn() } } as never,
   navigate: vi.fn(),
+  send: vi.fn(),
   ...over,
 });
 
 beforeEach(() => {
   setGoal.mockReset().mockResolvedValue(undefined);
   send.mockReset();
-  useUiStore.setState({ errors: [] } as never);
+  useUiStore.setState({ errors: [], goalEditor: null } as never);
 });
 
 describe('runSlashCommands', () => {
@@ -34,14 +35,30 @@ describe('runSlashCommands', () => {
     expect(clearTimeline).toHaveBeenCalledWith('c1');
   });
 
-  it('/goal <text> sets the goal and still sends the text as the turn', () => {
-    expect(runSlashCommands('/goal ship it', ctx())).toBe('ship it');
-    expect(setGoal).toHaveBeenCalledWith('c1', 'ship it');
+  it('/goal <text> opens the editor on the text and sends nothing yet', () => {
+    expect(runSlashCommands('/goal ship it', ctx())).toBeNull();
+    expect(useUiStore.getState().goalEditor).toMatchObject({ chatId: 'c1', text: 'ship it' });
+    expect(setGoal).not.toHaveBeenCalled();
+  });
+
+  it('confirming the editor sends the text as the turn', () => {
+    const sendTurn = vi.fn();
+    runSlashCommands('/goal ship it', ctx({ send: sendTurn }));
+    useUiStore.getState().goalEditor!.onConfirmed!();
+    expect(sendTurn).toHaveBeenCalledWith('ship it');
+  });
+
+  it('text before /goal goes out with the goal text as the turn', () => {
+    const sendTurn = vi.fn();
+    runSlashCommands('please /goal ship it', ctx({ send: sendTurn }));
+    useUiStore.getState().goalEditor!.onConfirmed!();
+    expect(sendTurn).toHaveBeenCalledWith('please ship it');
   });
 
   it('a bare /goal clears the goal and sends nothing', () => {
     expect(runSlashCommands('/goal', ctx())).toBeNull();
     expect(setGoal).toHaveBeenCalledWith('c1', null);
+    expect(useUiStore.getState().goalEditor).toBeNull();
   });
 
   it('/effort with an unknown level is a usage error, not a send', () => {

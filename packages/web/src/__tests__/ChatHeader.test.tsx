@@ -1,3 +1,4 @@
+import { goalSetOf } from './goalFixtures.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { JSX } from 'react';
 import {
@@ -11,7 +12,6 @@ import {
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ChatHeader } from '../components/ChatHeader.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import { PromptModal } from '../components/PromptModal.js';
 import type { ChatRow } from '../stores/types.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -69,9 +69,7 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     lastUserActivity: 0,
     lastReadSeq: -1,
     preview: null,
-    goal: null,
-    goalProgress: null,
-    lastGoal: null,
+    goalSet: null,
     reminder: null,
     statusSummary: null,
     statusKind: null,
@@ -587,7 +585,7 @@ describe('ChatHeader', () => {
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
     render(<ChatHeader row={row()} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
+    await vi.waitFor(() => expect(useChatStore.getState().chats['c1']?.status).toBe('archived'));
     expect(api.archiveChat).toHaveBeenCalledWith('c1', true);
   });
 
@@ -598,12 +596,11 @@ describe('ChatHeader', () => {
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
     render(<ChatHeader row={row()} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(useChatStore.getState().chats['c1']?.status).toBe('archived'); // optimistic
     await vi.waitFor(() => {
       // NO FALLBACK — the failure is surfaced and the row goes back to active.
-      expect(useChatStore.getState().chats['c1']?.status).toBe('active');
+      expect(useUiStore.getState().errors[0]?.message).toContain('Archive failed');
     });
-    expect(useUiStore.getState().errors[0]?.message).toContain('Archive failed');
+    expect(useChatStore.getState().chats['c1']?.status).toBe('active');
   });
 
   // Archive toggles, like pin: an archived chat's icon offers the way back.
@@ -775,14 +772,14 @@ describe('ChatHeader', () => {
       expect(screen.queryByTestId('head-hamburger-menu')).not.toBeInTheDocument();
     });
 
-    it('Archive behaves exactly like the rail icon: flips status via the API', () => {
+    it('Archive behaves exactly like the rail icon: flips status via the API', async () => {
       useChatStore
         .getState()
         .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
       render(<ChatHeader row={row()} />);
       openHamburger();
       fireEvent.click(screen.getByTestId('hamburger-archive'));
-      expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
+      await vi.waitFor(() => expect(useChatStore.getState().chats['c1']?.status).toBe('archived'));
       expect(api.archiveChat).toHaveBeenCalledWith('c1', true);
     });
 
@@ -981,20 +978,11 @@ describe('ChatHeader', () => {
     });
   });
 
-  // spec/04 § Goals — "A finished goal stays viewable in the top bar".
   describe('finished goal indicator', () => {
-    const lastGoal = {
-      condition: 'Ship the release by Friday',
-      startedAt: 0,
-      endedAt: 9 * 60_000,
-      turns: 3,
-      tokens: 8200,
-      outcome: 'met' as const,
-      reason: 'All tests pass and the release is tagged',
-    };
-
-    it('no longer renders a finished-goal chip in the header (it lives in the top bar)', () => {
-      render(<ChatHeader row={row({ goal: null, lastGoal })} />);
+    it('renders no finished-goal chip in the header (the goal row shows it)', () => {
+      render(
+        <ChatHeader row={row({ goalSet: goalSetOf('Ship the release', { phase: 'met' }) })} />,
+      );
       expect(screen.queryByTestId('finished-goal-indicator')).not.toBeInTheDocument();
     });
   });
@@ -1029,35 +1017,11 @@ describe('ChatHeader', () => {
   });
 
   describe('Set goal (⋯ menu)', () => {
-    it('prompts for a goal and sets it on the chat', async () => {
-      render(
-        <>
-          <ChatHeader row={row()} />
-          <PromptModal />
-        </>,
-      );
+    it('opens the goal editor on this chat', () => {
+      render(<ChatHeader row={row()} />);
       openMore();
       fireEvent.click(screen.getByTestId('action-set-goal'));
-      const input = await screen.findByRole('textbox');
-      fireEvent.change(input, { target: { value: 'ship it' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Set goal' }));
-      await act(async () => {});
-      expect(api.setGoal).toHaveBeenCalledWith('c1', 'ship it');
-    });
-
-    it('cancelling the prompt sets nothing', async () => {
-      render(
-        <>
-          <ChatHeader row={row()} />
-          <PromptModal />
-        </>,
-      );
-      openMore();
-      fireEvent.click(screen.getByTestId('action-set-goal'));
-      await screen.findByRole('textbox');
-      fireEvent.keyDown(window, { key: 'Escape' });
-      await act(async () => {});
-      expect(api.setGoal).not.toHaveBeenCalled();
+      expect(useUiStore.getState().goalEditor).toEqual({ chatId: 'c1' });
     });
   });
 });

@@ -45,7 +45,7 @@ function seed(reminder: string | null): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
-      goal: null,
+      goalSet: null,
       reminder,
     },
   ]);
