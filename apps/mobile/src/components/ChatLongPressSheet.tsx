@@ -26,6 +26,7 @@ import {
   AlarmClockOff,
   Eye,
   EyeOff,
+  ListTodo,
   Mic,
   PackageOpen,
   Pencil,
@@ -42,6 +43,8 @@ import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { startVoiceNote } from '../lib/voiceNote';
 import { showSnoozeSheet } from './SnoozeSheet';
+import { showTaskSheet } from './TaskSheets';
+import { useExperimental } from '../stores/settingsStore';
 import { api } from '../api/rest';
 import { planOf, writeGoal } from '../lib/chatMeta';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
@@ -287,6 +290,7 @@ export function ChatLongPressSheet(): React.ReactElement {
   const page = useSheetStore((s) => s.page);
   const close = useSheetStore((s) => s.close);
   const setPage = useSheetStore((s) => s.setPage);
+  const tasksOn = useExperimental('experimentalTasks');
   const visible = row !== null;
   if (!row) {
     return <Modal visible={false} transparent animationType="fade" />;
@@ -344,6 +348,17 @@ export function ChatLongPressSheet(): React.ReactElement {
                   icon={<Target size={18} color={colors.ink2} />}
                   label={row.goal ? 'Edit goal' : 'Set goal'}
                   onPress={() => setPage('goal')}
+                />
+              )}
+              {/* spec/15 § Tasks grouping: files the chat under a task. */}
+              {tasksOn && !isReservedSpecialThread(row.chatId) && (
+                <Item
+                  icon={<ListTodo size={18} color={colors.ink2} />}
+                  label="Move to task"
+                  onPress={() => {
+                    close();
+                    showTaskSheet({ kind: 'move-chat', chatId: row.chatId });
+                  }}
                 />
               )}
               <Item
