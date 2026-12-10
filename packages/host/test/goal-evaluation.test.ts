@@ -407,14 +407,15 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
     await tick();
     await daemon.goals.setGoal(chatId, 'Do the thing');
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u1' });
-    await tick(300);
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.lastGoal?.outcome).toBe('met'), {
+      timeout: 10_000,
+    });
 
     const resubmits = events.filter(
       (e) =>
         e.type === 'chat.message' && (e as { goalTrigger?: unknown }).goalTrigger !== undefined,
     );
     expect(resubmits).toHaveLength(2);
-    expect(daemon.chatState.get(chatId)?.lastGoal?.outcome).toBe('met');
   });
 
   it('counts only refusals in a row: an agent that goes back to work resets it', async () => {
