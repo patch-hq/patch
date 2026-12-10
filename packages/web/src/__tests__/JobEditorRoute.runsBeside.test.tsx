@@ -1,14 +1,15 @@
 // spec/14 § Panes and tabs § Opening things — runs open beside the job: a plain
 // click on a run's chat (Recent runs, or the Queue's running fires) opens that
-// chat in the pane to the right of the job; ↑/↓ steps through the runs and
-// updates that pane; middle-click is a new tab, modified clicks are left alone.
+// chat in the group to the right of the job; ↑/↓ steps through the runs and
+// updates that group; middle-click is a new tab, ⌘-click a new window.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { JobEditorRoute } from '../routes/JobEditorRoute.js';
-import { useLayoutStore, countPanes, type PaneNode } from '../stores/layoutStore.js';
+import { JobTab } from './helpers/jobTab.js';
+import { current } from '../model/tab.js';
+import { groupsOf } from '../model/tree.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
 vi.mock('../lib/monaco-loader.js', () => ({ ensureMonacoLoaded: async () => undefined }));
@@ -35,20 +36,24 @@ function renderJob(): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/jobs/j1']}>
-        <Routes>
-          <Route path="/jobs/:id" element={<JobEditorRoute />} />
-        </Routes>
-      </MemoryRouter>
+      <JobTab jobId="j1" />
     </QueryClientProvider>,
   );
 }
 
-function tabKeys(node: PaneNode): string[][] {
-  return node.type === 'leaf'
-    ? [node.tabs.map((t) => t.id)]
-    : node.children.flatMap((c) => tabKeys(c.pane));
+/** The ref each group's tabs show, in order. */
+function groups() {
+  return groupsOf(useLayoutStore.getState().root).map((g) => g.tabs.map((t) => current(t)));
 }
+
+const JOB = { kind: 'job', jobId: 'j1' };
+
+/** What pointerdown (or focus) on the job's content does: the group holding it takes layout focus. */
+function focusJobGroup(): void {
+  const { root, focusGroup } = useLayoutStore.getState();
+  focusGroup(groupsOf(root)[0]!.id);
+}
+const chat = (chatId: string) => ({ kind: 'chat', chatId });
 
 describe('job page: runs open beside the job', () => {
   beforeEach(() => {
@@ -56,7 +61,6 @@ describe('job page: runs open beside the job', () => {
       .getState()
       .setHosts([{ hostId: 'd1', online: true, lastSeenAt: null, host: null, accounts: [] }]);
     useLayoutStore.getState()._reset();
-    useLayoutStore.getState().openTab({ kind: 'page', page: 'job', jobId: 'j1' });
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
@@ -85,7 +89,7 @@ describe('job page: runs open beside the job', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('a plain click on a run splits a chat pane to the right of the job', async () => {
+  it('a plain click on a run splits a chat group to the right of the job', async () => {
     renderJob();
     const runLinks = () =>
       Array.from(
@@ -93,12 +97,10 @@ describe('job page: runs open beside the job', () => {
       );
     await waitFor(() => expect(runLinks()).toHaveLength(3));
     fireEvent.click(runLinks()[0] as HTMLElement);
-    const { root } = useLayoutStore.getState();
-    expect(countPanes(root)).toBe(2);
-    expect(tabKeys(root)).toEqual([['page:job:j1'], ['chat:chat-a']]);
+    expect(groups()).toEqual([[JOB], [chat('chat-a')]]);
   });
 
-  it('a second run replaces the chat in the same pane rather than splitting again', async () => {
+  it('a second run replaces the chat in the same group rather than splitting again', async () => {
     renderJob();
     await screen.findAllByText('open chat');
     const runLinks = () =>
@@ -107,8 +109,9 @@ describe('job page: runs open beside the job', () => {
       );
     await waitFor(() => expect(runLinks()).toHaveLength(3));
     fireEvent.click(runLinks()[0] as HTMLElement);
+    focusJobGroup();
     fireEvent.click(runLinks()[1] as HTMLElement);
-    expect(tabKeys(useLayoutStore.getState().root)).toEqual([['page:job:j1'], ['chat:chat-b']]);
+    expect(groups()).toEqual([[JOB], [chat('chat-b')]]);
   });
 
   it('arrow keys step through runs, focusing each and updating the pane', async () => {
@@ -120,24 +123,27 @@ describe('job page: runs open beside the job', () => {
     await waitFor(() => expect(runLinks()).toHaveLength(3));
     runLinks()[0]?.focus();
     fireEvent.click(runLinks()[0] as HTMLElement);
+    focusJobGroup();
     fireEvent.keyDown(runLinks()[0] as HTMLElement, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(runLinks()[1]);
-    expect(tabKeys(useLayoutStore.getState().root)).toEqual([['page:job:j1'], ['chat:chat-b']]);
+    expect(groups()).toEqual([[JOB], [chat('chat-b')]]);
+    focusJobGroup();
     fireEvent.keyDown(runLinks()[1] as HTMLElement, { key: 'ArrowUp' });
-    expect(tabKeys(useLayoutStore.getState().root)).toEqual([['page:job:j1'], ['chat:chat-a']]);
+    expect(groups()).toEqual([[JOB], [chat('chat-a')]]);
     // Past the first run there is nothing to step to.
+    focusJobGroup();
     fireEvent.keyDown(runLinks()[0] as HTMLElement, { key: 'ArrowUp' });
-    expect(tabKeys(useLayoutStore.getState().root)).toEqual([['page:job:j1'], ['chat:chat-a']]);
+    expect(groups()).toEqual([[JOB], [chat('chat-a')]]);
   });
 
   it("the Queue panel's running fire opens beside the job too", async () => {
     renderJob();
     const running = await screen.findByTestId('job-queue-running');
     fireEvent.click(running.querySelector('.run-chat-link') as HTMLElement);
-    expect(tabKeys(useLayoutStore.getState().root)).toEqual([['page:job:j1'], ['chat:chat-live']]);
+    expect(groups()).toEqual([[JOB], [chat('chat-live')]]);
   });
 
-  it('middle-click opens the chat in a new group; a modified click is left to the browser', async () => {
+  it('middle-click opens the chat in a new tab beside the job; ⌘-click leaves the layout alone', async () => {
     renderJob();
     await screen.findByTestId('job-queue-running');
     await waitFor(() =>
@@ -147,12 +153,8 @@ describe('job page: runs open beside the job', () => {
       '[data-testid="recent-runs"] .run-chat-link',
     ) as HTMLElement;
     fireEvent.click(link, { ctrlKey: true });
-    expect(countPanes(useLayoutStore.getState().root)).toBe(1);
-    expect(tabKeys(useLayoutStore.getState().root)).toEqual([['page:job:j1']]);
+    expect(groups()).toEqual([[JOB]]);
     fireEvent(link, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
-    const { groups, focusedGroupId } = useLayoutStore.getState();
-    expect(groups).toHaveLength(2);
-    expect(groups.find((g) => g.id === focusedGroupId)?.chatId).toBe('chat-a');
-    expect(tabKeys(groups[0]!.root)).toEqual([['page:job:j1']]);
+    expect(groups()).toEqual([[JOB, chat('chat-a')]]);
   });
 });
