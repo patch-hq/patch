@@ -19,7 +19,6 @@ import type { LiveTranscriptStream, WhisperBackend } from './whisper.js';
 import type { TtsSpeaker, TtsSynthesis } from './tts.js';
 import { DEFAULT_ADDRESS_WORD, isAddressed, modeRequiresAddress } from '@patch/wire/audio';
 import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
-import { isStockHallucination } from './partial-filter.js';
 import { hasSpeechEnergy } from './speech-energy.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
 import { FollowUpWindow } from './follow-up.js';
@@ -160,9 +159,7 @@ const UTTERANCE_CAP_SAMPLES = 30 * 16000;
 // is the growing utterance prefix re-transcribed about once a second. Two
 // things make that honest rather than a fake: the backend keeps a slice of its
 // per-minute quota back so the FINAL — the user's actual words — can never be
-// refused by a partial, and a partial that comes back as one of Whisper's stock
-// answers to near-silence is dropped rather than painted into the composer
-// (`partial-filter.ts`).
+// refused by a partial.
 /** Don't transcribe a prefix shorter than this (0.5 s @ 16 kHz). */
 const PARTIAL_MIN_TOTAL_SAMPLES = 8000;
 /** Minimum NEW audio between two interim transcriptions (1.0 s @ 16 kHz). */
@@ -541,7 +538,7 @@ export class VoiceSession implements VoiceSessionLike {
       .then((text) => {
         const t = text.trim();
         if (this.state !== 'listening') return;
-        if (t.length === 0 || isStockHallucination(t) || t === this.notePhrases[idx]) return;
+        if (t.length === 0 || t === this.notePhrases[idx]) return;
         this.notePhrases[idx] = t;
         this.sendPartial(this.lastPartialText);
       })
@@ -651,18 +648,6 @@ export class VoiceSession implements VoiceSessionLike {
         // A later phrase has begun; this one's words are kept by closeNotePhrase.
         if (seq !== this.phraseSeq) return;
         if (t.length === 0 || t === this.lastPartialText) return;
-        // Whisper answers a short or near-silent prefix with a stock phrase
-        // ("Thank you.", "you", subtitle credits). Painting one into the user's
-        // composer reads as words they said, so it is dropped and the next pass
-        // gets the chance instead. NEVER applied to the final in `runTurn` —
-        // that is what the user actually said, whatever it is.
-        if (isStockHallucination(t)) {
-          this.deps.logger.debug(
-            { sessionId: this.init.sessionId, text: t },
-            'voice-session: dropped a stock-hallucination partial',
-          );
-          return;
-        }
         this.lastPartialText = t;
         this.sendPartial(t);
       })

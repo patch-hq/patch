@@ -57,14 +57,14 @@ async function start(options?: import('../src/lib/dictationMode').DictationModeO
 }
 
 describe('mobile dictation mode', () => {
-  it('drops a stock phrase the speech model invented from a short noise burst', async () => {
+  it('sends what the host returns as it is: the engine, not the words, decides what is speech', async () => {
     voiceTranscribeMock.mockResolvedValue({ ok: true, transcript: ' Thank you. ' });
     const { h, texts, errors } = await start();
     feed(speech, 800);
     feed(quiet, 3200);
     await flush();
     expect(voiceTranscribeMock).toHaveBeenCalledOnce();
-    expect(texts).toEqual([]);
+    expect(texts).toEqual(['Thank you.']);
     expect(errors).toEqual([]);
     h.stop();
   });

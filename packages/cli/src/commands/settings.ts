@@ -310,6 +310,7 @@ const SETTING_KEYS: Record<string, string> = {
   'direct-call-turn-complete': 'directCallTurnComplete',
   'direct-call-interrupt-min-speech': 'directCallInterruptMinSpeechMs',
   'direct-call-turn-end-quiet': 'directCallTurnEndQuietMs',
+  'stt-no-speech-threshold': 'sttNoSpeechThreshold',
   memory: 'harnessMemoryEnabled',
   'small-job-models': 'smallJobModels',
   'call-mode': 'callMode',

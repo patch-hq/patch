@@ -2873,6 +2873,8 @@ export const DIRECT_CALL_VAD_THRESHOLD_MIN = 0;
 export const DIRECT_CALL_VAD_THRESHOLD_MAX = 1;
 export const DIRECT_CALL_TURN_COMPLETE_MIN = 0.1;
 export const DIRECT_CALL_TURN_COMPLETE_MAX = 0.9;
+export const STT_NO_SPEECH_THRESHOLD_MIN = 0.1;
+export const STT_NO_SPEECH_THRESHOLD_MAX = 0.9;
 export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
 export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
 export const DIRECT_CALL_TURN_END_QUIET_MS_MIN = 500;
@@ -3198,6 +3200,17 @@ export const SharedSettings = z
       .number()
       .min(DIRECT_CALL_TURN_COMPLETE_MIN)
       .max(DIRECT_CALL_TURN_COMPLETE_MAX)
+      .optional(),
+    /**
+     * Speech to text: a segment a Whisper-family engine itself calls not speech
+     * (its `no_speech_prob` above this) is dropped (spec/07 § Not mistaking noise
+     * for speech). Absent is OpenAI Whisper's own default, 0.6; absent so a build
+     * from before it existed still reads settings.
+     */
+    sttNoSpeechThreshold: z
+      .number()
+      .min(STT_NO_SPEECH_THRESHOLD_MIN)
+      .max(STT_NO_SPEECH_THRESHOLD_MAX)
       .optional(),
     /** Absent until one is chosen: each host then uses its Kokoro default. */
     kokoroVoice: z.string().min(1).optional(),

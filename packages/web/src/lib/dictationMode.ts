@@ -12,8 +12,6 @@
 
 import {
   createUtteranceSegmenter,
-  isPhantomTranscript,
-  speechMs,
   type UtteranceSegmenterOptions,
 } from '@patch/wire/utterance-segmenter';
 import { pcm16ToWavBlob } from './pcmWav.js';
@@ -111,7 +109,7 @@ export function startDictationMode(
       try {
         const { transcript } = await deps.transcribe(pcm16ToWavBlob(pcm));
         const text = transcript.trim();
-        if (!cancelled && text && !isPhantomTranscript(text, speechMs(pcm, SAMPLE_RATE))) {
+        if (!cancelled && text) {
           cb.onText(text);
         }
       } catch (e) {

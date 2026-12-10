@@ -11,8 +11,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   createUtteranceSegmenter,
-  isPhantomTranscript,
-  speechMs,
   type UtteranceSegmenterOptions,
 } from '@patch/wire/utterance-segmenter';
 import { api } from '../api/rest';
@@ -126,7 +124,7 @@ export function startDictationMode(
     chain = chain.then(async () => {
       try {
         const text = await transcribe(pcm);
-        if (!stopped && text && !isPhantomTranscript(text, speechMs(pcm, SAMPLE_RATE))) {
+        if (!stopped && text) {
           cb.onText(text);
         }
       } catch (e) {

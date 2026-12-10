@@ -15,7 +15,6 @@
 // NO FALLBACK: an engine that fails is reported naming it, the call stays open,
 // and nothing is answered by another engine.
 
-import { isPhantomTranscript } from './utterance-segmenter.js';
 import { createVadSegmenter, type Utterance } from './vad-segmenter.js';
 import {
   DEFAULT_INTERRUPT_MIN_SPEECH_MS,
@@ -237,7 +236,7 @@ export function startDirectCall(
   }
 
   // ---- speech in: utterance → words → the user's turn, strictly in order ----
-  function deliver({ pcm, speechMs }: Utterance): void {
+  function deliver({ pcm }: Utterance): void {
     pending++;
     emit();
     const cutAt = now();
@@ -258,7 +257,6 @@ export function startDirectCall(
       try {
         const text = await read;
         if (ended || !text) return;
-        if (isPhantomTranscript(text, speechMs)) return;
         const sendAt = now();
         await opts.sendTurn(text);
         sentAt = now();
