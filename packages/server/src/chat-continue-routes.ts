@@ -28,8 +28,8 @@ import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import type { NewChatDraftStore, NewChatDraft } from './new-chat-drafts.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
-import { requireAuth } from './folder-routes.js';
 import { draftLinkedMessage } from './linked-chat.js';
+import { authed } from './http/authed.js';
 
 export interface ChatContinueRoutesDeps {
   logger: Logger;
@@ -157,24 +157,23 @@ export function registerChatContinueRoutes(
     reply: FastifyReply,
     requireTarget: boolean,
   ): Promise<FastifyReply> {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
     await deps.chatLogStore.warm(req.params.id);
     const res = draftFor(req.params.id, req.body ?? {}, { requireTarget });
     if ('draft' in res) return reply.code(201).send({ draft: res.draft });
     return reply.code(res.status).send(res.body);
   }
 
-  app.post<{ Params: { id: string }; Body: Body }>('/api/chats/:id/continue', (req, reply) =>
-    route(req, reply, false),
+  app.post(
+    '/api/chats/:id/continue',
+    authed<{ Params: { id: string }; Body: Body }>(deps.registry, (req, reply) =>
+      route(req, reply, false),
+    ),
   );
-  app.post<{ Params: { id: string }; Body: Body }>('/api/chats/:id/move', (req, reply) =>
-    route(req, reply, true),
+  app.post(
+    '/api/chats/:id/move',
+    authed<{ Params: { id: string }; Body: Body }>(deps.registry, (req, reply) =>
+      route(req, reply, true),
+    ),
   );
 
   // ---- start-up reconcile, and old copies owed a retire ----

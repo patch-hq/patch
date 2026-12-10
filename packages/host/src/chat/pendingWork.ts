@@ -39,14 +39,13 @@ export class PendingWork {
     return watches > 0 || delegates || oneShotWake;
   }
 
-  /** A turn is running, owed, cut off and waiting for Continue, or in a retry. */
+  /** A turn is running, owed, cut off and waiting for Continue, or cut off. */
   turnPending(chatId: string): boolean {
     return (
       this.host.stateEvent.aggregateActivity(chatId) === 'running' ||
       this.host.turnControl.isRunning(chatId) ||
       this.host.recovery.isOwed(chatId) ||
-      this.host.recovery.isInterrupted(chatId) ||
-      this.host.recovery.retrying(chatId)
+      this.host.recovery.isInterrupted(chatId)
     );
   }
 

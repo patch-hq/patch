@@ -45,7 +45,6 @@ const states: Array<[string, Record<string, unknown>, string]> = [
     'permission',
   ],
   ['server: failed', { chatStatus: { state: 'failed', since: 1 } }, 'errored'],
-  ['server: interrupted', { chatStatus: { state: 'interrupted', since: 1 } }, 'interrupted'],
   ['server: sign-in', { chatStatus: { state: 'waiting_for_sign_in', since: 1 } }, 'signin'],
   ['server: paused', { chatStatus: { state: 'paused', since: 1 } }, 'paused'],
   [

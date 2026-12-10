@@ -85,7 +85,6 @@ export interface HarnessOptions {
    */
   unsyncedOutbox?: boolean;
   /** Shorten the server queue's stuck threshold and sweep (ms) so a stuck message shows within a test. */
-  serverQueueStuck?: { stuckMs: number; sweepMs: number };
   /**
    * Working window (ms) the mock SDK holds a turn `running` after emitting its
    * content, before returning. Gives a real in-flight window for queueing /
@@ -239,7 +238,6 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     registry,
     logger: false,
     hostAway: { graceMs: 0 },
-    ...(opts.serverQueueStuck ? { serverQueueStuck: opts.serverQueueStuck } : {}),
   });
   await built.app.listen({ port: 0, host: '127.0.0.1' });
   const addr = built.app.server.address() as AddressInfo;

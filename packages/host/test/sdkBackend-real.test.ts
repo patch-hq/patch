@@ -281,34 +281,7 @@ describe('createRealSdkBackend — one-shot path: translateSdkMessage branches',
           oauthAccessToken: 'tok',
         }),
       ),
-    ).rejects.toThrow(/ended mid-turn without finishing/);
-  });
-
-  it('says the last reply had not finished when the stream is cut mid-reply', async () => {
-    const { createRealSdkBackend } = await loadRealBackend(() => {
-      return (async function* () {
-        yield {
-          type: 'assistant',
-          message: {
-            role: 'assistant',
-            stop_reason: 'tool_use',
-            content: [{ type: 'text', text: 'Checking.' }],
-          },
-          session_id: 'sess1',
-        };
-      })();
-    });
-    const backend = createRealSdkBackend();
-    await expect(
-      drain(
-        backend.run({
-          prompt: 'hi',
-          cwd: '/tmp',
-          abortController: new AbortController(),
-          oauthAccessToken: 'tok',
-        }),
-      ),
-    ).rejects.toThrow(/last reply had not finished.*may be incomplete/);
+    ).rejects.toMatchObject({ name: 'TurnStoppedError' });
   });
 
   it('settles as complete when the reply ended (end_turn on message_delta) and only the result was lost', async () => {

@@ -28,6 +28,7 @@ import { JobPaneRoute } from './routes/JobPaneRoute.js';
 import { TriagePaneRoute } from './routes/TriagePaneRoute.js';
 import { useInboxStore } from './stores/inboxStore.js';
 import { InboxPaneRoute } from './routes/InboxPaneRoute.js';
+import { WaitingPaneRoute } from './routes/WaitingPaneRoute.js';
 import { JobsPaneRoute } from './routes/JobsPaneRoute.js';
 import { LifecycleRoute } from './routes/LifecycleRoute.js';
 import { IndexRedirect } from './routes/IndexRedirect.js';
@@ -81,6 +82,8 @@ import { usePresenceStore } from './stores/presenceStore.js';
 import { useTerminalStore } from './stores/terminalStore.js';
 import { resolvePane, useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs, type PatchWs } from './api/ws.js';
+import { useTasksStore } from './stores/tasksStore.js';
+import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
 import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
 import { focusPageSearch } from './lib/searchTarget.js';
@@ -1262,6 +1265,45 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
+  {
+    chatId: 'chat_turn_stopped',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'chat_turn_stopped-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'failed', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  {
+    chatId: 'chat_old_host_failure',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'chat_old_host_failure-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'failed', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  {
+    chatId: 'chat_failure_attempt',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'chat_failure_attempt-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
   // A chat blocked on a usage limit with NO resume armed — auto-resume off
   // (spec/12). The host publishes the structured block and no
   // `rateLimitResumingAt`, and reports the failure in patch's own words; the
@@ -2319,6 +2361,35 @@ useChatStore.setState((s) => ({
       },
     ],
     chat_context_overflow: [{ seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 }],
+    chat_turn_stopped: [
+      { seq: 0, kind: 'message', role: 'user', content: 'tidy the changelog', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'On your question two, the check is part of hands-free mode. Since',
+        at: 1,
+      },
+      {
+        seq: 2,
+        kind: 'tool_call',
+        tool: 'Read',
+        toolArgs: { file_path: 'CHANGELOG.md' },
+        callId: 'call-stopped-1',
+        at: 2,
+      },
+    ],
+    chat_old_host_failure: [{ seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 }],
+    chat_failure_attempt: [
+      { seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'Starting the migration, then',
+        at: 1,
+      },
+    ],
     chat_limit_blocked: [
       { seq: 0, kind: 'message', role: 'user', content: 'ship the thing', at: 0 },
     ],
@@ -3011,11 +3082,97 @@ startBackendTaskSync();
 // on the real frame — the harness otherwise runs with no live socket (`ws={null}`
 // throughout), which is why nothing captured outbound sends before.
 const wsSent: WireEvent[] = [];
+// Tasks (spec/04 § Tasks): the server owns the list and answers every op with
+// the whole `tasks.state`. The harness has no server, so it plays that part
+// here — same rules as packages/server/src/tasks.ts, minus the file.
+const harnessTasks: { areas: TaskArea[]; tasks: TaskItem[] } = {
+  areas: [
+    { id: 'area-home', name: 'Home' },
+    { id: 'area-work', name: 'Work' },
+    { id: 'area-patch', name: 'Patch' },
+  ],
+  tasks: [
+    {
+      id: 'task-veg',
+      areaId: 'area-home',
+      name: 'Plan the veg patch',
+      chatIds: ['chat_md', 'chat_table'],
+    },
+    {
+      id: 'task-boiler',
+      areaId: 'area-home',
+      name: 'Get the boiler serviced',
+      chatIds: ['chat_perm_mode'],
+    },
+    {
+      id: 'task-review',
+      areaId: 'area-work',
+      name: 'Cadence PR review flow',
+      chatIds: ['chat_bus', 'chat_loop_waiting'],
+    },
+    { id: 'task-timesheet', areaId: 'area-work', name: 'Timesheet for November', chatIds: [] },
+    { id: 'task-view', areaId: 'area-patch', name: 'Patch tasks view', chatIds: ['chat_handoff'] },
+  ],
+};
+function publishHarnessTasks(): void {
+  useTasksStore.getState().apply({
+    type: 'tasks.state',
+    areas: structuredClone(harnessTasks.areas),
+    tasks: structuredClone(harnessTasks.tasks),
+  });
+}
+function applyHarnessTaskOp(op: TaskOp): void {
+  const t = harnessTasks;
+  const unassign = (chatId: string): void => {
+    for (const k of t.tasks) k.chatIds = k.chatIds.filter((c) => c !== chatId);
+  };
+  switch (op.kind) {
+    case 'area.create':
+      t.areas.push({ id: op.id, name: op.name });
+      break;
+    case 'area.rename':
+      for (const a of t.areas) if (a.id === op.id) a.name = op.name;
+      break;
+    case 'area.delete':
+      t.areas = t.areas.filter((a) => a.id !== op.id);
+      t.tasks = t.tasks.filter((k) => k.areaId !== op.id);
+      break;
+    case 'task.create':
+      t.tasks.push({ id: op.id, areaId: op.areaId, name: op.name, chatIds: [] });
+      break;
+    case 'task.rename':
+      for (const k of t.tasks) if (k.id === op.id) k.name = op.name;
+      break;
+    case 'task.move':
+      for (const k of t.tasks) if (k.id === op.id) k.areaId = op.areaId;
+      break;
+    case 'task.delete':
+      t.tasks = t.tasks.filter((k) => k.id !== op.id);
+      break;
+    case 'task.complete': {
+      const done = t.tasks.find((k) => k.id === op.id);
+      for (const c of done?.chatIds ?? [])
+        useChatStore.getState().patchRow(c, { status: 'archived' });
+      t.tasks = t.tasks.filter((k) => k.id !== op.id);
+      break;
+    }
+    case 'chat.assign':
+      unassign(op.chatId);
+      if (op.taskId !== null) t.tasks.find((k) => k.id === op.taskId)?.chatIds.push(op.chatId);
+      break;
+  }
+  publishHarnessTasks();
+}
+publishHarnessTasks();
 (window as unknown as { __wsSent: WireEvent[] }).__wsSent = wsSent;
 // The harness has no host, so a points edit is applied here with the same
 // reducer the host runs, and answered the way the host does (`meeting.state`).
 const harnessSend = (event: WireEvent): void => {
   wsSent.push(event);
+  if (event.type === 'tasks.op') {
+    applyHarnessTaskOp(event.op);
+    return;
+  }
   if (event.type === 'meeting.action_request') {
     // The host's side of the tray: reassign, dismiss, start a chat, flip the checkbox.
     const cur = useMeetingStore.getState().byChat[event.chatId];
@@ -3170,11 +3327,61 @@ useChatStore.getState().applyEvent({
   chatId: 'chat_context_overflow',
   error: {
     code: 'sdk_error',
-    message:
-      'HTTP 400 context_length_exceeded: Your input exceeds the context window of this model. Please adjust your input and try again.',
+    message: '',
+    provider: {
+      name: 'claude',
+      status: 400,
+      type: 'invalid_request_error',
+      text: 'prompt is too long: 250312 tokens > 200000 maximum',
+    },
   },
   seq: 1,
   causeSeq: 0,
+});
+// The same turn ending three other ways: the process stopped with no result, a
+// host that states no provider, and a failure an earlier attempt kept.
+useChatStore.getState().applyEvent({
+  type: 'chat.error',
+  chatId: 'chat_turn_stopped',
+  error: { code: 'turn_stopped', message: '' },
+  seq: 3,
+  causeSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.error',
+  chatId: 'chat_old_host_failure',
+  error: {
+    code: 'sdk_error',
+    message: 'The Claude Code process ended mid-turn without finishing.',
+  },
+  seq: 1,
+  causeSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.error',
+  chatId: 'chat_failure_attempt',
+  error: {
+    code: 'sdk_error',
+    message: '',
+    provider: { name: 'claude', status: 529, type: 'overloaded_error', text: 'Overloaded' },
+  },
+  seq: 2,
+  causeSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.message',
+  chatId: 'chat_failure_attempt',
+  role: 'user',
+  content: 'carry on',
+  seq: 3,
+  retryOfSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.message',
+  chatId: 'chat_failure_attempt',
+  role: 'assistant',
+  content: 'Picked it up again and finished the migration.',
+  seq: 4,
 });
 // The Stop the user pressed on `chat_stopped`, with nothing queued behind it
 // (spec/14 § Running-turn controls) — the host's own event, run through the
@@ -3498,6 +3705,32 @@ const archiveSize = Number(new URLSearchParams(window.location.search).get('arch
     if (!/\/api\/chats\/[^/?]+\/artifacts(?:\?|$)/.test(url)) return prevFetch(input, init);
     return Promise.resolve(
       new Response(JSON.stringify({ artifacts: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+  }) as typeof window.fetch;
+}
+
+// `/waiting` reads the jobs list: serve one one-off job that messages a seeded
+// chat, so the page shows an event wait beside the seeded timers.
+{
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url, window.location.origin).pathname !== '/api/jobs')
+      return prevFetch(input, init);
+    const job = {
+      id: 'j_wait1',
+      name: 'PR 412 merged',
+      enabled: true,
+      oneOff: true,
+      createdAt: Date.now() - 25 * 60_000,
+      trigger: { type: 'webhook', path: 'github', scheme: 'github' },
+      action: { type: 'message', chatId: 'chat_bus', prompt: 'the PR merged, carry on' },
+    };
+    return Promise.resolve(
+      new Response(JSON.stringify({ jobs: [job] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
@@ -4590,6 +4823,7 @@ function Harness(): JSX.Element {
           <Route path="/jobs/:id" element={<JobPaneRoute ws={harnessWs} />} />
           <Route path="/triage" element={<TriagePaneRoute ws={harnessWs} />} />
           <Route path="/inbox" element={<InboxPaneRoute ws={harnessWs} />} />
+          <Route path="/waiting" element={<WaitingPaneRoute ws={harnessWs} />} />
           <Route path="/jobs" element={<JobsPaneRoute ws={harnessWs} />} />
           <Route path="/lifecycle/:kind" element={<LifecycleRoute />} />
           <Route path="/connect" element={<ConnectRoute />} />

@@ -94,7 +94,6 @@ async function start(over: Partial<DirectOpenAIOpts> = {}) {
   const opening = openDirectOpenAI({
     secret,
     stream: { getAudioTracks: () => [{ kind: 'audio' }] } as unknown as MediaStream,
-    mode: 'call',
     callbacks,
     send: (f) => {
       sent.push(f);
@@ -147,7 +146,6 @@ describe('opening the call', () => {
     const direct = await openDirectOpenAI({
       secret,
       stream: { getAudioTracks: () => [] } as unknown as MediaStream,
-      mode: 'call',
       callbacks: { onError() {} } as never,
       send: (f) => (sent.push(f), true),
       RTCPeerConnectionImpl: FakePeer as unknown as typeof RTCPeerConnection,
@@ -334,55 +332,6 @@ describe('tools and pushes', () => {
         conversation: 'none',
         instructions: expect.stringContaining('Goodbye'),
       },
-    });
-  });
-});
-
-describe('hands-free keeps the address gate', () => {
-  const handsFree = { mode: 'hands-free' as const, addressWord: 'patch' };
-  const heard = (ch: FakeChannel, id: string, text: string): void => {
-    ch.server({
-      type: 'conversation.item.input_audio_transcription.delta',
-      item_id: id,
-      delta: text,
-    });
-    ch.server({
-      type: 'conversation.item.input_audio_transcription.completed',
-      item_id: id,
-      transcript: text,
-    });
-  };
-
-  test('words not addressed to Patch are shown as not sent, dropped from the conversation and never reach the chat', async () => {
-    const { ch, sent, calls } = await start(handsFree);
-    heard(ch, 'u1', 'pass the tape measure');
-    expect(calls['final']![0]).toEqual(['pass the tape measure', false]);
-    expect(ch.ofType('conversation.item.delete')).toEqual([
-      { type: 'conversation.item.delete', item_id: 'u1' },
-    ]);
-    expect(ch.ofType('response.create')).toHaveLength(0);
-    expect(ofType(sent, 'audio.direct_transcript').filter((f) => f['text'] !== '')).toHaveLength(0);
-  });
-
-  test('addressed words are a turn: reported, and the reply asked for', async () => {
-    const { ch, sent, calls } = await start(handsFree);
-    heard(ch, 'u2', 'hey patch what is next');
-    expect(calls['final']![0]).toEqual(['hey patch what is next', true]);
-    expect(ofType(sent, 'audio.direct_transcript').at(-1)).toMatchObject({
-      role: 'user',
-      final: true,
-      text: 'hey patch what is next',
-    });
-    expect(ch.ofType('response.create')).toHaveLength(1);
-  });
-
-  test('switching to hands-free tells the server not to answer by itself', async () => {
-    const { ch, direct } = await start();
-    direct.setMode('hands-free');
-    expect(ch.ofType('session.update')[0]!['session'].audio.input.turn_detection).toEqual({
-      type: 'server_vad',
-      create_response: false,
-      interrupt_response: false,
     });
   });
 });

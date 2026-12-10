@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Recipe with timers</title><link rel="stylesheet" href="screen.css">
+<style>
+.page{width:100%;min-width:0;height:100%;max-width:1100px;background:var(--card);border:1px solid var(--line);border-radius:18px;display:flex;overflow:hidden}
+.page .side{width:38%;padding:26px;border-right:1px solid var(--line);overflow:auto}
+.page .main{flex:1;padding:26px 30px;overflow:auto}
+h1{font-family:var(--serif);font-weight:500;font-size:30px;margin-bottom:6px}
+.meta{color:var(--faint);font-size:14px;margin-bottom:18px}
+.scale{display:flex;gap:6px;margin-bottom:18px}
+.scale button{height:34px;padding:0 14px;border-radius:17px;border:1px solid var(--line);background:var(--panel);font-size:14px}
+.scale button.on{background:var(--green);color:#fff;border:0}
+ul{padding-left:18px;line-height:1.9;font-size:16px;color:var(--ink2)}
+ol{padding-left:20px;line-height:1.7;font-size:17px;color:var(--ink2)}
+ol li{margin-bottom:12px;overflow-wrap:anywhere}
+ol li.now{color:var(--ink);font-weight:600}
+.tl{display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding:2px 10px;border-radius:12px;background:#f6e6d3;color:var(--orange);font-size:13px;font-weight:600}
+.from{color:var(--faint);font-size:12px;margin-top:22px}
+@media (max-width:700px){.page{flex-direction:column;overflow:auto}.page .side{width:auto;border-right:0;border-bottom:1px solid var(--line);overflow:visible}.page .main{overflow:visible}}
+</style></head>
+<body>
+<div class="top">
+  <div class="clock">14:32<small>Kitchen</small></div>
+  <div class="bubble timer" style="background:var(--orange)"><span>Pasta</span><span class="t">6:24</span><button class="x" title="Cancel">×</button></div>
+  <div class="bubble timer" style="background:var(--purple)"><span>Oven</span><span class="t">21:10</span><button class="x" title="Cancel">×</button></div>
+  <div class="bubble active"><span class="dot" style="background:var(--green)"></span>Carbonara<button class="x" title="Dismiss">×</button></div>
+  <div class="bubble"><span class="dot" style="background:var(--ink3)"></span>Gravity<button class="x" title="Dismiss">×</button></div>
+</div>
+<div class="stage">
+  <div class="page">
+    <div class="side">
+      <h1>Carbonara</h1>
+      <div class="meta">Serves 4 · 20 minutes</div>
+      <div class="scale"><button>2</button><button class="on">4</button><button>8</button></div>
+      <ul><li>400 g spaghetti</li><li>150 g guanciale</li><li>4 egg yolks + 1 whole egg</li><li>60 g pecorino</li><li>Black pepper</li></ul>
+      <div class="from">Made by your Recipes chat · say “double it” or tap a size</div>
+    </div>
+    <div class="main">
+      <ol>
+        <li>Boil salted water and cook the spaghetti.<span class="tl">⏱ 10 min · running</span></li>
+        <li class="now">Fry the guanciale until crisp, about 6 minutes.</li>
+        <li>Whisk the yolks, egg and pecorino with lots of pepper.</li>
+        <li>Off the heat, toss the pasta with the fat, then the egg, adding pasta water until glossy.</li>
+      </ol>
+    </div>
+  </div>
+</div>
+</body></html>

@@ -116,10 +116,10 @@ export class CodexClient {
       // The runner is itself started in the work slice, so app-server is not wrapped again.
       const handlers = {
         onLine: (line: string, end: number) => this.onLine(line, end),
-        onExit: (reason: string) => {
+        onExit: (reason: string, stopped: boolean) => {
           this.durableExited = true;
           this.reportDurableStderr(durable);
-          this.fail(new Error(reason));
+          this.fail(new Error(reason), stopped);
         },
       };
       if (durable.attaching) {
@@ -150,7 +150,7 @@ export class CodexClient {
       child.stdin.on('error', (error) => this.fail(error));
       child.on('error', (error) => this.fail(error));
       child.on('exit', (code, signal) =>
-        this.fail(new Error(`ChatGPT process exited (${signal ?? code})`)),
+        this.fail(new Error(`ChatGPT process exited (${signal ?? code})`), true),
       );
       createInterface({ input: child.stdout }).on('line', (line) =>
         this.onLine(line, undefined, child),
@@ -266,13 +266,17 @@ export class CodexClient {
       throw new Error('Codex is not running');
     this.child.stdin.write(JSON.stringify(message) + '\n');
   }
-  private fail(error: Error): void {
+  /** `stopped`: the process ended, as against a fault in talking to it. */
+  private fail(error: Error, stopped = false): void {
     for (const waiter of this.pending.values()) {
       clearTimeout(waiter.timer);
       waiter.reject(error);
     }
     this.pending.clear();
-    const failure = { method: 'patch/processFailed', params: { message: error.message } };
+    const failure = {
+      method: 'patch/processFailed',
+      params: { message: error.message, ...(stopped ? { stopped } : {}) },
+    };
     // On a reattached turn nobody has subscribed yet: the failure waits behind the replay.
     if (this.held) this.held.push(failure);
     for (const listener of this.listeners) listener(failure);

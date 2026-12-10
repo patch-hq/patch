@@ -23,7 +23,7 @@
 // session files across; Patch never edits them. A chat whose session did not
 // come stays readable and starts a fresh session at its next turn, saying so.
 
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import {
   isReservedSpecialThread,
@@ -38,7 +38,7 @@ import type { ChatRegistry, ChatSummary } from './chat-registry.js';
 import type { ChatLogStore } from './chat-log-store.js';
 import type { Job, JobsInterface } from './jobs/types.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
-import { requireAuth } from './folder-routes.js';
+import { authed } from './http/authed.js';
 
 export interface HostReplaceRoutesDeps {
   logger: Logger;
@@ -212,140 +212,132 @@ export function registerHostReplaceRoutes(app: FastifyInstance, deps: HostReplac
     };
   }
 
-  async function authed(req: FastifyRequest, reply: FastifyReply): Promise<string | null> {
-    try {
-      return (await requireAuth(req, deps.registry)).surfaceId;
-    } catch (e) {
-      await reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-      return null;
-    }
-  }
-
-  app.get<{ Params: { hostId: string }; Querystring: { with?: string } }>(
+  app.get(
     '/api/hosts/:hostId/replace',
-    async (req, reply) => {
-      if ((await authed(req, reply)) === null) return reply;
-      const { hostId } = req.params;
-      const refused = refuse(hostId, req.query.with);
+    authed<{ Params: { hostId: string }; Querystring: { with?: string } }>(
+      deps.registry,
+      async (req, reply) => {
+        const { hostId } = req.params;
+        const refused = refuse(hostId, req.query.with);
+        if (refused) return reply.code(refused.status).send(refused.body);
+        try {
+          return await plan(hostId, req.query.with as string);
+        } catch (err) {
+          return reply.code(504).send({ error: 'host_timeout', message: (err as Error).message });
+        }
+      },
+    ),
+  );
+
+  app.post(
+    '/api/hosts/:hostId/replace',
+    authed<{
+      Params: { hostId: string };
+      Body: { with?: unknown; withoutFolders?: unknown } | undefined;
+    }>(deps.registry, async (req, reply, { surfaceId: by }) => {
+      const fromHostId = req.params.hostId;
+      const toHostId = req.body?.with;
+      const refused = refuse(fromHostId, toHostId);
       if (refused) return reply.code(refused.status).send(refused.body);
+      const to = toHostId as string;
+      const without = Array.isArray(req.body?.withoutFolders)
+        ? (req.body.withoutFolders as unknown[]).filter((f): f is string => typeof f === 'string')
+        : [];
+
+      let checked: Plan;
       try {
-        return await plan(hostId, req.query.with as string);
+        checked = await plan(fromHostId, to);
       } catch (err) {
         return reply.code(504).send({ error: 'host_timeout', message: (err as Error).message });
       }
-    },
-  );
+      const unconfirmed = checked.missing.filter((f) => !without.includes(f));
+      if (unconfirmed.length > 0) {
+        return reply.code(409).send({
+          error: 'folders_missing',
+          message: `${checked.to.name} does not have ${unconfirmed.length === 1 ? 'this folder' : 'these folders'}: ${unconfirmed.join(', ')}`,
+          missing: unconfirmed,
+        });
+      }
 
-  app.post<{
-    Params: { hostId: string };
-    Body: { with?: unknown; withoutFolders?: unknown } | undefined;
-  }>('/api/hosts/:hostId/replace', async (req, reply) => {
-    const by = await authed(req, reply);
-    if (by === null) return reply;
-    const fromHostId = req.params.hostId;
-    const toHostId = req.body?.with;
-    const refused = refuse(fromHostId, toHostId);
-    if (refused) return reply.code(refused.status).send(refused.body);
-    const to = toHostId as string;
-    const without = Array.isArray(req.body?.withoutFolders)
-      ? (req.body.withoutFolders as unknown[]).filter((f): f is string => typeof f === 'string')
-      : [];
-
-    let checked: Plan;
-    try {
-      checked = await plan(fromHostId, to);
-    } catch (err) {
-      return reply.code(504).send({ error: 'host_timeout', message: (err as Error).message });
-    }
-    const unconfirmed = checked.missing.filter((f) => !without.includes(f));
-    if (unconfirmed.length > 0) {
-      return reply.code(409).send({
-        error: 'folders_missing',
-        message: `${checked.to.name} does not have ${unconfirmed.length === 1 ? 'this folder' : 'these folders'}: ${unconfirmed.join(', ')}`,
-        missing: unconfirmed,
+      const chats = chatsOf(fromHostId);
+      const adopt: AdoptedChat[] = chats.map((c) => {
+        const ref = deps.chatLogStore.lastNativeRef(c.chatId);
+        return {
+          chatId: c.chatId,
+          folder: c.folder,
+          name: c.name,
+          ...(c.model ? { model: c.model } : {}),
+          permissionMode: c.permissionMode,
+          ...(ref ? { sessionId: ref.sessionId } : {}),
+          nextSeq: deps.chatLogStore.highWater(c.chatId) + 1,
+          status: c.status,
+          pinned: c.pinned,
+          ...(c.createdAt !== undefined ? { createdAt: c.createdAt } : {}),
+        };
       });
-    }
+      let answer: WireEvent;
+      try {
+        answer = await ask(to, {
+          type: 'patch.chat_adopt.request',
+          requestId: deps.idGenerator(),
+          hostId: to,
+          chats: adopt,
+        });
+      } catch (err) {
+        return reply.code(504).send({ error: 'host_timeout', message: (err as Error).message });
+      }
+      if (answer.type !== 'patch.chat_adopt.response') throw new Error('unreachable');
 
-    const chats = chatsOf(fromHostId);
-    const adopt: AdoptedChat[] = chats.map((c) => {
-      const ref = deps.chatLogStore.lastNativeRef(c.chatId);
-      return {
-        chatId: c.chatId,
-        folder: c.folder,
-        name: c.name,
-        ...(c.model ? { model: c.model } : {}),
-        permissionMode: c.permissionMode,
-        ...(ref ? { sessionId: ref.sessionId } : {}),
-        nextSeq: deps.chatLogStore.highWater(c.chatId) + 1,
-        status: c.status,
-        pinned: c.pinned,
-        ...(c.createdAt !== undefined ? { createdAt: c.createdAt } : {}),
-      };
-    });
-    let answer: WireEvent;
-    try {
-      answer = await ask(to, {
-        type: 'patch.chat_adopt.request',
-        requestId: deps.idGenerator(),
-        hostId: to,
-        chats: adopt,
-      });
-    } catch (err) {
-      return reply.code(504).send({ error: 'host_timeout', message: (err as Error).message });
-    }
-    if (answer.type !== 'patch.chat_adopt.response') throw new Error('unreachable');
+      // Each chat the new host now holds is its chat from here on.
+      const byId = new Map(chats.map((c) => [c.chatId, c]));
+      for (const chatId of answer.adopted) {
+        const row = byId.get(chatId);
+        if (!row) continue;
+        const state = deps.chatRegistry.rehome(chatId, to, row.folder);
+        if (state) deps.broadcastChatState(state);
+        deps.chatMoved(chatId, to);
+      }
+      if (answer.refused.length > 0) {
+        deps.logger.error(
+          { fromHostId, toHostId: to, refused: answer.refused },
+          'replace host: the new host did not take every chat; the old host stays',
+        );
+        return reply.code(502).send({
+          error: 'chats_not_taken',
+          message: `${checked.to.name} could not take ${answer.refused.length} of ${chats.length} chats; ${checked.from.name} stays until they move`,
+          refused: answer.refused,
+          moved: answer.adopted.length,
+        });
+      }
 
-    // Each chat the new host now holds is its chat from here on.
-    const byId = new Map(chats.map((c) => [c.chatId, c]));
-    for (const chatId of answer.adopted) {
-      const row = byId.get(chatId);
-      if (!row) continue;
-      const state = deps.chatRegistry.rehome(chatId, to, row.folder);
-      if (state) deps.broadcastChatState(state);
-      deps.chatMoved(chatId, to);
-    }
-    if (answer.refused.length > 0) {
-      deps.logger.error(
-        { fromHostId, toHostId: to, refused: answer.refused },
-        'replace host: the new host did not take every chat; the old host stays',
+      // The new host takes over the old one's work: every job that ran there now runs here.
+      const jobs = deps.jobs();
+      const movedJobs: string[] = [];
+      for (const job of jobs.list()) {
+        if (!jobOnHost(job, fromHostId)) continue;
+        const action = job.action as { hostId?: string };
+        jobs.patch(job.id, {
+          ...(action.hostId === fromHostId
+            ? { action: { ...job.action, hostId: to } as Job['action'] }
+            : {}),
+          ...(job.gate?.hostId === fromHostId ? { gate: { ...job.gate, hostId: to } } : {}),
+        });
+        movedJobs.push(job.id);
+      }
+
+      const held = deps.hostLink.handOverInbox(fromHostId, to);
+      deps.removeHost(fromHostId, by);
+      deps.logger.info(
+        { fromHostId, toHostId: to, moved: answer.adopted.length, jobs: movedJobs, held, without },
+        'host replaced',
       );
-      return reply.code(502).send({
-        error: 'chats_not_taken',
-        message: `${checked.to.name} could not take ${answer.refused.length} of ${chats.length} chats; ${checked.from.name} stays until they move`,
-        refused: answer.refused,
+      return {
+        ok: true,
         moved: answer.adopted.length,
-      });
-    }
-
-    // The new host takes over the old one's work: every job that ran there now runs here.
-    const jobs = deps.jobs();
-    const movedJobs: string[] = [];
-    for (const job of jobs.list()) {
-      if (!jobOnHost(job, fromHostId)) continue;
-      const action = job.action as { hostId?: string };
-      jobs.patch(job.id, {
-        ...(action.hostId === fromHostId
-          ? { action: { ...job.action, hostId: to } as Job['action'] }
-          : {}),
-        ...(job.gate?.hostId === fromHostId ? { gate: { ...job.gate, hostId: to } } : {}),
-      });
-      movedJobs.push(job.id);
-    }
-
-    const held = deps.hostLink.handOverInbox(fromHostId, to);
-    deps.removeHost(fromHostId, by);
-    deps.logger.info(
-      { fromHostId, toHostId: to, moved: answer.adopted.length, jobs: movedJobs, held, without },
-      'host replaced',
-    );
-    return {
-      ok: true,
-      moved: answer.adopted.length,
-      jobs: movedJobs,
-      withoutFolders: checked.missing,
-      hosts: deps.hosts(),
-    };
-  });
+        jobs: movedJobs,
+        withoutFolders: checked.missing,
+        hosts: deps.hosts(),
+      };
+    }),
+  );
 }

@@ -30,7 +30,8 @@ export function composerTargetKey(t: { id: string; draftId?: string }): string {
   return t.draftId ?? t.id;
 }
 
-export type DictationPhase = 'listening' | 'transcribing' | 'error';
+/** `starting`: the mic is being opened and no sound has arrived yet, so do not talk. `listening`: the first audio frame is in. */
+export type DictationPhase = 'starting' | 'listening' | 'transcribing' | 'error';
 
 export interface DictationControls {
   /** End the recording and keep the words (they land in the target). */
@@ -88,7 +89,7 @@ export const useDictationSessionStore = create<DictationSessionStore>((set) => (
       session: {
         token,
         target,
-        phase: 'listening',
+        phase: 'starting',
         partial: '',
         error: null,
         startedAt: Date.now(),
@@ -123,7 +124,7 @@ export const useDictationSessionStore = create<DictationSessionStore>((set) => (
  */
 export function stopForeignDictation(): boolean {
   const s = useDictationSessionStore.getState().session;
-  if (!s || s.phase !== 'listening') return false;
+  if (!s || (s.phase !== 'listening' && s.phase !== 'starting')) return false;
   if (s.target.kind === 'composer' && s.targetVisible) return false;
   s.controls.stop();
   return true;

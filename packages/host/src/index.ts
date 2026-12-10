@@ -1,6 +1,6 @@
 import { removeRetiredHostState } from './assemble/retired.js';
 import { ServerApiClient } from './accountsClient.js';
-import { createSleepWatch } from './sleepWatch.js';
+import { createDarkWake } from './darkWake.js';
 import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
 import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
@@ -33,7 +33,6 @@ const SELF_CHECK_FLAG = '--self-check';
 import { serviceManagerFor } from './installer/artifact.js';
 import { opsFor } from './installer/service/index.js';
 import { ClaudeProvision } from './claudeProvision.js';
-import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
 import { createRecordImports } from './recordImport.js';
 import { createHostOps } from './link/hostOps.js';
@@ -257,7 +256,6 @@ async function startHost(
   });
   let sandbox: SandboxState | undefined;
 
-  const sleepDetector = createSleepDetector();
   const claude = new ClaudeProvision({
     sdkBackend: config.sdkBackend,
     home: homedir(),
@@ -377,7 +375,6 @@ async function startHost(
     clientGitSha: GIT_SHA,
     clientBuiltAt: BUILT_AT,
     logger,
-    sleepDetector,
     // The server speaks a protocol this build cannot read: fetch the matching build.
     onGreetingUnreadable: () => {
       void selfUpdate.update().then(
@@ -391,6 +388,17 @@ async function startHost(
       );
     },
     onServerRestarting: (version) => selfUpdate.swapToStaged(version),
+    // The server is ahead of this host: fetch the matching build now, not at the next scheduled check.
+    onClientTooOld: (reason) => {
+      void selfUpdate.update().then(
+        (result) =>
+          logger.warn(
+            { applied: result.applied, deferred: result.deferred, result: result.message, reason },
+            'self-update: requested because the server refused this host as too old',
+          ),
+        (err: unknown) => logger.error({ err }, 'self-update: failed after a too-old refusal'),
+      );
+    },
     onAuthed: (send, greeting_) => {
       greeting.onAuthed(send, greeting_);
       selfUpdate.checkNow();
@@ -462,17 +470,7 @@ async function startHost(
   });
   // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
   const queuePull = new QueuePullClient(port);
-  const sleepWatch = createSleepWatch({
-    logger,
-    // The link held across the gap is stale: re-handshake now.
-    onGap: () => {
-      link.dropLink();
-      // A timer's clock stops while macOS sleeps, so self-wakes would go off
-      // late by the length of the sleep.
-      daemon.wake.afterSleep();
-    },
-  });
-  lifecycle.own('sleep watch', 'work', () => sleepWatch.dispose());
+  const darkWake = createDarkWake({ logger });
   const daemon = createDaemon({
     hostId: selfHostId,
     config,
@@ -483,7 +481,7 @@ async function startHost(
     metaStore,
     accountService,
     sleepGuard,
-    sleepWatch,
+    darkWake,
     userEnv: hostEnv,
     routedBackend,
     secretsStore,
@@ -685,8 +683,6 @@ async function startHost(
   let shutdownHook: (() => void) | undefined;
   claudeAccounts.start();
 
-  sleepDetector.start();
-  lifecycle.own('sleep detector', 'work', () => sleepDetector.stop());
   hostEnv.start();
   void checkSandbox(process.platform).then((state) => {
     sandbox = state;

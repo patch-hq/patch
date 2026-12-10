@@ -27,7 +27,7 @@
 import React from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronDown, ChevronLeft, Ear, Folder, Phone } from 'lucide-react-native';
+import { ChevronDown, ChevronLeft, Ear, Folder, ListTodo, Phone, X } from 'lucide-react-native';
 import {
   backendIdForModel,
   backendUsable,
@@ -60,6 +60,7 @@ import {
 import { newChatRoute } from '../src/lib/newChat';
 import { startCall as startCallOnChat, startVoiceCall } from '../src/lib/voiceCall';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
+import { useTasksStore } from '../src/stores/tasksStore';
 import { buildRecentFolders } from '../src/lib/folderPicker';
 import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
 import { modeForModel } from '../src/lib/permissionModes';
@@ -88,9 +89,23 @@ export default function NewChat(): React.ReactElement {
   // chat: "another one here") passes that host + folder, and the screen opens
   // on them instead of the most recent pair — still type-first, nothing is
   // created until the first send.
-  const here = useLocalSearchParams<{ hostId?: string; folder?: string; draftId?: string }>();
+  const here = useLocalSearchParams<{
+    hostId?: string;
+    folder?: string;
+    draftId?: string;
+    taskId?: string;
+  }>();
   const hereHostId = typeof here.hostId === 'string' && here.hostId ? here.hostId : null;
   const hereFolder = typeof here.folder === 'string' && here.folder ? here.folder : null;
+  // spec/15 § Tasks grouping: opened from a task's +, the new chat is filed under it.
+  const [pickedTaskId, setPickedTaskId] = React.useState<string | null>(
+    typeof here.taskId === 'string' && here.taskId ? here.taskId : null,
+  );
+  const tasksOn = useExperimental('experimentalTasks');
+  const task = useTasksStore((st) =>
+    pickedTaskId === null ? undefined : st.tasks.find((t) => t.id === pickedTaskId),
+  );
+  const taskForChat = tasksOn ? task : undefined;
   const hereDraftId = typeof here.draftId === 'string' && here.draftId ? here.draftId : null;
 
   // spec/14 § New chat drafts, spec/15 § New chat flow — the phone gets the
@@ -265,6 +280,13 @@ export default function NewChat(): React.ReactElement {
       if (effort !== null) {
         getWs().send({ type: 'chat.effort_request', chatId: res.chatId, effort });
       }
+      // The create route does not carry the task (only `chat.spawn_request` does),
+      // so file the chat the same way a task's tick or a move would.
+      if (taskForChat !== undefined) {
+        useTasksStore
+          .getState()
+          .send({ kind: 'chat.assign', chatId: res.chatId, taskId: taskForChat.id });
+      }
       createdChatId.current = res.chatId;
       return res.chatId;
     } catch (e) {
@@ -396,6 +418,39 @@ export default function NewChat(): React.ReactElement {
             </Text>
             <ChevronDown size={14} color={colors.ink3} />
           </Pressable>
+          {taskForChat !== undefined ? (
+            <View
+              testID="new-chat-task-chip"
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: space.xs,
+                maxWidth: '100%',
+                marginTop: space.xs,
+                paddingLeft: space.sm,
+                borderRadius: radii.pill,
+                backgroundColor: colors.accentTint,
+              }}
+            >
+              <ListTodo size={14} color={colors.leafSoft} />
+              <Text
+                numberOfLines={1}
+                style={{ ...typography.meta, color: colors.leafSoft, flexShrink: 1 }}
+              >
+                {`Task · ${taskForChat.name}`}
+              </Text>
+              <Pressable
+                testID="new-chat-task-clear"
+                accessibilityRole="button"
+                accessibilityLabel="Remove from task"
+                hitSlop={10}
+                onPress={() => setPickedTaskId(null)}
+                style={{ padding: 4 }}
+              >
+                <X size={14} color={colors.leafSoft} />
+              </Pressable>
+            </View>
+          ) : null}
         </View>
         {callsOn ? (
           <Pressable

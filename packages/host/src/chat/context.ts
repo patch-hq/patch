@@ -6,7 +6,6 @@ import type { ChatAttachments } from '../chatAttachments.js';
 import type { ChatPermissionMode } from '../permissionMode.js';
 import type { ChatState, ChatStateMap } from '../chatState.js';
 import type { RecoveryOwner } from './recovery.js';
-import type { RepeatFailureGuard } from '../repeatFailureGuard.js';
 import type { MetaStore } from '../meta.js';
 import type { HostOptions } from '../hostOptions.js';
 import type { BrowserService } from '../browserService.js';
@@ -98,7 +97,6 @@ export interface ChatContext {
   readonly permissionMode: ChatPermissionMode;
   readonly permissions: ChatPermissions;
   readonly refusals: TurnRefusals;
-  readonly repeatFailures: RepeatFailureGuard;
   readonly sideTurns: SideTurns;
   readonly snooze: ChatSnooze;
   readonly spawner: ChatSpawner;

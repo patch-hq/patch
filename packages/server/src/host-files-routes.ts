@@ -23,7 +23,7 @@ import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
-import { requireAuth } from './folder-routes.js';
+import { authed, type AuthedCaller } from './http/authed.js';
 
 export interface HostFilesRoutesDeps {
   logger: Logger;
@@ -119,17 +119,9 @@ export function registerHostFilesRoutes(
   async function roundTrip(
     req: FastifyRequest<{ Params: { hostId: string } }>,
     reply: FastifyReply,
+    auth: AuthedCaller,
     build: () => RequestBody | string,
   ): Promise<Response | null> {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      await reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-      return null;
-    }
     const hostId = req.params.hostId;
     const unknownHost = checkRegisteredHost(deps.registry, hostId);
     if (unknownHost) {
@@ -163,56 +155,62 @@ export function registerHostFilesRoutes(
     return result;
   }
 
-  app.get<{
-    Params: { hostId: string };
-    Querystring: { path?: string; recursive?: string; maxEntries?: string };
-  }>('/api/hosts/:hostId/files', async (req, reply) => {
-    const path = (req.query?.path ?? '').toString();
-    const recursive = req.query?.recursive === '1' || req.query?.recursive === 'true';
-    const maxEntries = req.query?.maxEntries ? Number(req.query.maxEntries) : undefined;
-    const res = await roundTrip(req, reply, () => ({
-      op: 'list',
-      ...(path ? { path } : {}),
-      ...(recursive ? { recursive: true } : {}),
-      ...(maxEntries !== undefined && Number.isFinite(maxEntries) ? { maxEntries } : {}),
-    }));
-    if (!res) return reply;
-    return reply
-      .code(200)
-      .send({ path: res.path, parent: res.parent ?? null, entries: res.entries ?? [] });
-  });
-
-  app.get<{ Params: { hostId: string }; Querystring: { path?: string; tailBytes?: string } }>(
-    '/api/hosts/:hostId/files/content',
-    async (req, reply) => {
+  app.get(
+    '/api/hosts/:hostId/files',
+    authed<{
+      Params: { hostId: string };
+      Querystring: { path?: string; recursive?: string; maxEntries?: string };
+    }>(deps.registry, async (req, reply, auth) => {
       const path = (req.query?.path ?? '').toString();
-      const tailRaw = req.query?.tailBytes;
-      const tailBytes = tailRaw ? Number(tailRaw) : undefined;
-      const res = await roundTrip(req, reply, () => {
-        if (!path) return 'path is required';
-        if (tailBytes !== undefined && !(Number.isInteger(tailBytes) && tailBytes > 0)) {
-          return 'tailBytes must be a positive integer';
-        }
-        return { op: 'read', path, ...(tailBytes !== undefined ? { tailBytes } : {}) };
-      });
+      const recursive = req.query?.recursive === '1' || req.query?.recursive === 'true';
+      const maxEntries = req.query?.maxEntries ? Number(req.query.maxEntries) : undefined;
+      const res = await roundTrip(req, reply, auth, () => ({
+        op: 'list',
+        ...(path ? { path } : {}),
+        ...(recursive ? { recursive: true } : {}),
+        ...(maxEntries !== undefined && Number.isFinite(maxEntries) ? { maxEntries } : {}),
+      }));
       if (!res) return reply;
       return reply
         .code(200)
-        .send({ path: res.path, content: res.content, size: res.size, version: res.version });
-    },
+        .send({ path: res.path, parent: res.parent ?? null, entries: res.entries ?? [] });
+    }),
   );
 
-  app.put<{
-    Params: { hostId: string };
-    Body: { path?: unknown; content?: unknown; baseVersion?: unknown };
-  }>(
+  app.get(
+    '/api/hosts/:hostId/files/content',
+    authed<{ Params: { hostId: string }; Querystring: { path?: string; tailBytes?: string } }>(
+      deps.registry,
+      async (req, reply, auth) => {
+        const path = (req.query?.path ?? '').toString();
+        const tailRaw = req.query?.tailBytes;
+        const tailBytes = tailRaw ? Number(tailRaw) : undefined;
+        const res = await roundTrip(req, reply, auth, () => {
+          if (!path) return 'path is required';
+          if (tailBytes !== undefined && !(Number.isInteger(tailBytes) && tailBytes > 0)) {
+            return 'tailBytes must be a positive integer';
+          }
+          return { op: 'read', path, ...(tailBytes !== undefined ? { tailBytes } : {}) };
+        });
+        if (!res) return reply;
+        return reply
+          .code(200)
+          .send({ path: res.path, content: res.content, size: res.size, version: res.version });
+      },
+    ),
+  );
+
+  app.put(
     '/api/hosts/:hostId/files/content',
     // The editor's cap is 1 MiB of content; JSON escaping can grow that, and
     // the server-wide default body limit is exactly 1 MiB.
     { bodyLimit: HOST_FILES_BODY_LIMIT },
-    async (req, reply) => {
+    authed<{
+      Params: { hostId: string };
+      Body: { path?: unknown; content?: unknown; baseVersion?: unknown };
+    }>(deps.registry, async (req, reply, auth) => {
       const body = req.body ?? {};
-      const res = await roundTrip(req, reply, () =>
+      const res = await roundTrip(req, reply, auth, () =>
         typeof body.path === 'string' &&
         body.path !== '' &&
         typeof body.content === 'string' &&
@@ -223,7 +221,7 @@ export function registerHostFilesRoutes(
       );
       if (!res) return reply;
       return reply.code(200).send({ path: res.path, size: res.size, version: res.version });
-    },
+    }),
   );
 
   return { request };

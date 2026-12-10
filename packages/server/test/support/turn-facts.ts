@@ -14,7 +14,6 @@ const restFacts = (chatId: string): HostChatFacts => ({
   pending: 0,
   owed: null,
   retrying: null,
-  interrupted: false,
   declaredQuestion: false,
   toolSince: null,
   failed: null,
@@ -53,7 +52,6 @@ export function turnEnded(
   open.delete(chatId);
   return snapshot(hostId, {
     ...restFacts(chatId),
-    ...(outcome === 'interrupted' ? { interrupted: true } : {}),
     ...(outcome === 'failed' ? { failed: error ?? { code: 'sdk_error', message: 'failed' } } : {}),
   });
 }

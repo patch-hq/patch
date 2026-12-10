@@ -29,6 +29,7 @@ import { TimersBar } from './components/TimersBar.js';
 import { CardsBar } from './components/CardsBar.js';
 import { initDesktopTimers } from './lib/desktopTimers.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
+import { HostNotRespondingBanner } from './components/HostNotRespondingBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { HostUpdateStuckBanner } from './components/HostUpdateStuckBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
@@ -55,6 +56,7 @@ import { navigateAfterArchive, useLeaveWhenArchivedElsewhere } from './lib/archi
 import { PageNotFound } from './components/PageNotFound.js';
 import { AppErrorBoundary } from './components/AppErrorBoundary.js';
 import { NewChatRoute } from './routes/NewChatRoute.js';
+import { WaitingPaneRoute } from './routes/WaitingPaneRoute.js';
 import { JobsPaneRoute } from './routes/JobsPaneRoute.js';
 import { TriagePaneRoute } from './routes/TriagePaneRoute.js';
 import { InboxPaneRoute } from './routes/InboxPaneRoute.js';
@@ -750,6 +752,7 @@ export function AppShell(): JSX.Element {
           connected on main screen"). Rendering it once here, instead of inside
           ChatRoute, means it is never missing on the screens that aren't a
           chat, and never doubled on the ones that are. */}
+      <HostNotRespondingBanner />
       {/* A chat on an away host says so in its own banner; this one speaks only where none does. */}
       {/^\/chats\/(?!new$)[^/]+/.test(location.pathname) ? null : (
         <HostOfflineBanner newChat={location.pathname === '/chats/new'} />
@@ -789,6 +792,7 @@ export function AppShell(): JSX.Element {
             <Route path="/pads/:id" element={<PadsPaneRoute ws={wsRef.current} mode="open" />} />
             <Route path="/triage" element={<TriagePaneRoute ws={wsRef.current} />} />
             <Route path="/inbox" element={<InboxPaneRoute ws={wsRef.current} />} />
+            <Route path="/waiting" element={<WaitingPaneRoute ws={wsRef.current} />} />
             <Route path="/jobs" element={<JobsPaneRoute ws={wsRef.current} />} />
             <Route path="/jobs/new" element={<JobPaneRoute ws={wsRef.current} />} />
             <Route path="/jobs/:id" element={<JobPaneRoute ws={wsRef.current} />} />

@@ -9,20 +9,9 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { githubHeaders, ProblemReporter, RateLimitedError, throwIfRefused } from './github-api.js';
 
 export const FIRMWARE_REPO = 'patch-hq/patch-voice-pe';
-
-/** GitHub's unauthenticated limit is used up; nothing will be answered until `resetAt`. */
-export class RateLimitedError extends Error {
-  constructor(
-    status: number,
-    readonly resetAt: Date | null,
-  ) {
-    super(
-      `GitHub answered ${status} (rate limited${resetAt ? ` until ${resetAt.toISOString()}` : ''})`,
-    );
-  }
-}
 
 export interface FirmwareWatchOptions {
   /** Where the last release seen is remembered. */
@@ -57,21 +46,11 @@ export async function latestFirmwareTag(
   f: typeof fetch = fetch,
   cache: { value: ReleaseCache | null } = sharedCache,
 ): Promise<string | null> {
-  const headers: Record<string, string> = {
-    accept: 'application/vnd.github+json',
-    'user-agent': 'patch-server',
-  };
-  if (cache.value) headers['if-none-match'] = cache.value.etag;
+  const headers = githubHeaders(cache.value ? { 'if-none-match': cache.value.etag } : {});
   const res = await f(`https://api.github.com/repos/${FIRMWARE_REPO}/releases/latest`, { headers });
   if (res.status === 304 && cache.value) return cache.value.tag;
   if (res.status === 404) return null;
-  if (!res.ok) {
-    const limited = res.headers.get('x-ratelimit-remaining') === '0';
-    const reset = res.headers.get('x-ratelimit-reset');
-    if (limited)
-      throw new RateLimitedError(res.status, reset ? new Date(Number(reset) * 1000) : null);
-    throw new Error(`GitHub answered ${res.status}`);
-  }
+  await throwIfRefused(res, `looking up ${FIRMWARE_REPO}`);
   const r = (await res.json()) as LatestRelease;
   // The device reads manifest.json; a release without it is still being published.
   const tag =
@@ -125,23 +104,26 @@ export function startFirmwareWatch(
 ): () => void {
   let running = false;
   let pausedUntil = 0;
+  const problems = new ProblemReporter(o.logError);
   const tick = async (): Promise<void> => {
     if (running || now() < pausedUntil) return;
     running = true;
     try {
       await checkFirmwareOnce(o);
+      if (problems.clear()) o.log('voice firmware check works again');
     } catch (err) {
       if (err instanceof RateLimitedError) {
         // A shared-address quota running out is GitHub's state, not a Patch fault, and
         // asking again before the reset only repeats it. Say so once, then wait it out;
         // the device's own six-hourly check is the backstop meanwhile.
         pausedUntil = err.resetAt ? err.resetAt.getTime() + 1000 : now() + 60 * 60 * 1000;
-        o.log(`voice firmware check paused: ${err.message}`);
+        problems.report(`voice firmware check paused: ${err.message}`);
         return;
       }
-      o.logError(
+      problems.report(
         `voice firmware check FAILED: ${err instanceof Error ? err.message : String(err)}`,
       );
+      return;
     } finally {
       running = false;
     }

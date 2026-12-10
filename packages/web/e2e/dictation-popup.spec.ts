@@ -52,6 +52,10 @@ test('the pop-up shows live words while the input is off screen, and goes when i
 
   await call(page, 'setVisible', token, false);
   await expect(pill).toBeVisible();
+  // No audio yet: it says so rather than inviting speech.
+  await expect(pill).toContainText('Starting…');
+  // The first audio frame arrives.
+  await call(page, 'setPhase', token, 'listening');
   await expect(pill).toContainText('Listening…');
   await expect(pill).toContainText('Into Puppy Care Logging');
 

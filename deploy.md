@@ -27,7 +27,10 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    desktop app, the APK and the phone's over-the-air update. When all of it
    builds, it is published as the prerelease `dev-<version>`.
 2. **Each server** follows a channel and checks GitHub every two minutes
-   (`packages/server/src/release-mirror.ts`). A new release is mirrored into the
+   (`packages/server/src/release-mirror.ts`), authenticated with
+   `PATCH_GITHUB_TOKEN` (a token with read access to public repositories;
+   without one GitHub allows 60 requests an hour per address and the server logs
+   an error at startup). An unchanged release list answers 304 and costs nothing. A new release is mirrored into the
    server's `downloads/`, and the server installs its own part of it
    (`self-update.ts`): the release's installer runs as a transient systemd unit,
    swaps `current`, restarts the server and waits for `/api/healthz`.

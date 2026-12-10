@@ -1,0 +1,104 @@
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import type { BuildOptions } from '../app.js';
+import { registerAttachmentRoutes } from '../attachments.js';
+import { ComposerDraftStore } from '../composer-drafts.js';
+import { DraftAttachmentStore } from '../draft-attachments.js';
+import { NewChatDraftStore } from '../new-chat-drafts.js';
+import { TaskStore } from '../tasks.js';
+import { sendExpoData } from '../notifications/expo.js';
+import { ViewPositionStore } from '../view-position.js';
+import { startHandoverPush } from '../view-position-push.js';
+import type { SharedSettingsService } from '../shared-settings.js';
+import type { CoreArea } from './core.js';
+
+export interface DraftsArea {
+  composerDrafts: ComposerDraftStore;
+  viewPosition: ViewPositionStore;
+  newChatDrafts: NewChatDraftStore;
+  tasks: TaskStore;
+  composerAttachments: DraftAttachmentStore;
+  newChatAttachments: DraftAttachmentStore;
+  /** Serving copies of attached files. */
+  attachmentsDir: string;
+}
+
+/**
+ * What the user has not finished or sent, kept on the server so any surface can
+ * pick it up: composer and new-chat drafts, the files attached to them, and
+ * where they were last looking.
+ */
+export function buildDraftsArea(
+  app: FastifyInstance,
+  opts: BuildOptions,
+  core: CoreArea,
+  settings: SharedSettingsService,
+): DraftsArea {
+  const { log, registry, accountDir, now, chatRegistry, hostLink, idGenerator } = core;
+  const store = { dataDir: accountDir, nowMs: now };
+
+  const composerDrafts =
+    opts.composerDrafts ??
+    new ComposerDraftStore({ ...store, logger: log.child({ component: 'composer-drafts' }) });
+  const viewPosition =
+    opts.viewPosition ??
+    new ViewPositionStore({ ...store, logger: log.child({ component: 'view-position' }) });
+  const newChatDrafts =
+    opts.newChatDrafts ??
+    new NewChatDraftStore({ ...store, logger: log.child({ component: 'new-chat-drafts' }) });
+  const tasks =
+    opts.tasks ?? new TaskStore({ ...store, logger: log.child({ component: 'tasks' }) });
+  const composerAttachments =
+    opts.composerAttachments ??
+    new DraftAttachmentStore({
+      ...store,
+      fileName: 'composer-draft-attachments.json',
+      logger: log.child({ component: 'composer-draft-attachments' }),
+    });
+  const newChatAttachments =
+    opts.newChatAttachments ??
+    new DraftAttachmentStore({
+      ...store,
+      fileName: 'new-chat-draft-attachments.json',
+      logger: log.child({ component: 'new-chat-draft-attachments' }),
+    });
+  const attachmentsDir = process.env['PATCH_ATTACHMENTS_DIR'] ?? join(accountDir, 'attachments');
+  // A new-chat draft has no chat to scope under yet, so its files wait here until `promote` moves them.
+  const newChatDraftAttachmentsDir =
+    process.env['PATCH_NEW_CHAT_DRAFT_ATTACHMENTS_DIR'] ??
+    join(accountDir, 'new-chat-draft-attachments');
+  registerAttachmentRoutes(app, {
+    logger: log.child({ component: 'attachments' }),
+    registry,
+    chatRegistry,
+    hostLink,
+    idGenerator,
+    attachmentsDir,
+    newChatDraftAttachmentsDir,
+    composerAttachments,
+    newChatAttachments,
+  });
+
+  // A real move wakes the phones with a silent push once it has held, so a phone that is put away is already there when opened.
+  const stopHandoverPush = startHandoverPush({
+    viewPosition,
+    enabled: () => settings.current().syncPosition,
+    phones: () => {
+      const account = registry.getAccount();
+      return account ? registry.listPushTokenRecords(account.accountId) : [];
+    },
+    sendData: opts.sendPushData ?? ((tokens, data) => sendExpoData(tokens, data)),
+    logger: log.child({ component: 'view-position' }),
+  });
+  app.addHook('onClose', async () => stopHandoverPush());
+
+  return {
+    composerDrafts,
+    viewPosition,
+    newChatDrafts,
+    tasks,
+    composerAttachments,
+    newChatAttachments,
+    attachmentsDir,
+  };
+}

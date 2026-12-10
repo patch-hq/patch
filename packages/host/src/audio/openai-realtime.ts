@@ -28,14 +28,10 @@
 // is upsampled 2:3 here before it is appended. Output is already 24 kHz — the
 // rate the surfaces' TTS sinks play — so it is forwarded untouched.
 //
-// Hands-free (spec/07 § Session modes) IS enforced on this tier, unlike Gemini:
-// in `hands-free` the server VAD is told not to answer by itself
-// (`create_response: false`) or to cut its own reply off when somebody else in
-// the room talks (`interrupt_response: false`). Each finished transcript is
-// then run through the same `isAddressed` rule the local tier uses: addressed
-// → `response.create`; not addressed → reported as heard-but-not-sent
-// (`addressed: false`) and the item deleted from the conversation so it never
-// becomes context either.
+// Hands-free (spec/07 § Session modes) is not decided here: the audio server's
+// shared gate (hands-free-gate.ts) holds the mic and hands this session only the
+// words of an addressed utterance (`injectTranscript`), so the session hears
+// nothing else.
 //
 // Barge-in (spec/07 § Barge-in): when the user speaks over a reply, the reply
 // is cut in OpenAI's own conversation with `conversation.item.truncate` at the
@@ -62,7 +58,6 @@ import type {
   AudioVideoFrameEvent,
   VoiceHandoff,
 } from '@patch/wire/audio';
-import { modeRequiresAddress } from '@patch/wire/audio';
 import {
   realtimeSession,
   realtimeTool,
@@ -85,7 +80,6 @@ import { MIN_VOICEPRINT_SECONDS } from './speakerId.js';
 import type { VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
 import { SpokenReply } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
-import { DEFAULT_ADDRESS_WORD, isAddressed } from '@patch/wire/audio';
 import type { SessionInit, SessionState } from './session.js';
 import type { VideoSession, VoiceSessionLike } from './voice-session-like.js';
 import {
@@ -226,7 +220,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
   private fatal = false;
   private micQueue: string[] = [];
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
-  private lastSpokeAt?: number;
   private partialByItem = new Map<string, string>();
   /**
    * The user's words in the chat, one message per spoken item, from the first
@@ -324,11 +317,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
       { sessionId: this.init.sessionId, mode: next },
       'openai-realtime: mode changed',
     );
-    if (this.setupDone)
-      this.sendJson({
-        type: 'session.update',
-        session: { type: 'realtime', audio: { input: { turn_detection: this.turnDetection() } } },
-      });
   }
 
   getState(): SessionState {
@@ -361,7 +349,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
 
   private setState(next: SessionState): void {
     if (this.state === next) return;
-    if (this.state === 'speaking') this.lastSpokeAt = Date.now();
     this.state = next;
     this.deps.sendAudio({ type: 'audio.state', sessionId: this.init.sessionId, state: next });
   }
@@ -407,7 +394,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
 
   private turnDetection(): Record<string, unknown> {
     // Recognising speakers: we ask for the reply ourselves once we know who spoke.
-    return realtimeTurnDetection(this.mode, !this.gate);
+    return realtimeTurnDetection(!this.gate);
   }
 
   /** The hand-off mode in force: someone who may not use the agent gets none. */
@@ -466,7 +453,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
       session: realtimeSession({
         instructions: this.instructions(),
         tools: this.declaredTools(),
-        mode: this.mode,
         answerItself: !this.gate,
         pcm24k: true,
         ...(this.deps.voice !== undefined ? { voice: this.deps.voice } : {}),
@@ -681,25 +667,9 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
       case 'input_audio_buffer.speech_started':
         this.speechStartMs = ev.audio_start_ms ?? 0;
         this.awaitingUserWords = true;
-        if (
-          (this.state === 'speaking' || this.lastReply?.playing() === true) &&
-          !modeRequiresAddress(this.mode)
-        ) {
-          // Barge-in — the server has already cancelled its reply
-          // (interrupt_response); stop what the surface is still playing, and
-          // cut the reply, in OpenAI's record and the chat's, to what was heard.
-          this.cutReply();
-          this.deps.sendAudio({
-            type: 'audio.barge_in',
-            sessionId: this.init.sessionId,
-            at: Date.now(),
-          });
-          this.deps.sendAudio({
-            type: 'audio.tts_end',
-            sessionId: this.init.sessionId,
-            bargedIn: true,
-          });
-          this.setState('listening');
+        if (this.state === 'speaking' || this.lastReply?.playing() === true) {
+          // Barge-in — the server has already cancelled its reply (interrupt_response).
+          this.bargeIn();
         }
         return;
       case 'conversation.item.input_audio_transcription.delta': {
@@ -896,6 +866,36 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
   }
 
   /**
+   * The user spoke over the reply: stop what the surface is still playing, and cut
+   * the reply, in OpenAI's record and the chat's, to what was heard.
+   */
+  private bargeIn(): void {
+    this.cutReply();
+    this.deps.sendAudio({
+      type: 'audio.barge_in',
+      sessionId: this.init.sessionId,
+      at: Date.now(),
+    });
+    this.deps.sendAudio({
+      type: 'audio.tts_end',
+      sessionId: this.init.sessionId,
+      bargedIn: true,
+    });
+    this.setState('listening');
+  }
+
+  /**
+   * Hands-free: the shared gate heard the user speak over the reply (OpenAI hears no
+   * mic there, so its own barge-in never fires). Cancel the response it is still
+   * making, then cut as a barge-in does.
+   */
+  interruptReply(): void {
+    if (this.state !== 'speaking' && this.lastReply?.playing() !== true) return;
+    if (this.responseInFlight) this.sendJson({ type: 'response.cancel' });
+    this.bargeIn();
+  }
+
+  /**
    * The user spoke over the reply: cut it, in OpenAI's conversation and in the
    * chat, to what had played.
    */
@@ -960,7 +960,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
     if (this.gate) return;
     let turn = this.turnByItem.get(itemId);
     if (turn === undefined) {
-      if (modeRequiresAddress(this.mode) && !this.isAddressedNow(text)) return;
       turn = this.deps.timeline.beginTurn(this.call.chatId, 'user');
       this.turnByItem.set(itemId, turn);
     }
@@ -973,14 +972,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
     this.turnByItem.delete(itemId);
   }
 
-  private isAddressedNow(text: string): boolean {
-    return isAddressed(
-      text,
-      this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
-      this.lastSpokeAt === undefined ? undefined : Date.now() - this.lastSpokeAt,
-    );
-  }
-
   private onTranscript(itemId: string, text: string): void {
     // Recognising speakers: who said it is settled before the words are
     // written. The reply waits for the same thing, so nothing reorders.
@@ -990,29 +981,15 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
       return;
     }
     this.partialByItem.delete(itemId);
-    const addressed =
-      !modeRequiresAddress(this.mode) || text.length === 0 || this.isAddressedNow(text);
     this.deps.sendAudio({
       type: 'audio.transcript_final',
       sessionId: this.init.sessionId,
       text,
-      ...(addressed ? {} : { addressed: false }),
     });
     if (text.length === 0) {
       this.settleTurn(itemId);
       this.releaseHeldReply();
       if (this.state === 'transcribing') this.setState('listening');
-      return;
-    }
-    if (!addressed) {
-      // Heard, not for us: never a turn, and never context either. Words that
-      // were addressed as they began and no longer are stay as they were heard.
-      this.settleTurn(itemId);
-      this.heldReply = '';
-      this.awaitingUserWords = false;
-      this.sendJson({ type: 'conversation.item.delete', item_id: itemId });
-      if (this.state === 'transcribing') this.setState('listening');
-      this.call.flush();
       return;
     }
     this.turns += 1;
@@ -1031,10 +1008,6 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
     // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
     this.deps.link.answerPermission(this.call.chatId, text);
     this.releaseHeldReply();
-    if (modeRequiresAddress(this.mode)) {
-      // hands-free: the server VAD was told not to answer on its own.
-      this.askForReply();
-    }
     if (this.state === 'transcribing') this.setState('thinking');
   }
 

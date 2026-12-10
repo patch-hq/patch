@@ -33,7 +33,7 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { addressWordOrNull } from '../src/lib/preferences';
+import { addressWordOrNull, handsFreeFollowUpSeconds } from '../src/lib/preferences';
 import {
   reportHost,
   resetHosts,
@@ -627,6 +627,28 @@ describe('Voice calls: agents calling you and calls', () => {
       await flush();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ pauseWhenQuietMinutes: 5 });
+  });
+});
+
+describe('Hands-free follow-up', () => {
+  it('is 30 seconds by default and writes the chosen seconds, next to the address word', async () => {
+    seedSettings();
+    const r = renderRN(<ManagerPage />);
+    expect(
+      findHost(r.root, byTestId('hands-free-follow-up-30')).props.accessibilityState.selected,
+    ).toBe(true);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('hands-free-follow-up-60')).props.onPress();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ handsFreeFollowUpSeconds: 60 });
+  });
+
+  it('what a call asks for follows a Settings edit', async () => {
+    seedSettings();
+    expect(handsFreeFollowUpSeconds()).toBe(30);
+    await useSettingsStore.getState().updatePreferences({ handsFreeFollowUpSeconds: 10 });
+    expect(handsFreeFollowUpSeconds()).toBe(10);
   });
 });
 
@@ -1423,20 +1445,18 @@ describe('Voice page: frame', () => {
     expect(findHost(r.root, byTestId('direct-agent-row'))).toBeTruthy();
     expect(findHost(r.root, byTestId('direct-tts-row'))).toBeTruthy();
     // Silero's defaults show until picked, and a pick is written.
+    expect(textOf(findHost(r.root, byTestId('direct-vad-threshold-value')))).toBe('0.7');
     expect(
-      findHost(r.root, byTestId('direct-vad-threshold-0.5')).props.accessibilityState,
-    ).toMatchObject({
-      selected: true,
-    });
-    expect(
-      findHost(r.root, byTestId('direct-vad-min-speech-250')).props.accessibilityState,
+      findHost(r.root, byTestId('direct-vad-min-speech-200')).props.accessibilityState,
     ).toMatchObject({
       selected: true,
     });
     await actAsync(async () => {
-      findHost(r.root, byTestId('direct-vad-threshold-0.7')).props.onPress();
+      findHost(r.root, byTestId('direct-vad-threshold')).props.onAccessibilityAction({
+        nativeEvent: { actionName: 'increment' },
+      });
     });
-    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallVadThreshold: 0.7 });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallVadThreshold: 0.75 });
     // Video is a section of its own, and the cost guards apply to every call.
     expect(findHost(r.root, byTestId('settings-video'))).toBeTruthy();
     expect(findHost(r.root, byTestId('settings-cost'))).toBeTruthy();
@@ -1464,6 +1484,54 @@ describe('Voice page: frame', () => {
       findHost(r.root, byTestId('direct-vad-min-speech-400')).props.onPress();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallMinSpeechMs: 400 });
+  });
+
+  it('the interrupt speech is written when picked', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: { ...settingsFixture().preferences, callMode: 'direct' },
+    });
+    const r = renderRN(<VoicePage />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-interrupt-600')).props.onPress();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallInterruptMinSpeechMs: 600 });
+  });
+
+  it('the wait before replying is written when picked', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: { ...settingsFixture().preferences, callMode: 'direct' },
+    });
+    const r = renderRN(<VoicePage />);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-turn-end-5000')).props.onPress();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallTurnEndQuietMs: 5000 });
   });
 
   it('the finished-speaking threshold shows Smart Turn’s default and is written when picked', async () => {

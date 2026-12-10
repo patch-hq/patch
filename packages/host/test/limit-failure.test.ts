@@ -10,7 +10,6 @@
 
 import { describe, it, expect } from 'vitest';
 import { limitFailureMessage, statedLimitOf } from '../src/limitFailure.js';
-import { parseLimitResetsAt } from '../src/accountFailover.js';
 import { limitFactsOf } from '../src/sdkBackend.js';
 
 /** The real message, from the 7 Sep run that died on a spend limit. */
@@ -116,14 +115,5 @@ describe('limitFailureMessage — patch’s own account of it', () => {
     const msg = limitFailureMessage(bare);
     expect(msg).toMatch(/no reset time/i);
     expect(msg).not.toMatch(/window/);
-  });
-
-  it('states its reset in a form the restart re-arm reads back', () => {
-    // After a restart the only record of a limit is the chat's stored
-    // `lastError` sentence, and what is recovered from it is the instant to
-    // re-arm the retry at. Patch's own sentence has to give that up as
-    // readily as the provider's did.
-    const msg = limitFailureMessage(stated, { accountLabel: 'Default' });
-    expect(parseLimitResetsAt(msg, 1_700_000_000_000)).toBe(1788804000_000);
   });
 });

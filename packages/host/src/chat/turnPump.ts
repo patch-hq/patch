@@ -5,7 +5,7 @@ import { persistedUserContent } from '../history.js';
 import { extractNotes } from '../notes.js';
 import type { PendingTurn } from '../restartResume.js';
 import { turnRequestOf, type SendInputOptions } from '../sendOptions.js';
-import type { SleepWatch } from '../sleepWatch.js';
+import type { DarkWake } from '../darkWake.js';
 import type { ChatPart } from './context.js';
 import { buildHookAdviceBlock } from './agentResponseHooks.js';
 import { buildPrompt, type PromptHost } from './prompt.js';
@@ -371,7 +371,7 @@ export class TurnPump {
    * `waitingForWakeSince` for as long as it is held. Returns once the host
    * is awake, or the turn is stopped.
    */
-  async holdUntilFullyAwake(chatId: string, watch: SleepWatch, signal: AbortSignal): Promise<void> {
+  async holdUntilFullyAwake(chatId: string, watch: DarkWake, signal: AbortSignal): Promise<void> {
     this.waitingForWakeSince.set(chatId, this.host.now());
     this.host.emitState(chatId);
     this.host.logger.info(

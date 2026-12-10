@@ -55,6 +55,8 @@ interface Props {
   to?: Href;
   /** Search results: the matched snippet, drawn as a line under the title. */
   matchLine?: React.ReactElement | null;
+  /** The second line, in place of the preview (Tasks grouping's Unsorted rows name their project here). */
+  subLine?: string;
   /** Search results: called when the row opens its chat, to clear the search. */
   onOpened?: () => void;
 }
@@ -244,7 +246,7 @@ export const ChatRowItem = React.memo(function ChatRowItem({
   return row === undefined ? null : <ChatRowView row={row} {...rest} />;
 });
 
-function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElement {
+function ChatRowView({ row, to, matchLine, subLine, onOpened }: Props): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const badge = useChatBadge(row);
@@ -410,7 +412,7 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
                   ...typography.meta,
                   marginTop: 2,
                   color:
-                    statusLabel.kind === 'updating' || statusLabel.kind === 'interrupted'
+                    statusLabel.kind === 'updating'
                       ? colors.waiting
                       : statusLabel.kind === 'failed' || statusLabel.kind === 'not_sent'
                         ? colors.red
@@ -418,6 +420,14 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
                 }}
               >
                 {statusLabel.text}
+              </Text>
+            ) : subLine !== undefined ? (
+              <Text
+                testID={`row-sub-${row.chatId}`}
+                numberOfLines={1}
+                style={{ ...typography.meta, color: colors.ink3, marginTop: 2 }}
+              >
+                {subLine}
               </Text>
             ) : hostLabel || preview ? (
               <Text

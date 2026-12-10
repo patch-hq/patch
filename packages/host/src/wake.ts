@@ -197,31 +197,6 @@ export class WakeScheduler {
     });
   }
 
-  /**
-   * The machine has just woken. A timer's clock stops while macOS sleeps, so
-   * each armed wake would go off late by however long the lid was shut: re-arm
-   * every one from the wall clock, and fire those now overdue.
-   */
-  afterSleep(): void {
-    for (const chatId of [...this.timers.keys()]) {
-      const rec = this.read(chatId);
-      if (!rec) {
-        this.disarm(chatId);
-        continue;
-      }
-      if (rec.fireAt <= this.deps.now()) {
-        this.disarm(chatId);
-        this.deps.logger.info(
-          { chatId, overdueMs: this.deps.now() - rec.fireAt },
-          'wake: firing a wake that came due while the machine slept',
-        );
-        this.fireLogged(chatId, rec.fireAt);
-      } else {
-        this.arm(rec);
-      }
-    }
-  }
-
   private async fire(chatId: string, armedFor?: number): Promise<void> {
     this.timers.delete(chatId);
     const rec = this.read(chatId);

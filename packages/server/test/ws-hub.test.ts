@@ -129,7 +129,7 @@ describe('WS hub auth gate', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -326,7 +326,7 @@ describe('WS hub auth gate', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1314,7 +1314,7 @@ describe('WS hub relay', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1437,7 +1437,7 @@ describe('WS hub relay', () => {
     ws.send(
       JSON.stringify({
         type: 'hello',
-        protocol: 4,
+        protocol: 5,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -1539,7 +1539,7 @@ describe('WS hub relay', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1656,7 +1656,7 @@ describe('WS hub host gate', () => {
         hostId: 'daemon-1',
         label: 'attacker',
       });
-      const code = await connectExpectClose(h.url, 'daemon', daemonKey);
+      const code = await connectExpectClose(h.url, 'host', daemonKey);
       expect(code).toBe(4401);
     } finally {
       await h.close();
@@ -1674,7 +1674,7 @@ describe('WS hub host gate', () => {
         hostId: 'daemon-OTHER', // not the registered id
         label: 'rogue',
       });
-      const code = await connectExpectClose(h.url, 'daemon', daemonKey);
+      const code = await connectExpectClose(h.url, 'host', daemonKey);
       expect(code).toBe(4401);
     } finally {
       await h.close();
@@ -1691,7 +1691,7 @@ describe('WS hub host gate', () => {
         hostId: 'daemon-1',
         label: 'd',
       });
-      const code = await connectExpectClose(h.url, 'daemon', daemonKey);
+      const code = await connectExpectClose(h.url, 'host', daemonKey);
       expect(code).toBe(4401);
     } finally {
       await h.close();
@@ -1942,7 +1942,7 @@ describe('WS hub host gate', () => {
       await closed; // live socket severed
 
       // A subsequent host hello is rejected.
-      const reconnectCode = await connectExpectClose(h.url, 'daemon', daemonKey);
+      const reconnectCode = await connectExpectClose(h.url, 'host', daemonKey);
       expect(reconnectCode).toBe(4401);
     } finally {
       await h.close();
@@ -1994,7 +1994,7 @@ async function connectExpectClose(
     ws.once('error', rej);
   });
   ws.send(
-    JSON.stringify({ type: 'hello', clientType, clientVersion: '0.0.0-test', auth, protocol: 4 }),
+    JSON.stringify({ type: 'hello', clientType, clientVersion: '0.0.0-test', auth, protocol: 5 }),
   );
   return new Promise<number>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('no close in time')), 3000);
@@ -2046,7 +2046,7 @@ describe('going-away notice carries the version (spec/12)', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

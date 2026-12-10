@@ -23,11 +23,12 @@ export const SILERO_CONTEXT = 64;
 export const SILERO_STATE_SIZE = 2 * 128;
 export const SILERO_WINDOW_MS = (SILERO_WINDOW / SILERO_SAMPLE_RATE) * 1000;
 
-/** Silero's own defaults (silero-vad `get_speech_timestamps`). */
-export const DEFAULT_VAD_THRESHOLD = 0.5;
-export const DEFAULT_MIN_SPEECH_MS = 250;
-/** Silero's `neg_threshold` sits this far under the speech threshold. */
-export const VAD_NEGATIVE_MARGIN = 0.15;
+/** Pipecat's VAD defaults: `confidence` and `start_secs`. */
+export const DEFAULT_VAD_THRESHOLD = 0.7;
+export const DEFAULT_MIN_SPEECH_MS = 200;
+export const DEFAULT_INTERRUPT_MIN_SPEECH_MS = 200;
+/** Pipecat Smart Turn's `stop_secs`: this much quiet ends the turn whatever Smart Turn says. */
+export const DEFAULT_TURN_END_QUIET_MS = 3000;
 
 /** One model step: `input` is [context ++ window] (576 floats), `state` the recurrent state (256 floats). */
 export type SileroRun = (
@@ -68,17 +69,27 @@ export function createSileroStepper(run: SileroRun): SileroStepper {
   };
 }
 
-/** What Settings → Voice calls → Direct calls offers; the CLI may set any value in the preference's range. */
-export const VAD_THRESHOLD_CHOICES = ['0.3', '0.4', '0.5', '0.6', '0.7', '0.8'] as const;
-export const MIN_SPEECH_MS_CHOICES = ['100', '250', '400', '600'] as const;
+/** What Settings → Voice calls → Direct calls offers. */
+export const MIN_SPEECH_MS_CHOICES = ['100', '200', '400', '600'] as const;
+export const INTERRUPT_MIN_SPEECH_MS_CHOICES = ['200', '400', '600', '1000'] as const;
+export const TURN_END_QUIET_MS_CHOICES = ['1000', '2000', '3000', '5000', '8000'] as const;
 
-/** The two direct-call speech settings, an absent one at Silero's default. */
+/** The direct-call speech settings, an absent one at Pipecat's default. */
 export function directCallVadSettings(prefs: {
   directCallVadThreshold?: number | undefined;
   directCallMinSpeechMs?: number | undefined;
-}): { threshold: number; minSpeechMs: number } {
+  directCallInterruptMinSpeechMs?: number | undefined;
+  directCallTurnEndQuietMs?: number | undefined;
+}): {
+  threshold: number;
+  minSpeechMs: number;
+  interruptMinSpeechMs: number;
+  turnEndQuietMs: number;
+} {
   return {
     threshold: prefs.directCallVadThreshold ?? DEFAULT_VAD_THRESHOLD,
     minSpeechMs: prefs.directCallMinSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
+    interruptMinSpeechMs: prefs.directCallInterruptMinSpeechMs ?? DEFAULT_INTERRUPT_MIN_SPEECH_MS,
+    turnEndQuietMs: prefs.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
   };
 }

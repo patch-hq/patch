@@ -37,6 +37,25 @@ const HEADLINES: Record<CheckId, string> = {
   protocol: 'This surface is older than the agent',
 };
 
+/** "Trying again in 12s" while a dial is scheduled, "Trying now…" once it is due; nothing when none is waiting. */
+function RetryCountdown(): JSX.Element | null {
+  const at = usePresenceStore((s) => s.nextRetryAt);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (at === null) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [at]);
+  if (at === null) return null;
+  const s = Math.ceil((at - now) / 1000);
+  return (
+    <p className="conn-diagnostics-running" data-testid="diagnostics-retry-countdown">
+      {s > 0 ? `Trying again in ${s}s` : 'Trying now…'}
+    </p>
+  );
+}
+
 type CopyState = 'idle' | 'copied' | 'failed';
 
 export function ConnectionDiagnostics({ onDismiss }: { onDismiss?: () => void }): JSX.Element {
@@ -87,6 +106,7 @@ export function ConnectionDiagnostics({ onDismiss }: { onDismiss?: () => void })
     <div className="conn-diagnostics" data-testid="connection-diagnostics" role="alertdialog">
       <div className="conn-diagnostics-card">
         <h1 data-testid="diagnostics-headline">{headline}</h1>
+        <RetryCountdown />
         {running ? (
           <p className="conn-diagnostics-running" data-testid="diagnostics-running">
             Running diagnostics…

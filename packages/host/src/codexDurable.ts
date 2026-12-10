@@ -40,14 +40,7 @@ import {
   type DurableTurnRequest,
   type LiveTurn,
 } from './durableTurn.js';
-import {
-  CLAUDE_STDERR,
-  RUNNER_EXIT,
-  RUNNER_IN,
-  RUNNER_INFO,
-  RUNNER_OUT,
-  type RunnerExit,
-} from './turnRunner.js';
+import { CLAUDE_STDERR, RUNNER_EXIT, RUNNER_IN, RUNNER_INFO, RUNNER_OUT } from './turnRunner.js';
 
 type Rpc = Record<string, any>;
 
@@ -147,8 +140,8 @@ export interface DurableCodexSpec {
 export interface DurableCodexHandlers {
   /** One line app-server wrote, with the offset just past it in `out.jsonl`. */
   onLine(line: string, end: number): void;
-  /** app-server is gone, or the runner is. */
-  onExit(reason: string): void;
+  /** app-server is gone, or the runner is. `stopped` when its process ended; otherwise the runner could not be reached. */
+  onExit(reason: string, stopped: boolean): void;
 }
 
 /**
@@ -225,13 +218,14 @@ export class DurableCodexProcess implements LiveTurn {
         !this.finished &&
         !this.link.connected &&
         !this.link.detached &&
-        !isDetachingDurableTurns()
+        !isDetachingDurableTurns() &&
+        !existsSync(join(this.dir, RUNNER_EXIT))
       )
         this.fail(
           `the turn runner exited (${code ?? signal}) without reporting ${this.kind.harness}'s exit${runnerLogTail(join(this.dir, RUNNER_LOG))}`,
         );
     });
-    this.connect();
+    this.follow(false);
   }
 
   /** Carry on a turn the previous host left running. */
@@ -245,38 +239,22 @@ export class DurableCodexProcess implements LiveTurn {
     );
     const outPath = join(this.dir, RUNNER_OUT);
     this.replayUntil = existsSync(outPath) ? statSync(outPath).size : 0;
-    if (disk.state === 'live') {
-      this.connect();
-      return;
-    }
-    // app-server finished while no host was attached: everything is on disk.
-    const text = existsSync(outPath) ? readFileSync(outPath) : Buffer.alloc(0);
-    let start = 0;
-    for (let i = 0; i < text.length; i += 1) {
-      if (text[i] !== 0x0a) continue;
-      this.onOut(text.subarray(start, i).toString('utf8'), i + 1);
-      start = i + 1;
-    }
-    const exit = readJson<RunnerExit>(join(this.dir, RUNNER_EXIT));
-    this.exit(`${this.kind.name} process exited (${exit?.signal ?? exit?.code ?? 'unknown'})`);
+    this.follow(disk.state !== 'live');
   }
 
-  private connect(): void {
-    this.link.connect({
-      isSettled: () => this.finished,
-      frame: (f) => {
-        if (f.t === 'out' && typeof f.line === 'string' && typeof f.end === 'number')
-          this.onOut(f.line, f.end);
-        else if (f.t === 'exit')
-          this.exit(`${this.kind.name} process exited (${f.signal ?? f.code ?? 'unknown'})`);
+  private follow(runnerFinished: boolean): void {
+    this.link.follow(
+      {
+        line: (line, end) => this.onOut(line, end),
+        ended: (exit) =>
+          this.exit(
+            `${this.kind.name} process exited (${exit?.signal ?? exit?.code ?? 'unknown'})`,
+          ),
+        retired: () => this.exit(`${this.kind.name} turn was retired`),
+        unreachable: (message) => this.fail(message),
       },
-      closed: (exit) => {
-        if (exit) this.exit(`${this.kind.name} process exited (${exit.signal ?? exit.code})`);
-        else this.fail(`lost the connection to the turn runner before ${this.kind.name} exited`);
-      },
-      retired: () => this.exit(`${this.kind.name} turn was retired`),
-      unreachable: (message) => this.fail(message),
-    });
+      runnerFinished,
+    );
   }
 
   private onOut(line: string, end: number): void {
@@ -370,7 +348,8 @@ export class DurableCodexProcess implements LiveTurn {
   private exit(reason: string): void {
     if (this.finished) return;
     this.finished = true;
-    this.handlers?.onExit(reason);
+    this.link.stop();
+    this.handlers?.onExit(reason, true);
   }
 
   private fail(reason: string): void {
@@ -380,6 +359,7 @@ export class DurableCodexProcess implements LiveTurn {
       `durable ${this.kind.harness} turn failed`,
     );
     this.finished = true;
-    this.handlers?.onExit(reason);
+    this.link.stop();
+    this.handlers?.onExit(reason, false);
   }
 }

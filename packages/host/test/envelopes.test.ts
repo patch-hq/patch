@@ -12,7 +12,6 @@ function setup() {
     now: () => 1,
     parks: { admit: mark('admit') },
     goalJudge: { noteToolCall: mark('goalCall'), noteToolResult: mark('goalResult') },
-    repeatFailures: { onToolUse: mark('repeatUse'), onToolResult: () => undefined },
     hostFacts: { emit: mark('facts') },
     todos: { mirrorWrite: mark('todos') },
     files: { noteEditToolUse: mark('editUse'), noteEditToolResult: mark('editResult') },
@@ -33,15 +32,7 @@ describe('tool envelopes', () => {
   it('a tool call is emitted, then its side jobs run in order', () => {
     const { handler, run, calls } = setup();
     handler.handle(run, { type: 'tool_use', tool: { name: 'Bash', callId: 'a', args: {} } });
-    expect(calls).toEqual([
-      'admit',
-      'chat.tool_call',
-      'goalCall',
-      'repeatUse',
-      'facts',
-      'todos',
-      'editUse',
-    ]);
+    expect(calls).toEqual(['admit', 'chat.tool_call', 'goalCall', 'facts', 'todos', 'editUse']);
     expect(run.toolsInFlight.has('a')).toBe(true);
   });
 

@@ -11,7 +11,6 @@ import {
   mintSurfaceCredential,
   mintDaemonKey,
   InMemoryPairingNonceStore,
-  verifySurfaceCredential,
   CredentialBindingError,
   isDeviceSurfaceKind,
   CredentialVerificationError,
@@ -43,6 +42,7 @@ import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './lo
 import { DEFAULT_SETTINGS } from './settings.js';
 import { isManagerFolder, SettingsError, type SharedSettingsService } from './shared-settings.js';
 import { ManagerHomeError } from './manager-home-error.js';
+import { authed } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
 function isValidEd25519PublicKey(s: string): boolean {
@@ -244,7 +244,7 @@ class HostRegisterStore {
    * Reserve a surface-initiated registration slot with no hostId yet — the
    * scanning host supplies its id at `register/complete`. This is the ONLY
    * way to open a registration window, and it is reachable only behind
-   * `requireAuth` on `daemon/pair/start` (H1: an unauthenticated caller can no
+   * `authed` on `daemon/pair/start` (H1: an unauthenticated caller can no
    * longer self-issue a registration nonce).
    */
   putPending(nonce: string, expiresAt: number, nowMs: number): void {
@@ -459,46 +459,6 @@ export interface AuthRoutesHandle {
   nonceStore: PairingNonceStore;
 }
 
-/**
- * Authenticate a REST request via the same EdDSA-JWT used on /ws.
- * Looks for `Authorization: Bearer <jwt>`.
- */
-async function requireAuth(
-  req: FastifyRequest,
-  registry: Registry,
-): Promise<{
-  accountId: string;
-  surfaceId: string;
-  surfaceKind: SurfaceKind;
-  label: string;
-  issuedAt: number;
-}> {
-  const generic = (): Error & { statusCode?: number } => {
-    const e = new Error('unauthenticated') as Error & { statusCode?: number };
-    e.statusCode = 401;
-    return e;
-  };
-  const account = registry.getAccount();
-  if (!account) throw generic();
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) throw generic();
-  const jwt = authHeader.slice('Bearer '.length).trim();
-  let claims;
-  try {
-    claims = await verifySurfaceCredential(jwt, { userPublicKey: account.userPublicKey });
-  } catch {
-    throw generic();
-  }
-  if (registry.isRevoked(claims.surface_id)) throw generic();
-  return {
-    accountId: account.accountId,
-    surfaceId: claims.surface_id,
-    surfaceKind: claims.surface_kind,
-    label: claims.label,
-    issuedAt: claims.iat,
-  };
-}
-
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): AuthRoutesHandle {
   const nonceStore = deps.nonceStore ?? new InMemoryPairingNonceStore();
   const hostRegisterStore = new HostRegisterStore();
@@ -584,18 +544,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.post(
     '/api/auth/pair/start',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
-    async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return (
-          reply
-            // requireAuth's only throw site always sets statusCode=401.
-            /* v8 ignore next */
-            .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-            .send({ error: (e as Error).message })
-        );
-      }
+    authed(deps.registry, async (req, reply) => {
       const wantsShort = PairStartBody.safeParse(req.body ?? {});
       if (!wantsShort.success) {
         return reply.code(400).send({ error: 'invalid body', issues: wantsShort.error.issues });
@@ -643,7 +592,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         ...(uri ? { uri } : {}),
         ...(shortCode ? { code: shortCode } : {}),
       });
-    },
+    }),
   );
 
   // The pairing both routes below end in: the nonce (typed as a short code or
@@ -977,130 +926,107 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
 
   // GET /api/auth/signin/pending — a signed-in surface asks what is waiting
   // (it may have connected after the live event, or come from a push).
-  app.get('/api/auth/signin/pending', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply.code(401).send({ error: (e as Error).message });
-    }
-    return reply.code(200).send({
-      requests: signInStore
-        .pending(now())
-        .map((r) => ({ id: r.id, label: r.label, expiresAt: r.expiresAt, context: r.context })),
-    });
-  });
+  app.get(
+    '/api/auth/signin/pending',
+    authed(deps.registry, async (req, reply) => {
+      return reply.code(200).send({
+        requests: signInStore
+          .pending(now())
+          .map((r) => ({ id: r.id, label: r.label, expiresAt: r.expiresAt, context: r.context })),
+      });
+    }),
+  );
 
   // POST /api/auth/signin/:id/approve — returns the code to type on the new device.
-  app.post('/api/auth/signin/:id/approve', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply.code(401).send({ error: (e as Error).message });
-    }
-    const { id } = req.params as { id: string };
-    const approved = signInStore.approve(id, now());
-    if (!approved) return reply.code(404).send({ error: 'no such pending sign-in request' });
-    deps.logger.info({ approvedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'sign-in approved');
-    deps.broadcast?.({ type: 'signin.resolved', id });
-    return reply.code(200).send({ code: approved.code, label: approved.label });
-  });
+  app.post(
+    '/api/auth/signin/:id/approve',
+    authed(deps.registry, async (req, reply, auth) => {
+      const { id } = req.params as { id: string };
+      const approved = signInStore.approve(id, now());
+      if (!approved) return reply.code(404).send({ error: 'no such pending sign-in request' });
+      deps.logger.info(
+        { approvedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) },
+        'sign-in approved',
+      );
+      deps.broadcast?.({ type: 'signin.resolved', id });
+      return reply.code(200).send({ code: approved.code, label: approved.label });
+    }),
+  );
 
   // POST /api/auth/signin/:id/deny
-  app.post('/api/auth/signin/:id/deny', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply.code(401).send({ error: (e as Error).message });
-    }
-    const { id } = req.params as { id: string };
-    if (!signInStore.deny(id, now())) {
-      return reply.code(404).send({ error: 'no such pending sign-in request' });
-    }
-    deps.logger.info({ deniedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'sign-in denied');
-    deps.broadcast?.({ type: 'signin.resolved', id });
-    return reply.code(200).send({ ok: true });
-  });
+  app.post(
+    '/api/auth/signin/:id/deny',
+    authed(deps.registry, async (req, reply, auth) => {
+      const { id } = req.params as { id: string };
+      if (!signInStore.deny(id, now())) {
+        return reply.code(404).send({ error: 'no such pending sign-in request' });
+      }
+      deps.logger.info({ deniedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'sign-in denied');
+      deps.broadcast?.({ type: 'signin.resolved', id });
+      return reply.code(200).send({ ok: true });
+    }),
+  );
 
   // ---- POST /api/auth/revoke ----
-  app.post('/api/auth/revoke', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // requireAuth's only throw site always sets statusCode=401.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const parsed = RevokeBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-    }
-    try {
-      deps.registry.revoke(parsed.data.id);
-    } catch (e) {
-      // The Manager's home host is not revoked while another host remains
-      // (spec/06 § Changing home): the user chooses the new home first.
-      if (e instanceof ManagerHomeError && e.code === 'is_home') {
-        return reply
-          .code(409)
-          .send({ error: 'manager_home', message: e.message, hostId: parsed.data.id });
+  app.post(
+    '/api/auth/revoke',
+    authed(deps.registry, async (req, reply, auth) => {
+      const parsed = RevokeBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      return reply.code(404).send({ error: (e as Error).message });
-    }
-    // spec/10: invalidate the JWT (registry.revoke, above) AND terminate the
-    // corresponding live WebSocket so the revoked client stops relaying
-    // immediately rather than at its next reconnect. The id may be a surface
-    // OR the host — revoking the host decommissions the install.
-    const daemon = deps.registry.getDaemonKey(parsed.data.id);
-    let terminated: boolean;
-    if (daemon) {
-      terminated = deps.terminateHost ? deps.terminateHost(daemon.hostId) : false;
-    } else {
-      terminated = deps.terminateSurface ? deps.terminateSurface(parsed.data.id) : false;
-    }
-    deps.logger.info(
-      { revokedBy: auth.surfaceId, target: parsed.data.id, terminated },
-      'surface/daemon revoked',
-    );
-    return reply.code(200).send({ ok: true });
-  });
+      try {
+        deps.registry.revoke(parsed.data.id);
+      } catch (e) {
+        // The Manager's home host is not revoked while another host remains
+        // (spec/06 § Changing home): the user chooses the new home first.
+        if (e instanceof ManagerHomeError && e.code === 'is_home') {
+          return reply
+            .code(409)
+            .send({ error: 'manager_home', message: e.message, hostId: parsed.data.id });
+        }
+        return reply.code(404).send({ error: (e as Error).message });
+      }
+      // spec/10: invalidate the JWT (registry.revoke, above) AND terminate the
+      // corresponding live WebSocket so the revoked client stops relaying
+      // immediately rather than at its next reconnect. The id may be a surface
+      // OR the host — revoking the host decommissions the install.
+      const daemon = deps.registry.getDaemonKey(parsed.data.id);
+      let terminated: boolean;
+      if (daemon) {
+        terminated = deps.terminateHost ? deps.terminateHost(daemon.hostId) : false;
+      } else {
+        terminated = deps.terminateSurface ? deps.terminateSurface(parsed.data.id) : false;
+      }
+      deps.logger.info(
+        { revokedBy: auth.surfaceId, target: parsed.data.id, terminated },
+        'surface/daemon revoked',
+      );
+      return reply.code(200).send({ ok: true });
+    }),
+  );
 
   // ---- GET /api/auth/me ----
-  app.get('/api/auth/me', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // requireAuth's only throw site always sets statusCode=401.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    // Prefer the registry record (carries revoked/issuedAt), but fall back to
-    // the surface identity from the AUTHENTICATED credential's own claims. The
-    // caller IS this surface — it cannot have authenticated otherwise — so "this
-    // surface" must never render blank just because the in-memory registry
-    // hasn't reloaded a freshly-paired surface yet (NO FALLBACK to "—").
-    const surface = deps.registry.getSurface(auth.surfaceId) ?? {
-      surfaceId: auth.surfaceId,
-      surfaceKind: auth.surfaceKind,
-      label: auth.label,
-      issuedAt: auth.issuedAt,
-    };
-    return reply.code(200).send({
-      account: deps.registry.getAccount(),
-      surface,
-    });
-  });
+  app.get(
+    '/api/auth/me',
+    authed(deps.registry, async (req, reply, auth) => {
+      // Prefer the registry record (carries revoked/issuedAt), but fall back to
+      // the surface identity from the AUTHENTICATED credential's own claims. The
+      // caller IS this surface — it cannot have authenticated otherwise — so "this
+      // surface" must never render blank just because the in-memory registry
+      // hasn't reloaded a freshly-paired surface yet (NO FALLBACK to "—").
+      const surface = deps.registry.getSurface(auth.surfaceId) ?? {
+        surfaceId: auth.surfaceId,
+        surfaceKind: auth.surfaceKind,
+        label: auth.label,
+        issuedAt: auth.issuedAt,
+      };
+      return reply.code(200).send({
+        account: deps.registry.getAccount(),
+        surface,
+      });
+    }),
+  );
 
   // ---- GET /api/settings ----
   // Aggregates the read-only state the Settings page renders (spec/14 ##
@@ -1108,194 +1034,162 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // live presence), push-token count, and host liveness + last-heartbeat.
   // NO FALLBACK — every field is real server-held state. Same surface-JWT
   // gate as /api/auth/me.
-  app.get('/api/settings', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // requireAuth's only throw site always sets statusCode=401.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const account = deps.registry.getAccount();
-    // Linked devices: non-revoked surfaces joined with their live presence.
-    const presenceById = new Map(deps.presence.snapshot().map((p) => [p.surfaceId, p] as const));
-    const devices = deps.registry
-      .listSurfaces()
-      .filter((s) => s.revoked !== true)
-      .map((s) => {
-        const p = presenceById.get(s.surfaceId);
-        return {
-          surfaceId: s.surfaceId,
-          surfaceKind: s.surfaceKind,
-          label: s.label,
-          issuedAt: s.issuedAt,
-          // When it last connected, to the hour; null until it has (a new voice device waiting to be set up).
-          lastSeenAt: s.lastSeenAt ?? null,
-          // Expo reported its push token dead: it cannot receive notifications until it mints a new one.
-          ...(s.pushDead ? { pushDead: { reason: s.pushDead.reason, at: s.pushDead.at } } : {}),
-          // A device holds a control socket, not a surface socket.
-          status: isDeviceSurfaceKind(s.surfaceKind)
-            ? deps.isDeviceOnline?.(s.surfaceId)
-              ? 'online'
-              : 'offline'
-            : (p?.status ?? 'offline'),
-          lastHeartbeat: p?.lastHeartbeat ?? null,
-          ...(isDeviceSurfaceKind(s.surfaceKind) && deps.deviceFirmware?.(s.surfaceId)
-            ? { fwVersion: deps.deviceFirmware(s.surfaceId) }
-            : {}),
-          isCurrent: s.surfaceId === auth.surfaceId,
-          // Absent: the device has never reported (spec/05 § Speech engines).
-          ...(() => {
-            const r = deps.speechEngines?.get(s.surfaceId);
-            return r ? { speechEngines: r } : {};
-          })(),
-          // spec/09 § Presence heuristic — only a computer has input presence.
-          ...(s.surfaceKind === 'web' || s.surfaceKind === 'desktop'
-            ? { presence: deps.presence.computerOf(auth.accountId, s.surfaceId, s.surfaceKind) }
-            : {}),
-        };
-      });
-    // requireAuth already throws (401) when no account exists and there is
-    // no await in between, so `account` is guaranteed non-null below — the
-    // `: 0` / `: undefined` fallback arms are unreachable via the public API.
-    /* v8 ignore next 2 */
-    const pushTokens = account ? deps.registry.listPushTokens(account.accountId).length : 0;
-    const hostRegistered = deps.registry.registeredHostIds().length > 0;
-    const hostStatus = deps.hostLink ? deps.hostLink.status() : 'offline';
-    const hostLastConnectedAt = deps.hostLink ? deps.hostLink.lastConnectedAt() : null;
+  app.get(
+    '/api/settings',
+    authed(deps.registry, async (req, reply, auth) => {
+      const account = deps.registry.getAccount();
+      // Linked devices: non-revoked surfaces joined with their live presence.
+      const presenceById = new Map(deps.presence.snapshot().map((p) => [p.surfaceId, p] as const));
+      const devices = deps.registry
+        .listSurfaces()
+        .filter((s) => s.revoked !== true)
+        .map((s) => {
+          const p = presenceById.get(s.surfaceId);
+          return {
+            surfaceId: s.surfaceId,
+            surfaceKind: s.surfaceKind,
+            label: s.label,
+            issuedAt: s.issuedAt,
+            // When it last connected, to the hour; null until it has (a new voice device waiting to be set up).
+            lastSeenAt: s.lastSeenAt ?? null,
+            // Expo reported its push token dead: it cannot receive notifications until it mints a new one.
+            ...(s.pushDead ? { pushDead: { reason: s.pushDead.reason, at: s.pushDead.at } } : {}),
+            // A device holds a control socket, not a surface socket.
+            status: isDeviceSurfaceKind(s.surfaceKind)
+              ? deps.isDeviceOnline?.(s.surfaceId)
+                ? 'online'
+                : 'offline'
+              : (p?.status ?? 'offline'),
+            lastHeartbeat: p?.lastHeartbeat ?? null,
+            ...(isDeviceSurfaceKind(s.surfaceKind) && deps.deviceFirmware?.(s.surfaceId)
+              ? { fwVersion: deps.deviceFirmware(s.surfaceId) }
+              : {}),
+            isCurrent: s.surfaceId === auth.surfaceId,
+            // Absent: the device has never reported (spec/05 § Speech engines).
+            ...(() => {
+              const r = deps.speechEngines?.get(s.surfaceId);
+              return r ? { speechEngines: r } : {};
+            })(),
+            // spec/09 § Presence heuristic — only a computer has input presence.
+            ...(s.surfaceKind === 'web' || s.surfaceKind === 'desktop'
+              ? { presence: deps.presence.computerOf(auth.accountId, s.surfaceId, s.surfaceKind) }
+              : {}),
+          };
+        });
+      // authed already throws (401) when no account exists and there is
+      // no await in between, so `account` is guaranteed non-null below — the
+      // `: 0` / `: undefined` fallback arms are unreachable via the public API.
+      /* v8 ignore next 2 */
+      const pushTokens = account ? deps.registry.listPushTokens(account.accountId).length : 0;
+      const hostRegistered = deps.registry.registeredHostIds().length > 0;
+      const hostStatus = deps.hostLink ? deps.hostLink.status() : 'offline';
+      const hostLastConnectedAt = deps.hostLink ? deps.hostLink.lastConnectedAt() : null;
 
-    return reply.code(200).send({
-      account,
-      devices,
-      push: { tokenCount: pushTokens },
-      daemon: {
-        registered: hostRegistered,
-        status: hostStatus,
-        lastConnectedAt: hostLastConnectedAt,
-      },
-      // Configurable project-launch folders (Settings → Project folders; offered
-      // first by the new-chat folder picker — spec/04 § Folders).
-      // `account` is guaranteed non-null here (see the pushTokens comment
-      // above) — the `: []` fallback is unreachable via the public API.
-      /* v8 ignore next */
-      projectFolders: account ? deps.registry.getProjectFolders(account.accountId) : [],
-      // Account-wide preferences (spec/14 § `/settings` details — Manager).
-      preferences: deps.accountSettings?.current() ?? DEFAULT_SETTINGS,
-      // The rest of the shared settings a surface may see (spec/01 § Settings):
-      // secrets as source and last four only, and each host's applied version.
-      ...(deps.accountSettings
-        ? (({ type: _type, settings: _settings, ...shared }) => ({ shared }))(
-            deps.accountSettings.changedEvent(),
-          )
-        : {}),
-    });
-  });
+      return reply.code(200).send({
+        account,
+        devices,
+        push: { tokenCount: pushTokens },
+        daemon: {
+          registered: hostRegistered,
+          status: hostStatus,
+          lastConnectedAt: hostLastConnectedAt,
+        },
+        // Configurable project-launch folders (Settings → Project folders; offered
+        // first by the new-chat folder picker — spec/04 § Folders).
+        // `account` is guaranteed non-null here (see the pushTokens comment
+        // above) — the `: []` fallback is unreachable via the public API.
+        /* v8 ignore next */
+        projectFolders: account ? deps.registry.getProjectFolders(account.accountId) : [],
+        // Account-wide preferences (spec/14 § `/settings` details — Manager).
+        preferences: deps.accountSettings?.current() ?? DEFAULT_SETTINGS,
+        // The rest of the shared settings a surface may see (spec/01 § Settings):
+        // secrets as source and last four only, and each host's applied version.
+        ...(deps.accountSettings
+          ? (({ type: _type, settings: _settings, ...shared }) => ({ shared }))(
+              deps.accountSettings.changedEvent(),
+            )
+          : {}),
+      });
+    }),
+  );
 
   // ---- PATCH /api/settings ----
   // Write the account-wide preferences. A partial body: only the named keys
   // change. Same surface-JWT gate as the GET. NO FALLBACK — a body that does
   // not parse is a 400 naming the problem, never a silently-ignored write.
-  app.patch('/api/settings', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    if (!deps.accountSettings) {
-      return reply.code(503).send({ error: 'account settings are not configured' });
-    }
-    const parsed = SharedSettingsPatch.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
-    }
-    const folder = parsed.data.managerFolder;
-    if (
-      folder !== undefined &&
-      folder !== '' &&
-      isManagerFolder(folder) &&
-      folder !== deps.accountSettings.current().managerFolder
-    ) {
-      if (!deps.checkManagerFolder) {
-        return reply
-          .code(503)
-          .send({ error: 'manager_folder', message: 'Cannot check the folder' });
+  app.patch(
+    '/api/settings',
+    authed(deps.registry, async (req, reply) => {
+      if (!deps.accountSettings) {
+        return reply.code(503).send({ error: 'account settings are not configured' });
       }
-      const problem = await deps.checkManagerFolder(folder);
-      if (problem) {
-        return reply
-          .code(problem.status)
-          .send({ error: 'manager_folder', message: problem.message });
+      const parsed = SharedSettingsPatch.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
       }
-    }
-    // Committed here and pushed to every host as a snapshot (spec/01 § Settings).
-    try {
-      const preferences = deps.accountSettings.update(parsed.data);
-      return reply.code(200).send({ preferences });
-    } catch (e) {
-      if (e instanceof SettingsError) {
-        return reply.code(e.status).send({ error: e.code, message: e.message });
+      const folder = parsed.data.managerFolder;
+      if (
+        folder !== undefined &&
+        folder !== '' &&
+        isManagerFolder(folder) &&
+        folder !== deps.accountSettings.current().managerFolder
+      ) {
+        if (!deps.checkManagerFolder) {
+          return reply
+            .code(503)
+            .send({ error: 'manager_folder', message: 'Cannot check the folder' });
+        }
+        const problem = await deps.checkManagerFolder(folder);
+        if (problem) {
+          return reply
+            .code(problem.status)
+            .send({ error: 'manager_folder', message: problem.message });
+        }
       }
-      throw e;
-    }
-  });
+      // Committed here and pushed to every host as a snapshot (spec/01 § Settings).
+      try {
+        const preferences = deps.accountSettings.update(parsed.data);
+        return reply.code(200).send({ preferences });
+      } catch (e) {
+        if (e instanceof SettingsError) {
+          return reply.code(e.status).send({ error: e.code, message: e.message });
+        }
+        throw e;
+      }
+    }),
+  );
 
   // ---- PUT /api/auth/folders ----
   // Replace the account's configured project-launch folder list. Auth-gated
   // (same surface-JWT as /api/settings). Body: { folders: string[] }.
-  app.put('/api/auth/folders', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // requireAuth's only throw site always sets statusCode=401.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const account = deps.registry.getAccount();
-    // requireAuth already throws (401) when no account exists, so account is
-    // guaranteed non-null here — unreachable via the public API.
-    /* v8 ignore next */
-    if (!account) return reply.code(400).send({ error: 'no account bootstrapped' });
-    const body = req.body as { folders?: unknown } | null;
-    if (
-      !body ||
-      !Array.isArray(body.folders) ||
-      !body.folders.every((f) => typeof f === 'string')
-    ) {
-      return reply.code(400).send({ error: 'folders must be an array of strings' });
-    }
-    deps.registry.setProjectFolders(account.accountId, body.folders as string[], now());
-    return reply.code(200).send({ folders: deps.registry.getProjectFolders(account.accountId) });
-  });
+  app.put(
+    '/api/auth/folders',
+    authed(deps.registry, async (req, reply) => {
+      const account = deps.registry.getAccount();
+      // authed already throws (401) when no account exists, so account is
+      // guaranteed non-null here — unreachable via the public API.
+      /* v8 ignore next */
+      if (!account) return reply.code(400).send({ error: 'no account bootstrapped' });
+      const body = req.body as { folders?: unknown } | null;
+      if (
+        !body ||
+        !Array.isArray(body.folders) ||
+        !body.folders.every((f) => typeof f === 'string')
+      ) {
+        return reply.code(400).send({ error: 'folders must be an array of strings' });
+      }
+      deps.registry.setProjectFolders(account.accountId, body.folders as string[], now());
+      return reply.code(200).send({ folders: deps.registry.getProjectFolders(account.accountId) });
+    }),
+  );
 
   // ---- GET /api/presence ----
-  app.get('/api/presence', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // requireAuth's only throw site always sets statusCode=401.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    return reply.code(200).send({ presence: deps.presence.snapshot() });
-  });
+  app.get(
+    '/api/presence',
+    authed(deps.registry, async (req, reply) => {
+      return reply.code(200).send({ presence: deps.presence.snapshot() });
+    }),
+  );
 
   // ---- POST /api/auth/daemon/pair/start ----
   // spec/10 § Host registration + spec/14 `/settings` → "add-daemon QR". This
@@ -1310,21 +1204,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.post(
     '/api/auth/daemon/pair/start',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
-    async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return (
-          reply
-            // requireAuth's only throw site always sets statusCode=401.
-            /* v8 ignore next */
-            .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-            .send({ error: (e as Error).message })
-        );
-      }
-      // requireAuth already throws (401) when no account exists, so by the
+    authed(deps.registry, async (req, reply) => {
+      // authed already throws (401) when no account exists, so by the
       // time we get here an account is guaranteed — unreachable via the
-      // public API; defensive-only against a future requireAuth refactor.
+      // public API; defensive-only against a future authed refactor.
       /* v8 ignore next 3 */
       if (deps.registry.getAccount() === null) {
         return reply.code(400).send({ error: 'no account bootstrapped' });
@@ -1339,7 +1222,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         'host add-daemon pairing nonce issued (surface-initiated)',
       );
       return reply.code(200).send({ nonce: created.nonce, expiresAt });
-    },
+    }),
   );
 
   // ---- POST /api/auth/daemon/join/start ----
@@ -1352,17 +1235,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.post(
     '/api/auth/daemon/join/start',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
-    async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return (
-          reply
-            /* v8 ignore next */
-            .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-            .send({ error: (e as Error).message })
-        );
-      }
+    authed(deps.registry, async (req, reply) => {
       const publicUrl = (deps.joinHost?.publicUrl() ?? '').replace(/\/+$/, '');
       const version = deps.joinHost?.hostVersion() ?? null;
       if (!publicUrl && !deps.relay) {
@@ -1418,39 +1291,32 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         via: publicUrl ? 'public' : 'relay',
         command,
       });
-    },
+    }),
   );
 
   // ---- GET /api/auth/daemon/join/status?code=<code> ----
   // What the machine running the command has reported so far, for the surface
   // that showed it.
-  app.get('/api/auth/daemon/join/status', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const code = (req.query as { code?: unknown })?.code;
-    if (typeof code !== 'string' || code.length === 0) {
-      return reply.code(400).send({ error: 'code query param required' });
-    }
-    const entry = joinProgress.get(code, now());
-    if (entry === undefined) return reply.code(404).send({ error: 'unknown code' });
-    return reply.code(200).send({
-      stage: entry.expired ? 'expired' : entry.stage,
-      ...(entry.bytes !== undefined ? { bytes: entry.bytes } : {}),
-      ...(entry.total !== undefined ? { total: entry.total } : {}),
-      ...(entry.hostId !== undefined ? { hostId: entry.hostId } : {}),
-      ...(entry.name !== undefined ? { name: entry.name } : {}),
-      ...(entry.message !== undefined ? { message: entry.message } : {}),
-      expiresAt: entry.expiresAt,
-    });
-  });
+  app.get(
+    '/api/auth/daemon/join/status',
+    authed(deps.registry, async (req, reply) => {
+      const code = (req.query as { code?: unknown })?.code;
+      if (typeof code !== 'string' || code.length === 0) {
+        return reply.code(400).send({ error: 'code query param required' });
+      }
+      const entry = joinProgress.get(code, now());
+      if (entry === undefined) return reply.code(404).send({ error: 'unknown code' });
+      return reply.code(200).send({
+        stage: entry.expired ? 'expired' : entry.stage,
+        ...(entry.bytes !== undefined ? { bytes: entry.bytes } : {}),
+        ...(entry.total !== undefined ? { total: entry.total } : {}),
+        ...(entry.hostId !== undefined ? { hostId: entry.hostId } : {}),
+        ...(entry.name !== undefined ? { name: entry.name } : {}),
+        ...(entry.message !== undefined ? { message: entry.message } : {}),
+        expiresAt: entry.expiresAt,
+      });
+    }),
+  );
 
   // ---- POST /api/auth/daemon/join/progress ----
   // The installer on the new machine says where it has got to. Unauthenticated
@@ -1476,7 +1342,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
 
   // ---- POST /api/auth/daemon/register/complete ----
   // The host scanned the QR shown by a linked surface (the ONLY way a
-  // registration window is opened — see `daemon/pair/start`, requireAuth-gated)
+  // registration window is opened — see `daemon/pair/start`, authed-gated)
   // and POSTs its chosen { hostId, label } against that surface-issued nonce.
   // The SERVER is the credential authority: it MINTS the daemonKey with the
   // account private key, registers the host identity, and stashes the

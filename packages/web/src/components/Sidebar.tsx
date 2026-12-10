@@ -68,6 +68,7 @@ import { useBatchView } from '../stores/batchStore.js';
 import {
   useExperimental,
   useExperimentalInbox,
+  useExperimentalTasks,
   useExperimentalTriage,
 } from '../stores/preferencesStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
@@ -104,7 +105,12 @@ import {
   type FrozenOrder,
   type Grouped,
   type SidebarGrouping,
+  effectiveGrouping,
+  groupByTasks,
 } from '../lib/chatGroups.js';
+import { TasksList, areaKey, UNSORTED_KEY } from './TasksList.js';
+import { moveToTaskItem, tasksOn as tasksOnNow } from './taskMenu.js';
+import { useTasksStore } from '../stores/tasksStore.js';
 import { navigateAfterArchive } from '../lib/archiveNav.js';
 import { isNearScrollBottom } from '../lib/scrollPaging.js';
 import { searchableQuery, searchHitPath } from '../lib/chatSearch.js';
@@ -255,7 +261,8 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   const chatSort = useUiStore((s) => s.chatSort);
   const manualOrder = useUiStore((s) => s.manualOrder);
   const folderOrder = useUiStore((s) => s.folderOrder);
-  const grouping = useUiStore((s) => s.grouping);
+  const storedGrouping = useUiStore((s) => s.grouping);
+  const grouping = effectiveGrouping(storedGrouping, useExperimentalTasks());
   const groupSort = useUiStore((s) => s.groupSort);
   const fresh = useMemo(
     () =>
@@ -688,17 +695,35 @@ function RegularSidebar({
     () => (grouping === 'status' ? groupByStatus(view.folders) : []),
     [grouping, view.folders],
   );
-  const listedGroups = grouping === 'status' ? statusGroups : view.folders;
-  const selectableOrder = useMemo(
+  const taskAreas = useTasksStore((s) => s.areas);
+  const taskList = useTasksStore((s) => s.tasks);
+  const tasksView = useMemo(
     () =>
-      activeSearch !== null
-        ? []
-        : [
-            ...view.pinned,
-            ...listedGroups.flatMap((f) => (collapsedFolders.includes(f.key) ? [] : f.rows)),
-          ].map((c) => c.chatId),
-    [view, listedGroups, collapsedFolders, activeSearch],
+      grouping === 'tasks' ? groupByTasks(view.pinned, view.folders, taskAreas, taskList) : null,
+    [grouping, view.pinned, view.folders, taskAreas, taskList],
   );
+  // Pinned chats that sit in a task are drawn under it, not in Pinned.
+  const pinnedShown = useMemo(
+    () =>
+      tasksView ? view.pinned.filter((c) => !tasksView.pinnedInTask.has(c.chatId)) : view.pinned,
+    [view.pinned, tasksView],
+  );
+  const listedGroups = grouping === 'status' ? statusGroups : view.folders;
+  const selectableOrder = useMemo(() => {
+    if (activeSearch !== null) return [];
+    if (tasksView !== null) {
+      // Drawn order: Pinned, then each open area's tasks, then Unsorted.
+      const tasksDrawn = tasksView.areas.flatMap((a) =>
+        collapsedFolders.includes(areaKey(a.id)) ? [] : a.tasks.flatMap((t) => t.rows),
+      );
+      const unsorted = collapsedFolders.includes(UNSORTED_KEY) ? [] : tasksView.unsorted;
+      return [...pinnedShown, ...tasksDrawn, ...unsorted].map((c) => c.chatId);
+    }
+    return [
+      ...view.pinned,
+      ...listedGroups.flatMap((f) => (collapsedFolders.includes(f.key) ? [] : f.rows)),
+    ].map((c) => c.chatId);
+  }, [view, listedGroups, collapsedFolders, activeSearch, tasksView, pinnedShown]);
   useEffect(() => {
     useSelectionStore.getState().setOrder(selectableOrder);
   }, [selectableOrder]);
@@ -821,9 +846,9 @@ function RegularSidebar({
         ) : (
           <>
             {/* Pinned chats — drag order, newly pinned on top. */}
-            {!showSidebarSkeleton && view.pinned.length > 0 ? (
+            {!showSidebarSkeleton && pinnedShown.length > 0 ? (
               <section className="sb-pinned" data-testid="pinned-section">
-                {view.pinned.map((c) => (
+                {pinnedShown.map((c) => (
                   <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} pinned />
                 ))}
                 <div className="pinned-div" />
@@ -913,6 +938,24 @@ function RegularSidebar({
                   </section>
                 );
               })}
+            {!showSidebarSkeleton && tasksView !== null ? (
+              <TasksList
+                view={tasksView}
+                collapsedFolders={collapsedFolders}
+                toggleCollapsed={toggleFolderCollapsed}
+                renderRow={(c) => (
+                  <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} />
+                )}
+                renderUnsortedRow={(c) => (
+                  <ChatRowView
+                    key={c.chatId}
+                    row={c}
+                    active={activeChatId === c.chatId}
+                    project={projectLabel(c.folder, c.hostId, view.folders, hostNames)}
+                  />
+                )}
+              />
+            ) : null}
             {!showSidebarSkeleton &&
               grouping === 'project' &&
               view.folders.map(({ key, hostId, folder, rows }) => {
@@ -1275,6 +1318,7 @@ function BottomNav(): JSX.Element {
     if (row.closest('.sidebar-window') !== null) return;
     useUiStore.getState().setSidebarCollapsed(true);
   };
+  const onWaiting = section(['waiting'], '/waiting');
   return (
     <>
       <nav className="sb-bottom" data-testid="bottom-nav" onClick={closeDrawerAfterPick}>
@@ -1311,6 +1355,14 @@ function BottomNav(): JSX.Element {
               Inbox
             </OpenableLink>
           )}
+          <OpenableLink
+            to="/waiting"
+            opens={{ kind: 'page', page: 'waiting' }}
+            className={`nav-row ${onWaiting ? 'active' : ''}`}
+            data-testid="nav-waiting"
+          >
+            Waiting
+          </OpenableLink>
           <OpenableLink
             to="/pads"
             opens={{ kind: 'page', page: 'pads' }}
@@ -2442,6 +2494,7 @@ const ChatRowView = memo(function ChatRowView({
         icon: <Target size={14} aria-hidden />,
         run: () => void applySetGoal(),
       },
+      ...(tasksOnNow() ? [moveToTaskItem(row.chatId)] : []),
       ...(snoozed
         ? []
         : [

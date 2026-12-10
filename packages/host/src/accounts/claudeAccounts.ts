@@ -21,12 +21,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { readAccountExhaustion, writeAccountExhaustion } from '../accountAvailabilityStore.js';
-import {
-  AccountRotation,
-  parseLimitResetsAt,
-  type FailoverAccount,
-  type RouteOptions,
-} from '../accountFailover.js';
+import { AccountRotation, type FailoverAccount, type RouteOptions } from '../accountFailover.js';
 import { AccountUsageTracker } from '../accountUsage.js';
 import {
   BEDROCK_CAP_REACHED,
@@ -405,9 +400,7 @@ export class ClaudeAccounts {
       this.#rotation.isExhausted(failed) &&
       (limit?.resetsAt === undefined || limit.resetsAt === this.#rotation.exhaustedUntil(failed));
     if (failed !== undefined && !alreadyKnown) {
-      // The failure's own reset instant first; the prose is parsed only for a
-      // provider that states a reset in words and carries no structured field.
-      const until = limit?.resetsAt ?? parseLimitResetsAt(message, Date.now());
+      const until = limit?.resetsAt;
       // Siblings sharing this account's organisation share its pool, so they
       // have nothing of their own left to try.
       const marked = this.#rotation.markExhaustedWithSiblings(
@@ -525,27 +518,15 @@ export class ClaudeAccounts {
     this.#creditResume.resumeIfCreditReturned({ force: true });
   }
 
-  /** Re-arm after a restart from the persisted `lastError` of chats that failed on a limit. */
+  /** Re-arm after a restart from the reset a parked turn was told of. */
   armCreditRetryFromDisk(): void {
-    const { daemon, metaStore } = this.#attached();
-    const now = Date.now();
-    let soonest: number | undefined;
-    for (const state of daemon.chatState.list()) {
-      const last = metaStore.read(state.chatId)?.lastError ?? state.lastError;
-      if (!last || last.outOfCredit !== true) continue;
-      const at = parseLimitResetsAt(last.message, last.at);
-      if (at === undefined || at <= now) continue;
-      if (soonest === undefined || at < soonest) soonest = at;
-    }
+    const soonest = this.#attached().daemon.parks.nextStatedReset();
     if (soonest === undefined) {
-      if (daemon.parks.hasCreditParks()) void this.usage.refreshAll(true);
+      if (this.#attached().daemon.parks.hasCreditParks()) void this.usage.refreshAll(true);
       return;
     }
     void this.usage.refreshAll(true);
-    this.#o.logger.info(
-      { at: soonest },
-      'credit retry: re-armed after restart from a failed chat on disk',
-    );
+    this.#o.logger.info({ at: soonest }, 'credit retry: re-armed after restart from a parked turn');
     this.#creditResume.arm(soonest);
   }
 

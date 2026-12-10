@@ -1,5 +1,4 @@
 import type {
-  ChatErrorCode,
   ChatMessageEvent,
   NativeRef,
   RecoveryLine,
@@ -10,6 +9,7 @@ import type {
 import { recoveryLabel } from '@patch/wire';
 import type { ChatEvents, EmitContext } from './events.js';
 import type { ForkRun, TurnRequest } from './turnRequest.js';
+import type { TurnError } from '../providerError.js';
 
 /** What a track's turn does to the chat around it. */
 export interface TurnPolicy {
@@ -17,8 +17,6 @@ export interface TurnPolicy {
   broadcast: boolean;
   /** A usage limit parks it and an empty account fails it over; it takes a place in the resume line. */
   parks: boolean;
-  /** A transient failure runs it again, up the retry ladder. */
-  retries: boolean;
   /** It is owed to the chat across a restart. */
   durable: boolean;
   /** It is the chat's own turn: it takes the chat's queue and notes, and its start and end settle the chat (idle, closing words, title, todos, hooks, goal). */
@@ -28,7 +26,6 @@ export interface TurnPolicy {
 export const MAIN_TRACK_POLICY: TurnPolicy = {
   broadcast: true,
   parks: true,
-  retries: true,
   durable: true,
   settlesChat: true,
 };
@@ -37,7 +34,6 @@ export const MAIN_TRACK_POLICY: TurnPolicy = {
 export const SIDE_TRACK_POLICY: TurnPolicy = {
   broadcast: false,
   parks: false,
-  retries: true,
   durable: false,
   settlesChat: false,
 };
@@ -83,11 +79,7 @@ export class TurnEvents {
     this.events.notice(this.run.chatId, content, extra, this.run.ctx);
   }
 
-  closeTurn(
-    outcome: TurnOutcome,
-    error: { code: ChatErrorCode; message: string } | undefined,
-    stoppedBy?: StoppedBy,
-  ): void {
+  closeTurn(outcome: TurnOutcome, error: TurnError | undefined, stoppedBy?: StoppedBy): void {
     this.events.closeTurn(this.run.chatId, outcome, error, this.run.usage, stoppedBy, this.run.ctx);
   }
 }
@@ -115,7 +107,7 @@ export class TurnRun {
   assistantSeqBefore = -1;
   /** How the run closed on its own; a cause stated through the turn control overrides it. */
   naturalEnd: 'completed' | 'failed' | 'cut-off' = 'failed';
-  error: { code: ChatErrorCode; message: string } | undefined;
+  error: TurnError | undefined;
   usage: Record<string, unknown> | undefined;
   /** A reply still streaming: the seq its first delta reserved, and what has arrived. */
   pendingDelta: { seq: number; text: string } | undefined;

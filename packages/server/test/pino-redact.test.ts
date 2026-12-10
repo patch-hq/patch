@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { Writable } from 'node:stream';
 import pino from 'pino';
-import { PINO_REDACT_PATHS } from '../src/app.js';
+import { PINO_REDACT_PATHS } from '../src/logging.js';
 
 function captureLines(): { stream: Writable; lines: string[] } {
   const lines: string[] = [];

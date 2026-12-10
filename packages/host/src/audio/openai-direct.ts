@@ -260,7 +260,6 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     const session = realtimeSession({
       instructions,
       tools,
-      mode: this.mode,
       ...(this.deps.voice !== undefined ? { voice: this.deps.voice } : {}),
       ...(this.deps.transcribeModel !== undefined
         ? { transcribeModel: this.deps.transcribeModel }
@@ -450,6 +449,10 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
 
   async injectTranscript(text: string): Promise<void> {
     this.say(text, false);
+  }
+
+  interruptReply(): void {
+    throw new Error('a direct call is not behind the hands-free gate');
   }
 
   /** An out-of-band reply that reads `text` out and is not kept as conversation. */

@@ -80,28 +80,36 @@ export function modeRequiresAddress(mode: AudioSessionMode): boolean {
 export const DEFAULT_ADDRESS_WORD = 'patch';
 
 /**
- * How long after Patch stops speaking an utterance still counts as addressed
- * to it (spec/07 § Session modes). This is what lets the user answer an
- * interrupt, and carry on that exchange, without saying the address word.
+ * The follow-up window choices, in seconds (spec/07 § Session modes). 0 is off:
+ * only the address word makes an utterance a turn.
  */
-export const FOLLOW_UP_WINDOW_MS = 30_000;
+export const HANDS_FREE_FOLLOW_UP_CHOICES = [0, 10, 30, 60] as const;
+export const HandsFreeFollowUpSeconds = z.union([
+  z.literal(0),
+  z.literal(10),
+  z.literal(30),
+  z.literal(60),
+]);
+export type HandsFreeFollowUpSeconds = z.infer<typeof HandsFreeFollowUpSeconds>;
 
 /**
  * Whether an utterance heard in an address-gated session was addressed to Patch,
  * and so becomes a user turn rather than being discarded (spec/07 § Session
  * modes).
  *
- * Two ways to address it: open with the address word — optionally behind a
- * greeting ("hey patch", "ok patch") and with any punctuation after it — or
- * speak inside the follow-up window that opens when Patch finishes speaking.
- * `msSinceSpoke` is undefined when it has not spoken in this session yet.
+ * The rule is the address word: open with it — optionally behind a greeting
+ * ("hey patch", "ok patch") and with any punctuation after it. When the account
+ * has turned on a follow-up window (`followUpMs` above 0), speech within that
+ * long of Patch finishing speaking counts too. `msSinceSpoke` is undefined when
+ * it has not spoken in this session yet.
  */
 export function isAddressed(
   text: string,
   addressWord: string,
   msSinceSpoke: number | undefined,
+  followUpMs = 0,
 ): boolean {
-  if (msSinceSpoke !== undefined && msSinceSpoke <= FOLLOW_UP_WINDOW_MS) return true;
+  if (followUpMs > 0 && msSinceSpoke !== undefined && msSinceSpoke <= followUpMs) return true;
   const word = addressWord.trim().toLowerCase();
   if (word === '') return false;
   const spoken = text
@@ -816,6 +824,20 @@ export const AudioSessionStartEvent = z
      */
     addressWord: z.string().min(1).optional(),
     /**
+     * Seconds after Patch stops speaking in which an utterance still counts as
+     * addressed in `hands-free` (spec/07 § Session modes). Omitted means 0, off.
+     */
+    followUpSeconds: HandsFreeFollowUpSeconds.optional(),
+    /**
+     * Smart Turn's probability at or above which a `hands-free` utterance is
+     * finished (the account's `directCallTurnComplete`, spec/07 § Session modes).
+     * Omitted is Smart Turn's own default, 0.5.
+     */
+    turnComplete: z.number().min(0).max(1).optional(),
+    /** The account's `directCallVadThreshold` and `directCallMinSpeechMs`, for the same utterance cutting; omitted is Silero's default. */
+    vadThreshold: z.number().min(0).max(1).optional(),
+    minSpeechMs: z.number().int().positive().optional(),
+    /**
      * Move a call here: the host closes every other `call` session on the same
      * chat (reason `transferred`) before this one opens, so the call is on one
      * device at a time (`07-voice-app.md` § A call can move between devices).
@@ -1050,6 +1072,21 @@ export const AudioBargeInEvent = z
   })
   .strict();
 export type AudioBargeInEvent = z.infer<typeof AudioBargeInEvent>;
+
+/**
+ * Host -> surface: the hands-free follow-up window (spec/07 § Session modes).
+ * `seconds` above 0: Patch has finished speaking and an utterance in the next
+ * `seconds` is addressed without the address word, so the surface shows the
+ * window with a countdown it runs on its own clock. 0: the window has closed.
+ */
+export const AudioFollowUpEvent = z
+  .object({
+    type: z.literal('audio.follow_up'),
+    sessionId: z.string().min(1),
+    seconds: z.number().int().nonnegative(),
+  })
+  .strict();
+export type AudioFollowUpEvent = z.infer<typeof AudioFollowUpEvent>;
 
 /**
  * Host -> surface: the voice agent moved the call to another chat with its
@@ -1681,6 +1718,7 @@ export const AudioEvent = z.discriminatedUnion('type', [
   AudioTtsEndEvent,
   AudioStateEvent,
   AudioBargeInEvent,
+  AudioFollowUpEvent,
   AudioErrorEvent,
   AudioHeartbeatEvent,
   AudioCallLogEvent,
@@ -1714,6 +1752,7 @@ export const AUDIO_EVENT_SCHEMAS = {
   'audio.tts_end': AudioTtsEndEvent,
   'audio.state': AudioStateEvent,
   'audio.barge_in': AudioBargeInEvent,
+  'audio.follow_up': AudioFollowUpEvent,
   'audio.error': AudioErrorEvent,
   'audio.heartbeat': AudioHeartbeatEvent,
   'audio.call_log': AudioCallLogEvent,

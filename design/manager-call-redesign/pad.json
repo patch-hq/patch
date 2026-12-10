@@ -1,0 +1,64 @@
+{
+ "screens": [
+  {
+   "id": "a-desktop-live",
+   "name": "A \u00b7 Inline \u00b7 desktop \u00b7 live call",
+   "path": "a-desktop-live.html"
+  },
+  {
+   "id": "a-desktop-told",
+   "name": "A \u00b7 Inline \u00b7 desktop \u00b7 call ended, what it was told open",
+   "path": "a-desktop-told.html"
+  },
+  {
+   "id": "a-desktop-turn",
+   "name": "A \u00b7 Inline \u00b7 desktop \u00b7 Manager turn, what it was told open",
+   "path": "a-desktop-turn.html"
+  },
+  {
+   "id": "a-phone-live",
+   "name": "A \u00b7 Inline \u00b7 phone \u00b7 live call",
+   "path": "a-phone-live.html"
+  },
+  {
+   "id": "a-phone-told",
+   "name": "A \u00b7 Inline \u00b7 phone \u00b7 call, what it was told open",
+   "path": "a-phone-told.html"
+  },
+  {
+   "id": "a-phone-turn",
+   "name": "A \u00b7 Inline \u00b7 phone \u00b7 Manager turn, what it was told open",
+   "path": "a-phone-turn.html"
+  },
+  {
+   "id": "b-desktop-live",
+   "name": "B \u00b7 Call card \u00b7 desktop \u00b7 live call",
+   "path": "b-desktop-live.html"
+  },
+  {
+   "id": "b-desktop-told",
+   "name": "B \u00b7 Call card \u00b7 desktop \u00b7 call, what it was told open",
+   "path": "b-desktop-told.html"
+  },
+  {
+   "id": "b-desktop-turn",
+   "name": "B \u00b7 Call card \u00b7 desktop \u00b7 Manager turn, what it was told open",
+   "path": "b-desktop-turn.html"
+  },
+  {
+   "id": "b-phone-live",
+   "name": "B \u00b7 Call card \u00b7 phone \u00b7 live call",
+   "path": "b-phone-live.html"
+  },
+  {
+   "id": "b-phone-told",
+   "name": "B \u00b7 Call card \u00b7 phone \u00b7 call, what it was told open",
+   "path": "b-phone-told.html"
+  },
+  {
+   "id": "b-phone-turn",
+   "name": "B \u00b7 Call card \u00b7 phone \u00b7 Manager turn, what it was told open",
+   "path": "b-phone-turn.html"
+  }
+ ]
+}

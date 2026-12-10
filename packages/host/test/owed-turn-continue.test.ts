@@ -19,7 +19,6 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
-import { lastFacts } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
@@ -33,7 +32,7 @@ const PROMPT = 'fourth review: check the migration';
 const CONTINUE = 'Continue';
 
 /** What each run does: its envelopes, then how it ends. */
-type Script = { out: SdkEnvelope[]; end: 'ok' | 'limit' | 'error' | 'overload' | 'lost' | 'hang' };
+type Script = { out: SdkEnvelope[]; end: 'ok' | 'limit' | 'lost' | 'hang' };
 
 function setup(scripts: Script[]) {
   const home = mkdtempSync(join(tmpdir(), 'patch-owed-'));
@@ -48,8 +47,6 @@ function setup(scripts: Script[]) {
         await new Promise((r) => setTimeout(r, 2));
         for (const env of script.out) yield env;
         if (script.end === 'limit') throw limitError(SPEND_LIMIT, { resetsAt: RESETS_AT });
-        if (script.end === 'error') throw new Error('socket hang up');
-        if (script.end === 'overload') throw new Error('API Error: 529 (overloaded_error)');
         if (script.end === 'lost') throw new Error('No conversation found with session ID: sess-1');
         yield {
           type: 'assistant',
@@ -170,107 +167,6 @@ describe('an owed turn resumed after a usage limit', () => {
   });
 });
 
-describe('an owed turn retried after a transient error', () => {
-  it('continues when the provider had already worked on it', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { daemon, runs, events } = await cutTurn([
-      FIRST,
-      { out: CUT_MID_TURN.out, end: 'error' },
-      { out: [], end: 'ok' },
-    ]);
-    await vi.advanceTimersByTimeAsync(15_000);
-
-    const continued = CONTINUE;
-    expect(sentToModel(runs)).toEqual(['hi', PROMPT, continued]);
-    expect(recorded(events)).toEqual(['hi', PROMPT, continued]);
-    daemon.shutdown();
-  });
-
-  it('shows every attempt as its own Continue and keeps the original once', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { daemon, runs, events } = await cutTurn([
-      FIRST,
-      { out: CUT_MID_TURN.out, end: 'error' },
-      { out: CUT_MID_TURN.out, end: 'error' },
-      { out: [], end: 'ok' },
-    ]);
-    await vi.advanceTimersByTimeAsync(60_000);
-
-    expect(sentToModel(runs)).toEqual(['hi', PROMPT, CONTINUE, CONTINUE]);
-    expect(recorded(events)).toEqual(['hi', PROMPT, CONTINUE, CONTINUE]);
-    daemon.shutdown();
-  });
-
-  it('delivers the original once more when it failed before the provider produced anything', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { daemon, runs, events } = await cutTurn([
-      FIRST,
-      { out: [], end: 'error' },
-      { out: [], end: 'ok' },
-    ]);
-    await vi.advanceTimersByTimeAsync(15_000);
-
-    expect(sentToModel(runs)).toEqual(['hi', PROMPT, PROMPT]);
-    expect(recorded(events)).toEqual(['hi', PROMPT]);
-    daemon.shutdown();
-  });
-});
-
-describe('Stop while a turn waits on its retry', () => {
-  // The chat reads Running for the whole ladder, so Stop is on offer. It used
-  // to find no turn in flight and do nothing, and the retry ran 10 s later.
-  it('cancels the retry: the turn is not sent again and the chat stops reading as retrying', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { daemon, runs, events } = await cutTurn([
-      FIRST,
-      { out: [], end: 'error' },
-      { out: [], end: 'ok' },
-    ]);
-    expect(lastFacts(events, 'chat-1')?.retrying).toEqual({ retryAt: expect.any(Number) });
-
-    await daemon.stopChat('chat-1', 'user');
-    await vi.advanceTimersByTimeAsync(120_000);
-
-    expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
-    expect(lastFacts(events, 'chat-1')?.retrying).toBeNull();
-    daemon.shutdown();
-  });
-
-  it('cancels an overload backoff the same way', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { daemon, runs, events } = await cutTurn([
-      FIRST,
-      { out: [], end: 'overload' },
-      { out: [], end: 'ok' },
-    ]);
-    expect(lastFacts(events, 'chat-1')).toMatchObject({
-      retrying: { retryAt: expect.any(Number) },
-      owed: null,
-    });
-
-    await daemon.stopChat('chat-1', 'user');
-    await vi.advanceTimersByTimeAsync(120_000);
-
-    expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
-    expect(lastFacts(events, 'chat-1')?.retrying).toBeNull();
-    daemon.shutdown();
-  });
-
-  it('does not come back after a host restart either', async () => {
-    const { daemon, events, home } = await cutTurn([FIRST, { out: [], end: 'error' }]);
-    expect(createMetaStore(home).read('chat-1')?.pendingTurn).toBeDefined();
-
-    await daemon.stopChat('chat-1', 'user');
-
-    expect(lastFacts(events, 'chat-1')).toMatchObject({
-      retrying: null,
-      failed: expect.objectContaining({ code: expect.any(String) }),
-    });
-    expect(createMetaStore(home).read('chat-1')?.pendingTurn).toBeUndefined();
-    daemon.shutdown();
-  });
-});
-
 describe('an owed turn after a host restart', () => {
   /** Two hosts on one home: the one that stopped, and the one that starts after it. */
   function hostsOn(home: string, scripts: Script[]) {
@@ -288,7 +184,6 @@ describe('an owed turn after a host restart', () => {
             async function* gen(): AsyncGenerator<SdkEnvelope> {
               await new Promise((r) => setTimeout(r, 2));
               for (const env of script.out) yield env;
-              if (script.end === 'error') throw new Error('socket hang up');
               if (script.end === 'hang') await new Promise(() => {});
               yield { type: 'result', sessionId: 'sess-1', content: 'done', raw: {} };
             }
@@ -310,33 +205,6 @@ describe('an owed turn after a host restart', () => {
     };
     return { runs, events, make };
   }
-
-  it('a turn waiting on its retry continues on the new host when the provider had worked on it', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'patch-owed-restart-'));
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-owed-restart-f-')));
-    const { runs, events, make } = hostsOn(home, [
-      FIRST,
-      { out: CUT_MID_TURN.out, end: 'error' },
-      { out: [], end: 'ok' },
-    ]);
-    const first = make();
-    const chatId = await first.spawner.spawn({ folder });
-    await first.pump.sendInput({ chatId, message: 'hi', localId: 'l1' });
-    await first.pump.sendInput({ chatId, message: PROMPT, localId: 'l2' });
-    // The host stops before the 10 s retry fires.
-    first.shutdown();
-
-    const second = make();
-    second.startup.hydrate();
-    await settle(400);
-
-    const continued = CONTINUE;
-    expect(sentToModel(runs)).toEqual(['hi', PROMPT, continued]);
-    expect(recorded(events).filter((c) => c === PROMPT)).toHaveLength(1);
-    expect(recorded(events).at(-1)).toBe(continued);
-    void chatId;
-    second.shutdown();
-  });
 
   it('a turn the restart cut off is not sent again: the chat is left Interrupted', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-owed-cut-'));

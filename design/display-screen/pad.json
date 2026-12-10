@@ -1,0 +1,6 @@
+{ "screens": [
+  { "id": "one-timer", "name": "One timer (full screen)", "path": "index.html" },
+  { "id": "recipe", "name": "Recipe with timer bubbles", "path": "recipe.html" },
+  { "id": "alarm", "name": "Timer going off", "path": "alarm.html" },
+  { "id": "idle", "name": "Nothing showing", "path": "idle.html" }
+] }

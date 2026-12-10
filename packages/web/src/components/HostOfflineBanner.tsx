@@ -62,7 +62,11 @@ export function HostOfflineBanner({
  * Restart host, offered only where it can work: in the desktop app, for the host
  * that runs on this computer. Null when it is not offered.
  */
-function useRestartLocalHost(): { busy: boolean; error: string | null; run: () => void } | null {
+export function useRestartLocalHost(): {
+  busy: boolean;
+  error: string | null;
+  run: () => void;
+} | null {
   const bridge = getDesktopBridge()?.localHost;
   const [local, setLocal] = useState<{ installed: boolean; hostId: string | null } | null>(null);
   const [busy, setBusy] = useState(false);

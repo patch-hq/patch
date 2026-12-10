@@ -18,7 +18,9 @@ test('Getting started: card, panel, dropping a step, hiding for good', async ({ 
   // The dictation step is done once dictation can run on this device; an engine
   // that needs a key the account lacks (Deepgram) keeps the step open.
   const server = await stubSettingsApi(page, {
-    preferences: { voiceConfig: { dictation: { phone: 'deepgram', computer: 'deepgram', tidy: false } } },
+    preferences: {
+      voiceConfig: { dictation: { phone: 'deepgram', computer: 'deepgram', tidy: false } },
+    },
   });
   await page.goto(HARNESS);
   const card = page.getByTestId('getting-started-card');

@@ -88,7 +88,6 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import { verifySurfaceCredential } from '@patch/auth';
 import {
   type AttachmentKind,
   type AttachmentRef,
@@ -100,6 +99,7 @@ import type { ChatRegistry } from './chat-registry.js';
 import type { HostLink } from './host-link.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
+import { authed } from './http/authed.js';
 
 const STORE_REQUEST_TIMEOUT_MS = 30_000;
 /** Reject files larger than this before spending a host round-trip on them. */
@@ -120,30 +120,6 @@ function isPlainDraftId(draftId: string | undefined): draftId is string {
     draftId !== '..' &&
     !/[/\\\0]/.test(draftId)
   );
-}
-
-async function requireAuth(
-  req: FastifyRequest,
-  registry: Registry,
-): Promise<{ surfaceId: string }> {
-  const generic = (): Error & { statusCode?: number } => {
-    const e = new Error('unauthenticated') as Error & { statusCode?: number };
-    e.statusCode = 401;
-    return e;
-  };
-  const account = registry.getAccount();
-  if (!account) throw generic();
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) throw generic();
-  const jwt = authHeader.slice('Bearer '.length).trim();
-  let claims;
-  try {
-    claims = await verifySurfaceCredential(jwt, { userPublicKey: account.userPublicKey });
-  } catch {
-    throw generic();
-  }
-  if (registry.isRevoked(claims.surface_id)) throw generic();
-  return { surfaceId: claims.surface_id };
 }
 
 /** `image/*` → inline picture; everything else → file chip (spec § Composer). */
@@ -444,102 +420,99 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
   // ==== composer drafts (existing chat) ====================================
 
   // ---- upload (step 3 of 3: called at ATTACH time) ----
-  app.post<{ Params: { chatId: string } }>('/api/chats/:chatId/attachment', async (req, reply) => {
-    let auth;
-    try {
-      auth = await requireAuth(req, deps.registry);
-    } catch (e) {
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
+  app.post(
+    '/api/chats/:chatId/attachment',
+    authed<{ Params: { chatId: string } }>(deps.registry, async (req, reply, auth) => {
+      const chatId = req.params.chatId;
+      if (!chatId || chatId.length === 0) {
+        return reply.code(400).send({ error: 'chatId is required' });
+      }
 
-    const chatId = req.params.chatId;
-    if (!chatId || chatId.length === 0) {
-      return reply.code(400).send({ error: 'chatId is required' });
-    }
+      // Stage logs: an upload that hangs leaves its last stage as the trace.
+      const startedAt = Date.now();
+      deps.logger.info(
+        { chatId, contentLength: req.headers['content-length'] },
+        'attachment: upload received',
+      );
+      const intake = await readMultipartFile(req, { chatId }, startedAt);
+      if (!intake.ok) return multipartError(reply, intake.error);
+      const { bytes, modelBytes, filename, mimeType } = intake;
 
-    // Stage logs: an upload that hangs leaves its last stage as the trace.
-    const startedAt = Date.now();
-    deps.logger.info(
-      { chatId, contentLength: req.headers['content-length'] },
-      'attachment: upload received',
-    );
-    const intake = await readMultipartFile(req, { chatId }, startedAt);
-    if (!intake.ok) return multipartError(reply, intake.error);
-    const { bytes, modelBytes, filename, mimeType } = intake;
+      // NO SILENT FALLBACK (mirrors /voice/note): an attachment for an unknown
+      // chatId must be rejected, not stored-then-orphaned.
+      if (!deps.chatRegistry.get(chatId)) {
+        return reply.code(404).send({ error: `chat not found: ${chatId}` });
+      }
 
-    // NO SILENT FALLBACK (mirrors /voice/note): an attachment for an unknown
-    // chatId must be rejected, not stored-then-orphaned.
-    if (!deps.chatRegistry.get(chatId)) {
-      return reply.code(404).send({ error: `chat not found: ${chatId}` });
-    }
+      const id = deps.idGenerator();
+      const kind = kindForMime(mimeType);
 
-    const id = deps.idGenerator();
-    const kind = kindForMime(mimeType);
+      // (a) Store the server's serving-copy + a metadata sidecar. The id is the
+      // on-disk name (a server-minted ULID) so the original filename never
+      // reaches the fs path — no traversal is possible.
+      try {
+        const dir = join(deps.attachmentsDir, chatId);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, id), bytes);
+        writeSidecar(dir, id, { name: filename, mimeType, kind });
+      } catch (err) {
+        deps.logger.error(
+          { chatId, err: (err as Error).message },
+          'attachment: server store failed',
+        );
+        return reply.code(500).send({ error: 'internal' });
+      }
 
-    // (a) Store the server's serving-copy + a metadata sidecar. The id is the
-    // on-disk name (a server-minted ULID) so the original filename never
-    // reaches the fs path — no traversal is possible.
-    try {
-      const dir = join(deps.attachmentsDir, chatId);
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, id), bytes);
-      writeSidecar(dir, id, { name: filename, mimeType, kind });
-    } catch (err) {
-      deps.logger.error({ chatId, err: (err as Error).message }, 'attachment: server store failed');
-      return reply.code(500).send({ error: 'internal' });
-    }
+      // (b) Hand a copy to the host so Claude can read it by path. NO FALLBACK:
+      // a timeout/daemon error fails the whole upload — the ref would be useless
+      // to the agent otherwise.
+      const dataBase64 = (modelBytes ?? bytes).toString('base64');
+      deps.logger.info({ chatId, id }, 'attachment: sent to host');
+      const result = await awaitHostStore(auth.surfaceId, (requestId) => ({
+        type: 'patch.attachment.store_request',
+        requestId,
+        chatId,
+        id,
+        name: filename,
+        mimeType,
+        kind,
+        dataBase64,
+      }));
 
-    // (b) Hand a copy to the host so Claude can read it by path. NO FALLBACK:
-    // a timeout/daemon error fails the whole upload — the ref would be useless
-    // to the agent otherwise.
-    const dataBase64 = (modelBytes ?? bytes).toString('base64');
-    deps.logger.info({ chatId, id }, 'attachment: sent to host');
-    const result = await awaitHostStore(auth.surfaceId, (requestId) => ({
-      type: 'patch.attachment.store_request',
-      requestId,
-      chatId,
-      id,
-      name: filename,
-      mimeType,
-      kind,
-      dataBase64,
-    }));
+      if (result === 'timeout') {
+        deps.logger.warn({ chatId, id }, 'attachment: host store timed out');
+        deleteStoredFile(join(deps.attachmentsDir, chatId), id);
+        return reply.code(504).send({ error: 'daemon_timeout' });
+      }
+      if (!result.ok) {
+        const code = result.error?.code ?? 'internal';
+        const status = code === 'chat_not_found' ? 404 : 502;
+        deleteStoredFile(join(deps.attachmentsDir, chatId), id);
+        return reply
+          .code(status)
+          .send({ error: code, message: result.error?.message ?? 'attachment store failed' });
+      }
 
-    if (result === 'timeout') {
-      deps.logger.warn({ chatId, id }, 'attachment: host store timed out');
-      deleteStoredFile(join(deps.attachmentsDir, chatId), id);
-      return reply.code(504).send({ error: 'daemon_timeout' });
-    }
-    if (!result.ok) {
-      const code = result.error?.code ?? 'internal';
-      const status = code === 'chat_not_found' ? 404 : 502;
-      deleteStoredFile(join(deps.attachmentsDir, chatId), id);
-      return reply
-        .code(status)
-        .send({ error: code, message: result.error?.message ?? 'attachment store failed' });
-    }
+      deps.logger.info(
+        { chatId, id, totalMs: Date.now() - startedAt },
+        'attachment: upload complete',
+      );
+      const ref: DraftAttachmentRef = {
+        id,
+        name: filename,
+        mimeType,
+        kind,
+        url: `/api/chats/${chatId}/attachment/${id}`,
+      };
+      // Register onto the chat's composer draft — this is what puts the same
+      // chip on every other open surface (spec/14 & spec/15 § Composer →
+      // Attachments). A draft with no text yet still gets an entry: the store
+      // creates one whenever text OR attachments are non-empty.
+      deps.composerAttachments.set(chatId, [...deps.composerAttachments.get(chatId), ref]);
 
-    deps.logger.info(
-      { chatId, id, totalMs: Date.now() - startedAt },
-      'attachment: upload complete',
-    );
-    const ref: DraftAttachmentRef = {
-      id,
-      name: filename,
-      mimeType,
-      kind,
-      url: `/api/chats/${chatId}/attachment/${id}`,
-    };
-    // Register onto the chat's composer draft — this is what puts the same
-    // chip on every other open surface (spec/14 & spec/15 § Composer →
-    // Attachments). A draft with no text yet still gets an entry: the store
-    // creates one whenever text OR attachments are non-empty.
-    deps.composerAttachments.set(chatId, [...deps.composerAttachments.get(chatId), ref]);
-
-    return reply.code(200).send({ ok: true, ref });
-  });
+      return reply.code(200).send({ ok: true, ref });
+    }),
+  );
 
   // ---- serve back (inline rendering) ----
   app.get<{ Params: { chatId: string; id: string }; Querystring: { w?: string } }>(
@@ -563,17 +536,9 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
   );
 
   // ---- remove (step 3 of 3: a chip pulled before it was ever sent) ----
-  app.delete<{ Params: { chatId: string; id: string } }>(
+  app.delete(
     '/api/chats/:chatId/attachment/:id',
-    async (req, reply) => {
-      let auth;
-      try {
-        auth = await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
+    authed<{ Params: { chatId: string; id: string } }>(deps.registry, async (req, reply, auth) => {
       const { chatId, id } = req.params;
       const held = deps.composerAttachments.get(chatId);
       const ref = held.find((a) => a.id === id);
@@ -592,47 +557,36 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       deleteStoredFile(join(deps.attachmentsDir, chatId), id);
       requestHostDelete(auth.surfaceId, chatId, id, ref.name);
       return reply.code(200).send({ ok: true });
-    },
+    }),
   );
 
   // ---- detach (step 3 of 3: bookkeeping only, run right after a send) ----
-  app.post<{ Params: { chatId: string }; Body?: { ids?: string[] } }>(
+  app.post(
     '/api/chats/:chatId/attachments/detach',
-    async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
-      // Bookkeeping-only: the ids just sent now belong to the message, not
-      // the draft. NEVER deletes a byte — see the module doc. With `ids`, only
-      // those leave the draft, so a file attached after Send was pressed stays;
-      // without, the draft is emptied (older clients).
-      const ids = req.body?.ids;
-      const held = deps.composerAttachments.get(req.params.chatId);
-      deps.composerAttachments.set(
-        req.params.chatId,
-        ids === undefined ? [] : held.filter((a) => !ids.includes(a.id)),
-      );
-      return reply.code(200).send({ ok: true });
-    },
+    authed<{ Params: { chatId: string }; Body?: { ids?: string[] } }>(
+      deps.registry,
+      async (req, reply) => {
+        // Bookkeeping-only: the ids just sent now belong to the message, not
+        // the draft. NEVER deletes a byte — see the module doc. With `ids`, only
+        // those leave the draft, so a file attached after Send was pressed stays;
+        // without, the draft is emptied (older clients).
+        const ids = req.body?.ids;
+        const held = deps.composerAttachments.get(req.params.chatId);
+        deps.composerAttachments.set(
+          req.params.chatId,
+          ids === undefined ? [] : held.filter((a) => !ids.includes(a.id)),
+        );
+        return reply.code(200).send({ ok: true });
+      },
+    ),
   );
 
   // ==== new-chat drafts (no chat yet) =======================================
 
   // ---- upload (server-only — no host round-trip; there is no chat yet) ----
-  app.post<{ Params: { draftId: string } }>(
+  app.post(
     '/api/new-chat-drafts/:draftId/attachment',
-    async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
+    authed<{ Params: { draftId: string } }>(deps.registry, async (req, reply) => {
       const draftId = req.params.draftId;
       if (!isPlainDraftId(draftId)) {
         return reply.code(400).send({ error: 'draftId is required' });
@@ -670,7 +624,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       deps.newChatAttachments.set(draftId, [...deps.newChatAttachments.get(draftId), ref]);
 
       return reply.code(200).send({ ok: true, ref });
-    },
+    }),
   );
 
   // ---- serve back (inline rendering) ----
@@ -693,16 +647,9 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
   );
 
   // ---- remove ----
-  app.delete<{ Params: { draftId: string; id: string } }>(
+  app.delete(
     '/api/new-chat-drafts/:draftId/attachment/:id',
-    async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
+    authed<{ Params: { draftId: string; id: string } }>(deps.registry, async (req, reply) => {
       const { draftId, id } = req.params;
       if (!isPlainDraftId(draftId) || !ID_RE.test(id)) {
         return reply.code(400).send({ error: 'invalid draft or attachment id' });
@@ -722,105 +669,105 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         // Best-effort cleanup only.
       }
       return reply.code(200).send({ ok: true });
-    },
+    }),
   );
 
   // ---- promote (step 3 of 3: the one host hand-off, run once on first send) ----
-  app.post<{ Params: { draftId: string }; Body: { chatId: string } }>(
+  app.post(
     '/api/new-chat-drafts/:draftId/promote',
-    async (req, reply) => {
-      let auth;
-      try {
-        auth = await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message });
-      }
-      const { draftId } = req.params;
-      if (!isPlainDraftId(draftId)) {
-        return reply.code(400).send({ error: 'invalid draftId' });
-      }
-      const chatId = req.body?.chatId;
-      if (!chatId || chatId.length === 0) {
-        return reply.code(400).send({ error: 'chatId is required' });
-      }
-      if (!deps.chatRegistry.get(chatId)) {
-        return reply.code(404).send({ error: `chat not found: ${chatId}` });
-      }
-      const attachments = deps.newChatAttachments.get(draftId);
-      const srcDir = join(deps.newChatDraftAttachmentsDir, draftId);
-      const destDir = join(deps.attachmentsDir, chatId);
-      const refs: AttachmentRef[] = [];
-      for (const a of attachments) {
-        // The bytes are moved into the chat before the host is asked. An
-        // earlier attempt that got that far and then failed at the host left
-        // them there, with the draft still naming them: those are found where
-        // they were put, so the send can be tried again.
-        const waiting = existsSync(join(srcDir, a.id));
-        const sidecar = waiting ? readSidecar(srcDir, a.id) : readSidecar(destDir, a.id);
-        if (!sidecar || !(waiting || existsSync(join(destDir, a.id)))) {
-          // The draft's bookkeeping named an id whose bytes are gone (should
-          // not happen outside a corrupted data dir). Sending without the
-          // file would silently drop it, so the promote fails and the chip
-          // stays for the user to remove.
-          deps.logger.error({ draftId, id: a.id }, 'promote: draft attachment bytes missing');
-          return reply.code(500).send({ error: 'attachment_missing', id: a.id });
+    authed<{ Params: { draftId: string }; Body: { chatId: string } }>(
+      deps.registry,
+      async (req, reply, auth) => {
+        const { draftId } = req.params;
+        if (!isPlainDraftId(draftId)) {
+          return reply.code(400).send({ error: 'invalid draftId' });
         }
-        let bytes: Buffer;
-        let modelBytes: Buffer | undefined;
-        try {
-          bytes = readFileSync(join(waiting ? srcDir : destDir, a.id));
-          modelBytes = existsSync(join(srcDir, `${a.id}.model`))
-            ? readFileSync(join(srcDir, `${a.id}.model`))
-            : undefined;
-          if (waiting) {
-            mkdirSync(destDir, { recursive: true });
-            // Sidecar first: if the move then fails, the draft's copy is whole.
-            writeSidecar(destDir, a.id, sidecar);
-            renameSync(join(srcDir, a.id), join(destDir, a.id));
+        const chatId = req.body?.chatId;
+        if (!chatId || chatId.length === 0) {
+          return reply.code(400).send({ error: 'chatId is required' });
+        }
+        if (!deps.chatRegistry.get(chatId)) {
+          return reply.code(404).send({ error: `chat not found: ${chatId}` });
+        }
+        const attachments = deps.newChatAttachments.get(draftId);
+        const srcDir = join(deps.newChatDraftAttachmentsDir, draftId);
+        const destDir = join(deps.attachmentsDir, chatId);
+        const refs: AttachmentRef[] = [];
+        for (const a of attachments) {
+          // The bytes are moved into the chat before the host is asked. An
+          // earlier attempt that got that far and then failed at the host left
+          // them there, with the draft still naming them: those are found where
+          // they were put, so the send can be tried again.
+          const waiting = existsSync(join(srcDir, a.id));
+          const sidecar = waiting ? readSidecar(srcDir, a.id) : readSidecar(destDir, a.id);
+          if (!sidecar || !(waiting || existsSync(join(destDir, a.id)))) {
+            // The draft's bookkeeping named an id whose bytes are gone (should
+            // not happen outside a corrupted data dir). Sending without the
+            // file would silently drop it, so the promote fails and the chip
+            // stays for the user to remove.
+            deps.logger.error({ draftId, id: a.id }, 'promote: draft attachment bytes missing');
+            return reply.code(500).send({ error: 'attachment_missing', id: a.id });
           }
-        } catch (err) {
-          deps.logger.error(
-            { draftId, chatId, id: a.id, err: (err as Error).message },
-            'promote: move to chat attachments dir failed',
-          );
-          return reply.code(500).send({ error: 'internal' });
+          let bytes: Buffer;
+          let modelBytes: Buffer | undefined;
+          try {
+            bytes = readFileSync(join(waiting ? srcDir : destDir, a.id));
+            modelBytes = existsSync(join(srcDir, `${a.id}.model`))
+              ? readFileSync(join(srcDir, `${a.id}.model`))
+              : undefined;
+            if (waiting) {
+              mkdirSync(destDir, { recursive: true });
+              // Sidecar first: if the move then fails, the draft's copy is whole.
+              writeSidecar(destDir, a.id, sidecar);
+              renameSync(join(srcDir, a.id), join(destDir, a.id));
+            }
+          } catch (err) {
+            deps.logger.error(
+              { draftId, chatId, id: a.id, err: (err as Error).message },
+              'promote: move to chat attachments dir failed',
+            );
+            return reply.code(500).send({ error: 'internal' });
+          }
+          const dataBase64 = (modelBytes ?? bytes).toString('base64');
+          const result = await awaitHostStore(auth.surfaceId, (requestId) => ({
+            type: 'patch.attachment.store_request',
+            requestId,
+            chatId,
+            id: a.id,
+            name: sidecar.name,
+            mimeType: sidecar.mimeType,
+            kind: sidecar.kind,
+            dataBase64,
+          }));
+          if (result === 'timeout') {
+            deps.logger.warn({ chatId, id: a.id }, 'promote: host store timed out');
+            return reply.code(504).send({ error: 'daemon_timeout' });
+          }
+          if (!result.ok) {
+            const code = result.error?.code ?? 'internal';
+            const status = code === 'chat_not_found' ? 404 : 502;
+            return reply
+              .code(status)
+              .send({ error: code, message: result.error?.message ?? 'attachment store failed' });
+          }
+          refs.push({
+            id: a.id,
+            name: sidecar.name,
+            mimeType: sidecar.mimeType,
+            kind: sidecar.kind,
+          });
         }
-        const dataBase64 = (modelBytes ?? bytes).toString('base64');
-        const result = await awaitHostStore(auth.surfaceId, (requestId) => ({
-          type: 'patch.attachment.store_request',
-          requestId,
-          chatId,
-          id: a.id,
-          name: sidecar.name,
-          mimeType: sidecar.mimeType,
-          kind: sidecar.kind,
-          dataBase64,
-        }));
-        if (result === 'timeout') {
-          deps.logger.warn({ chatId, id: a.id }, 'promote: host store timed out');
-          return reply.code(504).send({ error: 'daemon_timeout' });
+        // Bookkeeping only — the bytes were MOVED above (renameSync), not
+        // copied, so there is nothing left under the draft's dir to delete.
+        deps.newChatAttachments.set(draftId, []);
+        try {
+          rmSync(srcDir, { recursive: true, force: true });
+        } catch {
+          // Best-effort cleanup of the now-empty draft dir only.
         }
-        if (!result.ok) {
-          const code = result.error?.code ?? 'internal';
-          const status = code === 'chat_not_found' ? 404 : 502;
-          return reply
-            .code(status)
-            .send({ error: code, message: result.error?.message ?? 'attachment store failed' });
-        }
-        refs.push({ id: a.id, name: sidecar.name, mimeType: sidecar.mimeType, kind: sidecar.kind });
-      }
-      // Bookkeeping only — the bytes were MOVED above (renameSync), not
-      // copied, so there is nothing left under the draft's dir to delete.
-      deps.newChatAttachments.set(draftId, []);
-      try {
-        rmSync(srcDir, { recursive: true, force: true });
-      } catch {
-        // Best-effort cleanup of the now-empty draft dir only.
-      }
-      return reply.code(200).send({ ok: true, refs });
-    },
+        return reply.code(200).send({ ok: true, refs });
+      },
+    ),
   );
 }
 

@@ -62,7 +62,10 @@ export function acpBackendStatus(b: { state: string; error?: string | undefined 
   details?: string;
 } {
   if (b.state === 'logged-out')
-    return { text: 'Not signed in · add its key under Settings → Connected services', needsSignIn: false };
+    return {
+      text: 'Not signed in · add its key under Settings → Connected services',
+      needsSignIn: false,
+    };
   if (b.state === 'failed')
     return {
       text: 'Not working on this machine',

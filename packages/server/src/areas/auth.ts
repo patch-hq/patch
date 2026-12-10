@@ -1,0 +1,117 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { DEFAULT_RELAY_URL, signInQuestion } from '@patch/wire';
+import type { BuildOptions } from '../app.js';
+import { registerAuthRoutes } from '../auth-routes.js';
+import { authed } from '../http/authed.js';
+import { InboundHostLink } from '../host-link.js';
+import { ensureLocalAdminToken } from '../local-admin.js';
+import { managerFolderProblem } from '../manager-folder-check.js';
+import { configuredPublicUrl } from '../public-url.js';
+import { readMirrorState, releaseCheckProblem } from '../release-mirror.js';
+import { DirectSlotClaimer } from '../relay-service.js';
+import type { SharedSettingsService } from '../shared-settings.js';
+import type { WsHub } from '../ws-hub.js';
+import type { CoreArea } from './core.js';
+import type { DevicesArea } from './devices.js';
+import type { HostsArea } from './hosts.js';
+import type { NotificationsArea } from './notifications.js';
+
+/** Who may connect: pairing and sign-in, the surfaces and presence the account has, and what the relay says about remote access. */
+export function buildAuthArea(
+  app: FastifyInstance,
+  opts: BuildOptions,
+  core: CoreArea,
+  deps: {
+    hub: WsHub;
+    settings: SharedSettingsService;
+    devices: DevicesArea;
+    hosts: HostsArea;
+    notifications: NotificationsArea;
+    downloadsDir: string;
+    specialThreadHost: () => string | null;
+  },
+): void {
+  const { log, registry, serverDir, now, presence, connections, hostLink } = core;
+  const { hub, settings, devices, hosts, notifications, downloadsDir } = deps;
+  const online = (id: string): boolean => devices.control.list().some((d) => d.deviceId === id);
+
+  registerAuthRoutes(app, {
+    logger: log.child({ component: 'auth-routes' }),
+    ...(opts.locateIp ? { locateIp: opts.locateIp } : {}),
+    registry,
+    isDeviceOnline: online,
+    deviceFirmware: (id) => devices.control.list().find((d) => d.deviceId === id)?.fwVersion,
+    checkManagerFolder: (path) =>
+      managerFolderProblem(
+        {
+          managerHostId: deps.specialThreadHost,
+          hostName: (id) => registry.hostName(id),
+          isOnline: (id) => hostLink.isOnline(id),
+          hostFiles: hosts.hostFiles,
+        },
+        path,
+      ),
+    ...(opts.dataDir ? { localAdminToken: ensureLocalAdminToken(serverDir) } : {}),
+    presence,
+    speechEngines: devices.speechEngines,
+    ...(opts.internalToken ? { internalToken: opts.internalToken } : {}),
+    ...(opts.relay ? { relay: opts.relay } : {}),
+    ...(opts.relay
+      ? {}
+      : {
+          directSlots:
+            opts.directSlots ??
+            new DirectSlotClaimer(
+              serverDir,
+              process.env['PATCH_RELAY_URL'] ?? DEFAULT_RELAY_URL,
+              configuredPublicUrl,
+            ),
+        }),
+    joinHost: {
+      publicUrl: configuredPublicUrl,
+      // The manifest the artifacts are served from, so a command can never name a build that is not published.
+      hostVersion: () => {
+        const path = join(downloadsDir, 'host-latest.json');
+        if (!existsSync(path)) return null;
+        const v = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }).version;
+        return typeof v === 'string' && v.length > 0 ? v : null;
+      },
+      // The release those files were mirrored from: its tag names where a relay-only command's installer is published.
+      releaseTag: () => readMirrorState(downloadsDir)?.tag ?? null,
+      releaseProblem: () => releaseCheckProblem(),
+    },
+    hostLink,
+    accountSettings: settings,
+    terminateSurface: (surfaceId) => connections.terminateSurface(surfaceId),
+    broadcast: (event) => connections.sendToAll(event),
+    pushSignInRequest: ({ label, place }) =>
+      notifications.router.route({
+        type: 'notify',
+        chatId: 'signin-request',
+        kind: 'signin-request',
+        channel: 'push',
+        message: `${signInQuestion(label)}${place === null ? '' : ` Near ${place}.`} Open Patch to answer.`,
+        priority: 'urgent',
+      }),
+    ...(hostLink instanceof InboundHostLink
+      ? {
+          terminateHost: (hostId: string): boolean =>
+            hub.disconnectHostNow(hostId, () => hostLink.terminateHostSocket(hostId)),
+        }
+      : {}),
+    nowMs: now,
+    ...(opts.pairingNonceStore ? { nonceStore: opts.pairingNonceStore } : {}),
+  });
+
+  // What Settings shows under remote access: whether devices can reach this
+  // server through the relay right now, and what a new one would be told.
+  app.get(
+    '/api/relay',
+    authed(registry, async (_req, reply) => {
+      if (!opts.relay) return reply.code(200).send({ enabled: false });
+      return reply.code(200).send({ enabled: true, ...opts.relay.info(), ...opts.relay.status() });
+    }),
+  );
+}

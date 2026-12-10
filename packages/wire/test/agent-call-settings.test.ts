@@ -2,7 +2,9 @@
 // § Pause): new shared settings an older server's snapshot does not carry.
 
 import { describe, expect, it } from 'vitest';
-import { AudioSessionStartEvent } from '../src/audio.js';
+import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD } from '../src/silero-vad.js';
+import { handsFreeSpeechSettings } from '../src/smart-turn.js';
+import { AudioSessionStartEvent, HANDS_FREE_FOLLOW_UP_CHOICES } from '../src/audio.js';
 import {
   ChatCallRequestEvent,
   DEFAULT_SHARED_SETTINGS,
@@ -44,6 +46,75 @@ describe('agent call settings', () => {
       });
     }
     expect(SharedSettingsPatch.safeParse({ pauseWhenQuietMinutes: 7 }).success).toBe(false);
+  });
+});
+
+describe('hands-free follow-up window', () => {
+  it('is off by default', () => {
+    expect(DEFAULT_SHARED_SETTINGS.handsFreeFollowUpSeconds).toBe(30);
+  });
+
+  it('a snapshot from a server older than it still reads, as off', () => {
+    const { handsFreeFollowUpSeconds: _f, ...older } = DEFAULT_SHARED_SETTINGS;
+    expect(SharedSettings.parse(older).handsFreeFollowUpSeconds).toBe(30);
+  });
+
+  it('a write round-trips each offered choice and refuses any other', () => {
+    for (const n of HANDS_FREE_FOLLOW_UP_CHOICES) {
+      const patch = SharedSettingsPatch.parse({ handsFreeFollowUpSeconds: n });
+      expect(patch).toEqual({ handsFreeFollowUpSeconds: n });
+      expect(SharedSettings.parse({ ...DEFAULT_SHARED_SETTINGS, ...patch })).toMatchObject(patch);
+    }
+    expect(SharedSettingsPatch.safeParse({ handsFreeFollowUpSeconds: 7 }).success).toBe(false);
+    expect(SharedSettingsPatch.safeParse({ handsFreeFollowUpSeconds: -1 }).success).toBe(false);
+  });
+
+  it('a call start without it is valid (older clients), and with it carries it', () => {
+    const start = {
+      type: 'audio.session_start',
+      sessionId: 's',
+      accountId: 'a',
+      surfaceId: 'x',
+      surfaceKind: 'mobile',
+      chatId: 'c',
+      role: 'voice-call',
+      token: 't',
+      mode: 'hands-free',
+    };
+    expect(AudioSessionStartEvent.safeParse(start).success).toBe(true);
+    expect(AudioSessionStartEvent.parse({ ...start, followUpSeconds: 30 }).followUpSeconds).toBe(
+      30,
+    );
+    expect(AudioSessionStartEvent.safeParse({ ...start, followUpSeconds: 5 }).success).toBe(false);
+  });
+
+  it('carries the direct-call speech settings a hands-free gate uses', () => {
+    const start = {
+      type: 'audio.session_start' as const,
+      sessionId: 's1',
+      accountId: 'a1',
+      surfaceId: 'x1',
+      surfaceKind: 'web' as const,
+      chatId: 'c1',
+      role: 'voice-call' as const,
+      token: 't',
+      mode: 'hands-free' as const,
+    };
+    expect(handsFreeSpeechSettings({})).toEqual({
+      turnComplete: 0.5,
+      vadThreshold: DEFAULT_VAD_THRESHOLD,
+      minSpeechMs: DEFAULT_MIN_SPEECH_MS,
+    });
+    const settings = handsFreeSpeechSettings({
+      directCallTurnComplete: 0.7,
+      directCallVadThreshold: 0.6,
+      directCallMinSpeechMs: 400,
+    });
+    expect(AudioSessionStartEvent.parse({ ...start, ...settings })).toMatchObject({
+      turnComplete: 0.7,
+      vadThreshold: 0.6,
+      minSpeechMs: 400,
+    });
   });
 });
 
