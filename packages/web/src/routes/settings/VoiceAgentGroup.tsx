@@ -58,6 +58,7 @@ import {
   TtsBackendId,
   TTS_BACKEND_LABEL,
 } from '@patch/wire';
+import { plural } from '@patch/wire';
 
 // Local first, then the hosted providers.
 const PROVIDERS = [
@@ -117,7 +118,7 @@ export function CatalogLine({
   const name = CATALOG_PROVIDER_LABEL[provider];
   const text =
     view.state === 'ready'
-      ? `${count} ${noun}${count === 1 ? '' : 's'}`
+      ? `${count} ${plural(count, noun)}`
       : view.state === 'loading'
         ? `Loading ${noun}s…`
         : view.state === 'failed'

@@ -77,6 +77,7 @@ import {
   ToggleRow,
   WithSettings,
 } from './ui';
+import { count } from '@patch/wire';
 
 /** Write a preferences patch; a failure is reported, never swallowed. */
 export function writePreferences(patch: Partial<AccountPreferences>): void {
@@ -336,7 +337,7 @@ function ManagerSessionRow(): React.ReactElement {
         ? 'Loading…'
         : session === null
           ? 'No session yet'
-          : `${session.messages} message${session.messages === 1 ? '' : 's'} · started ${new Date(
+          : `${count(session.messages, 'message')} · started ${new Date(
               session.startedAt,
             ).toLocaleString([], {
               hour: '2-digit',
@@ -564,7 +565,7 @@ function MoreSection({
           onPress={() => onOpen('speakers')}
           right={
             <>
-              <RowValue>{`${people} ${people === 1 ? 'person' : 'people'}`}</RowValue>
+              <RowValue>{`${count(people, 'person', 'people')}`}</RowValue>
               <Chevron />
             </>
           }
@@ -582,7 +583,7 @@ function MoreSection({
       {usages.length > 0 ? (
         <Disclosure
           title="Usage"
-          summary={`${monthCalls} ${monthCalls === 1 ? 'call' : 'calls'} this month`}
+          summary={`${count(monthCalls, 'call')} this month`}
           testID="voice-usage"
         >
           <VoiceUsageRows usages={usages} />
@@ -616,7 +617,7 @@ function VoiceUsageRows({ usages }: { usages: NonNullable<VoiceUsage>[] }): Reac
     usages.reduce((n, u) => n + (f(u) ?? 0), 0);
   const plan = usages.find((u) => u.elevenLabsPlan !== undefined)?.elevenLabsPlan;
   const line = (c: number, t: number, cr: number, sub: number): string =>
-    `${c} ${c === 1 ? 'call' : 'calls'} · ${fmtInt(t)} tokens · ${fmtInt(cr)} ElevenLabs credits${
+    `${count(c, 'call')} · ${fmtInt(t)} tokens · ${fmtInt(cr)} ElevenLabs credits${
       sub > 0 ? ` · ${fmtInt(sub)} Claude subscription tokens` : ''
     }`;
   return (

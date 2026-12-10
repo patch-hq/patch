@@ -11,6 +11,7 @@ import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { Logger } from 'pino';
 import { spokenClock, Timer, type TimersRequestEvent } from '@patch/wire';
+import { count } from '@patch/wire';
 
 const StoreFile = z.object({ timers: z.array(Timer) }).strict();
 
@@ -41,7 +42,7 @@ export function speakDuration(ms: number): string {
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  const part = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const part = (n: number, unit: string): string => count(n, unit);
   const out: string[] = [];
   if (h > 0) out.push(part(h, 'hour'));
   if (m > 0) out.push(part(m, 'minute'));

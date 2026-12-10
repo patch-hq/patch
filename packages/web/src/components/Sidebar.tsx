@@ -134,6 +134,7 @@ import { useChatBadge } from './ChatStatusBadge.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { NewChatSplit } from './NewChatSplit.js';
 import { isRunning } from '../stores/types.js';
+import { count, plural } from '@patch/wire';
 
 // How long a row's badge must be QUIET before we show its new value.
 const BADGE_SETTLE_MS = 250;
@@ -3177,7 +3178,7 @@ function archiveSelected(chatIds: string[], navigate: (to: string) => void): voi
   void ui
     .confirm({
       title: 'Archive chats',
-      message: `Archive ${chatIds.length} selected chat${chatIds.length === 1 ? '' : 's'}? They move to Archived (restore any of them individually).`,
+      message: `Archive ${chatIds.length} selected ${plural(chatIds.length, 'chat')}? ${plural(chatIds.length, 'It moves', 'They move')} to Archived (restore ${plural(chatIds.length, 'it', 'any of them')} individually).`,
       confirmLabel: 'Archive',
     })
     .then((ok) => {
@@ -3206,7 +3207,7 @@ function deleteSelected(chatIds: string[]): void {
   void ui
     .confirm({
       title: 'Delete chats',
-      message: `Delete ${chatIds.length} selected chat${chatIds.length === 1 ? '' : 's'}? They move to Deleted and can be restored.`,
+      message: `Delete ${chatIds.length} selected ${plural(chatIds.length, 'chat')}? ${plural(chatIds.length, 'It moves', 'They move')} to Deleted and can be restored.`,
       confirmLabel: 'Delete',
       danger: true,
     })
@@ -3234,7 +3235,7 @@ function archiveProject(name: string, rows: ChatRow[], navigate: (to: string) =>
   void ui
     .confirm({
       title: 'Archive project',
-      message: `Archive the "${name}" project? Its ${rows.length} chat${rows.length === 1 ? '' : 's'} move to Archived (restore any of them individually).`,
+      message: `Archive the "${name}" project? ${plural(rows.length, 'Its 1 chat moves', `Its ${rows.length} chats move`)} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
       confirmLabel: 'Archive',
     })
     .then((ok) => {
@@ -3272,7 +3273,7 @@ function archiveAllInProject(
   void ui
     .confirm({
       title: 'Archive all in project',
-      message: `Archive ALL ${rows.length} chat${rows.length === 1 ? '' : 's'} in "${name}", including any pinned and snoozed ones? They move to Archived (restore any of them individually).`,
+      message: `Archive ALL ${count(rows.length, 'chat')} in "${name}", including any pinned and snoozed ones? ${plural(rows.length, 'It moves', 'They move')} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
       confirmLabel: 'Archive all',
     })
     .then((ok) => {

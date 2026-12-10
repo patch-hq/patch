@@ -13,6 +13,7 @@ import { navigateAfterSnooze } from './snoozeNav';
 import { showSnoozeGoalDraft } from './snoozeGoalDraftStore';
 import { deriveChatTitle } from './labels';
 import { isRunning } from '../stores/types';
+import { count } from '@patch/wire';
 
 export function newSnoozeSetId(): string {
   return `set-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -22,7 +23,7 @@ export function newSnoozeSetId(): string {
 export function runningToastLine(running: number, isProject: boolean): string | null {
   if (running === 0) return null;
   if (!isProject) return 'Running in background';
-  return `${running} ${running === 1 ? 'chat' : 'chats'} running in background`;
+  return `${count(running, 'chat')} running in background`;
 }
 
 /**

@@ -23,6 +23,7 @@ import type { ChatRow, GoalPlan } from '../stores/types.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import { GoalEditor, planOf, type GoalDraft } from './GoalEditor.js';
 import { StatusPill, StatusRow } from './StatusRow.js';
+import { count } from '@patch/wire';
 
 /** `3 turns`, `1 turn`, `10 minutes`. */
 export function describeEvery(e: { unit: 'turns' | 'minutes'; n: number }): string {
@@ -91,7 +92,7 @@ export function GoalBanner({
   const stopped = goalPausedByStop(row.chatStatus, progress?.pausedByStop);
   const paused = archived || stopped || waiting;
   const meta = progress
-    ? `${formatRunElapsed(progress.startedAt, now)} · ${progress.turnsEvaluated} check${progress.turnsEvaluated === 1 ? '' : 's'}${(row.goalQueue ?? []).length > 0 ? ` · ${(row.goalQueue ?? []).length} to follow` : ''}`
+    ? `${formatRunElapsed(progress.startedAt, now)} · ${count(progress.turnsEvaluated, 'check')}${(row.goalQueue ?? []).length > 0 ? ` · ${(row.goalQueue ?? []).length} to follow` : ''}`
     : null;
   const detail: string[] = [];
   if (progress && progress.tokensSpent > 0)
@@ -264,8 +265,7 @@ export function FinishedGoalBanner({
       sub={
         expanded ? (
           <div data-testid="finished-goal-detail">
-            {formatRunElapsed(last.startedAt, last.endedAt)} · {last.turns} check
-            {last.turns === 1 ? '' : 's'}
+            {formatRunElapsed(last.startedAt, last.endedAt)} · {count(last.turns, 'check')}
             {last.tokens > 0 ? ` · ${formatTokenCount(last.tokens)} tokens` : ''}. {last.reason}
           </div>
         ) : undefined

@@ -10,6 +10,7 @@ import type { ChatPart } from './context.js';
 import type { JudgeBase } from './goalJudgeInput.js';
 import { KeyedTimers } from './keyedTimers.js';
 import { sameEvery } from './lifecycle.js';
+import { count } from '@patch/wire';
 
 export const DEFAULT_GOAL_CHECK_IN: ReminderEvery = { unit: 'minutes', n: 120 };
 const WATCH_POLL_MS = 15_000;
@@ -655,7 +656,7 @@ export class GoalRunner {
     if (result.verdict === 'impossible') {
       const tail =
         unstarted > 0
-          ? ` The ${unstarted} goal${unstarted === 1 ? '' : 's'} queued after it ${unstarted === 1 ? 'was' : 'were'} not started.`
+          ? ` The ${count(unstarted, 'goal')} queued after it ${unstarted === 1 ? 'was' : 'were'} not started.`
           : '';
       this.declare(
         chatId,

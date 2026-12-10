@@ -56,6 +56,7 @@ import {
   type Device,
   type PadRecord,
 } from './store.js';
+import { count } from '@patch/wire';
 
 const BRIDGE_SURFACE_ID = 'pads-bridge';
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -953,7 +954,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): ()
     const batch = await sendBatch(pad.id, origin);
     const n = batch.changeIds.length;
     const lines = [
-      `sent ${n} change${n === 1 ? '' : 's'} on "${pad.name}" to this chat as a [Pad] message with a picture of each; it arrives as your next message. Act on it, then patch_pad_update and patch_pad_reply.`,
+      `sent ${count(n, 'change')} on "${pad.name}" to this chat as a [Pad] message with a picture of each; it arrives as your next message. Act on it, then patch_pad_update and patch_pad_reply.`,
     ];
     if (unanswered > 0) {
       lines.push(

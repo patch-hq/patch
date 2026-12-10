@@ -16,6 +16,7 @@ import { relativeTime } from '../lib/relativeTime.js';
 import { openPadBesideChat } from '../lib/openPad.js';
 import { OpenableButton } from './OpenableLink.js';
 import { NavHistoryControls } from './NavHistoryControls.js';
+import { count } from '@patch/wire';
 
 export function PadBadge({ pad }: { pad: PadView }): JSX.Element | null {
   if (pad.working) {
@@ -29,7 +30,7 @@ export function PadBadge({ pad }: { pad: PadView }): JSX.Element | null {
   if (pad.pending > 0) {
     return (
       <span className="pads-badge" data-testid={`pad-badge-${pad.id}`}>
-        {pad.pending} {pad.pending === 1 ? 'change' : 'changes'}
+        {count(pad.pending, 'change')}
       </span>
     );
   }

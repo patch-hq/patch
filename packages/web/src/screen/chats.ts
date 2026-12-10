@@ -8,6 +8,7 @@ import { relativeTime } from '../lib/relativeTime.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
+import { count } from '@patch/wire';
 
 export interface ScreenChats {
   /** Paused on the user (a question, a permission) or failed: they come first. */
@@ -85,8 +86,7 @@ export function threadItems(
   const items: ThreadItem[] = [];
   let tools = 0;
   const flush = (): void => {
-    if (tools > 0)
-      items.push({ kind: 'tool', text: `Used ${tools} tool${tools === 1 ? '' : 's'}` });
+    if (tools > 0) items.push({ kind: 'tool', text: `Used ${count(tools, 'tool')}` });
     tools = 0;
   };
   for (const e of entries) {

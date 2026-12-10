@@ -35,6 +35,7 @@ import { applySnooze, snoozeUntilComplete } from '../lib/snoozeApply.js';
 import type { ChatRow } from '../stores/types.js';
 import { isRunning } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
+import { count } from '@patch/wire';
 
 const CUSTOM = 'custom';
 const SLIDER = 'slider';
@@ -189,7 +190,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
               {target.kind === 'project' ? `Snooze ${name}` : 'Snooze'}
             </h2>
             <span data-testid="snooze-sheet-subtitle">
-              {isProject ? `${targets.length} ${targets.length === 1 ? 'chat' : 'chats'}` : name}
+              {isProject ? `${count(targets.length, 'chat')}` : name}
             </span>
           </div>
           <button

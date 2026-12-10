@@ -26,6 +26,7 @@ import { PositiveNumberInput } from './PositiveNumberInput.js';
 import { BatchIntervalSlider } from './BatchIntervalSlider.js';
 import { ManagerHomeGroup, serverSays } from './ManagerHomeGroup.js';
 import { PromptRow } from './PromptRow.js';
+import { count } from '@patch/wire';
 
 const WAKE_LABELS: Record<ManagerWake, string> = {
   off: 'Off',
@@ -92,7 +93,7 @@ function ManagerSessionRow(): JSX.Element {
   } else if (session === null) {
     sub = 'No session yet';
   } else {
-    sub = `${session.messages} message${session.messages === 1 ? '' : 's'} · started ${sessionStarted(session.startedAt)}`;
+    sub = `${count(session.messages, 'message')} · started ${sessionStarted(session.startedAt)}`;
   }
 
   async function clear(): Promise<void> {

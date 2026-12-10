@@ -10,6 +10,7 @@
 // writer serves every provider and none is named in code.
 
 import { z } from 'zod';
+import { count } from './plural.js';
 
 /** How a setting's number goes into the provider's own file. */
 export const OwnSettingWrite = z.discriminatedUnion('as', [
@@ -55,7 +56,7 @@ export function describeOwnSetting(s: OwnSetting, value: number | null): string 
     case 'megabytes':
       return `${value} MB`;
     case 'days':
-      return `${value} ${value === 1 ? 'day' : 'days'}`;
+      return `${count(value, 'day')}`;
   }
 }
 

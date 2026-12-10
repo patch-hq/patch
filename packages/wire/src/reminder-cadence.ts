@@ -2,6 +2,7 @@
 // surface so web and phone read the same words the same way.
 
 import type { ReminderEvery } from './events.js';
+import { count } from './plural.js';
 
 export interface ParsedReminderArg {
   reminder: string | null;
@@ -40,7 +41,7 @@ export function parseReminderArg(rest: string | null): ParsedReminderArg {
 /** Short label for a banner: "every 10 turns", "every 30 min". */
 export function describeReminderEvery(every: ReminderEvery): string {
   return every.unit === 'turns'
-    ? `every ${every.n} ${every.n === 1 ? 'turn' : 'turns'}`
+    ? `every ${count(every.n, 'turn')}`
     : every.n % 60 === 0
       ? `every ${every.n / 60} h`
       : `every ${every.n} min`;

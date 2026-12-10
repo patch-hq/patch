@@ -17,6 +17,7 @@
 
 import { formatDateTime, formatWhen } from './formatDateTime.js';
 import { refusingRateLimitScope, type ChatContextUsage, type RateLimitWindow } from '@patch/wire';
+import { count } from '@patch/wire';
 
 export type UsageScope = 'session' | 'week' | 'overage';
 
@@ -86,8 +87,6 @@ export function formatUntil(at: number, now: number = Date.now()): string {
   return `in ${Math.round(hours / 24)} d`;
 }
 
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
-
 /**
  * How long until an instant, IN WORDS — `58 minutes`, `1 hour 3 minutes`.
  *
@@ -103,7 +102,7 @@ export function formatDurationWords(ms: number): string {
   const totalMinutes = Math.ceil(ms / 60_000);
   if (totalMinutes < 60) {
     // Under a minute is still a wait, and "0 minutes" is not a duration.
-    return totalMinutes <= 1 ? 'less than a minute' : plural(totalMinutes, 'minute');
+    return totalMinutes <= 1 ? 'less than a minute' : count(totalMinutes, 'minute');
   }
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
@@ -111,12 +110,12 @@ export function formatDurationWords(ms: number): string {
     const days = Math.floor(hours / 24);
     const restHours = hours % 24;
     return restHours === 0
-      ? plural(days, 'day')
-      : `${plural(days, 'day')} ${plural(restHours, 'hour')}`;
+      ? count(days, 'day')
+      : `${count(days, 'day')} ${count(restHours, 'hour')}`;
   }
   return minutes === 0
-    ? plural(hours, 'hour')
-    : `${plural(hours, 'hour')} ${plural(minutes, 'minute')}`;
+    ? count(hours, 'hour')
+    : `${count(hours, 'hour')} ${count(minutes, 'minute')}`;
 }
 
 /** What a person calls each pool when told they have run out of it. */

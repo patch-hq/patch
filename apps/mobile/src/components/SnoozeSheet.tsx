@@ -36,6 +36,7 @@ import { applySnoozeSet, chatsInFolder, snoozeUntilComplete } from '../lib/snooz
 import { deriveChatTitle } from '../lib/labels';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
 import { isRunning } from '../stores/types';
+import { count } from '@patch/wire';
 
 export type SnoozeSheetTarget =
   | { kind: 'chat'; chatId: string }
@@ -194,9 +195,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
                   numberOfLines={1}
                   style={{ ...typography.meta, color: colors.ink3 }}
                 >
-                  {isProject
-                    ? `${targets.length} ${targets.length === 1 ? 'chat' : 'chats'}`
-                    : name}
+                  {isProject ? `${count(targets.length, 'chat')}` : name}
                 </Text>
               </View>
               <Pressable
