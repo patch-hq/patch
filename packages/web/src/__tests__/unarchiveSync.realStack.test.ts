@@ -50,7 +50,7 @@ interface E2EHarness {
       get(chatId: string): { status?: string; chatStatus?: { state: string } } | undefined;
     };
     chatLogStore: { read(chatId: string, from: number): WireEvent[] };
-    wsHub: unknown;
+    connections: { connsFor(surfaceId: string): { followedChats?: Set<string> }[] };
   };
   mintSurface(surfaceId: string): Promise<string>;
   connectSurface(surfaceId: string): Promise<TestClient>;
