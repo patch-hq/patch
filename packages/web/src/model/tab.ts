@@ -48,9 +48,10 @@ export function prune(tab: Tab, gone: (ref: Ref) => boolean): Tab | null {
   return { ...tab, entries, at: before };
 }
 
+/** Clearing is always allowed: an editor's cleanup runs after its tab has navigated to a page that has no edits. */
 export function setDirty(tab: Tab, dirty: boolean): Tab {
   const kind = current(tab).kind;
-  if (!('dirtyAware' in KINDS[kind])) throw new Error(`A ${kind} tab cannot be dirty`);
+  if (dirty && !('dirtyAware' in KINDS[kind])) throw new Error(`A ${kind} tab cannot be dirty`);
   return { ...tab, dirty };
 }
 

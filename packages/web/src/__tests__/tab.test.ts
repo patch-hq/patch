@@ -110,6 +110,7 @@ describe('setDirty', () => {
 
   it('refuses a kind that has nothing to lose', () => {
     expect(() => setDirty(newTab(chat('a')), true)).toThrow(/cannot be dirty/);
+    expect(setDirty(newTab(chat('a')), false).dirty).toBe(false);
   });
 });
 

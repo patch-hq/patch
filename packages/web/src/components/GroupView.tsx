@@ -1,6 +1,6 @@
 // One group: its tab row, then its active tab's content. It subscribes to its own
 // group only, so an edit in one group re-renders that group alone.
-import { memo, type JSX } from 'react';
+import { memo, useEffect, useRef, type JSX } from 'react';
 import { MessageSquarePlus } from 'lucide-react';
 import { newChatPath } from '../lib/newChat.js';
 import { openPath } from '../lib/open.js';
@@ -37,18 +37,31 @@ export const GroupView = memo(function GroupView({
   const focused = useLayoutStore((s) => s.focusedGroupId === groupId);
   const origin = useLayoutStore((s) => groupsOf(s.root)[0]?.id === groupId);
   const zen = useUiStore((s) => s.zenMode);
+  const section = useRef<HTMLElement>(null);
+  // Native listeners: a tab's content is a portal into this section, so React would bubble its
+  // events to wherever the tab is mounted, never through here.
+  useEffect(() => {
+    const el = section.current;
+    if (!el) return;
+    const focus = (): void => {
+      const layout = useLayoutStore.getState();
+      if (layout.focusedGroupId !== groupId) layout.focusGroup(groupId);
+    };
+    el.addEventListener('pointerdown', focus, true);
+    el.addEventListener('focusin', focus);
+    return () => {
+      el.removeEventListener('pointerdown', focus, true);
+      el.removeEventListener('focusin', focus);
+    };
+  }, [groupId]);
   if (!group) return null;
-  const focus = (): void => {
-    if (!focused) useLayoutStore.getState().focusGroup(groupId);
-  };
   const active = activeTab(group);
   return (
     <section
+      ref={section}
       className={`group-view${focused ? ' group-view-focused' : ''}`}
       data-testid={`group-${groupId}`}
       data-focused={focused}
-      onPointerDownCapture={focus}
-      onFocusCapture={focus}
     >
       {zen ? null : <TabRow group={group} focused={focused} origin={origin} />}
       <div className="group-content" data-testid={`group-content-${groupId}`}>

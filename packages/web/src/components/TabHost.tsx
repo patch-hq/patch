@@ -2,7 +2,7 @@
 // a group's content slot only adopts that element. Moving a tab to another group or
 // splitting it out therefore moves a DOM node instead of remounting its content, so
 // a chat, terminal or editor keeps its state. Only each group's active tab is mounted.
-import { memo, Suspense, useLayoutEffect, useRef, type JSX } from 'react';
+import { memo, Suspense, useDeferredValue, useLayoutEffect, useRef, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import type { PatchWs } from '../api/ws.js';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
@@ -49,7 +49,8 @@ const HostedTab = memo(function HostedTab({
       });
     };
   }, [tab.id]);
-  const ref = current(tab);
+  // Deferred, so a page whose code is still loading leaves the old one on screen instead of a blank.
+  const ref = useDeferredValue(current(tab));
   const { Content } = TAB_KINDS[ref.kind] as KindBehaviour<Ref>;
   return createPortal(
     <AppErrorBoundary resetKey={refKey(ref)}>
