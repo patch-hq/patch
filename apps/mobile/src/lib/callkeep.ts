@@ -16,7 +16,7 @@
 
 import RNCallKeep from 'react-native-callkeep';
 import type { IncomingCall } from '../stores/voiceStore';
-import { declineIncoming } from './callRing';
+import { callSurface } from './callSurface';
 import { startVoiceCall } from './voiceCall';
 
 let _initialised = false;
@@ -76,7 +76,7 @@ export async function initCallKeep(): Promise<void> {
 
   RNCallKeep.addEventListener('endCall', ({ callUUID }) => {
     if (callUUID !== _activeCallUuid) return;
-    if (_activeCall) declineIncoming(_activeCall.callId);
+    if (_activeCall) callSurface.decline(_activeCall.callId);
     _activeCallUuid = null;
     _activeCall = null;
   });

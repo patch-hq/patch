@@ -5,9 +5,8 @@
 
 import { errorCopy } from '@patch/wire';
 import type { AudioSessionMode } from '@patch/wire/audio';
-import { callCommands } from './callCommands';
 import { setLaunch } from './callDriver';
-import { callInTheWay } from './callSurface';
+import { callInTheWay, callSurface } from './callSurface';
 import { startDirectCall } from './directCall';
 import { addressWordOrNull, voiceAgentOrNull } from './preferences';
 import { callEngineLabel } from './voiceEngine';
@@ -69,7 +68,7 @@ export function startVoiceCall(
   store.setCallAddressWord(addressWordOrNull());
   store.setCallEngine(callEngineLabel(voiceAgentOrNull()));
   setLaunch(opts);
-  callCommands.request(
+  callSurface.request(
     opts.answers === undefined
       ? { op: 'start', chatId, kind: 'agent' }
       : { op: 'accept', callId: opts.answers },

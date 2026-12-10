@@ -2,6 +2,7 @@
 // Mirrors the web one. NO FALLBACK: empty audioUrl means "session not yet
 // established" and the overlay must surface that to the user.
 
+import { callFacts, type IncomingCall } from '@patch/wire/call-controller';
 import { create } from 'zustand';
 import { pausedClock } from '@patch/wire/audio';
 import {
@@ -31,17 +32,7 @@ export interface DirectCallBarState {
  */
 export type CallPhase = AudioSessionStateName;
 
-export interface IncomingCall {
-  callId: string;
-  chatId: string;
-  message: string | undefined;
-  receivedAt: number;
-  /**
-   * Answer it on its own in hands-free instead of ringing (Answer automatically
-   * in hands-free, spec/07 § Agent-initiated voice).
-   */
-  autoAnswer?: boolean;
-}
+export type { IncomingCall };
 
 /** Why a call paused: the button, the headphones coming out, or the silence timeout. */
 /** Where the call's audio is, as Android reports it. A headset is a wired or Bluetooth one. */
@@ -219,8 +210,9 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
       : { calls, activeSession: null, ...PER_CALL, callDirect: null, callCost: null };
   }
   const fresh = prev?.callId !== held.callId;
-  const paused = held.state === 'paused' ? (held.pauseReason ?? 'button') : null;
   const base = fresh ? { ...st, ...PER_CALL } : st;
+  const facts = callFacts(held, base.callReconnectingSince !== null);
+  const { paused } = facts;
   return {
     calls,
     activeSession: {
@@ -231,13 +223,8 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
       startedAt: held.startedAt,
     },
     ...(fresh ? PER_CALL : {}),
-    callPhase: held.state === 'connecting' ? 'connecting' : base.callPhase,
-    callReconnectingSince:
-      held.state === 'lost'
-        ? (base.callReconnectingSince ?? Date.now())
-        : held.state === 'live'
-          ? null
-          : base.callReconnectingSince,
+    callPhase: facts.connecting ? 'connecting' : base.callPhase,
+    callReconnectingSince: facts.reconnecting ? (base.callReconnectingSince ?? Date.now()) : null,
     callPaused: paused,
     ...(paused !== null ? { callFollowUpUntil: null } : {}),
     ...(paused === base.callPaused

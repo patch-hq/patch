@@ -8,7 +8,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { PhoneIncoming, PhoneOff } from 'lucide-react-native';
 import { useVoiceStore } from '../stores/voiceStore';
-import { declineIncoming } from '../lib/callRing';
+import { callSurface } from '../lib/callSurface';
 import { startVoiceCall } from '../lib/voiceCall';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
 
@@ -26,7 +26,7 @@ export function IncomingCallSheet(): React.ReactElement | null {
       ...(incoming.message !== undefined ? { callReason: incoming.message } : {}),
     });
   };
-  const decline = (): void => declineIncoming(incoming.callId);
+  const decline = (): void => callSurface.decline(incoming.callId);
 
   return (
     <View

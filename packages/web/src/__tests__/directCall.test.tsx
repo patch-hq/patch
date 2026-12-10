@@ -378,7 +378,7 @@ describe('direct call', () => {
         close: () => {},
       }),
     });
-    expect(directCallActive()).toBe(true);
+    expect(directLine()).not.toBeNull();
   });
 });
 

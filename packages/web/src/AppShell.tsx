@@ -35,7 +35,7 @@ import { HostUpdateStuckBanner } from './components/HostUpdateStuckBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
 import { ConnectionDiagnosticsGate } from './components/ConnectionDiagnostics.js';
 import { IncomingCallBanner } from './components/IncomingCallBanner.js';
-import { declineIncoming } from './lib/callRing.js';
+import { callSurface } from './lib/callSurface.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
@@ -837,7 +837,7 @@ export function AppShell(): JSX.Element {
       ) : null}
       <IncomingCallBanner
         onAccept={(callId, chatId) => acceptCall(callId, chatId, navigate)}
-        onDismiss={declineIncoming}
+        onDismiss={(callId) => callSurface.decline(callId)}
       />
       <SignInApprovalPrompt />
       <TimeZoneOffer />

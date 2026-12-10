@@ -31,7 +31,7 @@ import { audioWsUrl } from '../config';
 import { playCallSound } from './callSounds';
 import { flushCallPlayback, openCallTransport, type CallTransport } from './callTransport';
 import { holdCallService } from './callService';
-import { heardSomething } from './callQuiet';
+import { quiet } from './callSurface';
 import { addressWordOrNull, handsFreeFollowUpSeconds, handsFreeSpeech } from './preferences';
 import { describeMicSilent, describeVoiceError } from './voiceEngine';
 import { ensurePermission } from './permissionGate';
@@ -281,13 +281,13 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
         const wasLive = line.phase === 'live';
         line.acked(attempt, sessionId);
         // Live, or the agent started speaking: either way the quiet clock restarts.
-        if (!wasLive || frame.state === 'speaking') heardSomething();
+        if (!wasLive || frame.state === 'speaking') quiet.heard();
       }
       if (frame.state === 'transcribing') line.turn('speech_end');
       useVoiceStore.getState().setCallPhase(frame.state);
       break;
     case 'audio.transcript_partial':
-      heardSomething();
+      quiet.heard();
       // The words themselves reach the chat from the host; here they only mean
       // the user is speaking. The voice model streams faster than real time, so the host calls the
       // turn finished (tts_end → listening) while seconds of it are still
@@ -304,7 +304,7 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       useVoiceStore.getState().setCallPhase('transcribing');
       break;
     case 'audio.transcript_final':
-      heardSomething();
+      quiet.heard();
       // Final for this utterance; the committed user turn is the chat's own
       // message. The host has moved to
       // 'thinking' (it emits audio.state), but set it here too so the UI
@@ -322,7 +322,7 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       useVoiceStore.getState().setCallPhase('thinking');
       break;
     case 'audio.tts_end':
-      heardSomething();
+      quiet.heard();
       // Speaking finished (or barge-in) → back to listening: the canonical
       // end-of-turn signal (the host emits no audio.state after tts_end).
       line.turn('reply_end');

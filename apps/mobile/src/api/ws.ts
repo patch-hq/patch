@@ -63,9 +63,8 @@ import { useNewChatDraftStore } from '../stores/newChatDraftStore';
 import { useTasksStore } from '../stores/tasksStore';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker';
-import { syncIncoming } from '../lib/callRing';
 import { callCommands } from '../lib/callCommands';
-import { mySurfaceId, takesMyCall } from '../lib/callSurface';
+import { callSurface } from '../lib/callSurface';
 import { playCallSound } from '../lib/callSounds';
 import { mobileBuildInfo } from '../lib/buildInfo';
 import { refreshRoster } from '../lib/rosterRefresh';
@@ -1086,15 +1085,8 @@ export class PatchWs {
     }
     // spec/07 § A call is a record: every call as its host last said, and each change
     // as it happens. This phone's own call is the one it holds the line of.
-    if (event.type === 'call.set') {
-      useVoiceStore.getState().setCallSet(event.records, mySurfaceId());
-      syncIncoming();
-      return;
-    }
-    if (event.type === 'call.record') {
-      if (takesMyCall(event.record)) void playCallSound('ended');
-      useVoiceStore.getState().applyCallRecord(event.record, mySurfaceId());
-      syncIncoming();
+    if (event.type === 'call.set' || event.type === 'call.record') {
+      if (callSurface.apply(event).lostCall) void playCallSound('ended');
       return;
     }
     if (event.type === 'call.ack') {

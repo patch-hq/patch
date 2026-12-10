@@ -1,8 +1,10 @@
-// This surface's place among the calls (spec/07 § A call is a record).
+// This surface's place among the calls (spec/07 § A call is a record), and its pause-when-quiet clock.
 
-import { heldBy, takesCallFrom, type CallRecord } from '@patch/wire/call-model';
+import { CallSurface, QuietPause } from '@patch/wire/call-controller';
+import { callClock } from './callClock.js';
 import { callCommands } from './callCommands.js';
 import { decodeSurfaceClaims } from './credential.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
 /** The id the server knows this surface by: it is in the credential, so it survives a reload and a restart. */
@@ -10,22 +12,20 @@ export function mySurfaceId(): string | null {
   return decodeSurfaceClaims()?.surfaceId ?? null;
 }
 
-/** The call this surface holds the line of. */
-export function heldCall(): CallRecord | undefined {
-  const me = mySurfaceId();
-  return me === null ? undefined : heldBy(useVoiceStore.getState().calls, me)[0];
-}
+export const callSurface = new CallSurface({
+  surfaceId: mySurfaceId,
+  surfaceKind: () => decodeSurfaceClaims()?.surfaceKind ?? null,
+  store: () => useVoiceStore.getState(),
+  commands: callCommands,
+});
 
-/** End the call this surface holds: asked of the host, and over here at once. */
-export function endHeldCall(): void {
-  const held = heldCall();
-  if (held === undefined) return;
-  callCommands.request({ op: 'end', callId: held.callId });
-  useVoiceStore.getState().markCallEnded(held.callId, mySurfaceId());
-}
-
-/** Whether this record takes the call this surface holds away from it: the call ended, or moved to another surface. */
-export function takesMyCall(record: CallRecord): boolean {
-  const me = mySurfaceId();
-  return me !== null && takesCallFrom(useVoiceStore.getState().calls, record, me);
-}
+export const quiet = new QuietPause({
+  clock: callClock,
+  minutes: () => usePreferencesStore.getState().preferences.pauseWhenQuietMinutes,
+  counts: () => {
+    const call = useVoiceStore.getState().call;
+    return call !== null && call.paused === null && call.mode === 'call';
+  },
+  speaking: () => useVoiceStore.getState().call?.agentSpeaking === true,
+  pause: () => void callSurface.pause('quiet'),
+});

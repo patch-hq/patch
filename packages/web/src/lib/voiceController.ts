@@ -6,13 +6,11 @@
 // spec/07 ## Voice-input modes / ## Barge-in / ## Permission prompts during
 // voice / ## Focus-follow.
 
-import { callCommands } from './callCommands.js';
-import { endHeldCall, heldCall, mySurfaceId } from './callSurface.js';
-import { clearQuietTimer, heardSomething } from './callQuiet.js';
+import { callSurface, mySurfaceId, quiet } from './callSurface.js';
 import { setLaunch } from './callDriver.js';
 import { stopCallVideo } from './callVideo.js';
 import { playCallSound, syncCallSoundLoop } from './callSound.js';
-import { videoSupport, type AudioSessionMode } from '@patch/wire/audio';
+import { modeRequiresAddress, videoSupport, type AudioSessionMode } from '@patch/wire/audio';
 import type { PauseReason } from '@patch/wire/call-model';
 import { remoteCallOnChat } from '../stores/voiceStore.js';
 import type { AudioSessionDeps } from './audioSession.js';
@@ -368,7 +366,7 @@ export async function startVoiceCall(
     ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
     ...(opts.video !== undefined ? { video: opts.video } : {}),
   });
-  callCommands.request(
+  callSurface.request(
     opts.answers === undefined
       ? { op: 'start', chatId, kind: 'agent' }
       : { op: 'accept', callId: opts.answers },
@@ -378,12 +376,12 @@ export async function startVoiceCall(
 /** Move the call another surface holds on `chatId` here (spec/07 § A call can move between devices). */
 export function switchCallHere(chatId: string): void {
   const remote = remoteCallOnChat(useVoiceStore.getState().calls, chatId, mySurfaceId());
-  if (remote !== undefined) callCommands.request({ op: 'move', callId: remote.callId });
+  if (remote !== undefined) callSurface.request({ op: 'move', callId: remote.callId });
 }
 
 /** End a call another surface holds. */
 export function endRemoteCall(callId: string): void {
-  callCommands.request({ op: 'end', callId });
+  callSurface.request({ op: 'end', callId });
 }
 
 /**
@@ -404,7 +402,7 @@ export function setCallMode(next: AudioSessionMode): void {
     return;
   }
   store.setCallMode(next);
-  heardSomething();
+  quiet.heard();
   store.setCallUnaddressed(null);
   store.session?.setSessionMode(next);
 }
@@ -420,7 +418,7 @@ export function toggleCallMute(): void {
 
 export function endVoiceCall(opts: { silent?: boolean } = {}): void {
   if (useVoiceStore.getState().call !== null && opts.silent !== true) playCallSound('ended');
-  endHeldCall();
+  callSurface.endHeld();
 }
 
 // --------------------------------------------------------------------------
@@ -434,17 +432,14 @@ export function endVoiceCall(opts: { silent?: boolean } = {}): void {
  * speaking into it.
  */
 export function pauseVoiceCall(reason: PauseReason = 'button'): void {
-  const held = heldCall();
-  if (held === undefined || held.state === 'paused') return;
-  clearQuietTimer();
+  if (!callSurface.pause(reason)) return;
+  quiet.clear();
   playCallSound('paused');
-  callCommands.request({ op: 'pause', callId: held.callId, pauseReason: reason });
 }
 
 /** Resume a paused call: the host puts it back to connecting, and the line is dialled afresh. */
 export function resumeVoiceCall(): void {
-  const held = heldCall();
-  if (held?.state === 'paused') callCommands.request({ op: 'resume', callId: held.callId });
+  callSurface.resume();
 }
 
 /**
@@ -467,7 +462,7 @@ useVoiceStore.subscribe((s, prev) => {
   } else if (s.call === null && prev.call !== null) {
     stopHeadphoneWatch?.();
     stopHeadphoneWatch = null;
-    clearQuietTimer();
+    quiet.clear();
     stopCallVideo();
   }
 });

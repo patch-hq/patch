@@ -13,12 +13,8 @@ import { useVoiceStore, type PauseReason } from '../stores/voiceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import * as voiceController from '../lib/voiceController.js';
-<<<<<<< HEAD
 import type { AudioSessionStateName, AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
-=======
-import type { AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
 import { clearCalls, reviseCall, seedCall } from './helpers/calls.js';
->>>>>>> bb0c83861 (Calls: one record per call, owned by the host, followed by every surface)
 
 function base(mode: AudioSessionMode) {
   return {

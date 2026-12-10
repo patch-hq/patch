@@ -4,9 +4,7 @@
 
 import { errorCopy } from '@patch/wire';
 import type { AudioSessionMode } from '@patch/wire/audio';
-import { callCommands } from './callCommands';
-import { endHeldCall, heldCall } from './callSurface';
-import { clearQuietTimer, heardSomething } from './callQuiet';
+import { callSurface, quiet } from './callSurface';
 import { playCallSound } from './callSounds';
 import { setDirectCallMuted } from './directCall';
 import { setCallSpeaker } from './voiceAudioService';
@@ -18,7 +16,7 @@ export function endVoiceCall(): void {
   const st = useVoiceStore.getState();
   const hangUp = st.activeSession !== null && st.callError === null;
   // The line closes first, so no more of the reply queued on the phone is heard.
-  endHeldCall();
+  callSurface.endHeld();
   if (hangUp) void playCallSound('ended');
 }
 
@@ -40,7 +38,7 @@ export function setCallMode(next: AudioSessionMode): void {
   if (!store.activeSession) return;
   if (store.callMode === next) return;
   store.setCallMode(next);
-  heardSomething();
+  quiet.heard();
 }
 
 /**
@@ -65,17 +63,14 @@ export function toggleCallSpeaker(): void {
  * resume it from the background.
  */
 export function pauseVoiceCall(reason: PauseReason = 'button'): void {
-  const held = heldCall();
-  if (held === undefined || held.state === 'paused') return;
-  clearQuietTimer();
+  if (!callSurface.pause(reason)) return;
+  quiet.clear();
   void playCallSound('paused');
-  callCommands.request({ op: 'pause', callId: held.callId, pauseReason: reason });
 }
 
 /** Resume a paused call: the host puts it back to connecting, and the line is dialled afresh. */
 export function resumeVoiceCall(): void {
-  const held = heldCall();
-  if (held?.state === 'paused') callCommands.request({ op: 'resume', callId: held.callId });
+  callSurface.resume();
 }
 
 /** Try a failed call again: it is paused on the host, so this is a resume. */
@@ -86,10 +81,10 @@ export function retryVoiceCall(): void {
 
 /** Move the call another device holds here. */
 export function switchCallHere(callId: string): void {
-  callCommands.request({ op: 'move', callId });
+  callSurface.request({ op: 'move', callId });
 }
 
 /** End a call another device holds. */
 export function endRemoteCall(callId: string): void {
-  callCommands.request({ op: 'end', callId });
+  callSurface.request({ op: 'end', callId });
 }

@@ -29,8 +29,7 @@ import { directCallVadSettings, SILERO_VAD_LABEL } from '@patch/wire/silero-vad'
 import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import type { CallRecord } from '@patch/wire/call-model';
 import { api } from '../../api/rest.js';
-import { callCommands } from '../callCommands.js';
-import { endHeldCall, mySurfaceId } from '../callSurface.js';
+import { callSurface, mySurfaceId } from '../callSurface.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
@@ -134,7 +133,7 @@ export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): P
   voice.endNote();
   deps = d;
   voice.setIntent({ mode: 'call', direct: { setup: directCallSummary(resolved.call) } });
-  callCommands.request({ op: 'start', chatId, kind: 'direct' });
+  callSurface.request({ op: 'start', chatId, kind: 'direct' });
 }
 
 /** The call as started: its chat, engines and test seams, kept for a resume. */
@@ -161,7 +160,7 @@ function logTiming(line: string): void {
 /** The call could not be carried on here: said, and ended. */
 function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string): void {
   useUiStore.getState().pushError(errorCopy.title(title), { detail });
-  endHeldCall();
+  callSurface.endHeld();
 }
 
 /** Open the line: the microphone, the engines and the chat, for a new or resumed call. */
@@ -276,7 +275,7 @@ export async function dialDirect(record: CallRecord): Promise<void> {
   if (line?.callId !== record.callId) return;
   if (!resolved.ok) {
     reportRefusal(resolved);
-    endHeldCall();
+    callSurface.endHeld();
     return;
   }
   // A reply already being read aloud is cut: the call reads from here on.

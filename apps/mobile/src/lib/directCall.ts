@@ -55,8 +55,7 @@ import { isRunning } from '../stores/types';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import type { CallRecord } from '@patch/wire/call-model';
-import { callCommands } from './callCommands';
-import { callInTheWay, endHeldCall, mySurfaceId } from './callSurface';
+import { callInTheWay, callSurface, mySurfaceId } from './callSurface';
 import { playCallSound } from './callSounds';
 import { waitForCallRoute } from './callRoute';
 import { useReadAloud } from './readAloud';
@@ -380,7 +379,7 @@ export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): P
     setup: directCallSummary(resolved),
     status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
   });
-  callCommands.request({ op: 'start', chatId, kind: 'direct' });
+  callSurface.request({ op: 'start', chatId, kind: 'direct' });
 }
 
 /** The engines this phone's setup resolves to, or null when it cannot run and the reason has been said. */
@@ -491,7 +490,7 @@ async function closeLine(): Promise<void> {
 /** The call could not be carried on here: said, and ended. */
 function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string): void {
   useUiStore.getState().pushError(errorCopy.title(title), { detail });
-  endHeldCall();
+  callSurface.endHeld();
 }
 
 export function directLine(): { callId: string } | null {
@@ -510,7 +509,7 @@ export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Prom
   const resolved = await resolveEngines(deps);
   if (line?.callId !== record.callId) return;
   if (resolved === null) {
-    endHeldCall();
+    callSurface.endHeld();
     return;
   }
   // A reply the phone is already reading aloud is cut: the call reads from here on, and the

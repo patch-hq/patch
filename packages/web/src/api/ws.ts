@@ -45,14 +45,13 @@ import { useDraftStore } from '../stores/draftStore.js';
 import { useSignInStore } from '../stores/signInStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
-import { syncIncoming } from '../lib/callRing.js';
 import { takeSignInConfirm } from '../lib/signInConfirm.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { lateAnswerMessage } from '../lib/lateAnswer.js';
 import { sendMessage } from '../lib/sendQueue.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { callCommands } from '../lib/callCommands.js';
-import { mySurfaceId, takesMyCall } from '../lib/callSurface.js';
+import { callSurface } from '../lib/callSurface.js';
 import { playCallSound } from '../lib/callSound.js';
 import { showServerNotify } from '../lib/serverNotify.js';
 import { onServerVersion, runningBundle } from '../lib/liveUpdate.js';
@@ -1207,15 +1206,10 @@ export class PatchWs {
     }
     // spec/07 § A call is a record — the hosts' calls, whole on connect and one at a
     // time as they change. This surface's own call is the one it holds the line of.
-    if (event.type === 'call.set') {
-      useVoiceStore.getState().setCallSet(event.records, mySurfaceId());
-      if (syncIncoming()) ringIncoming();
-      return;
-    }
-    if (event.type === 'call.record') {
-      if (takesMyCall(event.record)) playCallSound('ended');
-      useVoiceStore.getState().applyCallRecord(event.record, mySurfaceId());
-      if (syncIncoming()) ringIncoming();
+    if (event.type === 'call.set' || event.type === 'call.record') {
+      const { lostCall, rang } = callSurface.apply(event);
+      if (lostCall) playCallSound('ended');
+      if (rang) ringIncoming();
       return;
     }
     if (event.type === 'call.ack') {

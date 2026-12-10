@@ -14,6 +14,7 @@
 // holds an opaque handle to the live AudioSession so the overlays can mute /
 // end / read its sessionId without importing the audio module.
 
+import { callFacts, type IncomingCall } from '@patch/wire/call-controller';
 import { pausedClock } from '@patch/wire/audio';
 import {
   applyCallRecord,
@@ -42,13 +43,7 @@ export interface DirectCallBarState {
   status: DirectCallStatus;
 }
 
-export interface IncomingCall {
-  callId: string;
-  chatId: string;
-  message: string | undefined;
-  /** Time we received the request. Drives the optional 30s timeout fallback. */
-  receivedAt: number;
-}
+export type { IncomingCall };
 
 /** What this surface wants of the call it is about to be told of: nothing else about it is its to choose. */
 export interface CallIntent {
@@ -271,14 +266,15 @@ function viewOf(
 ): Pick<VoiceState, 'calls' | 'call' | 'intent'> {
   const held = surfaceId === null ? undefined : heldBy(calls, surfaceId)[0];
   if (held === undefined) return { calls, call: null, intent: s.call === null ? s.intent : null };
-  const paused = held.state === 'paused' ? (held.pauseReason ?? 'button') : null;
   const base = s.call ?? newCall(held, s.intent ?? { mode: 'call' });
+  const facts = callFacts(held, base.reconnecting);
+  const { paused } = facts;
   const call: VoiceCallState = {
     ...base,
     chatId: held.chatId,
     startedAt: held.startedAt,
-    phase: held.state === 'connecting' ? 'connecting' : base.phase,
-    reconnecting: held.state === 'lost' || (base.reconnecting && held.state !== 'live'),
+    phase: facts.connecting ? 'connecting' : base.phase,
+    reconnecting: facts.reconnecting,
     paused,
     ...(paused !== null ? { followUpUntil: null } : {}),
     ...(paused === base.paused ? {} : pausedClock(base, paused !== null, Date.now())),

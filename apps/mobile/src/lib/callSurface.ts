@@ -1,8 +1,10 @@
-// This phone's place among the calls (spec/07 § A call is a record).
+// This phone's place among the calls (spec/07 § A call is a record), and its pause-when-quiet clock.
 
-import { heldBy, takesCallFrom, type CallRecord } from '@patch/wire/call-model';
+import { CallSurface, QuietPause } from '@patch/wire/call-controller';
 import { callCommands } from './callCommands';
 import { decodeSurfaceClaims } from './credential';
+import { pauseWhenQuietMinutes } from './preferences';
+import { nativeCallClock } from './callTransport';
 import { useVoiceStore } from '../stores/voiceStore';
 
 /** The id the server knows this phone by: it is in the credential, so it survives a restart. */
@@ -10,31 +12,29 @@ export function mySurfaceId(): string | null {
   return decodeSurfaceClaims()?.surfaceId ?? null;
 }
 
-/** The call this phone holds the line of. */
-export function heldCall(): CallRecord | undefined {
-  const me = mySurfaceId();
-  return me === null ? undefined : heldBy(useVoiceStore.getState().calls, me)[0];
-}
+export const callSurface = new CallSurface({
+  surfaceId: mySurfaceId,
+  surfaceKind: () => 'mobile',
+  store: () => useVoiceStore.getState(),
+  commands: callCommands,
+});
 
-/** End the call this phone holds: asked of the host, and over here at once. */
-export function endHeldCall(): void {
-  const held = heldCall();
-  if (held === undefined) return;
-  callCommands.request({ op: 'end', callId: held.callId });
-  useVoiceStore.getState().markCallEnded(held.callId, mySurfaceId());
-}
+export const quiet = new QuietPause({
+  clock: nativeCallClock,
+  minutes: pauseWhenQuietMinutes,
+  counts: () => {
+    const st = useVoiceStore.getState();
+    return st.activeSession !== null && st.callPaused === null && st.callMode === 'call';
+  },
+  speaking: () => useVoiceStore.getState().callPhase === 'speaking',
+  pause: () => void callSurface.pause('quiet'),
+});
 
 /** Whether a live call stops a new one; a paused call holds no line, so a new call replaces it. */
 export function callInTheWay(): boolean {
-  if (heldCall()?.state === 'paused') {
-    endHeldCall();
+  if (callSurface.held()?.state === 'paused') {
+    callSurface.endHeld();
     return false;
   }
   return useVoiceStore.getState().activeSession !== null;
-}
-
-/** Whether this record takes the call this phone holds away from it: the call ended, or moved to another surface. */
-export function takesMyCall(record: CallRecord): boolean {
-  const me = mySurfaceId();
-  return me !== null && takesCallFrom(useVoiceStore.getState().calls, record, me);
 }
