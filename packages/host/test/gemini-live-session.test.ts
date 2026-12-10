@@ -1311,7 +1311,7 @@ describe('GeminiLiveSession — a call nobody is speaking into', () => {
         );
     } finally {
       vi.useRealTimers();
-      await session.close();
+      await session.close('test done');
     }
   });
 });
