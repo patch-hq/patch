@@ -5,6 +5,7 @@ import { registerAttachmentRoutes } from '../attachments.js';
 import { ComposerDraftStore } from '../composer-drafts.js';
 import { DraftAttachmentStore } from '../draft-attachments.js';
 import { NewChatDraftStore } from '../new-chat-drafts.js';
+import { TaskStore } from '../tasks.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { ViewPositionStore } from '../view-position.js';
 import { startHandoverPush } from '../view-position-push.js';
@@ -15,6 +16,7 @@ export interface DraftsArea {
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
   newChatDrafts: NewChatDraftStore;
+  tasks: TaskStore;
   composerAttachments: DraftAttachmentStore;
   newChatAttachments: DraftAttachmentStore;
   /** Serving copies of attached files. */
@@ -44,6 +46,8 @@ export function buildDraftsArea(
   const newChatDrafts =
     opts.newChatDrafts ??
     new NewChatDraftStore({ ...store, logger: log.child({ component: 'new-chat-drafts' }) });
+  const tasks =
+    opts.tasks ?? new TaskStore({ ...store, logger: log.child({ component: 'tasks' }) });
   const composerAttachments =
     opts.composerAttachments ??
     new DraftAttachmentStore({
@@ -92,6 +96,7 @@ export function buildDraftsArea(
     composerDrafts,
     viewPosition,
     newChatDrafts,
+    tasks,
     composerAttachments,
     newChatAttachments,
     attachmentsDir,

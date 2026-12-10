@@ -4,6 +4,7 @@ import type { ComposerDraftStore } from '../composer-drafts.js';
 import type { DraftAttachmentStore } from '../draft-attachments.js';
 import type { HostLink } from '../host-link.js';
 import type { NewChatDraftStore } from '../new-chat-drafts.js';
+import type { TaskStore } from '../tasks.js';
 import type { ViewPositionStore } from '../view-position.js';
 import type { HostPresence } from './host-presence.js';
 import type { HostReports } from './host-reports.js';
@@ -18,6 +19,7 @@ export interface GreetingDeps {
   composerAttachments?: Pick<DraftAttachmentStore, 'list'>;
   viewPosition?: Pick<ViewPositionStore, 'get'>;
   newChatDrafts?: Pick<NewChatDraftStore, 'list'>;
+  tasks?: Pick<TaskStore, 'state'>;
   newChatAttachments?: Pick<DraftAttachmentStore, 'list'>;
   /** The chat record is held, so a surface follows chats on the account feed. */
   accountFeed: boolean;
@@ -70,6 +72,7 @@ export function sendGreeting(
   const viewPosition = deps.viewPosition?.get();
   if (viewPosition) send({ type: 'view_position.updated', ...viewPosition });
   if (deps.newChatDrafts) send({ type: 'new_chat_draft.list', drafts: deps.newChatDrafts.list() });
+  if (deps.tasks) send(deps.tasks.state());
   if (deps.newChatAttachments) {
     send({
       type: 'new_chat_draft.attachments_list',

@@ -1,13 +1,38 @@
+import type { TaskOp } from '@patch/wire';
 import type { Logger } from 'pino';
+import type { ConnectedSurface } from '../../areas/connections.js';
 import type { ComposerDraftStore } from '../../composer-drafts.js';
+import type { HostLink } from '../../host-link.js';
 import type { NewChatDraftStore } from '../../new-chat-drafts.js';
+import { TaskOpError, type TaskStore } from '../../tasks.js';
 import type { ViewPositionStore } from '../../view-position.js';
-import type { FrameTable } from './table.js';
+import { sendControlError, type FrameTable } from './table.js';
 
 export interface StoreFrameDeps {
   composerDrafts?: Pick<ComposerDraftStore, 'set' | 'clear'>;
   viewPosition?: Pick<ViewPositionStore, 'set'>;
   newChatDrafts?: Pick<NewChatDraftStore, 'set' | 'remove'>;
+  tasks?: Pick<TaskStore, 'apply'>;
+  hostLink: Pick<HostLink, 'send'>;
+}
+
+/** Apply a task change for a surface; a change the store refuses is told to that surface and yields null. */
+export function applyTaskOp(
+  tasks: Pick<TaskStore, 'apply'> | undefined,
+  conn: ConnectedSurface,
+  op: TaskOp,
+): { archive: string[] } | null {
+  if (!tasks) {
+    sendControlError(conn, 'invalid_frame', 'tasks are not available on this server');
+    return null;
+  }
+  try {
+    return tasks.apply(op);
+  } catch (err) {
+    if (!(err instanceof TaskOpError)) throw err;
+    sendControlError(conn, 'invalid_frame', err.message);
+    return null;
+  }
 }
 
 /**
@@ -35,6 +60,17 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
     },
     'new_chat_draft.remove': (event) => {
       deps.newChatDrafts?.remove(event.id);
+    },
+    'tasks.op': (event, conn) => {
+      const applied = applyTaskOp(deps.tasks, conn, event.op);
+      // Ticking a task off archives its chats exactly as archiving each by hand, routed to each chat's own host.
+      for (const chatId of applied?.archive ?? []) {
+        deps.hostLink.send(conn.surfaceId, {
+          type: 'chat.archive_request',
+          chatId,
+          archived: true,
+        });
+      }
     },
   };
 }

@@ -60,6 +60,7 @@ import { useUiStore } from '../stores/uiStore';
 import { deliveryTracker } from '../lib/deliveryTracker';
 import { useComposerDraftStore } from '../lib/composerDraft';
 import { useNewChatDraftStore } from '../stores/newChatDraftStore';
+import { useTasksStore } from '../stores/tasksStore';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker';
 import { callEnds } from '../lib/callEnds';
@@ -1016,6 +1017,11 @@ export class PatchWs {
     // spec/14 § New chat drafts — server-owned drafts. The cold-start
     // snapshot, sent once right after auth.ok, and the live updates that
     // follow.
+    // spec/04 § Tasks — the account's areas and tasks, whole, on connect and after every change.
+    if (event.type === 'tasks.state') {
+      useTasksStore.getState().applyState(event);
+      return;
+    }
     if (event.type === 'new_chat_draft.list') {
       useNewChatDraftStore.getState().applyDraftList(event.drafts);
       return;

@@ -9,7 +9,9 @@ import type { HostLink } from '../../host-link.js';
 import type { PresenceTracker } from '../../presence.js';
 import type { ServerQueue } from '../../server-queue.js';
 import type { ChatStateRelay } from '../chat-state.js';
+import type { TaskStore } from '../../tasks.js';
 import type { HostPresence } from '../host-presence.js';
+import { applyTaskOp } from './stores.js';
 import { rows, type FrameTable } from './table.js';
 
 /** Requests about a live turn: sent now or not at all, and the sender is told which. */
@@ -35,6 +37,7 @@ export interface ChatFrameDeps {
   hostPresence: Pick<HostPresence, 'noteUnanswered'>;
   chatState: Pick<ChatStateRelay, 'forwardContinue'>;
   idGenerator: () => string;
+  tasks?: Pick<TaskStore, 'apply'>;
 }
 
 /** Everything a surface says about one chat that goes on to its host. */
@@ -168,8 +171,15 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     'chat.spawn_request': (event, conn) => {
       // The ChatId is allocated here and the host honours it.
       const chatId = event.chatId ?? deps.idGenerator();
+      // The chat is filed under its task here; the host's schema does not know the field.
+      const { taskId, ...forHost } = event;
+      if (
+        taskId !== undefined &&
+        !applyTaskOp(deps.tasks, conn, { kind: 'chat.assign', chatId, taskId })
+      )
+        return;
       conn.watchedChats.add(chatId);
-      deps.hostLink.send(conn.surfaceId, { ...event, chatId });
+      deps.hostLink.send(conn.surfaceId, { ...forHost, chatId });
     },
     ...rows(['chat.fork_request', 'chat.side_request'], (event, conn, log) => {
       // The fork point comes from the server's record of the chat, never the

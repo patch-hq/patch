@@ -251,7 +251,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         {...(onEditQueued ? { onEditQueued } : {})}
         {...(onRetryDelivery ? { onRetryDelivery } : {})}
         {...(onRetryTurn ? { onRetryTurn } : {})}
-        {...(onContinueTurn ? { onContinueTurn } : {})}
         {...(onEditTurn ? { onEditTurn } : {})}
         {...(branchPoint ? { branchPoint } : {})}
         {...(editAnchor ? { editAnchor } : {})}
@@ -338,7 +337,10 @@ export const TimelineEntry = memo(function TimelineEntry({
       return (
         <TurnFailure
           chatId={chatId}
-          failure={{ code: entry.errorCode, message: entry.content ?? '' }}
+          failure={entry.turnFailure ?? { code: entry.errorCode, message: entry.content ?? '' }}
+          {...(onContinueTurn
+            ? { onRetry: () => onRetryTurn?.(entry), onContinue: onContinueTurn }
+            : {})}
         />
       );
     }

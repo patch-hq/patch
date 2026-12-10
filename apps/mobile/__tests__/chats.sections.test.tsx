@@ -264,7 +264,8 @@ describe('items memo — group by status (desktop parity)', () => {
       row({ chatId: 'p', name: 'Pinned one', folder: 'alpha', pinned: true, pinnedAt: 1 }),
     ]);
     const r = renderRN(<ChatsScreen />);
-    const texts = findAllHost(r.root, byType('Text')).map((t) =>
+    // The list only: the view row above it has chips named Failed and Working too.
+    const texts = findAllHost(findHost(r.root, byType('FlatList')), byType('Text')).map((t) =>
       typeof t.children[0] === 'string' ? t.children[0] : '',
     );
     expect(texts).not.toContain('alpha');

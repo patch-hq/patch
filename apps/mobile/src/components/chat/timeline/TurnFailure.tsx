@@ -11,39 +11,47 @@ import { retrySource, retryTurn } from '../../../lib/sendQueue';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
 
-/** Whether `entry` is the chat's newest user turn on an idle chat: the one failure that offers Continue and Retry. */
-function useIsLiveFailure(chatId: string, entry: ChatEventEntry | undefined): boolean {
+/** The user message a failure row is about, when the failure is still that turn's current one and the chat is idle: the one failure that offers Continue and Retry. */
+function useLiveTurn(
+  chatId: string,
+  turnSeq: number | undefined,
+  failureSeq: number | undefined,
+): ChatEventEntry | undefined {
   return useChatStore((s) => {
-    if (entry === undefined || s.chats[chatId]?.chatStatus?.state === 'running') return false;
+    if (turnSeq === undefined || s.chats[chatId]?.chatStatus?.state === 'running') return undefined;
     const timeline = s.timelines[chatId] ?? [];
     for (let i = timeline.length - 1; i >= 0; i--) {
       const e = timeline[i]!;
-      if (e.kind === 'message' && e.role === 'user') return e.seq === entry.seq;
+      if (e.kind === 'message' && e.role === 'user') {
+        return e.seq === turnSeq && e.turnFailure?.seq === failureSeq ? e : undefined;
+      }
     }
-    return false;
+    return undefined;
   });
 }
 
 /**
- * The one display of a turn that did not finish. `turn` is the user message it
- * failed on; Continue and Retry show only on the newest one of an idle chat.
+ * The one display of a turn that did not finish, drawn as its own row after
+ * everything the turn drew. `turnSeq` is the user message it failed on;
+ * Continue and Retry show only on the newest one of an idle chat.
  * What the provider said sits under Details.
  */
 export function TurnFailure({
   chatId,
   failure,
-  turn,
+  turnSeq,
 }: {
   chatId: string;
-  failure: Omit<Failure, 'seq'>;
-  turn?: ChatEventEntry;
+  failure: Omit<Failure, 'seq'> & { seq?: number };
+  turnSeq?: number;
 }): React.ReactElement {
   const colors = useTheme();
   const agent = useChatStore((s) => providerLabelForModel(s.chats[chatId]?.model ?? null));
-  const live = useIsLiveFailure(chatId, turn);
+  const turn = useLiveTurn(chatId, turnSeq, failure.seq);
+  const live = turn !== undefined;
   const [open, setOpen] = React.useState(false);
   const { headline, note, details } = turnFailureView(failure, agent);
-  const canRetry = live && turn !== undefined && retrySource(chatId, turn) !== null;
+  const canRetry = turn !== undefined && retrySource(chatId, turn) !== null;
   const link = { color: colors.red, textDecorationLine: 'underline' } as const;
   return (
     <View

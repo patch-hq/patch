@@ -34,6 +34,7 @@ import type { ServerQueue } from './server-queue.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ViewPositionStore } from './view-position.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
+import type { TaskStore } from './tasks.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import type { FolderRegistry } from './folder-registry.js';
 import type { JobsInterface } from './jobs/types.js';
@@ -106,6 +107,7 @@ export interface BuildOptions {
   viewPosition?: ViewPositionStore;
   /** Inject a new-chat-draft store (tests); otherwise constructed from dataDir. */
   newChatDrafts?: NewChatDraftStore;
+  tasks?: TaskStore;
   /** Inject draft-attachment stores (tests); otherwise constructed from dataDir. */
   composerAttachments?: DraftAttachmentStore;
   newChatAttachments?: DraftAttachmentStore;
@@ -148,6 +150,7 @@ export interface BuiltApp {
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
   newChatDrafts: NewChatDraftStore;
+  tasks: TaskStore;
   composerAttachments: DraftAttachmentStore;
   newChatAttachments: DraftAttachmentStore;
   folderRegistry: FolderRegistry;
@@ -243,6 +246,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     composerDrafts: drafts.composerDrafts,
     viewPosition: drafts.viewPosition,
     newChatDrafts: drafts.newChatDrafts,
+    tasks: drafts.tasks,
     composerAttachments: drafts.composerAttachments,
     newChatAttachments: drafts.newChatAttachments,
     folderRegistry: hosts.folderRegistry,

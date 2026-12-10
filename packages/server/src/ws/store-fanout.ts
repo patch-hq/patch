@@ -2,6 +2,7 @@ import type { SurfaceConnections } from '../areas/connections.js';
 import type { ComposerDraftStore } from '../composer-drafts.js';
 import type { DraftAttachmentStore } from '../draft-attachments.js';
 import type { NewChatDraftStore } from '../new-chat-drafts.js';
+import type { TaskStore } from '../tasks.js';
 import type { ViewPositionStore } from '../view-position.js';
 
 export interface StoreFanoutDeps {
@@ -9,6 +10,7 @@ export interface StoreFanoutDeps {
   composerDrafts?: Pick<ComposerDraftStore, 'onChange'>;
   viewPosition?: Pick<ViewPositionStore, 'onChange'>;
   newChatDrafts?: Pick<NewChatDraftStore, 'onChange'>;
+  tasks?: Pick<TaskStore, 'onChange' | 'state'>;
   composerAttachments?: Pick<DraftAttachmentStore, 'onChange'>;
   newChatAttachments?: Pick<DraftAttachmentStore, 'onChange'>;
 }
@@ -22,6 +24,7 @@ export function fanOutStoreChanges(deps: StoreFanoutDeps): () => void {
   const send = (event: Parameters<SurfaceConnections['sendToAll']>[0]): void => {
     deps.connections.sendToAll(event);
   };
+  const { tasks } = deps;
   const unsubs = [
     deps.composerDrafts?.onChange((change) =>
       send(
@@ -48,6 +51,7 @@ export function fanOutStoreChanges(deps: StoreFanoutDeps): () => void {
         send({ type: 'new_chat_draft.removed', id: change.id, updatedAt: change.updatedAt });
       }
     }),
+    tasks && tasks.onChange(() => send(tasks.state())),
     deps.composerAttachments?.onChange((c) =>
       send({
         type: 'composer_draft.attachments_changed',

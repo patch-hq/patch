@@ -115,8 +115,10 @@ export interface Entry {
   /** Reached the agent at a tool boundary of the running turn; `midTurnStep` is the calls made by then. */
   midTurn?: boolean;
   midTurnStep?: number;
-  /** Delivered and started, then failed. */
+  /** On a user message: delivered and started, then failed. On an `error` row: the failure that row draws, after the turn's last output. */
   turnFailure?: TurnFailure;
+  /** On a turn-failure `error` row: the seq of the user message whose turn failed. */
+  turnSeq?: number;
   /** Every attempt this turn has run as, oldest first; absent when run once. */
   attempts?: TurnAttempt[];
   /** A re-sent turn that has replies or a failure from an earlier attempt to page to. */

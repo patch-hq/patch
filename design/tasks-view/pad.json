@@ -1,0 +1,59 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Tasks view",
+   "path": "index.html"
+  },
+  {
+   "id": "hover",
+   "name": "Task \u2013 hovered",
+   "path": "hover.html"
+  },
+  {
+   "id": "ticked",
+   "name": "Task \u2013 just ticked off (undo)",
+   "path": "ticked.html"
+  },
+  {
+   "id": "adding",
+   "name": "Area \u2013 adding a task",
+   "path": "adding.html"
+  },
+  {
+   "id": "menu",
+   "name": "Chat row \u2013 Move to task",
+   "path": "menu.html"
+  },
+  {
+   "id": "new-chat",
+   "name": "New chat from a task",
+   "path": "new-chat.html"
+  },
+  {
+   "id": "phone-tasks",
+   "name": "Phone \u2013 Tasks view",
+   "path": "phone-tasks.html"
+  },
+  {
+   "id": "phone-ticked",
+   "name": "Phone \u2013 task ticked off (undo)",
+   "path": "phone-ticked.html"
+  },
+  {
+   "id": "phone-longpress",
+   "name": "Phone \u2013 long-press a chat",
+   "path": "phone-longpress.html"
+  },
+  {
+   "id": "phone-move",
+   "name": "Phone \u2013 Move to task",
+   "path": "phone-move.html"
+  },
+  {
+   "id": "phone-group-menu",
+   "name": "Phone \u2013 choosing the view",
+   "path": "phone-group-menu.html"
+  }
+ ]
+}

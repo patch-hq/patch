@@ -251,13 +251,15 @@ describe('Direct calls', () => {
   it('speech detection: Silero’s defaults show until picked, and each pick is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
-    expect(await screen.findByTestId('direct-vad-threshold-0.5')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    const slider = await screen.findByTestId('direct-vad-threshold');
+    expect(slider).toHaveValue('0.5');
+    expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.50');
     expect(screen.getByTestId('direct-vad-min-speech-250')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('direct-vad-threshold-0.7'));
-    await waitFor(() => expect(server.writes).toContainEqual({ directCallVadThreshold: 0.7 }));
+    fireEvent.change(slider, { target: { value: '0.65' } });
+    expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.65');
+    expect(server.writes).toHaveLength(0);
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallVadThreshold: 0.65 }));
     fireEvent.click(screen.getByTestId('direct-vad-min-speech-400'));
     await waitFor(() => expect(server.writes).toContainEqual({ directCallMinSpeechMs: 400 }));
   });

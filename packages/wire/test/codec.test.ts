@@ -576,6 +576,12 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     draft: { id: 'draft-1', folder: '/p', text: 'hi' },
   },
   'new_chat_draft.remove': { type: 'new_chat_draft.remove', id: 'draft-1' },
+  'tasks.state': {
+    type: 'tasks.state',
+    areas: [{ id: 'a1', name: 'Home' }],
+    tasks: [{ id: 't1', areaId: 'a1', name: 'Veg patch', chatIds: ['c1'] }],
+  },
+  'tasks.op': { type: 'tasks.op', op: { kind: 'chat.assign', chatId: 'c1', taskId: 't1' } },
   'new_chat_draft.updated': {
     type: 'new_chat_draft.updated',
     draft: { id: 'draft-1', folder: '/p', text: 'hi' },
