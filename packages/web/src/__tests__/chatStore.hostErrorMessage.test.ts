@@ -28,6 +28,9 @@ describe('chat.message with error: true', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'cf', folder: '~/p' });
     s.applyEvent({ type: 'chat.message', chatId: 'cf', role: 'system', content: 'note', seq: 3 });
-    expect(useChatStore.getState().timelines['cf']?.[0]?.kind).toBe('message');
+    expect(useChatStore.getState().timelines['cf']?.[0]?.line).toEqual({
+      type: 'notice',
+      text: 'note',
+    });
   });
 });

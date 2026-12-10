@@ -264,7 +264,7 @@ describe('chat-detail header', () => {
     });
     __setLocalSearchParams({ chatId: 'c_new' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findHost(r.root, byTestId('line-error'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('turn-error'))).toBeTruthy();
     expect(hasText(r.root, 'that host has no last-used model')).toBe(true);
     expect(hasText(r.root, 'no_model_catalogue')).toBe(true);
   });
