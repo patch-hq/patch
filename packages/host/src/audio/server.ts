@@ -675,12 +675,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     sessions.delete(active.id);
     failures.delete(active.id);
     if (sessions.size === 0) opts.onIdle?.();
-    if (active.call !== undefined) {
-      endedSessions.add(active.id);
-      if (endedSessions.size > ENDED_SESSIONS_KEPT) {
-        endedSessions.delete(endedSessions.values().next().value as string);
-      }
-    }
     // After the session has left the map, so the registry closing it finds nothing to close again.
     if (active.callId !== undefined) opts.calls.sessionEnded(active.callId, active.id, reason);
     // Close the session with what it actually did. "Started" then "ended"
