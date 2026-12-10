@@ -2,7 +2,15 @@
 // a group's content slot only adopts that element. Moving a tab to another group or
 // splitting it out therefore moves a DOM node instead of remounting its content, so
 // a chat, terminal or editor keeps its state. Only each group's active tab is mounted.
-import { memo, Suspense, useDeferredValue, useLayoutEffect, useRef, type JSX } from 'react';
+import {
+  memo,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useLayoutEffect,
+  useRef,
+  type JSX,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { PatchWs } from '../api/ws.js';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
@@ -50,7 +58,10 @@ const HostedTab = memo(function HostedTab({
     };
   }, [tab.id]);
   // Deferred, so a page whose code is still loading leaves the old one on screen instead of a blank.
-  const ref = useDeferredValue(current(tab));
+  // The tab is deferred whole: a page must never see its ref with another page's jump target.
+  const shown = useDeferredValue(tab);
+  const ref = current(shown);
+  const clearSeq = useCallback(() => useLayoutStore.getState().clearSeq(tab.id), [tab.id]);
   const { Content } = TAB_KINDS[ref.kind] as KindBehaviour<Ref>;
   return createPortal(
     <AppErrorBoundary resetKey={refKey(ref)}>
@@ -58,10 +69,10 @@ const HostedTab = memo(function HostedTab({
         <Content
           key={`${tab.id}:${refKey(ref)}`}
           ref={ref}
-          tab={tab}
+          tab={shown}
           focused={focused}
           ws={ws}
-          clearSeq={() => useLayoutStore.getState().clearSeq(tab.id)}
+          clearSeq={clearSeq}
         />
       </Suspense>
     </AppErrorBoundary>,
