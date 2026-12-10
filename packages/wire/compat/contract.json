@@ -1157,6 +1157,7 @@
     "chat.state:snoozeRecords[].until": {"kind":"number"},
     "chat.state:snoozeRecords[].waitForSet": {"kind":"boolean","optional":true},
     "chat.state:snoozeRecords[].waitingSince": {"kind":"number","optional":true},
+    "chat.state:snoozeShown": {"kind":"boolean","optional":true},
     "chat.state:snoozedUntil": {"kind":"number","optional":true,"nullable":true},
     "chat.state:status": {"kind":"enum","values":["active","archived","errored","deleted"],"optional":true},
     "chat.state:statusDeclared": {"kind":"boolean","optional":true,"nullable":true},

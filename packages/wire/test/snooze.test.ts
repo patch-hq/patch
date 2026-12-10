@@ -24,7 +24,7 @@ const rec = (over: Partial<SnoozeRecord> = {}): SnoozeRecord => ({
   ...over,
 });
 
-const base = { activity: 'idle', askingQuestion: false, now: 50 } as const;
+const base = { activity: 'idle', now: 50 } as const;
 
 describe('deriveSnoozeOutcome', () => {
   it('did nothing → none', () => {
@@ -38,23 +38,11 @@ describe('deriveSnoozeOutcome', () => {
       kind: 'running',
     });
   });
-  it('blocked on a permission or question → waiting since it began', () => {
-    expect(
-      deriveSnoozeOutcome({ ...base, activity: 'awaiting-permission', waitingSince: 11 }),
-    ).toEqual({ kind: 'waiting', at: 11 });
-    expect(deriveSnoozeOutcome({ ...base, askingQuestion: true, waitingSince: 12 })).toEqual({
-      kind: 'waiting',
-      at: 12,
-    });
-  });
-  it('errored → errored at the error time; waiting outranks it', () => {
+  it('errored → errored at the error time', () => {
     expect(deriveSnoozeOutcome({ ...base, activity: 'errored', erroredAt: 30 })).toEqual({
       kind: 'errored',
       at: 30,
     });
-    expect(
-      deriveSnoozeOutcome({ ...base, activity: 'awaiting-permission', erroredAt: 30 }).kind,
-    ).toBe('waiting');
   });
   it('falls back to the wake time when the moment was not tracked', () => {
     expect(deriveSnoozeOutcome({ ...base, activity: 'errored' })).toEqual({

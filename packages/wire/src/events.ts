@@ -8781,6 +8781,23 @@ export const PatchQueuePullResponseEvent = z
   .strict();
 export type PatchQueuePullResponseEvent = z.infer<typeof PatchQueuePullResponseEvent>;
 
+/**
+ * Server → host: whether the server's queue holds work for this chat (a message
+ * waiting, or one in flight to the host). Sent when that changes, in reply to
+ * each `host.queue_input`, and for every chat that still owes work when a host
+ * attaches. Not an inbox event: it states the present, so a later frame
+ * replaces an earlier one. A snooze until done waits while it is `held`. A host
+ * older than this event drops it as an unknown type.
+ */
+export const ChatQueueHeldEvent = z
+  .object({
+    type: z.literal('chat.queue_held'),
+    chatId: z.string().min(1),
+    held: z.boolean(),
+  })
+  .strict();
+export type ChatQueueHeldEvent = z.infer<typeof ChatQueueHeldEvent>;
+
 // `patch.skills.request` is server-originated: it backs
 // `GET /api/skills?folder=&hostId=` (the job-editor's Skill picker, the
 // chat transcript's Skill tool-call link, and the composer's `/`
@@ -10251,6 +10268,8 @@ export const ChatSearchHit = z
     section: ChatSearchSection,
     pinned: z.boolean(),
     snoozedUntil: z.number().int().nullable(),
+    /** The snoozed chat needs the user, so it is listed as active (`section` is not `snoozed`). ABSENT ⇒ not shown. */
+    snoozeShown: z.boolean().optional(),
     lastUpdated: z.number().int(),
     /**
      * The job that created the chat (spec/08 § Action), filled in by the
@@ -12517,6 +12536,7 @@ export const EVENT_SCHEMAS = {
   'host.manager_handover': HostManagerHandoverEvent,
   'patch.queue_pull.request': PatchQueuePullRequestEvent,
   'patch.queue_pull.response': PatchQueuePullResponseEvent,
+  'chat.queue_held': ChatQueueHeldEvent,
   'patch.skills.request': PatchSkillsRequestEvent,
   'patch.skills.response': PatchSkillsResponseEvent,
   'patch.models.request': PatchModelsRequestEvent,
