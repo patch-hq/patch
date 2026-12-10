@@ -72,14 +72,18 @@ async function detect(pcm: Int16Array): Promise<{ utterances: number; maxProb: n
       state: Float32Array.from(out['stateN']!.data as Float32Array),
     };
   });
-  const seg = createVadSegmenter({ silenceMs: 700 });
+  const seg = createVadSegmenter({
+    onPause: (_pcm, seq) => {
+      if (seg.cut(seq)) utterances++;
+    },
+  });
   let utterances = 0;
   let maxProb = 0;
   for (let i = 0; i + SILERO_WINDOW <= pcm.length; i += SILERO_WINDOW) {
     const w = pcm.slice(i, i + SILERO_WINDOW);
     const p = await stepper.probability(w);
     maxProb = Math.max(maxProb, p);
-    if (seg.push(w, p)) utterances++;
+    seg.push(w, p);
   }
   return { utterances, maxProb };
 }

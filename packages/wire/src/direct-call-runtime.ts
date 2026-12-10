@@ -29,7 +29,7 @@ import {
   type ResolvedDirectCall,
 } from './direct-call.js';
 import type { LiveCallCost } from './audio.js';
-import { TURN_CHECK_PAUSE_MS, TURN_COMPLETE } from './smart-turn.js';
+import { TURN_COMPLETE } from './smart-turn.js';
 
 export const DIRECT_CALL_SAMPLE_RATE = 16000;
 
@@ -82,9 +82,17 @@ export interface DirectCallEngines {
 export interface DirectCallOptions {
   /** Send the words as the user's turn, tagged voice; mid-turn it queues. */
   sendTurn(text: string): Promise<void>;
-  /** Quiet this long ends an utterance whatever Smart Turn says (`dictationPauseSeconds`). */
-  longPauseMs: number;
-  /** Ask Smart Turn at each short pause (`dictationTurnDetection`); off: the long pause alone decides. */
+  /**
+   * Smart Turn's probability at or above which the speaker has finished
+   * (`directCallTurnComplete`). Smart Turn alone ends a turn: it is asked each
+   * time Silero reports speech has stopped, and a lower answer keeps listening.
+   */
+  turnComplete?: number;
+  /**
+   * `dictationTurnDetection`. Smart Turn is the only thing that ends a turn on
+   * a call, so a call does not start with it off — it says so rather than
+   * ending turns by some other rule.
+   */
   detectTurns: boolean;
   /** Silero's speech probability at or above which the microphone is speech (`directCallVadThreshold`). */
   vadThreshold?: number;
@@ -134,6 +142,10 @@ export function startDirectCall(
   opts: DirectCallOptions,
   onStatus: (s: DirectCallStatus) => void,
 ): DirectCall {
+  if (!opts.detectTurns)
+    throw new Error(
+      'Smart Turn is switched off (Settings → Dictation → Turn detection); a direct call needs it to know when you have finished',
+    );
   const now = opts.now ?? Date.now;
   let ended = false;
   let muted = false;
@@ -151,23 +163,17 @@ export function startDirectCall(
   const segmenter = createVadSegmenter({
     threshold: opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
     minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
-    silenceMs: opts.longPauseMs,
-    ...(opts.detectTurns
-      ? {
-          pauseMs: TURN_CHECK_PAUSE_MS,
-          onPause: (pcm: Int16Array, seq: number): void => {
-            engines.turn.probability(pcm).then(
-              (p) => {
-                succeeded(engines.turn.label);
-                if (ended || p < TURN_COMPLETE) return;
-                const utterance = segmenter.cut(seq);
-                if (utterance) deliver(utterance);
-              },
-              (e: Error) => fail(engines.turn.label, e),
-            );
-          },
-        }
-      : {}),
+    onPause: (pcm, seq) => {
+      engines.turn.probability(pcm).then(
+        (p) => {
+          succeeded(engines.turn.label);
+          if (ended || p < (opts.turnComplete ?? TURN_COMPLETE)) return;
+          const utterance = segmenter.cut(seq);
+          if (utterance) deliver(utterance);
+        },
+        (e: Error) => fail(engines.turn.label, e),
+      );
+    },
   });
 
   function status(): DirectCallStatus {
@@ -407,9 +413,8 @@ export function startDirectCall(
       if (ended || id !== streamId) return;
       succeeded(engines.vad.label);
       const wasSpeaking = segmenter.speaking;
-      const utterance = segmenter.push(window, p);
+      segmenter.push(window, p);
       if (!wasSpeaking && segmenter.speaking && speaking) stopReading();
-      if (utterance) deliver(utterance);
       if (wasSpeaking !== segmenter.speaking) emit();
     });
   }

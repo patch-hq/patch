@@ -23,6 +23,7 @@ import {
   VAD_THRESHOLD_CHOICES,
   directCallVadSettings,
 } from '@patch/wire/silero-vad';
+import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
 import { compactModelLabel } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -311,6 +312,7 @@ export function DirectCallSpeechRows(): JSX.Element {
   const prefs = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
   const { threshold, minSpeechMs } = directCallVadSettings(prefs);
+  const turnComplete = directCallTurnComplete(prefs);
   return (
     <>
       <Row
@@ -345,6 +347,24 @@ export function DirectCallSpeechRows(): JSX.Element {
           testid="direct-vad-min-speech"
           onChange={(next) =>
             void patchShared('shortest speech', { directCallMinSpeechMs: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="Finished-speaking threshold"
+        sub="Smart Turn's confidence that you have finished before what you said is sent. Higher waits longer."
+        testid="direct-turn-complete-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Finished threshold"
+          options={TURN_COMPLETE_CHOICES}
+          labels={Object.fromEntries(TURN_COMPLETE_CHOICES.map((c) => [c, c]))}
+          value={String(turnComplete) as (typeof TURN_COMPLETE_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-turn-complete"
+          onChange={(next) =>
+            void patchShared('finished threshold', { directCallTurnComplete: Number(next) })
           }
         />
       </Row>

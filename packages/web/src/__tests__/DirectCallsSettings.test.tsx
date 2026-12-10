@@ -131,6 +131,7 @@ describe('Direct calls', () => {
       'Text to speech',
       'Speech sensitivity threshold',
       'Shortest speech that counts',
+      'Finished-speaking threshold',
       'How the agent answers on a call',
       'Pause when quiet for',
     ]);
@@ -259,6 +260,17 @@ describe('Direct calls', () => {
     await waitFor(() => expect(server.writes).toContainEqual({ directCallVadThreshold: 0.7 }));
     fireEvent.click(screen.getByTestId('direct-vad-min-speech-400'));
     await waitFor(() => expect(server.writes).toContainEqual({ directCallMinSpeechMs: 400 }));
+  });
+
+  it('finished-speaking threshold: Smart Turn’s 0.5 shows until picked, and a pick is written', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('direct-turn-complete-0.5')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(screen.getByTestId('direct-turn-complete-0.7'));
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnComplete: 0.7 }));
   });
 
   it('a cloud engine: its model, voice and sound — ElevenLabs shows tone, stability, similarity, style and speed', async () => {

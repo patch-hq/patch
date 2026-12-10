@@ -26,6 +26,7 @@ import {
   type DirectVad,
 } from '@patch/wire/direct-call-runtime';
 import { directCallVadSettings, SILERO_VAD_LABEL } from '@patch/wire/silero-vad';
+import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import { api } from '../../api/rest.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -205,8 +206,8 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });
         },
-        longPauseMs: prefs.dictationPauseSeconds * 1000,
         detectTurns: prefs.dictationTurnDetection,
+        turnComplete: directCallTurnComplete(prefs),
         onTiming: logTiming,
         vadThreshold: speech.threshold,
         minSpeechMs: speech.minSpeechMs,

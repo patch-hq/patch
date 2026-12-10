@@ -319,7 +319,7 @@ describe('direct call', () => {
     expect(directCallActive()).toBe(true);
   });
 
-  it('a Smart Turn model that will not load is named, and the long pause still sends', async () => {
+  it('a Smart Turn model that will not load is named, and nothing is sent', async () => {
     const mic = fakeRecorder();
     const sent: string[] = [];
     usePreferencesStore.setState({
@@ -349,9 +349,27 @@ describe('direct call', () => {
     expect(useVoiceStore.getState().call?.direct?.status.failure).toMatch(
       /^Smart Turn failed — .*pinned checksum/,
     );
-    mic.speak(1400, false);
+    mic.speak(5000, false);
     await flush();
-    expect(sent).toEqual(['hello out there']);
+    expect(sent).toEqual([]);
+  });
+
+  it('Smart Turn switched off: the call does not start and names it', async () => {
+    usePreferencesStore.setState({
+      preferences: { ...PREFS, dictationTurnDetection: false },
+    });
+    await startDirectCall('c1', {
+      recorder: async () => fakeRecorder().rec,
+      vad: fakeVad,
+      turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
+      player: () => ({
+        prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
+        close: () => {},
+      }),
+    });
+    expect(directCallActive()).toBe(false);
+    expect(useUiStore.getState().errors.at(-1)?.detail).toMatch(/Smart Turn is switched off/);
   });
 });
 

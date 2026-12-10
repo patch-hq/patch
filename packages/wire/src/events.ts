@@ -2870,6 +2870,8 @@ export const VOICE_START_MESSAGES_MAX = 100;
 export const DEFAULT_VOICE_START_MESSAGES = 10;
 export const DIRECT_CALL_VAD_THRESHOLD_MIN = 0.1;
 export const DIRECT_CALL_VAD_THRESHOLD_MAX = 0.9;
+export const DIRECT_CALL_TURN_COMPLETE_MIN = 0.1;
+export const DIRECT_CALL_TURN_COMPLETE_MAX = 0.9;
 export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
 export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
@@ -3166,6 +3168,17 @@ export const SharedSettings = z
       .int()
       .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
       .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
+      .optional(),
+    /**
+     * Direct calls: Smart Turn's probability at or above which the speaker has
+     * finished and what was said is sent (spec/07 § Direct calls). Absent is
+     * Smart Turn's own default, 0.5; absent so a build from before it existed
+     * still reads settings.
+     */
+    directCallTurnComplete: z
+      .number()
+      .min(DIRECT_CALL_TURN_COMPLETE_MIN)
+      .max(DIRECT_CALL_TURN_COMPLETE_MAX)
       .optional(),
     /** Absent until one is chosen: each host then uses its Kokoro default. */
     kokoroVoice: z.string().min(1).optional(),

@@ -1466,6 +1466,33 @@ describe('Voice page: frame', () => {
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallMinSpeechMs: 400 });
   });
 
+  it('the finished-speaking threshold shows Smart Turn’s default and is written when picked', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: { ...settingsFixture().preferences, callMode: 'direct' },
+    });
+    const r = renderRN(<VoicePage />);
+    expect(
+      findHost(r.root, byTestId('direct-turn-complete-0.5')).props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-turn-complete-0.7')).props.onPress();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallTurnComplete: 0.7 });
+  });
+
   it('Dictation is its own page: engines and when to send; Meetings has its own', () => {
     seedSettings();
     const r = renderRN(<DictationPage />);

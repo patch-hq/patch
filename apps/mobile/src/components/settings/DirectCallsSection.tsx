@@ -27,6 +27,7 @@ import {
   VAD_THRESHOLD_CHOICES,
   directCallVadSettings,
 } from '@patch/wire/silero-vad';
+import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
 import type { AccountPreferences, LinkedDevice } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
@@ -313,6 +314,7 @@ export function DirectCallSpeechRows({
   preferences: AccountPreferences;
 }): React.ReactElement {
   const { threshold, minSpeechMs } = directCallVadSettings(preferences);
+  const turnComplete = directCallTurnComplete(preferences);
   return (
     <>
       <Row title="Speech sensitivity threshold" testID="direct-vad-threshold-row" stack>
@@ -335,6 +337,17 @@ export function DirectCallSpeechRows({
           labelOf={(c) => `${c} ms`}
           onSelect={(c) =>
             void patchShared('Shortest speech', { directCallMinSpeechMs: Number(c) })
+          }
+        />
+      </Row>
+      <Row title="Finished-speaking threshold" testID="direct-turn-complete-row" stack>
+        <Chips
+          options={TURN_COMPLETE_CHOICES}
+          selected={String(turnComplete) as (typeof TURN_COMPLETE_CHOICES)[number]}
+          testIDPrefix="direct-turn-complete"
+          labelPrefix="Finished threshold"
+          onSelect={(c) =>
+            void patchShared('Finished threshold', { directCallTurnComplete: Number(c) })
           }
         />
       </Row>
