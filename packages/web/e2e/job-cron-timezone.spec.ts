@@ -51,6 +51,7 @@ test.describe('job editor — cron timezone', () => {
   test('the select offers UTC first and real IANA zones', async ({ page }) => {
     await stubApi(page, []);
     await page.goto(NEW_JOB);
+    await expect(page.getByTestId('job-cron-timezone')).toBeVisible();
     const values = await page
       .getByTestId('job-cron-timezone')
       .locator('option')

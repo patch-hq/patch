@@ -8,41 +8,41 @@ import { test, expect } from '@playwright/test';
 // and it never runs off the edge of the window.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_md';
-// The Editor button's tooltip is its name and its shortcut.
-const EDITOR_TIP = 'Editor (Alt+E)';
+// The Files button's tooltip is its name.
+const FILES_TIP = 'Files';
 
 test.describe('the app tooltip', () => {
   test('appears on hover, names the control, and silences the native title meanwhile', async ({
     page,
   }) => {
     await page.goto(HARNESS);
-    const editorBtn = page.getByTestId('chat-tool-editor');
-    await expect(editorBtn).toBeVisible();
-    await expect(editorBtn).toHaveAttribute('title', EDITOR_TIP);
+    const filesBtn = page.getByTestId('chat-tool-files');
+    await expect(filesBtn).toBeVisible();
+    await expect(filesBtn).toHaveAttribute('title', FILES_TIP);
 
-    await editorBtn.hover();
+    await filesBtn.hover();
     const tooltip = page.getByTestId('app-tooltip');
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText(EDITOR_TIP);
+    await expect(tooltip).toHaveText(FILES_TIP);
     // Only one tooltip may show at a time — the browser's own must be out of
     // the running while this one is up.
-    await expect(editorBtn).not.toHaveAttribute('title', EDITOR_TIP);
+    await expect(filesBtn).not.toHaveAttribute('title', FILES_TIP);
 
     // Moving away restores it and takes the app tooltip back down.
     await page.mouse.move(0, 0);
     await expect(tooltip).toBeHidden();
-    await expect(editorBtn).toHaveAttribute('title', EDITOR_TIP);
+    await expect(filesBtn).toHaveAttribute('title', FILES_TIP);
   });
 
   test('appears on keyboard focus, for a control reached without a pointer', async ({ page }) => {
     await page.goto(HARNESS);
-    const editorBtn = page.getByTestId('chat-tool-editor');
-    await expect(editorBtn).toBeVisible();
+    const filesBtn = page.getByTestId('chat-tool-files');
+    await expect(filesBtn).toBeVisible();
 
-    await editorBtn.focus();
+    await filesBtn.focus();
     const tooltip = page.getByTestId('app-tooltip');
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText(EDITOR_TIP);
+    await expect(tooltip).toHaveText(FILES_TIP);
   });
 
   test('never runs off the edge of the window', async ({ page }) => {
@@ -79,19 +79,19 @@ test.describe('the app tooltip', () => {
 
   test('dismisses on Escape and on scroll', async ({ page }) => {
     await page.goto(HARNESS);
-    const editorBtn = page.getByTestId('chat-tool-editor');
-    await editorBtn.hover();
+    const filesBtn = page.getByTestId('chat-tool-files');
+    await filesBtn.hover();
     const tooltip = page.getByTestId('app-tooltip');
     await expect(tooltip).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(tooltip).toBeHidden();
 
-    // Move away and back — the pointer never left `editorBtn` for Escape, and
+    // Move away and back — the pointer never left `filesBtn` for Escape, and
     // Playwright's hover is a no-op (no new mouseover) when it's already
     // there.
     await page.mouse.move(0, 0);
-    await editorBtn.hover();
+    await filesBtn.hover();
     await expect(tooltip).toBeVisible();
     // A wheel gesture over the (non-scrollable, in this harness view) header
     // proves nothing either way; dispatch the scroll event directly, which is

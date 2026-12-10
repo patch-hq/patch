@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { WireEvent } from '@patch/wire';
+import { shownByGroup } from './support/layout';
 
 // spec/14 § Main chat panel — Status list: clicking a running task
 // opens the terminal, as a tab, on that task's live output.
@@ -44,9 +45,9 @@ test.describe('background task → terminal', () => {
 
     await rows.nth(1).click();
 
-    // The terminal opens in its own pane along the bottom; the chat stays.
+    // The terminal opens as a tab right after the chat's own.
     await expect(page.getByTestId('terminal-pane')).toBeVisible();
-    await expect(page.getByTestId('chat-stream')).toBeVisible();
+    expect(await shownByGroup(page)).toEqual(['terminal']);
 
     // The command really went to the shell, with this task's id in it.
     await expect.poll(async () => (await inputs(page)).length).toBe(1);

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { groups } from './support/layout';
 
 // The file browser reopens where it was left (spec/14 § File browser,
 // § Panes and tabs). Todoist: "patch the file editor should maintin state
@@ -46,7 +47,7 @@ test.describe('the file browser reopens where it was left', () => {
     await page.keyboard.press('ControlOrMeta+w');
     await expect(page.getByTestId('files-page')).toHaveCount(0);
     await page.reload();
-    await page.getByTestId('chat-tool-editor').click();
+    await page.getByTestId('chat-tool-files').click();
 
     // Same expanded directory, same filter.
     await expect(page.getByTestId('browse-filter')).toHaveValue('ind');
@@ -79,7 +80,7 @@ test.describe('the file browser reopens where it was left', () => {
     // chat (same restore-on-reload path as the test above), then reopen the
     // same file through the tree.
     await page.reload();
-    await page.getByTestId('chat-tool-editor').click();
+    await page.getByTestId('chat-tool-files').click();
     await page.getByTestId('tree-row-foo.ts').click();
     await expect(page.getByTestId('browse-meta-name')).toHaveText('foo.ts', MONACO_MOUNT);
     await expect(page.getByTestId('browse-save')).toBeDisabled();
@@ -96,10 +97,14 @@ test.describe('the file browser reopens where it was left', () => {
     // same headroom as the first mount above.
     await expect(page.getByTestId('browse-meta-name')).toHaveText('index.ts', MONACO_MOUNT);
 
-    await page.reload();
+    // The address bar shows the focused tab, so that is the address a reload comes back to.
+    await page.goto(
+      `${HARNESS}&route=${encodeURIComponent('/chats/chat_bus/file?path=src/index.ts')}`,
+    );
 
-    // The reload restores the WHOLE layout (spec/14 § Panes and tabs), so the
-    // file tab that was open is open again directly — no Files tab needed.
+    // The reload restores the WHOLE layout (spec/14 § Panes and tabs): the Files tab is still in
+    // its group and the file in the group beside it, not just the page the address names.
     await expect(page.getByTestId('browse-meta-name')).toHaveText('index.ts', MONACO_MOUNT);
+    await expect(groups(page)).toHaveCount(2);
   });
 });

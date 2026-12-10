@@ -9,6 +9,7 @@ test('a row menu survives the transcript scrolling, and closes when the sidebar 
   page,
 }) => {
   await page.goto('/app/dev-harness.html?chat=chat_bus');
+  await expect(page.getByTestId('chat-stream')).toBeVisible();
   const row = page.getByTestId('chat-row-chat_md');
   // Settle Playwright's scroll-into-view first: its scroll event lands a frame
   // late and would (rightly) close the menu.
@@ -35,7 +36,7 @@ test('a row menu survives the transcript scrolling, and closes when the sidebar 
   });
   expect(scrollOutsideSidebar).toBe(true);
   await expect(menu).toBeVisible();
-  await expect(page.getByText('Open in new group')).toBeVisible();
+  await expect(page.getByText('Open in new tab')).toBeVisible();
 
   await page.evaluate(() => {
     document.querySelector('[data-testid="chat-row-chat_md"]')!.dispatchEvent(new Event('scroll'));

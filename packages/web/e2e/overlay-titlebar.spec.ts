@@ -230,7 +230,7 @@ type Presence = {
   getState: () => {
     noteWsOpen: (url: string) => void;
     setConnection: (s: string) => void;
-    noteClose: (c: { code: number; reason: string }) => void;
+    noteWsClose: (c: { code: number; reason: string; at: number }) => void;
     seedHosts: (...a: unknown[]) => void;
     setHostOnline: (id: string, online: boolean) => void;
   };
@@ -248,6 +248,7 @@ const BANNERS: {
       page.evaluate(() => {
         const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
         p.noteWsOpen('ws://harness');
+        p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
         p.setConnection('reconnecting');
       }),
   },
@@ -261,6 +262,7 @@ const BANNERS: {
         // CLOSE_SERVER_RESTARTING (spec/12): the server announced it is going.
         store.setState({
           everConnected: true,
+          failedAttempts: 1,
           connection: 'reconnecting',
           lastClose: { code: 4503, reason: 'server restarting', at: Date.now() },
         });
@@ -338,6 +340,7 @@ test('the top row does not move when a banner appears or goes', async ({ page })
   await page.evaluate(() => {
     const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
     p.noteWsOpen('ws://harness');
+    p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
     p.setConnection('reconnecting');
   });
   await expect(page.getByTestId('offline-banner')).toBeVisible();

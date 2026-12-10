@@ -93,6 +93,7 @@ test.describe('the limit bubble', () => {
   }) => {
     await page.goto(HARNESS);
     await park(page, { scope: 'session' });
+    await expect(page.getByTestId('rate-limit-bar')).toBeVisible();
 
     const inStream = await page.evaluate(() => {
       const el = document.querySelector('[data-testid="rate-limit-bar"]');
