@@ -14,6 +14,7 @@ import {
   planMirror,
   parseChecksum,
   readMirrorState,
+  resetReleaseListCache,
   selectRelease,
   startReleaseMirror,
   type Release,
@@ -22,6 +23,7 @@ import { readChannel, writeChannel } from '../src/release-channel.js';
 
 let dir: string;
 beforeEach(() => {
+  resetReleaseListCache();
   dir = mkdtempSync(join(tmpdir(), 'patch-mirror-'));
 });
 afterEach(() => {
@@ -319,6 +321,99 @@ describe('startReleaseMirror', () => {
     await new Promise((r) => setTimeout(r, 70));
     stop();
     expect(calls).toBeGreaterThan(0);
+  });
+});
+
+describe('talking to GitHub', () => {
+  const listing = (rels: Release[], etag = '"v1"') =>
+    new Response(JSON.stringify(rels), { status: 200, headers: { etag } });
+
+  it('sends the configured token to the API, and not to asset downloads', async () => {
+    const seen: { url: string; auth: string | undefined }[] = [];
+    const inner = github(GOOD()).fetchImpl;
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, auth: (init?.headers as Record<string, string>)?.authorization });
+      return inner(url, init);
+    }) as typeof fetch;
+    await mirrorOnce({ ...opts(fetchImpl), env: { PATCH_GITHUB_TOKEN: 'tok' } });
+    const api = seen.filter((c) => c.url.startsWith('https://api.github.com/'));
+    expect(api.length).toBeGreaterThan(0);
+    expect(api.every((c) => c.auth === 'Bearer tok')).toBe(true);
+    expect(seen.filter((c) => !c.url.startsWith('https://api.github.com/') && c.auth)).toEqual([]);
+  });
+
+  it('asks again with the ETag and reuses the list on 304', async () => {
+    const files = GOOD();
+    const inner = github(files);
+    const rels: Release[] = [];
+    const conditional: (string | undefined)[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      if (!url.startsWith('https://api.github.com/')) return inner.fetchImpl(url, init);
+      const inm = (init?.headers as Record<string, string>)['if-none-match'];
+      conditional.push(inm);
+      return inm ? new Response(null, { status: 304 }) : listing(rels);
+    }) as typeof fetch;
+    // The channel has no release: nothing to mirror, and the second check is a 304.
+    expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
+    expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
+    expect(conditional).toEqual([undefined, '"v1"']);
+  });
+
+  it('names the reason GitHub gave when it refuses', async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ message: 'Bad credentials' }), {
+        status: 401,
+      })) as typeof fetch;
+    await expect(mirrorOnce(opts(fetchImpl))).rejects.toThrow(/answered 401: Bad credentials/);
+  });
+
+  it('says a refusal once and pauses until the quota resets', async () => {
+    let calls = 0;
+    const reset = Math.floor(Date.now() / 1000) + 3600;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return new Response('{}', {
+        status: 403,
+        headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) },
+      });
+    }) as typeof fetch;
+    const errors: string[] = [];
+    const infos: string[] = [];
+    const stop = startReleaseMirror(
+      {
+        repo: 'o/r',
+        downloadsDir: dir,
+        fetchImpl,
+        channel: () => 'stable',
+        log: (m) => infos.push(m),
+        logError: (m) => errors.push(m),
+      },
+      10,
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    stop();
+    expect(calls).toBe(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/paused: GitHub answered 403 \(rate limited until/);
+    expect(infos).toEqual([]);
+  });
+
+  it('repeats a failure that keeps happening only once', async () => {
+    const fetchImpl = (async () => new Response('{}', { status: 500 })) as typeof fetch;
+    const errors: string[] = [];
+    const stop = startReleaseMirror(
+      {
+        repo: 'o/r',
+        downloadsDir: dir,
+        fetchImpl,
+        channel: () => 'stable',
+        logError: (m) => errors.push(m),
+      },
+      10,
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    stop();
+    expect(errors).toEqual(['release mirror FAILED: listing o/r releases answered 500']);
   });
 });
 

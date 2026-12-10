@@ -100,8 +100,10 @@ describe('voice firmware watch', () => {
       );
       await vi.advanceTimersByTimeAsync(5000);
       expect(calls).toBe(1);
-      expect(logError).not.toHaveBeenCalled();
-      expect(log).toHaveBeenCalledTimes(1);
+      // Said once, as a warning, with the reason.
+      expect(logError).toHaveBeenCalledTimes(1);
+      expect(logError.mock.calls[0]![0]).toMatch(/paused: GitHub answered 403 \(rate limited/);
+      expect(log).not.toHaveBeenCalled();
       t += 120_000;
       await vi.advanceTimersByTimeAsync(1000);
       expect(calls).toBe(2);
