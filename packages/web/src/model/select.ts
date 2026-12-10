@@ -38,6 +38,10 @@ export const visibleRefs = (layout: Layout): Ref[] =>
     return tab ? [current(tab)] : [];
   });
 
+/** The chats the visible tabs belong to. */
+export const visibleChatIds = (layout: Layout): string[] =>
+  visibleRefs(layout).flatMap((ref) => chatIdOf(ref) ?? []);
+
 export const groupOf = (layout: Layout, tabId: string): Group | undefined =>
   groupsOf(layout.root).find((g) => g.tabs.some((t) => t.id === tabId));
 

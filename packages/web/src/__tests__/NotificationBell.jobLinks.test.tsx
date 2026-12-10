@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { shownPath } from './layoutFixtures.js';
+import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../api/rest.js', () => ({
   api: { getNotifications: vi.fn(), markNotificationsRead: vi.fn() },
@@ -53,20 +55,16 @@ describe('NotificationBell job-failure entries', () => {
       error: null,
       load: async () => {},
     });
-    const Where = () => {
-      const l = useLocation();
-      return <div data-testid="where">{l.pathname + l.search}</div>;
-    };
     render(
       <MemoryRouter>
         <NotificationBell />
-        <Where />
       </MemoryRouter>,
     );
+    useLayoutStore.getState()._reset();
     fireEvent.click(screen.getByTestId('notif-bell'));
     expect(screen.queryByTestId('notif-run-n2')).toBeNull();
     expect(screen.getByTestId('notif-job-n2').getAttribute('href')).toBe('/jobs/j_2');
     fireEvent.click(screen.getByTestId('notif-item-n2'));
-    expect(screen.getByTestId('where').textContent).toBe('/jobs/j_2');
+    expect(shownPath()).toBe('/jobs/j_2');
   });
 });

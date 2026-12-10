@@ -166,10 +166,10 @@ export function sectionLabel(hit: Pick<ChatSearchHit, 'section' | 'folder'>): st
   }
 }
 
-/** The route a hit opens: the chat, scrolled to the matched message if known. */
-export function searchHitPath(hit: Pick<ChatSearchHit, 'chatId' | 'snippet'>): string {
+/** The message a hit opens the chat at, if the match was in one. */
+export function searchHitSeq(hit: Pick<ChatSearchHit, 'snippet'>): number | undefined {
   const seq = hit.snippet?.seq;
-  return typeof seq === 'number' ? `/chats/${hit.chatId}?seq=${seq}` : `/chats/${hit.chatId}`;
+  return typeof seq === 'number' ? seq : undefined;
 }
 
 /**

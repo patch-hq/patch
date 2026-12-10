@@ -1,22 +1,25 @@
-// Archiving the chat you are reading moves you on to the next chat in the list
-// (spec/04 § Lifecycle) — from whichever control did the archiving.
+// Putting a chat away (archive, snooze, delete) closes its tabs and opens
+// nothing in their place (spec/04 § Lifecycle) — from whichever control did it.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import React, { type JSX } from 'react';
-import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
-import { resetArchiveNav, useLeaveWhenArchivedElsewhere } from '../lib/archiveNav.js';
-import { ChatHeader } from '../components/ChatHeader.js';
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { useCloseWhenArchivedElsewhere } from '../lib/closeChatTabs.js';
+import { ChatBar } from '../components/ChatBar.js';
 import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
+import { type JSX } from 'react';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { groupsOf } from '../model/tree.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
+import { chat, file, group, layout } from './layoutFixtures.js';
 
 vi.mock('../lib/voiceController.js', () => ({
   startVoiceCall: vi.fn(async () => {}),
@@ -67,40 +70,30 @@ function seedThree(): void {
     ]);
 }
 
-let loc = { pathname: '/', search: '' };
+const store = () => useLayoutStore.getState();
 
-let navigations = 0;
+/** What is open, as `chatId` or `kind:path`, in reading order. */
+const open = (): string[] =>
+  groupsOf(store().root).flatMap((g) =>
+    g.tabs.map((t) => {
+      const r = t.entries[t.at]!;
+      return r.kind === 'chat' ? r.chatId : r.kind === 'file' ? `file:${r.path}` : r.kind;
+    }),
+  );
 
-function LocationProbe(): null {
-  const l = useLocation();
-  const last = React.useRef('');
-  if (last.current !== l.key) {
-    last.current = l.key;
-    navigations += 1;
-  }
-  loc = { pathname: l.pathname, search: l.search };
-  return null;
-}
-
-function renderAt(chatId: string, ui: JSX.Element): void {
-  useChatStore.getState().setActiveChat(chatId);
+function mount(...ui: JSX.Element[]): void {
   render(
-    <MemoryRouter initialEntries={[`/chats/${chatId}`]}>
-      <LocationProbe />
-      <Routes>
-        <Route path="*" element={ui} />
-      </Routes>
+    <MemoryRouter>
+      {ui}
       <ConfirmModal />
       <SnoozeSheet />
     </MemoryRouter>,
   );
 }
 
-describe('archiving the open chat moves you on', () => {
+describe('putting the open chat away closes its tabs', () => {
   beforeEach(() => {
-    loc = { pathname: '/', search: '' };
-    navigations = 0;
-    resetArchiveNav();
+    store().load(layout(group('g1', [chat('r1'), chat('r2'), chat('r3')], 1), 'g1'));
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
@@ -114,6 +107,7 @@ describe('archiving the open chat moves you on', () => {
     vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
     vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
     vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
+    seedThree();
   });
 
   afterEach(() => {
@@ -121,91 +115,75 @@ describe('archiving the open chat moves you on', () => {
     cleanup();
   });
 
-  it('the header archive icon opens the next chat down the list', () => {
-    seedThree();
-    renderAt('r2', <ChatHeader row={row({ chatId: 'r2', lastUpdated: 200 })} />);
+  it('the bar archive icon closes the chat and opens nothing else', () => {
+    mount(<ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(loc.pathname).toBe('/chats/r3');
+    expect(open()).toEqual(['r1', 'r3']);
     expect(useChatStore.getState().chats['r2']?.status).toBe('archived');
   });
 
-  it('archiving the last chat in the list goes back up to the one above', () => {
-    seedThree();
-    renderAt('r3', <ChatHeader row={row({ chatId: 'r3', lastUpdated: 100 })} />);
+  it("closes the chat's tool and file tabs with it, and no other chat's", () => {
+    store().load(
+      layout(group('g1', [chat('r1'), file('r1', 'a.ts'), chat('r2'), file('r2', 'b.ts')]), 'g1'),
+    );
+    mount(<ChatBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(loc.pathname).toBe('/chats/r2');
+    expect(open()).toEqual(['r2', 'file:b.ts']);
   });
 
-  it('archiving the only chat leaves you on a new chat', () => {
-    useChatStore.getState().hydrate([row({ chatId: 'r1' })]);
-    renderAt('r1', <ChatHeader row={row({ chatId: 'r1' })} />);
+  it('archiving the only chat leaves the empty layout', () => {
+    store().load(layout(group('g1', [chat('r1')]), 'g1'));
+    mount(<ChatBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(loc.pathname).toBe('/chats/new');
+    expect(open()).toEqual([]);
   });
 
   it('unarchiving stays put', () => {
     useChatStore
       .getState()
       .hydrate([row({ chatId: 'r1', status: 'archived' }), row({ chatId: 'r2' })]);
-    renderAt('r1', <ChatHeader row={row({ chatId: 'r1', status: 'archived' })} />);
+    mount(<ChatBar row={row({ chatId: 'r1', status: 'archived' })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(loc.pathname).toBe('/chats/r1');
+    expect(open()).toEqual(['r1', 'r2', 'r3']);
   });
 
-  it('the sidebar row archive button moves you on when it is the open chat', () => {
-    seedThree();
-    renderAt('r1', <Sidebar />);
+  it('the sidebar row archive button closes the chat when it is open', () => {
+    mount(<Sidebar />);
     fireEvent.click(screen.getByTestId('archive-btn-r1'));
-    expect(loc.pathname).toBe('/chats/r2');
+    expect(open()).toEqual(['r2', 'r3']);
   });
 
-  it('archiving some OTHER chat from its sidebar row leaves you where you are', () => {
-    seedThree();
-    renderAt('r1', <Sidebar />);
+  it('archiving a chat that is not open leaves what is open alone', () => {
+    store().load(layout(group('g1', [chat('r1')]), 'g1'));
+    mount(<Sidebar />);
     fireEvent.click(screen.getByTestId('archive-btn-r3'));
-    expect(loc.pathname).toBe('/chats/r1');
+    expect(open()).toEqual(['r1']);
     expect(useChatStore.getState().chats['r3']?.status).toBe('archived');
   });
 
-  it('a bulk archive skips past every chat it is archiving', async () => {
-    seedThree();
-    renderAt('r1', <Sidebar />);
+  it('a bulk archive closes every chat it archives', async () => {
+    mount(<Sidebar />);
     fireEvent.click(screen.getByTestId('chat-row-r1'), { button: 0 });
     fireEvent.click(screen.getByTestId('chat-row-r2'), { shiftKey: true, button: 0 });
     fireEvent.click(screen.getByTestId('selection-archive'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
-    // The confirm defers the archive by a microtask, so the router update
-    // lands a render after the store flip — wait on the destination itself.
-    await waitFor(() => {
-      expect(loc.pathname).toBe('/chats/r3');
-    });
+    await vi.waitFor(() => expect(open()).toEqual(['r3']));
     expect(useChatStore.getState().chats['r2']?.status).toBe('archived');
   });
 
-  it('snoozing the open chat from the header moves you to the next chat', () => {
-    seedThree();
-    renderAt('r2', <ChatHeader row={row({ chatId: 'r2', lastUpdated: 200 })} />);
+  it('snoozing the open chat closes it', () => {
+    mount(<ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
     fireEvent.click(screen.getByTestId('action-more'));
-    fireEvent.click(screen.getByTestId('action-snooze'));
+    fireEvent.click(screen.getByTestId('head-menu-snooze'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
     fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
-    expect(loc.pathname).toBe('/chats/r3');
+    expect(open()).toEqual(['r1', 'r3']);
     expect(useChatStore.getState().chats['r2']?.snoozedUntil).not.toBeNull();
-  });
-
-  it('snoozing the only chat leaves you on a new chat', () => {
-    useChatStore.getState().hydrate([row({ chatId: 'r1' })]);
-    renderAt('r1', <ChatHeader row={row({ chatId: 'r1' })} />);
-    fireEvent.click(screen.getByTestId('action-more'));
-    fireEvent.click(screen.getByTestId('action-snooze'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
-    expect(loc.pathname).toBe('/chats/new');
   });
 
   describe('archived from another surface', () => {
     function Shell(): null {
-      useLeaveWhenArchivedElsewhere(useNavigate());
+      useCloseWhenArchivedElsewhere();
       return null;
     }
     const archivedElsewhere = (chatId: string): void =>
@@ -218,39 +196,37 @@ describe('archiving the open chat moves you on', () => {
         lastUpdated: 200,
       });
 
-    it('the open chat is left for the next one down the list', () => {
-      seedThree();
-      renderAt('r2', <Shell />);
+    it('the open chat closes', () => {
+      mount(<Shell />);
       act(() => archivedElsewhere('r2'));
-      expect(loc.pathname).toBe('/chats/r3');
+      expect(open()).toEqual(['r1', 'r3']);
     });
 
-    it('a chat that is not open is left alone', () => {
-      seedThree();
-      renderAt('r2', <Shell />);
+    it('a chat that is not open changes nothing', () => {
+      store().load(layout(group('g1', [chat('r2')]), 'g1'));
+      mount(<Shell />);
       act(() => archivedElsewhere('r1'));
-      expect(loc.pathname).toBe('/chats/r2');
+      expect(open()).toEqual(['r2']);
     });
 
     it('an archived chat opened from its URL stays open when its row arrives', () => {
-      seedThree();
-      renderAt('gone', <Shell />);
+      store().load(layout(group('g1', [chat('gone')]), 'g1'));
+      mount(<Shell />);
       act(() => useChatStore.getState().mergeChats([row({ chatId: 'gone', status: 'archived' })]));
-      expect(loc.pathname).toBe('/chats/gone');
+      expect(open()).toEqual(['gone']);
     });
 
-    it('an archive made here navigates once, not twice', () => {
-      seedThree();
-      renderAt(
-        'r2',
+    it('an archive made here and then echoed by the host closes it once and changes nothing more', () => {
+      mount(
         <>
           <Shell />
-          <ChatHeader row={row({ chatId: 'r2', lastUpdated: 200 })} />
+          <ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />
         </>,
       );
       fireEvent.click(screen.getByTestId('action-archive'));
-      expect(loc.pathname).toBe('/chats/r3');
-      expect(navigations).toBe(2); // the initial entry + one move
+      expect(open()).toEqual(['r1', 'r3']);
+      act(() => archivedElsewhere('r2'));
+      expect(open()).toEqual(['r1', 'r3']);
     });
   });
 });

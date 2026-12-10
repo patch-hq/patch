@@ -1,6 +1,7 @@
 // The URL is output: whatever the focused group's active tab shows. Nothing reads it back after boot.
 import { pathOf } from './tabKinds.js';
 import { focusedRef } from '../model/select.js';
+import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 
 /** The router's basename: the app is served under it. */
@@ -8,6 +9,9 @@ export const APP_BASE = '/app';
 
 /** Window-mode parameters outlive navigation: a reload must stay the kind of window it is. */
 const WINDOW_PARAMS = ['tabWindow', 'sidebar'];
+
+/** The address a ref lives at, for anchors; clicks open it through `openRef` instead of following it. */
+export const hrefOf = (ref: Ref): string => `${APP_BASE}${pathOf(ref)}`;
 
 function write(): void {
   const ref = focusedRef(useLayoutStore.getState());

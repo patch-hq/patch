@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { Composer } from '../components/Composer.js';
 import { DictationPopup } from '../components/DictationPopup.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -17,6 +17,7 @@ import {
 import { useDraftStore, isKeptDraft } from '../stores/draftStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { openDictationTarget } from '../lib/dictationTarget.js';
@@ -46,8 +47,11 @@ beforeEach(() => {
   useDictationSessionStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   useChatStore.getState()._reset();
+  useLayoutStore.getState()._reset();
 });
 afterEach(() => cleanup());
+
+const shown = () => focusedRef(useLayoutStore.getState());
 
 function composer(props: Record<string, unknown> = {}) {
   return (
@@ -177,16 +181,10 @@ describe('new-chat screen', () => {
 });
 
 describe('clicking the pop-up', () => {
-  function Where(): React.ReactElement {
-    return <div data-testid="where">{useLocation().pathname + useLocation().search}</div>;
-  }
   function popup() {
     return render(
-      <MemoryRouter initialEntries={['/elsewhere']}>
+      <MemoryRouter>
         <DictationPopup />
-        <Routes>
-          <Route path="*" element={<Where />} />
-        </Routes>
       </MemoryRouter>,
     );
   }
@@ -198,7 +196,7 @@ describe('clicking the pop-up', () => {
       .begin({ kind: 'composer', id: 'c1', label: 'Puppies' }, { stop() {}, cancel() {} });
     act(() => useDictationSessionStore.getState().setVisible(token, false));
     fireEvent.click(screen.getByTestId('dictation-popup-text'));
-    expect(screen.getByTestId('where').textContent).toBe('/chats/c1');
+    expect(shown()).toEqual({ kind: 'chat', chatId: 'c1' });
   });
 
   it('takes the user back to the new-chat draft it started in', () => {
@@ -211,7 +209,7 @@ describe('clicking the pop-up', () => {
       );
     act(() => useDictationSessionStore.getState().setVisible(token, false));
     fireEvent.click(screen.getByTestId('dictation-popup-text'));
-    expect(screen.getByTestId('where').textContent).toBe('/chats/new?draft=dr%201');
+    expect(shown()).toEqual({ kind: 'newChat', draft: 'dr 1' });
   });
 
   it('its buttons do not also navigate', () => {
@@ -223,7 +221,7 @@ describe('clicking the pop-up', () => {
     act(() => useDictationSessionStore.getState().setVisible(token, false));
     fireEvent.click(screen.getByRole('button', { name: 'Keep what was said' }));
     expect(stop).toHaveBeenCalled();
-    expect(screen.getByTestId('where').textContent).toBe('/elsewhere');
+    expect(shown()).toBeUndefined();
   });
 
   it('an input on the page but scrolled out of view is scrolled to and focused instead', async () => {
@@ -231,19 +229,15 @@ describe('clicking the pop-up', () => {
     await dictate();
     const form = screen.getByTestId('composer');
     const scroll = vi.spyOn(form, 'scrollIntoView');
-    const navigate = vi.fn();
-    openDictationTarget(session()!.target, navigate);
+    openDictationTarget(session()!.target);
     expect(scroll).toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByTestId('composer-input'));
-    expect(navigate).not.toHaveBeenCalled();
+    expect(shown()).toBeUndefined();
   });
 
   it('a Pad dictation opens the Pad', () => {
-    const open = vi.spyOn(useLayoutStore.getState(), 'openTab').mockReturnValue(true);
-    const navigate = vi.fn();
-    openDictationTarget({ kind: 'pad', id: 'care', label: 'Care' }, navigate);
-    expect(open).toHaveBeenCalledWith({ kind: 'page', page: 'pad', padId: 'care' });
-    expect(navigate).not.toHaveBeenCalled();
+    openDictationTarget({ kind: 'pad', id: 'care', label: 'Care' });
+    expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'pad', padId: 'care' });
   });
 });
 

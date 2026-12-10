@@ -30,11 +30,11 @@ import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import { api } from '../../api/rest.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 import { isRunning } from '../../stores/types.js';
 import { getDesktopBridge } from '../desktopBridge.js';
+import { openRef } from '../open.js';
 import { startRecording, type VoiceRecording } from '../voiceRecorder.js';
 import { buildSpeechToText, buildTextToSpeech, currentSpeechEngines } from './engines.js';
 import { createPcmPlayer, type PcmPlayer } from './pcmPlayer.js';
@@ -113,10 +113,7 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
         ? {
             action: {
               label: 'Voice settings',
-              run: () => {
-                useUiStore.getState().requestSettingsPage('voice');
-                useLayoutStore.getState().openTab({ kind: 'page', page: 'settings' });
-              },
+              run: () => openRef({ kind: 'settings', page: 'voice' }),
             },
           }
         : {}),

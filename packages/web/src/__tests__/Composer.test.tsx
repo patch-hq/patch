@@ -5,6 +5,8 @@ import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { Composer } from '../components/Composer.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { shownPath } from './layoutFixtures.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
@@ -27,11 +29,6 @@ import type { startDictationPreview, DictationPreviewCallbacks } from '../lib/di
 import { toastText } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
-const navigate = vi.hoisted(() => vi.fn());
-vi.mock('react-router-dom', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('react-router-dom')>()),
-  useNavigate: () => navigate,
-}));
 vi.mock('../lib/voiceController.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/voiceController.js')>();
   return { ...actual, startVoiceCall: vi.fn(async () => {}), startCall: vi.fn(async () => {}) };
@@ -88,6 +85,7 @@ function setRunning(running: boolean): void {
 
 describe('Composer', () => {
   beforeEach(() => {
+    useLayoutStore.getState()._reset();
     useChatStore.setState({ chats: {} });
     clearSharedAccounts();
     usePresenceStore.getState().setConnection('connected');
@@ -2852,7 +2850,7 @@ describe('Composer', () => {
       await waitFor(() => expect(startVoiceCall).toHaveBeenCalledWith('c1', 'hands-free'));
       fireEvent.contextMenu(screen.getByTestId('call-btn'));
       fireEvent.click(screen.getByText('Voice settings'));
-      expect(navigate).toHaveBeenCalledWith('/settings/voice');
+      expect(shownPath()).toBe('/settings/voice');
     });
 
     // A not-yet-spawned chat has no real id to call — `resolveChatId` (the

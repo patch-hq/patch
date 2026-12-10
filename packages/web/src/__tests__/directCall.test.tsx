@@ -14,6 +14,7 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
+import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { NOT_SET_UP } from '@patch/wire/direct-call';
 import { useUiStore } from '../stores/uiStore.js';
@@ -131,7 +132,7 @@ describe('direct call', () => {
   it('nothing picked yet is an error that stays, with a Voice settings action, and starts nothing', async () => {
     usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES } });
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
-    const openTab = vi.spyOn(useLayoutStore.getState(), 'openTab');
+    useLayoutStore.getState()._reset();
     await startDirectCall('c1');
     expect(useVoiceStore.getState().call).toBeNull();
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
@@ -143,11 +144,9 @@ describe('direct call', () => {
       detail: NOT_SET_UP,
     });
     // Nothing navigates by itself: that would clear the message with the route change.
-    expect(openTab).not.toHaveBeenCalled();
-    expect(useUiStore.getState().settingsPageRequest).not.toBe('voice');
+    expect(focusedRef(useLayoutStore.getState())).toBeUndefined();
     pushError.mock.calls[0]![1]!.action!.run();
-    expect(useUiStore.getState().settingsPageRequest).toBe('voice');
-    expect(openTab).toHaveBeenCalledWith({ kind: 'page', page: 'settings' });
+    expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'settings', page: 'voice' });
   });
 
   it('reads the reply a sentence at a time as it streams in, and never a tool call', async () => {

@@ -13,7 +13,10 @@ import {
   act,
 } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { openRef } from '../lib/open.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { chat, shownPath } from './layoutFixtures.js';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MoveChatModal } from '../components/MoveChatModal.js';
 import { useDraftStore } from '../stores/draftStore.js';
 import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
@@ -39,24 +42,13 @@ function host(hostId: string, hostName: string, online: boolean, recent: string[
 
 const row = { chatId: 'c1', hostId: 'mac', folder: '/Users/tom/wpp/Unite' } as ChatRow;
 
-function Where(): ReactElement {
-  const loc = useLocation();
-  return <span data-testid="where">{loc.pathname + loc.search}</span>;
-}
-
 function render(ui: ReactElement) {
+  useLayoutStore.getState()._reset();
+  openRef(chat('c1'));
   return rtlRender(
     <MemoryRouter initialEntries={['/chats/c1']}>
       <Routes>
-        <Route
-          path="*"
-          element={
-            <>
-              {ui}
-              <Where />
-            </>
-          }
-        />
+        <Route path="*" element={<>{ui}</>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -135,7 +127,7 @@ describe('MoveChatModal', () => {
     fireEvent.click(screen.getByTestId('move-chat-confirm'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.moveChat).toHaveBeenCalledWith('c1', 'box', '/home/tom/Unite');
-    expect(screen.getByTestId('where').textContent).toBe('/chats/new?draft=draft-linked-1');
+    expect(shownPath()).toBe('/chats/new?draft=draft-linked-1');
     expect(useDraftStore.getState().drafts['draft-linked-1']).toMatchObject({
       hostId: 'box',
       folder: '/home/tom/Unite',

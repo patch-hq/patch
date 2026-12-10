@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Fragment, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { type GoalAppealNotice, type GoalOutcomeNotice, errorCopy } from '@patch/wire';
 import { systemMessageSummary } from '../../lib/systemMessageSummary';
 import { draftLinkedChat, linkedChatError } from '../../lib/linkedChat.js';
@@ -14,6 +14,7 @@ import { Phone, Target } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { compactionFigures } from '@patch/wire/rows';
 import { approvalWord } from '../../lib/approvalModes.js';
+import { openPath } from '../../lib/open.js';
 
 // The compaction boundary as one quiet line.
 export function CompactionLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
@@ -45,7 +46,6 @@ export function SessionGoneLine({
   entry: ChatEventEntry;
   chatId: string;
 }): JSX.Element {
-  const navigate = useNavigate();
   const pushError = useUiStore((s) => s.pushError);
   const continued = useChatStore((s) => s.chats[chatId]?.continuedIn !== undefined);
   const [drafting, setDrafting] = useState(false);
@@ -63,15 +63,12 @@ export function SessionGoneLine({
               disabled={drafting}
               onClick={() => {
                 setDrafting(true);
-                draftLinkedChat(chatId).then(
-                  (path) => navigate(path),
-                  (err: unknown) => {
-                    setDrafting(false);
-                    pushError(errorCopy.title('linkedChatFailed'), {
-                      detail: linkedChatError(err),
-                    });
-                  },
-                );
+                draftLinkedChat(chatId).then(openPath, (err: unknown) => {
+                  setDrafting(false);
+                  pushError(errorCopy.title('linkedChatFailed'), {
+                    detail: linkedChatError(err),
+                  });
+                });
               }}
             >
               Start a linked chat

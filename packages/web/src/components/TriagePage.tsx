@@ -11,7 +11,8 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
 import { useExperimentalTriage } from '../stores/preferencesStore.js';
-import { useLayoutStore, findTabByKey, tabKey, MIN_GROUP_WIDTH_PX } from '../stores/layoutStore.js';
+import { openRef } from '../lib/open.js';
+import { MIN_GROUP_WIDTH_PX } from './PaneTree.js';
 import {
   lastAssistantMessage,
   loadHandled,
@@ -28,10 +29,7 @@ import type { ChatRow } from '../stores/types.js';
 import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
 import { HookBlockCard } from './HookBlockCard.js';
-import { NavHistoryControls } from './NavHistoryControls.js';
 import type { PatchWs } from '../api/ws.js';
-
-const TRIAGE_TAB = tabKey({ kind: 'page', page: 'triage' });
 
 /**
  * Show a chat in the group to the right of the Triage page, so the list stays
@@ -39,15 +37,8 @@ const TRIAGE_TAB = tabKey({ kind: 'page', page: 'triage' });
  * the chat simply takes over, as a sidebar click would.
  */
 export function openBesideTriage(chatId: string): void {
-  const layout = useLayoutStore.getState();
-  if (window.innerWidth < SIDEBAR_AUTO_COLLAPSE_WIDTH + MIN_GROUP_WIDTH_PX) {
-    layout.showChat(chatId);
-    return;
-  }
-  const at = layout.groups.findIndex((g) => findTabByKey(g.root, TRIAGE_TAB) !== null);
-  const beside = at >= 0 ? layout.groups[at + 1] : undefined;
-  if (beside) layout.showChat(chatId, { groupId: beside.id });
-  else layout.showChat(chatId, { newGroup: true, ...(at >= 0 ? { at: at + 1 } : {}) });
+  const room = window.innerWidth >= SIDEBAR_AUTO_COLLAPSE_WIDTH + MIN_GROUP_WIDTH_PX;
+  openRef({ kind: 'chat', chatId }, room ? 'side' : 'here');
 }
 
 function TriageCard({
@@ -264,9 +255,6 @@ function TriageList({ ws }: { ws: PatchWs | null }): JSX.Element {
   return (
     <main className="triage-route" data-testid="triage-route">
       <header className="route-head">
-        <div className="route-head-title">
-          <NavHistoryControls />
-        </div>
         {queue.length > 0 ? (
           <span className="triage-count" data-testid="triage-count">
             {queue.length} waiting

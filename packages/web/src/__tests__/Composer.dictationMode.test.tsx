@@ -4,12 +4,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, act } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
-const navigate = vi.hoisted(() => vi.fn());
-vi.mock('react-router-dom', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('react-router-dom')>()),
-  useNavigate: () => navigate,
-}));
 import { Composer } from '../components/Composer.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { shownPath } from './layoutFixtures.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -24,6 +21,7 @@ describe('composer dictation mode', () => {
   let ready: Promise<void>;
 
   beforeEach(() => {
+    useLayoutStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     reportAccount('d1', true);
@@ -108,7 +106,7 @@ describe('composer dictation mode', () => {
     );
     fireEvent.contextMenu(mic(), { clientX: 10, clientY: 10 });
     fireEvent.click(screen.getByText('Dictation settings'));
-    expect(navigate).toHaveBeenCalledWith('/settings/dictation');
+    expect(shownPath()).toBe('/settings/dictation');
     expect(factory).not.toHaveBeenCalled();
     expect(screen.queryByTestId('mic-menu')).toBeNull();
   });

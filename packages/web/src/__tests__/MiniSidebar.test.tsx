@@ -2,10 +2,10 @@
 // (Todoist, Patch Updates: "patch mini sidebar … just shows status dots … so
 // you can go up and down without having the whole thing open").
 
-import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { focusedRef } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { MiniSidebar } from '../components/MiniSidebar.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -14,6 +14,7 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { chat, group, layout } from './layoutFixtures.js';
 
 function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
   const now = Date.now();
@@ -50,23 +51,13 @@ function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
   } as ChatRow;
 }
 
-function Where(): JSX.Element {
-  return <span data-testid="where">{useLocation().pathname}</span>;
-}
-
 function mount(): void {
-  render(
-    <MemoryRouter initialEntries={['/chats/a']}>
-      <MiniSidebar />
-      <Routes>
-        <Route path="*" element={<Where />} />
-      </Routes>
-    </MemoryRouter>,
-  );
+  render(<MiniSidebar />);
 }
 
 describe('MiniSidebar', () => {
   beforeEach(() => {
+    useLayoutStore.getState().load(layout(group('g1', [chat('a')]), 'g1'));
     useUiStore.setState({ sidebarMini: true });
     usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
     useChatStore.setState({
@@ -103,11 +94,12 @@ describe('MiniSidebar', () => {
     expect(screen.queryByText('Chat a')).not.toBeInTheDocument();
   });
 
-  it('marks the open chat and navigates when another is clicked', () => {
+  it('marks the open chat and opens another when it is clicked', () => {
     mount();
     expect(screen.getByTestId('mini-row-a')).toHaveClass('active');
     fireEvent.click(screen.getByTestId('mini-row-b'));
-    expect(screen.getByTestId('where')).toHaveTextContent('/chats/b');
+    expect(focusedRef(useLayoutStore.getState())).toEqual(chat('b'));
+    expect(screen.getByTestId('mini-row-b')).toHaveClass('active');
   });
 
   it('the expand control restores the full sidebar', () => {

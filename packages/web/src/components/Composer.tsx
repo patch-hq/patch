@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -37,6 +37,7 @@ import { PermissionControl } from './composer/PermissionControl.js';
 import { SkillMenu } from './composer/SkillMenu.js';
 import { useComposerInput, type SubmitFn } from './composer/useComposerInput.js';
 import { useSendPipeline, type SendOptions } from './composer/useSendPipeline.js';
+import { openPath } from '../lib/open.js';
 
 export interface ComposerProps {
   chatId: string;
@@ -101,7 +102,6 @@ export function Composer({
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? pickedHostId ?? null);
   const folder = useChatStore((s) => s.chats[chatId]?.folder ?? pickedFolder ?? '');
   const running = stopOffered(storedStatus);
-  const navigate = useNavigate();
   const accountModel = selectedModel ?? storedModel;
   const claudeDisconnected =
     usePreferencesStore((s) => providerConnectedForModel(s.shared, accountModel)) === false;
@@ -328,7 +328,7 @@ export function Composer({
             resolveChatId={resolveChatId}
             onStartCall={onStartCall}
             onStartMeeting={onStartMeeting}
-            onOpenVoiceSettings={() => void navigate('/settings/voice')}
+            onOpenVoiceSettings={() => openPath('/settings/voice')}
           />
           <div className="composer-settings">
             {isNewChat ? null : <PermissionControl chatId={chatId} iconSize={ICON_SIZE} />}

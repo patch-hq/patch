@@ -1,14 +1,14 @@
-// A chat row highlight is driven by the store's `activeChatId`, which is also
-// set while parked on a non-chat route (the Jobs skill-edit link opens a chat
-// in the editor rail without leaving `/jobs/:id`). Left unguarded, the row
-// stays lit after navigating to Jobs/Settings — the selected state should
-// always show the page the user is actually on (spec/14 § Sidebar §7: the
-// bottom nav row for the current page gets `active`).
+// What the sidebar lights is what the layout shows: a chat row for every chat on
+// a visible tab, a bottom-nav row for the page in the focused tab. Nothing is read
+// from the URL or from `chatStore.activeChatId` (spec/14 § Sidebar §7).
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { JSX } from 'react';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { openRef } from '../lib/open.js';
+import { focusedRef } from '../model/select.js';
+import type { Ref } from '../model/types.js';
 import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -16,7 +16,7 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useLayoutStore, resolvePane } from '../stores/layoutStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
@@ -39,9 +39,11 @@ function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
   } as ChatRow;
 }
 
-function renderAt(path: string, ui: JSX.Element = <Sidebar />): void {
+const chat = (chatId: string): Ref => ({ kind: 'chat', chatId });
+
+function mount(ui: JSX.Element = <Sidebar />): void {
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter>
       {ui}
       <ConfirmModal />
     </MemoryRouter>,
@@ -74,98 +76,106 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     cleanup();
   });
 
-  it('highlights the open chat row while actually on its /chats/:id route', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
-    useChatStore.getState().setActiveChat('r1');
-    renderAt('/chats/r1');
-    expect(screen.getByTestId('chat-row-r1')).toHaveClass('active');
-  });
-
-  it('drops the chat row highlight once the route is Settings, even with activeChatId still set', () => {
-    // Mirrors the Jobs "Edit" skill link: it calls setActiveChat to drive the
-    // editor rail without ever putting the router on a /chats/:id route.
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
-    useChatStore.getState().setActiveChat('r1');
-    renderAt('/settings');
-    expect(screen.getByTestId('chat-row-r1')).not.toHaveClass('active');
-  });
-
-  it('drops the chat row highlight once the route is Jobs, even with activeChatId still set', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
-    useChatStore.getState().setActiveChat('r1');
-    renderAt('/jobs');
-    expect(screen.getByTestId('chat-row-r1')).not.toHaveClass('active');
-  });
-
-  it('highlights the chat shown in the focused pane even when the URL is on another page', () => {
+  it('highlights the chat row of the chat in the focused tab', () => {
     useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' }), rowFixture({ chatId: 'r2' })]);
-    useLayoutStore.getState().openTab({ kind: 'chat', chatId: 'r2' });
-    useChatStore.getState().setActiveChat('r2');
-    renderAt('/jobs');
+    openRef(chat('r1'));
+    mount();
+    expect(screen.getByTestId('chat-row-r1')).toHaveClass('active');
+    expect(screen.getByTestId('chat-row-r2')).not.toHaveClass('active');
+  });
+
+  it('highlights a chat shown in another group too, but not one behind a tab', () => {
+    useChatStore
+      .getState()
+      .hydrate([
+        rowFixture({ chatId: 'r1' }),
+        rowFixture({ chatId: 'r2' }),
+        rowFixture({ chatId: 'r3' }),
+      ]);
+    openRef(chat('r1'));
+    openRef(chat('r2'), 'side');
+    openRef(chat('r3'), 'tab');
+    openRef(chat('r2'), 'here');
+    mount();
+    expect(screen.getByTestId('chat-row-r1')).toHaveClass('active');
+    expect(screen.getByTestId('chat-row-r2')).toHaveClass('active');
+    expect(screen.getByTestId('chat-row-r3')).not.toHaveClass('active');
+  });
+
+  it('follows the layout as it changes', () => {
+    useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' }), rowFixture({ chatId: 'r2' })]);
+    openRef(chat('r1'));
+    mount();
+    act(() => openRef(chat('r2')));
     expect(screen.getByTestId('chat-row-r2')).toHaveClass('active');
     expect(screen.getByTestId('chat-row-r1')).not.toHaveClass('active');
   });
 
-  it('marks the Settings bottom-nav row active while on /settings', () => {
+  it('does not light a chat row because chatStore.activeChatId is still set', () => {
+    // The Jobs "Edit" skill link sets it to drive the editor rail while a job is shown.
     useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
-    renderAt('/settings');
+    useChatStore.getState().setActiveChat('r1');
+    openRef({ kind: 'jobs' });
+    mount();
+    expect(screen.getByTestId('chat-row-r1')).not.toHaveClass('active');
+  });
+
+  it.each([
+    [{ kind: 'settings' }, 'nav-settings', 'nav-jobs'],
+    [{ kind: 'jobs' }, 'nav-jobs', 'nav-settings'],
+    [{ kind: 'job', jobId: 'j1' }, 'nav-jobs', 'nav-settings'],
+    [{ kind: 'pad', padId: 'p1' }, 'nav-pads', 'nav-jobs'],
+    [{ kind: 'triage' }, 'nav-triage', 'nav-jobs'],
+  ] as const)('lights the nav row for the %j tab, and only that one', (ref, lit, unlit) => {
+    openRef(ref);
+    mount();
+    expect(screen.getByTestId(lit)).toHaveClass('active');
+    expect(screen.getByTestId(unlit)).not.toHaveClass('active');
+  });
+
+  it('lights no nav row while a chat is the focused tab', () => {
+    useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
+    openRef(chat('r1'));
+    mount();
+    expect(screen.getByTestId('nav-jobs')).not.toHaveClass('active');
+    expect(screen.getByTestId('nav-settings')).not.toHaveClass('active');
+  });
+
+  it('lights nothing for a page behind another tab', () => {
+    openRef({ kind: 'jobs' });
+    openRef({ kind: 'settings' }, 'tab');
+    mount();
     expect(screen.getByTestId('nav-settings')).toHaveClass('active');
     expect(screen.getByTestId('nav-jobs')).not.toHaveClass('active');
   });
 
-  it('marks the Jobs bottom-nav row active while on /jobs', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
-    renderAt('/jobs');
-    expect(screen.getByTestId('nav-jobs')).toHaveClass('active');
-    expect(screen.getByTestId('nav-settings')).not.toHaveClass('active');
-  });
-
-  it('marks neither bottom-nav row active while on a chat route', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
-    useChatStore.getState().setActiveChat('r1');
-    renderAt('/chats/r1');
-    expect(screen.getByTestId('nav-jobs')).not.toHaveClass('active');
-    expect(screen.getByTestId('nav-settings')).not.toHaveClass('active');
-  });
-
   // spec/14 § Sidebar §7, § File browser — open without a chat: the Files row
-  // opens the host files tab from ANY route, not just a chat.
-  it('the Files row opens the host files tab', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
-    renderAt('/settings');
+  // opens the host files tab from anywhere, not just a chat.
+  it('the Files row opens the host files tab and lights up', () => {
+    openRef({ kind: 'settings' });
+    mount();
     expect(screen.getByTestId('nav-files')).not.toHaveClass('active');
     fireEvent.click(screen.getByTestId('nav-files'));
-    const layout = useLayoutStore.getState();
-    const pane = resolvePane(layout.root, layout.activePaneId);
-    expect(pane.tabs.map((t) => t.descriptor)).toContainEqual({ kind: 'page', page: 'host-files' });
+    expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'hostFiles' });
     expect(screen.getByTestId('nav-files')).toHaveClass('active');
   });
 
-  it('lights only the focused tab even when the URL is still /pads', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'r1' })]);
-    renderAt('/pads');
-    expect(screen.getByTestId('nav-pads')).toHaveClass('active');
-    fireEvent.click(screen.getByTestId('nav-files'));
-    expect(screen.getByTestId('nav-files')).toHaveClass('active');
+  it('a plain click on a nav row opens its page in the focused tab, not a new one', () => {
+    openRef({ kind: 'pads' });
+    mount();
+    fireEvent.click(screen.getByTestId('nav-jobs'));
+    expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'jobs' });
     expect(screen.getByTestId('nav-pads')).not.toHaveClass('active');
   });
 
-  // The New chat page replaces the tab area, so the tab focused behind it
-  // (Triage here) is out of sight and must not stay lit.
-  it.each([
-    ['triage', 'nav-triage'],
-    ['jobs', 'nav-jobs'],
-    ['settings', 'nav-settings'],
-  ] as const)('lights nothing on New chat even with the %s tab focused behind it', (page, id) => {
-    useLayoutStore.getState().openTab({ kind: 'page', page });
-    renderAt('/chats/new');
-    expect(screen.getByTestId(id)).not.toHaveClass('active');
-  });
-
-  it('lights Triage while its tab is the one on screen', () => {
-    useLayoutStore.getState().openTab({ kind: 'page', page: 'triage' });
-    renderAt('/triage');
-    expect(screen.getByTestId('nav-triage')).toHaveClass('active');
+  it('right-clicking a nav row offers the four ways to open it', () => {
+    mount();
+    fireEvent.contextMenu(screen.getByTestId('nav-jobs'));
+    expect(
+      within(screen.getByTestId('open-menu'))
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Open', 'Open in new tab', 'Open to the side', 'Open in new window']);
   });
 
   it('leaves Triage out of the nav while its own switch is off', () => {
@@ -176,7 +186,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
         experimentalTriage: false,
       },
     });
-    renderAt('/');
+    mount();
     expect(screen.queryByTestId('nav-triage')).toBeNull();
   });
 
@@ -192,7 +202,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
       (id) => {
         setWidth(500);
         useUiStore.getState().setSidebarCollapsed(false);
-        renderAt('/');
+        mount();
         fireEvent.click(screen.getByTestId(id));
         expect(useUiStore.getState().sidebarCollapsed).toBe(true);
       },
@@ -201,7 +211,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     it('leaves the sidebar open at desktop width', () => {
       setWidth(1200);
       useUiStore.getState().setSidebarCollapsed(false);
-      renderAt('/');
+      mount();
       fireEvent.click(screen.getByTestId('nav-settings'));
       expect(useUiStore.getState().sidebarCollapsed).toBe(false);
     });

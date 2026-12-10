@@ -11,7 +11,6 @@
 
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { AudioLines, Check, RotateCcw, X } from 'lucide-react';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { openDictationTarget } from '../lib/dictationTarget.js';
@@ -65,7 +64,6 @@ export function DictationPopup(): JSX.Element | null {
   const drag = useRef<{ dx: number; dy: number; x0: number; y0: number } | null>(null);
   // A press that moved is a drag, not a click through to the chat.
   const moved = useRef(false);
-  const navigate = useNavigate();
 
   useEffect(() => {
     const onResize = (): void => setSize({ w: window.innerWidth, h: window.innerHeight });
@@ -133,7 +131,7 @@ export function DictationPopup(): JSX.Element | null {
       onPointerUp={onPointerUp}
       onClick={(e) => {
         if (moved.current || (e.target as HTMLElement).closest('button')) return;
-        openDictationTarget(session.target, navigate);
+        openDictationTarget(session.target);
       }}
     >
       <AudioLines className="dp-icon" data-live={listening} size={20} aria-hidden />

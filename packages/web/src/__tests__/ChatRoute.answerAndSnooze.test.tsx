@@ -1,16 +1,17 @@
 // "Send answer and snooze" is a snooze like any other: the open chat leaves the
-// list, so you move on to the next chat (spec/04 § Snooze, same path as the sheet).
+// list, so its tab closes (spec/04 § Snooze, same path as the sheet).
 
-import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ChatRoute } from '../routes/ChatRoute.js';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { resetArchiveNav } from '../lib/archiveNav.js';
+import { openRef } from '../lib/open.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { chat, shownPath } from './layoutFixtures.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -32,14 +33,10 @@ const base = {
   disabled: false,
 };
 
-function Where(): JSX.Element {
-  return <div data-testid="where">{useLocation().pathname}</div>;
-}
-
 describe('Send answer and snooze', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    resetArchiveNav();
+    useLayoutStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
@@ -49,7 +46,7 @@ describe('Send answer and snooze', () => {
     setActiveWs(null);
   });
 
-  it('moves on to the next chat', async () => {
+  it('closes the chat and opens nothing in its place', async () => {
     useChatStore.getState().hydrate([
       {
         ...base,
@@ -100,10 +97,10 @@ describe('Send answer and snooze', () => {
       },
     }));
     useChatStore.getState().setActiveChat('c1');
+    openRef(chat('c1'));
     const ws = { send: vi.fn(), requestReplay() {}, requestHistory() {} } as never;
     render(
       <MemoryRouter initialEntries={['/chats/c1']}>
-        <Where />
         <Routes>
           <Route path="/chats/:chatId" element={<ChatRoute ws={ws} />} />
         </Routes>
@@ -114,6 +111,6 @@ describe('Send answer and snooze', () => {
     );
     fireEvent.click(screen.getByTestId('question-submit-snooze'));
     await waitFor(() => expect(api.snoozeChat).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/chats/c2'));
+    await waitFor(() => expect(shownPath()).toBe(''));
   });
 });

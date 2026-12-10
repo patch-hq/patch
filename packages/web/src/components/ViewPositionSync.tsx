@@ -6,10 +6,12 @@
 // only when they change, and once more as the user leaves the window.
 
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { positionFromPath, pathFromPosition } from '../lib/viewPosition.js';
+import { useLocation } from 'react-router-dom';
+import { openRef } from '../lib/open.js';
+import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
 import type { ViewPositionTarget } from '../lib/viewPosition.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
+import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
@@ -37,7 +39,8 @@ export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
     const params = new URLSearchParams(location.search);
     return params.get('tabWindow') === '1' || params.has('capture');
   });
-  const navigate = useNavigate();
+  // What the focused tab shows: the page the user is on.
+  const shown = useLayoutStore((s) => focusedRef(s));
   const scroll = useViewPositionStore((s) => s.scroll);
   // Account-wide "Sync position between surfaces". Until the preferences have
   // loaded the answer is unknown, so nothing is reported or adopted.
@@ -52,15 +55,11 @@ export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
   // already on is reported without them having to navigate or scroll first.
   const [activations, setActivations] = useState(0);
 
-  const pathRef = useRef(location.pathname);
-  pathRef.current = location.pathname;
   const current = (): ViewPositionTarget | null => {
+    const ref = focusedRef(useLayoutStore.getState());
+    if (!ref) return null;
     const sc = useViewPositionStore.getState().scroll;
-    const path = pathRef.current;
-    return positionFromPath(
-      path,
-      sc !== null && path === `/chats/${encodeURIComponent(sc.chatId)}` ? sc.seq : null,
-    );
+    return positionFromRef(ref, ref.kind === 'chat' && sc?.chatId === ref.chatId ? sc.seq : null);
   };
 
   const report = (): void => {
@@ -89,21 +88,13 @@ export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
     if (r.surfaceId === own && !launch) return;
     st.markHandled(r.updatedAt);
     if (!launch && inUse()) return;
-    // A chat some group already shows is brought forward (spec/14 § Groups).
-    // The chat route leaves an already-showing chat alone so a reload keeps the
-    // focus it restored, so the handover has to say it means to move there.
-    if (r.page === 'chat' && r.id !== undefined) {
-      const layout = useLayoutStore.getState();
-      if (layout.groups.some((g) => g.chatId === r.id)) layout.showChat(r.id);
-    }
-    const target = pathFromPosition(r);
     // What this window now shows was chosen elsewhere; it is not news to send back.
     sentRef.current = {
       page: r.page,
       ...(r.id !== undefined ? { id: r.id } : {}),
       ...(r.seq !== undefined ? { seq: r.seq } : {}),
     };
-    navigate(target);
+    openRef(refFromPosition(r), 'here', r.seq);
   };
 
   const settleRef = useRef(settle);
@@ -167,7 +158,7 @@ export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
     if (!enabled) return undefined;
     const timer = setTimeout(() => reportRef.current(), VIEW_POSITION_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [ws, enabled, location.pathname, scroll, activations]);
+  }, [ws, enabled, shown, scroll, activations]);
 
   return null;
 }

@@ -6,8 +6,8 @@
 // empty "New chat" ("new chat should only save if you type, empty chat
 // nothing").
 //
-// Checked when the user leaves it: every route change asks about each chat
-// created this way, sparing the one now on screen. A chat that has a message,
+// Checked when the user leaves it: every change of what is on screen asks about
+// each chat created this way, sparing the ones now showing. A chat that has a message,
 // unsent words in its composer, or a voice note or call running on it is the
 // user's, and stops being watched.
 //
@@ -16,9 +16,11 @@
 // for good. After a restart the list is checked once the chat roster has loaded.
 
 import { useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useShallow } from 'zustand/react/shallow';
 import { api } from '../api/rest.js';
+import { visibleChatIds } from '../model/select.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { clearComposerDraft, useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -70,8 +72,8 @@ function inUse(chatId: string): boolean {
   return voice.note?.chatId === chatId || voice.call?.chatId === chatId;
 }
 
-/** Delete every still-empty chat created by the new-chat screen, except `onScreen`. */
-export function discardUnsentNewChats(onScreen: string | null): void {
+/** Delete every still-empty chat created by the new-chat screen, except those in `onScreen`. */
+export function discardUnsentNewChats(onScreen: ReadonlySet<string>): void {
   const { hydrated, chats } = useChatStore.getState();
   for (const chatId of [...unsent]) {
     // Before the roster has loaded an empty-looking chat may just be unloaded,
@@ -84,7 +86,7 @@ export function discardUnsentNewChats(onScreen: string | null): void {
       unsent.delete(chatId);
       continue;
     }
-    if (chatId === onScreen || inUse(chatId)) continue;
+    if (onScreen.has(chatId) || inUse(chatId)) continue;
     if (!hydrated) continue;
     unsent.delete(chatId);
     useChatStore.getState().removeChat(chatId);
@@ -97,14 +99,13 @@ export function discardUnsentNewChats(onScreen: string | null): void {
   }
 }
 
-/** Mounted once per window: checks on every route change. */
+/** Mounted once per window: checks whenever the chats on screen change. */
 export function useDiscardUnsentNewChats(): void {
-  const { pathname } = useLocation();
   const hydrated = useChatStore((s) => s.hydrated);
+  const onScreen = useLayoutStore(useShallow(visibleChatIds));
   useEffect(() => {
-    const onScreen = /^\/chats\/([^/]+)$/.exec(pathname)?.[1] ?? null;
-    discardUnsentNewChats(onScreen);
-  }, [pathname, hydrated]);
+    discardUnsentNewChats(new Set(onScreen));
+  }, [onScreen, hydrated]);
 }
 
 /** Test seam — forget every watched chat. */

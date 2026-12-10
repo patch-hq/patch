@@ -4,8 +4,11 @@
 // (spec/04 § Provider switches).
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { openRef } from '../lib/open.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { chat, shownPath } from './layoutFixtures.js';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import type { HostAccountSummary, WireEvent } from '@patch/wire';
 import { OutOfUsageBanner } from '../components/OutOfUsageBanner.js';
@@ -57,11 +60,9 @@ const setShared = (claude: string[], codex: string[]): void =>
   });
 
 const sent: WireEvent[] = [];
-function Where(): ReactElement {
-  const loc = useLocation();
-  return <span data-testid="where">{loc.pathname + loc.search}</span>;
-}
 const renderBanner = (model = 'claude-opus-5'): void => {
+  useLayoutStore.getState()._reset();
+  openRef(chat('c1'));
   render(
     <MemoryRouter initialEntries={['/chats/c1']}>
       <Routes>
@@ -70,7 +71,6 @@ const renderBanner = (model = 'claude-opus-5'): void => {
           element={
             <>
               <OutOfUsageBanner hostId="h" model={model} chatId="c1" />
-              <Where />
             </>
           }
         />
@@ -124,9 +124,7 @@ describe('OutOfUsageBanner — Change provider', () => {
     expect(options.map((o) => o.textContent)).toEqual(['ChatGPT']);
     fireEvent.click(options[0]!);
     expect(continueChat).toHaveBeenCalledWith('c1', { model: 'openai/gpt-5' });
-    await waitFor(() =>
-      expect(screen.getByTestId('where').textContent).toBe('/chats/new?draft=draft-linked-2'),
-    );
+    await vi.waitFor(() => expect(shownPath()).toBe('/chats/new?draft=draft-linked-2'));
     // Nothing is sent to the host: the spent chat stays as it is.
     expect(sent).toEqual([]);
   });

@@ -26,7 +26,8 @@ import { ExternalLink, GitFork, PanelRight } from 'lucide-react';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { resolvePane, useLayoutStore } from '../stores/layoutStore.js';
+import { focusedRef } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import type { PendingPermission } from '../stores/types.js';
 import {
   useSideThreadsStore,
@@ -106,9 +107,8 @@ export function SideThreadsReconciler(): null {
   const closePanel = useSideThreadsStore((s) => s.closePanel);
   // The chat tab in focus, or null when the focused tab is not a chat.
   const focusedChatId = useLayoutStore((s) => {
-    const pane = resolvePane(s.root, s.activePaneId);
-    const tab = pane.tabs.find((t) => t.id === pane.activeTabId);
-    return tab?.descriptor.kind === 'chat' ? tab.descriptor.chatId : null;
+    const ref = focusedRef(s);
+    return ref?.kind === 'chat' ? ref.chatId : null;
   });
   // A docked panel belongs to its chat's tab: moving to another chat or a new
   // one closes it, rather than leaving a stale open flag that makes it pop

@@ -1165,20 +1165,20 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: calc(100% - 12px);
   height: 32px;
   margin: 0 6px;
+  border: 0;
   border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--ink-3);
+  cursor: pointer;
 }
 .mini-row:hover {
   background: var(--bg-soft);
 }
 .mini-batch {
-  width: calc(100% - 12px);
-  border: 0;
-  background: transparent;
   color: var(--accent);
-  cursor: pointer;
 }
 .mini-row.active {
   background: var(--accent-tint, var(--bg-soft));

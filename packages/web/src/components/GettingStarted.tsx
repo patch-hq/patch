@@ -7,7 +7,6 @@
 import type { JSX } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { guideStepTitle, type GuideStepId } from '../lib/guide.js';
 import { openFeatureSetup } from '../lib/featureSetup.js';
@@ -16,6 +15,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { CloseIcon } from './icons.js';
 import { errorCopy } from '@patch/wire';
+import { openPath } from '../lib/open.js';
 
 export function GettingStartedCard(): JSX.Element | null {
   // The live readings behind the steps are only taken while the card can show.
@@ -175,11 +175,10 @@ function GuideStepRow({
   onDrop: () => void;
   onClose: () => void;
 }): JSX.Element {
-  const navigate = useNavigate();
   const go = (): void => {
     onClose();
     if (id === 'dictation') openFeatureSetup('dictation');
-    else if (to) navigate(to);
+    else if (to) openPath(to);
   };
   return (
     <div className="gs-row" data-testid={`guide-${id}`} data-done={done ? 'true' : undefined}>

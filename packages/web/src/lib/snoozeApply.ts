@@ -1,13 +1,12 @@
 // Applying a snooze (spec/04 § Snooze, spec/14 § Snooze sheet): the absolute
 // wake time is resolved by the caller at confirm time; each chat flips
-// optimistically, reverts with a toast if the host refuses, and the open chat
-// moves on the way archive does. Undo puts every chat's previous wake time back.
+// optimistically, reverts with a toast if the host refuses, and its tabs close
+// the way archive's do. Undo puts every chat's previous wake time back.
 
-import type { NavigateFunction } from 'react-router-dom';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import { navigateAfterArchive } from './archiveNav.js';
+import { closeChatTabs } from './closeChatTabs.js';
 import { SNOOZE_UNTIL_COMPLETE, isSnoozeUntilComplete, errorCopy } from '@patch/wire';
 import { formatWakeAt } from './snoozePresets.js';
 import { deriveChatTitle } from './chatTitle.js';
@@ -33,21 +32,15 @@ export function applySnooze(opts: {
   /** The chat's or project's name, for the toast. */
   name: string;
   isProject: boolean;
-  navigate: NavigateFunction;
 }): void {
-  const { targets, until, name, isProject, navigate } = opts;
+  const { targets, until, name, isProject } = opts;
   const store = useChatStore.getState();
   const ui = useUiStore.getState();
   const setId = newSnoozeSetId();
   const running = targets.filter((c) => isRunning(c)).length;
   const previous = new Map(targets.map((c) => [c.chatId, c.snoozedUntil]));
 
-  // Snoozing takes the chats off the list, so move on like archive does —
-  // resolved before the flip, while they are still in the list.
-  navigateAfterArchive(
-    navigate,
-    targets.map((c) => c.chatId),
-  );
+  closeChatTabs(targets.map((c) => c.chatId));
   for (const c of targets) store.patchRow(c.chatId, { snoozedUntil: until });
   const revert = (c: ChatRow, e: Error): void => {
     useChatStore.getState().patchRow(c.chatId, { snoozedUntil: previous.get(c.chatId) ?? null });
@@ -97,7 +90,7 @@ export function applySnooze(opts: {
  * agents running, which wait for those; any other is offered a drafted goal first, because the
  * goal is what brings the chat back.
  */
-export function snoozeUntilComplete(row: ChatRow, navigate: NavigateFunction): void {
+export function snoozeUntilComplete(row: ChatRow): void {
   if (row.goal === null && !isRunning(row) && !((row.runningAgents ?? 0) > 0)) {
     useUiStore.getState().openGoalDraftSnooze(row.chatId);
     return;
@@ -107,6 +100,5 @@ export function snoozeUntilComplete(row: ChatRow, navigate: NavigateFunction): v
     until: SNOOZE_UNTIL_COMPLETE,
     name: stripMarkdown(deriveChatTitle(row.name ?? null)),
     isProject: false,
-    navigate,
   });
 }
