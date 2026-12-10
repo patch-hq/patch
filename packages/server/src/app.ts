@@ -221,7 +221,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
   const artifacts = buildArtifactsArea(app, core);
   buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });
-  buildAccountsArea(app, opts, core, { settings, hub });
+  buildAccountsArea(app, opts, core, { settings });
   const issueFiler = buildSupportArea(app, core, logging);
   buildAuthArea(app, opts, core, {
     hub,
