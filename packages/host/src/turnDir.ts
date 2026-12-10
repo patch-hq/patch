@@ -116,8 +116,14 @@ export function isAlive(pid: number): boolean {
   }
 }
 
+/** Runners started by the host build before `out.jsonl` was the source of truth; they only ever finish the turns they are in. */
+export const ATTACH_RUNNER_PROTOCOL = 1;
+
 /** The runner protocols this host can talk to. */
-export const SUPPORTED_RUNNER_PROTOCOLS: readonly number[] = [RUNNER_PROTOCOL];
+export const SUPPORTED_RUNNER_PROTOCOLS: readonly number[] = [
+  ATTACH_RUNNER_PROTOCOL,
+  RUNNER_PROTOCOL,
+];
 
 /**
  * Whether `runner.json` was written before the machine last booted. A reboot

@@ -21,7 +21,7 @@ export interface OutRead {
  */
 export class OutReader {
   private fd: number | undefined;
-  private offset = 0;
+  offset = 0;
   private pending = Buffer.alloc(0);
   private readonly chunk = Buffer.allocUnsafe(READ_BYTES);
 

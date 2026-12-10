@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -17,6 +18,7 @@ import {
 import { tmpdir, uptime } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import {
@@ -461,6 +463,62 @@ describe('runner protocol version', () => {
     writeFileSync(join(dir, 's'), '');
     expect(inspectTurn(cfg, 'p2')?.protocol).toBe(1);
   });
+
+  it('reattaches to a protocol-1 runner, which only sends frames to a client that attached', async () => {
+    const { cfg, cwd } = fresh();
+    const dir = join(cfg.turnsDir, 'p4');
+    mkdirSync(dir, { recursive: true });
+    const say = (o: unknown): string => `${JSON.stringify(o)}\n`;
+    writeFileSync(join(dir, 'turn.json'), JSON.stringify({ chatId: 'p4', localId: 'Lp4' }));
+    writeFileSync(join(dir, 'runner.json'), JSON.stringify({ pid: process.pid, claudePid: null }));
+    writeFileSync(
+      join(dir, 'out.jsonl'),
+      say({
+        type: 'control_response',
+        response: { subtype: 'success', request_id: 'r1', response: {} },
+      }) + say({ type: 'assistant', text: 'a1' }),
+    );
+    const attached: Array<{ t: string; from: number }> = [];
+    const server = createServer((sock) => {
+      sock.on('data', (chunk) => {
+        const frame = JSON.parse(String(chunk).split('\n')[0] as string) as {
+          t: string;
+          from: number;
+        };
+        attached.push(frame);
+        const finish = async (): Promise<void> => {
+          await sleep(100);
+          appendFileSync(join(dir, 'out.jsonl'), say({ type: 'assistant', text: 'a2' }));
+          sock.write(say({ t: 'out', line: 'a2', end: 0 }));
+          await sleep(100);
+          appendFileSync(join(dir, 'out.jsonl'), say({ type: 'result', text: 'done' }));
+          writeFileSync(join(dir, 'exit.json'), JSON.stringify({ code: 0, signal: null }));
+          sock.end(say({ t: 'exit', code: 0, signal: null }));
+        };
+        void finish();
+      });
+    });
+    await new Promise<void>((r) => server.listen(join(dir, 's'), r));
+    try {
+      const turn = new DurableTurn({
+        config: cfg,
+        chatId: 'p4',
+        localId: 'Lp4',
+        attach: { consumed: null },
+        log,
+      });
+      const d = drive(turn.spawn({ ...spawnOpts, cwd }));
+      d.send(initialize('NEW'));
+      d.send(prompt);
+      await d.exited;
+      expect(attached).toEqual([{ t: 'attach', from: 0 }]);
+      expect(texts(d.lines)).toEqual(['a1', 'a2']);
+      expect(d.lines.some((l) => l['type'] === 'result')).toBe(true);
+      turn.release();
+    } finally {
+      server.close();
+    }
+  }, 30000);
 
   it('refuses, loudly, to reattach to a runner speaking a protocol it does not know', () => {
     const { cfg, cwd } = fresh();
