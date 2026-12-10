@@ -332,7 +332,7 @@ function startSession(
   );
 }
 
-function sendPcm(ws: WebSocket, samples = 480): void {
+function sendPcm(ws: WebSocket, samples = 3840): void {
   ws.send(encodeAudio({ type: 'audio.pcm16', ts: Date.now(), sampleRate: 16000, samples }));
   const pcm = new Int16Array(samples);
   for (let i = 0; i < samples; i++) pcm[i] = Math.round(6000 * Math.sin(i / 6));
