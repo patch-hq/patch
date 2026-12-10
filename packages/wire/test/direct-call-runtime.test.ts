@@ -34,7 +34,11 @@ function fakeVad(): DirectVad & { resets: number } {
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function harness(over: Partial<DirectCallEngines> = {}, detectTurns = true) {
+function harness(
+  over: Partial<DirectCallEngines> = {},
+  detectTurns = true,
+  extra: { turnComplete?: number } = {},
+) {
   const sent: string[] = [];
   const statuses: DirectCallStatus[] = [];
   const played: string[] = [];
@@ -68,8 +72,8 @@ function harness(over: Partial<DirectCallEngines> = {}, detectTurns = true) {
     engines,
     {
       sendTurn: async (t) => void sent.push(t),
-      longPauseMs: 3000,
       detectTurns,
+      ...extra,
       now: () => 1000,
     },
     (s) => statuses.push(s),
@@ -91,31 +95,67 @@ describe('direct call runtime', () => {
     expect(h.sent).toEqual(['hello there friend']);
   });
 
-  it('an unfinished verdict keeps listening; the long pause ends it anyway', async () => {
-    const h = harness({ turn: { label: 'Smart Turn', probability: async () => 0.1 } });
+  it('Smart Turn is asked at Silero’s stop of speech, with no fixed wait', async () => {
+    const h = harness();
     h.quiet(200);
     h.say(1500);
-    h.quiet(800);
-    await flush();
-    expect(h.sent).toEqual([]);
-    h.quiet(2500);
+    h.quiet(160); // barely more than Silero's 100 ms
     await flush();
     await flush();
+    expect(h.engines.turn.probability).toHaveBeenCalledTimes(1);
     expect(h.sent).toEqual(['hello there friend']);
   });
 
-  it('with detection off only the long pause decides', async () => {
-    const h = harness({}, false);
+  it('an unfinished verdict keeps listening, however long the quiet; the next stop asks again', async () => {
+    const answers = [0.1, 0.9];
+    const probability = vi.fn(async () => answers.shift() ?? 0.9);
+    const h = harness({ turn: { label: 'Smart Turn', probability } });
     h.quiet(200);
     h.say(1500);
-    h.quiet(1000);
+    h.quiet(60_000);
     await flush();
-    expect(h.engines.turn.probability).not.toHaveBeenCalled();
+    expect(probability).toHaveBeenCalledTimes(1);
     expect(h.sent).toEqual([]);
-    h.quiet(2200);
+    h.say(1000);
+    h.quiet(300);
     await flush();
     await flush();
+    expect(probability).toHaveBeenCalledTimes(2);
     expect(h.sent).toEqual(['hello there friend']);
+    // Both stretches of speech were in the one utterance that was read.
+    const read = (h.engines.stt.transcribe as ReturnType<typeof vi.fn>).mock
+      .calls[0]![0] as Int16Array;
+    expect(read.length).toBeGreaterThan(RATE * 2.5);
+  });
+
+  it('an utterance is not cut at two minutes', async () => {
+    const h = harness({ turn: { label: 'Smart Turn', probability: async () => 0.1 } });
+    h.quiet(200);
+    for (let i = 0; i < 13; i++) h.say(10_000);
+    h.quiet(300);
+    await flush();
+    expect(h.sent).toEqual([]);
+    expect(h.engines.stt.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('the finished threshold is the setting: 0.6 finishes at a threshold of 0.5 and not 0.7', async () => {
+    const at = async (turnComplete: number) => {
+      const h = harness({ turn: { label: 'Smart Turn', probability: async () => 0.6 } }, true, {
+        turnComplete,
+      });
+      h.quiet(200);
+      h.say(1000);
+      h.quiet(300);
+      await flush();
+      await flush();
+      return h.sent;
+    };
+    expect(await at(0.5)).toEqual(['hello there friend']);
+    expect(await at(0.7)).toEqual([]);
+  });
+
+  it('with Smart Turn off a call does not start, and says why', () => {
+    expect(() => harness({}, false)).toThrow(/Smart Turn is switched off/);
   });
 
   it('utterances are sent in the order spoken even when reads finish out of order', async () => {
@@ -222,7 +262,6 @@ describe('direct call runtime', () => {
         sendTurn: async () => {
           clock += 100;
         },
-        longPauseMs: 3000,
         detectTurns: true,
         now: () => clock,
         onTiming: (l) => lines.push(l),
@@ -850,7 +889,7 @@ describe('cloud speech streamed to the device', () => {
         player: player().stream,
       },
     });
-    const h = harness({ tts }, false);
+    const h = harness({ tts });
     h.call.agentText(0, 'Hello there.', true);
     await flush();
     await flush();
@@ -877,8 +916,7 @@ describe('cloud speech streamed to the device', () => {
       { ...harness().engines, tts },
       {
         sendTurn: async () => {},
-        longPauseMs: 3000,
-        detectTurns: false,
+        detectTurns: true,
         now: () => clock,
         onTiming: (l) => lines.push(l),
       },

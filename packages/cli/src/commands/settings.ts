@@ -307,6 +307,7 @@ const SETTING_KEYS: Record<string, string> = {
   'turn-detection': 'dictationTurnDetection',
   'direct-call-vad-threshold': 'directCallVadThreshold',
   'direct-call-min-speech': 'directCallMinSpeechMs',
+  'direct-call-turn-complete': 'directCallTurnComplete',
   memory: 'harnessMemoryEnabled',
   'small-job-models': 'smallJobModels',
   'call-mode': 'callMode',

@@ -1,98 +1,149 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createVadSegmenter, type Utterance } from '../src/vad-segmenter.js';
 import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../src/events.js';
+import { directCallTurnComplete } from '../src/smart-turn.js';
 import { createSileroStepper, directCallVadSettings, SILERO_WINDOW } from '../src/silero-vad.js';
 
 const W = SILERO_WINDOW;
 const win = (v = 1): Int16Array => new Int16Array(W).fill(v);
-/** Feed `n` windows with probability `p`; returns any utterance that finished. */
-function feed(seg: ReturnType<typeof createVadSegmenter>, n: number, p: number): Utterance[] {
-  const out: Utterance[] = [];
-  for (let i = 0; i < n; i++) {
-    const u = seg.push(win(p > 0.3 ? 7 : 0), p);
-    if (u) out.push(u);
-  }
-  return out;
+/** A segmenter that records each stop of speech and, when `finished`, ends the utterance at it. */
+function make(opts: { threshold?: number; minSpeechMs?: number; finished?: boolean } = {}) {
+  const pauses: number[] = [];
+  const cuts: Utterance[] = [];
+  const seg = createVadSegmenter({
+    ...(opts.threshold === undefined ? {} : { threshold: opts.threshold }),
+    ...(opts.minSpeechMs === undefined ? {} : { minSpeechMs: opts.minSpeechMs }),
+    onPause: (_pcm, seq) => {
+      pauses.push(seq);
+      if (opts.finished) {
+        const u = seg.cut(seq);
+        if (u) cuts.push(u);
+      }
+    },
+  });
+  return { seg, pauses, cuts };
+}
+/** Feed `n` windows with probability `p`. */
+function feed(seg: ReturnType<typeof createVadSegmenter>, n: number, p: number): void {
+  for (let i = 0; i < n; i++) seg.push(win(p > 0.3 ? 7 : 0), p);
 }
 // 32 ms per window.
 const ms = (m: number): number => Math.ceil(m / 32);
 
 describe('VAD segmenter', () => {
   it('speech is what the model says: loud audio with a low probability is not speech', () => {
-    const seg = createVadSegmenter({ silenceMs: 1000 });
-    expect(feed(seg, ms(3000), 0.1)).toEqual([]);
+    const { seg, pauses } = make();
+    feed(seg, ms(3000), 0.1);
+    expect(pauses).toEqual([]);
     expect(seg.speaking).toBe(false);
   });
 
-  it('an utterance runs from speech to the long quiet, with the speech length', () => {
-    const seg = createVadSegmenter({ silenceMs: 640 });
+  it('nothing ends an utterance but the caller: no quiet timeout, no maximum length', () => {
+    const { seg, pauses } = make();
+    feed(seg, 5, 0.01);
+    feed(seg, ms(150_000), 0.9); // well past two minutes
+    expect(seg.speaking).toBe(true);
+    feed(seg, ms(60_000), 0.01); // a minute of quiet
+    expect(pauses).toHaveLength(1);
+    expect(seg.speaking).toBe(true);
+    const u = seg.cut(pauses[0]!);
+    expect(u!.speechMs).toBeGreaterThanOrEqual(150_000);
+    expect(seg.speaking).toBe(false);
+  });
+
+  it('asks at Silero’s own stop of speech (100 ms of quiet), not after a fixed longer wait', () => {
+    const { seg, pauses } = make();
+    feed(seg, ms(1000), 0.9);
+    feed(seg, ms(100) - 1, 0.01);
+    expect(pauses).toEqual([]);
+    feed(seg, 1, 0.01);
+    expect(pauses).toHaveLength(1);
+  });
+
+  it('the pause holds what was heard, with the speech length', () => {
+    const { seg, cuts } = make({ finished: true });
     feed(seg, 5, 0.01);
     feed(seg, ms(1000), 0.9);
     expect(seg.speaking).toBe(true);
-    const done = feed(seg, ms(640), 0.01);
-    expect(done).toHaveLength(1);
-    expect(done[0]!.speechMs).toBeGreaterThanOrEqual(1000);
-    expect(done[0]!.speechMs).toBeLessThan(1100);
+    feed(seg, ms(200), 0.01);
+    expect(cuts).toHaveLength(1);
+    expect(cuts[0]!.speechMs).toBeGreaterThanOrEqual(1000);
+    expect(cuts[0]!.speechMs).toBeLessThan(1100);
     expect(seg.speaking).toBe(false);
+  });
+
+  it('keeps only Silero’s 30 ms speech pad before the speech, no longer lead-in', () => {
+    const { seg, cuts } = make({ finished: true });
+    feed(seg, ms(2000), 0.01); // long quiet before
+    feed(seg, ms(500), 0.9);
+    feed(seg, ms(200), 0.01);
+    // 1 pad window + the speech + the quiet that ended it.
+    const windows = cuts[0]!.pcm.length / W;
+    expect(windows).toBeLessThanOrEqual(1 + ms(500) + ms(100) + 1);
   });
 
   it('the threshold is the setting: 0.6 is speech at 0.5 and not at 0.7', () => {
-    const low = createVadSegmenter({ silenceMs: 640, threshold: 0.5 });
-    feed(low, ms(500), 0.6);
-    expect(low.speaking).toBe(true);
-    const high = createVadSegmenter({ silenceMs: 640, threshold: 0.7 });
-    feed(high, ms(500), 0.6);
-    expect(high.speaking).toBe(false);
+    const low = make({ threshold: 0.5 });
+    feed(low.seg, ms(500), 0.6);
+    expect(low.seg.speaking).toBe(true);
+    const high = make({ threshold: 0.7 });
+    feed(high.seg, ms(500), 0.6);
+    expect(high.seg.speaking).toBe(false);
   });
 
   it('speech shorter than the minimum is dropped once it stops, and never counts as speaking', () => {
-    const seg = createVadSegmenter({ silenceMs: 10_000, minSpeechMs: 250 });
+    const { seg, pauses, cuts } = make({ minSpeechMs: 250, finished: true });
     feed(seg, 4, 0.9); // 128 ms
     expect(seg.speaking).toBe(false);
     feed(seg, 10, 0.01);
+    expect(pauses).toEqual([]);
     // The click is gone: what follows starts afresh and is not glued to it.
     feed(seg, ms(300), 0.9);
     expect(seg.speaking).toBe(true);
-    const done = feed(seg, ms(10_000), 0.01);
-    expect(done).toHaveLength(1);
-    expect(done[0]!.speechMs).toBeLessThan(400);
+    feed(seg, ms(200), 0.01);
+    expect(cuts).toHaveLength(1);
+    expect(cuts[0]!.speechMs).toBeLessThan(400);
   });
 
   it('the minimum speech is the setting', () => {
-    const seg = createVadSegmenter({ silenceMs: 10_000, minSpeechMs: 100 });
+    const { seg } = make({ minSpeechMs: 100 });
     feed(seg, 4, 0.9);
     expect(seg.speaking).toBe(true);
   });
 
   it('a dip between the thresholds does not count as quiet; one under it does', () => {
-    const seg = createVadSegmenter({ silenceMs: 640 });
+    const { seg, pauses } = make();
     feed(seg, ms(600), 0.9);
-    expect(feed(seg, ms(5000), 0.4)).toEqual([]);
-    expect(feed(seg, ms(640), 0.1)).toHaveLength(1);
+    feed(seg, ms(5000), 0.4);
+    expect(pauses).toEqual([]);
+    feed(seg, ms(200), 0.1);
+    expect(pauses).toHaveLength(1);
   });
 
-  it('asks at a short quiet whether the speaker has finished, once, and cut ends it', () => {
-    const pauses: number[] = [];
-    const seg = createVadSegmenter({
-      silenceMs: 10_000,
-      pauseMs: 640,
-      onPause: (_pcm, seq) => pauses.push(seq),
-    });
+  it('asks once per stop of speech, and cut ends it', () => {
+    const { seg, pauses } = make();
     feed(seg, ms(600), 0.9);
     feed(seg, ms(2000), 0.01);
     expect(pauses).toHaveLength(1);
-    const u = seg.cut(pauses[0]!);
-    expect(u).not.toBeNull();
+    expect(seg.cut(pauses[0]!)).not.toBeNull();
     expect(seg.speaking).toBe(false);
   });
 
+  it('not finished: keeps listening and the next stop of speech asks again, with everything so far', () => {
+    const { seg, pauses } = make();
+    feed(seg, ms(600), 0.9);
+    feed(seg, ms(300), 0.01);
+    feed(seg, ms(600), 0.9);
+    feed(seg, ms(300), 0.01);
+    expect(pauses).toHaveLength(2);
+    expect(pauses[1]).toBeGreaterThan(pauses[0]!);
+    expect(seg.speaking).toBe(true);
+    const u = seg.cut(pauses[1]!);
+    expect(u!.speechMs).toBeGreaterThanOrEqual(1200);
+  });
+
   it('a late verdict does not cut speech that resumed', () => {
-    const pauses: number[] = [];
-    const seg = createVadSegmenter({
-      silenceMs: 10_000,
-      pauseMs: 640,
-      onPause: (_pcm, seq) => pauses.push(seq),
-    });
+    const { seg, pauses } = make();
     feed(seg, ms(600), 0.9);
     feed(seg, ms(700), 0.01);
     feed(seg, 3, 0.9);
@@ -101,7 +152,7 @@ describe('VAD segmenter', () => {
   });
 
   it('flush ends what was heard; nothing heard is null', () => {
-    const seg = createVadSegmenter({ silenceMs: 10_000 });
+    const { seg } = make();
     expect(seg.flush()).toBeNull();
     feed(seg, ms(600), 0.9);
     expect(seg.flush()).not.toBeNull();
@@ -162,5 +213,15 @@ describe('direct-call speech preferences on the wire', () => {
     expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
     expect(SharedSettings.safeParse({ ...set, directCallVadThreshold: 1.5 }).success).toBe(false);
     expect(SharedSettings.safeParse({ ...set, directCallMinSpeechMs: 0 }).success).toBe(false);
+  });
+
+  it('the finished threshold: absent is Smart Turn’s 0.5, it round-trips, and out-of-range is refused', () => {
+    expect(DEFAULT_SHARED_SETTINGS.directCallTurnComplete).toBeUndefined();
+    expect(directCallTurnComplete({})).toBe(0.5);
+    expect(directCallTurnComplete({ directCallTurnComplete: 0.7 })).toBe(0.7);
+    const set = { ...DEFAULT_SHARED_SETTINGS, directCallTurnComplete: 0.7 };
+    expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
+    expect(SharedSettings.safeParse({ ...set, directCallTurnComplete: 0.95 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, directCallTurnComplete: 0 }).success).toBe(false);
   });
 });

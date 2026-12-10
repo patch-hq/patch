@@ -7,6 +7,11 @@
 //   the quiet count alone); `minSpeechMs` of speech makes it real, and a stretch
 //   that never got there is dropped once speech has stopped for `MIN_SILENCE_MS`.
 //
+// Speech that has stopped for `MIN_SILENCE_MS` (Silero's own end of a speech
+// segment) calls `onPause` with the utterance so far; nothing else ends an
+// utterance except the caller, through `cut` or `flush`. There is no longer
+// quiet timeout and no maximum length.
+//
 // Time is counted in windows of 512 samples (32 ms), never wall-clock.
 
 import {
@@ -21,19 +26,15 @@ export interface VadSegmenterOptions {
   threshold?: number;
   /** Speech shorter than this is not an utterance (and does not stop a reply being read). */
   minSpeechMs?: number;
-  /** Quiet this long after speech ends the utterance. */
-  silenceMs: number;
-  /** An utterance still running at this length is flushed anyway. */
-  maxUtteranceMs?: number;
   /**
-   * A shorter quiet after speech at which to ask whether the speaker has
-   * finished. Fires `onPause` once per quiet stretch with the utterance so far.
+   * Silero has stopped hearing speech (`MIN_SILENCE_MS` of quiet after it).
+   * Fires once per stretch of quiet with the utterance so far; the caller
+   * decides whether it is finished and, if so, ends it with `cut(seq)`.
    */
-  pauseMs?: number;
-  onPause?: (pcm: Int16Array, seq: number) => void;
+  onPause: (pcm: Int16Array, seq: number) => void;
 }
 
-/** Silero's `min_silence_duration_ms` default: speech that never reached `minSpeechMs` is dropped after this much quiet. */
+/** Silero's `min_silence_duration_ms` default: speech has stopped after this much quiet, and speech that never reached `minSpeechMs` is dropped. */
 export const MIN_SILENCE_MS = 100;
 /** Silero's `speech_pad_ms` default: audio kept either side of the speech. */
 export const SPEECH_PAD_MS = 30;
@@ -46,7 +47,7 @@ export interface Utterance {
 
 export interface VadSegmenter {
   /** Feed the next 512-sample window and the model's probability for it. */
-  push(window: Int16Array, probability: number): Utterance | null;
+  push(window: Int16Array, probability: number): void;
   /** True once the speech has lasted `minSpeechMs`, until the utterance ends. */
   readonly speaking: boolean;
   /** End the utterance now, unless speech has been heard since the pause numbered `seq`. */
@@ -74,9 +75,6 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   const minSpeechWindows = Math.ceil((opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS) / w);
   const minSilenceWindows = Math.ceil(MIN_SILENCE_MS / w);
   const padWindows = Math.ceil(SPEECH_PAD_MS / w);
-  const silenceWindows = Math.ceil(opts.silenceMs / w);
-  const maxWindows = Math.ceil((opts.maxUtteranceMs ?? 120_000) / w);
-  const pauseWindows = opts.pauseMs === undefined ? Infinity : Math.ceil(opts.pauseMs / w);
 
   let pad: Int16Array[] = [];
   let chunks: Int16Array[] = [];
@@ -118,7 +116,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
         if (!isSpeech) {
           pad.push(window);
           if (pad.length > padWindows) pad.shift();
-          return null;
+          return;
         }
         active = true;
         chunks = pad;
@@ -136,14 +134,12 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
       }
       if (!confirmed && quiet >= minSilenceWindows) {
         reset();
-        return null;
+        return;
       }
-      if (quiet >= silenceWindows || chunks.length >= maxWindows) return finish();
-      if (confirmed && !paused && quiet >= pauseWindows) {
+      if (confirmed && !paused && quiet >= minSilenceWindows) {
         paused = true;
-        opts.onPause?.(concat(chunks), heard);
+        opts.onPause(concat(chunks), heard);
       }
-      return null;
     },
   };
 }

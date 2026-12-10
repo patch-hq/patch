@@ -43,7 +43,7 @@ import {
   type DirectVad,
   type PreparedSpeech,
 } from '@patch/wire/direct-call-runtime';
-import { SMART_TURN_MODEL } from '@patch/wire/smart-turn';
+import { directCallTurnComplete, SMART_TURN_MODEL } from '@patch/wire/smart-turn';
 import { directCallVadSettings, SILERO_VAD_LABEL, SILERO_VAD_MODEL } from '@patch/wire/silero-vad';
 import { api } from '../api/rest';
 import { apiUrl } from '../config';
@@ -450,8 +450,8 @@ async function openLine(spec: Spec): Promise<void> {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });
         },
-        longPauseMs: prefs.dictationPauseSeconds * 1000,
         detectTurns: prefs.dictationTurnDetection,
+        turnComplete: directCallTurnComplete(prefs),
         ...speechSettings(prefs),
       },
       (status) => useVoiceStore.getState().setDirectStatus(status),
