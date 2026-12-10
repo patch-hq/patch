@@ -14493,15 +14493,32 @@ input.browse-filter {
    window like the title bar it replaces — with its buttons punched back out. */
 .overlay-titlebar .voice-bar {
   padding-left: var(--overlay-titlebar-inset);
-  /* The bar's first row sits on the lights' centre-line, like the brand row:
-     a 28px row whose top is 14px above that line. */
-  padding-top: calc(var(--overlay-titlebar-lights-centre) - 14px);
+  /* The bar is as tall as the lights need and no taller: its one row is 22px and
+     centred on the lights' centre-line, so its top is 11px above that line, and
+     nothing is below the row. */
+  padding-top: calc(var(--overlay-titlebar-lights-centre) - 11px);
+  padding-bottom: 0;
+  gap: 0;
   min-height: calc(var(--overlay-titlebar-lights-bottom) + 3px);
   justify-content: flex-start;
   -webkit-app-region: drag;
 }
 .overlay-titlebar .voice-bar > .vb-row:first-child {
-  min-height: 28px;
+  min-height: 22px;
+}
+.overlay-titlebar .voice-bar .vb-action {
+  width: 22px;
+  height: 22px;
+}
+.overlay-titlebar .voice-bar .vb-wave {
+  height: 14px;
+}
+.overlay-titlebar .voice-bar .vb-line {
+  align-items: center;
+}
+/* A note under the row (a warning, the hands-free word) keeps its own breathing room. */
+.overlay-titlebar .voice-bar .vb-note {
+  padding: 2px 0 6px;
 }
 .overlay-titlebar .voice-bar button {
   -webkit-app-region: no-drag;
