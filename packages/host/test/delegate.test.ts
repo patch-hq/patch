@@ -33,7 +33,6 @@ function setup(extra: Record<string, unknown> = {}) {
   const sdk = createMockSdkBackend();
   let id = 0;
   const daemon = new Daemon({
-    delegateOrphanSweepMs: 20,
     hostId: 'd1',
     metaStore,
     sdkBackend: sdk,
@@ -76,61 +75,6 @@ function shownRunning(events: WireEvent[], chatId: string) {
 }
 
 describe('patch_delegate', () => {
-  it('fails a subagent to its parent when its session ends without reporting', async () => {
-    const { daemon, sdk, events, folder } = setup();
-    const parentChatId = await daemon.spawner.spawn({ folder });
-    // The end-of-turn hook never runs: the session died.
-    daemon.delegates.onTurnSettled = () => {};
-    sdk.enqueue([{ type: 'assistant', content: 'partial' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
-    await flushUntil(() =>
-      messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${id}] FAILED`)),
-    );
-    expect(
-      messagesOn(events, parentChatId).find((m) => m.content.includes('FAILED'))!.content,
-    ).toContain('the session ended without returning a result');
-  });
-
-  it('does not fail a subagent while the restart that may reattach its runner has not decided', async () => {
-    const { daemon, sdk, events, folder } = setup();
-    const parentChatId = await daemon.spawner.spawn({ folder });
-    daemon.delegates.onTurnSettled = () => {};
-    sdk.enqueue([{ type: 'assistant', content: 'partial' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
-    // Start-up found the child's runner on disk and is waiting for `host.reconciled`.
-    daemon.startup.awaitingRecovery.add(id);
-    await new Promise((r) => setTimeout(r, 400));
-    const failed = (): boolean =>
-      messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${id}] FAILED`));
-    expect(failed(), 'sweeps run while the restart is undecided').toBe(false);
-    // Restart-resume decided and nothing carried the turn on: now it is gone, and said once.
-    daemon.startup.awaitingRecovery.delete(id);
-    await flushUntil(failed);
-    expect(
-      messagesOn(events, parentChatId).filter(
-        (m) => m.role === 'user' && m.content.includes(`agent ${id}] FAILED`),
-      ),
-    ).toHaveLength(1);
-  });
-
-  it('does not fail a subagent on sightings straddling a host sleep', async () => {
-    let clock = 1_700_000_000_000;
-    const { daemon, sdk, events, folder } = setup({ now: () => clock });
-    const parentChatId = await daemon.spawner.spawn({ folder });
-    daemon.delegates.onTurnSettled = () => {};
-    sdk.enqueue([{ type: 'assistant', content: 'partial' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
-    // Every sweep tick sees a clock that jumped hours: the host was asleep.
-    const timer = setInterval(() => {
-      clock += 3 * 60 * 60 * 1000;
-    }, 5);
-    await new Promise((r) => setTimeout(r, 400));
-    clearInterval(timer);
-    expect(
-      messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${id}] FAILED`)),
-    ).toBe(false);
-  });
-
   it("runs a child on the parent's pinned account, and leaves an unpinned parent's child automatic", async () => {
     const { daemon, sdk, folder } = setup();
     const spawned: Array<{ preferredAccountId?: string; subagent?: unknown }> = [];
@@ -566,25 +510,6 @@ describe('patch_delegate', () => {
     expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'done' });
   });
 
-  it('a child idle on pending background work is reported to its parent as still waiting, once', async () => {
-    const { daemon, sdk, events, folder } = setup({ delegateIdleNoticeMs: 0 });
-    const parentChatId = await daemon.spawner.spawn({ folder });
-    const wake = (daemon as unknown as { wake: { peek(id: string): unknown } }).wake;
-    vi.spyOn(wake, 'peek').mockReturnValue({} as never);
-    sdk.enqueue([{ type: 'assistant', content: "I'll stop it and re-run" }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'long job' });
-    await flushUntil(() =>
-      messagesOn(events, parentChatId).some((m) => m.content.includes('STILL WAITING')),
-    );
-    await new Promise((r) => setTimeout(r, 200));
-    const notices = messagesOn(events, parentChatId).filter(
-      (m) => m.role === 'user' && m.content.includes('STILL WAITING'),
-    );
-    expect(notices).toHaveLength(1);
-    expect(notices[0]?.content).toContain("I'll stop it and re-run");
-    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'running' });
-  });
-
   it('does not deliver the same reply twice when a settled subagent is woken and says nothing new', async () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
@@ -777,20 +702,35 @@ describe('patch_delegate', () => {
     expect(await daemon.delegates.pause(parentChatId, id)).toBe(false);
   });
 
-  it('a paused agent is not failed as an orphan while it waits for the user', async () => {
-    const { daemon, events, folder } = setupHanging({ delegateOrphanSweepMs: 20 });
+  it('a running child that stays silent for hours is never failed', async () => {
+    let clock = 1_700_000_000_000;
+    const { daemon, events, folder } = setupHanging({ now: () => clock });
     const parentChatId = await daemon.spawner.spawn({ folder });
     const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
-    await new Promise((r) => setTimeout(r, 20));
-    await daemon.delegates.pause(parentChatId, id);
-    // Many orphan sweeps (every 20 ms here) pass with no turn running.
+    clock += 6 * 60 * 60 * 1000;
     await new Promise((r) => setTimeout(r, 200));
-    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({
-      status: 'running',
-      paused: true,
-    });
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'running' });
     expect(messagesOn(events, parentChatId)).toHaveLength(0);
     await daemon.delegates.stop(parentChatId, id);
+  });
+
+  it('a child whose process exits without a result reports turn_stopped to its parent at once', async () => {
+    const stopped: SdkBackend = {
+      async *run() {
+        yield { type: 'assistant', content: 'partial' } as never;
+      },
+    };
+    const { daemon, events, folder } = setup({ sdkBackend: stopped });
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
+    await flushUntil(() =>
+      messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${id}] FAILED`)),
+    );
+    expect(daemon.chatState.get(id)?.lastError?.code).toBe('turn_stopped');
+    expect(
+      messagesOn(events, parentChatId).find((m) => m.content.includes('FAILED'))!.content,
+    ).toContain('the agent stopped before finishing');
+    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'failed' });
   });
 
   it('indexes unsettled children, so the sweep and the start-up publish never walk every chat', async () => {

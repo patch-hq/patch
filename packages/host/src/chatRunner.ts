@@ -492,7 +492,6 @@ export class Daemon implements ChatContext {
     });
     this.snooze.dispose();
     this.startup.stop();
-    this.delegates.dispose();
     this.running.dispose();
     this.strays.dispose();
     this.parks.dispose();
