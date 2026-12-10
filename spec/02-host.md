@@ -119,10 +119,15 @@ again. A directory belonging to no owed turn is ended and removed, and a finishe
 turn's directory is removed. Until the host has done this for a chat (start-up
 work waits for the server's `host.reconciled`), a message, wake or job reaching
 that chat is queued behind the turn being reattached and runs after it; it never
-starts over it, since starting a turn retires whatever runner the chat has on disk. A runner with no host attached whose provider has
-been silent for 30 minutes ends it, so an orphaned turn finishes as failed
-instead of holding its chat running. An install never prunes a version folder a
-live runner started from.
+starts over it, and starting a turn over a live runner is an error, not a kill.
+The provider runs to completion whether or not a host is attached. The host reads
+what it said from the runner's `out.jsonl` by byte offset, the one record of the
+turn; the runner's socket carries only what the host says to it and a nudge that
+there is more to read. A turn is complete when the host has read the file to its
+end and `exit.json` exists. A turn that is complete with neither a `result` nor
+a final end-of-turn reply from the provider is reported as `turn_stopped`, with
+no message of Patch's own. An install never prunes a version folder a live runner
+started from.
 
 A Codex turn is no different. Its `codex app-server` process (one per turn) runs
 under the same runner, which records app-server's JSON-RPC lines in both

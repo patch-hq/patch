@@ -3,6 +3,7 @@ import type {
   ChatErrorEvent,
   LimitBehaviour,
   LimitNext,
+  ProviderError,
   TurnLimit,
 } from '@patch/wire';
 import { isAccountExhausted, parseLimitResetsAt } from '../accountFailover.js';
@@ -21,6 +22,8 @@ import type { ChatPart } from './context.js';
 import { turnKey } from '../turnControl.js';
 import type { TurnRun } from './turnRun.js';
 import { runnerAcknowledged } from '../providerAck.js';
+import { TurnStoppedError } from '../turnStopped.js';
+import { providerErrorOf, type TurnError } from '../providerError.js';
 
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
 const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
@@ -53,6 +56,7 @@ export interface FailureFacts {
 export type FailureAction =
   | { kind: 'history'; failure: Error }
   | { kind: 'stopped' }
+  | { kind: 'turnStopped' }
   | { kind: 'cutOff' }
   | { kind: 'failover'; failed: string | undefined; next: string }
   | {
@@ -82,6 +86,7 @@ export interface FailurePlan {
 export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
   if (f.historyFailure) return { action: { kind: 'history', failure: f.historyFailure } };
   if (f.stopStated) return { action: { kind: 'stopped' } };
+  if (err instanceof TurnStoppedError) return { action: { kind: 'turnStopped' } };
   if (f.sleptThrough()) return { action: { kind: 'cutOff' } };
   const { limit, errMsg, traits } = f;
   const retrySafe = traits.turnRetrySafe(err);
@@ -160,7 +165,7 @@ export type FailureHost = ChatPart<
 type LastError = ChatLastError;
 
 export interface FailureOutcome {
-  turnError: { code: ChatErrorCode; message: string } | undefined;
+  turnError: TurnError | undefined;
   naturalEnd?: 'cut-off';
 }
 
@@ -306,6 +311,8 @@ export class FailureHandler {
       case 'stopped':
         idle();
         return { turnError: undefined };
+      case 'turnStopped':
+        return this.turnStopped(chatId, turn);
       case 'cutOff':
         host.logger.warn(
           { chatId, errMsg },
@@ -421,12 +428,17 @@ export class FailureHandler {
     }));
   }
 
-  private emitError(turn: TurnRun, code: ChatErrorCode, message: string): ChatErrorEvent {
+  private emitError(
+    turn: TurnRun,
+    code: ChatErrorCode,
+    message: string,
+    provider?: ProviderError,
+  ): ChatErrorEvent {
     const { userMessageSeq: causeSeq } = turn;
     return {
       type: 'chat.error',
       chatId: turn.chatId,
-      error: { code, message },
+      error: { code, message, ...(provider ? { provider } : {}) },
       seq: turn.events.nextSeq(),
       ...(causeSeq !== undefined ? { causeSeq } : {}),
     };
@@ -467,8 +479,12 @@ export class FailureHandler {
     const detail: LastError = { code: 'sdk_error', message, at: now, outOfCredit: true };
     host.chatState.setLastError(chatId, detail);
     host.chatState.setActivity(chatId, 'errored');
+    const provider = providerErrorOf(
+      harnessTraitsForModel(host.chatState.get(chatId)?.model).backendId,
+      errMsg,
+    );
     if (resumeAt === undefined || resumeAt - now > LONG_CREDIT_WAIT_MS) {
-      turn.events.emit(this.emitError(turn, 'sdk_error', message));
+      turn.events.emit(this.emitError(turn, 'sdk_error', message, provider));
     }
     this.persistError(chatId, detail);
     host.emitState(chatId);
@@ -487,7 +503,19 @@ export class FailureHandler {
       );
       host.parks.armReset(chatId, resumeAt);
     }
-    return { turnError: { code: 'sdk_error', message } };
+    return { turnError: { code: 'sdk_error', message, provider } };
+  }
+
+  /** The agent's process ended with neither a result nor an error: said as the fact, with nothing retried. */
+  private turnStopped(chatId: string, turn: TurnRun): FailureOutcome {
+    const { host } = this;
+    const code = 'turn_stopped' as const;
+    this.recordError(chatId, { code, message: '', at: host.now() }, { status: 'errored' });
+    host.chatState.setActivity(chatId, 'errored');
+    host.emitState(chatId);
+    turn.events.emit(this.emitError(turn, code, ''));
+    host.logger.warn({ chatId }, 'the agent process ended without a result or an error');
+    return { turnError: { code, message: '' } };
   }
 
   /**
@@ -594,7 +622,8 @@ export class FailureHandler {
       at: host.now(),
       ...(blockedOnCredit ? { outOfCredit: true as const } : {}),
     };
-    const errorEvent = this.emitError(turn, code, message);
+    const provider = providerErrorOf(traits.backendId, errMsg);
+    const errorEvent = this.emitError(turn, code, message, provider);
     if (sessionInvalid) host.chatState.setLastError(chatId, detail);
     else this.recordError(chatId, detail);
     host.chatState.setActivity(chatId, 'errored');
@@ -615,6 +644,6 @@ export class FailureHandler {
         `failure matched no stated limit and no reset — transient (${classifyFailure(errMsg).reason}), on the retry ladder (scheduled above)`,
       );
     }
-    return { turnError: { code, message } };
+    return { turnError: { code, message, provider } };
   }
 }
