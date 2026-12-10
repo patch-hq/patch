@@ -7,7 +7,7 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Layers } from 'lucide-react';
 import { api } from '../api/rest.js';
-import { openPadBesideChat } from '../lib/openPad.js';
+import { openRef } from '../lib/open.js';
 import { PadBadge, PadThumb } from './PadsPage.js';
 import { count } from '@patch/wire';
 
@@ -15,15 +15,7 @@ export function padIdOfArtifact(artifactId: string | undefined): string | null {
   return artifactId?.startsWith('pad-') ? artifactId.slice('pad-'.length) : null;
 }
 
-export function PadCard({
-  padId,
-  title,
-  chatId,
-}: {
-  padId: string;
-  title: string;
-  chatId: string;
-}): JSX.Element {
+export function PadCard({ padId, title }: { padId: string; title: string }): JSX.Element {
   const { data: pad, error } = useQuery({
     queryKey: ['pad', padId],
     queryFn: () => api.getPad(padId),
@@ -57,7 +49,7 @@ export function PadCard({
         className="pads-open"
         data-testid="pad-card-open"
         disabled={Boolean(error)}
-        onClick={() => openPadBesideChat(padId, chatId)}
+        onClick={() => openRef({ kind: 'pad', padId }, 'side')}
       >
         Open
       </button>

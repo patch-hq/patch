@@ -8,6 +8,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatRoute } from '../routes/ChatRoute.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { findByRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { WireEvent } from '@patch/wire';
 
@@ -69,12 +70,10 @@ describe('ChatRoute — artifact card', () => {
 
     expect(openPanel).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
-    const tab = useLayoutStore.getState().findTab({
-      kind: 'page',
-      page: 'artifact',
+    const tab = findByRef(useLayoutStore.getState(), {
+      kind: 'artifact',
       chatId,
       artifactId: 'abc123',
-      url: '',
     });
     expect(tab).toBeDefined();
   });

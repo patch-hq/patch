@@ -756,6 +756,40 @@ describe('chat REST routes', () => {
     }
   });
 
+  it('GET /api/chats/:id/artifacts/:artifactId answers one artifact with its URL, 404 when unknown', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    try {
+      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-one', folder: '/work/a' });
+      hostLink.emit({
+        type: 'chat.artifact',
+        chatId: 'c-one',
+        artifactId: 'a-1',
+        title: 'Page',
+        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        path: 'a.html',
+        updatedAt: 10,
+        seq: 1,
+      });
+      const get = (id: string) =>
+        built.app.inject({
+          method: 'GET',
+          url: `/api/chats/c-one/artifacts/${id}`,
+          headers: { authorization: `Bearer ${jwt}` },
+        });
+      const found = await get('a-1');
+      expect(found.statusCode).toBe(200);
+      expect(found.json()).toMatchObject({
+        artifactId: 'a-1',
+        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+      });
+      expect((await get('nope')).statusCode).toBe(404);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('archives artifacts out of the list, restores them, and a republish brings one back', async () => {
     const artDir = join(dir, 'artifacts');
     process.env['PATCH_ARTIFACTS_DIR'] = artDir;

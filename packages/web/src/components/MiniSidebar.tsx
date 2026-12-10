@@ -74,7 +74,6 @@ export function MiniSidebar(): JSX.Element {
             {rows.map((row) => (
               <OpenableLink
                 key={row.chatId}
-                to={`/chats/${row.chatId}`}
                 opens={{ kind: 'chat', chatId: row.chatId }}
                 className={`mini-row ${highlighted === row.chatId ? 'active' : ''}`}
                 data-testid={`mini-row-${row.chatId}`}

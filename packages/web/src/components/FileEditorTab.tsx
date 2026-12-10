@@ -42,7 +42,7 @@ import { quoteSelectionIntoComposer } from '../lib/quoteSelection.js';
 import { MONACO_THEME } from '../lib/monacoTheme.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { setTabDirty } from '../stores/layoutStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 import { sendFileEditorEvent } from '../lib/fileEditorSend.js';
 import type { PatchWs } from '../api/ws.js';
@@ -285,8 +285,9 @@ function PlainFileEditor({
 
   const dirty = draft !== null && draft !== (fileContent?.content ?? '');
   useEffect(() => {
-    setTabDirty(tabId, dirty);
-    return () => setTabDirty(tabId, false);
+    const { setDirty } = useLayoutStore.getState();
+    setDirty(tabId, dirty);
+    return () => setDirty(tabId, false);
   }, [tabId, dirty]);
 
   function commitSave(content: string): void {

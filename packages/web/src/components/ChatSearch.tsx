@@ -22,7 +22,6 @@ import {
   highlightSegments,
   hostMarkerText,
   localSearchHits,
-  searchHitPath,
   sectionLabel,
 } from '../lib/chatSearch.js';
 import { relativeTime } from '../lib/relativeTime.js';
@@ -432,8 +431,8 @@ function SearchHitRow({
     .join(' · ');
   return (
     <OpenableLink
-      to={searchHitPath(hit)}
       opens={{ kind: 'chat', chatId: hit.chatId }}
+      seq={hit.snippet?.seq ?? undefined}
       className={`sb-row search-hit${active === hit.chatId ? ' active' : ''}`}
       data-testid={testId}
       data-chat-id={hit.chatId}

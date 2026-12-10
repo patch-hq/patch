@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { findByRef } from '../model/select.js';
 import { testTitle } from './helpers/errorTitle.js';
 
 describe('uiStore toasts', () => {
@@ -269,11 +270,11 @@ describe('uiStore pending diffs + file diffs', () => {
     const fd = useUiStore.getState().fileDiff;
     expect(fd?.activeIndex).toBe(1);
     expect(
-      useLayoutStore.getState().findTab({ kind: 'file', chatId: 'chat-a', path: 'a.ts' }),
-    ).not.toBeNull();
+      findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'chat-a', path: 'a.ts' }),
+    ).toBeDefined();
     expect(
-      useLayoutStore.getState().findTab({ kind: 'file', chatId: 'chat-a', path: 'b.ts' }),
-    ).not.toBeNull();
+      findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'chat-a', path: 'b.ts' }),
+    ).toBeDefined();
   });
 
   it('openFileDiff clamps a negative index up to 0', () => {
@@ -299,43 +300,6 @@ describe('uiStore pending diffs + file diffs', () => {
     useUiStore.getState().openFileDiff({ chatId: 'chat-a', changeSet, activeIndex: 0 });
     useUiStore.getState().clearFileDiff();
     expect(useUiStore.getState().fileDiff).toBeNull();
-  });
-});
-
-// spec/14 § Jobs view — the job editor's Edit-skill link points at one file.
-// spec/14 § Panes and tabs: it opens that file as its own tab now, not a
-// docked rail.
-describe('uiStore browse requests', () => {
-  beforeEach(() => {
-    useLayoutStore.getState()._reset();
-  });
-
-  it('openFileInBrowser opens the file as its own tab', () => {
-    useUiStore
-      .getState()
-      .openFileInBrowser({ chatId: 'chat-a', path: '.claude/skills/plant.md', name: 'plant.md' });
-    expect(
-      useLayoutStore
-        .getState()
-        .findTab({ kind: 'file', chatId: 'chat-a', path: '.claude/skills/plant.md' }),
-    ).not.toBeNull();
-  });
-
-  it('openFileInBrowser with placement tab keeps the tab that was active', () => {
-    const layout = useLayoutStore.getState();
-    layout.openTab({ kind: 'file', chatId: 'chat-a', path: 'first.md' });
-    useUiStore
-      .getState()
-      .openFileInBrowser(
-        { chatId: 'chat-a', path: 'second.md', name: 'second.md' },
-        { placement: 'tab' },
-      );
-    expect(
-      useLayoutStore.getState().findTab({ kind: 'file', chatId: 'chat-a', path: 'first.md' }),
-    ).not.toBeNull();
-    expect(
-      useLayoutStore.getState().findTab({ kind: 'file', chatId: 'chat-a', path: 'second.md' }),
-    ).not.toBeNull();
   });
 });
 
@@ -482,23 +446,5 @@ describe('uiStore lifecycle toggles', () => {
     expect(useUiStore.getState().archivedOpen).toBe(false);
     s.setAutomationsOpen(false);
     expect(useUiStore.getState().automationsOpen).toBe(false);
-  });
-});
-
-describe('uiStore openFileInBrowser — docx', () => {
-  it('converts a .docx and opens the resulting .md instead of the raw file', async () => {
-    vi.resetModules();
-    const { api } = await import('../api/rest.js');
-    const { useUiStore } = await import('../stores/uiStore.js');
-    const { useLayoutStore } = await import('../stores/layoutStore.js');
-    const convert = vi
-      .spyOn(api, 'convertDocx')
-      .mockResolvedValue({ mdPath: 'notes.md', warnings: [], reused: false });
-    const open = vi.fn();
-    useLayoutStore.setState({ openTab: open } as never);
-    useUiStore.getState().openFileInBrowser({ chatId: 'c1', path: 'notes.docx' } as never);
-    await vi.waitFor(() => expect(open).toHaveBeenCalled());
-    expect(convert).toHaveBeenCalledWith('c1', 'notes.docx');
-    expect(open.mock.calls[0]?.[0]).toEqual({ kind: 'file', chatId: 'c1', path: 'notes.md' });
   });
 });

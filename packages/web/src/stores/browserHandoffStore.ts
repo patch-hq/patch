@@ -42,10 +42,9 @@ export type BrowserForm = Pick<PatchBrowserViewFormEvent, 'tabId' | 'formId' | '
 
 /**
  * How this window shows a chat's browser outside the pane layout: `mini` is the
- * small floating preview, `screen` the whole screen of a narrow window. Absent:
- * only the bar in the chat, or a browser tab in the layout.
+ * small floating preview. Absent: only the bar in the chat, or a browser tab.
  */
-export type BrowserViewMode = 'mini' | 'screen';
+export type BrowserViewMode = 'mini';
 
 interface BrowserHandoffStoreState {
   status: Record<string, BrowserStatus | undefined>;

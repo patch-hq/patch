@@ -8,7 +8,6 @@ import { OpenableLink } from '../../../components/OpenableLink.js';
 import { useSkillTarget } from '../../../components/SkillRef.js';
 import { ToolDisclosure, boxTime } from '../../../components/ToolDisclosure.js';
 import { toolLabel } from '../../../lib/toolsCatalog.js';
-import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { TodoCard } from '../MessageAttachments.js';
 import { SentToCard } from '../NoticeLines.js';
 import { DelegateToolCall } from './DelegateToolCall.js';
@@ -92,14 +91,8 @@ function JobCard({ entry, result, args }: ToolCardProps): JSX.Element | null {
         jobRow.jobId ? (
           <OpenableLink
             className="tool-call-job-link"
-            to={`/jobs/${jobRow.jobId}`}
-            opens={{ kind: 'page', page: 'job', jobId: jobRow.jobId }}
-            onClick={(e) => {
-              e.preventDefault();
-              useLayoutStore
-                .getState()
-                .openTab({ kind: 'page', page: 'job', jobId: jobRow.jobId! }, { placement: 'tab' });
-            }}
+            opens={{ kind: 'job', jobId: jobRow.jobId }}
+            intent="side"
             data-testid="tool-call-job-link"
           >
             <CalendarClock size={13} aria-hidden />

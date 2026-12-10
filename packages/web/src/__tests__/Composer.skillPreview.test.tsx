@@ -13,6 +13,7 @@ import { reportAccount } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { findByRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 
@@ -195,10 +196,12 @@ describe('Composer — skill list and chip preview', () => {
 
     await waitFor(() => {
       expect(
-        useLayoutStore
-          .getState()
-          .findTab({ kind: 'file', chatId: 'c1', path: '.claude/skills/plant/SKILL.md' }),
-      ).not.toBeNull();
+        findByRef(useLayoutStore.getState(), {
+          kind: 'file',
+          chatId: 'c1',
+          path: '.claude/skills/plant/SKILL.md',
+        }),
+      ).toBeDefined();
     });
     expect(useChatStore.getState().activeChatId).toBe('c1');
   });

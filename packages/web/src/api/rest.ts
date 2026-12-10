@@ -518,6 +518,10 @@ export const api = {
         updatedAt: number;
       }[];
     }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts${archived ? '?archived=true' : ''}`),
+  getChatArtifact: (chatId: string, artifactId: string) =>
+    request<{ artifactId: string; title: string; path: string; url: string }>(
+      `/api/chats/${encodeURIComponent(chatId)}/artifacts/${encodeURIComponent(artifactId)}`,
+    ),
   getPad: (id: string) => request<PadView>(`/api/pads/${encodeURIComponent(id)}`),
   createPad: (body: PadCreateBody) => request<PadView>('/api/pads', { method: 'POST', body }),
   addPadScreens: (id: string, screens: { name: string; html: string; width?: number }[]) =>

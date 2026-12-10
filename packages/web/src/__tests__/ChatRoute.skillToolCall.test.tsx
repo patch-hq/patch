@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatRoute } from '../routes/ChatRoute.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { findByRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
@@ -113,10 +114,12 @@ describe('ChatRoute — Skill tool call', () => {
 
     await waitFor(() => {
       expect(
-        useLayoutStore
-          .getState()
-          .findTab({ kind: 'file', chatId: 'c1', path: '.claude/skills/plant/SKILL.md' }),
-      ).not.toBeNull();
+        findByRef(useLayoutStore.getState(), {
+          kind: 'file',
+          chatId: 'c1',
+          path: '.claude/skills/plant/SKILL.md',
+        }),
+      ).toBeDefined();
     });
     expect(useChatStore.getState().activeChatId).toBe('c1');
   });
@@ -169,10 +172,12 @@ describe('ChatRoute — Skill tool call', () => {
 
     await waitFor(() => {
       expect(
-        useLayoutStore
-          .getState()
-          .findTab({ kind: 'file', chatId: 'c1', path: '.claude/skills/plant/SKILL.md' }),
-      ).not.toBeNull();
+        findByRef(useLayoutStore.getState(), {
+          kind: 'file',
+          chatId: 'c1',
+          path: '.claude/skills/plant/SKILL.md',
+        }),
+      ).toBeDefined();
     });
   });
 });

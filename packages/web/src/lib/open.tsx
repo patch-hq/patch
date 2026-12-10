@@ -38,11 +38,12 @@ export function toggleRef(ref: Ref, intent: Intent = 'tool'): void {
 /**
  * Handlers and context menu for anything that opens a ref. Click opens with
  * `intent` (links inside content pass 'side'); ⌘/Ctrl-click opens a window,
- * middle-click a new tab, right-click offers all four.
+ * middle-click a new tab, right-click offers all four. `seq` is a chat's jump target.
  */
 export function useOpenable(
   ref: Ref,
   intent: Intent = 'here',
+  seq?: number,
 ): {
   onClick(e: MouseEvent): void;
   onAuxClick(e: MouseEvent): void;
@@ -50,16 +51,16 @@ export function useOpenable(
   menu: JSX.Element;
 } {
   const { anchor, openAt, close } = useContextMenu();
-  const open = (i: Intent) => () => openRef(ref, i);
+  const open = (i: Intent) => () => openRef(ref, i, seq);
   return {
     onClick: (e) => {
       e.preventDefault();
-      openRef(ref, e.metaKey || e.ctrlKey ? 'window' : intent);
+      openRef(ref, e.metaKey || e.ctrlKey ? 'window' : intent, seq);
     },
     onAuxClick: (e) => {
       if (e.button !== 1) return;
       e.preventDefault();
-      openRef(ref, 'tab');
+      openRef(ref, 'tab', seq);
     },
     onContextMenu: openAt,
     menu: (

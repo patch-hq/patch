@@ -12,13 +12,38 @@ import type { JSX } from 'react';
 import { AppWindow, ArrowLeft, ArrowRight, ExternalLink, RotateCw } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
-import { openTabInNewWindow } from '../lib/newWindow.js';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../api/rest.js';
+import { openRefInNewWindow } from '../lib/newWindow.js';
 
 /** Last scroll position per artifact: the pane unmounts when its tab is left, and the page
  * would otherwise reload at the top. */
 const savedScroll = new Map<string, { x: number; y: number }>();
 
+/** The tab holds only the ids; the server says where the page is served. */
 export function ArtifactPane({
+  chatId,
+  artifactId,
+}: {
+  chatId: string;
+  artifactId: string;
+}): JSX.Element {
+  const { data, error } = useQuery({
+    queryKey: ['artifact', chatId, artifactId],
+    queryFn: () => api.getChatArtifact(chatId, artifactId),
+  });
+  if (error) {
+    return (
+      <div className="artifact-pane" data-testid="artifact-pane-error">
+        Artifact unavailable: {(error as Error).message}
+      </div>
+    );
+  }
+  if (!data) return <div className="artifact-pane" data-testid="artifact-pane-loading" />;
+  return <ArtifactFrame chatId={chatId} artifactId={artifactId} url={data.url} />;
+}
+
+function ArtifactFrame({
   chatId,
   artifactId,
   url,
@@ -128,9 +153,7 @@ export function ArtifactPane({
           aria-label="Open in new window"
           title="Open in new window"
           data-testid="artifact-pane-new-window"
-          onClick={() =>
-            openTabInNewWindow({ kind: 'page', page: 'artifact', chatId, artifactId, url: href })
-          }
+          onClick={() => openRefInNewWindow({ kind: 'artifact', chatId, artifactId })}
         >
           <AppWindow size={14} aria-hidden />
         </button>

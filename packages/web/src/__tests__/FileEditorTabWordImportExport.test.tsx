@@ -12,6 +12,7 @@ import { FilesPage } from '../components/FilesPage.js';
 import { FileEditorTab } from '../components/FileEditorTab.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { findByRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { api } from '../api/rest.js';
@@ -91,12 +92,12 @@ describe('FilesPage — Word import (opening a .docx)', () => {
     await waitFor(() => expect(convertDocx).toHaveBeenCalledWith('c1', 'report.docx'));
     await waitFor(() =>
       expect(
-        useLayoutStore.getState().findTab({ kind: 'file', chatId: 'c1', path: 'report.md' }),
-      ).not.toBeNull(),
+        findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.md' }),
+      ).toBeDefined(),
     );
     expect(
-      useLayoutStore.getState().findTab({ kind: 'file', chatId: 'c1', path: 'report.docx' }),
-    ).toBeNull();
+      findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.docx' }),
+    ).toBeUndefined();
   });
 
   it('surfaces a conversion failure as an error rather than opening anything', async () => {
@@ -115,8 +116,8 @@ describe('FilesPage — Word import (opening a .docx)', () => {
       ).toBe(true),
     );
     expect(
-      useLayoutStore.getState().findTab({ kind: 'file', chatId: 'c1', path: 'report.docx' }),
-    ).toBeNull();
+      findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.docx' }),
+    ).toBeUndefined();
   });
 
   it('names conversion warnings on open instead of dropping them silently', async () => {
@@ -142,8 +143,8 @@ describe('FilesPage — Word import (opening a .docx)', () => {
     fireEvent.click(await screen.findByTestId('tree-row-report.docx'));
     await waitFor(() =>
       expect(
-        useLayoutStore.getState().findTab({ kind: 'file', chatId: 'c1', path: 'report.md' }),
-      ).not.toBeNull(),
+        findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.md' }),
+      ).toBeDefined(),
     );
     cleanup();
     render(withQuery(<FileEditorTab chatId="c1" path="report.md" tabId="t1" focused ws={null} />));
