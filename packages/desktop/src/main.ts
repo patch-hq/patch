@@ -81,7 +81,13 @@ import { TrayCalls, parseTrayCall, trayCallMenuItems, trayTitle, trayToolTip } f
 import { configurePermissions } from './permissions';
 import { askNotificationPermissionOnce } from './notificationPrompt';
 import { loadRetryDelay, shouldRetryLoad } from './load-retry';
-import { MOUNT_DEADLINE_MS, MOUNT_PROBE, blankWindowPage } from './blank-window';
+import {
+  MOUNT_DEADLINE_MS,
+  MOUNT_PROBE,
+  blankRetryDelay,
+  blankWindowPage,
+  isBlankWindowPage,
+} from './blank-window';
 import { readHostLink, serverLostText, watchServerLink } from './server-watch';
 import {
   ensureHostAnswering,
@@ -1181,24 +1187,54 @@ function createVoiceOverlay(): BrowserWindow {
  */
 function attachLoadRetry(win: BrowserWindow, url: string): void {
   let attempt = 0;
+  // Quiet reloads of a window that loaded but never mounted the app. Reset
+  // only when the app is seen mounted, since every reload "finishes" fine.
+  let blankAttempt = 0;
   win.webContents.on('did-finish-load', () => {
     attempt = 0;
-    if (win.webContents.getURL().startsWith('data:')) return;
+    if (isBlankWindowPage(win.webContents.getURL())) return;
     // A document that loaded but never mounted the app is a white window
-    // nothing else reports. Say so instead of leaving it blank.
+    // nothing else reports. Usually transient (a script request lost while the
+    // network was still coming back after sleep), so reload it a few times
+    // before saying so.
     setTimeout(() => {
       if (win.isDestroyed()) return;
       void win.webContents
         .executeJavaScript(MOUNT_PROBE)
         .then((mounted: boolean) => {
-          if (mounted || win.isDestroyed()) return;
-          logDesktopEvent({ type: 'window:blank', payload: { url } });
+          if (win.isDestroyed()) return;
+          if (mounted) {
+            blankAttempt = 0;
+            return;
+          }
+          blankAttempt += 1;
+          const delay = blankRetryDelay(blankAttempt);
+          logDesktopEvent({ type: 'window:blank', payload: { url, attempt: blankAttempt, delay } });
+          if (delay !== null) {
+            setTimeout(() => {
+              if (!win.isDestroyed()) void win.loadURL(url);
+            }, delay).unref?.();
+            return;
+          }
+          // Quiet reloads spent: say so. The page keeps retrying on its own and
+          // the next attempt that mounts starts the ladder afresh.
+          blankAttempt = 0;
           const page = blankWindowPage({ url, shellVersion: app.getVersion() });
           void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
         })
-        .catch(() => {});
+        .catch((e: unknown) => {
+          logDesktopEvent({ type: 'window:blank', payload: { url, probeError: String(e) } });
+        });
     }, MOUNT_DEADLINE_MS).unref?.();
   });
+  // A computer that wakes with the error page up tries the app straight away
+  // instead of waiting for the page's own timer.
+  const onResume = (): void => {
+    if (win.isDestroyed()) return;
+    if (isBlankWindowPage(win.webContents.getURL())) void win.loadURL(url);
+  };
+  powerMonitor.on('resume', onResume);
+  win.once('closed', () => powerMonitor.removeListener('resume', onResume));
   win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
     if (!shouldRetryLoad(errorCode, isMainFrame)) return;
     attempt += 1;
