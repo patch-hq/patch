@@ -37,8 +37,12 @@ export function wideWindow(): boolean {
 
 /** Open the large view: a pane to the right of the chat, or the whole screen. */
 export function openBrowserLarge(chatId: string): void {
-  useBrowserHandoffStore.getState().setView(chatId, 'large');
-  if (!wideWindow()) return;
+  const browser = useBrowserHandoffStore.getState();
+  if (!wideWindow()) {
+    browser.setView(chatId, 'screen');
+    return;
+  }
+  browser.setView(chatId, undefined);
   const store = useLayoutStore.getState();
   const tab = browserTab(chatId);
   if (store.findTab(tab)) {
@@ -62,14 +66,6 @@ export function openBrowserLarge(chatId: string): void {
   }
 }
 
-/** Close the large view, leaving the preview (`mini`) or only the bar. */
-export function closeBrowserLarge(chatId: string, next: 'mini' | undefined): void {
-  const store = useLayoutStore.getState();
-  const found = store.findTab(browserTab(chatId));
-  if (found) store.closeTab(found.pane.id, found.tab.id);
-  useBrowserHandoffStore.getState().setView(chatId, next);
-}
-
 /**
  * Dismiss the chat's browser outright: cancel any hand-off waiting on the user,
  * close the chat's tabs on the host, and drop every view of it here — including
@@ -87,6 +83,7 @@ export function dismissBrowser(chatId: string): void {
     });
   }
   sendBrowser({ type: 'patch.browser_view.stop', chatId });
-  closeBrowserLarge(chatId, undefined);
+  const found = useLayoutStore.getState().findTab(browserTab(chatId));
+  if (found) useLayoutStore.getState().closeTab(found.pane.id, found.tab.id);
   store.dismiss(chatId);
 }

@@ -2977,6 +2977,7 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 // collapse/expand (the same call the real ⌘/ toggle makes) to prove the
 // auto-collapse effect doesn't fight it.
 (window as unknown as { __uiStore?: typeof useUiStore }).__uiStore = useUiStore;
+(window as unknown as { __layoutStore?: typeof useLayoutStore }).__layoutStore = useLayoutStore;
 (window as unknown as { __appTasks?: typeof useAppTasksStore }).__appTasks = useAppTasksStore;
 (window as unknown as { __featureSetup?: typeof useFeatureSetupStore }).__featureSetup =
   useFeatureSetupStore;
