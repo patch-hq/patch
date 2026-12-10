@@ -80,6 +80,12 @@ export interface DirectCallOptions {
   segmenter?: Omit<UtteranceSegmenterOptions, 'sampleRate' | 'silenceMs' | 'pauseMs' | 'onPause'>;
   /** Clock for the agent-working timer (tests). */
   now?: () => number;
+  /**
+   * One line per stage of a turn, with how long it took: reading the words,
+   * sending them, the reply's first text, each piece made, the first sound.
+   * For finding where a slow call spends its time.
+   */
+  onTiming?: (line: string) => void;
 }
 
 /** What the line is doing now, for the call bar. */
@@ -124,6 +130,11 @@ export function startDirectCall(
   let failure: { engine: string; message: string } | null = null;
   let speaking = false;
   let sendChain: Promise<void> = Promise.resolve();
+  const timing = opts.onTiming ?? ((): void => undefined);
+  /** When the last turn reached the chat, until its reply's first sound is timed. */
+  let sentAt: number | null = null;
+  /** Its reply's first text, once it has arrived. */
+  let replyTextAt: number | null = null;
 
   const segmenter = createUtteranceSegmenter({
     ...opts.segmenter,
@@ -189,8 +200,12 @@ export function startDirectCall(
   function deliver(pcm: Int16Array): void {
     pending++;
     emit();
+    const cutAt = now();
     const read = engines.stt.transcribe(pcm).then(
       (t) => {
+        timing(
+          `transcribe ${now() - cutAt}ms for ${(pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1)}s of audio`,
+        );
         succeeded(engines.stt.label);
         return t.trim();
       },
@@ -204,7 +219,11 @@ export function startDirectCall(
         const text = await read;
         if (ended || !text) return;
         if (isPhantomTranscript(text, speechMs(pcm, DIRECT_CALL_SAMPLE_RATE))) return;
+        const sendAt = now();
         await opts.sendTurn(text);
+        sentAt = now();
+        replyTextAt = null;
+        timing(`send ${sentAt - sendAt}ms; ${sentAt - cutAt}ms from the end of speech`);
         succeeded('Sending');
       } catch (e) {
         fail('Sending', e as Error);
@@ -221,6 +240,8 @@ export function startDirectCall(
   interface Item {
     text: string;
     prepared: Promise<PreparedSpeech> | null;
+    /** The first piece read after a turn was sent: its first sound is timed. */
+    first: boolean;
   }
   let generation = 0;
   let current: PreparedSpeech | null = null;
@@ -235,7 +256,12 @@ export function startDirectCall(
   function prefetch(): void {
     for (const item of items.slice(0, LOOKAHEAD)) {
       if (item.prepared) continue;
+      const askedAt = now();
       item.prepared = engines.tts.prepare(item.text);
+      item.prepared.then(
+        () => timing(`speak ${now() - askedAt}ms for ${item.text.length} characters`),
+        () => undefined,
+      );
       // A prepare that fails while an earlier piece plays is reported when it is reached.
       item.prepared.catch(() => undefined);
     }
@@ -290,6 +316,10 @@ export function startDirectCall(
         }
         items.shift();
         prefetch();
+        if (item.first && sentAt !== null) {
+          timing(`first sound ${now() - sentAt}ms after the turn was sent`);
+          sentAt = null;
+        }
         current = piece;
         try {
           await piece.play();
@@ -322,12 +352,20 @@ export function startDirectCall(
     const done = consumed.get(key) ?? 0;
     if (done >= text.length) return;
     const raw = text.slice(done);
+    if (sentAt !== null && replyTextAt === null) {
+      replyTextAt = now();
+      timing(`reply text ${replyTextAt - sentAt}ms after the turn was sent`);
+    }
     const cut = final ? raw.length : completeSentencesEnd(raw);
     if (cut === 0) return;
     consumed.set(key, done + cut);
     const pieces = speakablePieces(raw.slice(0, cut));
     if (pieces.length === 0) return;
-    items.push(...pieces.map((t) => ({ text: t, prepared: null })));
+    const timeFirst = sentAt !== null && !items.some((i) => i.first);
+    items.push(...pieces.map((t, i) => ({ text: t, prepared: null, first: timeFirst && i === 0 })));
+    if (timeFirst && replyTextAt !== null) {
+      timing(`first sentence ${now() - replyTextAt}ms after the reply's first text`);
+    }
     prefetch();
     void pump();
   }

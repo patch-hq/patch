@@ -181,6 +181,58 @@ describe('direct call runtime', () => {
     expect(h.call.status().line).toBe('listening');
   });
 
+  it('times each stage of a turn, from the words read to the first sound of the reply', async () => {
+    let clock = 0;
+    const lines: string[] = [];
+    const engines: DirectCallEngines = {
+      stt: {
+        label: 'Groq Whisper',
+        transcribe: async () => {
+          clock += 400;
+          return 'what time is it';
+        },
+      },
+      tts: {
+        label: 'Chatterbox',
+        prepare: async () => {
+          clock += 900;
+          return { play: () => new Promise<void>(() => {}), stop: () => {} };
+        },
+      },
+      turn: { label: 'Smart Turn', probability: async () => 0.9 },
+    };
+    const call = startDirectCall(
+      engines,
+      {
+        sendTurn: async () => {
+          clock += 100;
+        },
+        longPauseMs: 3000,
+        detectTurns: true,
+        now: () => clock,
+        onTiming: (l) => lines.push(l),
+      },
+      () => {},
+    );
+    frames(200, false).forEach((f) => call.pushPcm(f));
+    frames(1000, true).forEach((f) => call.pushPcm(f));
+    frames(800, false).forEach((f) => call.pushPcm(f));
+    for (let i = 0; i < 5; i++) await flush();
+    clock += 3000;
+    call.agentText(1, 'It is', false);
+    clock += 500;
+    call.agentText(1, 'It is three o’clock in the afternoon right now. More', false);
+    for (let i = 0; i < 5; i++) await flush();
+    expect(lines).toEqual([
+      expect.stringMatching(/^transcribe 400ms for \d\.\ds of audio$/),
+      'send 100ms; 500ms from the end of speech',
+      'reply text 3000ms after the turn was sent',
+      "first sentence 500ms after the reply's first text",
+      'speak 900ms for 47 characters',
+      'first sound 4400ms after the turn was sent',
+    ]);
+  });
+
   it('barge-in: speech while reading stops it and the rest is not read', async () => {
     const h = harness();
     h.call.agentText(
