@@ -204,14 +204,6 @@ test.describe('the limit bubble', () => {
         seq: 9000,
       });
       w.__store.getState().applyEvent({
-        type: 'chat.message',
-        chatId: 'chat_md',
-        role: 'system',
-        content: 'No response requested.',
-        synthetic: true,
-        seq: 9001,
-      });
-      w.__store.getState().applyEvent({
         type: 'chat.error',
         chatId: 'chat_md',
         error: { code: 'sdk_error', message: "You've hit your session limit" },

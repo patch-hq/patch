@@ -2,7 +2,7 @@
 // their own error row. The same failure straight after itself draws once.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ChatRoute } from '../routes/ChatRoute.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -65,11 +65,11 @@ describe('repeated turn errors', () => {
 
   it('draws three identical consecutive errors once', () => {
     renderWith([err(1, 'limit hit'), err(2, 'limit hit'), err(3, 'limit hit')]);
-    expect(screen.getAllByTestId('turn-error')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-line-type="error"]')).toHaveLength(1);
   });
 
   it('still draws a different error', () => {
     renderWith([err(1, 'limit hit'), err(2, 'other'), err(3, 'limit hit')]);
-    expect(screen.getAllByTestId('turn-error')).toHaveLength(3);
+    expect(document.querySelectorAll('[data-line-type="error"]')).toHaveLength(3);
   });
 });

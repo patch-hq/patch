@@ -32,8 +32,7 @@ import {
 } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { ApiError } from '../api/rest.js';
-import { errorOf } from '@patch/wire/rows';
-import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useDraftStore } from '../stores/draftStore.js';
 import { adoptNewChatDictation } from '../stores/dictationSessionStore.js';
@@ -124,20 +123,13 @@ function failureOf(human: HumanError): { sentence: string; detail?: string } {
   return { sentence: human.title.text, ...(human.detail ? { detail: human.detail } : {}) };
 }
 
-function spawnRejectionIn(timeline: readonly ChatEventEntry[]): SpawnRejection | null {
-  for (const e of timeline) {
-    const error = errorOf(e);
-    if (error?.code !== undefined && SPAWN_REJECTION_CODES.has(error.code)) {
-      return { code: error.code, message: error.text };
-    }
-  }
-  return null;
-}
-
 function findSpawnRejection(chatId: string): SpawnRejection | null {
   const timeline = useChatStore.getState().timelines[chatId];
   if (!timeline) return null;
-  return spawnRejectionIn(timeline);
+  const err = timeline.find(
+    (e) => e.kind === 'error' && SPAWN_REJECTION_CODES.has(e.errorCode ?? ''),
+  );
+  return err ? { code: err.errorCode ?? '', message: err.content ?? '' } : null;
 }
 
 /**
@@ -170,9 +162,11 @@ function waitForSpawnRejection(chatId: string, timeoutMs = 800): Promise<SpawnRe
       const { chats, timelines } = useChatStore.getState();
       const timeline = timelines[chatId];
       if (timeline) {
-        const rejection = spawnRejectionIn(timeline);
-        if (rejection) {
-          resolve(rejection);
+        const err = timeline.find(
+          (e) => e.kind === 'error' && SPAWN_REJECTION_CODES.has(e.errorCode ?? ''),
+        );
+        if (err) {
+          resolve({ code: err.errorCode ?? '', message: err.content ?? '' });
           return true;
         }
       }

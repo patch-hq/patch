@@ -7,7 +7,7 @@ import type { ChatRow } from '../stores/types.js';
 const msg = (seq: number, role: 'user' | 'assistant', extra: Partial<ChatEventEntry> = {}) =>
   ({ kind: 'message', seq, role, content: `m${seq}`, ...extra }) as ChatEventEntry;
 const error = (seq: number, content = 'boom') =>
-  ({ kind: 'line', seq, line: { type: 'error', text: content, code: 'x' } }) as ChatEventEntry;
+  ({ kind: 'error', seq, content, errorCode: 'x' }) as ChatEventEntry;
 const row = (state: string, extra: Record<string, unknown> = {}) =>
   ({ chatId: 'c', chatStatus: { state, since: 0 }, ...extra }) as unknown as ChatRow;
 
@@ -53,7 +53,7 @@ describe('deriveTranscript', () => {
   it('hides the trailing errors while the limit card is up, but not older ones', () => {
     const tl = [error(0), msg(1, 'user'), error(2), error(3, 'other')];
     const limited = row('idle', { chatStatus: { state: 'idle', since: 0, limit: {} } });
-    expect(model(tl, limited).limitTail.size).toBe(1);
+    expect(model(tl, limited).limitTail.size).toBe(2);
     expect(model(tl).limitTail.size).toBe(0);
   });
 });
