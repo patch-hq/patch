@@ -129,12 +129,8 @@ describe('Direct calls', () => {
       'Speech to text',
       'Agent',
       'Text to speech',
-      'Speech sensitivity threshold',
-      'Shortest speech that counts',
       'Speech needed to interrupt',
       'Wait before replying',
-      'Finished-speaking threshold',
-      'No-speech confidence',
       'How the agent answers on a call',
       'Pause when quiet for',
     ]);
@@ -249,6 +245,18 @@ describe('Direct calls', () => {
     fireEvent.click(await screen.findByTestId('direct-stt-device'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(server.writes[0]).toEqual({ directCall: { stt: { engine: 'device' } } });
+  });
+
+  it('speech detection is its own section, shown whichever way a call is answered', async () => {
+    setup();
+    renderSettings('/settings/voice');
+    const group = await screen.findByTestId('settings-speech-detection');
+    expect([...group.querySelectorAll('.set-row-title')].map((t) => t.textContent)).toEqual([
+      'Speech sensitivity threshold',
+      'Shortest speech that counts',
+      'Finished-speaking threshold',
+      'No-speech confidence',
+    ]);
   });
 
   it('speech detection: Pipecat’s defaults show until picked, and each pick is written', async () => {

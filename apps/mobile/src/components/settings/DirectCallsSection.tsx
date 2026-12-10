@@ -337,33 +337,9 @@ export function DirectCallSpeechRows({
 }: {
   preferences: AccountPreferences;
 }): React.ReactElement {
-  const { threshold, minSpeechMs, interruptMinSpeechMs, turnEndQuietMs } =
-    directCallVadSettings(preferences);
-  const turnComplete = directCallTurnComplete(preferences);
-  const noSpeech = sttNoSpeechThreshold(preferences);
+  const { interruptMinSpeechMs, turnEndQuietMs } = directCallVadSettings(preferences);
   return (
     <>
-      <Row title="Speech sensitivity threshold" testID="direct-vad-threshold-row" stack>
-        <SoundSlider
-          control={VAD_THRESHOLD_SLIDER}
-          value={threshold}
-          disabled={false}
-          testID="direct-vad-threshold"
-          onCommit={(n) => void patchShared('Speech threshold', { directCallVadThreshold: n })}
-        />
-      </Row>
-      <Row title="Shortest speech that counts" testID="direct-vad-min-speech-row" stack>
-        <Chips
-          options={MIN_SPEECH_MS_CHOICES}
-          selected={String(minSpeechMs) as (typeof MIN_SPEECH_MS_CHOICES)[number]}
-          testIDPrefix="direct-vad-min-speech"
-          labelPrefix="Shortest speech"
-          labelOf={(c) => `${c} ms`}
-          onSelect={(c) =>
-            void patchShared('Shortest speech', { directCallMinSpeechMs: Number(c) })
-          }
-        />
-      </Row>
       <Row title="Speech needed to interrupt" testID="direct-interrupt-row" stack>
         <Chips
           options={INTERRUPT_MIN_SPEECH_MS_CHOICES}
@@ -389,6 +365,46 @@ export function DirectCallSpeechRows({
           labelOf={(c) => `${Number(c) / 1000} s`}
           onSelect={(c) =>
             void patchShared('Wait before replying', { directCallTurnEndQuietMs: Number(c) })
+          }
+        />
+      </Row>
+    </>
+  );
+}
+
+/**
+ * What counts as speech, for direct calls, hands-free and dictation alike: Silero
+ * VAD's threshold, the least speech that counts, Smart Turn's finished threshold
+ * and the no-speech confidence (spec/07 § Direct calls).
+ */
+export function SpeechDetectionRows({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
+  const { threshold, minSpeechMs } = directCallVadSettings(preferences);
+  const turnComplete = directCallTurnComplete(preferences);
+  const noSpeech = sttNoSpeechThreshold(preferences);
+  return (
+    <>
+      <Row title="Speech sensitivity threshold" testID="direct-vad-threshold-row" stack>
+        <SoundSlider
+          control={VAD_THRESHOLD_SLIDER}
+          value={threshold}
+          disabled={false}
+          testID="direct-vad-threshold"
+          onCommit={(n) => void patchShared('Speech threshold', { directCallVadThreshold: n })}
+        />
+      </Row>
+      <Row title="Shortest speech that counts" testID="direct-vad-min-speech-row" stack>
+        <Chips
+          options={MIN_SPEECH_MS_CHOICES}
+          selected={String(minSpeechMs) as (typeof MIN_SPEECH_MS_CHOICES)[number]}
+          testIDPrefix="direct-vad-min-speech"
+          labelPrefix="Shortest speech"
+          labelOf={(c) => `${c} ms`}
+          onSelect={(c) =>
+            void patchShared('Shortest speech', { directCallMinSpeechMs: Number(c) })
           }
         />
       </Row>
