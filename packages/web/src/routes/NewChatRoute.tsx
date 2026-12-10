@@ -14,6 +14,7 @@ import type { JSX, KeyboardEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadLastNewChat, saveLastNewChat } from '../lib/lastNewChat';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { sendTaskOp, useTasksStore } from '../stores/tasksStore.js';
 import { CONNECT_PATH, providerNameForModel } from '../components/ClaudeDisconnectedBanner.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -48,6 +49,7 @@ import {
   anyProviderConnected,
   providerConnectedForModel,
   useExperimental,
+  useExperimentalTasks,
   usePreferencesStore,
 } from '../stores/preferencesStore.js';
 import { startCall } from '../lib/voiceController.js';
@@ -311,6 +313,13 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
   // this whole route per key press (typing went slow). The composer owns the
   // text; it is seeded once per draft below.
   const draftFolder = useDraftStore((s) => s.drafts[draftId]?.folder) ?? '';
+  // The task this draft was started from (spec/14 § Tasks view): only while the
+  // switch is on, and only if the task is still open.
+  const tasksOn = useExperimentalTasks();
+  const draftTaskId = useTasksStore((s) => s.draftTask[draftId]);
+  const chosenTask = useTasksStore((s) =>
+    tasksOn ? s.tasks.find((t) => t.id === draftTaskId) : undefined,
+  );
   const draftHostId = useDraftStore((s) => s.drafts[draftId]?.hostId);
   const draftModel = useDraftStore((s) => s.drafts[draftId]?.model);
   // spec/04 § Provider switches — a linked chat's draft names the chat it continues.
@@ -877,6 +886,11 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
       // Created before anything is sent into it: if the user leaves it
       // empty, it goes (spec/14 § New chat drafts).
       markUnsentNewChat(res.chatId);
+      // Started from a task (spec/14 § Tasks view): file the new chat in it.
+      if (chosenTask !== undefined) {
+        sendTaskOp({ kind: 'chat.assign', chatId: res.chatId, taskId: chosenTask.id });
+        useTasksStore.getState().setDraftTask(draftId, null);
+      }
       saveLastNewChat({ hostId: pickerHostId, folder: trimmed, model });
       return res.chatId;
     } catch (err) {
@@ -1255,6 +1269,25 @@ function NewChatPanel({ draftId, ws }: { draftId: string; ws: PatchWs | null }):
         </p>
       ) : null}
       <div className="new-chat-setup-grid" data-testid="new-chat-setup-grid">
+        {chosenTask !== undefined ? (
+          <>
+            <span className="new-chat-setup-label">Task</span>
+            <div className="new-chat-setup-row" data-testid="new-chat-task">
+              <span className="folder-quick selected task-chip">
+                {chosenTask.name}
+                <button
+                  type="button"
+                  className="task-chip-x"
+                  data-testid="new-chat-task-clear"
+                  aria-label="Not in a task"
+                  onClick={() => useTasksStore.getState().setDraftTask(draftId, null)}
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+          </>
+        ) : null}
         {/* A linked chat (spec/04 § Provider switches, § Moving to another
             host): the chat it continues. Only the first message below carries
             anything over. */}

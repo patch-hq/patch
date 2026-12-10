@@ -442,13 +442,23 @@ export function needsAttention(row: ChatRow): boolean {
   );
 }
 
-/** How the sidebar's active chats are grouped: by project, or by status. */
-export type SidebarGrouping = 'project' | 'status';
+/** How the sidebar's active chats are grouped: by project, by status, or under the user's tasks. */
+export type SidebarGrouping = 'project' | 'status' | 'tasks';
 
 export const SIDEBAR_GROUPINGS: ReadonlyArray<{ value: SidebarGrouping; label: string }> = [
   { value: 'project', label: 'Group by project' },
   { value: 'status', label: 'Group by status' },
+  { value: 'tasks', label: 'Group by task' },
 ];
+
+/**
+ * The grouping actually drawn. `tasks` needs the experimental switch: with it
+ * off a stored `tasks` choice is kept (so turning the switch back on restores
+ * it) but the project grouping is what is drawn (spec/14 § Tasks view).
+ */
+export function effectiveGrouping(stored: SidebarGrouping, tasksOn: boolean): SidebarGrouping {
+  return stored === 'tasks' && !tasksOn ? 'project' : stored;
+}
 
 export const DEFAULT_SIDEBAR_GROUPING: SidebarGrouping = 'project';
 
@@ -696,5 +706,71 @@ export function applyFrozenOrder<G extends Pick<Grouped, 'pinned' | 'folders'>>(
       ...f,
       rows: byFrozen(f.rows, (r) => r.chatId, frozen.rows[f.key]),
     })),
+  };
+}
+
+/** An open task with the chat rows drawn under it. */
+export interface TaskGroup {
+  id: string;
+  areaId: string;
+  name: string;
+  rows: ChatRow[];
+}
+
+/** An area with its tasks, in the server's order. */
+export interface TaskAreaGroup {
+  id: string;
+  name: string;
+  tasks: TaskGroup[];
+}
+
+export interface TasksView {
+  areas: TaskAreaGroup[];
+  /** Active chats in no (open) task, in the order the project groups listed them. */
+  unsorted: ChatRow[];
+}
+
+/**
+ * Re-bucket the active chats under the user's areas and tasks (spec/14 §
+ * Tasks view). `pinned` rows that are in a task are drawn under it, so they are
+ * returned in `pinnedInTask` for the caller to take out of Pinned; pinned rows
+ * in no task stay in Pinned and are not Unsorted. Rows inside a task keep the
+ * chat list's order (pinned first, then the folders' own order). A chat id the
+ * list does not hold is simply not drawn; a task whose area is missing is not
+ * drawn either.
+ */
+export function groupByTasks(
+  pinned: readonly ChatRow[],
+  folders: readonly FolderGroup[],
+  areas: ReadonlyArray<{ id: string; name: string }>,
+  tasks: ReadonlyArray<{ id: string; areaId: string; name: string; chatIds: readonly string[] }>,
+): TasksView & { pinnedInTask: Set<string> } {
+  const taskOf = new Map<string, string>();
+  for (const t of tasks) for (const id of t.chatIds) if (!taskOf.has(id)) taskOf.set(id, t.id);
+  const rowsByTask = new Map<string, ChatRow[]>(tasks.map((t) => [t.id, []]));
+  const unsorted: ChatRow[] = [];
+  const pinnedInTask = new Set<string>();
+  for (const row of pinned) {
+    const tid = taskOf.get(row.chatId);
+    if (tid !== undefined) {
+      rowsByTask.get(tid)?.push(row);
+      pinnedInTask.add(row.chatId);
+    }
+  }
+  for (const row of folders.flatMap((f) => f.rows)) {
+    const tid = taskOf.get(row.chatId);
+    if (tid !== undefined) rowsByTask.get(tid)?.push(row);
+    else unsorted.push(row);
+  }
+  return {
+    areas: areas.map((a) => ({
+      id: a.id,
+      name: a.name,
+      tasks: tasks
+        .filter((t) => t.areaId === a.id)
+        .map((t) => ({ id: t.id, areaId: t.areaId, name: t.name, rows: rowsByTask.get(t.id) ?? [] })),
+    })),
+    unsorted,
+    pinnedInTask,
   };
 }

@@ -55,6 +55,7 @@ import { showServerNotify } from '../lib/serverNotify.js';
 import { onServerVersion, runningBundle } from '../lib/liveUpdate.js';
 import { getAutoUpdateHosts } from '../lib/autoUpdatePref.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
+import { useTasksStore } from '../stores/tasksStore.js';
 
 /**
  * Say ONCE, per distinct thing, that we ignored something from a newer sender
@@ -1113,6 +1114,11 @@ export class PatchWs {
     }
     if (event.type === 'meeting.state') {
       useMeetingStore.getState().apply(event.chatId, event.meeting);
+      return;
+    }
+    // spec/04 § Tasks — the server-owned areas and tasks, whole list each time.
+    if (event.type === 'tasks.state') {
+      useTasksStore.getState().apply(event);
       return;
     }
     // spec/14 § New chat drafts — server-owned, same shape as composer drafts.

@@ -81,6 +81,8 @@ import { usePresenceStore } from './stores/presenceStore.js';
 import { useTerminalStore } from './stores/terminalStore.js';
 import { resolvePane, useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs, type PatchWs } from './api/ws.js';
+import { useTasksStore } from './stores/tasksStore.js';
+import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
 import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
 import { focusPageSearch } from './lib/searchTarget.js';
@@ -3062,11 +3064,91 @@ startBackendTaskSync();
 // on the real frame — the harness otherwise runs with no live socket (`ws={null}`
 // throughout), which is why nothing captured outbound sends before.
 const wsSent: WireEvent[] = [];
+// Tasks (spec/04 § Tasks): the server owns the list and answers every op with
+// the whole `tasks.state`. The harness has no server, so it plays that part
+// here — same rules as packages/server/src/tasks.ts, minus the file.
+const harnessTasks: { areas: TaskArea[]; tasks: TaskItem[] } = {
+  areas: [
+    { id: 'area-home', name: 'Home' },
+    { id: 'area-work', name: 'Work' },
+    { id: 'area-patch', name: 'Patch' },
+  ],
+  tasks: [
+    {
+      id: 'task-veg',
+      areaId: 'area-home',
+      name: 'Plan the veg patch',
+      chatIds: ['chat_md', 'chat_table'],
+    },
+    { id: 'task-boiler', areaId: 'area-home', name: 'Get the boiler serviced', chatIds: ['chat_perm_mode'] },
+    {
+      id: 'task-review',
+      areaId: 'area-work',
+      name: 'Cadence PR review flow',
+      chatIds: ['chat_bus', 'chat_loop_waiting'],
+    },
+    { id: 'task-timesheet', areaId: 'area-work', name: 'Timesheet for November', chatIds: [] },
+    { id: 'task-view', areaId: 'area-patch', name: 'Patch tasks view', chatIds: ['chat_handoff'] },
+  ],
+};
+function publishHarnessTasks(): void {
+  useTasksStore.getState().apply({
+    type: 'tasks.state',
+    areas: structuredClone(harnessTasks.areas),
+    tasks: structuredClone(harnessTasks.tasks),
+  });
+}
+function applyHarnessTaskOp(op: TaskOp): void {
+  const t = harnessTasks;
+  const unassign = (chatId: string): void => {
+    for (const k of t.tasks) k.chatIds = k.chatIds.filter((c) => c !== chatId);
+  };
+  switch (op.kind) {
+    case 'area.create':
+      t.areas.push({ id: op.id, name: op.name });
+      break;
+    case 'area.rename':
+      for (const a of t.areas) if (a.id === op.id) a.name = op.name;
+      break;
+    case 'area.delete':
+      t.areas = t.areas.filter((a) => a.id !== op.id);
+      t.tasks = t.tasks.filter((k) => k.areaId !== op.id);
+      break;
+    case 'task.create':
+      t.tasks.push({ id: op.id, areaId: op.areaId, name: op.name, chatIds: [] });
+      break;
+    case 'task.rename':
+      for (const k of t.tasks) if (k.id === op.id) k.name = op.name;
+      break;
+    case 'task.move':
+      for (const k of t.tasks) if (k.id === op.id) k.areaId = op.areaId;
+      break;
+    case 'task.delete':
+      t.tasks = t.tasks.filter((k) => k.id !== op.id);
+      break;
+    case 'task.complete': {
+      const done = t.tasks.find((k) => k.id === op.id);
+      for (const c of done?.chatIds ?? []) useChatStore.getState().patchRow(c, { status: 'archived' });
+      t.tasks = t.tasks.filter((k) => k.id !== op.id);
+      break;
+    }
+    case 'chat.assign':
+      unassign(op.chatId);
+      if (op.taskId !== null) t.tasks.find((k) => k.id === op.taskId)?.chatIds.push(op.chatId);
+      break;
+  }
+  publishHarnessTasks();
+}
+publishHarnessTasks();
 (window as unknown as { __wsSent: WireEvent[] }).__wsSent = wsSent;
 // The harness has no host, so a points edit is applied here with the same
 // reducer the host runs, and answered the way the host does (`meeting.state`).
 const harnessSend = (event: WireEvent): void => {
   wsSent.push(event);
+  if (event.type === 'tasks.op') {
+    applyHarnessTaskOp(event.op);
+    return;
+  }
   if (event.type === 'meeting.action_request') {
     // The host's side of the tray: reassign, dismiss, start a chat, flip the checkbox.
     const cur = useMeetingStore.getState().byChat[event.chatId];
