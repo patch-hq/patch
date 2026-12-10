@@ -141,16 +141,15 @@ export class ChatPermissionMode {
       { chatId, model: model ?? null, configured: from, running: to },
       'permission mode degraded to one this model supports',
     );
-    this.host.events.notice(
-      chatId,
+    const text =
       reason === 'apiKey'
         ? `Permission mode '${from}' is not run on an API-key account, because its ` +
-            `classifier is billed per call. This chat is running on '${to}'. Use a ` +
-            `subscription account to run '${from}'.`
+          `classifier is billed per call. This chat is running on '${to}'. Use a ` +
+          `subscription account to run '${from}'.`
         : `Permission mode '${from}' is not available on ${model ?? 'this model'}, ` +
-            `so this chat is running on '${to}'. Move it to a model that supports ` +
-            `'${from}', or choose a mode deliberately.`,
-    );
+          `so this chat is running on '${to}'. Move it to a model that supports ` +
+          `'${from}', or choose a mode deliberately.`;
+    this.host.events.notice(chatId, text, { type: 'notice', text });
   }
 
   /** The wire frame for one recorded mode change: one owner for live and replay. */
@@ -165,6 +164,7 @@ export class ChatPermissionMode {
       chatId,
       role: 'system',
       content: permissionModeChangeLine(mode, automatic),
+      line: { type: 'approval_mode', mode, ...(automatic ? { automatic: true as const } : {}) },
       seq,
       permissionModeChange: mode,
       ...(automatic ? { permissionModeChangeAutomatic: true as const } : {}),

@@ -326,6 +326,7 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
       role: 'system',
       content: 'Switched from work to personal — work is out of credit',
       accountSwitch: { from: 'work', to: 'personal', until: 1_700_000_500_000 },
+      line: { type: 'account_switch', from: 'work', to: 'personal', until: 1_700_000_500_000 },
     });
   });
 

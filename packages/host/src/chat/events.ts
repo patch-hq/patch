@@ -6,6 +6,7 @@ import {
   type LoggedEvent,
   type NativeRef,
   type StoppedBy,
+  type SystemLine,
   type TurnOutcome,
   type WireEvent,
 } from '@patch/wire';
@@ -296,10 +297,15 @@ export class ChatEvents {
     return {};
   }
 
-  /** One line in the chat's record, from Patch and not the agent. */
+  /**
+   * One line in the chat's record, from Patch and not the agent. `line` is what it is, or null for
+   * a recovery record, which surfaces no longer draw and only older clients read; `content` and
+   * `extra` carry the same thing in the fields a surface that predates `line` reads.
+   */
   notice(
     chatId: string,
     content: string,
+    line: SystemLine | null,
     extra: Partial<ChatMessageEvent> = {},
     ctx?: EmitContext,
   ): void {
@@ -309,6 +315,7 @@ export class ChatEvents {
         chatId,
         role: 'system',
         content,
+        ...(line !== null ? { line } : {}),
         ...extra,
         seq: this.nextSeq(chatId, ctx),
         createdAt: this.host.now(),
@@ -393,7 +400,12 @@ export class ChatEvents {
       this.host.logger.warn({ chatId }, 'host offline span for a chat this host does not have');
       return;
     }
-    this.notice(chatId, '', { hostOffline: { hostName, from, to } });
+    this.notice(
+      chatId,
+      '',
+      { type: 'host_offline', hostName, from, to },
+      { hostOffline: { hostName, from, to } },
+    );
   }
 
   /**
@@ -443,11 +455,10 @@ export class ChatEvents {
   reapRefused(chatId: string, message: string): void {
     this.host.logger.error({ chatId }, message);
     if (!this.host.chatState.has(chatId)) return;
-    this.notice(
-      chatId,
+    const text =
       `The host could not stop the processes this chat's last turn started ` +
-        `(${message}). They may still be running on this host.`,
-    );
+      `(${message}). They may still be running on this host.`;
+    this.notice(chatId, text, { type: 'notice', text });
   }
 
   /**
