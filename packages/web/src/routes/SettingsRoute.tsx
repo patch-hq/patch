@@ -43,6 +43,7 @@ import { MemoriesPage } from './settings/MemoriesPage.js';
 import { ManagerPage } from './settings/ManagerPage.js';
 import { ExperimentalPage } from './settings/ExperimentalPage.js';
 import { GoalsPage } from './settings/GoalsPage.js';
+import { JobsPage } from './settings/JobsPage.js';
 import { VoicePage } from './settings/VoicePage.js';
 import { DictationPage } from './settings/DictationPage.js';
 import { MeetingsPage } from './settings/MeetingsPage.js';
@@ -67,6 +68,7 @@ const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
   memories: MemoriesPage,
   manager: ManagerPage,
   goals: GoalsPage,
+  jobs: JobsPage,
   dictation: DictationPage,
   meetings: MeetingsPage,
   voice: VoicePage,

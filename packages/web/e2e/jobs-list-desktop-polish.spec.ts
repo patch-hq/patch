@@ -32,20 +32,6 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId('job-bus')).toBeVisible();
 });
 
-test('defaults disclosure aligns with the rows and has no default marker', async ({ page }) => {
-  const summary = page.getByTestId('job-defaults').locator('summary');
-  const sBox = (await summary.boundingBox())!;
-  const rBox = (await page.getByTestId('job-bus').boundingBox())!;
-  expect(Math.abs(sBox.x - rBox.x)).toBeLessThanOrEqual(1);
-  const style = await summary.evaluate((el) => {
-    const s = getComputedStyle(el);
-    const before = getComputedStyle(el, '::marker');
-    return { display: s.display, transform: s.textTransform, marker: before.content };
-  });
-  expect(style.display).not.toBe('list-item');
-  expect(style.transform).toBe('uppercase');
-});
-
 test('job name outranks its detail lines', async ({ page }) => {
   const name = await page.locator('.job-row .job-name').evaluate((el) => {
     const s = getComputedStyle(el);

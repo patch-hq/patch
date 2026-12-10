@@ -1,36 +1,27 @@
-// The job defaults (default model, account autonomy prompt) live on the Jobs
-// page, not in Settings (spec/14 § Jobs view).
+// The job defaults (default model, account autonomy prompt) live on the
+// Settings → Jobs page.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { JobsRoute } from '../routes/JobsRoute.js';
+import { JobsPage } from '../routes/settings/JobsPage.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { SETTINGS_PAGES } from '../routes/settings/pages.js';
 import { reportHost } from './presenceHelpers.js';
 import { json, makeFetch, preferencesServer, resetSettingsState } from './settingsHarness.js';
 
 function renderJobsPage() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/jobs']}>
-        <JobsRoute />
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <MemoryRouter initialEntries={['/settings/jobs']}>
+      <JobsPage />
+    </MemoryRouter>,
   );
 }
 
-describe('job defaults on the Jobs page', () => {
+describe('job defaults on the Settings Jobs page', () => {
   beforeEach(() => resetSettingsState());
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-  });
-
-  it('Settings no longer has a Jobs page', () => {
-    expect(SETTINGS_PAGES.map((p) => p.id)).not.toContain('jobs');
   });
 
   it('the account autonomy prompt is edited on the Jobs page, and Reset restores the built-in default', async () => {

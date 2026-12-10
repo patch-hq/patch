@@ -15,6 +15,7 @@
 import { formatDateTime } from '../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
+import { jobsDescriptor, jobsPath } from './jobs/routes.js';
 import { loadCachedJobs, saveCachedJobs } from '../lib/jobsCache.js';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
@@ -22,7 +23,6 @@ import { Plus } from 'lucide-react';
 import type { Job, JobAction, JobLatestRun } from '@patch/wire/jobs';
 import { compactModelLabel, errorCopy } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { JobDefaults } from './JobDefaults.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { Toggle } from '../components/Toggle.js';
@@ -162,7 +162,7 @@ export function JobsRoute(): JSX.Element {
     mutationFn: (id: string) => api.runJob(id),
     onSuccess: (_r, id) => {
       void qc.invalidateQueries({ queryKey: ['jobs'] });
-      navigate(`/jobs/${id}`);
+      navigate(jobsPath({ tab: 'runs', jobId: id }));
     },
     onError: (e) => pushError(errorCopy.failed('run'), { detail: (e as Error).message }),
   });
@@ -248,14 +248,10 @@ export function JobsRoute(): JSX.Element {
           </>
         ) : null}
       </header>
-      {isLoading || jobs.length > 0 ? <JobDefaults /> : null}
       {isLoading ? (
         <p>Loading…</p>
       ) : jobs.length === 0 ? (
-        <>
-          <JobsEmpty />
-          <JobDefaults />
-        </>
+        <JobsEmpty />
       ) : matches.length === 0 ? (
         <p className="jobs-no-matches" data-testid="jobs-no-matches">
           {noMatchesMessage(query.trim(), filter)}
@@ -630,8 +626,8 @@ function JobRow({
     >
       <div className="job-row-main">
         <OpenableLink
-          to={`/jobs/${job.id}`}
-          opens={{ kind: 'page', page: 'job', jobId: job.id }}
+          to={jobsPath({ tab: 'runs', jobId: job.id })}
+          opens={jobsDescriptor({ tab: 'runs', jobId: job.id })}
           className="job-link"
         >
           <span className="job-name">{job.name}</span>

@@ -11,6 +11,7 @@ export type SettingsPageId =
   | 'memories'
   | 'manager'
   | 'goals'
+  | 'jobs'
   | 'dictation'
   | 'meetings'
   | 'voice'
@@ -40,6 +41,7 @@ export const SETTINGS_PAGES: { id: SettingsPageId; title: string; group: string 
   { id: 'agent', title: 'Agent', group: 'Agents' },
   { id: 'chats', title: 'Chats', group: 'Agents' },
   { id: 'goals', title: 'Goals', group: 'Agents' },
+  { id: 'jobs', title: 'Jobs', group: 'Agents' },
   { id: 'memories', title: 'Memories', group: 'Agents' },
   { id: 'manager', title: 'Manager', group: 'Agents' },
   { id: 'voice', title: 'Voice calls', group: 'Voice' },

@@ -19,11 +19,7 @@ test('Prompts page: Enter in the autonomy prompt adds a newline', async ({ page 
 
 test('Jobs defaults: Enter in the autonomy prompt adds a newline', async ({ page }) => {
   await stubSettingsApi(page);
-  await page.route('**/api/jobs**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{"jobs":[]}' }),
-  );
-  await page.goto('/app/dev-harness.html?route=/jobs');
-  await page.getByTestId('job-defaults').locator('summary').click();
+  await page.goto(settingsUrl('jobs'));
   await page.getByTestId('job-autonomy-prompt-default-edit').click();
   const box = page.getByTestId('job-autonomy-prompt-default');
   await box.fill('one');

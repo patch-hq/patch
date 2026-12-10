@@ -93,11 +93,4 @@ test.describe('jobs page at 412px', () => {
     const right = boxes[2]!.x + boxes[2]!.width;
     expect(Math.abs(search.x + search.width - right)).toBeLessThan(2);
   });
-
-  test('defaults disclosure is aligned with the content indent', async ({ page }) => {
-    await open(page, '/jobs');
-    const summary = (await page.getByTestId('job-defaults').locator('summary').boundingBox())!;
-    const card = (await page.getByTestId('job-a').boundingBox())!;
-    expect(summary.x).toBeGreaterThanOrEqual(card.x - 1);
-  });
 });
