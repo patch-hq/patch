@@ -1,8 +1,7 @@
-import { hostOfflineSpan } from '../chat-status-label.js';
 import { sendToCall } from '../chat-send.js';
 import { isGroupableToolCall, toolOwnsRow } from '../tool-runs.js';
 import type { Entry } from './entry.js';
-import type { EntryRow, Row, RowKey, ToolCall, VoiceHandoffView } from './types.js';
+import type { EntryRow, LinesRow, Row, RowKey, ToolCall, VoiceHandoffView } from './types.js';
 
 /** What a row's layout reads besides the entries themselves. */
 export interface LayoutEnv<E extends Entry = Entry> {
@@ -16,15 +15,14 @@ export interface LayoutEnv<E extends Entry = Entry> {
 
 /**
  * Entries that lay out together: the neighbours a row can fold into. A call
- * joins the calls beside it, an error the errors beside it, and an "offline"
- * line the lines for the same host. Everything else stands alone. A re-sent
- * turn's attempts never share a block, so a run never spans two of them.
+ * joins the calls beside it, an error the errors beside it and a line the lines beside it. Everything else
+ * stands alone. A re-sent turn's attempts never share a block, so a run never
+ * spans two of them.
  */
 function blockOf(e: Entry): string | null {
   if (e.kind === 'tool_call') return 'tools';
   if (e.kind === 'error') return 'errors';
-  const offline = e.kind === 'message' && e.role === 'system' ? hostOfflineSpan(e, String) : null;
-  return offline ? `offline:${offline.hostName}` : null;
+  return e.kind === 'line' ? 'lines' : null;
 }
 
 export function sameBlock(a: Entry, b: Entry): boolean {
@@ -62,6 +60,21 @@ function entryRow<E extends Entry>(e: E, env: LayoutEnv<E>): EntryRow<E> {
     entry: e,
     ...withAttempt(e),
     ...(handoff ? { handoff } : {}),
+  };
+}
+
+function linesRow<E extends Entry>(
+  members: readonly E[],
+  previous: readonly Row<E>[],
+): LinesRow<E> {
+  const first = members[0]!;
+  const last = members[members.length - 1]!;
+  return {
+    kind: 'lines',
+    key: inherited(previous, first.rank, last.rank) ?? first.key,
+    rank: first.rank,
+    entries: members,
+    ...withAttempt(first),
   };
 }
 
@@ -178,14 +191,8 @@ export function layout<E extends Entry>(
           rows.push(entryRow(m, env));
         }
       });
-    } else if (block !== null && members.length > 1) {
-      const last = members[members.length - 1]!;
-      rows.push({
-        ...entryRow(last, env),
-        key: inherited(previous, e.rank, last.rank) ?? e.key,
-        rank: e.rank,
-        span: { first: e, last },
-      });
+    } else if (e.kind === 'line') {
+      rows.push(linesRow(members, previous));
     } else if (!(e.role === 'assistant' && env.answers.has(e.seq))) {
       rows.push(entryRow(e, env));
     }

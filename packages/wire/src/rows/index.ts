@@ -4,6 +4,7 @@ export type { Entry, TurnAttempt } from './entry.js';
 export type {
   ChatFacts,
   EntryRow,
+  LinesRow,
   Row,
   RowKey,
   SentToRow,
@@ -35,3 +36,13 @@ export {
   type FlatEntry,
   type Placed,
 } from './flat.js';
+export {
+  describeLine,
+  type DescribableLine,
+  type LineBody,
+  type LineFormat,
+  type LineIcon,
+  type LineTone,
+  type LineView,
+} from './describeLine.js';
+export { lineOf, jobSpawnLine } from './lineOf.js';

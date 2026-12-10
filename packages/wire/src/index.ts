@@ -189,7 +189,6 @@ export interface VersionReport {
 }
 
 export * from './agent-return.js';
-export * from './system-message-summary.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';
@@ -234,6 +233,8 @@ export * from './turn-failure.js';
 export * from './running.js';
 export * from './notification-display.js';
 export * from './recovery-line.js';
+export * from './line.js';
+export * from './permission-mode.js';
 export * from './turn-states.js';
 export * from './error-copy.js';
 export * from './codepoints.js';
