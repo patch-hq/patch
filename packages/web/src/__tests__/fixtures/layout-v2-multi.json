@@ -1,0 +1,235 @@
+{
+  "groups": [
+    {
+      "id": "group-1796918578902-h3hyq",
+      "chatId": "c4",
+      "root": {
+        "type": "leaf",
+        "id": "pane-1796918578904-at04n",
+        "tabs": [
+          {
+            "id": "chat:c4",
+            "descriptor": {
+              "kind": "chat",
+              "chatId": "c4"
+            }
+          },
+          {
+            "id": "page:files:c4",
+            "descriptor": {
+              "kind": "page",
+              "page": "files",
+              "chatId": "c4"
+            }
+          }
+        ],
+        "activeTabId": "page:files:c4"
+      },
+      "activePaneId": "pane-1796918578904-at04n",
+      "layouts": {
+        "c1": {
+          "root": {
+            "type": "split",
+            "id": "split-1796918578903-nn476",
+            "direction": "column",
+            "children": [
+              {
+                "pane": {
+                  "type": "leaf",
+                  "id": "pane-1796918578903-s8703",
+                  "tabs": [
+                    {
+                      "id": "chat:c1",
+                      "descriptor": {
+                        "kind": "chat",
+                        "chatId": "c1"
+                      }
+                    },
+                    {
+                      "id": "file:c1:/repo/src/a.ts",
+                      "descriptor": {
+                        "kind": "file",
+                        "chatId": "c1",
+                        "path": "/repo/src/a.ts"
+                      }
+                    }
+                  ],
+                  "activeTabId": "file:c1:/repo/src/a.ts"
+                },
+                "size": 0.5
+              },
+              {
+                "pane": {
+                  "type": "split",
+                  "id": "split-1796918578904-j4y5e",
+                  "direction": "row",
+                  "children": [
+                    {
+                      "pane": {
+                        "type": "leaf",
+                        "id": "pane-1796918578903-812kg",
+                        "tabs": [
+                          {
+                            "id": "terminal:c1",
+                            "descriptor": {
+                              "kind": "terminal",
+                              "chatId": "c1"
+                            }
+                          }
+                        ],
+                        "activeTabId": "terminal:c1"
+                      },
+                      "size": 0.5
+                    },
+                    {
+                      "pane": {
+                        "type": "leaf",
+                        "id": "pane-1796918578904-x56yt",
+                        "tabs": [
+                          {
+                            "id": "page:artifact:c1:art1",
+                            "descriptor": {
+                              "kind": "page",
+                              "page": "artifact",
+                              "chatId": "c1",
+                              "artifactId": "art1",
+                              "url": "http://h/api/chats/c1/artifact/art1?sig=x"
+                            }
+                          },
+                          {
+                            "id": "browser:c1",
+                            "descriptor": {
+                              "kind": "browser",
+                              "chatId": "c1"
+                            }
+                          }
+                        ],
+                        "activeTabId": "browser:c1"
+                      },
+                      "size": 0.5
+                    }
+                  ]
+                },
+                "size": 0.5
+              }
+            ]
+          },
+          "activePaneId": "pane-1796918578904-x56yt"
+        }
+      },
+      "size": 0.3333333333333333
+    },
+    {
+      "id": "group-1796918578904-n5f2h",
+      "chatId": "c2",
+      "root": {
+        "type": "leaf",
+        "id": "pane-1796918578904-rea4u",
+        "tabs": [
+          {
+            "id": "chat:c2",
+            "descriptor": {
+              "kind": "chat",
+              "chatId": "c2"
+            }
+          },
+          {
+            "id": "page:settings",
+            "descriptor": {
+              "kind": "page",
+              "page": "settings"
+            }
+          },
+          {
+            "id": "page:job:new",
+            "descriptor": {
+              "kind": "page",
+              "page": "job",
+              "jobId": "new"
+            }
+          },
+          {
+            "id": "page:host-files",
+            "descriptor": {
+              "kind": "page",
+              "page": "host-files"
+            }
+          }
+        ],
+        "activeTabId": "page:host-files"
+      },
+      "activePaneId": "pane-1796918578904-rea4u",
+      "layouts": {},
+      "size": 0.3333333333333333,
+      "usedAt": 1796918578904
+    },
+    {
+      "id": "group-1796918578905-e7rjr",
+      "chatId": "c3",
+      "root": {
+        "type": "leaf",
+        "id": "pane-1796918578905-8xc10",
+        "tabs": [
+          {
+            "id": "chat:c3",
+            "descriptor": {
+              "kind": "chat",
+              "chatId": "c3"
+            },
+            "pendingSeq": 42
+          },
+          {
+            "id": "page:pad:p1",
+            "descriptor": {
+              "kind": "page",
+              "page": "pad",
+              "padId": "p1"
+            }
+          },
+          {
+            "id": "page:new-pad",
+            "descriptor": {
+              "kind": "page",
+              "page": "new-pad",
+              "chatId": "c3"
+            }
+          },
+          {
+            "id": "page:jobs",
+            "descriptor": {
+              "kind": "page",
+              "page": "jobs"
+            }
+          },
+          {
+            "id": "page:pads",
+            "descriptor": {
+              "kind": "page",
+              "page": "pads"
+            }
+          },
+          {
+            "id": "page:triage",
+            "descriptor": {
+              "kind": "page",
+              "page": "triage"
+            }
+          },
+          {
+            "id": "page:inbox",
+            "descriptor": {
+              "kind": "page",
+              "page": "inbox"
+            }
+          }
+        ],
+        "activeTabId": "page:inbox"
+      },
+      "activePaneId": "pane-1796918578905-8xc10",
+      "layouts": {},
+      "size": 0.3333333333333333,
+      "usedAt": 1796918578905
+    }
+  ],
+  "focusedGroupId": "group-1796918578905-e7rjr"
+}
