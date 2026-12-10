@@ -160,6 +160,20 @@ describe('initPush — re-pairing and retries', () => {
     expect(api.pushRegister).toHaveBeenCalledTimes(2);
   });
 
+  it('a failed registration is not retried by the token event its own native read emits', async () => {
+    const { api } = await import('../src/api/rest');
+    const { initPush } = await import('../src/lib/push');
+    vi.mocked(api.pushRegister).mockClear();
+    vi.mocked(api.pushRegister).mockRejectedValue(new Error('offline'));
+    try {
+      await expect(initPush()).rejects.toThrow(/offline/);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(api.pushRegister).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(api.pushRegister).mockResolvedValue(undefined);
+    }
+  });
+
   it('a retry after a failed initPush leaves a single notification-response listener', async () => {
     const Notifications = await import('./stubs/expo-notifications');
     Notifications.__clearResponseListeners();
