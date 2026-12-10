@@ -462,9 +462,13 @@ describe('VoiceSession', () => {
       { ...initBase, role: 'voice-note' },
       depsForTest({
         whisper: {
+          supportsLivePartials: false,
           async transcribe() {
             transcribed += 1;
             return 'hello';
+          },
+          async transcribeClip() {
+            return '';
           },
           async close() {},
         },

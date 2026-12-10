@@ -940,9 +940,9 @@ describe('audio WSS server', () => {
     class SilentVad implements Vad {
       private opened = false;
       async feed(): Promise<VadFrameResult> {
-        if (this.opened) return { event: null };
+        if (this.opened) return { prob: 0.9, event: null, state: 'speech' };
         this.opened = true;
-        return { event: 'utterance_start' };
+        return { prob: 0.9, event: 'utterance_start', state: 'speech' };
       }
       reset(): void {}
     }
@@ -1007,9 +1007,9 @@ describe('audio WSS server', () => {
     class SilentVad implements Vad {
       private opened = false;
       async feed(): Promise<VadFrameResult> {
-        if (this.opened) return { event: null };
+        if (this.opened) return { prob: 0.9, event: null, state: 'speech' };
         this.opened = true;
-        return { event: 'utterance_start' };
+        return { prob: 0.9, event: 'utterance_start', state: 'speech' };
       }
       reset(): void {}
     }

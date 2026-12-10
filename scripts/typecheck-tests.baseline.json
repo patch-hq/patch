@@ -30,7 +30,6 @@
     "test/audio-server-video.test.ts TS2322 Type '_' is not assignable to type '_'.": 1,
     "test/audio-server.test.ts TS2322 Type '_' is not assignable to type '_'.": 2,
     "test/audio-server.test.ts TS2420 Class 'SilentVad' incorrectly implements interface 'Vad'.": 2,
-    "test/audio-server.test.ts TS2739 Type '_' is missing the following properties from type 'VadFrameResult': prob, state": 2,
     "test/audio-server.test.ts TS2741 Property 'openReply' is missing in type '_' but required in type 'TtsSpeaker'.": 1,
     "test/audio-session-modes.test.ts TS2739 Type '_' is missing the following properties from type 'WhisperBackend': supportsLivePartials, transcribeClip": 1,
     "test/audio-session-modes.test.ts TS2741 Property 'openReply' is missing in type '_' but required in type 'TtsSpeaker'.": 1,
