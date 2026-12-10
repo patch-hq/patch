@@ -1,16 +1,34 @@
-import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 
 /**
  * Write beside the target, fsync, then rename over it, so a concurrent reader
- * sees the whole old file or the whole new one, never a torn one.
+ * sees the whole old file or the whole new one, never a torn one. The temp name
+ * is fixed per target: a crash leaves at most one leftover, which the next
+ * write replaces, and a failed write removes its own.
  */
-export function writeFileAtomicSync(path: string, data: string | Buffer): void {
+export function writeFileAtomicSync(path: string, data: string | Buffer, mode = 0o644): void {
   mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.patch-tmp-${process.pid}`;
-  writeFileSync(tmp, data, { mode: 0o644 });
-  const fd = openSync(tmp, 'r');
-  fsyncSync(fd);
-  closeSync(fd);
-  renameSync(tmp, path);
+  const tmp = `${path}.patch-tmp`;
+  try {
+    writeFileSync(tmp, data, { mode });
+    const fd = openSync(tmp, 'r');
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, path);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
 }
