@@ -447,26 +447,9 @@ body {
 }
 
 /* Sidebar collapsed — which is also how a chat opened in its own window boots
-   (`?sidebar=hidden`). The expand chevron and the chat header are the top-left
-   instead: the chevron clears the lights, and the header clears the chevron. */
+   (`?sidebar=hidden`). The expand chevron clears the lights. */
 .overlay-titlebar .three-col.sidebar-collapsed .sidebar-expand-btn {
   left: var(--overlay-titlebar-inset);
-}
-.overlay-titlebar .three-col.sidebar-collapsed .chat-head {
-  padding-left: calc(var(--overlay-titlebar-inset) + 36px);
-}
-
-/* The chat header is top chrome too, so the window drags from it as well. Its
-   three zones are punched out whole rather than element by element: the crumb
-   and the renameable title are plain spans, not buttons, so a control-only
-   `no-drag` list would have made them undraggable AND unclickable. */
-.overlay-titlebar .chat-head {
-  -webkit-app-region: drag;
-}
-.overlay-titlebar .chat-head-left,
-.overlay-titlebar .chat-head-title,
-.overlay-titlebar .chat-head-actions {
-  -webkit-app-region: no-drag;
 }
 
 /* Banners (reconnecting, server updating, agent offline, staged update) are
@@ -877,15 +860,17 @@ body {
   background: var(--accent);
 }
 
-/* The top-left group's row is what the desktop shell's window controls float over
-   (spec/05 § Window chrome): once the sidebar is hidden, clear them and make the
-   row the window's drag region with the tabs punched back out. */
-.overlay-titlebar .three-col.sidebar-collapsed .tab-row-origin {
-  padding-left: calc(var(--overlay-titlebar-inset) + 36px);
+/* The top-left group's row is top chrome (spec/05 § Window chrome): the window
+   drags from it, with the tabs and buttons punched back out. Once the sidebar is
+   hidden it also clears the window controls and the expand chevron. */
+.overlay-titlebar .tab-row-origin {
   -webkit-app-region: drag;
 }
-.overlay-titlebar .three-col.sidebar-collapsed .tab-row-origin :is(.pane-tab, .tab-plus, button) {
+.overlay-titlebar .tab-row-origin :is(.pane-tab, .tab-plus, button) {
   -webkit-app-region: no-drag;
+}
+.overlay-titlebar .three-col.sidebar-collapsed .tab-row-origin {
+  padding-left: calc(var(--overlay-titlebar-inset) + 36px);
 }
 
 /* Drop zones drawn over a group while a tab is dragged: the outer quarter of a side
@@ -1200,14 +1185,12 @@ body {
   color: var(--ink-3);
   cursor: pointer;
   z-index: 5;
-  /* Sits inside `.chat-head`'s drag rectangle once collapsed on an overlay
-     title bar (only chat-head's left/title/actions zones are punched out, not
-     its blank padding) — a drag region is native hit-testing, not paint
+  /* Sits inside the first tab row's drag rectangle on an overlay title bar — a drag region is native hit-testing, not paint
      order, so without this explicit opt-out every click here starts a
      window-drag instead of reaching the button (Tom, App Updates: "expand
      sidebar doesn't work"). This opt-out only wins because the button comes
-     AFTER the routes in the document: regions are folded in document order,
-     so a hole placed before `.chat-head` is covered back up by it. */
+     AFTER the tab tree in the document: regions are folded in document order,
+     so a hole placed before the tab row is covered back up by it. */
   -webkit-app-region: no-drag;
 }
 .sidebar-expand-btn:hover {
@@ -9046,10 +9029,6 @@ button.view-file-download {
      the list below. */
   flex-shrink: 0;
 }
-.jobs-route .route-head .nav-history,
-.pads-route .route-head .nav-history {
-  margin-left: 0;
-}
 /* Groups the Back/Forward history controls with the page title as one zone,
    so `.route-head`'s own `space-between` treats them as a single flex-start
    item instead of spreading the arrows away from the title they sit next to. */
@@ -11300,24 +11279,11 @@ main.empty-state p {
   overflow: hidden;
 }
 
-/* Back / Forward history controls — the far left of the chat panel header
-   (spec/14 § Chat panel header), ahead of the folder crumb. */
+/* Back / Forward, at the start of the top-left group's tab row (spec/14 § Back and Forward). */
 .nav-history {
   display: inline-flex;
   align-items: center;
   gap: 1px;
-  /* Pulled back to the same inset the Chat / Terminal tab strip starts at
-     (`.terminal-tabs`' `margin: 8px 12px` + its 1px border + 3px padding =
-     16px from `.chat-main`'s own edge; `.chat-head`'s 28px padding otherwise
-     leaves these arrows sitting 12px further right than the row below them —
-     measured with a throwaway Playwright getBoundingClientRect() script
-     against the dev harness, spec/14 § Layout (desktop); don't guess this,
-     re-measure if either rule's own numbers change). Same technique as a
-     padding-pulled-back hit target (§ Visual system — Hit targets): the
-     control moves, nothing else in the row does. `.chat-head-left` above is
-     `overflow: visible` so this is free to poke outside its box without
-     getting clipped (Todoist, "patch left back arrow is clipped"). */
-  margin-left: -12px;
   /* Square 26px hit targets — squashing them is worse than truncating text. */
   flex-shrink: 0;
 }

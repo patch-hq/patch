@@ -425,12 +425,13 @@ function SearchHitRow({
     .filter((p): p is string => p !== null && p !== '')
     .join(' · ');
   const ref: Ref = { kind: 'chat', chatId: hit.chatId };
-  const open = useOpenable(ref, 'here', searchHitSeq(hit));
+  const seq = searchHitSeq(hit);
+  const open = useOpenable(ref, 'here', seq);
   const active = useLayoutStore((s) => visibleChatIds(s).includes(hit.chatId));
   return (
     <>
       <a
-        href={hrefOf(ref)}
+        href={hrefOf(ref, seq)}
         className={`sb-row search-hit${active ? ' active' : ''}`}
         data-testid={testId}
         data-chat-id={hit.chatId}

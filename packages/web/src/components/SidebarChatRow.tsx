@@ -585,7 +585,7 @@ export const ChatRowView = memo(function ChatRowView({
   return (
     <>
       <a
-        href={hrefOf(ref)}
+        href={hrefOf(ref, seq)}
         className={dropOver ? `${cls} drop-target` : cls}
         data-testid={`chat-row-${row.chatId}`}
         {...dragProps}

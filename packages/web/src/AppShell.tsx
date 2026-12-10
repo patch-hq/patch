@@ -732,8 +732,8 @@ export function AppShell(): JSX.Element {
           />
         )}
         <PaneTree ws={wsRef.current} />
-        {/* AFTER the routes, not beside the sidebar: on an overlay title bar
-            the chevron is a `no-drag` hole inside `.chat-head`'s drag region,
+        {/* AFTER the tab tree, not beside the sidebar: on an overlay title bar
+            the chevron is a `no-drag` hole inside the first tab row's drag region,
             and Electron folds app regions in DOCUMENT order — a hole that
             comes before the drag rect it sits in is painted over by it, and
             the click starts a window move instead (spec/05 § Window chrome;

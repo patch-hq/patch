@@ -4524,8 +4524,6 @@ function Harness(): JSX.Element {
           <Routes>
             <Route path="/welcome" element={<WelcomeRoute />} />
             <Route path="/connect" element={<ConnectRoute />} />
-            {/* Setup ends on a new chat, ready to type into. */}
-            <Route path="/chats/new" element={<div data-testid="welcome-finished" />} />
             <Route path="/" element={<div data-testid="harness-root" />} />
           </Routes>
           <PromptModal />
@@ -4573,8 +4571,8 @@ function Harness(): JSX.Element {
         <HostUpdateStuckBanner />
         <PaneTree ws={harnessWs} />
         {params.get('viewsync') === '1' ? <ViewPositionSync ws={harnessWs} /> : null}
-        {/* Mirrors AppShell: after the routes, so its no-drag hole is folded
-            in after `.chat-head`'s drag region (spec/05 § Window chrome). */}
+        {/* Mirrors AppShell: after the tab tree, so its no-drag hole is folded
+            in after the first tab row's drag region (spec/05 § Window chrome). */}
         {zen ? null : <SidebarExpandButton />}
         {zen ? null : <ToolsPanel />}
         <SideThreadsReconciler />

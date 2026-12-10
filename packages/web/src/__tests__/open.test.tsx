@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { openPath, openRef, promoteTab, toggleRef } from '../lib/open.js';
+import { openLink, openPath, openRef, promoteTab, toggleRef } from '../lib/open.js';
 import { useOpenable } from '../lib/useOpenable.js';
 import { focusedRef } from '../model/select.js';
 import { current } from '../model/tab.js';
@@ -24,6 +24,20 @@ beforeEach(() => {
   openWindow.mockClear();
   (window as unknown as { patch?: unknown }).patch = { openWindow };
   store().load(layout(group('g1', [chat('a')]), 'g1'));
+});
+
+describe('openLink', () => {
+  it('opens another chat in place', () => {
+    openLink('/chats/b');
+    expect(focusedRef(store())).toEqual(chat('b'));
+    expect(groupsOf(store().root)).toHaveLength(1);
+  });
+
+  it('opens every other page beside the one being read', () => {
+    openLink('/jobs/j1');
+    expect(focusedRef(store())).toEqual({ kind: 'job', jobId: 'j1' });
+    expect(groupsOf(store().root)).toHaveLength(2);
+  });
 });
 
 describe('openRef', () => {

@@ -129,6 +129,7 @@ function attend(chatId: string | null): void {
   if (chatId === null) useLayoutStore.getState()._reset();
   else openRef(chat(chatId));
   focusChat(chatId);
+  if (chatId !== null) useChatStore.getState().markRead(chatId);
 }
 
 describe('Sidebar', () => {

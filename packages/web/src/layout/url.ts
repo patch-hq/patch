@@ -11,7 +11,8 @@ export const APP_BASE = '/app';
 const WINDOW_PARAMS = ['tabWindow', 'sidebar', 'capture'];
 
 /** The address a ref lives at, for anchors; clicks open it through `openRef` instead of following it. */
-export const hrefOf = (ref: Ref): string => `${APP_BASE}${pathOf(ref)}`;
+export const hrefOf = (ref: Ref, seq?: number): string =>
+  `${APP_BASE}${pathOf(ref)}${seq === undefined ? '' : `?seq=${seq}`}`;
 
 function write(): void {
   const ref = focusedRef(useLayoutStore.getState());

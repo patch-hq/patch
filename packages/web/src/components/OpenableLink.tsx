@@ -1,7 +1,7 @@
 // An anchor or a button for something Patch can open. Click, ⌘-click, middle-click
 // and the right-click menu all come from `useOpenable` (spec/14 § Opening things).
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, JSX } from 'react';
-import { pathOf } from '../layout/tabKinds.js';
+import { hrefOf } from '../layout/url.js';
 import type { Intent } from '../model/place.js';
 import type { Ref } from '../model/types.js';
 import { useOpenable } from '../lib/useOpenable.js';
@@ -31,7 +31,7 @@ export function OpenableLink({
     <>
       <a
         {...rest}
-        href={pathOf(opens)}
+        href={hrefOf(opens, seq)}
         {...handlers}
         onClick={(e) => {
           onOpen?.();

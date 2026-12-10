@@ -40,7 +40,16 @@ describe('OpenableLink', () => {
         job
       </OpenableLink>,
     );
-    expect(screen.getByTestId('l')).toHaveAttribute('href', '/jobs/j1');
+    expect(screen.getByTestId('l')).toHaveAttribute('href', '/app/jobs/j1');
+  });
+
+  it('carries a chat’s jump target in its address', () => {
+    render(
+      <OpenableLink opens={{ kind: 'chat', chatId: 'c1' }} seq={5} data-testid="l">
+        chat
+      </OpenableLink>,
+    );
+    expect(screen.getByTestId('l')).toHaveAttribute('href', '/app/chats/c1?seq=5');
   });
 
   it('cmd-click opens a window and does not change the layout', () => {
