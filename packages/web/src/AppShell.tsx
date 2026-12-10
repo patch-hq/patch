@@ -577,7 +577,6 @@ export function AppShell(): JSX.Element {
           void pad
             .toggle()
             .then((r) => {
-              if (r === 'started') useUiStore.getState().pushNotice('Dictation started');
               if (r === 'no-box') useUiStore.getState().pushError(errorCopy.title('padNoNoteBox'));
             })
             .catch((err: unknown) =>
@@ -587,7 +586,6 @@ export function AppShell(): JSX.Element {
             );
           return;
         }
-        useUiStore.getState().pushNotice('Dictation started');
         if (composerHotkeyDown(activeChatId ?? 'new', at)) return;
         const target =
           activeChatId ?? useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.chatId;
