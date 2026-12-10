@@ -5,7 +5,7 @@
 // Playwright launches).
 //
 //   node scripts/smoke-first-run.mjs <app binary> [electron args…]
-//       the first-run window opens and offers "On this computer"
+//       the first-run window opens and offers "Set up Patch" and "Add to my Patch"
 //   node scripts/smoke-first-run.mjs <app binary> --first-run [electron args…]
 //       …and choosing it brings up this computer's own server and host, and
 //       ends on Patch itself with the host online and a chat open
@@ -100,7 +100,8 @@ await shot(setup, '1-first-run');
 
 if (firstRun) {
   await setup.getByTestId('choose-setup').click();
-  // "Set up Patch" asks for a name first (pre-filled); Continue starts it.
+  // "Set up Patch" asks where the server lives, then for a name (pre-filled); Continue starts it.
+  await setup.getByTestId('where-here').click();
   await setup.getByTestId('computer-name').waitFor({ state: 'visible', timeout: 15_000 });
   await shot(setup, '1b-name');
   await setup.getByTestId('start').click();

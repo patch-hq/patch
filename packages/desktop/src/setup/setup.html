@@ -9,8 +9,9 @@
     <title>Patch</title>
     <!--
       The first setup steps (spec/05 § Desktop first run): Welcome (Set up Patch
-      or Add to my Patch), Name this device, and either Setting up Patch or Add to
-      my Patch. It is the shell's own page because there is no server to load
+      or Add to my Patch), Where should your server live? (Set up Patch only),
+      Name this device, and either Setting up Patch, Install on that computer or
+      Add to my Patch. It is the shell's own page because there is no server to load
       anything from until they are answered. The steps after it are the app's own
       welcome route.
       Opened as setup.html#move, it first asks to move the app to Applications.
@@ -256,6 +257,45 @@
       .code .sep {
         color: var(--ink-3);
         font-size: 20px;
+      }
+      .cmd {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 6px 6px 6px 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--bg-soft);
+        min-width: 0;
+      }
+      .cmd code {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 4px 0;
+        font:
+          14px/1.5 ui-monospace,
+          'JetBrains Mono',
+          monospace;
+        word-break: break-all;
+        user-select: all;
+      }
+      .cmd button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        font-size: 14px;
+        font-weight: 500;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--card);
+        cursor: pointer;
+      }
+      .cmd button.copied {
+        border-color: var(--accent);
+        color: var(--accent-strong);
+        background: var(--accent-tint);
       }
       .link {
         justify-self: start;
@@ -553,6 +593,89 @@
       </section>
     </main>
 
+    <main class="card" id="where" hidden data-testid="where">
+      <svg class="logo" viewBox="0 0 64 64" role="img" aria-label="Patch">
+        <circle cx="32" cy="32" r="32" fill="#3a5e2c" />
+        <text
+          x="32"
+          y="46"
+          text-anchor="middle"
+          font-family="Georgia, 'Times New Roman', serif"
+          font-style="italic"
+          font-weight="500"
+          font-size="44"
+          fill="#ebe7dc"
+        >
+          p
+        </text>
+      </svg>
+      <section class="step">
+        <h1>Where should your server live?</h1>
+        <div class="choices">
+          <button type="button" class="choice" id="where-here" data-testid="where-here">
+            <span class="choice-icon"
+              ><svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="4" y="4" width="16" height="11" rx="2" />
+                <path d="M2 19h20" /></svg
+            ></span>
+            <span class="choice-title">This computer</span>
+            <svg
+              class="chev"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </button>
+          <button type="button" class="choice" id="where-other" data-testid="where-other">
+            <span class="choice-icon"
+              ><svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="3" y="3" width="18" height="8" rx="2" />
+                <rect x="3" y="13" width="18" height="8" rx="2" />
+                <path d="M7 7h.01M7 17h.01" /></svg
+            ></span>
+            <span class="choice-title">Another device</span>
+            <svg
+              class="chev"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+        <div class="footer">
+          <button type="button" class="back" id="where-back" data-testid="where-back">Back</button>
+        </div>
+      </section>
+    </main>
+
     <form class="card" id="name" hidden data-testid="name-form">
       <svg class="logo" viewBox="0 0 64 64" role="img" aria-label="Patch">
         <circle cx="32" cy="32" r="32" fill="#3a5e2c" />
@@ -604,16 +727,39 @@
         </text>
       </svg>
       <section class="step">
-        <h1>Add to my Patch</h1>
+        <h1 id="join-title">Add to my Patch</h1>
         <ol class="numbered">
-          <li>
+          <li id="join-existing">
             <span class="what"
               >On a device already using Patch, open
               <span class="path">Settings → Linked devices → Link a device</span></span
             >
           </li>
+          <li id="join-install" hidden>
+            <span class="what">Run this on it</span>
+            <div class="body">
+              <div class="cmd">
+                <code id="install-command" data-testid="install-command"></code>
+                <button type="button" id="copy-command" data-testid="copy-command">
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect x="9" y="9" width="12" height="12" rx="2" />
+                    <path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg
+                  ><span>Copy</span>
+                </button>
+              </div>
+            </div>
+          </li>
           <li>
-            <span class="what" id="join-what">Type the code it shows</span>
+            <span class="what" id="join-what"></span>
             <div class="body">
               <div class="code" id="code-boxes" data-testid="code-boxes">
                 <input
@@ -744,7 +890,7 @@
     ></p>
     <script>
       const $ = (id) => document.getElementById(id);
-      const screens = ['move', 'welcome', 'name', 'join', 'setting-up'].map($);
+      const screens = ['move', 'welcome', 'where', 'name', 'join', 'setting-up'].map($);
       function show(id) {
         for (const el of screens) el.hidden = el.id !== id;
         $('form-error').hidden = true;
@@ -857,8 +1003,9 @@
         window.patchSetup.move(false);
       });
 
-      // ---- Welcome → Name this device (both paths) ----
-      let path = 'setup';
+      // ---- Welcome → Name this device ----
+      // 'here' sets a server up on this computer, 'other' installs one on another, 'join' adds to an existing Patch.
+      let path = 'here';
       async function toName(which) {
         path = which;
         show('name');
@@ -867,16 +1014,18 @@
         input.focus();
         input.select();
       }
-      $('choose-setup').addEventListener('click', () => toName('setup'));
+      $('choose-setup').addEventListener('click', () => show('where'));
       $('choose-join').addEventListener('click', () => toName('join'));
-      $('name-back').addEventListener('click', () => show('welcome'));
+      $('where-here').addEventListener('click', () => toName('here'));
+      $('where-other').addEventListener('click', () => toName('other'));
+      $('where-back').addEventListener('click', () => show('welcome'));
+      $('name-back').addEventListener('click', () => show(path === 'join' ? 'welcome' : 'where'));
       $('name').addEventListener('submit', (e) => {
         e.preventDefault();
         const name = $('computer-name').value.trim();
         if (name === '') return formError('Give this device a name.');
-        if (path === 'join') {
-          show('join');
-          focusCode();
+        if (path !== 'here') {
+          showJoin();
           return;
         }
         lastForm = 'name';
@@ -888,9 +1037,48 @@
       // Six characters from the alphabet Patch uses (no 0, O, 1, I or L), in boxes.
       const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
       const boxes = [0, 1, 2, 3, 4, 5].map((i) => $('c' + i));
+      // What the other computer is told to run; no code is in it, it prints one.
+      const INSTALL_COMMAND =
+        'curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sh';
       let pasting = false;
       const typed = () => boxes.map((b) => b.value).join('');
       const clean = (s) => [...s.toUpperCase()].filter((c) => ALPHABET.includes(c));
+      function renderMode() {
+        const shows = path === 'other' ? 'prints' : 'shows';
+        $('join-what').textContent = `${pasting ? 'Paste' : 'Type'} the code it ${shows}`;
+        $('code-boxes').hidden = pasting;
+        $('pairing-code').hidden = !pasting;
+        $('toggle-paste').textContent = pasting
+          ? 'Type a short code instead'
+          : 'Paste a full pairing code instead';
+      }
+      // Another device starts in paste mode: install.sh prints a full code.
+      function showJoin() {
+        const other = path === 'other';
+        $('join-title').textContent = other ? 'Install on that computer' : 'Add to my Patch';
+        $('join-existing').hidden = other;
+        $('join-install').hidden = !other;
+        $('install-command').textContent = INSTALL_COMMAND;
+        pasting = other;
+        renderMode();
+        syncConnect();
+        show('join');
+        focusCode();
+      }
+      $('copy-command').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(INSTALL_COMMAND);
+        } catch (e) {
+          return formError(`Couldn’t copy — select the text. ${e.message}`);
+        }
+        const button = $('copy-command');
+        button.classList.add('copied');
+        button.lastElementChild.textContent = 'Copied';
+        setTimeout(() => {
+          button.classList.remove('copied');
+          button.lastElementChild.textContent = 'Copy';
+        }, 2000);
+      });
       function focusCode() {
         (pasting ? $('pairing-code') : (boxes.find((b) => b.value === '') ?? boxes[5])).focus();
       }
@@ -929,12 +1117,7 @@
       $('pairing-code').addEventListener('input', syncConnect);
       $('toggle-paste').addEventListener('click', () => {
         pasting = !pasting;
-        $('code-boxes').hidden = pasting;
-        $('pairing-code').hidden = !pasting;
-        $('join-what').textContent = pasting ? 'Paste the code it shows' : 'Type the code it shows';
-        $('toggle-paste').textContent = pasting
-          ? 'Type a short code instead'
-          : 'Paste a full pairing code instead';
+        renderMode();
         $('form-error').hidden = true;
         syncConnect();
         focusCode();
