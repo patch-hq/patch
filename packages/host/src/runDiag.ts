@@ -163,17 +163,3 @@ export function signalContext(): Record<string, unknown> {
   }
   return ctx;
 }
-
-/** How many times an install of `version` has been started on this machine, this one included. */
-export function countUpdateAttempt(patchHome: string, version: string): number {
-  const path = join(patchHome, 'update-attempts.json');
-  let prior: { version: string; count: number } | undefined;
-  try {
-    prior = readJson<{ version: string; count: number }>(path);
-  } catch {
-    prior = undefined;
-  }
-  const count = prior?.version === version ? prior.count + 1 : 1;
-  writeAtomic(path, JSON.stringify({ version, count }));
-  return count;
-}

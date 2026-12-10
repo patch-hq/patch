@@ -47,6 +47,7 @@ export type PreflightHost = ChatPart<
   | 'durableTurns'
   | 'sdkBackendKind'
   | 'sleepWatch'
+  | 'userEnv'
   | 'openChatsRoster'
   | 'onDrawnTurnStarted'
 >;
@@ -93,6 +94,12 @@ export class Preflight {
     // A chat hydrated after its folder was deleted must not hand the SDK a bad cwd (spec/04 ## Resume).
     if (!existsSync(state.folder) || !statSync(state.folder).isDirectory()) {
       this.fail(run, 'folder_missing', `chat folder no longer exists: ${state.folder}`);
+      return false;
+    }
+
+    const envProblem = host.opts.userEnv?.refusal();
+    if (envProblem !== undefined) {
+      this.fail(run, 'sdk_error', envProblem);
       return false;
     }
 

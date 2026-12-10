@@ -5,7 +5,6 @@ import type { FolderRegistry } from '../folders.js';
 import type { HostStateStore } from '../hostState.js';
 import type { RecordImport } from '../recordImport.js';
 import type { SecretsStore } from '../secrets.js';
-import { takeUpdateFailure } from '../updateProbation.js';
 import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { Sender } from './router.js';
 
@@ -67,15 +66,6 @@ export class LinkGreeting {
     const s = this.services;
     const hostId = this.hostId;
     this.online = true;
-    try {
-      const failed = takeUpdateFailure(this.patchHome);
-      if (failed) {
-        this.logger.error({ ...failed }, 'self-update: the last update was rolled back');
-        send({ type: 'host.update_failed', hostId, ...failed });
-      }
-    } catch (err) {
-      this.logger.error({ err }, 'self-update: could not read the rolled-back update record');
-    }
     this.onlineHosts.clear();
     for (const host of greeting.hosts) {
       if (host.online && host.hostId !== hostId) this.onlineHosts.add(host.hostId);

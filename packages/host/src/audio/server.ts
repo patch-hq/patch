@@ -172,6 +172,8 @@ function closeCodeFor(code: AudioErrorCode): number {
 }
 
 export interface AudioServerOptions {
+  /** Called when the last open session ends. */
+  onIdle?: () => void;
   host: string;
   port: number;
   logger: Logger;
@@ -703,6 +705,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     };
     sessions.delete(active.id);
     failures.delete(active.id);
+    if (sessions.size === 0) opts.onIdle?.();
     if (active.call !== undefined) {
       endedSessions.add(active.id);
       if (endedSessions.size > ENDED_SESSIONS_KEPT) {

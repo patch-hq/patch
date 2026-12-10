@@ -3,6 +3,7 @@
 
 import {
   type HostInfoEvent,
+  type SandboxState,
   TTS_VOICE_SETTING,
   TtsBackendId,
   type AutoJobUsageRow,
@@ -22,7 +23,8 @@ import type { Harness } from './harness.js';
 import { claudeBackendEntry, describeHost as buildHostDescription } from './host.js';
 import type { HostSettings } from './hostSettings.js';
 import { patchToolDescriptions } from './mcp.js';
-import type { SelfUpdateService } from './selfUpdateService.js';
+import type { HostEnv } from './hostEnv.js';
+import type { UpdateService } from './update/service.js';
 import type { createServerLink } from './serverLink.js';
 import type { Speech } from './speech/index.js';
 import { getPatchToolsPrompt } from './toolsPrompt.js';
@@ -41,10 +43,10 @@ export interface HostDescriptionParts {
   claude: Pick<ClaudeProvision, 'state'>;
   acpRegistry: Pick<AcpRegistry, 'backendEntries'>;
   components: Pick<ComponentManager, 'describe'>;
-  selfUpdate: Pick<
-    SelfUpdateService,
-    'updateAvailable' | 'pending' | 'refused' | 'waitingForCalls' | 'stuck' | 'latestVersion'
-  >;
+  selfUpdate: Pick<UpdateService, 'report'>;
+  hostEnv: Pick<HostEnv, 'state'>;
+  /** Whether the agent sandbox works; undefined until the first check has answered. */
+  sandbox: () => SandboxState | undefined;
   harness: Pick<Harness, 'mcpTools'>;
   speech: () => Speech | undefined;
   voiceLocal: () => ReturnType<typeof buildHostDescription>['voiceLocal'];
@@ -68,11 +70,9 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       hostVersion: VERSION,
       gitSha: GIT_SHA,
       builtAt: BUILT_AT,
-      updateAvailable: p.selfUpdate.updateAvailable,
-      updatePending: p.selfUpdate.pending,
-      updateRefused: p.selfUpdate.refused,
-      updateWaitingForCalls: p.selfUpdate.waitingForCalls,
-      updateStuck: p.selfUpdate.stuck.current(p.selfUpdate.latestVersion),
+      ...p.selfUpdate.report(),
+      userEnv: p.hostEnv.state(),
+      sandbox: p.sandbox(),
       permissionModeDefault: p.daemon.permissionMode.default(),
       permissionOverrides: p.daemon.settings.permissionOverrideCount(),
       ...(settings.defaultModel !== undefined ? { defaultModel: settings.defaultModel } : {}),

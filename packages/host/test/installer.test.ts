@@ -6,7 +6,7 @@
 // regress: the platform refusal, the authority notice, the unit contents, the
 // named pairing failures, and the host identity.
 
-import { readFileSync, readdirSync, utimesSync } from 'node:fs';
+import { readdirSync, utimesSync } from 'node:fs';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import {
   lstatSync,
@@ -22,26 +22,27 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInstaller } from '../src/installer/main.js';
+import { authorityNotice } from '../src/installer/firstRun.js';
+import { parseArgs } from '../src/installer/args.js';
+import { readBuildInfo, serviceManagerFor } from '../src/installer/artifact.js';
 import {
-  authorityNotice,
-  parseArgs,
   passThroughEnv,
-  readBuildInfo,
   readMachineSettings,
-  runInstaller,
-  serviceManagerFor,
   wsUrlFor,
   writeMachineSettings,
-  type InstallerContext,
-} from '../src/installer/main.js';
+} from '../src/installer/machineSettings.js';
+import type { InstallerContext } from '../src/installer/types.js';
 import {
   launchdPlist,
+  servicePath,
   systemdSecretsFile,
   systemdUnit,
   ServiceRegistrationError,
   type ServiceDefinition,
   type ServiceOps,
-} from '../src/installer/service.js';
+} from '../src/installer/service/index.js';
+import { writeDaemonKey } from '../src/registration.js';
 import { redeemPairingCode } from '../src/installer/pairing.js';
 import { hostIdentityPath, loadOrCreateHostIdentity, readHostIdentity } from '../src/identity.js';
 
@@ -80,6 +81,12 @@ function makeArtifact(target = BUILD.target): string {
   return dir;
 }
 
+/** A host that has already paired: an install on it is an update. */
+function registered(home: string): void {
+  mkdirSync(join(home, '.patch'), { recursive: true });
+  writeDaemonKey(join(home, '.patch'), 'a-stored-daemon-key');
+}
+
 function makeCtx(over: Partial<InstallerContext> & { home: string }): InstallerContext {
   const out: string[] = [];
   const err: string[] = [];
@@ -93,7 +100,7 @@ function makeCtx(over: Partial<InstallerContext> & { home: string }): InstallerC
     uid: over.uid ?? 501,
     ...(over.fetchImpl ? { fetchImpl: over.fetchImpl } : {}),
     ...(over.serviceOps ? { serviceOps: over.serviceOps } : {}),
-    ...(over.loginShellPath ? { loginShellPath: over.loginShellPath } : {}),
+    selfCheck: over.selfCheck ?? (async () => {}),
     // The suite provisions no sandbox: installing packages and loading an
     // AppArmor profile is the host's business, not a unit test's. The step
     // itself is covered in installer-sandbox.test.ts.
@@ -410,7 +417,6 @@ describe('a host that is already registered', () => {
     const home = mkTmp('patch-home-');
     mkdirSync(join(home, '.patch'), { recursive: true });
     writeFileSync(join(home, '.patch', 'daemon.key'), 'an-existing-daemon-key');
-    const identity = loadOrCreateHostIdentity(join(home, '.patch'));
     const ops = recordingOps();
     let paired = false;
     const ctx = makeCtx({
@@ -426,7 +432,6 @@ describe('a host that is already registered', () => {
     expect(res.code).toBe(0);
     expect(paired).toBe(false);
     expect(ops.started).toBe(1);
-    expect(streams(ctx).out).toContain(`already registered as ${identity.hostId}`);
     // The stored credential is untouched.
     expect(readFileSync(join(home, '.patch', 'host.key'), 'utf8')).toBe('an-existing-daemon-key');
   });
@@ -455,8 +460,8 @@ describe('re-running the installer WITH a code on a host already registered', ()
     });
     const res = await runInstaller(ctx);
     expect(res.code).toBe(0);
-    expect(streams(ctx).out).toContain(`already registered as ${identity.hostId}`);
     expect(streams(ctx).err).not.toContain('Enter a fresh code');
+    expect(streams(ctx).out).toContain(`already registered as ${identity.hostId}`);
     // The stored credential is untouched.
     expect(readFileSync(join(home, '.patch', 'host.key'), 'utf8')).toBe('an-existing-daemon-key');
   });
@@ -515,16 +520,14 @@ describe('what the install puts on the host', () => {
     const home = mkTmp('patch-home-');
     const artifactDir = makeArtifact('linux-x64');
     symlinkSync('/nonexistent/libgone.dylib', join(artifactDir, 'libgone.dylib'));
-    await expect(
-      runInstaller(
-        makeCtx({
-          home,
-          artifactDir,
-          serviceOps: recordingOps(),
-          argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
-        }),
-      ),
-    ).rejects.toThrow(/dangling symlinks/);
+    const ctx = makeCtx({
+      home,
+      artifactDir,
+      serviceOps: recordingOps(),
+      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+    });
+    expect((await runInstaller(ctx)).code).toBe(66);
+    expect(streams(ctx).err).toMatch(/dangling symlinks/);
     expect(existsSync(join(home, '.patch/current'))).toBe(false);
     expect(existsSync(join(home, '.patch/versions/9.9.9'))).toBe(false);
   });
@@ -548,6 +551,7 @@ describe('what the install puts on the host', () => {
 
   it('replaces a legacy CLI symlink without overwriting the bundled JavaScript', async () => {
     const home = mkTmp('patch-home-');
+    registered(home);
     const artifactDir = makeArtifact('linux-x64');
     mkdirSync(join(artifactDir, 'bin'), { recursive: true });
     writeFileSync(join(artifactDir, 'bin/patch.js'), '// bundled CLI');
@@ -569,6 +573,7 @@ describe('what the install puts on the host', () => {
 
   it('installs under the user’s own HOME and writes the patch-cli skill there', async () => {
     const home = mkTmp('patch-home-');
+    registered(home);
     const ops = recordingOps();
     const ctx = makeCtx({
       home,
@@ -685,12 +690,14 @@ describe('what the install puts on the host', () => {
 
   it('prunes old version folders, keeping the new install and the previous one', async () => {
     const home = mkTmp('patch-home-');
+    registered(home);
     const versions = join(home, '.patch', 'versions');
     for (let i = 1; i <= 5; i++) {
       const d = join(versions, `0.0.${i}`);
       mkdirSync(d, { recursive: true });
       utimesSync(d, i * 1000, i * 1000);
     }
+    symlinkSync(join(versions, '0.0.5'), join(home, '.patch', 'current'));
     await runInstaller(
       makeCtx({
         home,
@@ -703,6 +710,7 @@ describe('what the install puts on the host', () => {
 
   it('rewrites a clobbered skill on the next install', async () => {
     const home = mkTmp('patch-home-');
+    registered(home);
     const skill = join(home, '.claude', 'skills', 'patch-cli');
     mkdirSync(skill, { recursive: true });
     writeFileSync(join(skill, 'SKILL.md'), 'clobbered');
@@ -916,52 +924,28 @@ describe('a host added with only a pairing code (no --internal-token)', () => {
   });
 });
 
-describe("a Mac's service PATH", () => {
-  function capture(): { ops: ReturnType<typeof recordingOps>; envs: Record<string, string>[] } {
-    const envs: Record<string, string>[] = [];
-    const ops = recordingOps();
-    const register = ops.register.bind(ops);
-    ops.register = async (def: ServiceDefinition) => {
-      envs.push(def.env);
-      return register(def);
-    };
-    return { ops, envs };
-  }
-
-  it("is the user's login-shell PATH, not the installer's own", async () => {
-    const home = mkTmp('patch-home-');
-    const { ops, envs } = capture();
-    const ctx = makeCtx({
-      home,
-      serviceOps: ops,
-      platform: 'darwin',
-      arch: 'arm64',
-      artifactDir: makeArtifact('darwin-arm64'),
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
-      loginShellPath: () => '/opt/homebrew/bin:/usr/bin:/bin',
-    });
-    await runInstaller(ctx);
-    expect(envs[0]?.['PATH']).toBe('/opt/homebrew/bin:/usr/bin:/bin');
-  });
-
-  it('stops the install when the login shell will not say, rather than guess one', async () => {
-    const home = mkTmp('patch-home-');
-    const { ops } = capture();
-    const ctx = makeCtx({
-      home,
-      serviceOps: ops,
-      platform: 'darwin',
-      arch: 'arm64',
-      artifactDir: makeArtifact('darwin-arm64'),
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
-      loginShellPath: () => {
-        throw new Error("could not read your login shell's PATH from /bin/zsh: timed out");
-      },
-    });
-    const res = await runInstaller(ctx);
-    expect(res.code).toBe(69);
-    expect(ops.registered).toBe(0);
-    expect(streams(ctx).err).toContain("login shell's PATH");
+describe("a service's PATH", () => {
+  it("is a fixed minimal one, whatever the installer's own PATH is: the host reads the user's own at run time", async () => {
+    for (const installerPath of ['/opt/homebrew/bin:/usr/bin', '/somewhere/else']) {
+      const home = mkTmp('patch-home-');
+      registered(home);
+      const envs: Record<string, string>[] = [];
+      const ops = recordingOps();
+      const register = ops.register.bind(ops);
+      ops.register = async (def: ServiceDefinition) => {
+        envs.push(def.env);
+        return register(def);
+      };
+      await runInstaller(
+        makeCtx({
+          home,
+          serviceOps: ops,
+          env: { PATH: installerPath },
+          argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+        }),
+      );
+      expect(envs[0]?.['PATH']).toBe(servicePath(home));
+    }
   });
 });
 

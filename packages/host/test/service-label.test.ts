@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  LEGACY_SERVICE_LABELS,
-  SERVICE_LABEL,
-  launchdPlist,
-  launchdPlistPath,
-  legacyLaunchdPlistPath,
-} from '../src/installer/service.js';
+import { SERVICE_LABEL, launchdPlist, launchdPlistPath } from '../src/installer/service/index.js';
+import { LEGACY_SERVICE_LABELS, legacyLaunchdPlistPath } from '../src/migrations/legacy.js';
 
 describe('launchd service label', () => {
   it('is a product id, not a personal one', () => {

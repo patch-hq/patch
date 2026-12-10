@@ -2,13 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  classifyStart,
-  countUpdateAttempt,
-  recordShutdown,
-  recordStart,
-  restartStorm,
-} from '../src/runDiag.js';
+import { classifyStart, recordShutdown, recordStart, restartStorm } from '../src/runDiag.js';
 import { redactArgs } from '../src/installer/runLog.js';
 
 let home: string;
@@ -78,12 +72,6 @@ describe('run diagnostics', () => {
     let storm;
     for (let i = 0; i < 5; i += 1) storm = recordStart(home, '1.0.1', 1_000_000 + i * 19_000).storm;
     expect(storm?.count).toBe(4);
-  });
-
-  it('counts install attempts per version', () => {
-    expect(countUpdateAttempt(home, '1.0.2')).toBe(1);
-    expect(countUpdateAttempt(home, '1.0.2')).toBe(2);
-    expect(countUpdateAttempt(home, '1.0.3')).toBe(1);
   });
 
   it('redacts the token from installer argv', () => {

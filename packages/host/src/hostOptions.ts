@@ -223,6 +223,8 @@ export interface HostOptions {
   sleepGuard?: SleepGuard;
   /** Tells a turn that died because the host slept from one that failed on its own. */
   sleepWatch?: SleepWatch;
+  /** Why a turn must not start on this host right now (its shell PATH is unknown); undefined when it may. */
+  userEnv?: { refusal(): string | undefined };
   /**
    * Optional AI title summariser (spec/04 § Name). When set, the host fires
    * it ONCE per chat as soon as the chat's first user message is accepted —

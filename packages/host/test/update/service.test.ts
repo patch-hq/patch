@@ -1,0 +1,172 @@
+// The update service end to end against a real record on disk and a faked installer: what it
+// writes at each step, what it reports, and when it declines to act.
+
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXIT } from '../../src/installer/exitCodes.js';
+import type { InstallerExit } from '../../src/update/apply.js';
+import { readRecord } from '../../src/update/record.js';
+import { UpdateService, type UpdateServiceDeps } from '../../src/update/service.js';
+import { quietLogger, release } from './helpers.js';
+
+let dir: string;
+let home: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'update-service-'));
+  home = join(dir, 'home');
+  mkdirSync(join(home, 'versions', '1.0.0'), { recursive: true });
+  symlinkSync(join(home, 'versions', '1.0.0'), join(home, 'current'));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const exited = (code: number, output = ''): InstallerExit => ({
+  code,
+  signal: null,
+  timedOut: false,
+  output,
+});
+const rec = () => readRecord(home, () => undefined);
+
+function service(
+  over: Partial<UpdateServiceDeps> & { installer?: InstallerExit; build?: string | null } = {},
+) {
+  const ran = vi.fn();
+  const { installer = exited(0), build = '1.0.1', ...rest } = over;
+  const svc = new UpdateService({
+    serverUrl: 'http://s',
+    internalToken: 'tok-123',
+    patchHome: home,
+    version: '1.0.0',
+    target: 'linux-x64',
+    autoUpdateHosts: () => true,
+    activeCalls: () => 0,
+    announce: () => undefined,
+    logger: quietLogger,
+    lifecycle: { own: () => undefined } as never,
+    send: () => undefined,
+    isLinkOnline: () => true,
+    fetchImpl: build
+      ? release(dir, build)
+      : ((async () => new Response('{"version":"1.0.0","artifacts":[]}')) as never),
+    startWatchdog: () => undefined,
+    runInstaller: async (o) => {
+      ran(o);
+      return installer;
+    },
+    ...rest,
+  });
+  return { svc, ran };
+}
+
+describe('an unattended update', () => {
+  it('downloads, hands over to the installer and leaves the attempt on the record for probation', async () => {
+    const { svc, ran } = service();
+    const res = await svc.update();
+    expect(res).toMatchObject({ applied: true });
+    expect(ran).toHaveBeenCalledOnce();
+    expect(ran.mock.calls[0]![0].args).toEqual(['--non-interactive']);
+    expect(ran.mock.calls[0]![0].env.PATCH_UPDATE_ATTEMPT).toBeTruthy();
+    expect(rec().attempt).toMatchObject({ from: '1.0.0', to: '1.0.1', phase: 'activate' });
+  });
+
+  it('a failed installer is on the record with its code, a retry time and the wish kept', async () => {
+    const { svc } = service({
+      installer: exited(EXIT.selfcheck, 'patch install: the new build cannot start'),
+    });
+    const res = await svc.update();
+    expect(res.applied).toBe(false);
+    const r = rec();
+    expect(r.attempt).toBeUndefined();
+    expect(r.wanted).toBe('1.0.1');
+    expect(r.attempts).toBe(1);
+    expect(r.outcome).toMatchObject({
+      result: 'failed',
+      code: 'selfcheck',
+      message: 'the new build cannot start',
+    });
+    expect(svc.report().update).toMatchObject({ wanted: '1.0.1', outcome: { code: 'selfcheck' } });
+  });
+
+  it('puts `current` back when a failed installer left it moved', async () => {
+    mkdirSync(join(home, 'versions', '1.0.1'));
+    const { svc } = service({
+      runInstaller: async () => {
+        rmSync(join(home, 'current'));
+        symlinkSync(join(home, 'versions', '1.0.1'), join(home, 'current'));
+        return exited(1);
+      },
+    });
+    await svc.update();
+    const { readlinkSync } = await import('node:fs');
+    expect(readlinkSync(join(home, 'current'))).toBe(join(home, 'versions', '1.0.0'));
+  });
+
+  it('refuses to start when the running version could not be rolled back to', async () => {
+    rmSync(join(home, 'versions', '1.0.0'), { recursive: true });
+    const { svc, ran } = service();
+    const res = await svc.update();
+    expect(res.applied).toBe(false);
+    expect(ran).not.toHaveBeenCalled();
+    expect(rec().outcome?.message).toContain('could not be rolled back');
+  });
+
+  it('a build that fails verification never reaches the installer', async () => {
+    const { svc, ran } = service({ fetchImpl: release(dir, '1.0.1', { tamper: true }) });
+    await svc.update();
+    expect(ran).not.toHaveBeenCalled();
+    expect(rec().outcome).toMatchObject({ result: 'failed', code: 'signature' });
+  });
+
+  it('a server that cannot be reached is not an attempt', async () => {
+    const { svc } = service({
+      fetchImpl: (async () => {
+        throw new Error('offline');
+      }) as never,
+    });
+    const res = await svc.update();
+    expect(res.applied).toBe(false);
+    expect(rec().attempts).toBe(0);
+  });
+});
+
+describe('when it does not act', () => {
+  it('with auto-update off a check only records that one is available', async () => {
+    const { svc, ran } = service({ autoUpdateHosts: () => false });
+    await (svc as unknown as { run(m: boolean): Promise<unknown> }).run(false);
+    expect(ran).not.toHaveBeenCalled();
+    expect(svc.report().updateAvailable).toBe(true);
+  });
+
+  it('holds for an open call, then goes when the last one ends', async () => {
+    let calls = 1;
+    const { svc, ran } = service({ activeCalls: () => calls });
+    const res = await svc.update();
+    expect(res).toMatchObject({ applied: false, deferred: true });
+    expect(svc.report().updateWaitingForCalls).toBe(true);
+    expect(rec().attempts).toBe(0);
+    calls = 0;
+    svc.callsEnded();
+    await vi.waitFor(() => expect(ran).toHaveBeenCalledOnce());
+  });
+
+  it('an artifact that is not published yet is pending, and does not count as an attempt', async () => {
+    const { svc, ran } = service({ build: null, version: '0.9.0' });
+    const res = await svc.update();
+    expect(ran).not.toHaveBeenCalled();
+    expect(res.applied).toBe(false);
+  });
+
+  it('only one update runs at a time', async () => {
+    const { svc, ran } = service();
+    await Promise.all([svc.update(), svc.update()]);
+    expect(ran).toHaveBeenCalledOnce();
+  });
+
+  it('nothing newer: the wish is cleared', async () => {
+    const { svc } = service({ build: '1.0.0' });
+    await svc.update();
+    expect(rec().wanted).toBeUndefined();
+  });
+});

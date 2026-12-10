@@ -34,7 +34,8 @@ type Passthrough = Required<
   >
 >;
 
-export interface AudioHostDeps extends Passthrough, Pick<AudioServerOptions, 'geminiWsCtor'> {
+export interface AudioHostDeps
+  extends Passthrough, Pick<AudioServerOptions, 'geminiWsCtor' | 'onIdle'> {
   config: Pick<HostConfig, 'patchHome' | 'internalToken' | 'audio'>;
   logger: Logger;
   settings: HostSettings;
@@ -62,6 +63,7 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     tts: speech.tts.router,
     makeVad: speech.vad.makeVad,
     maxConcurrentSessions: config.audio.maxConcurrentSessions,
+    ...(deps.onIdle ? { onIdle: deps.onIdle } : {}),
     // A voice session binds to a chat that is live or resumable here; another host's special thread takes none.
     chatExists: (chatId) =>
       (settings.runsManager || !isReservedSpecialThread(chatId)) &&

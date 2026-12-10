@@ -7,6 +7,8 @@ import type { ClaudeTokenValidator } from './registration.js';
 
 /** Test-only boot hook; `main()` is called with none in production, so every read of it is a no-op. */
 export interface MainTestHooks {
+  /** How the login shell is asked for its PATH, so a boot starts no real shell. */
+  readShellPath?: (shell: string) => Promise<string>;
   onReady?: (handle: {
     shutdown: () => Promise<void>;
     daemon: Daemon;

@@ -7,14 +7,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LEGACY_SERVICE_LABELS } from '../src/migrations/legacy.js';
 import {
-  LEGACY_SERVICE_LABELS,
   launchdOps,
   launchdPlist,
   launchdPlistPath,
   SERVICE_LABEL,
   type ServiceDefinition,
-} from '../src/installer/service.js';
+} from '../src/installer/service/index.js';
 
 const calls: string[][] = [];
 let loaded = true;

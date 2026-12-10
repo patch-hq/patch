@@ -34,7 +34,7 @@ import {
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
 import { RUNNER_PROTOCOL } from '../src/turnRunner.js';
-import { pruneOldVersions } from '../src/installer/main.js';
+import { pruneOldVersions } from '../src/installer/post/prune.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -554,7 +554,7 @@ describe('durable turn helpers', () => {
     );
     const inUse = versionDirsInUse(turns, versions);
     expect([...inUse]).toEqual([join(versions, 'v1')]);
-    pruneOldVersions(versions, join(versions, 'v4'), inUse);
+    pruneOldVersions(versions, [join(versions, 'v4'), ...inUse]);
     expect(existsSync(join(versions, 'v1'))).toBe(true);
     expect(existsSync(join(versions, 'v4'))).toBe(true);
   });
