@@ -167,7 +167,6 @@ export function buildHubArea(
       getAppVersion: web.bundleVersion,
       serverVersion: VERSION,
       autoUpdateHosts: () => downloads.updateControl.mayUpdate(),
-      autoContinueInterrupted: () => settings.current().autoContinueInterrupted,
       publishedHost: downloads.publishedHost,
       // Only an InboundHostLink can accept a live host socket; a stand-in link
       // has none, so host hellos are rejected by the gate.

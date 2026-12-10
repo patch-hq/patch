@@ -4,16 +4,15 @@ import { ChevronDown, ChevronRight } from 'lucide-react-native';
 import { type Href, useRouter } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
-import { getWs } from '../../../api/ws';
-import { presentFailure } from '../../../lib/usage';
+import { TurnFailure } from './TurnFailure';
 import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
-import { retrySource, retryTurn } from '../../../lib/sendQueue';
 import { showMessageActions } from '../../MessageActions';
 import {
   systemMessageSummary,
   taskNotificationSummary,
   errorCopy,
-  isInterruption,
+  isTransientChatError,
+  isTurnFailureCode,
 } from '@patch/wire';
 import { useUiStore } from '../../../stores/uiStore';
 
@@ -125,38 +124,6 @@ export function HostWasOfflineLine({
   );
 }
 
-/**
- * Where a turn was cut off because its machine went down. The newest such line carries Continue while
- * the server says the chat is Interrupted; it sends `chat.continue_request`.
- */
-export function CutOffLine({ chatId, seq }: { chatId: string; seq: number }): React.ReactElement {
-  const colors = useTheme();
-  const canContinue = useChatStore((s) => {
-    if (s.chats[chatId]?.chatStatus?.state !== 'interrupted') return false;
-    const lines = (s.timelines[chatId] ?? []).filter(
-      (e) => e.kind === 'message' && e.role === 'system' && isInterruption(e),
-    );
-    return lines.at(-1)?.seq === seq;
-  });
-  return (
-    <View
-      testID="turn-cut-off"
-      style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.sm, alignItems: 'center' }}
-    >
-      <Text style={{ fontSize: textMin, color: colors.ink3 }}>Turn interrupted</Text>
-      {canContinue ? (
-        <Pressable
-          testID="turn-cut-off-continue"
-          accessibilityRole="button"
-          onPress={() => getWs().send({ type: 'chat.continue_request', chatId })}
-        >
-          <Text style={{ color: colors.ink, textDecorationLine: 'underline' }}>Continue</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 /** spec/04 § Handoff budget — the divider row; a link row opens the chat it names. */
 export function HandoffRow({ entry }: { entry: ChatEventEntry }): React.ReactElement {
   const router = useRouter();
@@ -235,6 +202,24 @@ export function TurnErrorRow({
   entry: ChatEventEntry;
 }): React.ReactElement {
   const colors = useTheme();
+  if (isTransientChatError(entry.errorCode)) {
+    return (
+      <Text
+        testID="host-connection-lost"
+        style={{ fontSize: textMin, color: colors.ink3, marginBottom: space.sm }}
+      >
+        Host connection lost
+      </Text>
+    );
+  }
+  if (entry.errorCode !== undefined && isTurnFailureCode(entry.errorCode)) {
+    return (
+      <TurnFailure
+        chatId={chatId}
+        failure={{ code: entry.errorCode, message: entry.content ?? '' }}
+      />
+    );
+  }
   return (
     <View
       accessibilityRole="alert"
@@ -248,34 +233,11 @@ export function TurnErrorRow({
         borderColor: colors.red,
       }}
     >
-      <Text style={{ color: colors.red }}>{presentFailure(entry.content ?? '')}</Text>
-      {entry.errorCode && entry.errorCode !== 'sdk_error' ? (
+      <Text style={{ color: colors.red }}>{entry.content}</Text>
+      {entry.errorCode ? (
         <Text style={{ ...typography.meta, color: colors.red, opacity: 0.75, marginTop: space.xs }}>
           {entry.errorCode}
         </Text>
-      ) : null}
-      {entry.errorCode === 'sdk_error' ? (
-        // spec/12 § Retry vs Continue — Retry re-runs the message from the top; Continue keeps the work done so far.
-        <View
-          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md, marginTop: space.sm }}
-        >
-          {retrySource(chatId, entry) !== null ? (
-            <Pressable
-              accessibilityRole="button"
-              testID="turn-error-retry"
-              onPress={() => retryTurn(chatId, entry)}
-            >
-              <Text style={{ color: colors.red, textDecorationLine: 'underline' }}>Retry</Text>
-            </Pressable>
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            testID="turn-error-continue"
-            onPress={() => getWs().send({ type: 'chat.continue_request', chatId })}
-          >
-            <Text style={{ color: colors.red, textDecorationLine: 'underline' }}>Continue</Text>
-          </Pressable>
-        </View>
       ) : null}
     </View>
   );

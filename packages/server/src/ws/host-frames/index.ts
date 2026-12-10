@@ -3,7 +3,6 @@ import type { ChatRegistry } from '../../chat-registry.js';
 import { forSurfaces } from '../../chat-log-store.js';
 import type { HostFrameVerdict } from '../../host-link.js';
 import type { HostIngest } from '../../host-ingest.js';
-import type { ChatStateRelay } from '../chat-state.js';
 import type { ChatHistory } from '../history.js';
 import type { HostPresence } from '../host-presence.js';
 import type { HostReports } from '../host-reports.js';
@@ -33,7 +32,6 @@ export interface HostFramesDeps extends FanOutDeps {
   reports: Pick<HostReports, 'noteHost' | 'noteFolders' | 'noteClaudeSettings' | 'noteAccount'>;
   terminals: Pick<TerminalRoutes, 'closeSession' | 'takeSearch'>;
   history: Pick<ChatHistory, 'noteRunning'>;
-  chatState: Pick<ChatStateRelay, 'noteStatus'>;
 }
 
 /** Every frame a host sends, in the order it is dealt with: intake, the record, shaping, delivery. */
@@ -42,7 +40,7 @@ export class HostFrames {
   private readonly shape: ShapeTable;
 
   constructor(private readonly deps: HostFramesDeps) {
-    const { presence, calls, reports, terminals, history, chatState, chatRegistry, logger } = deps;
+    const { presence, calls, reports, terminals, history, chatRegistry, logger } = deps;
     this.intake = {
       'voice.calls': (event, from) => {
         calls.onSnapshot(event, from);
@@ -107,7 +105,6 @@ export class HostFrames {
         if (row?.continuedFrom !== undefined)
           shaped = { ...shaped, continuedFrom: row.continuedFrom };
         if (row?.continuedIn !== undefined) shaped = { ...shaped, continuedIn: row.continuedIn };
-        chatState.noteStatus(event.chatId, chatStatus?.state);
         return shaped;
       },
       'chat.running': (event) => {

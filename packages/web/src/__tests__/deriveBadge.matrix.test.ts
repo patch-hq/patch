@@ -54,7 +54,6 @@ describe('deriveBadge — the server status decides', () => {
     ['running', st('running'), 'working'],
     ['waiting for the user', st('waiting_for_user'), 'permission'],
     ['failed', st('failed'), 'errored'],
-    ['interrupted', st('interrupted'), 'interrupted'],
     ['waiting for sign-in', st('waiting_for_sign_in'), 'signin'],
     ['paused', st('paused'), 'paused'],
     ['host offline', st('host_offline'), 'away'],

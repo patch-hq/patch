@@ -446,24 +446,3 @@ describe('summariseUsage fraction', () => {
     expect(summariseUsage({ week: { status: 'rejected' } }, AT)?.fraction).toBe(1);
   });
 });
-
-describe('presentFailure', () => {
-  it('drops the replay prefix and restates a limit reset in the local zone', async () => {
-    const { presentFailure, formatReset } = await import('../lib/usage.js');
-    const at = Date.parse('2026-10-12T04:00:00Z');
-    const out = presentFailure(
-      'This turn failed: Usage limit reached on Work — the weekly window. It resets at 2026-10-12T04:00:00Z.',
-      Date.parse('2026-10-08T12:00:00Z'),
-    );
-    expect(out).toBe(
-      `Usage limit reached on Work — the weekly window. It resets at ${formatReset(at, Date.parse('2026-10-08T12:00:00Z'))}.`,
-    );
-    expect(out).not.toContain('T04:00:00Z');
-  });
-  it('leaves other failures in full', async () => {
-    const { presentFailure } = await import('../lib/usage.js');
-    expect(presentFailure('This turn failed: ChatGPT process exited (0)')).toBe(
-      'ChatGPT process exited (0)',
-    );
-  });
-});

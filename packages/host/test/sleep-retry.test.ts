@@ -17,7 +17,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { createSleepWatch, type SleepWatch } from '../src/sleepWatch.js';
-import { asServerSees, lastFacts } from './serverView.js';
+import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
@@ -109,13 +109,12 @@ describe('the wake gate', () => {
   it('a turn the host slept through is not sent again unless the runner proves its prompt was never written: the chat waits for Continue, with no error', async () => {
     const { backend, calls } = failsThenSucceeds(SLEPT, 6);
     const { daemon, folder, events } = makeHost(backend, fakeWatch({ v: true }), 'slept');
-    const chatId = await daemon.spawner.spawn({ folder, prompt: 'x' });
+    await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(60_000);
     // No runner record here, so nothing proves the provider never had the prompt.
     expect(calls()).toBe(1);
     expect(events.some((e) => e.type === 'chat.error')).toBe(false);
     expect(states(events).some((s) => s.activity === 'errored')).toBe(false);
-    expect(lastFacts(events, chatId)).toMatchObject({ interrupted: true });
     daemon.shutdown();
   });
 

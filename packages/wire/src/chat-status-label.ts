@@ -8,7 +8,6 @@ export type ChatStatusLabelKind =
   | 'offline'
   | 'updating'
   | 'waiting'
-  | 'interrupted'
   | 'retrying'
   | 'failed'
   | 'not_sent';
@@ -26,8 +25,6 @@ export function chatStatusLabel(status: ChatStatusInfo | null | undefined): Chat
     return { kind: 'updating', text: `${status.hostName} is updating` };
   }
   switch (status?.state) {
-    case 'interrupted':
-      return { kind: 'interrupted', text: 'Interrupted' };
     case 'running':
       return status.reason === 'retrying' ? { kind: 'retrying', text: 'Retrying' } : null;
     case 'failed':

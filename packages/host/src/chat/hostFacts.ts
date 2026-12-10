@@ -15,7 +15,6 @@ function isAtRest(f: HostChatFacts): boolean {
     f.pending === 0 &&
     f.owed === null &&
     !f.retrying &&
-    !f.interrupted &&
     !f.declaredQuestion &&
     f.failed === null
   );
@@ -97,7 +96,6 @@ export class HostFacts {
       retrying: recovery.retrying(chatId)
         ? { ...(retryAt !== undefined ? { retryAt } : {}) }
         : null,
-      interrupted: recovery.isInterrupted(chatId),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),
       failed:

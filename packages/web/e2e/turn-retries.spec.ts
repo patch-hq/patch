@@ -3,14 +3,7 @@ import type { WireEvent } from '@patch/wire';
 
 // spec/12 § A turn is owed until it settles.
 //
-// the user's screenshot: ONE question drawn as three identical bubbles with a red
-// "Connection to the host was lost" card between the first two, while the
-// chat underneath was still thinking. "this is a mess. the error should be
-// temporary, not there forever. subtle marker on hover below chat with the rest
-// of the stuff like time to say 'Retried twice'. the human message shouldnt be
-// repeated. < > to show the retries if there is failed content"
-//
-// So: one bubble, a hover-revealed meta strip that counts the retries, and the
+// One question retried is one bubble, a hover-revealed meta strip that counts the retries, and the
 // track switcher's `< >` paging the ATTEMPTS so the failed content of a
 // superseded one is still reachable without sitting in the transcript.
 const HARNESS = '/app/dev-harness.html?chat=chat_daemon_blip';
@@ -53,22 +46,21 @@ function userMessage(seq: number, retryOfSeq?: number): WireEvent {
   } as unknown as WireEvent;
 }
 
-/** The turn, the link dropping, the host coming back and re-sending it. */
+/** The turn, its failure, and the user's Retry folding into the same bubble. */
 async function oneRecovery(page: import('@playwright/test').Page) {
   await applyEvent(page, userMessage(2));
   await applyEvent(page, chatState('running'));
-  // The error lands while the chat is NOT running: one that arrives after a
-  // fresh `running` is the host and server streams crossing, and the store
-  // drops it on purpose (chatStore `chat.error`).
   await applyEvent(page, chatState('failed'));
   await applyEvent(page, {
     type: 'chat.error',
     chatId: CHAT_ID,
     error: {
-      code: 'daemon_unavailable',
-      message: 'Connection to the host was lost. Message will resend.',
+      code: 'sdk_error',
+      message: '',
+      provider: { name: 'claude', status: 529, type: 'overloaded_error', text: 'Overloaded' },
     },
-    seq: -1,
+    seq: 5,
+    causeSeq: 2,
   } as WireEvent);
   await applyEvent(page, chatState('running'));
   await applyEvent(page, userMessage(7, 2));
@@ -80,9 +72,8 @@ test.describe('a turn that recovered reads as one turn', () => {
     await oneRecovery(page);
     // ONE bubble, not two. This is the headline of the bug report.
     await expect(page.getByTestId('msg')).toHaveCount(1);
-    // …and the error that stood between the two copies is gone with the
-    // condition it described.
-    await expect(page.getByTestId('turn-error')).toHaveCount(0);
+    // …and the failure moved onto the attempt it ended.
+    await expect(page.getByTestId('turn-failure')).toHaveCount(0);
   });
 
   test('the retry marker is on a meta strip, hidden until the message is hovered', async ({
@@ -119,14 +110,13 @@ test.describe('the < > pager reaches the failed attempt', () => {
     // At rest it sits on the attempt that settled — the last — so the
     // transcript reads as the turn that worked.
     await expect(page.getByTestId('attempt-count')).toHaveText('2/2');
-    await expect(page.getByTestId('attempt-error')).toHaveCount(0);
+    await expect(page.getByTestId('turn-failure')).toHaveCount(0);
     await expect(page.getByTestId('attempt-next')).toBeDisabled();
 
     await page.getByTestId('attempt-prev').click();
     await expect(page.getByTestId('attempt-count')).toHaveText('1/2');
-    await expect(page.getByTestId('attempt-error')).toContainText(
-      'Connection to the host was lost',
-    );
+    await expect(page.getByTestId('turn-failure-head')).toHaveText('Claude returned an error');
+    await expect(page.getByTestId('turn-failure-retry')).toHaveCount(0);
     await expect(page.getByTestId('attempt-prev')).toBeDisabled();
 
     // Arrows only, no explanatory copy (spec/14 § Copy).

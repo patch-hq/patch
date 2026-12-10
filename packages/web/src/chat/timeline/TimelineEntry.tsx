@@ -12,9 +12,10 @@ import {
 } from '@patch/wire';
 import { parseAgentReturn, parseCallReply, parseChatSend } from '@patch/wire';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
-import { hostOfflineSpan, isInterruption, recoveryLabel } from '@patch/wire';
+import { hostOfflineSpan, isTransientChatError, isTurnFailureCode } from '@patch/wire';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
-import { accountSwitchLine, presentFailure } from '../../lib/usage.js';
+import { accountSwitchLine } from '../../lib/usage.js';
+import { TurnFailure } from './TurnFailure.js';
 import type { ChatEventEntry, VoiceHandoffView } from '../../stores/chatStore.js';
 import { VoiceHandoffRow } from '../../components/VoiceHandoffRow.js';
 import { ASK_USER_QUESTION } from '../../lib/askUserQuestion.js';
@@ -79,7 +80,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   onRetryDelivery,
   onRetryTurn,
   onContinueTurn,
-  onContinueInterrupted,
   onEditTurn,
   branchPoint,
   editAnchor,
@@ -93,8 +93,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   chatId: string;
   /** Whether an edit or a side thread here would fork. */
   branchPoint?: { edit: boolean; side: boolean } | undefined;
-  /** Set on the newest interruption line of an Interrupted chat. */
-  onContinueInterrupted?(): void;
   /** This is the job-spawned chat's trigger turn (see `firstUserSeq` above). */
   isJobTrigger?: boolean;
   /** Where the voice hand-off this entry is stands. */
@@ -128,7 +126,7 @@ export const TimelineEntry = memo(function TimelineEntry({
   /** Save a queued message's edit (`chat.edit_queued_request`). */
   onEditQueued?(entry: ChatEventEntry, text: string): void;
   onRetryDelivery?(localId: string): void;
-  /** Retry a `turnFailed` message (a brand new turn, not a re-send). */
+  /** Retry a failed message (a brand new turn, not a re-send). */
   onRetryTurn?(entry: ChatEventEntry): void;
   /** Nudge a `turnStopped` chat onward with a fresh turn. */
   onContinueTurn?(): void;
@@ -156,32 +154,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         <div className="host-line" data-testid="host-line">
           <span>{away.hostName} was offline</span>
           <span className="mono">{`${away.from} to ${away.to}`}</span>
-        </div>
-      );
-    }
-    // Where a turn was cut off because its machine went down, with Continue on every surface while the chat is Interrupted.
-    if (isInterruption(entry)) {
-      return (
-        <div className="delivery-status interrupted turn-stop-marker" data-testid="turn-cut-off">
-          <span>Turn interrupted</span>
-          {onContinueInterrupted ? (
-            <button
-              type="button"
-              className="delivery-retry"
-              data-testid="turn-cut-off-continue"
-              onClick={() => onContinueInterrupted()}
-            >
-              Continue
-            </button>
-          ) : null}
-        </div>
-      );
-    }
-    // The host retrying a turn, said once in its own words.
-    if (entry.recovery) {
-      return (
-        <div className="call-summary-line" data-testid="recovery-line">
-          {recoveryLabel(entry.recovery)}
         </div>
       );
     }
@@ -355,15 +327,30 @@ export const TimelineEntry = memo(function TimelineEntry({
     );
   }
   if (entry.kind === 'error') {
-    // A failed turn, rendered in the transcript where the missing reply is.
+    if (isTransientChatError(entry.errorCode)) {
+      return (
+        <div className="host-line" data-testid="host-connection-lost">
+          Host connection lost
+        </div>
+      );
+    }
+    if (entry.errorCode !== undefined && isTurnFailureCode(entry.errorCode)) {
+      return (
+        <TurnFailure
+          chatId={chatId}
+          failure={{ code: entry.errorCode, message: entry.content ?? '' }}
+        />
+      );
+    }
+    // Any other failure, in the transcript where the missing reply is.
     return (
       <div className="turn-error" role="alert" data-testid="turn-error">
-        <span className="turn-error-body">{presentFailure(entry.content ?? '')}</span>
+        <span className="turn-error-body">{entry.content}</span>
         {entry.errorCode === 'chatgpt_login_required' ? (
           <Link className="turn-error-action" to={CONNECT_PATH} data-testid="turn-error-sign-in">
             Sign in
           </Link>
-        ) : entry.errorCode !== undefined && entry.errorCode !== 'sdk_error' ? (
+        ) : entry.errorCode !== undefined ? (
           <code className="turn-error-code">{entry.errorCode}</code>
         ) : null}
       </div>

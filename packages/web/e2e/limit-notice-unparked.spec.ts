@@ -34,8 +34,8 @@ test.describe('the limit notice when nothing was parked', () => {
     await expect(page.locator('[data-testid="rate-limit-bar"]')).toBeVisible();
     // The turn that failed carries the mark and the retry — that is all it
     // needs to; the limit itself is accounted for once, in the notice.
-    await expect(page.locator('[data-testid="turn-failed"]')).toBeVisible();
-    await expect(page.locator('[data-testid="turn-retry"]')).toBeVisible();
+    await expect(page.locator('[data-testid="turn-failure"]')).toBeVisible();
+    await expect(page.locator('[data-testid="turn-failure-retry"]')).toBeVisible();
     const stream = await page.locator('[data-testid="chat-stream"]').innerText();
     expect(stream).not.toMatch(/spend limit/i);
     expect(stream).not.toMatch(/claude\.ai\/settings\/usage/i);

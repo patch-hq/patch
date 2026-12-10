@@ -2,8 +2,6 @@
 // that turn instead of re-sending it as "cut off" (spec/02 § Turns outlive the
 // host). A turn with no runner left is cut off as before.
 
-import type { WireEvent } from '@patch/wire';
-import { lastFacts } from './serverView.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   existsSync,
@@ -400,11 +398,10 @@ describe('resuming a turn that outlived the host', () => {
   });
 
   it('cuts a turn off when its runner is gone, and clears the directory', async () => {
-    const { seen, dir, chatId, secondEvents } = await interruptedChat('lost');
+    const { seen, dir } = await interruptedChat('lost');
     // Not re-sent under a hidden reminder: the chat is Interrupted and waits for
     // Continue (spec/12 § Continue).
     expect(seen).toHaveLength(0);
-    expect(lastFacts(secondEvents as WireEvent[], chatId)).toMatchObject({ interrupted: true });
     expect(existsSync(dir)).toBe(false);
   });
 
@@ -485,13 +482,12 @@ describe('a corrupt durable turn file', () => {
   it("treats that chat's turn as cut off, logging chatId and path", async () => {
     const { lines, logger } = capture();
     // 'lost': retiring a 'live' fixture would SIGTERM this test process.
-    const { seen, chatId, secondEvents } = await interruptedChat(
+    const { seen, chatId } = await interruptedChat(
       'lost',
       (cfg, id) => writeFileSync(join(cfg.turnsDir, id, 'turn.json'), '{trunc'),
       logger,
     );
     expect(seen).toHaveLength(0);
-    expect(lastFacts(secondEvents as WireEvent[], chatId)).toMatchObject({ interrupted: true });
     expect(lines.some((l) => l.chatId === chatId && String(l.dir).includes(chatId))).toBe(true);
   });
 });

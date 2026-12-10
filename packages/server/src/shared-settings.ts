@@ -586,6 +586,8 @@ export class SharedSettingsService {
     // the host-only `speechBackend` is folded into it: an engine it named
     // explicitly wins, `auto` and `off` named none and drop away.
     delete raw['voiceDevicePrompt'];
+    // Turns are never continued on the user's behalf, so the switch for it is gone.
+    delete raw['autoContinueInterrupted'];
     const hostEngine = raw['speechBackend'];
     delete raw['speechBackend'];
     const voiceConfig = raw['voiceConfig'];

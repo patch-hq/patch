@@ -624,7 +624,6 @@ describe('ServerQueue', () => {
           pending: 0,
           owed: null,
           retrying: null,
-          interrupted: false,
           declaredQuestion: false,
           toolSince: null,
           failed: null,

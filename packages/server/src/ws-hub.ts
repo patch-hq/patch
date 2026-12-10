@@ -57,11 +57,6 @@ export interface WsHubDeps {
   /** Timings of a host going away and returning (tests shorten them). */
   hostAway?: Partial<HostAwayTimers>;
   /**
-   * Whether an interrupted turn continues by itself as soon as its host is
-   * back (Settings → Agent behavior, off by default; spec/12 § Continue).
-   */
-  autoContinueInterrupted?: () => boolean;
-  /**
    * How long a host announced offline may take to come back before the terminal
    * sessions on it are reported lost (spec/02 § Terminal sessions). Default 120000.
    */

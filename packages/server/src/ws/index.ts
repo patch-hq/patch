@@ -48,7 +48,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     chatRegistry,
     hostLink,
     connections,
-    autoContinueInterrupted: deps.autoContinueInterrupted,
   });
   const hostPresence = new HostPresence({
     logger,
@@ -76,7 +75,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     reports,
     terminals,
     history,
-    chatState,
   });
 
   const surfaceFrames = new SurfaceFrames({
