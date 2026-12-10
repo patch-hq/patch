@@ -10,9 +10,10 @@
 // `current` is put back and the old host restarted: an installer that exits non-zero has
 // always left `current` where it found it.
 
+import { rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { afterFailure } from '../update/policy.js';
-import { currentVersion, flipCurrent } from '../update/current.js';
+import { currentVersion, flipCurrent, versionDir } from '../update/current.js';
 import { updateRecord } from '../update/record.js';
 import { installRuntime, selfCheck, type BuildInfo } from './artifact.js';
 import { EXIT, InstallerError } from './exitCodes.js';
@@ -122,6 +123,13 @@ export async function settledRunState(
   return last;
 }
 
+/** A build that did not take is not kept: nothing runs it, and nothing prunes it before the next update. */
+function discardBuild(patchHome: string, version: string): void {
+  if (currentVersion(patchHome) !== version) {
+    rmSync(versionDir(patchHome, version), { recursive: true, force: true });
+  }
+}
+
 /** Everything up to, and including, flipping `current`. */
 export async function prepare(
   ctx: InstallerContext,
@@ -134,11 +142,18 @@ export async function prepare(
   },
 ): Promise<Activation> {
   const { patchHome, build, installDir, ops } = input;
-  await (ctx.selfCheck ?? ((dir) => selfCheck(dir, ctx.platform, ctx.env)))(installDir);
-  const stableNode = installRuntime(patchHome, installDir, ctx.platform);
-  const def = buildDefinition(ctx, patchHome, stableNode, input.settings);
-  const registered = await ops.register(def);
-  for (const note of registered.notes) ctx.io.out(`  ${note}`);
+  let stableNode: string;
+  let def: ServiceDefinition;
+  try {
+    await (ctx.selfCheck ?? ((dir) => selfCheck(dir, ctx.platform, ctx.env)))(installDir);
+    stableNode = installRuntime(patchHome, installDir, ctx.platform);
+    def = buildDefinition(ctx, patchHome, stableNode, input.settings);
+    const registered = await ops.register(def);
+    for (const note of registered.notes) ctx.io.out(`  ${note}`);
+  } catch (err) {
+    discardBuild(patchHome, build.version);
+    throw err;
+  }
   const previous = currentVersion(patchHome);
   flipCurrent(patchHome, build.version);
   ctx.io.out(
@@ -192,6 +207,7 @@ export async function commit(
         ),
       );
     }
+    discardBuild(patchHome, act.build.version);
     throw new InstallerError(exit, message);
   };
   try {
@@ -203,7 +219,7 @@ export async function commit(
   // both return 0 for a unit that comes up and dies immediately.
   const state = await settledRunState(ops, def, undefined, ctx.runStatePollMs);
   if (!state.running) {
-    const tail = hostLogTail(def.home);
+    const tail = hostLogTail(def.home, 20, logMark);
     const said =
       tail.trim().length > 0 ? `\n  The host said:\n    ${tail.split('\n').join('\n    ')}` : '';
     return failed(
