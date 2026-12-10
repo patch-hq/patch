@@ -17,6 +17,7 @@ export const UPDATE_CODES = [
   'target',
   'selfcheck',
   'service',
+  'installer',
   'interrupted',
   'probation',
   'call',
@@ -33,7 +34,7 @@ export const HostUpdateStatus = z
       .object({
         result: z.enum(UPDATE_RESULTS),
         kind: z.enum(['transient', 'permanent']).optional(),
-        code: z.enum(UPDATE_CODES),
+        code: z.enum(UPDATE_CODES).optional(),
         message: z.string(),
         at: z.number().int().nonnegative(),
       })
@@ -91,6 +92,7 @@ const WHY: Record<(typeof UPDATE_CODES)[number], string> = {
   target: 'the build is not for this computer',
   selfcheck: 'the new build failed its self-check on this computer',
   service: 'the service manager refused the restart',
+  installer: 'the installer failed',
   interrupted: 'the update was interrupted',
   probation: 'the new build did not stay up and was rolled back',
   call: 'held by a call that has not ended',
@@ -100,7 +102,10 @@ const WHY: Record<(typeof UPDATE_CODES)[number], string> = {
  * The status a surface should read: the host's own, or, for a host that predates
  * it, the one derived from its legacy `updateStuck`. Goes with the legacy fields.
  */
-export function updateStatusOf(host: HostInfoEvent): HostUpdateStatus | undefined {
+/** A host's report as surfaces hold it, without its frame `type`. */
+export type HostReport = Omit<HostInfoEvent, 'type'>;
+
+export function updateStatusOf(host: HostReport): HostUpdateStatus | undefined {
   if (host.update) return host.update;
   const legacy = host.updateStuck;
   if (!legacy) return undefined;
@@ -110,7 +115,7 @@ export function updateStatusOf(host: HostInfoEvent): HostUpdateStatus | undefine
     stuck: true,
     outcome: {
       result: legacy.reason === 'call' ? 'held' : 'failed',
-      code: legacy.reason === 'call' ? 'call' : 'service',
+      code: legacy.reason === 'call' ? 'call' : 'installer',
       message: legacy.error ?? '',
       at: legacy.since,
     },
@@ -123,19 +128,34 @@ export function describeUpdateStatus(
   hostVersion: string,
   status: HostUpdateStatus,
 ): string | undefined {
-  if (!status.stuck || !status.outcome) return undefined;
-  const { code, message } = status.outcome;
+  const { code, message } = status.outcome ?? {};
+  if (!status.stuck || !code) return undefined;
   const target = status.wanted ? ` to ${status.wanted}` : '';
   const detail = code !== 'call' && message ? `: ${message}` : '';
   return `${hostName} can’t update${target}: still on ${hostVersion}, ${WHY[code]}${detail}`;
 }
 
+/** `describeUpdateStatus` for a whole report, whichever shape the host sent. */
+export function describeStuckUpdate(report: HostReport): string | undefined {
+  const status = updateStatusOf(report);
+  return status ? describeUpdateStatus(report.hostName, report.hostVersion, status) : undefined;
+}
+
+/** Everything a host reports that needs the person's attention: a stuck update, PATH, sandbox. */
+export function hostProblems(report: HostReport): string[] {
+  return [
+    describeStuckUpdate(report),
+    describeUserEnv(report.userEnv),
+    describeSandbox(report.sandbox),
+  ].filter((p): p is string => p !== undefined);
+}
+
 /** The hosts whose update is stuck, in the order given. */
-export function stuckHostReports(
-  reports: ReadonlyArray<HostInfoEvent | null | undefined>,
-): HostInfoEvent[] {
+export function stuckHostReports<R extends HostReport>(
+  reports: ReadonlyArray<R | null | undefined>,
+): R[] {
   return reports.filter(
-    (r): r is HostInfoEvent => r !== null && r !== undefined && updateStatusOf(r)?.stuck === true,
+    (r): r is R => r !== null && r !== undefined && updateStatusOf(r)?.stuck === true,
   );
 }
 
