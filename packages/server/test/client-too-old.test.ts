@@ -14,7 +14,7 @@ import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { newHub } from './helpers/new-hub.js';
+import { connectSocket, newHub } from './helpers/new-hub.js';
 
 class FakeSocket extends EventEmitter {
   closed: { code?: number; reason?: string }[] = [];
@@ -47,8 +47,7 @@ describe('client too old', () => {
     });
     for (let i = 0; i < 5; i++) {
       const fs = new FakeSocket();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (hub as any).onConnect(fs as unknown as WebSocket, `req-${i}`);
+      connectSocket(hub, fs as unknown as WebSocket, `req-${i}`);
       fs.emit('message', Buffer.from(JSON.stringify({ type: 'hello', clientType: 42 })));
       expect(fs.closed[0]).toEqual({ code: CLOSE_CLIENT_TOO_OLD, reason: CLIENT_TOO_OLD_REASON });
     }

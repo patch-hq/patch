@@ -12,12 +12,12 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import { decode, type WireEvent } from '@patch/wire';
-import { WsHub } from '../src/ws-hub.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { newHub } from './helpers/new-hub.js';
+import type { ConnectedSurface } from '../src/areas/connections.js';
+import { newPieces } from './helpers/new-hub.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -33,12 +33,12 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-function makeHub(): { hub: WsHub; link: InProcessHostLink } {
+function makeHub(): { pieces: ReturnType<typeof newPieces>; link: InProcessHostLink } {
   const registry = Registry.load(mkdtempSync(join(tmpdir(), 'patch-wshub-search-')));
   const account = registry.bootstrapAccount();
   registry.setDaemonKey({ hostId: 'd1', publicKey: account.userPublicKey, issuedAt: 1 });
   const link = new InProcessHostLink();
-  const hub = newHub({
+  const pieces = newPieces({
     logger: silentLogger,
     registry,
     presence: new PresenceTracker(),
@@ -47,22 +47,22 @@ function makeHub(): { hub: WsHub; link: InProcessHostLink } {
     idGenerator: () => 'id-1',
     helloTimeoutMs: 60_000,
   });
-  return { hub, link };
+  return { pieces, link };
 }
 
-function conn(surfaceId: string, socket: FakeSocket): unknown {
+function conn(surfaceId: string, socket: FakeSocket): ConnectedSurface {
   return {
     socket,
     accountId: 'acc',
     surfaceId,
     surfaceKind: 'web',
     watchedChats: new Set<string>(),
-  };
+  } as unknown as ConnectedSurface;
 }
 
 describe('WsHub — host search frames', () => {
   it('forwards request + cancel stamped with the surfaceId, routing cancel by searchId', () => {
-    const { hub, link } = makeHub();
+    const { pieces, link } = makeHub();
     const socket = new FakeSocket();
     const open: WireEvent = {
       type: 'patch.host_search.request',
@@ -72,10 +72,8 @@ describe('WsHub — host search frames', () => {
       query: 'findMe',
     };
     const cancel: WireEvent = { type: 'patch.host_search.cancel', searchId: 'srch1' };
-    // @ts-expect-error — reaching into a private method for direct unit coverage
-    hub['handleSurfaceEvent'](conn('srf-A', socket), open, silentLogger);
-    // @ts-expect-error — same
-    hub['handleSurfaceEvent'](conn('srf-A', socket), cancel, silentLogger);
+    pieces.surfaceFrames.handle(conn('srf-A', socket), open, silentLogger);
+    pieces.surfaceFrames.handle(conn('srf-A', socket), cancel, silentLogger);
 
     expect(link.sent.map((s) => s.event.type)).toEqual([
       'patch.host_search.request',
@@ -89,10 +87,9 @@ describe('WsHub — host search frames', () => {
   });
 
   it('drops a cancel for a searchId it never opened, instead of guessing a host', () => {
-    const { hub, link } = makeHub();
+    const { pieces, link } = makeHub();
     const socket = new FakeSocket();
-    // @ts-expect-error — private method
-    hub['handleSurfaceEvent'](
+    pieces.surfaceFrames.handle(
       conn('srf-A', socket),
       { type: 'patch.host_search.cancel', searchId: 'unknown' },
       silentLogger,
@@ -101,11 +98,11 @@ describe('WsHub — host search frames', () => {
   });
 
   it('routes results and done back to the one surface that searched', () => {
-    const { hub, link } = makeHub();
+    const { pieces, link } = makeHub();
     const a = new FakeSocket();
     const b = new FakeSocket();
-    hub['connections'].addConn(conn('srf-A', a) as never);
-    hub['connections'].addConn(conn('srf-B', b) as never);
+    pieces.connections.addConn(conn('srf-A', a) as never);
+    pieces.connections.addConn(conn('srf-B', b) as never);
 
     link.emit({
       type: 'patch.host_search.result',
@@ -130,10 +127,9 @@ describe('WsHub — host search frames', () => {
   });
 
   it('a cancel after done is dropped — the session table was already cleared', () => {
-    const { hub, link } = makeHub();
+    const { pieces, link } = makeHub();
     const socket = new FakeSocket();
-    // @ts-expect-error — private method
-    hub['handleSurfaceEvent'](
+    pieces.surfaceFrames.handle(
       conn('srf-A', socket),
       {
         type: 'patch.host_search.request',
@@ -151,8 +147,7 @@ describe('WsHub — host search frames', () => {
       forSurfaceId: 'srf-A',
     });
     link.sent.length = 0;
-    // @ts-expect-error — private method
-    hub['handleSurfaceEvent'](
+    pieces.surfaceFrames.handle(
       conn('srf-A', socket),
       { type: 'patch.host_search.cancel', searchId: 'srch1' },
       silentLogger,

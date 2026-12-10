@@ -16,7 +16,7 @@ import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { ChatLogStore } from '../src/chat-log-store.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { newHub } from './helpers/new-hub.js';
+import { newPieces } from './helpers/new-hub.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -57,7 +57,7 @@ function setup(over: Partial<WsHubDeps> = {}, graph = true) {
   }
   const link = new InProcessHostLink();
   const store = new ChatLogStore({ logger: silentLogger });
-  const hub = newHub({
+  const pieces = newPieces({
     logger: silentLogger,
     registry,
     presence: new PresenceTracker(),
@@ -70,14 +70,10 @@ function setup(over: Partial<WsHubDeps> = {}, graph = true) {
   const sent: WireEvent[] = [];
   const conn = { socket: { send: (data: string) => sent.push(decode(data)) } };
   const ask = (a: { branchId?: string; after?: number; before?: number; limit?: number } = {}) =>
-    (hub as unknown as { sendHistory: (c: unknown, a: unknown) => void }).sendHistory(conn, {
-      requestId: 'r1',
-      chatId: 'c1',
-      ...a,
-    });
+    pieces.history.send(conn as never, { requestId: 'r1', chatId: 'c1', ...a });
   const history = (): Extract<WireEvent, { type: 'chat.history' }> =>
     sent.find((e) => e.type === 'chat.history') as Extract<WireEvent, { type: 'chat.history' }>;
-  return { hub, link, store, sent, ask, history };
+  return { pieces, link, store, sent, ask, history };
 }
 
 const seqs = (events: unknown[]): number[] => events.map((e) => (e as { seq: number }).seq);

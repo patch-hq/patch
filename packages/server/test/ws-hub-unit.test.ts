@@ -10,10 +10,9 @@
 //   - onHostEvent's forSurfaceId-found success path
 //   - terminateSurface's two defensive catch branches (throwing socket)
 //
-// Pattern: construct a bare WsHub directly (not via buildAll) and drive its
-// private methods (`hub['onConnect']`, `hub['handleHello']`, etc.) with a
-// minimal EventEmitter-based FakeSocket — the same technique test/daemon-
-// link.test.ts uses for InboundHostLink.
+// Pattern: construct a bare hub directly (not via buildAll) and drive it through
+// its pieces or `register`, with a minimal EventEmitter-based FakeSocket — the
+// same technique test/daemon-link.test.ts uses for InboundHostLink.
 
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
@@ -29,7 +28,7 @@ import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { newHub } from './helpers/new-hub.js';
+import { connectSocket, newHub, newPieces } from './helpers/new-hub.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -65,8 +64,7 @@ describe('WsHub — onConnect low-level edge cases', () => {
       helloTimeoutMs: 60_000,
     });
     const fs = new FakeSocket();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (hub as any).onConnect(fs as unknown as WebSocket, 'req-1');
+    connectSocket(hub, fs as unknown as WebSocket, 'req-1');
     fs.emit('message', Buffer.from(encode({ type: 'surface.heartbeat' } satisfies WireEvent)));
     expect(fs.closed[0]?.code).toBe(4401);
   });
@@ -84,8 +82,7 @@ describe('WsHub — onConnect low-level edge cases', () => {
       helloTimeoutMs: 60_000,
     });
     const fs = new FakeSocket();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (hub as any).onConnect(fs as unknown as WebSocket, 'req-2');
+    connectSocket(hub, fs as unknown as WebSocket, 'req-2');
     expect(() => fs.emit('error', new Error('socket boom'))).not.toThrow();
   });
 
@@ -103,8 +100,7 @@ describe('WsHub — onConnect low-level edge cases', () => {
     });
     const fs = new FakeSocket();
     fs.closeShouldThrow = true;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (hub as any).onConnect(fs as unknown as WebSocket, 'req-3');
+    connectSocket(hub, fs as unknown as WebSocket, 'req-3');
     expect(() => fs.emit('message', Buffer.from('not valid json'))).not.toThrow();
   });
 });
@@ -143,20 +139,24 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       },
     });
     const fs = new FakeSocket();
-    const conn = await (
-      hub as unknown as {
-        handleHello: (
-          socket: WebSocket,
-          hello: { type: 'hello'; auth: string; clientType?: string; protocol?: number },
-          log: typeof silentLogger,
-        ) => Promise<unknown>;
-      }
-    ).handleHello(
-      fs as unknown as WebSocket,
-      { type: 'hello', auth: jwt, deviceId: 'd1', deviceName: 'Test', protocol: 4 },
-      silentLogger,
+    connectSocket(hub, fs, 'req-nowsec');
+    fs.emit(
+      'message',
+      Buffer.from(
+        encode({
+          type: 'hello',
+          protocol: 4,
+          clientType: 'surface-web',
+          deviceId: 'd1',
+          deviceName: 'Test',
+          clientVersion: '0.0.0-test',
+          auth: jwt,
+        } satisfies WireEvent),
+      ),
     );
-    expect(conn).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fs.closed).toEqual([]);
+    expect(hub.connectedSurfaceIds()).toEqual(['srf-nowsec']);
     expect(calls).toBeGreaterThan(0);
   });
 
@@ -194,8 +194,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       helloTimeoutMs: 60_000,
     });
     const fs = new FakeSocket();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (hub as any).onConnect(fs as unknown as WebSocket, 'req-4');
+    connectSocket(hub, fs as unknown as WebSocket, 'req-4');
     fs.emit(
       'message',
       Buffer.from(
@@ -239,8 +238,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       helloTimeoutMs: 60_000,
     });
     const fs = new FakeSocket();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (hub as any).onConnect(fs as unknown as WebSocket, 'req-gone');
+    connectSocket(hub, fs as unknown as WebSocket, 'req-gone');
     fs.emit(
       'message',
       Buffer.from(
@@ -288,8 +286,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
     });
     const fs = new FakeSocket();
     fs.closeShouldThrow = true; // the auth-error close itself now also throws
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (hub as any).onConnect(fs as unknown as WebSocket, 'req-5');
+    connectSocket(hub, fs as unknown as WebSocket, 'req-5');
     expect(() => {
       fs.emit(
         'message',
@@ -337,8 +334,7 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
       helloTimeoutMs: 60_000,
     });
     const fs = new FakeSocket();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (hub as any).onConnect(fs as unknown as WebSocket, 'req-frag');
+    connectSocket(hub, fs as unknown as WebSocket, 'req-frag');
     fs.emit(
       'message',
       Buffer.from(
@@ -378,7 +374,7 @@ describe('WsHub — onCallResponse configured (true branch)', () => {
     const registry = Registry.load(makeDir());
     registry.bootstrapAccount();
     const received: Array<{ surfaceId: string; event: WireEvent }> = [];
-    const hub = newHub({
+    const pieces = newPieces({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -396,16 +392,8 @@ describe('WsHub — onCallResponse configured (true branch)', () => {
       surfaceKind: 'mobile' as const,
       watchedChats: new Set<string>(),
     };
-    (
-      hub as unknown as {
-        handleSurfaceEvent: (
-          conn: typeof fakeConn,
-          event: WireEvent,
-          log: typeof silentLogger,
-        ) => void;
-      }
-    ).handleSurfaceEvent(
-      fakeConn,
+    pieces.surfaceFrames.handle(
+      fakeConn as never,
       { type: 'chat.call_response', callId: 'call-1', response: 'accept' } as WireEvent,
       silentLogger,
     );
@@ -414,11 +402,11 @@ describe('WsHub — onCallResponse configured (true branch)', () => {
   });
 });
 
-describe('WsHub — onHostEvent forSurfaceId success path', () => {
+describe('WsHub — host frame forSurfaceId success path', () => {
   it('routes a forSurfaceId-tagged event to the matching connected surface, stripping the tag', () => {
     const registry = Registry.load(makeDir());
     registry.bootstrapAccount();
-    const hub = newHub({
+    const pieces = newPieces({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -437,13 +425,16 @@ describe('WsHub — onHostEvent forSurfaceId success path', () => {
       surfaceKind: 'web' as const,
       watchedChats: new Set<string>(),
     };
-    hub['connections'].addConn(fakeConn as never);
-    (hub as unknown as { onHostEvent: (event: WireEvent) => void }).onHostEvent({
-      type: 'chat.input_ack',
-      chatId: 'chat-1',
-      localId: 'L1',
-      forSurfaceId: 'srf-target',
-    } as unknown as WireEvent);
+    pieces.connections.addConn(fakeConn as never);
+    pieces.hostFrames.handle(
+      {
+        type: 'chat.input_ack',
+        chatId: 'chat-1',
+        localId: 'L1',
+        forSurfaceId: 'srf-target',
+      } as unknown as WireEvent,
+      null,
+    );
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toHaveProperty('forSurfaceId');
     expect(sent[0]).toMatchObject({ type: 'chat.input_ack', chatId: 'chat-1' });
@@ -454,7 +445,7 @@ describe('WsHub — shutdown() defensive catch branch', () => {
   it('swallows a throwing socket.close() while tearing down connected surfaces', () => {
     const registry = Registry.load(makeDir());
     registry.bootstrapAccount();
-    const hub = newHub({
+    const { hub, connections } = newPieces({
       logger: silentLogger,
       registry,
       presence: new PresenceTracker(),
@@ -474,7 +465,7 @@ describe('WsHub — shutdown() defensive catch branch', () => {
       surfaceKind: 'web' as const,
       watchedChats: new Set<string>(),
     };
-    hub['connections'].addConn(fakeConn as never);
+    connections.addConn(fakeConn as never);
     expect(() => hub.shutdown()).not.toThrow();
   });
 });
@@ -503,8 +494,7 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
       helloTimeoutMs: 60_000,
     });
     const fs = new FakeSocket();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (hub as any).onConnect(fs as unknown as WebSocket, 'req-drain');
+    connectSocket(hub, fs as unknown as WebSocket, 'req-drain');
     // First frame: the real hello — kicks off the async verify.
     fs.emit(
       'message',
@@ -553,7 +543,7 @@ describe('WsHub — terminateSurface defensive catch branches', () => {
     registry.bootstrapAccount();
     const presence = new PresenceTracker();
     presence.online('acc', 'srf-term', 'web', 1000);
-    const hub = newHub({
+    const { hub, connections } = newPieces({
       logger: silentLogger,
       registry,
       presence,
@@ -575,7 +565,7 @@ describe('WsHub — terminateSurface defensive catch branches', () => {
       surfaceKind: 'web' as const,
       watchedChats: new Set<string>(),
     };
-    hub['connections'].addConn(fakeConn as never);
+    connections.addConn(fakeConn as never);
     expect(hub.terminateSurface('srf-term')).toBe(true);
     expect(hub.connectedSurfaceIds()).not.toContain('srf-term');
   });

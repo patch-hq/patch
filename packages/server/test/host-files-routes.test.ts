@@ -380,12 +380,7 @@ describe('host files routes', () => {
     const { built } = await boot(link);
     try {
       const sent: string[] = [];
-      built.wsHub['connections'].addConn({
-        socket: { send: (d: string) => sent.push(d), close: () => undefined },
-        surfaceId: 'srf-phone',
-        surfaceKind: 'mobile',
-        watchedChats: new Set(),
-      } as never);
+      built.wsHub.onBroadcast((event) => sent.push(JSON.stringify(event)));
       link.emit({
         type: 'patch.host_files.response',
         requestId: 'orphan',
