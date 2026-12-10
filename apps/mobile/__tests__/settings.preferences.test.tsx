@@ -33,7 +33,7 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { addressWordOrNull } from '../src/lib/preferences';
+import { addressWordOrNull, handsFreeFollowUpSeconds } from '../src/lib/preferences';
 import {
   reportHost,
   resetHosts,
@@ -627,6 +627,28 @@ describe('Voice calls: agents calling you and calls', () => {
       await flush();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ pauseWhenQuietMinutes: 5 });
+  });
+});
+
+describe('Hands-free follow-up', () => {
+  it('is off by default and writes the chosen seconds, next to the address word', async () => {
+    seedSettings();
+    const r = renderRN(<ManagerPage />);
+    expect(
+      findHost(r.root, byTestId('hands-free-follow-up-0')).props.accessibilityState.selected,
+    ).toBe(true);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('hands-free-follow-up-30')).props.onPress();
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ handsFreeFollowUpSeconds: 30 });
+  });
+
+  it('what a call asks for follows a Settings edit, and is off before they load', async () => {
+    seedSettings();
+    expect(handsFreeFollowUpSeconds()).toBe(0);
+    await useSettingsStore.getState().updatePreferences({ handsFreeFollowUpSeconds: 10 });
+    expect(handsFreeFollowUpSeconds()).toBe(10);
   });
 });
 

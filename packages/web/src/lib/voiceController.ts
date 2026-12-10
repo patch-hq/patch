@@ -12,7 +12,7 @@ import { startCallVideo, stopCallVideo } from './callVideo.js';
 import { playCallSound, syncCallSoundLoop } from './callSound.js';
 import { CallLine, type CallLinePhase } from '@patch/wire/call-line';
 import { openAudioSession, type AudioSessionDeps } from './audioSession.js';
-import { videoSupport, type AudioSessionMode } from '@patch/wire/audio';
+import { modeRequiresAddress, videoSupport, type AudioSessionMode } from '@patch/wire/audio';
 import { startDictationPreview, type DictationPreview } from './dictationPreview.js';
 import { startRecording, type VoiceRecording, type VoiceRecorderDeps } from './voiceRecorder.js';
 import { api, endCallOnPageClose } from '../api/rest.js';
@@ -533,6 +533,7 @@ async function openCallSession(
   opts: { takeOver: boolean; resumes: string | null; callReason?: string },
 ): Promise<void> {
   const addressWord = addressWordOrNull();
+  const followUpSeconds = usePreferencesStore.getState().preferences.handsFreeFollowUpSeconds;
   const current = (): boolean => line === l && l.isCurrent(attempt);
   try {
     const session = await openImpl({
@@ -540,6 +541,7 @@ async function openCallSession(
       role: 'voice-call',
       mode: useVoiceStore.getState().call?.mode ?? 'call',
       ...(addressWord !== null ? { addressWord } : {}),
+      ...(followUpSeconds > 0 ? { followUpSeconds } : {}),
       ...(opts.takeOver ? { takeOver: true } : {}),
       ...(opts.resumes !== null ? { resumes: opts.resumes } : {}),
       ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
@@ -655,13 +657,22 @@ export function endRemoteCall(chatId: string, sessionId: string): void {
 }
 
 /**
- * Move the open session between modes (spec/07 § Session modes). One session,
- * three policies — nothing is torn down or reopened.
+ * Move the open session between modes (spec/07 § Session modes): in place, except a call
+ * the surface runs with the provider itself, which reopens as hands-free.
  */
 export function setCallMode(next: AudioSessionMode): void {
   const store = useVoiceStore.getState();
   if (!store.call) return;
   if (store.call.mode === next) return;
+  // A call this surface runs with OpenAI itself never has its mic pass the host, which is
+  // where hands-free decides what is addressed (§ Session modes): hands-free opens as a
+  // relayed call on the same chat instead.
+  if (modeRequiresAddress(next) && store.session?.runsDirect?.()) {
+    const chatId = store.call.chatId;
+    endVoiceCall({ silent: true });
+    void startVoiceCall(chatId, next);
+    return;
+  }
   store.setCallMode(next);
   heardSomething();
   store.setCallUnaddressed(null);

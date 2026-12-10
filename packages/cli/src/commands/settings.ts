@@ -311,6 +311,7 @@ const SETTING_KEYS: Record<string, string> = {
   memory: 'harnessMemoryEnabled',
   'small-job-models': 'smallJobModels',
   'call-mode': 'callMode',
+  'hands-free-follow-up': 'handsFreeFollowUpSeconds',
   'video-sharpness': 'videoSharpness',
   'call-cost-warn': 'callCostWarnUsd',
   'call-cost-auto-stop': 'callCostAutoStop',

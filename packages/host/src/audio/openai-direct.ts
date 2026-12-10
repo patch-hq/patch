@@ -260,7 +260,6 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     const session = realtimeSession({
       instructions,
       tools,
-      mode: this.mode,
       ...(this.deps.voice !== undefined ? { voice: this.deps.voice } : {}),
       ...(this.deps.transcribeModel !== undefined
         ? { transcribeModel: this.deps.transcribeModel }

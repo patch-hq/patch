@@ -26,6 +26,7 @@ import {
   VoiceCatalog,
   VoiceTones,
   VideoSharpness,
+  HandsFreeFollowUpSeconds,
   DEFAULT_VIDEO_SHARPNESS,
   DEFAULT_CALL_COST_WARN_USD,
   DEFAULT_CALL_COST_AUTO_STOP_USD,
@@ -3348,6 +3349,12 @@ export const SharedSettings = z
      * either side after which a call pauses. 0 is off.
      */
     pauseWhenQuietMinutes: PauseWhenQuietMinutes.default(0),
+    /**
+     * Hands-free follow-up window (spec/07 § Session modes): seconds after Patch
+     * stops speaking in which an utterance counts as addressed without the
+     * address word. 0 is off.
+     */
+    handsFreeFollowUpSeconds: HandsFreeFollowUpSeconds.default(0),
   })
   .strict();
 export type SharedSettings = z.infer<typeof SharedSettings>;
@@ -3540,6 +3547,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsCanCall: true,
   agentCallAutoAnswer: false,
   pauseWhenQuietMinutes: 0,
+  handsFreeFollowUpSeconds: 0,
 };
 
 /**

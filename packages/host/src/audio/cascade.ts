@@ -575,6 +575,7 @@ export class CascadeSession implements VoiceSessionLike {
         : this.lastSpokeAt === undefined
           ? undefined
           : this.now() - this.lastSpokeAt,
+      (this.init.followUpSeconds ?? 0) * 1000,
     );
   }
 

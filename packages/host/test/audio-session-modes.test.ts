@@ -16,7 +16,7 @@ import {
   type VoiceTurnSource,
 } from '../src/audio/session.js';
 import type { AudioEvent } from '@patch/wire/audio';
-import { isAddressed, FOLLOW_UP_WINDOW_MS } from '@patch/wire/audio';
+import { isAddressed } from '@patch/wire/audio';
 
 const logger = pino({ level: 'silent' });
 
@@ -141,10 +141,16 @@ describe('isAddressed', () => {
     expect(isAddressed('patch what is running', 'jarvis', undefined)).toBe(false);
   });
 
-  test('anything inside the follow-up window is addressed', () => {
-    expect(isAddressed('yes go ahead', 'patch', 1_000)).toBe(true);
-    expect(isAddressed('yes go ahead', 'patch', FOLLOW_UP_WINDOW_MS)).toBe(true);
-    expect(isAddressed('yes go ahead', 'patch', FOLLOW_UP_WINDOW_MS + 1)).toBe(false);
+  test('the follow-up window is off unless it is set: only the address word addresses', () => {
+    expect(isAddressed('yes go ahead', 'patch', 1_000)).toBe(false);
+    expect(isAddressed('yes go ahead', 'patch', 1_000, 0)).toBe(false);
+  });
+
+  test('with a follow-up window, speech inside it is addressed and speech after it is not', () => {
+    expect(isAddressed('yes go ahead', 'patch', 1_000, 30_000)).toBe(true);
+    expect(isAddressed('yes go ahead', 'patch', 30_000, 30_000)).toBe(true);
+    expect(isAddressed('yes go ahead', 'patch', 30_001, 30_000)).toBe(false);
+    expect(isAddressed('yes go ahead', 'patch', undefined, 30_000)).toBe(false);
   });
 });
 

@@ -89,6 +89,32 @@ describe('call modes', () => {
     expect(modeSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('carries the follow-up window only when it is on', async () => {
+    await startVoiceCall('c1', 'hands-free');
+    expect(lastOpts?.followUpSeconds).toBeUndefined();
+    endVoiceCall();
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_PREFERENCES, handsFreeFollowUpSeconds: 30 },
+      loaded: true,
+    });
+    await startVoiceCall('c1', 'hands-free');
+    expect(lastOpts?.followUpSeconds).toBe(30);
+  });
+
+  it('a call this surface runs with the provider itself cannot be gated in place: hands-free reopens it relayed on the same chat', async () => {
+    const opened: Array<OpenAudioSessionOpts> = [];
+    __setAudioOpenerForTests((opts) => {
+      opened.push(opts);
+      return stubOpener(opts).then((s) => ({ ...s, runsDirect: () => opened.length === 1 }));
+    });
+    await startVoiceCall('c1', 'call');
+    setCallMode('hands-free');
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+    expect(opened[1]).toMatchObject({ chatId: 'c1', mode: 'hands-free' });
+    expect(useVoiceStore.getState().call?.mode).toBe('hands-free');
+    expect(modeSpy).not.toHaveBeenCalled();
+  });
+
   it('an unaddressed utterance is shown as heard, and never echoed into the chat', async () => {
     await startVoiceCall('c1', 'hands-free');
     lastCallbacks?.onTranscriptFinal('so then I said render the whole wall', false);

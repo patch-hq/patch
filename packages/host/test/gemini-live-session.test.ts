@@ -1292,6 +1292,28 @@ describe('GeminiLiveSession — a call nobody is speaking into', () => {
       await session.close();
     }
   });
+
+  test('hands-free sends a beat of silence every 30 s, because the gate lets no mic audio through', async () => {
+    const { deps, lastWs } = makeDeps();
+    const session = new GeminiLiveSession(makeInit({ mode: 'hands-free' }), deps);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const ws = await openSession(session, lastWs);
+    try {
+      const sent = ws.sent.length;
+      vi.advanceTimersByTime(300_000);
+      const beats = ws.sentJson().slice(sent) as Array<{
+        realtimeInput?: { audio?: { data: string } };
+      }>;
+      expect(beats).toHaveLength(10);
+      for (const b of beats)
+        expect(Buffer.from(b.realtimeInput!.audio!.data, 'base64').every((x) => x === 0)).toBe(
+          true,
+        );
+    } finally {
+      vi.useRealTimers();
+      await session.close();
+    }
+  });
 });
 
 describe('GeminiLiveSession — video', () => {

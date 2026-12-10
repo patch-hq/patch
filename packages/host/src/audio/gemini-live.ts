@@ -32,8 +32,13 @@
 // connection time (`voice_config_not_implemented`) until that path is built.
 // A call hands the mic straight to Gemini: its own activity detection hears
 // the user start and stop, ends the turn after `END_OF_SPEECH_SILENCE_MS` and
-// interrupts its own reply. The host adds no gate, VAD, utterance cap or
-// keepalive on that path, in a call or in hands-free.
+// interrupts its own reply. A call adds no gate, VAD or utterance cap.
+//
+// Hands-free (spec/07 § Session modes) is decided before anything reaches
+// Gemini, which answers any audio it hears: the audio server's shared gate
+// (hands-free-gate.ts) holds the mic and hands this session only the words of
+// an addressed utterance (`injectTranscript`). With no mic audio reaching it,
+// a beat of digital silence every 30 s keeps the session from idling out.
 //
 // One conversation with the chat (spec/07 § Keeping voice and text as one
 // conversation): the instructions end with the chat's start context, pushes
@@ -53,6 +58,7 @@
 
 import { limitAudioError, providerLimitFrom } from './providerLimits.js';
 import { isRecoverableClose } from './providerClose.js';
+import { Keepalive } from './keepalive.js';
 import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
 import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
@@ -64,7 +70,7 @@ import type {
   VideoSharpness,
   VoiceHandoff,
 } from '@patch/wire/audio';
-import { mergeConfig, VIDEO_SHARPNESS } from '@patch/wire/audio';
+import { mergeConfig, modeRequiresAddress, VIDEO_SHARPNESS } from '@patch/wire/audio';
 import type { SessionInit, SessionState } from './session.js';
 import type {
   VideoSession,
@@ -241,6 +247,9 @@ export function geminiUsageTokens(u: GeminiUsageMetadata): EngineTokens {
  */
 export const END_OF_SPEECH_SILENCE_MS = 1800;
 
+/** 20 ms of digital silence: the keepalive's audio in hands-free. */
+const SILENT_FRAME_B64 = Buffer.alloc(640).toString('base64');
+
 /** A NON_BLOCKING declaration for one of the voice's tools. */
 function geminiTool(t: DeclaredTool): GeminiFunctionDeclaration {
   return {
@@ -297,6 +306,12 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
   private mode: AudioSessionMode;
   private ws?: WsSocket;
   private setupDone = false;
+  // Gemini closes a session after about two minutes with nothing from the client. In
+  // hands-free no mic audio reaches it, so a frame of digital silence every beat is its
+  // audio: about half an audio token a beat, and not speech, so it starts no turn.
+  private readonly keepalive = new Keepalive(() => {
+    if (this.setupDone && modeRequiresAddress(this.mode)) this.sendAudioChunk(SILENT_FRAME_B64);
+  });
   /** Base64 PCM16 chunks captured before the WS handshake finished. */
   private micQueue: string[] = [];
   private closed = false;
@@ -529,6 +544,7 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     if (this.fatal) return;
     if (this.closed) return;
     this.setupDone = true;
+    this.keepalive.start();
     this.setState('listening');
     const queued = this.micQueue;
     this.micQueue = [];
@@ -1043,6 +1059,7 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
 
   private onWsClose(code?: number, reason?: Buffer | string): void {
     if (this.closed) return;
+    this.keepalive.stop();
     const why = typeof reason === 'string' ? reason : reason?.toString('utf8');
     this.deps.logger.warn({ sessionId: this.init.sessionId, code, why }, 'gemini-live: ws closed');
     // NO SILENT FAILURES: Gemini hanging up on an open call used to be only a
@@ -1123,6 +1140,7 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     this.reply?.flush();
     this.lastReply?.flush();
     this.closed = true;
+    this.keepalive.stop();
     const waiters = this.setupCompleteWaiters;
     this.setupCompleteWaiters = [];
     for (const w of waiters) w();

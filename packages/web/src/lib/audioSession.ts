@@ -27,6 +27,7 @@ import {
   type AudioVideoStateEvent,
   type AudioCostWarningEvent,
   type AudioDirectSessionEvent,
+  type HandsFreeFollowUpSeconds,
 } from '@patch/wire/audio';
 import { api, ApiError } from '../api/rest.js';
 import { loadCredential, decodeSurfaceClaims } from './credential.js';
@@ -99,6 +100,8 @@ export interface OpenAudioSessionOpts {
   mode?: AudioSessionMode;
   /** The account's address word, which an address-gated session uses. */
   addressWord?: string;
+  /** Seconds after Patch speaks in which an utterance still counts as addressed; omitted is off. */
+  followUpSeconds?: HandsFreeFollowUpSeconds;
   /** Move the chat's call from another surface to this one (spec/07 § A call can move between devices). */
   takeOver?: boolean;
   /** Redialling a call that dropped: the session it was last live on (spec/07 § A dropped call comes back). */
@@ -140,6 +143,8 @@ export interface AudioSession {
   setMuted(muted: boolean): void;
   /** Flip the open session's turn-taking policy (spec/07 § Session modes). */
   setSessionMode(mode: AudioSessionMode): void;
+  /** The provider session runs on this surface, so the host never hears the mic (§ Direct provider sessions). */
+  runsDirect?(): boolean;
   /** Ask the host to synthesise and play `text`, with no chat turn behind it. */
   speak(text: string): void;
   /**
@@ -456,8 +461,6 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     openDirectOpenAI({
       secret,
       stream,
-      mode: opts.mode ?? 'call',
-      ...(opts.addressWord !== undefined ? { addressWord: opts.addressWord } : {}),
       callbacks,
       send: (frame) => {
         if (closed || ws.readyState !== WS.OPEN) return false;
@@ -490,6 +493,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
         token: minted.token,
         ...(opts.mode !== undefined ? { mode: opts.mode } : {}),
         ...(opts.addressWord !== undefined ? { addressWord: opts.addressWord } : {}),
+        ...(opts.followUpSeconds !== undefined ? { followUpSeconds: opts.followUpSeconds } : {}),
         ...(opts.takeOver === true ? { takeOver: true } : {}),
         ...(opts.resumes !== undefined ? { resumes: opts.resumes } : {}),
         ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
@@ -534,9 +538,9 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
           if (closed || ws.readyState !== WS.OPEN) return;
           ws.send(pcm.buffer as ArrayBuffer);
         },
+        runsDirect: () => direct !== undefined || directStream !== null,
         setSessionMode(mode: AudioSessionMode): void {
           if (ws.readyState !== WS.OPEN) return;
-          direct?.setMode(mode);
           ws.send(
             JSON.stringify({
               type: 'audio.mode',
