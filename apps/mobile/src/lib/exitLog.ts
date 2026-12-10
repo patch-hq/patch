@@ -156,7 +156,7 @@ export interface LaunchFinding {
 export function beginSession(
   now = Date.now(),
   previousCrashedNatively = false,
-  appState: string | null = AppState.currentState,
+  appState: string | null | undefined = AppState.currentState,
 ): LaunchFinding {
   const previous = readSession();
   const build = currentBuild();
