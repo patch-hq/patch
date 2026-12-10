@@ -1,6 +1,6 @@
 // The one owner of "a turn was cut off" (spec/12 § Continue, plan decisions 22
 // and 25). Everything that leaves a turn owed — a restart, an account failing over,
-// a transient error, a limit or credit release, and Continue itself — calls `settle`, and it has only two outcomes: the chat waits
+// a limit or credit release, and Continue itself — calls `settle`, and it has only two outcomes: the chat waits
 // visibly (Interrupted), or the turn carries on through one visible Continue.
 // The original prompt is never sent again, except in the one explicit branch
 // where the provider's own records show it never took the turn.
@@ -8,35 +8,17 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { CONTINUE_TEXT, modelHasCapability, type RecoveryLine } from '@patch/wire';
-import { backoffMs } from '../errorClass.js';
-import { isOverloadedError } from '../limitFailure.js';
 import type { PendingTurn } from '../restartResume.js';
 
 export type { PendingTurn };
 
-/**
- * Backoff ladder for a turn that died on a generic SDK error, in ms. Its length IS the
- * retry ceiling. A delegated child has a parent waiting on it and nobody watching it, so it
- * keeps retrying through a long host-wide fault.
- */
-const SDK_RETRY_BACKOFF_MS = [10_000, 30_000, 90_000];
-const SUBAGENT_RETRY_BACKOFF_MS = [...SDK_RETRY_BACKOFF_MS, 300_000, 900_000, 1_800_000, 3_600_000];
-
-/** The next step of a failed turn's retry ladder. */
-export interface Rung {
-  attempt: number;
-  delayMs: number;
-  line: RecoveryLine;
-}
-
 /** Where a chat's owed turn is. A chat with no entry has nothing owed beyond what is running. */
 export type OwedState =
   /** The turn is accepted or being sent again and has not started: owed, with its head kept on disk. */
-  | { kind: 'sending'; head?: PendingTurn; retrying?: boolean }
+  | { kind: 'sending'; head?: PendingTurn }
   | {
       kind: 'parked';
-      reason: 'credit' | 'retry';
-      /** What the park keeps on disk: the turn, and for a credit wait the limit it met and what releases it. */
+      /** What the park keeps on disk: the turn, the limit it met and what releases it. */
       turn: PendingTurn;
       /** ms-epoch a timer will release it; absent while it waits for the user or for credit. */
       resumeAt?: number;
@@ -57,8 +39,6 @@ export interface OwedTurnInput {
   jobTrigger?: PendingTurn['jobTrigger'];
   /** The provider's records show it took the message (`providerAck.ts`): the turn is carried on, not sent again. */
   taken?: boolean;
-  /** The turn is a retry going round again: the chat reads retrying until it runs. */
-  retrying?: boolean;
   /** A restart cut this turn off with the machine: it waits rather than runs. */
   cutOff?: boolean;
   /** The head of a restart's owed list, kept on disk until the run records itself. */
@@ -101,8 +81,6 @@ export interface RecoveryHost {
   isUnattendedChild(chatId: string): boolean;
   /** The chat's previous host left a turn that start-up has not yet decided about. */
   restartPending(chatId: string): boolean;
-  /** Whether the chat is a delegated agent, which retries on a longer ladder. */
-  isDelegate(chatId: string): boolean;
 }
 
 export class RecoveryOwner {
@@ -112,53 +90,7 @@ export class RecoveryOwner {
   /** `deliverDrawn` by `chatId\0localId`, from `send` to the turn's run. */
   private readonly drawn = new Map<string, number>();
 
-  /** Rungs taken, per turn (a chat, or one of its side branches): a stated overload counts apart from other errors. */
-  private readonly sdkAttempts = new Map<string, number>();
-  private readonly overloadAttempts = new Map<string, number>();
-
   constructor(private readonly host: RecoveryHost) {}
-
-  // -- the retry ladder -----------------------------------------------------
-
-  /**
-   * The next rung of the ladder for the failing turn on `key`, counted per key. Absent once
-   * the ladder is spent. A 529 backs off from 5 s to a 60 s cap for as long as the provider
-   * stays overloaded; every other error is on the ladder (spec/12).
-   */
-  nextRung(chatId: string, key: string, errMsg: string): Rung | undefined {
-    const overloaded = isOverloadedError(errMsg);
-    const ladder = this.host.isDelegate(chatId) ? SUBAGENT_RETRY_BACKOFF_MS : SDK_RETRY_BACKOFF_MS;
-    const counts = overloaded ? this.overloadAttempts : this.sdkAttempts;
-    const attempt = (counts.get(key) ?? 0) + 1;
-    if (!overloaded && attempt > ladder.length) {
-      this.host.logger.error(
-        { chatId, key, attempt, err: errMsg },
-        'sdk error: retries exhausted, leaving the turn failed',
-      );
-      return undefined;
-    }
-    counts.set(key, attempt);
-    const delayMs = overloaded ? backoffMs(attempt, 5_000, 60_000) : (ladder[attempt - 1] ?? 0);
-    const line: RecoveryLine = overloaded
-      ? { kind: 'retrying', reason: 'overloaded', attempt }
-      : { kind: 'retrying', reason: 'error', attempt, of: ladder.length };
-    this.host.logger.warn(
-      { chatId, key, attempt, delayMs, err: errMsg },
-      'sdk error: scheduling retry',
-    );
-    return { attempt, delayMs, line };
-  }
-
-  /** The turn on `key` got through, or a person sent a new message: its next failure starts from the first rung. */
-  endRetries(key: string): void {
-    this.sdkAttempts.delete(key);
-    this.overloadAttempts.delete(key);
-  }
-
-  dispose(): void {
-    this.sdkAttempts.clear();
-    this.overloadAttempts.clear();
-  }
 
   // -- state ---------------------------------------------------------------
 
@@ -175,7 +107,7 @@ export class RecoveryOwner {
    * Nothing may call a turn gone while this holds: only the owner knows whether it survived.
    */
   recovering(chatId: string): boolean {
-    return this.parkedOnCredit(chatId) || this.retrying(chatId) || this.host.restartPending(chatId);
+    return this.parked(chatId) !== undefined || this.host.restartPending(chatId);
   }
 
   /** Sending or parked: the host still holds a turn for this chat. */
@@ -190,15 +122,12 @@ export class RecoveryOwner {
   }
 
   parkedOnCredit(chatId: string): boolean {
-    const s = this.states.get(chatId);
-    return s?.kind === 'parked' && s.reason === 'credit';
+    return this.states.get(chatId)?.kind === 'parked';
   }
 
   /** Every chat parked on credit. */
   creditParks(): string[] {
-    return [...this.states].flatMap(([id, s]) =>
-      s.kind === 'parked' && s.reason === 'credit' ? [id] : [],
-    );
+    return [...this.states].flatMap(([id, s]) => (s.kind === 'parked' ? [id] : []));
   }
 
   /** The park's release time, and whether credit has since come back. */
@@ -223,7 +152,7 @@ export class RecoveryOwner {
   /** Credit is back for a chat parked on credit; false when it was told already or is not parked. */
   offerCredit(chatId: string): boolean {
     const s = this.states.get(chatId);
-    if (s?.kind !== 'parked' || s.reason !== 'credit' || s.creditReturned) return false;
+    if (s?.kind !== 'parked' || s.creditReturned) return false;
     s.creditReturned = true;
     return true;
   }
@@ -244,34 +173,19 @@ export class RecoveryOwner {
     return this.accepted.has(chatId) || this.states.get(chatId)?.kind === 'sending';
   }
 
-  /** The chat's owed turn is a retry: parked waiting for one, or lifted and about to run again. */
-  retrying(chatId: string): boolean {
-    const s = this.states.get(chatId);
-    return s?.kind === 'parked'
-      ? s.turn.waitingFor === 'retry'
-      : s?.kind === 'sending' && s.retrying === true;
-  }
-
-  /** When the retry fires, once it is timed. */
-  retryAt(chatId: string): number | undefined {
-    const s = this.states.get(chatId);
-    return s?.kind === 'parked' && s.turn.waitingFor === 'retry' ? s.resumeAt : undefined;
-  }
-
   /** A pause is lifted and its turn is about to start: owed work, never idle, until it runs. */
-  markRetrying(chatId: string): void {
-    this.hold(chatId, undefined, true);
+  markSending(chatId: string): void {
+    this.hold(chatId);
   }
 
   /** Put a park back after a restart; its record is already on disk. */
-  restoreParked(chatId: string, reason: 'credit' | 'retry', turn: PendingTurn): void {
-    this.states.set(chatId, { kind: 'parked', reason, turn });
+  restoreParked(chatId: string, turn: PendingTurn): void {
+    this.states.set(chatId, { kind: 'parked', turn });
   }
 
-  park(chatId: string, reason: 'credit' | 'retry', turn: PendingTurn, resumeAt?: number): void {
+  park(chatId: string, turn: PendingTurn, resumeAt?: number): void {
     this.states.set(chatId, {
       kind: 'parked',
-      reason,
       turn,
       ...(resumeAt !== undefined ? { resumeAt } : {}),
     });
@@ -348,8 +262,8 @@ export class RecoveryOwner {
   }
 
   /**
-   * A restart found this turn owed and its runner gone. A turn that was waiting on a retry
-   * says so; the rest is `settle`'s to decide from the log and the provider's records.
+   * A restart found this turn owed and its runner gone; what to do with it is `settle`'s to
+   * decide from the log and the provider's records.
    */
   restarted(
     chatId: string,
@@ -357,11 +271,9 @@ export class RecoveryOwner {
     localId: string,
     place: { cutOff: boolean; taken: boolean },
   ): Promise<void> | undefined {
-    if (turn.waitingFor === 'retry') this.announce(chatId, { kind: 'retrying', reason: 'restart' });
     const anchorSeq = turn.retryOfSeq ?? this.host.drawnSeqOf(chatId, localId);
     return this.resend(chatId, turn, localId, {
       taken: place.taken,
-      ...(turn.waitingFor === 'retry' ? { retrying: true } : {}),
       ...(anchorSeq !== undefined ? { anchorSeq } : {}),
       ...(place.cutOff ? { cutOff: true } : {}),
       head: turn,
@@ -401,7 +313,6 @@ export class RecoveryOwner {
           localId: turn.localId,
         },
         turn.head,
-        turn.retrying,
       );
     }
 
@@ -420,7 +331,6 @@ export class RecoveryOwner {
           deliverDrawn: turn.anchorSeq,
         },
         turn.head,
-        turn.retrying,
       );
     }
 
@@ -442,12 +352,7 @@ export class RecoveryOwner {
       { chatId, resumes },
       'owed turn: the provider has it — continuing with one visible message',
     );
-    return this.go(
-      chatId,
-      { ...common, message: CONTINUE_TEXT, localId: randomUUID() },
-      turn.head,
-      turn.retrying,
-    );
+    return this.go(chatId, { ...common, message: CONTINUE_TEXT, localId: randomUUID() }, turn.head);
   }
 
   /** A restart's turn whose runner survived: sent on verbatim, it reattaches by its id. */
@@ -470,26 +375,20 @@ export class RecoveryOwner {
   }
 
   /** The turn is owed until it runs: `head` is kept on disk so a restart finds it. */
-  private hold(chatId: string, head?: PendingTurn, retrying?: boolean): void {
+  private hold(chatId: string, head?: PendingTurn): void {
     const s = this.states.get(chatId);
     if (s !== undefined && s.kind !== 'sending') return;
     const kept = head ?? s?.head;
     this.states.set(chatId, {
       kind: 'sending',
       ...(kept ? { head: kept } : {}),
-      ...(retrying || s?.retrying ? { retrying: true } : {}),
     });
     if (head) this.host.persist(chatId);
   }
 
   /** Send a turn on, owed until it runs; if it cannot be started it is no longer owed. */
-  private go(
-    chatId: string,
-    req: SendRequest,
-    head?: PendingTurn,
-    retrying?: boolean,
-  ): Promise<void> {
-    this.hold(chatId, head, retrying);
+  private go(chatId: string, req: SendRequest, head?: PendingTurn): Promise<void> {
+    this.hold(chatId, head);
     return this.host.send(req).catch((err: unknown) => {
       if (this.states.get(chatId)?.kind === 'sending') this.states.delete(chatId);
       throw err;

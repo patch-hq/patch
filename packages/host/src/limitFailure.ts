@@ -23,16 +23,6 @@
 import type { LimitFacts } from './sdkBackend.js';
 
 /**
- * A transient 529 "overloaded" response — the server is briefly busy, not a
- * limit anyone reached. Auto-resume backs these off exponentially instead of
- * waiting for a `resetsAt`.
- */
-export function isOverloadedError(message: string): boolean {
-  const msg = message.toLowerCase();
-  return msg.includes('overloaded_error') || msg.includes('api error: 529');
-}
-
-/**
  * The typed kinds that name a limit. `billing_error` is one: it is what the
  * overflow pool's refusal is reported as.
  */

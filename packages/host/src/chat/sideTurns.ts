@@ -1,8 +1,7 @@
-import { CONTINUE_TEXT } from '@patch/wire';
-import { statedEndOf, turnKey, type QueuedTurn, type StopActor } from '../turnControl.js';
+import { statedEndOf, type QueuedTurn, type StopActor } from '../turnControl.js';
 import type { ChatPart } from './context.js';
 import type { ForkRun } from './turnRequest.js';
-import { SIDE_TRACK_POLICY, type TurnRun } from './turnRun.js';
+import { SIDE_TRACK_POLICY } from './turnRun.js';
 
 export type SideTurnsHost = ChatPart<
   'turnControl' | 'branches' | 'browser' | 'runQuery' | 'stopChat'
@@ -14,9 +13,6 @@ export type SideTurnsHost = ChatPart<
  * track whose policy leaves the chat alone.
  */
 export class SideTurns {
-  /** A failed turn waiting out its retry delay, by branch: what cancels the wait. */
-  private readonly waiting = new Map<string, () => void>();
-
   constructor(private readonly host: SideTurnsHost) {}
 
   /** Send input to one branch: run it now, or queue it behind the branch's running turn. */
@@ -50,12 +46,7 @@ export class SideTurns {
     try {
       let turn: QueuedTurn | undefined = { message, localId, ...(fork ? { fork } : {}) };
       while (turn) {
-        if (
-          turn.retryAfterMs === undefined ||
-          (await this.wait(chatId, branchId, turn.retryAfterMs))
-        ) {
-          await this.run(chatId, branchId, turn);
-        }
+        await this.run(chatId, branchId, turn);
         turn = host.turnControl.nextQueued(chatId, branchId);
         if (turn) {
           host.events.emit({
@@ -70,32 +61,6 @@ export class SideTurns {
       host.turnControl.closeLane(chatId, branchId);
       if (!host.turnControl.isRunning(chatId)) host.browser.closeForChat(chatId);
     }
-  }
-
-  /** A failed turn runs again at the head of its branch's line, after the ladder's delay. */
-  retry(run: TurnRun, delayMs: number): void {
-    // A turn the provider took is carried on in its session; sending it again would hand it over twice.
-    const taken = run.acknowledged;
-    this.host.turnControl.requeueFirst(run.chatId, run.track!, {
-      message: taken ? CONTINUE_TEXT : run.prompt,
-      localId: `${run.localId}-retry`,
-      ...(run.fork && !taken ? { fork: run.fork } : {}),
-      retryAfterMs: delayMs,
-    });
-  }
-
-  /** Whether the delay ran out; a stop ends it early. */
-  private wait(chatId: string, branchId: string, ms: number): Promise<boolean> {
-    const key = turnKey(chatId, branchId);
-    return new Promise((resolve) => {
-      const done = (ran: boolean): void => {
-        clearTimeout(timer);
-        this.waiting.delete(key);
-        resolve(ran);
-      };
-      const timer = setTimeout(() => done(true), ms);
-      this.waiting.set(key, () => done(false));
-    });
   }
 
   private async run(chatId: string, branchId: string, turn: QueuedTurn): Promise<void> {
@@ -115,7 +80,6 @@ export class SideTurns {
 
   /** Stop one branch's running turn, or do nothing if it has none. */
   stop(chatId: string, branchId: string, by: StopActor): void {
-    this.waiting.get(turnKey(chatId, branchId))?.();
     this.host.turnControl.end(chatId, statedEndOf(by), branchId);
   }
 

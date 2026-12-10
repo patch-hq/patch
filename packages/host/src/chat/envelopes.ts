@@ -1,4 +1,3 @@
-import type { RepeatTrip } from '../repeatFailureGuard.js';
 import type {
   ChatErrorEvent,
   ChatMessageDeltaEvent,
@@ -42,7 +41,6 @@ export type EnvelopeHost = ChatPart<
   | 'parks'
   | 'permissionMode'
   | 'permissions'
-  | 'repeatFailures'
   | 'todos'
   | 'chatEvents'
   | 'stopChat',
@@ -216,11 +214,10 @@ export class EnvelopeHandler {
     }
   }
 
-  /** What a tool call sets off in the chat around it: the goal's evidence, the repeat guard, todos, plan mode and the file browser. */
+  /** What a tool call sets off in the chat around it: the goal's evidence, todos, plan mode and the file browser. */
   private watchToolUse(chatId: string, tool: NonNullable<SdkEnvelope['tool']>): void {
     const { host } = this;
     host.goalJudge.noteToolCall(chatId, tool.callId, tool.args);
-    host.repeatFailures.onToolUse(chatId, tool.callId, tool.name, tool.args);
     host.hostFacts.emit(chatId);
     host.todos.mirrorWrite(chatId, tool.name, tool.args);
     // The agent's own `EnterPlanMode` is an immediate SDK mode change, not an approval like `ExitPlanMode`: record it, or the composer
@@ -376,8 +373,6 @@ export class EnvelopeHandler {
           seq: run.events.nextSeq(),
         });
         if (!ownTurn) return;
-        const loop = host.repeatFailures.onToolResult(chatId, r.callId, isError);
-        if (loop !== undefined) this.stopRepeating(chatId, loop);
         // `ExitPlanMode` waits on the user's approval, so restoring on a denied result would announce a mode change that did not happen.
         const restore =
           r.name === 'ExitPlanMode' && !isError ? this.planModeRestore.get(chatId) : undefined;
@@ -437,28 +432,5 @@ export class EnvelopeHandler {
         return;
       }
     }
-  }
-
-  /**
-   * An agent re-ran the same failing tool call until the guard tripped: end the
-   * turn and tell the user, rather than let it hammer on (a blocked CLI can
-   * raise an OS permission dialog on every attempt).
-   */
-  private stopRepeating(chatId: string, loop: RepeatTrip): void {
-    this.host.logger.error(
-      { chatId, ...loop },
-      'agent repeated the same failing tool call; stopping',
-    );
-    this.host.chatEvents.emit({
-      type: 'notify',
-      chatId,
-      message: `Stopped: the agent ran the same failing ${loop.tool} call ${loop.count} times (${loop.summary})`,
-      priority: 'urgent',
-    });
-    void this.host
-      .stopChat(chatId, 'other')
-      .catch((err: unknown) =>
-        this.host.chatEvents.backgroundFailure(chatId, 'stopping a repeating chat failed', err),
-      );
   }
 }

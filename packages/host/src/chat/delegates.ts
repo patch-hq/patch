@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { RecoveryLine, RunningItem } from '@patch/wire';
-import { formatAgentReturn, recoveryLabel, spokenTime } from '@patch/wire';
+import type { RunningItem } from '@patch/wire';
+import { formatAgentReturn, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
 import { lastAssistantMessage } from '../chatState.js';
@@ -151,12 +151,11 @@ export class Delegates {
     const sub = s.subagent!;
     if (sub.outcome !== undefined) return sub.outcome;
     // Ended without ever settling (its folder vanished, so the turn never
-    // started): an errored chat that is not retrying or parked is over.
+    // started): an errored chat that is not parked is over.
     const stranded =
       !this.host.turnControl.isRunning(s.chatId) &&
       !recovery.parkedOnCredit(s.chatId) &&
-      s.activity === 'errored' &&
-      !recovery.retrying(s.chatId);
+      s.activity === 'errored';
     if (stranded) return 'failed';
     return s.activity === 'awaiting-permission' ? 'awaiting-permission' : 'running';
   }
@@ -415,13 +414,6 @@ export class Delegates {
     if (parent !== undefined) this.host.running.changed(parent, opts);
   }
 
-  /** A subagent's retry ladder started: its parent hears the line the chat will show, once per ladder. */
-  onRecovery(chatId: string, line: RecoveryLine): void {
-    const sub = this.host.chatState.get(chatId)?.subagent;
-    if (!sub || line.kind !== 'retrying' || (line.attempt ?? 1) !== 1) return;
-    this.deliver(sub.parentChatId, formatAgentReturn(sub.label, chatId, recoveryLabel(line)));
-  }
-
   /**
    * The end of every turn a subagent runs. A user's stop wins over the activity
    * read: a stop lands the chat `idle` too, and a subagent the parent just
@@ -442,7 +434,7 @@ export class Delegates {
       // not the result; settling would hand the parent the note as the report.
       if (this.host.pending.hasScheduledWork(chatId)) this.changed(chatId);
       else this.finish(chatId, 'done');
-    } else if (state.activity === 'errored' && !recovery.retrying(chatId)) {
+    } else if (state.activity === 'errored') {
       // Out of credit is a state, not an error: the chat settles later.
       if (recovery.parkedOnCredit(chatId)) this.announceOutOfCredit(chatId, sub);
       else this.finish(chatId, 'failed');

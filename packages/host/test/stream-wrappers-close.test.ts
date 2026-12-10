@@ -5,7 +5,6 @@
 
 import { describe, it, expect } from 'vitest';
 import { untilAborted } from '../src/untilAborted.js';
-import { withLimitStall } from '../src/limitStall.js';
 import type { SdkEnvelope } from '../src/sdkBackend.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -33,31 +32,6 @@ describe('stream wrappers close their source when the consumer leaves early', ()
     expect(closed.value).toBe(true);
   });
 
-  it('withLimitStall closes the source on break', async () => {
-    const closed = { value: false };
-    for await (const env of withLimitStall(source(closed), 1000)) {
-      if (env.type === 'result') break;
-    }
-    await tick();
-    expect(closed.value).toBe(true);
-  });
-
-  it('the two together close the source when the consumer throws', async () => {
-    const closed = { value: false };
-    await expect(
-      (async () => {
-        for await (const env of untilAborted(
-          withLimitStall(source(closed), 1000),
-          new AbortController().signal,
-        )) {
-          if (env.type === 'assistant') throw new Error('handler failed');
-        }
-      })(),
-    ).rejects.toThrow('handler failed');
-    await tick();
-    expect(closed.value).toBe(true);
-  });
-
   it('a source that ends by itself is not closed a second time', async () => {
     let returns = 0;
     const items: SdkEnvelope[] = [{ type: 'result', sessionId: 's' } as SdkEnvelope];
@@ -77,7 +51,7 @@ describe('stream wrappers close their source when the consumer leaves early', ()
       },
     };
     const seen: string[] = [];
-    for await (const env of untilAborted(withLimitStall(src, 1000), new AbortController().signal)) {
+    for await (const env of untilAborted(src, new AbortController().signal)) {
       seen.push(env.type);
     }
     await tick();

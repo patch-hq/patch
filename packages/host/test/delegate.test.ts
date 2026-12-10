@@ -374,51 +374,6 @@ describe('patch_delegate', () => {
     expect(daemon.delegates.isDelegate('pending-spawn')).toBe(false);
   });
 
-  it('restarts a child whose process was killed (out of memory) and tells its parent', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'patch-delegate-oom-'));
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-oom-folder-')));
-    const events: WireEvent[] = [];
-    let runs = 0;
-    const flaky: SdkBackend = {
-      async *run() {
-        runs++;
-        if (runs === 1) {
-          throw new Error(
-            'The Claude Code process ended mid-turn without finishing (no result message). The stream was cut, not completed. (claude exited code=null signal=SIGKILL)',
-          );
-        }
-        yield { type: 'assistant', content: 'done after restart' } as never;
-        yield { type: 'result' } as never;
-      },
-    };
-    const daemon = new Daemon({
-      hostId: 'd1',
-      metaStore: createMetaStore(home),
-      sdkBackend: flaky,
-      accountService: fakeAccountService(),
-      emit: (e) => events.push(e),
-      logger: silent,
-      now: () => 1_700_000_000_000,
-      generateChatId: (() => {
-        let n = 0;
-        return () => `oom-${++n}`;
-      })(),
-      discoverMcpServers: () => [],
-    });
-    const parentChatId = await daemon.spawner.spawn({ folder });
-    await daemon.delegates.create({ parentChatId, prompt: 'work' });
-    await flushUntil(
-      () => messagesOn(events, parentChatId).some((m) => m.content.includes('retrying (attempt 1')),
-      3000,
-    );
-    await flushUntil(
-      () => messagesOn(events, parentChatId).some((m) => m.content.includes('done after restart')),
-      30_000,
-    );
-    expect(runs).toBe(2);
-    expect(messagesOn(events, parentChatId).some((m) => m.content.includes('FAILED'))).toBe(false);
-  }, 40_000);
-
   it('delivers an unrecoverable turn failure as a FAILED message, never silently', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-delegate-fail-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-fail-folder-')));

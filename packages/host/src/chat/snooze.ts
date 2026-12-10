@@ -233,9 +233,7 @@ export class ChatSnooze {
     const waiting = activity === 'awaiting-permission' || isAskingQuestion(state);
     // Only a stop that begins after the snooze counts.
     if (!waiting) this.waitingAtStart.delete(chatId);
-    const needsPerson =
-      (waiting && !this.waitingAtStart.has(chatId)) ||
-      (activity === 'errored' && !this.host.recovery.retrying(chatId));
+    const needsPerson = (waiting && !this.waitingAtStart.has(chatId)) || activity === 'errored';
     if (needsPerson) {
       this.wake(
         chatId,

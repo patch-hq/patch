@@ -60,7 +60,7 @@ import {
 import { EventBuffer, DEFAULT_BUFFER_PER_CHAT } from './eventBuffer.js';
 import type { InboxCursor } from './inboxCursor.js';
 import type { Outbox } from './outbox.js';
-import { classifyDrop, describeDrop, type LinkDrop, type SleepDetector } from './linkDropCause.js';
+import { classifyDrop, describeDrop, type LinkDrop } from './linkDropCause.js';
 
 /**
  * Backoff schedule in ms. First step is short (250ms) so a transient boot-time
@@ -69,13 +69,6 @@ import { classifyDrop, describeDrop, type LinkDrop, type SleepDetector } from '.
  * cap.
  */
 export const BACKOFF_SCHEDULE_MS = [250, 1_000, 2_000, 5_000, 10_000, 30_000] as const;
-
-const noSleepDetector: SleepDetector = {
-  start() {},
-  stop() {},
-  sample() {},
-  lastSleep: () => undefined,
-};
 
 /** Default `heartbeatIntervalMs` (see heartbeat note above). */
 export const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
@@ -121,8 +114,6 @@ export interface ServerLinkOptions {
   onAuthed?: (send: (event: WireEvent) => void, greeting: AuthOkEvent) => void;
   /** Called when the link drops (close or error). */
   onDisconnected?: (drop: LinkDrop) => void;
-  /** Tells a host sleep from a real drop. Without it every drop is classified as planned or unexplained only. */
-  sleepDetector?: SleepDetector;
   /**
    * Called when the server's going-away notice arrives, with the version it is
    * restarting into (null for a plain restart). Fires after `onDisconnected`.
@@ -611,7 +602,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       // socket's own heartbeat timer.
       if (ws === socket) stopHeartbeat();
       if (ws === socket) ws = undefined;
-      const drop = classifyDrop(code, opts.sleepDetector ?? noSleepDetector);
+      const drop = classifyDrop(code);
       if (wasOnline) lastDrop = drop;
       log.warn(
         { code, reason: reason.toString('utf8'), cause: drop.cause },

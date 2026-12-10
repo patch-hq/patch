@@ -4395,7 +4395,7 @@ describe('Host ChatRunner', () => {
       host3.shutdown();
     });
 
-    it('when enabled: 529/overloaded uses exponential backoff (Task 2), not the session resetsAt', async () => {
+    it('when enabled: a 529 overload is failed, not parked on the session resetsAt or retried', async () => {
       const home3b = mkdtempSync(join(tmpdir(), 'patch-rl3b-'));
       const folder3b = realpathSync(mkdtempSync(join(tmpdir(), 'patch-rl3b-f-')));
       mkdirSync(folder3b, { recursive: true });
@@ -4442,13 +4442,10 @@ describe('Host ChatRunner', () => {
       await host3b.spawner.spawn({ folder: folder3b, prompt: 'test' });
       await new Promise((r) => setTimeout(r, 40));
 
-      // For a 529/overload the resume should use 5s backoff (first retry),
-      // NOT the session's RESETS_AT_FUTURE (1 hour away).
-      // It is a retry, not a limit: the chat reads retrying and holds no limit.
+      // A 529 is the provider's error, not a limit: nothing is parked and nothing runs again.
       expect(lastOwed(events3b)).toBeNull();
-      expect(
-        events3b.some((e) => e.type === 'host.chat_facts' && e.chats.some((c) => c.retrying)),
-      ).toBe(true);
+      expect(callCount3b).toBe(1);
+      expect(host3b.chatState.get('chat-rl3b-1')?.activity).toBe('errored');
 
       host3b.shutdown();
     });

@@ -47,7 +47,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   metaStore: DaemonOptions['metaStore'];
   accountService: DaemonOptions['accountService'];
   sleepGuard: DaemonOptions['sleepGuard'];
-  sleepWatch: DaemonOptions['sleepWatch'];
+  darkWake: DaemonOptions['darkWake'];
   routedBackend: SdkBackend;
   secretsStore: SecretsStore;
   codexSessions: SessionProbe;
@@ -156,7 +156,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       return undefined;
     },
     sleepGuard: d.sleepGuard,
-    sleepWatch: d.sleepWatch,
+    darkWake: d.darkWake,
     onDrawnTurnStarted: (chatId, localId) => {
       d.voiceReplies.turnStarted(chatId, localId);
       d.chatVoice.handoffStarted({ chatId, handoffId: localId });

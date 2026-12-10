@@ -112,8 +112,6 @@ export interface QueuedTurn {
   message: string;
   localId: string;
   fork?: ForkRun;
-  /** A retry: it waits this long before it runs. */
-  retryAfterMs?: number;
 }
 
 interface Running<Run> {
@@ -217,11 +215,6 @@ export class TurnControl<Run = unknown> {
   /** Queue a message behind the running turn of a side branch; says how many wait. */
   enqueue(chatId: string, branchId: string, turn: QueuedTurn): number {
     return this.lanes.get(turnKey(chatId, branchId))!.push(turn);
-  }
-
-  /** A turn that failed and will run again goes in front of what waits behind it. */
-  requeueFirst(chatId: string, branchId: string, turn: QueuedTurn): void {
-    this.lanes.get(turnKey(chatId, branchId))?.unshift(turn);
   }
 
   nextQueued(chatId: string, branchId: string): QueuedTurn | undefined {

@@ -17,8 +17,6 @@ export interface TurnPolicy {
   broadcast: boolean;
   /** A usage limit parks it and an empty account fails it over; it takes a place in the resume line. */
   parks: boolean;
-  /** A transient failure runs it again, up the retry ladder. */
-  retries: boolean;
   /** It is owed to the chat across a restart. */
   durable: boolean;
   /** It is the chat's own turn: it takes the chat's queue and notes, and its start and end settle the chat (idle, closing words, title, todos, hooks, goal). */
@@ -28,7 +26,6 @@ export interface TurnPolicy {
 export const MAIN_TRACK_POLICY: TurnPolicy = {
   broadcast: true,
   parks: true,
-  retries: true,
   durable: true,
   settlesChat: true,
 };
@@ -37,7 +34,6 @@ export const MAIN_TRACK_POLICY: TurnPolicy = {
 export const SIDE_TRACK_POLICY: TurnPolicy = {
   broadcast: false,
   parks: false,
-  retries: true,
   durable: false,
   settlesChat: false,
 };

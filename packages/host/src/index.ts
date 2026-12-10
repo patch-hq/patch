@@ -1,6 +1,6 @@
 import { removeRetiredHostState } from './assemble/retired.js';
 import { ServerApiClient } from './accountsClient.js';
-import { createSleepWatch } from './sleepWatch.js';
+import { createDarkWake } from './darkWake.js';
 import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
 import { startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
@@ -25,7 +25,6 @@ import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 import { WATCHDOG_FLAG, currentVersionOf, runWatchdog } from './updateProbation.js';
 import { SelfUpdateService } from './selfUpdateService.js';
 import { ClaudeProvision } from './claudeProvision.js';
-import { createSleepDetector } from './linkDropCause.js';
 import { createServerLink } from './serverLink.js';
 import { createRecordImports } from './recordImport.js';
 import { createHostOps } from './link/hostOps.js';
@@ -242,7 +241,6 @@ async function startHost(
     lifecycle,
   });
 
-  const sleepDetector = createSleepDetector();
   const claude = new ClaudeProvision({
     sdkBackend: config.sdkBackend,
     home: homedir(),
@@ -360,7 +358,6 @@ async function startHost(
     clientGitSha: GIT_SHA,
     clientBuiltAt: BUILT_AT,
     logger,
-    sleepDetector,
     // The server speaks a protocol this build cannot read: fetch the matching build.
     onGreetingUnreadable: () => {
       void selfUpdate.update().then(
@@ -442,17 +439,7 @@ async function startHost(
   });
   // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
   const queuePull = new QueuePullClient(port);
-  const sleepWatch = createSleepWatch({
-    logger,
-    // The link held across the gap is stale: re-handshake now.
-    onGap: () => {
-      link.dropLink();
-      // A timer's clock stops while macOS sleeps, so self-wakes would go off
-      // late by the length of the sleep.
-      daemon.wake.afterSleep();
-    },
-  });
-  lifecycle.own('sleep watch', 'work', () => sleepWatch.dispose());
+  const darkWake = createDarkWake({ logger });
   const daemon = createDaemon({
     hostId: selfHostId,
     config,
@@ -463,7 +450,7 @@ async function startHost(
     metaStore,
     accountService,
     sleepGuard,
-    sleepWatch,
+    darkWake,
     routedBackend,
     secretsStore,
     codexSessions,
@@ -664,8 +651,6 @@ async function startHost(
   let shutdownHook: (() => void) | undefined;
   claudeAccounts.start();
 
-  sleepDetector.start();
-  lifecycle.own('sleep detector', 'work', () => sleepDetector.stop());
   selfUpdate.start();
   claude.start();
   // A restart forgot which accounts were out; re-arm from the failed chats on disk.

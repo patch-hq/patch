@@ -46,7 +46,7 @@ export type PreflightHost = ChatPart<
   | 'accountService'
   | 'durableTurns'
   | 'sdkBackendKind'
-  | 'sleepWatch'
+  | 'darkWake'
   | 'openChatsRoster'
   | 'onDrawnTurnStarted'
 >;
@@ -116,8 +116,8 @@ export class Preflight {
       });
     }
 
-    if (policy.settlesChat && host.opts.sleepWatch?.isFullyAwake() === false) {
-      await host.pump.holdUntilFullyAwake(chatId, host.opts.sleepWatch, run.abort.signal);
+    if (policy.settlesChat && host.opts.darkWake?.isFullyAwake() === false) {
+      await host.pump.holdUntilFullyAwake(chatId, host.opts.darkWake, run.abort.signal);
     }
 
     // OAuth gate (spec/10-auth.md): none is a refusal, never an API-key fallback, and the chat stays idle, not errored.

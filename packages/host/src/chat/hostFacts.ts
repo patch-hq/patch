@@ -14,7 +14,6 @@ function isAtRest(f: HostChatFacts): boolean {
     f.requests.length === 0 &&
     f.pending === 0 &&
     f.owed === null &&
-    !f.retrying &&
     !f.declaredQuestion &&
     f.failed === null
   );
@@ -72,7 +71,6 @@ export class HostFacts {
     }));
     const lastEnd = turnControl.lastEnd(chatId);
     const park = recovery.parkedOnCredit(chatId) ? recovery.parked(chatId) : undefined;
-    const retryAt = recovery.retryAt(chatId);
     return {
       chatId,
       turns: chatLog.openTurns(chatId),
@@ -93,9 +91,7 @@ export class HostFacts {
             ...recovery.parkState(chatId),
           }
         : null,
-      retrying: recovery.retrying(chatId)
-        ? { ...(retryAt !== undefined ? { retryAt } : {}) }
-        : null,
+      retrying: null,
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),
       failed:
