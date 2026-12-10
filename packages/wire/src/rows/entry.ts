@@ -2,8 +2,8 @@ import type {
   AttachmentRef,
   MessageCompaction,
   PermissionMode,
+  TurnFailure,
   QueueDelivery,
-  RecoveryLine,
   SystemContextItem,
 } from '../index.js';
 
@@ -13,8 +13,7 @@ export interface TurnAttempt {
   /** A retry asked for but not yet echoed by the host; its seq is past every real one. */
   pending?: true;
   /** Set only on an attempt that ended in failure. */
-  error?: string;
-  errorCode?: string;
+  failure?: TurnFailure;
 }
 
 /**
@@ -90,7 +89,6 @@ export interface Entry {
   goalTrigger?: { reason: string };
   /** The quiet "host was offline" line. */
   hostOffline?: { hostName: string; from: number; to: number };
-  recovery?: RecoveryLine;
   /** A reply Claude Code wrote itself, not the agent speaking. */
   synthetic?: boolean;
   /** A `system` line marking a turn that moved to another account. */
@@ -117,11 +115,10 @@ export interface Entry {
   /** Reached the agent at a tool boundary of the running turn; `midTurnStep` is the calls made by then. */
   midTurn?: boolean;
   midTurnStep?: number;
-  /** Delivered and started, then failed generically. */
-  turnFailed?: boolean;
-  turnErrorMessage?: string;
-  /** The `chat.error` seq that set `turnFailed`, to dedupe a redelivered failure. */
-  turnFailedSeq?: number;
+  /** On a user message: delivered and started, then failed. On an `error` row: the failure that row draws, after the turn's last output. */
+  turnFailure?: TurnFailure;
+  /** On a turn-failure `error` row: the seq of the user message whose turn failed. */
+  turnSeq?: number;
   /** Every attempt this turn has run as, oldest first; absent when run once. */
   attempts?: TurnAttempt[];
   /** A re-sent turn that has replies or a failure from an earlier attempt to page to. */

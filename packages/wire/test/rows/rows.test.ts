@@ -238,17 +238,72 @@ describe('errors and notices', () => {
     ]);
   });
 
-  it('mark a generic failure on the turn, and unmark it when the host runs it again', () => {
+  it('mark a turn failure on the turn and keep it when the chat runs again', () => {
     const a = build([user(1), failure(2, 'bad', 'sdk_error', { causeSeq: 1 })]);
     expect(rowsOf(a.state)).toMatchObject([
-      { entry: { turnFailed: true, turnErrorMessage: 'bad' } },
+      { entry: { turnFailure: { code: 'sdk_error', message: 'bad' } } },
+      { entry: { kind: 'error', turnSeq: 1, turnFailure: { code: 'sdk_error', message: 'bad' } } },
     ]);
     const b = applyEvents(a.state, [chatState(1, { state: 'running' })], FACTS);
     expect(rowsOf(b.state)).toMatchObject([
-      { key: 'm1' },
-      { entry: { kind: 'error', content: 'bad' } },
+      { entry: { turnFailure: { code: 'sdk_error', message: 'bad' } } },
+      { entry: { kind: 'error', turnSeq: 1 } },
     ]);
-    expect(rowsOf(b.state)[0]).not.toHaveProperty('entry.turnFailed');
+  });
+
+  it('put a turn failure after everything the turn drew', () => {
+    const { state } = build([
+      user(1),
+      reply(2),
+      call(3, 'a'),
+      result(4, 'a'),
+      failure(5, '', 'turn_stopped', { causeSeq: 1 }),
+    ]);
+    const rows = rowsOf(state);
+    const last = rows[rows.length - 1]!;
+    expect(last).toMatchObject({ entry: { kind: 'error', errorCode: 'turn_stopped', turnSeq: 1 } });
+    expect(rows.slice(0, -1).every((r) => r.rank < last.rank)).toBe(true);
+    expect(rows.filter((r) => r.kind === 'entry' && r.entry.kind === 'error')).toHaveLength(1);
+  });
+
+  it("keep an earlier attempt's failure on that attempt, after what it drew", () => {
+    const a = build([user(1), reply(2), failure(3, 'bad', 'sdk_error', { causeSeq: 1 })]);
+    const b = applyEvents(a.state, [user(4, 'u1', { retryOfSeq: 1 }), reply(5)], FACTS);
+    const rows = rowsOf(b.state);
+    const fail = rows.find((r) => r.kind === 'entry' && r.entry.kind === 'error')!;
+    expect(fail).toMatchObject({ attempt: 0, entry: { turnSeq: 1 } });
+    const first = pageAttempts(rows, new Map([[1, 0]]));
+    expect(first[first.length - 1]).toBe(fail);
+    expect(pageAttempts(rows, new Map([[1, 1]])).includes(fail)).toBe(false);
+  });
+
+  it('draw nothing for the retired recovery lines', () => {
+    const { state } = build([
+      user(1),
+      user(2, 'Turn interrupted by restart', { role: 'system', recovery: { kind: 'interrupted' } }),
+    ]);
+    expect(keys(state)).toEqual(['m1']);
+  });
+
+  it('carry the provider text on the failure, and move it to the attempt when the turn is retried', () => {
+    const provider = { name: 'claude', status: 529, type: 'overloaded_error', text: 'Overloaded' };
+    const a = build([
+      user(1),
+      failure(2, '', 'sdk_error', {
+        causeSeq: 1,
+        error: { code: 'sdk_error', message: '', provider },
+      }),
+    ]);
+    expect(rowsOf(a.state)).toMatchObject([
+      { entry: { turnFailure: { provider } } },
+      { entry: { kind: 'error', turnFailure: { provider } } },
+    ]);
+    const b = applyEvents(a.state, [user(3, 'u1', { retryOfSeq: 1 })], FACTS);
+    expect(rowsOf(b.state)[0]).not.toHaveProperty('entry.turnFailure');
+    expect(rowsOf(b.state)).toMatchObject([
+      { entry: { attempts: [{ seq: 1, failure: { provider } }, { seq: 3 }], pageable: true } },
+      { entry: { kind: 'error', turnFailure: { provider } }, attempt: 0 },
+    ]);
   });
 
   it('clear a transient error once the host is heard again', () => {

@@ -443,6 +443,20 @@ Any regular chat can be pinned. Pinning lifts the chat out of its folder section
 - Use case: a long-running chat the user opens often. The canonical example is a Home Assistant control chat (see `06-threads-manager-speakers.md` § Smart-home control from a desk) — one chat, pinned forever, used continuously for `lights off` / `kitchen scene`.
 - Special threads (`Manager`, `Speakers`) are not "pinned" — they sit in fixed slots (Manager top, Speakers in the Channels section near the bottom) and the pin toggle is hidden for them.
 
+## Tasks
+
+Experimental (Settings → Experimental features → Tasks, off by default). A to-do list the chats hang off: the user's own record of what they are trying to get done, so the open chats can be read by purpose rather than by which one happens to be lit.
+
+- **Areas and tasks.** An area is a named heading (`Home`, `Work`). A task is a named thing to do inside exactly one area. A chat belongs to at most one task; a task holds any number of chats, including none. A chat in no task is **Unsorted**.
+- **Owned by the server, account-wide.** Areas, tasks and which chat is in which task live in `<dataDir>/tasks.json` on the server, never in a chat's `meta.json`, so every surface shows the same list whichever host each chat runs on, and a host can be asleep without its chats dropping out of their tasks. Written atomically (temp + rename). This is the user's own data and not re-derivable, so an unreadable file is NOT silently read as empty: it is moved aside to `tasks.json.corrupt-<ms>`, logged as an error, and every surface is told (`tasks.state` `loadError`), which they show in place of the list.
+- **Order.** Areas in the order they were made; tasks within an area in the order they were made. A chat's rows inside a task follow the chat list's own sort (`14-design-web.md` § Sidebar ordering).
+- **Membership** is by chat id. A chat that is archived, hidden, snoozed or deleted keeps its task but is drawn where those states draw it, not under the task; un-archiving it brings it back under the task. A chat id the server no longer knows is simply not drawn.
+- **Starting a chat in a task.** `chat.spawn_request` may carry `taskId`; the server records the new chat (it allocates the chat id) in that task before relaying the spawn, and strips the field, so no host ever sees it.
+- **Ticking a task off** completes it: the server archives every active chat in it (`chat.archive_request`, as the user archiving each by hand — § Lifecycle) and drops the task from the list. A completed task is kept in the file with its `doneAt` but is never sent to surfaces; its chats, if un-archived later, are Unsorted. Surfaces hold the tick for a short undo window (five seconds) before sending it, so Undo is purely local and nothing is archived until the window passes.
+- **Deleting** a task makes its chats Unsorted; it archives nothing. Deleting an area deletes its tasks the same way.
+- Only the user files chats. Agents have no tool for it.
+- With the switch off nothing about tasks is drawn on any surface; the server keeps the data, so turning the switch back on shows the list as it was.
+
 ## Snooze
 
 Snooze means "I'm leaving this to carry on; don't make me think about it until it comes back." A snoozed chat keeps working — goals, loops, self-wakes and new turns all continue, possibly for many hours — and says nothing until it returns, when it says what happened.

@@ -46,9 +46,16 @@ export interface PreparedSpeech {
   play(): Promise<void>;
   /** Stops it now (barge-in, hang-up). Idempotent. */
   stop(): void;
-  /** A streamed piece: resolves when the last of its audio has arrived (never rejects), for timing. */
-  arrived?: Promise<void>;
+  /**
+   * Resolves with the piece's whole audio length in ms once all of it is in
+   * (never rejects). `play()` is expected to settle within that plus
+   * `PLAY_MARGIN_MS`; a piece that does not say is not bounded.
+   */
+  audioMs?: Promise<number>;
 }
+
+/** How far past its audio a piece may take to finish playing before it is a failure. */
+export const PLAY_MARGIN_MS = 5000;
 
 /** Speaks text on the device. */
 export interface DirectTextToSpeech {
@@ -153,7 +160,13 @@ export function startDirectCall(
   const segmenter = createVadSegmenter({
     threshold: opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
     minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
-    onPause: (pcm, seq) => {
+    onPause: (pcm, seq, final) => {
+      if (final) {
+        if (failure?.engine === engines.turn.label) return;
+        const utterance = segmenter.cut(seq);
+        if (utterance) deliver(utterance);
+        return;
+      }
       engines.turn.probability(pcm).then(
         (p) => {
           succeeded(engines.turn.label);
@@ -184,9 +197,17 @@ export function startDirectCall(
     };
   }
   let last = '';
+  let line: DirectCallStatus['line'] = 'listening';
+  let lineSince = now();
   function emit(): void {
     if (ended) return;
     const s = status();
+    if (s.line !== line) {
+      const at = now();
+      timing(`line ${line} for ${at - lineSince}ms, now ${s.line}`);
+      line = s.line;
+      lineSince = at;
+    }
     const key = JSON.stringify(s);
     if (key === last) return;
     last = key;
@@ -270,7 +291,7 @@ export function startDirectCall(
       item.prepared.then(
         (p) => {
           timing(`speak ${now() - askedAt}ms to first audio for ${item.text.length} characters`);
-          void p.arrived?.then(() => timing(`speak ${now() - askedAt}ms to all audio`));
+          void p.audioMs?.then(() => timing(`speak ${now() - askedAt}ms to all audio`));
         },
         () => undefined,
       );
@@ -297,6 +318,24 @@ export function startDirectCall(
     if (speaking) {
       speaking = false;
       emit();
+    }
+  }
+
+  async function playWithinItsAudio(piece: PreparedSpeech): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const overrun = piece.audioMs?.then(
+      (audioMs) =>
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`playback did not finish within ${audioMs + PLAY_MARGIN_MS}ms`)),
+            audioMs + PLAY_MARGIN_MS,
+          );
+        }),
+    );
+    try {
+      await (overrun ? Promise.race([piece.play(), overrun]) : piece.play());
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -334,8 +373,9 @@ export function startDirectCall(
         }
         current = piece;
         try {
-          await piece.play();
+          await playWithinItsAudio(piece);
         } catch (e) {
+          piece.stop();
           if (gen === generation) {
             fail(engines.tts.label, e as Error);
             floor = Math.max(floor, lastKey);
@@ -774,7 +814,10 @@ export function cloudTextToSpeech(args: {
         meterCost(args.meter, r.costUsd);
         const pcm = bytesToPcm16(base64ToBytes(r.pcmBase64));
         args.meter.ttsAudioSeconds += pcm.length / r.sampleRate;
-        return play!(pcm, r.sampleRate);
+        return {
+          ...play!(pcm, r.sampleRate),
+          audioMs: Promise.resolve((pcm.length / r.sampleRate) * 1000),
+        };
       }
       return prepareStreamed(args, stream, request(text, true), text.length);
     },
@@ -815,8 +858,9 @@ async function prepareStreamed(
   const sampleRate = first.sampleRate;
   const buffered: Int16Array[] = [];
   // Changed from the reader and from the player's calls, so held on one object.
-  let allArrived!: () => void;
-  const arrived = new Promise<void>((r) => (allArrived = r));
+  let allArrived!: (audioMs: number) => void;
+  const audioMs = new Promise<number>((r) => (allArrived = r));
+  let samples = 0;
   const st = {
     playback: null as PcmPlayback | null,
     ended: false,
@@ -827,6 +871,7 @@ async function prepareStreamed(
 
   const take = (pcm: Int16Array): void => {
     args.meter.ttsAudioSeconds += pcm.length / sampleRate;
+    samples += pcm.length;
     if (st.playback) st.playback.write(pcm);
     else buffered.push(pcm);
   };
@@ -845,7 +890,7 @@ async function prepareStreamed(
       }
       if (st.stopped) return;
       st.ended = true;
-      allArrived();
+      allArrived((samples / sampleRate) * 1000);
       if (st.playback && st.settle) {
         const s = st.settle;
         st.playback.finish().then(s.resolve, s.reject);
@@ -859,7 +904,7 @@ async function prepareStreamed(
   })();
 
   return {
-    arrived,
+    audioMs,
     async play() {
       if (st.stopped) return;
       if (st.error) throw st.error;

@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Source+Serif+4:wght@600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#d9d4c8;font-family:Inter,sans-serif;display:flex;gap:28px;padding:24px;justify-content:center}
+.col{display:flex;flex-direction:column;align-items:center;gap:10px}
+.cap{font:500 15px Inter;color:#423b32}
+.phone{width:412px;height:560px;background:#f2f0ea;overflow:hidden;border-radius:18px;box-shadow:0 2px 10px rgba(0,0,0,.15)}
+.sb{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 30px;font:500 17px Inter;color:#1b1813;box-sizing:border-box}
+.hdr{display:flex;align-items:center;padding:8px 12px;border-bottom:1px solid #e8e2d4}
+.hdr.after{padding-top:4px;background:#fff}.sb.after{background:#fff}.hdr.before{background:#fff}
+.ic{padding:8px;font-size:22px;color:#1b1813;width:22px;text-align:center}
+.t{flex:1;padding:0 8px;min-width:0}
+.crumb{font:13px/18px Inter;color:#645c50}
+.title{font:600 20px/26px 'Source Serif 4',serif;color:#1b1813;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status{height:44px;display:flex;align-items:center;gap:22px;padding:0 16px;border-bottom:1px solid #e8e2d4;color:#46802f;font:14px Inter}
+.body{padding:14px 16px;font:16px/24px Inter;color:#1b1813}
+.card{background:#fff;border:1px solid #e8e2d4;border-radius:12px;padding:12px 14px;margin-top:14px;font:16px Inter}
+.card small{display:block;color:#645c50;font-size:14px}
+</style></head><body>
+<script>
+const phone=(k)=>`<div class="phone">
+<div class="sb ${k}"><span>09:31</span><span>▂▄▆ ᯤ ▮32</span></div>
+<div class="hdr ${k}"><div class="ic">‹</div><div class="t"><div class="crumb">portfolio · Mac</div><div class="title">Server setup without keys</div></div><div class="ic">⌕</div><div class="ic">⋯</div></div>
+<div class="status">↻ 1 &nbsp; ◎ &nbsp; ⏰</div>
+<div class="body">problem, not a drive_review problem, so I'm looking at the camera stream config.
+<div class="card">✓ Diagnosed Frigate doorbell recording<small>Terminal · 09:29</small></div></div></div>`;
+document.body.innerHTML=`<div class="col"><div class="cap">Before</div>${phone('before')}</div><div class="col"><div class="cap">White strip</div>${phone('after')}</div>`;
+</script></body></html>

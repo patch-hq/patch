@@ -6,6 +6,7 @@ import {
   type DirectCallEngines,
   type DirectVad,
   type DirectCallStatus,
+  PLAY_MARGIN_MS,
   type PreparedSpeech,
 } from '../src/direct-call-runtime.js';
 
@@ -90,24 +91,24 @@ describe('direct call runtime', () => {
     expect(h.sent).toEqual(['hello there friend']);
   });
 
-  it('Smart Turn is asked at Silero’s stop of speech, with no fixed wait', async () => {
+  it('Smart Turn is asked at the stop of speech, with no fixed wait', async () => {
     const h = harness();
     h.quiet(200);
     h.say(1500);
-    h.quiet(160); // barely more than Silero's 100 ms
+    h.quiet(260); // barely more than the 200 ms stop
     await flush();
     await flush();
     expect(h.engines.turn.probability).toHaveBeenCalledTimes(1);
     expect(h.sent).toEqual(['hello there friend']);
   });
 
-  it('an unfinished verdict keeps listening, however long the quiet; the next stop asks again', async () => {
+  it('an unfinished verdict keeps listening until 2.8 s more quiet; the next stop asks again', async () => {
     const answers = [0.1, 0.9];
     const probability = vi.fn(async () => answers.shift() ?? 0.9);
     const h = harness({ turn: { label: 'Smart Turn', probability } });
     h.quiet(200);
     h.say(1500);
-    h.quiet(60_000);
+    h.quiet(2500);
     await flush();
     expect(probability).toHaveBeenCalledTimes(1);
     expect(h.sent).toEqual([]);
@@ -257,7 +258,7 @@ describe('direct call runtime', () => {
           clock += 100;
         },
         now: () => clock,
-        onTiming: (l) => lines.push(l),
+        onTiming: (l) => void (l.startsWith('line ') || lines.push(l)),
       },
       () => {},
     );
@@ -278,6 +279,72 @@ describe('direct call runtime', () => {
       'speak 900ms to first audio for 47 characters',
       'first sound 4400ms after the turn was sent',
     ]);
+  });
+
+  it('logs each change of what the line is doing, with how long the last one lasted', async () => {
+    let clock = 0;
+    const lines: string[] = [];
+    const call = startDirectCall(
+      { ...harness().engines, vad: fakeVad() },
+      { sendTurn: async () => {}, now: () => clock, onTiming: (l) => lines.push(l) },
+      () => {},
+    );
+    clock = 500;
+    frames(1000, true).forEach((f) => call.pushPcm(f));
+    for (let i = 0; i < 5; i++) await flush();
+    clock = 1500;
+    frames(800, false).forEach((f) => call.pushPcm(f));
+    for (let i = 0; i < 5; i++) await flush();
+    expect(lines.filter((l) => l.startsWith('line '))).toEqual([
+      'line listening for 500ms, now hearing',
+      'line hearing for 1000ms, now sending',
+      'line sending for 0ms, now listening',
+    ]);
+  });
+
+  describe('a piece that never finishes playing', () => {
+    const stalled = (audioMs: number): PreparedSpeech => ({
+      play: () => new Promise<void>(() => {}),
+      stop: vi.fn(),
+      audioMs: Promise.resolve(audioMs),
+    });
+
+    it('fails visibly naming the voice once its audio length plus the margin has passed', async () => {
+      vi.useFakeTimers();
+      try {
+        const piece = stalled(2000);
+        const h = harness({
+          tts: { label: 'Kokoro', prepare: async () => piece },
+        });
+        h.call.agentText(1, 'This sentence is long enough to be read on its own.', true);
+        await vi.advanceTimersByTimeAsync(2000 + PLAY_MARGIN_MS - 1);
+        expect(h.call.status().failure).toBeNull();
+        expect(h.call.status().line).toBe('speaking');
+        await vi.advanceTimersByTimeAsync(1);
+        expect(h.call.status().failure).toMatch(/^Kokoro failed — playback did not finish/);
+        expect(h.call.status().line).toBe('listening');
+        expect(piece.stop).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a piece that finishes in time is not failed afterwards', async () => {
+      vi.useFakeTimers();
+      try {
+        const h = harness({
+          tts: {
+            label: 'Kokoro',
+            prepare: async () => ({ ...stalled(1000), play: async () => {} }),
+          },
+        });
+        h.call.agentText(1, 'This sentence is long enough to be read on its own.', true);
+        await vi.advanceTimersByTimeAsync(1000 + PLAY_MARGIN_MS * 2);
+        expect(h.call.status().failure).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('barge-in: speech while reading stops it and the rest is not read', async () => {

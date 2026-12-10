@@ -119,3 +119,5 @@ export const CirclePause = icon('CirclePause');
 export const Moon = icon('Moon');
 export const Info = icon('Info');
 export const Globe = icon('Globe');
+export const FolderInput = icon('FolderInput');
+export const ListTodo = icon('ListTodo');

@@ -21,6 +21,7 @@ COPY packages/wire/package.json packages/wire/
 COPY packages/auth/package.json packages/auth/
 COPY packages/server/package.json packages/server/
 COPY packages/host/package.json packages/host/
+COPY packages/relay/package.json packages/relay/
 COPY packages/cli/package.json packages/cli/
 COPY packages/web/package.json packages/web/
 COPY packages/desktop/package.json packages/desktop/
@@ -32,7 +33,7 @@ COPY . .
 
 # @patch/host references @patch/auth (and @patch/wire) via tsc project refs,
 # so both library workspaces must be installed and built first.
-RUN pnpm --filter @patch/wire --filter @patch/auth --filter @patch/host build
+RUN pnpm --filter @patch/wire --filter @patch/auth --filter @patch/relay --filter @patch/host build
 
 ARG PATCH_GIT_SHA
 ARG PATCH_VERSION

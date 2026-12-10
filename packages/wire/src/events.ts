@@ -479,8 +479,8 @@ export const ChatErrorCode = openEnum([
   // spec/01 § Host outbox — the server would not record an entry a host sent for this
   // chat; it was set aside in the server's dead-letter file and the chat carries on.
   'record_refused',
-  // The agent's process ended before the provider stated a result or an error.
-  // The message is empty: there is nothing to say beyond the fact.
+  // spec/12 § How a turn ends — the provider process exited with no result and no
+  // error. Said by the host as a fact; `message` is empty (Patch adds no words).
   'turn_stopped',
 ]);
 /** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
@@ -502,28 +502,11 @@ export const ProviderError = z
 export type ProviderError = z.infer<typeof ProviderError>;
 
 /**
- * Chat error codes that describe a TRANSIENT condition of the control plane
- * rather than the outcome of a turn.
- *
- * Everything else in `ChatErrorCode` is a durable record: the turn really did
- * fail, and the transcript must keep saying so until the user acts on it
- * (spec/12 § No fallbacks). `daemon_unavailable` is the one that is not — the
- * server invents it when the host↔server link drops mid-turn, purely so the
- * UI unsticks instead of spinning (spec/04 § Activity), and it is emitted
- * out-of-band (`OUT_OF_BAND_SEQ`) precisely because it is NOT part of the
- * host's replayable per-chat stream. The condition it describes resolves on
- * its own: the host comes back, re-sends the interrupted turn, and the chat
- * returns to `running`/`idle` under its own steam. A surface holding the notice
- * past that point is showing a failure that is over.
- *
- * So a surface drops a transient error entry the moment the host speaks for
- * that chat again (a `chat.state` whose activity is no longer `errored`) — and
- * ONLY then. No timer, and no clearing on `host.online` alone: a host coming
- * back does not mean this chat's turn did. If the host never returns, the
- * notice stays, which is the honest outcome.
- *
- * Keep this list at exactly the codes that are self-resolving. Adding a real
- * turn failure here would silently erase it from the transcript.
+ * Chat error codes that are a connection notice rather than the outcome of a
+ * turn. `daemon_unavailable` is invented by the server when the host link drops
+ * (spec/04 § Activity) and is emitted out-of-band; a surface says "Host
+ * connection lost" and drops it when the host is online again. Keep this list
+ * to codes that resolve themselves: a real turn failure here would be erased.
  */
 export const TRANSIENT_CHAT_ERROR_CODES: readonly ChatErrorCode[] = ['daemon_unavailable'];
 
@@ -1783,7 +1766,6 @@ export const CHAT_STATUS_STATES = [
   'queued_offline',
   'host_restarting',
   'host_offline',
-  'interrupted',
   'paused',
   'waiting_for_sign_in',
   'failed',
@@ -1902,8 +1884,6 @@ export const HostChatFacts = z
     owed: OwedLimit.nullable(),
     /** Another attempt is scheduled for a turn that met a transient error; `retryAt` is when, once it is timed. */
     retrying: z.object({ retryAt: z.number().int().optional() }).strict().nullable(),
-    /** The last turn was cut off by its machine going down and nothing has continued it. */
-    interrupted: z.boolean(),
     /** The agent declared it is blocked on the user. */
     declaredQuestion: z.boolean(),
     /** When the oldest tool call still running began; null when none is. */
@@ -3012,6 +2992,8 @@ export const SharedSettings = z
     experimentalInbox: z.boolean(),
     /** Whether the Triage page is shown; Settings → Experimental features. */
     experimentalTriage: z.boolean().default(false),
+    /** Whether the Tasks grouping is shown (spec/04 § Tasks); Settings → Experimental features. */
+    experimentalTasks: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3174,7 +3156,7 @@ export const SharedSettings = z
     dictationTurnDetection: z.boolean(),
     /**
      * Direct calls: Silero's speech probability at or above which the microphone
-     * is speech (spec/07 § Direct calls). Absent is Silero's default, 0.5; absent
+     * is speech (spec/07 § Direct calls). Absent is Pipecat's default, 0.7; absent
      * rather than defaulted so a build from before it existed still reads settings.
      */
     directCallVadThreshold: z
@@ -3182,7 +3164,7 @@ export const SharedSettings = z
       .min(DIRECT_CALL_VAD_THRESHOLD_MIN)
       .max(DIRECT_CALL_VAD_THRESHOLD_MAX)
       .optional(),
-    /** Direct calls: speech shorter than this many ms is not an utterance and does not cut a reply being read. Absent is Silero's default, 250. */
+    /** Direct calls: speech shorter than this many ms is not an utterance and does not cut a reply being read. Absent is Pipecat's default, 200. */
     directCallMinSpeechMs: z
       .number()
       .int()
@@ -3289,11 +3271,6 @@ export const SharedSettings = z
     autoResumeRateLimit: z.boolean(),
     /** What a turn does after it pauses on a temporary limit (`LimitBehaviour`). */
     limitBehaviour: LimitBehaviour,
-    /**
-     * Whether an interrupted turn is continued as soon as its host is back,
-     * without waiting for the Continue action (spec/12 § Continue). Off by default.
-     */
-    autoContinueInterrupted: z.boolean(),
     /**
      * Whether hosts install a published host build on their own (spec/02 §
      * Self-update). Off: a host stays on its build until someone presses Update
@@ -3440,6 +3417,11 @@ export const EXPERIMENTAL_FEATURES = [
   },
   { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
   { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
+  {
+    key: 'experimentalTasks',
+    label: 'Tasks',
+    description: 'Group chats under your own areas and tasks, and tick tasks off.',
+  },
 ] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
@@ -3457,6 +3439,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalDictation: false,
   experimentalInbox: false,
   experimentalTriage: false,
+  experimentalTasks: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {
@@ -3510,7 +3493,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   rotationEnabled: true,
   rotationTime: '02:00',
   suppressProviderSwitchWarning: false,
-  autoContinueInterrupted: false,
   providerContextVerbosity: 'summary',
   voiceConfig: {
     speechToText: 'groq',
@@ -5276,6 +5258,12 @@ export const ChatSpawnRequestEvent = z
      * has no last-used model, and a spawn there naming none is an error saying
      * so — resolved on the host, not defaulted here.
      */
+    /**
+     * Surface → server only (spec/04 § Tasks): file the new chat under this
+     * task. The server records it and STRIPS the field before relaying, so a
+     * host never sees it.
+     */
+    taskId: z.string().min(1).optional(),
     model: z.string().min(1).optional(),
     /**
      * SDK `query()` permission mode (CLI `--dangerously-skip-permissions` →
@@ -5821,6 +5809,69 @@ export const NewChatDraftBody = z
   })
   .strict();
 export type NewChatDraftBody = z.infer<typeof NewChatDraftBody>;
+
+// ---- Tasks (spec/04 § Tasks, spec/03 § Tasks) — server-owned, never relayed to a host ----
+
+const TaskName = z.string().trim().min(1).max(200);
+
+/** An area: a named heading tasks sit under. */
+export const TaskArea = z.object({ id: z.string().min(1), name: TaskName }).strict();
+export type TaskArea = z.infer<typeof TaskArea>;
+
+/** An open task and the chats filed under it, in display order. */
+export const TaskItem = z
+  .object({
+    id: z.string().min(1),
+    areaId: z.string().min(1),
+    name: TaskName,
+    chatIds: z.array(z.string().min(1)),
+  })
+  .strict();
+export type TaskItem = z.infer<typeof TaskItem>;
+
+/** Server → surfaces: the whole open list, on connect and after every change. */
+export const TasksStateEvent = z
+  .object({
+    type: z.literal('tasks.state'),
+    areas: z.array(TaskArea),
+    tasks: z.array(TaskItem),
+    /** Set when `tasks.json` could not be read; the lists are then empty. */
+    loadError: z.string().optional(),
+  })
+  .strict();
+export type TasksStateEvent = z.infer<typeof TasksStateEvent>;
+
+export const TaskOp = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('area.create'), id: z.string().min(1), name: TaskName }).strict(),
+  z.object({ kind: z.literal('area.rename'), id: z.string().min(1), name: TaskName }).strict(),
+  z.object({ kind: z.literal('area.delete'), id: z.string().min(1) }).strict(),
+  z
+    .object({
+      kind: z.literal('task.create'),
+      id: z.string().min(1),
+      areaId: z.string().min(1),
+      name: TaskName,
+    })
+    .strict(),
+  z.object({ kind: z.literal('task.rename'), id: z.string().min(1), name: TaskName }).strict(),
+  z
+    .object({ kind: z.literal('task.move'), id: z.string().min(1), areaId: z.string().min(1) })
+    .strict(),
+  z.object({ kind: z.literal('task.delete'), id: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('task.complete'), id: z.string().min(1) }).strict(),
+  z
+    .object({
+      kind: z.literal('chat.assign'),
+      chatId: z.string().min(1),
+      taskId: z.string().min(1).nullable(),
+    })
+    .strict(),
+]);
+export type TaskOp = z.infer<typeof TaskOp>;
+
+/** Surface → server: one change to the list. */
+export const TasksOpEvent = z.object({ type: z.literal('tasks.op'), op: TaskOp }).strict();
+export type TasksOpEvent = z.infer<typeof TasksOpEvent>;
 
 /** Surface → server: this new-chat draft now looks like `draft`. Whitespace-only text is a remove. */
 export const NewChatDraftSetEvent = z
@@ -11988,6 +12039,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   NewChatDraftListEvent,
   NewChatDraftAttachmentsChangedEvent,
   NewChatDraftAttachmentsListEvent,
+  TasksStateEvent,
+  TasksOpEvent,
   // Host controls (spec/03 § Host events)
   HostRenameEvent,
   HostSetManagerEvent,
@@ -12357,6 +12410,8 @@ export const EVENT_SCHEMAS = {
   'new_chat_draft.list': NewChatDraftListEvent,
   'new_chat_draft.attachments_changed': NewChatDraftAttachmentsChangedEvent,
   'new_chat_draft.attachments_list': NewChatDraftAttachmentsListEvent,
+  'tasks.state': TasksStateEvent,
+  'tasks.op': TasksOpEvent,
   'host.rename': HostRenameEvent,
   'host.set_manager': HostSetManagerEvent,
   'host.removed': HostRemovedEvent,

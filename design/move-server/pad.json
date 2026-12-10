@@ -1,0 +1,1 @@
+{"screens":[{"id":"hosts","name":"1 Hosts","path":"1-hosts.html"},{"id":"pick","name":"2 Pick host","path":"2-pick.html"},{"id":"confirm","name":"3 Confirm","path":"3-confirm.html"},{"id":"progress","name":"4 Progress","path":"4-progress.html"},{"id":"done","name":"5 Done","path":"5-done.html"},{"id":"failed","name":"6 Failed","path":"6-failed.html"}]}

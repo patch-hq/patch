@@ -6,12 +6,14 @@
 
 import type { JSX } from 'react';
 import { useUiStore } from '../stores/uiStore.js';
-import { CHAT_SORTS, SIDEBAR_GROUPINGS } from '../lib/chatGroups.js';
+import { CHAT_SORTS, SIDEBAR_GROUPINGS, effectiveGrouping } from '../lib/chatGroups.js';
+import { useExperimentalTasks } from '../stores/preferencesStore.js';
 
 export function SidebarSortMenu(): JSX.Element {
   const chatSort = useUiStore((s) => s.chatSort);
   const setChatSort = useUiStore((s) => s.setChatSort);
-  const grouping = useUiStore((s) => s.grouping);
+  const tasksOn = useExperimentalTasks();
+  const grouping = effectiveGrouping(useUiStore((s) => s.grouping), tasksOn);
   const setGrouping = useUiStore((s) => s.setGrouping);
   return (
     <>
@@ -21,7 +23,7 @@ export function SidebarSortMenu(): JSX.Element {
         aria-label="Group chats by"
         data-testid="sidebar-grouping"
       >
-        {SIDEBAR_GROUPINGS.map((opt) => (
+        {SIDEBAR_GROUPINGS.filter((o) => o.value !== 'tasks' || tasksOn).map((opt) => (
           <button
             key={opt.value}
             type="button"
@@ -31,7 +33,7 @@ export function SidebarSortMenu(): JSX.Element {
             data-testid={`sidebar-grouping-${opt.value}`}
             onClick={() => setGrouping(opt.value)}
           >
-            {opt.value === 'project' ? 'Project' : 'Status'}
+            {opt.value === 'project' ? 'Project' : opt.value === 'status' ? 'Status' : 'Tasks'}
           </button>
         ))}
       </div>

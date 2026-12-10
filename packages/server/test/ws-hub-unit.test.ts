@@ -153,7 +153,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       }
     ).handleHello(
       fs as unknown as WebSocket,
-      { type: 'hello', auth: jwt, deviceId: 'd1', deviceName: 'Test', protocol: 4 },
+      { type: 'hello', auth: jwt, deviceId: 'd1', deviceName: 'Test', protocol: 5 },
       silentLogger,
     );
     expect(conn).not.toBeNull();
@@ -201,7 +201,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -246,7 +246,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -296,7 +296,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
         Buffer.from(
           encode({
             type: 'hello',
-            protocol: 4,
+            protocol: 5,
             clientType: 'surface-web',
             deviceId: randomUUID(),
             deviceName: 'Test',
@@ -344,7 +344,7 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -517,7 +517,7 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -535,7 +535,7 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 4,
+          protocol: 5,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

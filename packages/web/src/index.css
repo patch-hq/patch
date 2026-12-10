@@ -4543,39 +4543,55 @@ button.nav-row {
   gap: 8px;
   color: var(--danger);
 }
-.delivery-status.turn-failed {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-.turn-failed-row {
+/* spec/12 § How a turn ends — the one display of a turn that did not finish.
+   `.past` is the quiet line an earlier attempt or older turn keeps. */
+.turn-failure {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  background: var(--danger-tint);
+}
+.turn-failure.past {
+  margin: 4px 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.turn-failure-row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 10px;
 }
-.turn-failed-reason {
-  overflow-wrap: anywhere;
+.turn-failure-head {
+  flex: 1;
+  color: var(--danger);
+  font-weight: 600;
 }
-.turn-failed-detail summary {
+.turn-failure.past .turn-failure-head {
+  flex: none;
+  font-weight: 500;
+}
+.turn-failure-note {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.turn-failure-details summary {
   cursor: pointer;
   color: var(--ink-3);
+  font-size: var(--text-min);
 }
-.turn-failed-detail pre {
-  margin: 4px 0 0;
+.turn-failure-details pre {
+  margin: 6px 0 0;
   max-width: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--text-min);
   color: var(--ink-3);
-}
-.delivery-status.interrupted {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink-3);
-}
-.turn-stop-marker {
-  padding: 4px 0;
 }
 .delivery-retry {
   border: 1px solid currentColor;
@@ -4643,26 +4659,6 @@ button.nav-row {
   flex: none;
   opacity: 0.75;
   font-size: var(--text-min);
-}
-
-/* spec/12 § A turn is owed until it settles — the failed content of a
-   SUPERSEDED attempt, reached with the `< >` pager on the turn's own bubble.
-   Quieter than `.turn-error`: that card is the app saying "this is where your
-   answer isn't", and this one is the record of a failure the turn has already
-   got past. Same danger hue, no border, no alert role. */
-.attempt-error {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 2px 0 4px;
-  color: var(--danger);
-  font-size: var(--text-min);
-  opacity: 0.85;
-}
-.attempt-error-body {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* spec/14 § Messages — the per-message meta strip. Facts ABOUT the turn, not
@@ -5148,6 +5144,18 @@ button.nav-row {
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* With a pointer the time stays hidden until the row is hovered or focused.
+   Touch has no hover, so it keeps showing there. */
+@media (hover: hover) {
+  .tool-summary > .tool-time {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .tool-summary:hover > .tool-time,
+  .tool-summary:focus-visible > .tool-time {
+    opacity: 1;
+  }
 }
 /* Phone: the time drops under the title so the title gets the full width and wraps to two lines. */
 @media (max-width: 760px) {
@@ -21361,4 +21369,99 @@ button.set-row-open.vs-more-btn {
   max-height: 50vh;
   overflow-y: auto;
   padding: 0 16px 12px;
+}
+
+/* Tasks view (spec/14 § Tasks view). */
+
+/* A task: drawn on the chat row's own grid (badge · name · slot), so it sits on
+   the sidebar's one column. Its name is the semibold line; its chats follow,
+   their labels stepped in under the task name. */
+.task-row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  grid-template-rows: minmax(24px, auto);
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 14px;
+  margin: 2px var(--sb-inset-right) 0 var(--sb-inset);
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.task-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-row .row-tools { display: none; gap: 2px; }
+.task-row:hover, .task-row.is-hover { background: var(--bg-soft); }
+.task-row:hover .row-tools, .task-row.is-hover .row-tools { display: inline-flex; }
+.task-row:hover .task-count, .task-row.is-hover .task-count { display: none; }
+.task-count { font-weight: 400; }
+
+.task-tick {
+  width: 16px; height: 16px; padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-3);
+  background: transparent;
+  display: grid; place-items: center;
+  color: transparent;
+  cursor: pointer;
+}
+.task-tick:hover, .task-row.is-hover .task-tick { border-color: var(--accent); color: var(--accent); }
+.task.is-done .task-tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.task.is-done .task-row .name { color: var(--ink-3); text-decoration: line-through; font-weight: 400; }
+.task.is-done .task-chats .sb-row { opacity: .45; }
+.undo-chip {
+  font: inherit; font-size: var(--text-min); font-weight: 500;
+  border: 1px solid var(--line); background: var(--bg-elevated); color: var(--ink-2);
+  border-radius: 999px; padding: 1px 10px; cursor: pointer;
+}
+
+/* Chats under a task: the highlight keeps the column, the label steps in. */
+.task-chats .sb-row { padding-left: 40px; }
+.task-chats { margin-bottom: 4px; }
+.task-empty {
+  display: flex; align-items: center; gap: 8px;
+  width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 6px 14px 6px 40px;
+  border: 0; background: transparent; border-radius: var(--radius);
+  font: inherit; font-size: 14px; color: var(--ink-3); cursor: pointer; text-align: left;
+}
+.task-empty:hover { background: var(--bg-soft); color: var(--ink-2); }
+
+/* Typing a new task in place. */
+.task-new .task-tick { cursor: default; }
+.task-input {
+  font: inherit; font-weight: 400; color: var(--ink);
+  border: 1px solid var(--accent); border-radius: var(--radius-sm);
+  padding: 2px 6px; background: var(--bg-elevated); min-width: 0; grid-column: 2 / -1;
+  outline: none;
+}
+
+.add-area {
+  display: flex; align-items: center; gap: 6px;
+  margin: 6px 0 4px; padding: 6px 20px;
+  border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: var(--text-min); color: var(--ink-3);
+}
+.add-area:hover { color: var(--ink-2); }
+
+/* Three options now share the grouping switch. */
+[data-testid="sidebar-grouping"] button { flex: 1; }
+
+/* Move to task: the chat's current task carries a tick. */
+.context-menu-item.is-current { font-weight: 600; }
+.menu-tick { margin-left: auto; color: var(--accent); }
+
+/* New chat: the task chip, with an × to start it outside the task. */
+.task-chip { display: inline-flex; align-items: center; gap: 6px; }
+.task-chip-x {
+  border: 0; background: transparent; color: inherit; font: inherit;
+  font-size: 15px; line-height: 1; padding: 0; cursor: pointer; opacity: .8;
+}
+
+
+.context-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line-soft);
 }
