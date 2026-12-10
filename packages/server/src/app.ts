@@ -6,9 +6,10 @@ import { multipartByteRanges, parseByteRanges } from './byte-range.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve as resolvePath, sep } from 'node:path';
 import { existsSync, readFileSync, createReadStream, statSync } from 'node:fs';
-import Fastify, { type FastifyInstance, type FastifyError } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import websocketPlugin from '@fastify/websocket';
-import { isPeerWsProtocolError } from './ws-peer-errors.js';
+import { createLogging } from './logging.js';
+import { registerErrorEnvelope } from './http/error-handler.js';
 import multipartPlugin from '@fastify/multipart';
 import staticPlugin from '@fastify/static';
 import rateLimitPlugin from '@fastify/rate-limit';
@@ -117,15 +118,12 @@ import { registerLinkSummaryRoutes } from './link-summary-routes.js';
 import { RELEASE_REPO, readChannel, writeChannel } from './release-channel.js';
 import { MobileUpdateNotifier, registerMobileUpdateRoutes } from './mobile-updates.js';
 import { registerClientCrashRoutes } from './client-crash-routes.js';
-import { IssueFiler, hostTurnFailureReport } from './issue-filer.js';
+import { IssueFiler } from './issue-filer.js';
 import { registerIssueFilerRoutes } from './issue-filer-routes.js';
 import { RELEASE_REPO as ISSUE_REPO_DEFAULT } from './release-channel.js';
 import { SecretsRegistry } from './secrets-registry.js';
 import { registerSecretsRoutes } from './secrets-routes.js';
 import { registerWebBotAuthRoutes } from './web-bot-auth-routes.js';
-import { AccountConflictError } from './registry.js';
-import { FilterError } from './jobs/filter.js';
-import { InvalidJobIdError } from './jobs/logs.js';
 import { JobStore } from './jobs/store.js';
 import { JobDispatcher } from './jobs/dispatcher.js';
 import { JobChatLinks } from './jobs/chat-links.js';
@@ -312,32 +310,6 @@ export async function build(opts: BuildOptions = {}): Promise<FastifyInstance> {
   return built.app;
 }
 
-export const PINO_REDACT_PATHS = [
-  'req.headers.authorization',
-  'req.headers["x-patch-internal-token"]',
-  'internalToken',
-  '*.internalToken',
-  'localKey',
-  '*.localKey',
-  'oauthAccessToken',
-  '*.oauthAccessToken',
-  'credential',
-  'auth',
-  'token',
-  '*.token',
-  // Group 10 polish (security M2): defense-in-depth — never log raw bodies
-  // or webhook event data even if a future code path tries to.
-  'req.body',
-  '*.payload',
-  '*.event.data',
-  // Group 12 (LOW-1): explicit notification-channel secrets. The generic
-  // `*.token` rule already catches the Expo push `token` field; these are
-  // future-proofing in case the field is renamed (`pushToken`) or nested
-  // alongside an unrelated `token`.
-  'pushToken',
-  '*.pushToken',
-];
-
 /**
  * The display page's own Content-Security-Policy (spec/16 § Screens). Pages an
  * agent puts on a screen run in a sandboxed frame (its own opaque origin, so it
@@ -361,93 +333,15 @@ export const SCREEN_PAGE_CSP = [
 ].join('; ');
 
 export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
-  // Default logger config — when caller passes a boolean true or omits, attach
-  // pino redaction so credentials don't escape into log lines.
-  // Every error-level line is handed to the issue filer (issue-filer.ts), which
-  // keeps only the error's message and stack and does nothing while off. The
-  // filer is built after the logger, so the hook reaches it through this slot.
-  const errorSink: { current: ((args: unknown[]) => void) | null } = { current: null };
-  const issueHooks = {
-    logMethod(this: unknown, args: unknown[], method: (...a: unknown[]) => void, level: number) {
-      // A peer breaking the WebSocket protocol is its own fault: warn, and never filed.
-      if (level === 50 && isPeerWsProtocolError(args[0])) {
-        (this as { warn(...a: unknown[]): void }).warn(...args);
-        return;
-      }
-      if (level >= 50) errorSink.current?.(args);
-      method.apply(this, args);
-    },
-  };
-  const loggerBase = { redact: { paths: PINO_REDACT_PATHS, remove: true }, hooks: issueHooks };
-  // A caller's own logMethod hook (tests read log lines this way) still runs.
-  const callerHook = (
-    opts.logger as { hooks?: { logMethod?: typeof issueHooks.logMethod } } | undefined
-  )?.hooks?.logMethod;
-  const chainedHooks = {
-    logMethod(this: unknown, args: unknown[], method: (...a: unknown[]) => void, level: number) {
-      if (!callerHook) return issueHooks.logMethod.call(this, args, method, level);
-      return callerHook.call(
-        this,
-        args,
-        (...a: unknown[]) => issueHooks.logMethod.call(this, a, method, level),
-        level,
-      );
-    },
-  };
-  const loggerOption: BuildOptions['logger'] | typeof loggerBase =
-    typeof opts.logger === 'object' && opts.logger !== null
-      ? { ...(opts.logger as object), ...loggerBase, hooks: chainedHooks }
-      : opts.logger === true
-        ? loggerBase
-        : (opts.logger ?? false);
+  const logging = createLogging(opts.logger);
   // forceCloseConnections: a restart never waits on a request still open (spec/12 § Server restarts).
   const app = Fastify({
-    logger: loggerOption,
+    logger: logging.option,
     trustProxy: 'loopback',
     forceCloseConnections: true,
   });
 
-  // Group 10 MAJOR (DX-M6): unified error envelope.
-  // Existing routes already handle their own typed errors with explicit
-  // statusCode + structured body. This handler is the safety net for cases
-  // where a thrown error escaped without being mapped — it preserves the
-  // existing 401/409/400 shapes while preventing internal-state leaks (no
-  // stack traces, no full error.toString()) for everything else.
-  app.setErrorHandler((err: FastifyError, req, reply) => {
-    // Fastify's own validation errors (e.g. body too large, content-type
-    // mismatch) carry .statusCode and a sane message — keep them.
-    if (err.validation) {
-      reply.code(400).send({ error: 'invalid body', issues: err.validation });
-      return;
-    }
-    if (err instanceof AccountConflictError) {
-      reply.code(409).send({ error: 'account_conflict', message: err.message });
-      return;
-    }
-    if (err instanceof FilterError) {
-      reply.code(400).send({ error: 'filter_error', message: err.message });
-      return;
-    }
-    if (err instanceof InvalidJobIdError) {
-      reply.code(400).send({ error: 'invalid jobId' });
-      return;
-    }
-    // Auth-style 401 raised via { statusCode: 401 } → preserve.
-    if (typeof err.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 500) {
-      reply.code(err.statusCode).send({ error: err.message ?? 'request error' });
-      return;
-    }
-    req.log.error({ err: err.message, stack: err.stack }, 'unhandled-server-error');
-    reply.code(500).send({ error: 'internal' });
-  });
-  // Group 10 MAJOR (DX-M6): unknown route / wrong-method 404s must use the same
-  // unified error envelope (`{ error: "<message>" }`) every mapped route uses.
-  // Fastify's default not-found body is `{ message, error: "Not Found",
-  // statusCode }`, where `.error` is the generic string "Not Found" — divergent
-  // from the descriptive `.error` clients depend on. Map it here.
-  app.setNotFoundHandler((req, reply) => {
-    reply.code(404).send({ error: `route not found: ${req.method} ${req.url}` });
-  });
+  registerErrorEnvelope(app);
   // permessage-deflate, which `ws` leaves OFF unless the server opts in
   // (spec/03 § Transport). A chat transcript is JSON and compresses several
   // times over; without this every replay crossed the link raw. Thresholded
@@ -2583,33 +2477,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     token: process.env.PATCH_ISSUE_GITHUB_TOKEN,
     version: VERSION,
   });
-  errorSink.current = (args) => {
-    const first = args[0];
-    const err =
-      first instanceof Error
-        ? first
-        : typeof first === 'object' && first !== null
-          ? ((first as { err?: unknown }).err ?? (first as { error?: unknown }).error)
-          : undefined;
-    const msg = args.find((a): a is string => typeof a === 'string');
-    const message = err instanceof Error ? err.message : (msg ?? '');
-    if (message === '') return;
-    // A phone crash is filed by its route as a `client-crash` report with its own
-    // message and stack; its error log line would otherwise file a second issue.
-    if (typeof first === 'object' && first !== null && 'clientCrash' in first) return;
-    issueFiler.reportAuto({
-      kind: 'server-error',
-      message: msg && err instanceof Error ? `${msg}: ${err.message}` : message,
-      stack: err instanceof Error ? err.stack : undefined,
-      surface: 'server',
-    });
-  };
-  // A turn that fails on the host is logged on the host, not here, so file it
-  // from the event the host sends the surfaces.
-  hostLink.onEvent((event, from) => {
-    const report = hostTurnFailureReport(event, from);
-    if (report) issueFiler.reportAuto(report);
-  });
+  logging.fileErrorsWith(issueFiler, hostLink);
   app.addHook('onReady', async () => {
     // Anything queued when the last process died (an uncaught exception) files now.
     void issueFiler.flush().catch(() => undefined);
