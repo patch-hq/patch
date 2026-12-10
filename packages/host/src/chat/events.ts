@@ -2,7 +2,6 @@ import {
   LOGGED_EVENT_TYPES,
   OUT_OF_BAND_SEQ,
   isOutboxEvent,
-  type ChatErrorCode,
   type ChatMessageEvent,
   type LoggedEvent,
   type NativeRef,
@@ -17,6 +16,7 @@ import { recordEntries, restartResendAsOwnMessage } from '../recordEntries.js';
 import { eventIdentity, identityHash } from '../history.js';
 import type { ChatContext, ChatOpts } from './context.js';
 import { ChatNotFoundError } from './errors.js';
+import type { TurnError } from '../providerError.js';
 
 export type ChatEventsHost = Pick<
   ChatContext,
@@ -200,7 +200,7 @@ export class ChatEvents {
   closeTurn(
     chatId: string,
     outcome: TurnOutcome,
-    error: { code: ChatErrorCode; message: string } | undefined,
+    error: TurnError | undefined,
     usage: Record<string, unknown> | undefined,
     stoppedBy?: StoppedBy,
     ctx?: EmitContext,

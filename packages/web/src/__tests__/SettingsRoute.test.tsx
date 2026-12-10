@@ -1822,6 +1822,16 @@ describe('Settings → Manager (account-wide)', () => {
     await waitFor(() => expect(server.writes).toEqual([{ addressWord: 'jeeves' }]));
   });
 
+  it('Hands-free follow-up is off by default and writes the chosen seconds', async () => {
+    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    renderSettings('/settings/manager');
+    await screen.findByTestId('hands-free-follow-up');
+    expect(screen.getByTestId('hands-free-follow-up-0')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('hands-free-follow-up-30'));
+    await waitFor(() => expect(server.writes).toEqual([{ handsFreeFollowUpSeconds: 30 }]));
+  });
+
   it('Manager prompt: edits it, and Default restores the built-in one', async () => {
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));

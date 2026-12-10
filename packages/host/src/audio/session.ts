@@ -54,6 +54,8 @@ export interface SessionInit {
    * § Session modes). Undefined uses {@link DEFAULT_ADDRESS_WORD}.
    */
   addressWord?: string;
+  /** Seconds after Patch speaks in which an utterance counts as addressed; undefined is 0, off. */
+  followUpSeconds?: number;
   /**
    * Why an agent rang, on the call that answers its `patch_call` (spec/07 §
    * Agent-initiated voice). The voice opens the call by saying it.
@@ -876,6 +878,7 @@ export class VoiceSession implements VoiceSessionLike {
         transcript,
         this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
         this.lastSpokeAt === undefined ? undefined : Date.now() - this.lastSpokeAt,
+        (this.init.followUpSeconds ?? 0) * 1000,
       );
     this.deps.sendAudio({
       type: 'audio.transcript_final',

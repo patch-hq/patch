@@ -49,6 +49,7 @@ import {
   type AudioEvent,
   type AudioHeartbeatEvent,
   type AudioSessionMode,
+  type HandsFreeFollowUpSeconds,
   type AudioVideoFrameEvent,
   type AudioVideoStateEvent,
   type LiveCallCost,
@@ -82,7 +83,12 @@ import {
   setDirectCallMuted,
   startDirectCall,
 } from './directCall';
-import { addressWordOrNull, pauseWhenQuietMinutes, voiceAgentOrNull } from './preferences';
+import {
+  addressWordOrNull,
+  handsFreeFollowUpSeconds,
+  pauseWhenQuietMinutes,
+  voiceAgentOrNull,
+} from './preferences';
 import { callEngineLabel, describeMicSilent, describeVoiceError } from './voiceEngine';
 import { ensurePermission } from './permissionGate';
 import { ensureVoiceReady } from './voiceReadiness';
@@ -461,6 +467,9 @@ async function openAttempt(
       // The phone's microphone runs the platform echo cancel; the host bypasses its own.
       mode: useVoiceStore.getState().callMode,
       ...(addressWord !== null ? { addressWord } : {}),
+      ...(handsFreeFollowUpSeconds() > 0
+        ? { followUpSeconds: handsFreeFollowUpSeconds() as HandsFreeFollowUpSeconds }
+        : {}),
       ...(opts.takeOver ? { takeOver: true } : {}),
       ...(opts.resumes !== null ? { resumes: opts.resumes } : {}),
       ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),

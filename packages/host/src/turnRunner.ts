@@ -24,17 +24,17 @@
 //   exit.json     { code, signal }               written when claude has exited
 //   s             the unix socket
 //
-// Socket frames are JSON lines. From the host: `attach {from}`, `in {line}`,
-// `end`, `kill {signal}`. To the host: `out {line, end}` (end = byte offset in
-// out.jsonl just past this line) and `exit {code, signal}`.
+// out.jsonl is the single record of what claude said, and the host reads it by
+// byte offset (`outReader.ts`). The socket carries only what is said TO the
+// runner: `in {line}`, `end`, `kill {signal}`. To the host it sends one frame,
+// `more`, meaning there is more on disk to read (out.jsonl grew, or exit.json
+// now exists).
 
 import { spawn } from 'node:child_process';
 import {
   closeSync,
   existsSync,
-  fstatSync,
   openSync,
-  readSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -66,16 +66,10 @@ export const RUNNER_INFO = 'runner.json';
  * starts on a new one — a host never has to wait for, or hold, anything.
  * Runners that predate the field speak protocol 1.
  */
-export const RUNNER_PROTOCOL = 1;
+export const RUNNER_PROTOCOL = 2;
 
-/**
- * How long a runner waits with no host attached and claude silent before it
- * ends claude itself. A claude that is waiting on something only a host can
- * answer (a permission prompt) would otherwise hold the runner, and the chat's
- * "running" state, for ever once the host that owned the turn is not coming back.
- */
-export const ORPHAN_IDLE_ENV = 'PATCH_TURN_ORPHAN_IDLE_MS';
-export const DEFAULT_ORPHAN_IDLE_MS = 30 * 60 * 1000;
+/** The nudge the runner sends a host: there is more in the turn directory to read. */
+export const RUNNER_MORE = { t: 'more' } as const;
 
 export interface RunnerExit {
   code: number | null;
@@ -86,30 +80,6 @@ function writeJsonAtomic(path: string, value: unknown): void {
   const tmp = `${path}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(value)}\n`);
   renameSync(tmp, path);
-}
-
-/** Split a byte range of `out.jsonl` into lines, each with the offset just past it. */
-export function readOutLines(
-  fd: number,
-  from: number,
-  to: number,
-): Array<{ line: string; end: number }> {
-  if (to <= from) return [];
-  const buf = Buffer.alloc(to - from);
-  let read = 0;
-  while (read < buf.length) {
-    const n = readSync(fd, buf, read, buf.length - read, from + read);
-    if (n === 0) break;
-    read += n;
-  }
-  const out: Array<{ line: string; end: number }> = [];
-  let start = 0;
-  for (let i = 0; i < read; i += 1) {
-    if (buf[i] !== 0x0a) continue;
-    out.push({ line: buf.subarray(start, i).toString('utf8'), end: from + i + 1 });
-    start = i + 1;
-  }
-  return out;
 }
 
 async function readStdin(): Promise<string> {
@@ -124,18 +94,15 @@ export async function runTurnRunner(dir: string): Promise<void> {
     process.stderr.write(`${new Date().toISOString()} turn-runner ${process.pid}: ${msg}\n`);
   };
 
-  const outFd = openSync(join(dir, RUNNER_OUT), 'a+');
+  const outFd = openSync(join(dir, RUNNER_OUT), 'a');
   const inFd = openSync(join(dir, RUNNER_IN), 'a');
-  let offset = fstatSync(outFd).size;
 
   const clients = new Set<Socket>();
-  const live = new Set<Socket>();
   let exited: RunnerExit | null = null;
   let stdinEnded = false;
-  // The last time a host was attached or claude said anything. A runner nobody
-  // is attached to and claude is not talking on is an orphan once this is old.
-  let lastActivity = Date.now();
-  const orphanIdleMs = Number(process.env[ORPHAN_IDLE_ENV] ?? DEFAULT_ORPHAN_IDLE_MS);
+  // A fault here must not take the runner, and with it claude, down: the turn's
+  // record is the files, and the runner is what keeps writing them.
+  process.on('uncaughtException', (err) => log(`uncaught: ${err.stack ?? err.message}`));
 
   const send = (sock: Socket, frame: unknown): void => {
     if (!sock.destroyed) sock.write(`${JSON.stringify(frame)}\n`);
@@ -191,18 +158,22 @@ export async function runTurnRunner(dir: string): Promise<void> {
   // A broken pipe means claude has gone; its exit is reported on its own.
   claudeIn.on('error', (err) => log(`claude stdin: ${err.message}`));
 
+  // A frame arriving after claude has gone has nowhere to go: writing it would
+  // be an EBADF on the closed pipe, and the record of what was said to claude
+  // ends with claude.
   const writeIn = (line: string): void => {
+    if (exited !== null) return;
     writeSync(inFd, `${line}\n`);
     if (!stdinEnded) claudeIn.write(`${line}\n`);
+  };
+  const nudge = (): void => {
+    for (const c of clients) send(c, RUNNER_MORE);
   };
 
   let partial = '';
   const emitLine = (line: string): void => {
-    const bytes = `${line}\n`;
-    writeSync(outFd, bytes);
-    lastActivity = Date.now();
-    offset += Buffer.byteLength(bytes);
-    for (const c of live) send(c, { t: 'out', line, end: offset });
+    writeSync(outFd, `${line}\n`);
+    nudge();
     // A one-shot turn's input ends with its result: the SDK closes claude's
     // stdin the moment the result arrives. Doing it here too means a turn
     // that finishes while no host is attached still exits, instead of
@@ -237,21 +208,14 @@ export async function runTurnRunner(dir: string): Promise<void> {
         const raw = buf.slice(0, nl);
         buf = buf.slice(nl + 1);
         nl = buf.indexOf('\n');
-        let frame: { t?: string; from?: number; line?: string; signal?: NodeJS.Signals };
+        let frame: { t?: string; line?: string; signal?: NodeJS.Signals };
         try {
           frame = JSON.parse(raw) as typeof frame;
         } catch {
           log(`dropping unreadable frame from host: ${raw.slice(0, 200)}`);
           continue;
         }
-        if (frame.t === 'attach') {
-          // Synchronous read then subscribe: no line can be written between
-          // the two, so the host sees every line exactly once.
-          for (const l of readOutLines(outFd, frame.from ?? 0, offset))
-            send(sock, { t: 'out', ...l });
-          live.add(sock);
-          if (exited) send(sock, { t: 'exit', ...exited });
-        } else if (frame.t === 'in' && typeof frame.line === 'string') {
+        if (frame.t === 'in' && typeof frame.line === 'string') {
           writeIn(frame.line);
         } else if (frame.t === 'end') {
           endStdin();
@@ -263,8 +227,6 @@ export async function runTurnRunner(dir: string): Promise<void> {
     });
     const drop = (): void => {
       clients.delete(sock);
-      live.delete(sock);
-      lastActivity = Date.now();
     };
     sock.on('close', drop);
     sock.on('error', drop);
@@ -273,23 +235,12 @@ export async function runTurnRunner(dir: string): Promise<void> {
   if (existsSync(sockPath)) unlinkSync(sockPath);
   server.listen(sockPath);
 
-  const orphanWatch = setInterval(
-    () => {
-      if (live.size > 0 || Date.now() - lastActivity < orphanIdleMs) return;
-      log(`no host attached and claude silent for ${orphanIdleMs}ms; ending the orphaned turn`);
-      clearInterval(orphanWatch);
-      killGroup('SIGKILL');
-    },
-    Math.max(50, Math.min(60_000, orphanIdleMs / 4)),
-  );
-
   child.on('error', (err) => log(`claude spawn error: ${err.message}`));
   // `close` follows both the exit and the end of claude's stdout, so every
   // line it wrote is in out.jsonl before exit.json says it is finished.
   child.on('close', (code, signal) => {
     if (partial.length > 0) emitLine(partial);
     partial = '';
-    clearInterval(orphanWatch);
     exited = { code, signal };
     writeJsonAtomic(join(dir, RUNNER_EXIT), exited);
     log(`claude exited code=${code} signal=${signal}`);
@@ -301,10 +252,10 @@ export async function runTurnRunner(dir: string): Promise<void> {
     if (stragglers.length > 0)
       log(`killed ${stragglers.length} stray process(es): ${stragglers.join(' ')}`);
     closeSync(inFd);
-    for (const c of live) send(c, { t: 'exit', ...exited });
+    nudge();
     server.close();
     if (existsSync(sockPath)) unlinkSync(sockPath);
-    // Let the exit frame reach a connected host before going.
+    // Let the nudge reach a connected host before going.
     const pending = [...clients].map(
       (c) => new Promise<void>((resolve) => (c.destroyed ? resolve() : c.end(resolve))),
     );
