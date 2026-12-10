@@ -47,6 +47,13 @@ const TURN_CHECK_TIMEOUT_MS = 10_000;
 const MAX_CLIP_BYTES = 25 * 1024 * 1024;
 /** One utterance or one sentence: a cloud engine answers in a second or two. */
 const DIRECT_SPEECH_TIMEOUT_MS = 30_000;
+/**
+ * A direct call's speech that failed (the engine refused, or the host never
+ * answered). Not 502/504: Cloudflare, which fronts the public address, swaps an
+ * origin's 502 and 504 for its own HTML page, so the call bar would say
+ * "HTTP 502" instead of the engine's words. The `error` code says which.
+ */
+const DIRECT_FAILED_STATUS = 424;
 
 const VALID_SURFACE_KINDS: readonly VoiceAppSurfaceKind[] = ['web', 'desktop', 'mobile'];
 function normaliseSurfaceKind(raw: string | undefined): VoiceAppSurfaceKind {
@@ -470,14 +477,14 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
   ): FastifyReply {
     if (result === 'timeout') {
       deps.logger.warn(`voice: host did not answer a direct call ${what}`);
-      return reply.code(504).send({
+      return reply.code(DIRECT_FAILED_STATUS).send({
         error: 'daemon_timeout',
         message: `the chat's host did not answer the ${what} — it may be offline or need updating`,
       });
     }
     const code = result.error?.code ?? 'internal';
     return reply
-      .code(code === 'key_missing' ? 409 : 502)
+      .code(code === 'key_missing' ? 409 : DIRECT_FAILED_STATUS)
       .send({ error: code, message: result.error?.message ?? `${what} failed` });
   }
 
@@ -585,7 +592,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         deps.logger.warn(`voice: direct call speech failed — ${message}`);
         resolve(
           reply
-            .code(code === 'key_missing' ? 409 : code === 'daemon_timeout' ? 504 : 502)
+            .code(code === 'key_missing' ? 409 : DIRECT_FAILED_STATUS)
             .send({ error: code, message }),
         );
       };
