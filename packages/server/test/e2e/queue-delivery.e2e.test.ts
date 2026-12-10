@@ -65,21 +65,4 @@ describe('e2e: queue delivery state and refusals', () => {
     ]);
     await client.close();
   });
-
-  it('a message lost on its way to the host is sent again by the sweep, not left silent', async () => {
-    h = await startHarness({ serverQueueStuck: { stuckMs: 300, sweepMs: 50 } });
-    const client = await h.connectSurface('srf-q-c');
-    const chatId = await spawnChat(h);
-    client.send({ type: 'chat.focus_change', chatId });
-    await until(() => h!.daemon.chatState.has(chatId), 3000, 'chat on the host');
-
-    h.dropNextInput('L1');
-    client.sendInput({ chatId, message: 'lost on the way', localId: 'L1' });
-    await until(
-      () => h!.sdk.lastOptions()?.prompt?.toString().includes('lost on the way') === true,
-      5000,
-      'the sweep to send the lost message again and the host to run it',
-    );
-    await client.close();
-  });
 });

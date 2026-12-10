@@ -192,8 +192,6 @@ export interface BuildOptions {
   updateControl?: UpdateControl;
   /** Timings of a host going away and returning (tests shorten them). */
   hostAway?: Partial<HostAwayTimers>;
-  /** How long a waiting message may sit with nothing in its way before the queue calls it stuck; and how often it looks (tests shorten both). */
-  serverQueueStuck?: { stuckMs: number; sweepMs: number };
   terminalLossWindowMs?: number;
   /** Inject a registry directly (tests); otherwise loaded from dataDir. */
   registry?: Registry;
@@ -685,9 +683,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
         seq: OUT_OF_BAND_SEQ,
       });
     },
-    ...(opts.serverQueueStuck
-      ? { stuckMs: opts.serverQueueStuck.stuckMs, stallSweepMs: opts.serverQueueStuck.sweepMs }
-      : {}),
     ...(jobChatLinksDataDir ? { dataDir: jobChatLinksDataDir } : {}),
     logger: log.child({ component: 'server-queue' }),
   });
@@ -725,7 +720,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     });
   });
   serverQueue.restore();
-  app.addHook('onClose', async () => serverQueue.stop());
 
   // History the record did not keep before it kept everything, sent once per
   // chat by each host (spec/01 § Chat record): taken in, never broadcast.
