@@ -40,7 +40,6 @@ import {
   DEFAULT_VOICE_AGENT,
   VOICE_AGENT_ENGINES,
   DIRECT_PROVIDER_SURFACES,
-  modeRequiresAddress,
   soundConfig,
   toneFor,
   setupVoice,
