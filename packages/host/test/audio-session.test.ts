@@ -5,7 +5,7 @@
 
 import { describe, test, expect, vi } from 'vitest';
 
-/** A mic frame with real speech energy: 240 ms at a steady level, enough to be sent to STT. */
+/** A mic frame of steady loud audio (what Silero VAD is told is speech by the scripted VAD). */
 const speechFrame = (samples = 3840): Int16Array => new Int16Array(samples).fill(3000);
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
@@ -416,10 +416,9 @@ describe('VoiceSession', () => {
     expect(bargedTtsEnd).toBeDefined();
   });
 
-  test('an utterance with no real speech energy is never sent to STT, and the drop is logged', async () => {
+  test('audio Silero VAD never opened an utterance on is never sent to STT, and the drop is logged', async () => {
     let transcribed = 0;
     let submitted = 0;
-    const audio: AudioEvent[] = [];
     const warnings: string[] = [];
     const deps = depsForTest({
       whisper: {
@@ -434,8 +433,8 @@ describe('VoiceSession', () => {
         async close() {},
       },
       tts: mockKokoro({ chunks: 1 }),
-      vad: new ScriptedVad(['utterance_start', 'utterance_end']),
-      capturedAudio: audio,
+      vad: new ScriptedVad([]), // Silero heard no speech
+      capturedAudio: [],
       binaryFrames: [],
       reply: 'ok',
       onSubmit: () => {
@@ -446,15 +445,40 @@ describe('VoiceSession', () => {
       ...deps.logger,
       warn: (_o: unknown, m: string) => warnings.push(m),
     } as unknown as typeof deps.logger;
-    const session = new VoiceSession(initBase, deps);
+    const session = new VoiceSession({ ...initBase, role: 'voice-note' }, deps);
     session.onSessionStart();
-    // A second of near-silence: below the speech level, VAD still opened an utterance.
-    await session.onMicFrame(new Int16Array(16000).fill(20));
-    await session.onMicFrame(new Int16Array(16000).fill(20));
+    // Loud audio, but the VAD is what decides what is speech: loudness alone does not send it.
+    await session.onMicFrame(speechFrame(16000));
+    await session.finalizeNote();
     await session.waitForSpeakDone();
     expect(transcribed).toBe(0);
     expect(submitted).toBe(0);
-    expect(warnings.some((m) => m.includes('no real speech energy'))).toBe(true);
+    expect(warnings.some((m) => m.includes('Silero VAD heard no speech'))).toBe(true);
+  });
+
+  test('quiet audio Silero VAD opened an utterance on is sent to STT: no loudness gate', async () => {
+    let transcribed = 0;
+    const session = new VoiceSession(
+      { ...initBase, role: 'voice-note' },
+      depsForTest({
+        whisper: {
+          async transcribe() {
+            transcribed += 1;
+            return 'hello';
+          },
+          async close() {},
+        },
+        tts: mockKokoro({ chunks: 1 }),
+        vad: new ScriptedVad(['utterance_start']),
+        capturedAudio: [],
+        binaryFrames: [],
+        reply: 'ok',
+      }),
+    );
+    session.onSessionStart();
+    await session.onMicFrame(new Int16Array(16000).fill(20));
+    await session.finalizeNote();
+    expect(transcribed).toBe(1);
   });
 
   test('injectTranscript routes to the CURRENT focus chat (spec/07 focus-follow)', async () => {
@@ -1278,7 +1302,7 @@ describe('VoiceSession — speak() diag/guard branches', () => {
 
 describe('VoiceSession — utterance ring-buffer overflow (group 14 M3)', () => {
   test('a long utterance without VAD-end slides the window, keeping the tail (keep > 0 branch)', async () => {
-    const vad = new ScriptedVad([]); // never fires an event
+    const vad = new ScriptedVad(['utterance_start']); // never fires an event
     let transcribedSamples = -1;
     const whisper: WhisperBackend = {
       async transcribe(pcm) {
@@ -1311,7 +1335,7 @@ describe('VoiceSession — utterance ring-buffer overflow (group 14 M3)', () => 
   });
 
   test('a single mic frame LARGER than the whole utterance buffer drops the oldest samples (keep <= 0 branch)', async () => {
-    const vad = new ScriptedVad([]);
+    const vad = new ScriptedVad(['utterance_start']);
     let transcribedSamples = -1;
     const whisper: WhisperBackend = {
       async transcribe(pcm) {
@@ -1377,7 +1401,7 @@ describe('VoiceSession — finalizeNote driven by buffered mic audio (not the in
       depsForTest({
         whisper,
         tts: mockKokoro({ chunks: 1 }),
-        vad: new ScriptedVad([]), // no VAD event — the gesture end drives everything
+        vad: new ScriptedVad(['utterance_start']), // Silero opened the utterance; the gesture end commits it
         capturedAudio: [],
         binaryFrames: [],
         reply: 'ok',
@@ -1575,7 +1599,7 @@ describe('VoiceSession — pre-"listening" no-op guards (state === "connecting")
       depsForTest({
         whisper,
         tts: mockKokoro({ chunks: 1 }),
-        vad: new ScriptedVad([]),
+        vad: new ScriptedVad(['utterance_start']),
         capturedAudio: [],
         binaryFrames: [],
         reply: 'ok',

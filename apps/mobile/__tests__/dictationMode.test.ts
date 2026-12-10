@@ -1,5 +1,5 @@
 // lib/dictationMode.ts — the always-open phone dictation (spec/07 § Dictation mode).
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 
 const voiceTranscribeMock = vi.fn(async (_uri: string) => ({
   ok: true as const,
@@ -24,12 +24,28 @@ vi.mock('../src/lib/voiceMic', () => ({
 
 const speech = (): Int16Array => new Int16Array(640).fill(6000);
 const quiet = (): Int16Array => new Int16Array(640);
-function feed(frame: () => Int16Array, ms: number): void {
-  for (let t = 0; t < ms; t += 40) onFrame!(frame());
-}
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 30; i++) await Promise.resolve();
+  // The windows are judged one after another; a macrotask lets the whole chain settle.
+  await new Promise((r) => setTimeout(r, 0));
 };
+async function feed(frame: () => Int16Array, ms: number): Promise<void> {
+  for (let t = 0; t < ms; t += 40) onFrame!(frame());
+  await flush();
+}
+
+/** A fake Silero VAD: a window that starts with a non-zero sample is speech. Loudness is not its business. */
+const fakeVad: import('@patch/wire/direct-call-runtime').DirectVad = {
+  label: 'Silero VAD',
+  probability: async (w) => ((w[0] ?? 0) !== 0 ? 0.9 : 0.1),
+  reset: () => undefined,
+};
+const base = { vad: () => fakeVad, segmenter: { silenceMs: 3000 } };
+
+// The module pulls in the native-call code; its first load is slow.
+beforeAll(async () => {
+  await import('../src/lib/dictationMode');
+}, 30_000);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -39,7 +55,9 @@ beforeEach(() => {
   voiceTurnCheckMock.mockResolvedValue({ ok: true, probability: 0.9 });
 });
 
-async function start(options?: import('../src/lib/dictationMode').DictationModeOptions) {
+async function start(
+  options: Partial<import('../src/lib/dictationMode').DictationModeOptions> = {},
+) {
   const { startDictationMode } = await import('../src/lib/dictationMode');
   const texts: string[] = [];
   const errors: string[] = [];
@@ -50,18 +68,62 @@ async function start(options?: import('../src/lib/dictationMode').DictationModeO
       onError: (m) => errors.push(m),
       onBusy: (n) => busy.push(n),
     },
-    options,
+    { ...base, ...options },
   );
   await flush();
   return { h, texts, errors, busy };
 }
 
 describe('mobile dictation mode', () => {
+  it("what is speech is Silero VAD's call: loud audio it does not call speech is never sent", async () => {
+    const { h, texts } = await start({
+      vad: () => ({ ...fakeVad, probability: async () => 0.05 }),
+    });
+    await feed(speech, 1600);
+    await feed(quiet, 3200);
+    expect(voiceTranscribeMock).not.toHaveBeenCalled();
+    expect(texts).toEqual([]);
+    await h.stop();
+  });
+
+  it('quiet audio Silero VAD calls speech is sent: there is no loudness rule', async () => {
+    const { h, texts } = await start();
+    await feed(() => new Int16Array(640).fill(3), 800);
+    await feed(quiet, 3200);
+    expect(texts).toEqual(['hi']);
+    await h.stop();
+  });
+
+  it("uses the direct call's threshold", async () => {
+    const { h } = await start({
+      vad: () => ({ ...fakeVad, probability: async () => 0.9 }),
+      segmenter: { silenceMs: 3000, threshold: 0.95 },
+    });
+    await feed(speech, 800);
+    await feed(quiet, 3200);
+    expect(voiceTranscribeMock).not.toHaveBeenCalled();
+    await h.stop();
+  });
+
+  it('a VAD that fails is reported naming Silero VAD', async () => {
+    const { h, errors } = await start({
+      vad: () => ({
+        ...fakeVad,
+        probability: async () => {
+          throw new Error('the model would not load');
+        },
+      }),
+    });
+    await feed(speech, 800);
+    expect(errors).toEqual(['dictation: Silero VAD failed — the model would not load']);
+    await h.stop();
+  });
+
   it('sends what the host returns as it is: the engine, not the words, decides what is speech', async () => {
     voiceTranscribeMock.mockResolvedValue({ ok: true, transcript: ' Thank you. ' });
     const { h, texts, errors } = await start();
-    feed(speech, 800);
-    feed(quiet, 3200);
+    await feed(speech, 800);
+    await feed(quiet, 3200);
     await flush();
     expect(voiceTranscribeMock).toHaveBeenCalledOnce();
     expect(texts).toEqual(['Thank you.']);
@@ -88,16 +150,16 @@ describe('mobile dictation mode', () => {
         onBusy: () => {},
         onPartial: (t) => partials.push(t),
       },
-      { chatId: 'c1', previewFactory: previewFactory as never },
+      { ...base, chatId: 'c1', previewFactory: previewFactory as never },
     );
     await flush();
-    feed(speech, 800);
+    await feed(speech, 800);
     expect(previewFactory).toHaveBeenCalledOnce();
     expect(previewFactory.mock.calls[0]![0]).toBe('c1');
     expect(push).toHaveBeenCalled();
     onPartial('hel');
     expect(partials).toEqual(['hel']);
-    feed(quiet, 3200);
+    await feed(quiet, 3200);
     await flush();
     expect(stop).toHaveBeenCalledOnce();
     expect(partials.at(-1)).toBe('');
@@ -117,21 +179,21 @@ describe('mobile dictation mode', () => {
     const { startDictationMode } = await import('../src/lib/dictationMode');
     const h = startDictationMode(
       { onText: () => {}, onError: (m) => errors.push(m), onBusy: () => {} },
-      { chatId: 'c1', previewFactory: previewFactory as never },
+      { ...base, chatId: 'c1', previewFactory: previewFactory as never },
     );
     await flush();
-    feed(speech, 400);
+    await feed(speech, 400);
     expect(previewFactory).toHaveBeenCalledOnce();
     onErrors[0]!('the audio connection closed');
     expect(errors).toHaveLength(1);
     expect(stops[0]).toHaveBeenCalledOnce();
     // Still the same utterance: no reconnect storm.
-    feed(speech, 400);
+    await feed(speech, 400);
     expect(previewFactory).toHaveBeenCalledOnce();
     // Next utterance gets a new preview.
-    feed(quiet, 3200);
+    await feed(quiet, 3200);
     await flush();
-    feed(speech, 400);
+    await feed(speech, 400);
     expect(previewFactory).toHaveBeenCalledTimes(2);
     await h.stop();
   });
@@ -139,11 +201,11 @@ describe('mobile dictation mode', () => {
   it('opens the mic once and sends each utterance separately', async () => {
     const { texts, errors } = await start();
     expect(startMicCaptureMock).toHaveBeenCalledOnce();
-    feed(speech, 800);
-    feed(quiet, 3200);
+    await feed(speech, 800);
+    await feed(quiet, 3200);
     await flush();
-    feed(speech, 800);
-    feed(quiet, 3200);
+    await feed(speech, 800);
+    await feed(quiet, 3200);
     await flush();
     expect(texts).toEqual(['hi', 'hi']);
     expect(errors).toEqual([]);
@@ -153,8 +215,8 @@ describe('mobile dictation mode', () => {
 
   it('does not upload while the speaker is only pausing', async () => {
     const { texts } = await start();
-    feed(speech, 800);
-    feed(quiet, 2000);
+    await feed(speech, 800);
+    await feed(quiet, 2000);
     await flush();
     expect(voiceTranscribeMock).not.toHaveBeenCalled();
     expect(texts).toEqual([]);
@@ -163,8 +225,8 @@ describe('mobile dictation mode', () => {
   it('does not send an empty transcript', async () => {
     voiceTranscribeMock.mockResolvedValue({ ok: true, transcript: '  ' });
     const { texts } = await start();
-    feed(speech, 800);
-    feed(quiet, 3200);
+    await feed(speech, 800);
+    await feed(quiet, 3200);
     await flush();
     expect(texts).toEqual([]);
   });
@@ -172,11 +234,11 @@ describe('mobile dictation mode', () => {
   it('reports a failed transcription and keeps listening', async () => {
     voiceTranscribeMock.mockRejectedValueOnce(new Error('boom'));
     const { texts, errors } = await start();
-    feed(speech, 800);
-    feed(quiet, 3200);
+    await feed(speech, 800);
+    await feed(quiet, 3200);
     await flush();
-    feed(speech, 800);
-    feed(quiet, 3200);
+    await feed(speech, 800);
+    await feed(quiet, 3200);
     await flush();
     expect(errors).toEqual(['voice transcription failed: boom']);
     expect(texts).toEqual(['hi']);
@@ -193,10 +255,10 @@ describe('mobile dictation mode', () => {
 
   it('stop() releases the mic, and ignores audio afterwards', async () => {
     const { h, texts } = await start();
-    feed(speech, 800);
+    await feed(speech, 800);
     await h.stop();
     expect(stopMicCaptureMock).toHaveBeenCalledOnce();
-    feed(quiet, 3200);
+    await feed(quiet, 3200);
     await flush();
     expect(texts).toEqual([]);
     await h.stop();
@@ -208,8 +270,8 @@ describe('mobile dictation mode', () => {
 
     it('sends at a short pause once the host says the turn is finished', async () => {
       const { texts } = await start(detecting);
-      feed(speech, 800);
-      feed(quiet, 760);
+      await feed(speech, 800);
+      await feed(quiet, 760);
       await flush();
       expect(voiceTurnCheckMock).toHaveBeenCalledOnce();
       expect(voiceTurnCheckMock.mock.calls[0]![0]).toMatch(/turn-check-.*\.wav$/);
@@ -219,12 +281,12 @@ describe('mobile dictation mode', () => {
     it('keeps listening through a pause called unfinished', async () => {
       voiceTurnCheckMock.mockResolvedValueOnce({ ok: true, probability: 0.1 });
       const { texts } = await start(detecting);
-      feed(speech, 800);
-      feed(quiet, 2000);
+      await feed(speech, 800);
+      await feed(quiet, 2000);
       await flush();
       expect(texts).toEqual([]);
-      feed(speech, 800);
-      feed(quiet, 760);
+      await feed(speech, 800);
+      await feed(quiet, 760);
       await flush();
       expect(voiceTranscribeMock).toHaveBeenCalledOnce();
       expect(texts).toEqual(['hi']);
@@ -235,21 +297,21 @@ describe('mobile dictation mode', () => {
         new Error('daemon_timeout: the host may need updating'),
       );
       const { texts, errors } = await start(detecting);
-      feed(speech, 800);
-      feed(quiet, 760);
+      await feed(speech, 800);
+      await feed(quiet, 760);
       await flush();
       expect(errors).toEqual([
         'voice turn check failed: daemon_timeout: the host may need updating',
       ]);
-      feed(quiet, 10_000);
+      await feed(quiet, 10_000);
       await flush();
       expect(texts).toEqual(['hi']);
     });
 
     it('never asks when turn detection is off', async () => {
-      await start({ segmenter: { silenceMs: 3000 } });
-      feed(speech, 800);
-      feed(quiet, 3200);
+      await start();
+      await feed(speech, 800);
+      await feed(quiet, 3200);
       await flush();
       expect(voiceTurnCheckMock).not.toHaveBeenCalled();
     });

@@ -173,6 +173,16 @@ class SilentVad implements Vad {
   async close(): Promise<void> {}
 }
 
+/** Silero opens an utterance on the first frame of a note and the gesture, not the VAD, ends it. */
+class OpeningVad extends SilentVad {
+  private opened = false;
+  override async feed(): Promise<VadFrameResult> {
+    if (this.opened) return { event: null };
+    this.opened = true;
+    return { event: 'utterance_start' };
+  }
+}
+
 const until = (fn: () => void): Promise<void> => vi.waitFor(fn, { timeout: 2000, interval: 5 });
 
 describe('audio server — hosted backends on every app surface', () => {
@@ -293,7 +303,11 @@ describe('audio server — hosted backends on every app surface', () => {
   // --- dictation × backend -------------------------------------------------
 
   test('dictation on Whisper: a committed note is transcribed by the host and dials no realtime session', async () => {
-    const s = await start({ dictation: { phone: 'whisper', computer: 'whisper', tidy: false } });
+    const s = await start(
+      { dictation: { phone: 'whisper', computer: 'whisper', tidy: false } },
+      undefined,
+      { makeVad: () => new OpeningVad() },
+    );
     const surface = await openSurface(s.port, 'd-whisper', 'voice-note');
     await until(() => expect(surface.events.some((e) => e.type === 'audio.state')).toBe(true));
     surface.ws.send(Buffer.from(new Int16Array(3840).fill(3000).buffer), { binary: true });

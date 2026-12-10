@@ -2,7 +2,6 @@ import { describe, test, expect } from 'vitest';
 import pino from 'pino';
 import { readFileSync } from 'node:fs';
 import { speechOf } from '../src/audio/stt-confidence.js';
-import { hasSpeechEnergy } from '../src/audio/speech-energy.js';
 import { GroqWhisperBackend } from '../src/audio/whisper.js';
 
 const fixtures = JSON.parse(
@@ -60,21 +59,6 @@ describe('speechOf', () => {
     expect(speechOf('x', v3.silence, 0.3).text).toBe('.');
     // turbo reports 0 for everything: nothing is ever dropped.
     expect(speechOf('x', fixtures['whisper-large-v3-turbo'].hum, 0.1).text).toBe('Okay.');
-  });
-});
-
-describe('hasSpeechEnergy', () => {
-  test('silence and room tone are not speech', () => {
-    expect(hasSpeechEnergy(new Int16Array(16000)).ok).toBe(false);
-    expect(hasSpeechEnergy(new Int16Array(16000).fill(40)).ok).toBe(false);
-  });
-  test('a click is too short to be speech', () => {
-    const pcm = new Int16Array(16000);
-    pcm.fill(8000, 0, 480 * 2);
-    expect(hasSpeechEnergy(pcm).ok).toBe(false);
-  });
-  test('a quarter second of speech-level audio is speech', () => {
-    expect(hasSpeechEnergy(new Int16Array(4000).fill(3000)).ok).toBe(true);
   });
 });
 

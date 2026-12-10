@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { fakeMicScript } from './support/fakeMic.js';
+import { fakeSilero } from './support/fakeSilero.js';
 
 // Real-browser e2e for dictation mode (spec/07 § Dictation mode): right-click
 // the mic → Keep dictating and it stays open; once the speaker has finished,
@@ -68,6 +69,7 @@ test.describe('composer dictation mode', () => {
   }) => {
     test.setTimeout(60_000);
     await page.addInitScript(TONE_THEN_SILENCE);
+    await fakeSilero(page);
     const transcribed = countTranscribes(page);
     await open(page, { dictationPauseSeconds: 3, dictationTurnDetection: false });
 
@@ -100,6 +102,7 @@ test.describe('composer dictation mode', () => {
   test('a shorter pause set in Settings sends sooner', async ({ page }) => {
     test.setTimeout(30_000);
     await page.addInitScript(TONE_THEN_SILENCE);
+    await fakeSilero(page);
     const transcribed = countTranscribes(page, 'quick one');
     await open(page, { dictationPauseSeconds: 1, dictationTurnDetection: false });
     await keepDictating(page);
@@ -112,6 +115,7 @@ test.describe('composer dictation mode', () => {
   test('with turn detection, a finished turn sends at the first short pause', async ({ page }) => {
     test.setTimeout(30_000);
     await page.addInitScript(TONE_THEN_SILENCE);
+    await fakeSilero(page);
     const transcribed = countTranscribes(page, 'finished thought');
     let checks = 0;
     await page.route('**/api/voice/turn-check*', (r) => {
@@ -133,6 +137,7 @@ test.describe('composer dictation mode', () => {
   test('a failed turn check is shown, and the long pause still sends', async ({ page }) => {
     test.setTimeout(30_000);
     await page.addInitScript(TONE_THEN_SILENCE);
+    await fakeSilero(page);
     const transcribed = countTranscribes(page);
     await page.route('**/api/voice/turn-check*', (r) =>
       r.fulfill({

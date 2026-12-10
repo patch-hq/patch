@@ -6,7 +6,7 @@
 
 import { describe, test, expect, vi } from 'vitest';
 
-/** A mic frame with real speech energy: 240 ms at a steady level, enough to be sent to STT. */
+/** A mic frame of steady loud audio. */
 const speechFrame = (samples = 3840): Int16Array => new Int16Array(samples).fill(3000);
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';

@@ -29,6 +29,8 @@ export interface VadSegmenterOptions {
   minSpeechMs?: number;
   /** This much quiet after speech ends the turn whatever the caller said. */
   turnEndQuietMs?: number;
+  /** The quiet after speech at which `onPause` first fires. Default `MIN_SILENCE_MS`; Infinity never asks. */
+  pauseMs?: number;
   /**
    * Silero has stopped hearing speech (`MIN_SILENCE_MS` of quiet after it).
    * Fires at the stop with the utterance so far, and again with `final` at
@@ -56,6 +58,8 @@ export interface VadSegmenter {
   readonly speaking: boolean;
   /** How long the model has called this utterance speech so far, in ms. */
   readonly voicedMs: number;
+  /** The audio of the utterance so far (empty when none is running). */
+  audio(): Int16Array;
   /** End the utterance now, unless speech has been heard since the pause numbered `seq`. */
   cut(seq: number): Utterance | null;
   /** End the utterance now whatever came before (null if it was not speech). */
@@ -79,6 +83,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   const w = SILERO_WINDOW_MS;
   const minSpeechWindows = Math.ceil((opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS) / w);
   const minSilenceWindows = Math.ceil(MIN_SILENCE_MS / w);
+  const pauseWindows = Math.ceil((opts.pauseMs ?? MIN_SILENCE_MS) / w);
   const turnEndWindows = Math.ceil((opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS) / w);
   const padWindows = Math.ceil(SPEECH_PAD_MS / w);
 
@@ -111,6 +116,9 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
     },
     get voicedMs(): number {
       return voiced * w;
+    },
+    audio() {
+      return concat(chunks);
     },
     cut(seq) {
       if (!confirmed || seq !== heard) return null;
@@ -145,7 +153,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
         reset();
         return;
       }
-      if (confirmed && !paused && quiet >= minSilenceWindows) {
+      if (confirmed && !paused && quiet >= pauseWindows) {
         paused = true;
         opts.onPause(concat(chunks), heard, false);
       }

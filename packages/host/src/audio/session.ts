@@ -19,7 +19,6 @@ import type { LiveTranscriptStream, WhisperBackend } from './whisper.js';
 import type { TtsSpeaker, TtsSynthesis } from './tts.js';
 import { DEFAULT_ADDRESS_WORD, isAddressed, modeRequiresAddress } from '@patch/wire/audio';
 import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
-import { hasSpeechEnergy } from './speech-energy.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
 import { FollowUpWindow } from './follow-up.js';
 import { GROQ_MIN_BILLED_SECONDS, type EngineCosting, type SttUsage } from './voiceCost.js';
@@ -474,6 +473,7 @@ export class VoiceSession implements VoiceSessionLike {
         this.notePhraseOpen = true;
       }
       this.utteranceLen = 0;
+      this.heardSpeech = true;
       this.resetPartials();
       this.openLiveStream();
     }
@@ -718,6 +718,9 @@ export class VoiceSession implements VoiceSessionLike {
     return true;
   }
 
+  /** Silero VAD has opened an utterance since the last turn was transcribed. */
+  private heardSpeech = false;
+
   /** True once a turn has been committed in this session (voice-note guard). */
   private committedOnce = false;
 
@@ -738,12 +741,13 @@ export class VoiceSession implements VoiceSessionLike {
     this.resetPartials();
     this.closeLiveStream();
     // Whisper invents words ("Thank you.") for audio with no speech in it, so audio
-    // that never held enough speech is not sent at all.
-    const energy = hasSpeechEnergy(merged);
-    if (!energy.ok) {
+    // Silero VAD never opened an utterance on is not sent at all.
+    const heard = this.heardSpeech;
+    this.heardSpeech = false;
+    if (!heard) {
       this.deps.logger.warn(
-        { sessionId: this.init.sessionId, samples: merged.length, ...energy },
-        'voice-session: utterance held no real speech energy; not sent to STT',
+        { sessionId: this.init.sessionId, samples: merged.length },
+        'voice-session: Silero VAD heard no speech in the utterance; not sent to STT',
       );
       await this.processTranscript('', undefined);
       return;

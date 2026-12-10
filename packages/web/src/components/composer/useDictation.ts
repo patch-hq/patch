@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { errorCopy } from '@patch/wire';
+import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
 import { api } from '../../api/rest.js';
 import { appendWords, appendToDraft } from '../../lib/composerDraftText.js';
 import { insertDictation } from '../../lib/dictationInsert.js';
@@ -356,7 +357,7 @@ export function useDictation({
       {
         transcribe: (c: Blob) => api.voiceTranscribe(c),
         ...(prefs.dictationTurnDetection ? { turnCheck: (c: Blob) => api.voiceTurnCheck(c) } : {}),
-        segmenter: { silenceMs: prefs.dictationPauseSeconds * 1000 },
+        segmenter: dictationSpeechSettings(prefs),
         openPreview: (pcb: DictationPreviewCallbacks) =>
           (previewFactory ?? startDictationPreview)(chatId, pcb),
       },

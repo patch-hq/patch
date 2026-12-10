@@ -931,15 +931,18 @@ describe('audio WSS server', () => {
     expect(c2.reason.length).toBeGreaterThan(0);
   });
 
-  test('voice-NOTE commits exactly one turn on session_end{committed} even when VAD never fires (G5-1)', async () => {
+  test('voice-NOTE commits exactly one turn on session_end{committed} even when VAD never ends the utterance (G5-1)', async () => {
     // A press-and-hold voice note is a SINGLE explicit utterance bounded by the
     // gesture: the release IS the end-of-utterance, NOT VAD silence. Use a VAD
-    // that NEVER emits utterance_start/end so the ONLY way a turn can commit is
-    // the session_end{committed} finalize path.
+    // that opens an utterance but NEVER emits utterance_end so the ONLY way a
+    // turn can commit is the session_end{committed} finalize path.
     const submitted: { chatId: string }[] = [];
     class SilentVad implements Vad {
+      private opened = false;
       async feed(): Promise<VadFrameResult> {
-        return { event: null };
+        if (this.opened) return { event: null };
+        this.opened = true;
+        return { event: 'utterance_start' };
       }
       reset(): void {}
     }
@@ -1002,8 +1005,11 @@ describe('audio WSS server', () => {
   test('voice-NOTE session_end{cancelled} commits NOTHING (Esc / abort)', async () => {
     const submitted: string[] = [];
     class SilentVad implements Vad {
+      private opened = false;
       async feed(): Promise<VadFrameResult> {
-        return { event: null };
+        if (this.opened) return { event: null };
+        this.opened = true;
+        return { event: 'utterance_start' };
       }
       reset(): void {}
     }
