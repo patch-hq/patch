@@ -15,6 +15,7 @@ import { PatchWs, resetWs } from '../src/api/ws';
 import { saveCredential, loadCredential, clearCredential } from '../src/lib/credential';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
+import { RENEWAL_PROTOCOL } from '@patch/wire';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 
 // Renewal is its own module (renewCredential.test.ts); here only its outcome matters.
@@ -24,9 +25,13 @@ const renewal = vi.hoisted(() => ({
     | { kind: 'refused'; reason: string }
     | { kind: 'failed'; reason: string },
   calls: 0,
+  keyFor: [] as (number | undefined)[],
 }));
 vi.mock('../src/lib/renewCredential', () => ({
-  SESSION_EXPIRED: 'session expired',
+  ensureDeviceKey: async (protocol: number | undefined) => {
+    renewal.keyFor.push(protocol);
+    return false;
+  },
   renewCredential: async () => {
     renewal.calls++;
     if (renewal.next.kind === 'renewed') saveCredential('renewed.b.c');
@@ -37,6 +42,8 @@ vi.mock('../src/lib/renewCredential', () => ({
 beforeEach(() => {
   renewal.next = { kind: 'renewed' };
   renewal.calls = 0;
+  renewal.keyFor = [];
+  useUiStore.setState({ errors: [] });
   installFakeWebSocket();
   vi.useFakeTimers();
   saveCredential('a.b.c');
@@ -123,7 +130,11 @@ describe('a 4401 that is not a revocation', () => {
     connect();
     const before = FakeWebSocket.instances.length;
     FakeWebSocket.last().emitMessage(
-      JSON.stringify({ type: 'auth.expired', reason: 'credential expired' }),
+      JSON.stringify({
+        type: 'auth.expired',
+        reason: 'credential expired',
+        protocol: RENEWAL_PROTOCOL,
+      }),
     );
     FakeWebSocket.last().emitClose(4401, 'credential expired');
     expect(usePresenceStore.getState().connection).toBe('reconnecting');
@@ -150,11 +161,46 @@ describe('a 4401 that is not a revocation', () => {
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
     expect(usePresenceStore.getState().authRejected).toBe('session expired');
     expect(loadCredential()).toBeNull();
-    // The toast says it in the same words as the pairing screen.
-    expect(useUiStore.getState().errors.map((e) => [e.message, e.detail])).toContainEqual([
-      'Signed out',
-      'Its sign-in ran out and could not be renewed.',
-    ]);
+    // Said once, on the pairing screen it lands on, not again in a toast.
+    expect(useUiStore.getState().errors.map((e) => e.message)).not.toContain('Signed out');
+  });
+
+  // A phone that updates before its server. Renewal used to 404 and sign it out.
+  it('keeps the pairing and says the server needs updating when it is too old to renew', async () => {
+    connect();
+    const before = FakeWebSocket.instances.length;
+    FakeWebSocket.last().emitMessage(
+      JSON.stringify({ type: 'auth.expired', reason: 'credential expired' }),
+    );
+    FakeWebSocket.last().emitClose(4401, 'credential expired');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(renewal.calls).toBe(0);
+    expect(loadCredential()).toBe('a.b.c');
+    expect(usePresenceStore.getState().authRejected).toBeNull();
+    expect(usePresenceStore.getState().connection).toBe('offline');
+    const said = useUiStore.getState().errors.map((e) => [e.message, e.detail]);
+    expect(said).toHaveLength(1);
+    expect(said[0]![0]).toBe('Server out of date');
+    expect(said[0]![1]).toMatch(
+      /too old to renew.*Update the Patch server; the phone stays linked/,
+    );
+    // It dials again, slowly, so an updated server is picked up.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeWebSocket.instances.length).toBe(before + 1);
+  });
+
+  it("asks to bind its device key on every greeting, with the server's protocol", () => {
+    connect();
+    FakeWebSocket.last().emitMessage(
+      JSON.stringify({
+        type: 'auth.ok',
+        accountId: 'a',
+        surfaceId: 's',
+        hosts: [],
+        protocol: RENEWAL_PROTOCOL,
+      }),
+    );
+    expect(renewal.keyFor).toEqual([RENEWAL_PROTOCOL]);
   });
 
   it('keeps the pairing and tries again when the renewal gets no answer', async () => {

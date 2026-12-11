@@ -5,6 +5,7 @@ import {
   CLOSE_CLIENT_TOO_OLD,
   encode,
   MIN_SURFACE_PROTOCOL,
+  WIRE_PROTOCOL_VERSION,
   type WireEvent,
 } from '@patch/wire';
 import { CredentialExpiredError, isDeviceSurfaceKind, verifySurfaceCredential } from '@patch/auth';
@@ -78,7 +79,14 @@ export async function authenticate(
         { err: err.message, clientType: hello.clientType, clientVersion: hello.clientVersion },
         'hello rejected: credential expired',
       );
-      socket.send(encode({ type: 'auth.expired', reason: AUTH_CLOSE_REASONS.expired }));
+      // The protocol says this server renews it (spec/10 § Renewal).
+      socket.send(
+        encode({
+          type: 'auth.expired',
+          reason: AUTH_CLOSE_REASONS.expired,
+          protocol: WIRE_PROTOCOL_VERSION,
+        }),
+      );
       serverClose(socket, CLOSE_AUTH_FAILED, AUTH_CLOSE_REASONS.expired);
       return null;
     }

@@ -6,6 +6,7 @@
     "ack:chatId": {"kind":"string","optional":true},
     "ack:seq": {"kind":"number"},
     "auth.expired:": {"kind":"event"},
+    "auth.expired:protocol": {"kind":"number","optional":true},
     "auth.expired:reason": {"kind":"string"},
     "auth.ok:": {"kind":"event"},
     "auth.ok:accountFeed": {"kind":"literal:true","optional":true},

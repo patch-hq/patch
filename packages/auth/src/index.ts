@@ -32,8 +32,12 @@ export {
 } from './daemon-key.js';
 
 export {
+  bindDeviceKey,
   renewSurfaceCredential,
   RENEWAL_PROOF_WINDOW_SECONDS,
+  type BindDeviceKeyOptions,
+  type BindDeviceKeyResult,
+  type DeviceKeyRefusal,
   type RenewalRefusal,
   type RenewalResult,
   type RenewSurfaceCredentialOptions,

@@ -1,5 +1,11 @@
 import type { FastifyReply, FastifyRequest, RouteGenericInterface } from 'fastify';
-import { verifyDaemonKey, verifySurfaceCredential, type SurfaceKind } from '@patch/auth';
+import {
+  CredentialExpiredError,
+  verifyDaemonKey,
+  verifySurfaceCredential,
+  type SurfaceKind,
+} from '@patch/auth';
+import { AUTH_CLOSE_REASONS } from '@patch/wire';
 import type { Registry } from '../registry.js';
 
 export interface AuthedCaller {
@@ -10,11 +16,15 @@ export interface AuthedCaller {
   issuedAt: number;
 }
 
-/** The caller behind a request's bearer credential, or null when it is missing, invalid or revoked. */
+/**
+ * The caller behind a request's bearer credential; `expired` when it is a
+ * genuine credential past its `exp` (the surface renews it, spec/10 § Renewal);
+ * null when it is missing, invalid or revoked.
+ */
 export async function authenticate(
   req: FastifyRequest,
   registry: Registry,
-): Promise<AuthedCaller | null> {
+): Promise<AuthedCaller | 'expired' | null> {
   const account = registry.getAccount();
   const header = req.headers.authorization;
   if (!account || !header?.startsWith('Bearer ')) return null;
@@ -23,8 +33,8 @@ export async function authenticate(
     claims = await verifySurfaceCredential(header.slice('Bearer '.length).trim(), {
       userPublicKey: account.userPublicKey,
     });
-  } catch {
-    return null;
+  } catch (err) {
+    return err instanceof CredentialExpiredError ? 'expired' : null;
   }
   if (registry.isRevoked(claims.surface_id)) return null;
   return {
@@ -36,9 +46,13 @@ export async function authenticate(
   };
 }
 
-/** Sends the 401 every authenticated route answers with. */
-export function replyUnauthenticated(reply: FastifyReply): FastifyReply {
-  return reply.code(401).send({ error: 'unauthenticated' });
+/**
+ * Sends the 401 every authenticated route answers with. An expired credential
+ * is named (`credential expired`, the same words as the socket's 4401) so a
+ * surface renews it rather than signing out.
+ */
+export function replyUnauthenticated(reply: FastifyReply, expired = false): FastifyReply {
+  return reply.code(401).send({ error: expired ? AUTH_CLOSE_REASONS.expired : 'unauthenticated' });
 }
 
 /** Route handler that runs only for an authenticated caller; anyone else gets the 401. */
@@ -48,7 +62,7 @@ export function authed<R extends RouteGenericInterface = RouteGenericInterface>(
 ): (req: FastifyRequest<R>, reply: FastifyReply) => Promise<unknown> {
   return async (req, reply) => {
     const auth = await authenticate(req, registry);
-    if (!auth) return replyUnauthenticated(reply);
+    if (auth === null || auth === 'expired') return replyUnauthenticated(reply, auth === 'expired');
     return handler(req, reply, auth);
   };
 }

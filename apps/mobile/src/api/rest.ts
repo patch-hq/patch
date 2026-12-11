@@ -992,6 +992,10 @@ export const api = {
   // proved with the device key it paired with. 403 is final: pair again.
   renewCredential: (body: { credential: string; at: number; signature: string }) =>
     request<{ credential: string }>('/api/auth/renew', { method: 'POST', body }),
+  // Bind this phone's live credential to its device key, so it renews when it
+  // runs out (spec/10 § Renewal). Authenticated with the credential itself.
+  registerDeviceKey: (body: { publicKey: string; at: number; signature: string }) =>
+    request<{ credential: string }>('/api/auth/device-key', { method: 'POST', body }),
   pairComplete: (body: {
     nonce: string;
     devicePublicKey: string;

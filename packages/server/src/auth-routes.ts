@@ -11,6 +11,7 @@ import {
   mintSurfaceCredential,
   mintDaemonKey,
   renewSurfaceCredential,
+  bindDeviceKey,
   InMemoryPairingNonceStore,
   CredentialBindingError,
   isDeviceSurfaceKind,
@@ -718,6 +719,47 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       deps.logger.info({ surfaceId: result.surfaceId }, 'surface credential renewed');
       return reply.code(200).send({ credential: result.credential });
     },
+  );
+
+  // ---- POST /api/auth/device-key ----
+  // Bind the caller's live credential to its device key, so it can be renewed
+  // when it runs out (spec/10 § Renewal). Every surface whose credential is not
+  // bound to a key it holds calls this once it is connected: an account's first
+  // device, a credential link, sign-in by approval, a desktop join. Authenticated
+  // with the credential itself; the body proves the caller holds the key.
+  const DeviceKeyBody = z.object({
+    publicKey: z.string().refine(isValidEd25519PublicKey, 'not an Ed25519 public key'),
+    at: z.number().int(),
+    signature: z.string().min(1),
+  });
+  app.post(
+    '/api/auth/device-key',
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    authed(deps.registry, async (req, reply, auth) => {
+      const parsed = DeviceKeyBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const accountPrivateKey = deps.registry.getAccountPrivateKey();
+      const account = deps.registry.getAccount();
+      if (!account || !accountPrivateKey) return reply.code(403).send({ error: 'no account' });
+      const result = await bindDeviceKey({
+        ...parsed.data,
+        credential: (req.headers.authorization ?? '').slice('Bearer '.length).trim(),
+        userPublicKey: account.userPublicKey,
+        userPrivateKey: accountPrivateKey,
+        now: Math.floor(now() / 1000),
+      });
+      if (!result.ok) {
+        deps.logger.warn(
+          { surfaceId: auth.surfaceId, reason: result.reason },
+          'device key refused',
+        );
+        return reply.code(403).send({ error: result.reason });
+      }
+      deps.logger.info({ surfaceId: result.surfaceId }, 'device key bound');
+      return reply.code(200).send({ credential: result.credential });
+    }),
   );
 
   // ---- POST /api/auth/pair/code ----

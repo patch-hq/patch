@@ -907,13 +907,15 @@ describe('PatchWs dispatch — auth events', () => {
     expect(heard).toEqual(['manual revoke']);
   });
 
-  it('auth.expired pushes a non-destructive notice toast', async () => {
+  it('auth.expired says nothing and signs nothing out: the close that follows renews it', async () => {
+    const heard: string[] = [];
+    window.addEventListener('patch:credential-rejected', (e) =>
+      heard.push((e as CustomEvent<string>).detail),
+    );
     const { fake } = await connectAndOpen();
-    fake.receive({ type: 'auth.expired', reason: 'ttl' });
-    expect(useUiStore.getState().errors[0]).toMatchObject({
-      message: 'Session expired',
-      detail: 'ttl',
-    });
+    fake.receive({ type: 'auth.expired', reason: 'credential expired', protocol: 12 });
+    expect(useUiStore.getState().errors).toEqual([]);
+    expect(heard).toEqual([]);
   });
 });
 

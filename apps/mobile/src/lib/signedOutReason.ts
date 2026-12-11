@@ -1,4 +1,4 @@
-import { SESSION_EXPIRED } from './renewCredential';
+import { SESSION_EXPIRED } from '@patch/wire';
 
 /**
  * Why this phone was signed out, in words, for each reason that can reach this
