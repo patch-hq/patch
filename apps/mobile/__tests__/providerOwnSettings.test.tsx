@@ -14,7 +14,6 @@ import {
 import { ProviderSettingsPage } from '../src/components/settings/ProviderSettingsSection';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { api } from '../src/api/rest';
 import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
