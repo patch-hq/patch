@@ -2779,7 +2779,17 @@ describe('src/index.ts main() — full host boot', () => {
     const mockSdk = boot.ready.sdkBackend as unknown as {
       enqueue(events: Array<Record<string, unknown>>): void;
       lastOptions(): { accountId?: string } | undefined;
+      run(o: { accountId?: string }): AsyncIterable<unknown>;
     };
+    // The title run shares the backend and carries no account, so it can land
+    // after a turn and overwrite lastOptions(); track only runs that name one.
+    const accountsSeen: string[] = [];
+    const runOnBackend = mockSdk.run.bind(mockSdk);
+    mockSdk.run = (o) => {
+      if (o.accountId !== undefined) accountsSeen.push(o.accountId);
+      return runOnBackend(o);
+    };
+    const lastAccount = (): string | undefined => accountsSeen.at(-1);
     const turn = async (): Promise<void> => {
       mockSdk.enqueue([{ type: 'assistant', content: 'Title' }]);
       mockSdk.enqueue([{ type: 'assistant', content: 'hi' }]);
@@ -2811,15 +2821,15 @@ describe('src/index.ts main() — full host boot', () => {
 
       // Priority: the first connected key.
       await turn();
-      await vi.waitFor(() => expect(mockSdk.lastOptions()?.accountId).toBe('acct-b'));
+      await vi.waitFor(() => expect(lastAccount()).toBe('acct-b'));
 
       // Round robin: the next turn starts on the next connected key.
       boot.fakeServer.send(snapshot(2, 'round-robin'));
       await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === 2);
       await turn();
-      await vi.waitFor(() => expect(mockSdk.lastOptions()?.accountId).toBe('acct-b'));
+      await vi.waitFor(() => expect(lastAccount()).toBe('acct-b'));
       await turn();
-      await vi.waitFor(() => expect(mockSdk.lastOptions()?.accountId).toBe('acct-a'));
+      await vi.waitFor(() => expect(lastAccount()).toBe('acct-a'));
 
       // A chat naming a preferred account starts there; one naming an account
       // this host does not hold is refused, named.
@@ -2834,7 +2844,7 @@ describe('src/index.ts main() — full host boot', () => {
         chatId: 'chat-preferred',
         preferredAccountId: 'acct-a',
       });
-      await vi.waitFor(() => expect(mockSdk.lastOptions()?.accountId).toBe('acct-a'));
+      await vi.waitFor(() => expect(lastAccount()).toBe('acct-a'));
       boot.fakeServer.send({
         type: 'chat.spawn_request',
         hostId: 'd1',
