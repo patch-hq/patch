@@ -1,6 +1,6 @@
 // Settings → Updates (spec/11 § Mobile OTA, § Version reporting). Says whether
-// Patch is up to date, with one action when it is not, a manual check and when it
-// last ran. Versions and per-layer detail are deliberately not shown. The
+// Patch is up to date, with one action when it is not, what this phone and each
+// host runs, a manual check and when it last ran. The
 // Settings list puts a pip on Updates whenever something is behind
 // (useUpdatesBehind).
 //
@@ -13,10 +13,12 @@
 // genuinely current: that build is INSTALLED in place, from here.
 
 import React from 'react';
+import * as Application from 'expo-application';
 import * as Updates from 'expo-updates';
 import { useUpdates } from 'expo-updates';
 import { describeStuckUpdate, type VersionReport } from '@patch/wire';
 import { api } from '../../api/rest';
+import { mobileBuildInfo } from '../../lib/buildInfo';
 import { getLastCheckedAt, runUpdateCheck, type UpdateCheckResult } from '../../lib/updateCheck';
 import { installApk, useApkInstallStore } from '../../lib/apkInstall';
 import { refreshPublishedApk, usePublishedApkStore } from '../../lib/publishedApk';
@@ -35,6 +37,7 @@ import {
   exitLogText,
   noteIntentionalRestart,
   readExitLog,
+  runningSince,
   setTelemetryEnabled,
   telemetryEnabled,
 } from '../../lib/exitLog';
@@ -219,6 +222,10 @@ export function UpdatesPage(): React.ReactElement {
         ) : null}
       </SettingsSection>
 
+      <SettingsSection testID="version-phone">
+        <PhoneRow />
+      </SettingsSection>
+
       {sortedHosts(hosts).length > 0 ? (
         <SettingsSection testID="version-hosts" title="Hosts">
           {sortedHosts(hosts).map((h) => (
@@ -255,6 +262,25 @@ export function UpdatesPage(): React.ReactElement {
       </SettingsSection>
       <ExitLogSection />
     </SettingsPage>
+  );
+}
+
+/** The JS bundle this phone runs, the APK under it, and when it last changed. */
+function PhoneRow(): React.ReactElement {
+  const since = runningSince();
+  const apk = Application.nativeApplicationVersion;
+  return (
+    <Row
+      title="This phone"
+      subtitle={[
+        apk ? `App ${apk}` : null,
+        since !== null ? `Updated ${formatWhen(new Date(since).toISOString())}` : null,
+      ]
+        .filter((s) => s !== null)
+        .join(' · ')}
+      testID="version-phone-row"
+      right={<RowValue>{mobileBuildInfo().version}</RowValue>}
+    />
   );
 }
 

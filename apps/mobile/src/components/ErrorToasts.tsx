@@ -3,8 +3,8 @@
 // it reads as a dead no-op.
 //
 // Rendered once at the root layout, above every screen and overlay, pinned to the top below the status bar so a toast
-// never covers the composer. Each toast is a level icon, a bold title, an optional detail line, an optional action and
-// a × to dismiss. An error stays until it is dismissed; info and ok leave by themselves after a few seconds, and wait
+// never covers the composer. Each toast is a level icon, a bold title, an optional detail (two lines; a tap on the toast
+// opens it in full), an optional action and a × to dismiss. An error stays until it is dismissed; info and ok leave by themselves after a few seconds, and wait
 // while a finger is on them. A success has no ×. Up to three show at once; older ones wait behind.
 
 import React from 'react';
@@ -45,6 +45,7 @@ function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
   const colors = useTheme();
   const dismiss = useUiStore((s) => s.dismissError);
   const [paused, setPaused] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
   const left = React.useRef(TOAST_TTL_MS);
   const startedAt = React.useRef(0);
   const transient = e.level !== 'error';
@@ -88,7 +89,14 @@ function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
       }}
     >
       <Icon size={20} color={tone} testID={`toast-icon-${e.level}`} />
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <Pressable
+        testID="toast-body"
+        accessibilityRole={e.detail ? 'button' : undefined}
+        accessibilityState={e.detail ? { expanded: open } : undefined}
+        disabled={!e.detail}
+        onPress={() => setOpen((o) => !o)}
+        style={{ flex: 1, minWidth: 0 }}
+      >
         <Text
           testID="toast-title"
           style={{
@@ -103,13 +111,13 @@ function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
         {e.detail ? (
           <Text
             testID="toast-detail"
-            numberOfLines={1}
+            numberOfLines={open ? undefined : 2}
             style={{ color: colors.ink3, fontSize: 14 }}
           >
             {e.detail}
           </Text>
         ) : null}
-      </View>
+      </Pressable>
       {e.action ? (
         <Pressable
           testID="toast-action"

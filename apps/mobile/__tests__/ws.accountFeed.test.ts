@@ -8,8 +8,16 @@ import { PatchWs, resetWs } from '../src/api/ws';
 import { saveCredential, store } from '../src/lib/credential';
 import { useChatStore } from '../src/stores/chatStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
-const authOk = { type: 'auth.ok', accountId: 'a', surfaceId: 's', hosts: [], accountFeed: true };
+const authOk = {
+  type: 'auth.ok',
+  protocol: WIRE_PROTOCOL_VERSION,
+  accountId: 'a',
+  surfaceId: 's',
+  hosts: [],
+  accountFeed: true,
+};
 const msg = (chatId: string, seq: number) => ({
   type: 'chat.message',
   chatId,

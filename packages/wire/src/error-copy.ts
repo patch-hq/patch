@@ -123,6 +123,7 @@ const TITLES = {
   hostRefused: 'Host refused',
   hostNotFound: 'Host not found',
   versionMismatch: 'Versions out of step',
+  serverTooOld: 'Server out of date',
   notSignedIn: 'Not signed in',
   signedOut: 'Signed out',
   sessionExpired: 'Session expired',

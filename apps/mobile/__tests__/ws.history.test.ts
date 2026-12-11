@@ -10,8 +10,16 @@ import { CHAT_WINDOW, resetChatWindows } from '../src/lib/chatWindow';
 import { __resetPendingForTests, heldSpan, loadTranscript } from '../src/lib/transcriptCache';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
-const authOk = { type: 'auth.ok', accountId: 'a', surfaceId: 's', hosts: [], accountFeed: true };
+const authOk = {
+  type: 'auth.ok',
+  protocol: WIRE_PROTOCOL_VERSION,
+  accountId: 'a',
+  surfaceId: 's',
+  hosts: [],
+  accountFeed: true,
+};
 const msg = (chatId: string, seq: number) => ({
   type: 'chat.message',
   chatId,

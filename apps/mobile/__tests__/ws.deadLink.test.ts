@@ -14,6 +14,7 @@ import { saveCredential } from '../src/lib/credential';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
 beforeEach(() => {
   installFakeWebSocket();
@@ -31,7 +32,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const authOk = JSON.stringify({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 's' });
+const authOk = JSON.stringify({
+  type: 'auth.ok',
+  protocol: WIRE_PROTOCOL_VERSION,
+  hosts: [],
+  accountId: 'a',
+  surfaceId: 's',
+});
 const ack = JSON.stringify({ type: 'surface.heartbeat_ack' });
 
 describe('dead-link watchdog', () => {

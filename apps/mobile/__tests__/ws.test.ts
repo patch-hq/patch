@@ -4,7 +4,7 @@
 // the FakeWebSocket test double (installed as `global.WebSocket`) so every
 // scenario is driven deterministically without a real socket.
 
-import { RESTART_WINDOW_MS } from '@patch/wire';
+import { RESTART_WINDOW_MS, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AppState, __emitAppStateChange } from 'react-native';
 import {
@@ -156,6 +156,7 @@ describe('connect() / openOnce()', () => {
     sock.emitMessage(
       JSON.stringify({
         type: 'auth.ok',
+        protocol: WIRE_PROTOCOL_VERSION,
         hosts: [],
         accountId: 'a',
         surfaceId: 's',
@@ -573,7 +574,13 @@ describe('message dispatch', () => {
   it('auth.ok sets identity', () => {
     const sock = open();
     sock.emitMessage(
-      JSON.stringify({ type: 'auth.ok', hosts: [], accountId: 'acc1', surfaceId: 'surf1' }),
+      JSON.stringify({
+        type: 'auth.ok',
+        protocol: WIRE_PROTOCOL_VERSION,
+        hosts: [],
+        accountId: 'acc1',
+        surfaceId: 'surf1',
+      }),
     );
     expect(usePresenceStore.getState().accountId).toBe('acc1');
     expect(usePresenceStore.getState().surfaceId).toBe('surf1');
@@ -583,7 +590,13 @@ describe('message dispatch', () => {
     const list = vi.spyOn(api, 'listChats').mockResolvedValue({ chats: [] });
     const greet = (): void =>
       FakeWebSocket.last().emitMessage(
-        JSON.stringify({ type: 'auth.ok', hosts: [], accountId: 'acc1', surfaceId: 'surf1' }),
+        JSON.stringify({
+          type: 'auth.ok',
+          protocol: WIRE_PROTOCOL_VERSION,
+          hosts: [],
+          accountId: 'acc1',
+          surfaceId: 'surf1',
+        }),
       );
     const ws = connectAndOpen();
     greet();
@@ -1059,6 +1072,27 @@ describe('reconnect with backoff', () => {
     expect(FakeWebSocket.instances.length).toBe(2);
   });
 
+  it('a server below the minimum protocol is said plainly, never read, and redialled slowly', () => {
+    connectAndOpen();
+    const sock = FakeWebSocket.last();
+    // A server from before Settings carried the account's MCP servers: its
+    // settings.changed lacks fields this build requires.
+    sock.emitMessage(
+      JSON.stringify({ type: 'auth.ok', protocol: 8, hosts: [], accountId: 'a', surfaceId: 's' }),
+    );
+    sock.emitMessage(JSON.stringify({ type: 'settings.changed', version: 1, settings: {} }));
+    expect(usePresenceStore.getState().accountId).not.toBe('a');
+    sock.emitClose(1000, '');
+    expect(usePresenceStore.getState().connection).toBe('offline');
+    expect(useUiStore.getState().errors.map(toastText)).toEqual([
+      'Server out of date: This server is older than this app supports (protocol 8, needs 11). Update the Patch server; the app reconnects once it has.',
+    ]);
+    vi.advanceTimersByTime(TOO_OLD_RETRY_MS - 1000);
+    expect(FakeWebSocket.instances.length).toBe(1);
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.instances.length).toBe(2);
+  });
+
   it('an unplanned drop is not a restart and keeps the normal backoff', () => {
     connectAndOpen();
     FakeWebSocket.last().emitClose(1006, '');
@@ -1199,7 +1233,13 @@ describe('reconnect with backoff', () => {
     vi.advanceTimersByTime(2000);
     FakeWebSocket.last().emitOpen();
     FakeWebSocket.last().emitMessage(
-      JSON.stringify({ type: 'auth.ok', hosts: [], accountId: 'acc1', surfaceId: 'surf1' }),
+      JSON.stringify({
+        type: 'auth.ok',
+        protocol: WIRE_PROTOCOL_VERSION,
+        hosts: [],
+        accountId: 'acc1',
+        surfaceId: 'surf1',
+      }),
     );
     const before = FakeWebSocket.instances.length;
     FakeWebSocket.last().emitClose();

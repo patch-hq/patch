@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type React from 'react';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
 // Every REST call goes nowhere and never answers: the network is down.
 const never = (): Promise<never> => new Promise(() => undefined);
@@ -50,7 +51,14 @@ const row = (chatId: string, name: string, lastUpdated: number) => ({
   pendingWake: null,
   snoozedUntil: null,
 });
-const authOk = { type: 'auth.ok', accountId: 'a', surfaceId: 's', hosts: [], accountFeed: true };
+const authOk = {
+  type: 'auth.ok',
+  protocol: WIRE_PROTOCOL_VERSION,
+  accountId: 'a',
+  surfaceId: 's',
+  hosts: [],
+  accountFeed: true,
+};
 
 /**
  * A fresh launch of the app: every module, the store included, is loaded anew,
