@@ -3,7 +3,6 @@
 // @patch/web to keep the dependency direction sane (mobile -> wire, but
 // not mobile -> web).
 
-import { isHostAway } from '@patch/wire';
 import type {
   ChatContextUsage,
   ChatStatus,
