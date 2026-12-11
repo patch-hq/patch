@@ -3,10 +3,10 @@ import { searchField } from './sidebarView';
 import type { Page, Route } from '@playwright/test';
 
 // The sidebar's global chat search (spec/03 § Chat search) in a real browser,
-// against the dev harness with `/api/chats/search` stubbed: the field shares the
-// Needs attention row, results replace the chat list with highlighted matches,
-// an unsearched host is named, a failure is shown, and a result opens its chat
-// scrolled to — and ringing — the matched message.
+// against the dev harness with `/api/chats/search` stubbed: the field takes the
+// wordmark's place, results replace everything else in the sidebar with chips
+// and highlighted matches, a chip leaves a group out, a failure is shown, and a
+// result opens its chat scrolled to — and ringing — the matched message.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_md';
 const HOUR = 3_600_000;
@@ -58,10 +58,9 @@ function searchBody(query: string): unknown {
     ],
     total: 2,
     nextOffset: null,
-    hosts: [
-      { hostId: 'd1', hostName: 'hetzner', state: 'searched', searchedChats: 12 },
-      { hostId: 'mac1', hostName: 'Mac', state: 'offline' },
-    ],
+    counts: { active: 1, snoozed: 0, archived: 1, hidden: 0 },
+    indexing: null,
+    hosts: [],
   };
 }
 
@@ -111,9 +110,7 @@ test.describe('sidebar chat search', () => {
     expect(fits).toBe(true);
   });
 
-  test('results replace the list, with highlights, meta and the offline host named', async ({
-    page,
-  }) => {
+  test('results replace the sidebar with chips, highlights and meta', async ({ page }) => {
     await stubSearch(page, (route, q) =>
       route.fulfill({
         status: 200,
@@ -127,32 +124,21 @@ test.describe('sidebar chat search', () => {
     await (await searchField(page)).fill('lorem');
     const hits = page.getByTestId('chat-search-hit');
     await expect(hits).toHaveCount(2);
-    // The chat list is gone from the band while searching; lifecycle stays.
+    // Only the field, the chips and the results are left.
     await expect(page.getByTestId('chat-row-chat_bus')).toHaveCount(0);
-    await expect(page.getByTestId('sb-lifecycle')).toBeVisible();
+    await expect(page.getByTestId('sb-lifecycle')).toHaveCount(0);
+    await expect(page.getByTestId('sb-new-row')).toHaveCount(0);
+    await expect(page.getByTestId('chat-search-chip-archived')).toHaveText('Archived1');
 
-    // Hosts are named as the rest of the app names them — the harness's d1
-    // reports itself as `dev-host`, which wins over the server's `hetzner`.
-    // A hit the list holds is the list's own chat row — same buttons — with
-    // the matched snippet under the title.
     const first = hits.nth(0);
-    await expect(first.locator('.search-snippet mark')).toHaveText('lorem');
-    await expect(first.locator('a.sb-row')).toHaveAttribute('data-testid', 'chat-row-chat_scroll');
-    await expect(first.getByTestId('archive-btn-chat_scroll')).toBeAttached();
-    await expect(first.locator('.search-hit')).toHaveCount(0);
-    const second = hits.nth(1);
-    await expect(second.locator('a.sb-row')).toHaveAttribute('data-testid', 'chat-row-chat_md');
-    await expect(second.getByTestId('archive-btn-chat_md')).toBeAttached();
+    await expect(first.locator('.sr-snip mark')).toHaveText('lorem');
+    await expect(first.locator('.sr-meta')).toHaveText('bus · 2 matches');
+    await expect(hits.nth(1).locator('.sr-meta')).toHaveText('portfolio · Archived');
 
     // The mark is a visible tint, not the browser's yellow.
     const bg = await first.locator('mark').evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(bg).not.toBe('rgb(255, 255, 0)');
     expect(bg).not.toBe('rgba(0, 0, 0, 0)');
-
-    await expect(page.getByTestId('chat-search-host-mac1')).toHaveText(
-      'Mac offline — not searched',
-    );
-    await expect(page.getByTestId('chat-search-host-d1')).toHaveCount(0);
 
     // Clearing the field brings the list back.
     await (await searchField(page)).fill('');
@@ -171,8 +157,8 @@ test.describe('sidebar chat search', () => {
     await page.locator('.sb-row').first().waitFor();
     await (await searchField(page)).fill('lorem');
     const hit = page.locator('[data-testid="chat-search-hit"][data-chat-id="chat_scroll"]');
-    await expect(hit.locator('a')).toHaveAttribute('href', /\/chats\/chat_scroll\?seq=5$/);
-    await hit.locator('a').click();
+    await expect(hit).toHaveAttribute('href', /\/chats\/chat_scroll\?seq=5$/);
+    await hit.click();
 
     const target = page.locator('.chat-stream [data-testid="msg"][data-seq="5"]');
     await expect(target).toHaveClass(/msg-jump-target/);
@@ -264,12 +250,10 @@ test.describe('sidebar chat search', () => {
     await expect(page.getByTestId('chat-search-hit')).toHaveAttribute('data-chat-id', 'chat_md');
   });
 
-  test('a Full text box, unticked by default, asks for message text when ticked', async ({
-    page,
-  }) => {
-    const scopes: (string | null)[] = [];
+  test('a chip leaves its group out of the next search', async ({ page }) => {
+    const excluded: (string | null)[] = [];
     await stubSearch(page, (route, q) => {
-      scopes.push(new URL(route.request().url()).searchParams.get('fullText'));
+      excluded.push(new URL(route.request().url()).searchParams.get('exclude'));
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -279,38 +263,15 @@ test.describe('sidebar chat search', () => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
 
-    await (await searchField(page)).fill('"lorem ipsum"');
+    await (await searchField(page)).fill('lorem');
     await expect(page.getByTestId('chat-search-hit')).toHaveCount(2);
-    const box = page.getByTestId('chat-search-fulltext');
-    await expect(box).not.toBeChecked();
-    expect(scopes).toEqual(['false']);
+    expect(excluded).toEqual([null]);
 
-    await box.check();
-    await expect(page.getByTestId('chat-search-hit')).toHaveCount(2);
-    expect(scopes).toEqual(['false', 'true']);
-  });
-
-  test('a Hidden box, unticked by default, asks for hidden chats when ticked', async ({ page }) => {
-    const scopes: (string | null)[] = [];
-    await stubSearch(page, (route, q) => {
-      scopes.push(new URL(route.request().url()).searchParams.get('includeHidden'));
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(searchBody(q)),
-      });
-    });
-    await page.goto(HARNESS);
-    await page.locator('.sb-row').first().waitFor();
-
-    await (await searchField(page)).fill('"lorem ipsum"');
-    await expect(page.getByTestId('chat-search-hit')).toHaveCount(2);
-    const box = page.getByTestId('chat-search-hidden');
-    await expect(box).not.toBeChecked();
-    expect(scopes).toEqual(['false']);
-
-    await box.check();
-    await expect(page.getByTestId('chat-search-hit')).toHaveCount(2);
-    expect(scopes).toEqual(['false', 'true']);
+    await page.getByTestId('chat-search-chip-archived').click();
+    await expect(page.getByTestId('chat-search-chip-archived')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect.poll(() => excluded).toEqual([null, 'archived']);
   });
 });

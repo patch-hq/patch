@@ -1,0 +1,47 @@
+import type { JSX } from 'react';
+import { focusedChatId } from '../../model/select.js';
+import { useLayoutStore } from '../../stores/layoutStore.js';
+import { useUiStore } from '../../stores/uiStore.js';
+import { SearchFilterChips } from './SearchFilterChips.js';
+import { SearchHitRow } from './SearchHitRow.js';
+import { useChatSearch } from './useChatSearch.js';
+
+/**
+ * The sidebar while searching: the group chips, then one ranked list of every
+ * match. `query` is already trimmed and long enough to send — the caller
+ * decides when search is on.
+ */
+export function ChatSearchResults({ query }: { query: string }): JSX.Element {
+  const exclude = useUiStore((s) => s.searchExclude);
+  const toggle = useUiStore((s) => s.toggleSearchExclude);
+  const { response, loading, error } = useChatSearch(query, exclude);
+  const focused = useLayoutStore(focusedChatId);
+  return (
+    <>
+      <SearchFilterChips counts={response?.counts ?? null} exclude={exclude} onToggle={toggle} />
+      {response !== null && response.indexing !== null ? (
+        <div className="sr-note" data-testid="chat-search-indexing">
+          Still indexing: some messages not searched yet
+        </div>
+      ) : null}
+      <div
+        className={`sb-scroll sr-list${loading ? ' is-loading' : ''}`}
+        data-testid="chat-search-results"
+      >
+        {error !== null ? (
+          <div className="empty-hint" data-testid="chat-search-error">
+            Search failed: {error}
+          </div>
+        ) : response === null ? null : response.hits.length === 0 && !loading ? (
+          <div className="empty-hint" data-testid="chat-search-empty">
+            No chats match “{query}”.
+          </div>
+        ) : (
+          response.hits.map((hit) => (
+            <SearchHitRow key={hit.chatId} hit={hit} active={hit.chatId === focused} />
+          ))
+        )}
+      </div>
+    </>
+  );
+}

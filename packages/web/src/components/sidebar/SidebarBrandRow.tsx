@@ -6,7 +6,7 @@ import { openRef } from '../../lib/open.js';
 import { shortcutLabel, shortcutTitle, useActionGlyphs } from '../../lib/shortcuts.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { ChatSearchField } from '../ChatSearch.js';
+import { ChatSearchField } from '../search/ChatSearchField.js';
 import { DevSourceBadge } from '../DevSourceBadge.js';
 import { NotificationBell } from '../NotificationBell.js';
 
