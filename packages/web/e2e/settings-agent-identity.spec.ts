@@ -14,18 +14,15 @@ test('Agent identity is a complete Cloudflare setup flow', async ({ page, contex
   );
 
   await page.goto(settingsUrl('identity'));
-  await expect(page.getByTestId('settings-identity-ready')).toContainText('Ready');
-  await expect(page.getByTestId('settings-identity-key-id')).toContainText('key-123');
-  await expect(page.getByTestId('settings-identity-key-generation')).toContainText('Ed25519 key');
   await expect(page.getByTestId('identity-enabled-status')).toContainText(
-    'Off — browser requests are unsigned',
+    'Browser requests are unsigned.',
   );
   await page.getByTestId('identity-enabled').click({ force: true });
   await expect
     .poll(() => server.patches)
     .toContainEqual({ agentIdentity: expect.objectContaining({ enabled: true }) });
   await expect(page.getByTestId('identity-enabled-status')).toContainText(
-    'On — browser requests are signed',
+    'Browser requests are signed',
   );
 
   await page.getByTestId('identity-name').fill('My Patch agent');
@@ -36,6 +33,10 @@ test('Agent identity is a complete Cloudflare setup flow', async ({ page, contex
       agentIdentity: expect.objectContaining({ name: 'My Patch agent' }),
     });
 
+  // The form's values stay folded until opened.
+  await expect(page.getByTestId('identity-copy-directory')).toBeHidden();
+  await page.getByText("Values for Cloudflare's form").click();
+  await expect(page.getByTestId('settings-identity-key-id')).toContainText('key-123');
   await page.getByTestId('identity-copy-directory').click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -76,7 +77,6 @@ test('a local-only server explains the requirement and hides unusable setup', as
     'publicly accessible HTTPS server',
   );
   await expect(page.getByTestId('settings-identity-details')).toHaveCount(0);
-  await expect(page.getByTestId('settings-identity-urls')).toHaveCount(0);
   await expect(page.getByTestId('identity-cloudflare-values')).toHaveCount(0);
   await expect(page.getByTestId('identity-enabled')).toHaveCount(0);
   await expect(page.getByTestId('identity-cloudflare')).toHaveCount(0);
