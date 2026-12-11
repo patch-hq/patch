@@ -129,6 +129,7 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_doc_reply',
   'patch_doc_convert',
   'patch_doc_export',
+  'patch_switch_call',
   'patch_goal_set',
   'patch_goal_get',
   'patch_goal_appeal',
