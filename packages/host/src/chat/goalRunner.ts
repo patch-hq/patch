@@ -532,14 +532,6 @@ export class GoalRunner {
       status: result.onTrack,
       reason: result.onTrackReason,
     };
-    if (result.onTrack === 'off_track' && result.verdict !== 'met') {
-      this.declare(
-        chatId,
-        'report',
-        `Goal check-in: off track. ${result.onTrackReason}`,
-        'goal check-in: declareStatus failed',
-      );
-    }
   }
 
   /** Waiting on an outside party, not the user: no question, no notification, judged again at the next settle. */
@@ -599,7 +591,11 @@ export class GoalRunner {
     if (this.host.stateEvent.isRunning(chatId)) return;
     this.nudge(
       chatId,
-      buildNotMetMessage(condition, result.reason),
+      buildNotMetMessage(
+        condition,
+        result.reason,
+        result.onTrack === 'off_track' ? result.onTrackReason : undefined,
+      ),
       result.reason,
       'goal not-met resubmit failed to send',
     );
@@ -702,8 +698,10 @@ export class GoalRunner {
 
 const refuse = (reason: string): ClaimResult => ({ accepted: false, reason });
 
-function buildNotMetMessage(condition: string, reason: string): string {
-  return `${NOT_MET_PREFIX}\nGoal: ${condition}\n\n${reason}`;
+/** An off-track check-in is the agent's to act on, not the user's: it rides on the nudge. */
+function buildNotMetMessage(condition: string, reason: string, offTrack?: string): string {
+  const checkIn = offTrack === undefined ? '' : `\n\nCheck-in: off track. ${offTrack}`;
+  return `${NOT_MET_PREFIX}\nGoal: ${condition}\n\n${reason}${checkIn}`;
 }
 
 function goalMeta(goal: string | null, plan: Plan) {

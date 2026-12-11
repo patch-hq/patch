@@ -230,7 +230,7 @@ describe('goal check-in', () => {
     expect(progress?.lastCheckIn).toMatchObject({ status: 'on_track', reason: 'Steady progress' });
   });
 
-  it('surfaces the chat, without ending the goal, when it is off track', async () => {
+  it('tells the agent, not the user, when it is off track', async () => {
     const evaluateGoal: Evaluate = async (i) =>
       i.turnsEvaluated > 1
         ? null
@@ -240,7 +240,7 @@ describe('goal check-in', () => {
             onTrack: 'off_track',
             onTrackReason: 'Going in circles on the same test',
           };
-    const { daemon, folder } = setup(evaluateGoal);
+    const { daemon, folder, prompts } = setup(evaluateGoal);
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setGoal(chatId, 'Ship it', { checkInEvery: { unit: 'turns', n: 1 } });
@@ -253,8 +253,12 @@ describe('goal check-in', () => {
     const state = daemon.chatState.get(chatId);
     expect(state?.goal).toBe('Ship it');
     expect(state?.goalProgress?.lastCheckIn?.status).toBe('off_track');
-    expect(state?.declaredStatus?.kind).toBe('report');
-    expect(state?.declaredStatus?.text).toContain('Going in circles');
+    expect(state?.declaredStatus ?? null).toBeNull();
+    await vi.waitFor(
+      () =>
+        expect(prompts.some((p) => p.includes('Check-in: off track. Going in circles'))).toBe(true),
+      { timeout: 10_000 },
+    );
   });
 });
 

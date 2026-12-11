@@ -8,7 +8,7 @@ import { SnoozeRecords } from './snoozeRecords.js';
 export type SnoozeHost = ChatPart<'chatLog' | 'pending' | 'stateEvent'>;
 
 /** Why a snooze ended: the person, an agent (a message into the chat, an urgent notification), its time, or its work being done. */
-export type SnoozeEnd = 'user' | 'agent' | 'time' | 'done';
+export type SnoozeEnd = 'user' | 'time' | 'done';
 
 /**
  * Snooze (spec/04 § Snooze): `snoozedUntil` is an absolute epoch ms, or SNOOZE_UNTIL_COMPLETE, which
@@ -42,12 +42,12 @@ export class ChatSnooze {
   async set(
     chatId: string,
     until: number | null,
-    opts: { setId?: string; byAgent?: boolean; waitForSet?: boolean } = {},
+    opts: { setId?: string; waitForSet?: boolean } = {},
   ): Promise<void> {
     const state = this.host.chatState.require(chatId);
     assertOrdinaryThread(chatId, 'setSnoozed', 'snoozed');
     if (until === null) {
-      this.end(chatId, opts.byAgent === true ? 'agent' : 'user');
+      this.end(chatId, 'user');
       return;
     }
     const now = this.host.now();
@@ -106,8 +106,8 @@ export class ChatSnooze {
     this.clock.clear(chatId);
     this.records.close(chatId, state, endedAt, cause === 'user');
     state.snoozedUntil = null;
-    // A chat whose snooze ran out returns exactly as it left; one the person or an agent pulled out moves.
-    if (cause === 'user' || cause === 'agent') this.bumpForSectionMove(state);
+    // A chat whose snooze ran out returns exactly as it left; one the person pulled out moves.
+    if (cause === 'user') this.bumpForSectionMove(state);
     this.records.persist(chatId, state);
     this.host.logger.info({ chatId, cause }, 'snooze ended: chat returned to the active list');
     this.host.emitState(chatId);
