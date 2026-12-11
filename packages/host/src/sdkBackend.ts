@@ -46,6 +46,8 @@ import {
 } from './providers/claude/permissions.js';
 import { translateSdkMessage } from './providers/claude/translate.js';
 import { realVoiceTurn } from './providers/claude/voice.js';
+import { sessionOverRun } from './providers/claude/runSession.js';
+import type { ProviderSession } from './providers/session.js';
 
 export interface SdkEnvelope {
   /** What we care about per spec/02-host.md "SDK emits a result message". */
@@ -356,6 +358,13 @@ export interface SdkRunOptions {
 export interface SdkBackend {
   /** Spawn a query — returns an async iterable of envelope events. */
   run(opts: SdkRunOptions): AsyncIterable<SdkEnvelope>;
+  /** A chat's long-lived process. A backend without one runs messages one at a time (`openSessionOn`). */
+  openChatSession?(opts: SdkRunOptions): Promise<ProviderSession>;
+}
+
+/** The chat's session on `backend`: its own where it has one, otherwise one run per message. */
+export function openSessionOn(backend: SdkBackend, opts: SdkRunOptions): Promise<ProviderSession> {
+  return backend.openChatSession?.(opts) ?? Promise.resolve(sessionOverRun(backend, opts));
 }
 
 /**
@@ -403,6 +412,11 @@ export function createRealSdkBackend(): SdkBackend & VoiceTurnBackend {
   return {
     run(opts: SdkRunOptions) {
       return realRun(opts);
+    },
+    async openChatSession(opts: SdkRunOptions) {
+      await claudeReady();
+      const { ClaudeSession } = await import('./providers/claude/ClaudeSession.js');
+      return ClaudeSession.start(opts);
     },
     voiceTurn(opts: VoiceTurnOptions) {
       return realVoiceTurn(opts);
@@ -555,13 +569,8 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   }
 }
 
-async function* realRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
-  // A query process belongs to exactly one turn. Letting an environment flag
-  // keep it (and every MCP child it spawned) warm after the result made
-  // finished work indistinguishable from leaked work and multiplied sharply
-  // when interrupted chats resumed together. Context continuity already lives
-  // in the provider session id, so every completed iterator now tears its own
-  // process tree down through the SDK's normal one-shot lifecycle.
+/** The Claude Code install is settled and present, or this throws saying why. */
+async function claudeReady(): Promise<void> {
   if (claudeInstallGate) {
     await claudeInstallGate;
     forgetClaudeExecutable();
@@ -570,5 +579,15 @@ async function* realRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
     const problem = await claudeEnsure();
     if (problem !== undefined) throw new Error(problem);
   }
+}
+
+async function* realRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
+  // A query process belongs to exactly one turn. Letting an environment flag
+  // keep it (and every MCP child it spawned) warm after the result made
+  // finished work indistinguishable from leaked work and multiplied sharply
+  // when interrupted chats resumed together. Context continuity already lives
+  // in the provider session id, so every completed iterator now tears its own
+  // process tree down through the SDK's normal one-shot lifecycle.
+  await claudeReady();
   yield* oneShotRun(opts);
 }
