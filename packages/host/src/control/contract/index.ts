@@ -6,3 +6,4 @@ export * from './account.js';
 export * from './goals.js';
 export * from './jobs.js';
 export * from './docs.js';
+export * from './artifacts.js';

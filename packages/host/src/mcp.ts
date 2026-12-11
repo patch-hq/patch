@@ -1948,9 +1948,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ path, title }) => {
-      const body: Record<string, unknown> = { path, callerChatId };
-      if (title !== undefined) body['title'] = title;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/artifact', body });
+      const res = await call(contract.artifact, {
+        body: definedOnly({ path, title, callerChatId }),
+      });
       return toolResult(res);
     },
   );
@@ -1964,10 +1964,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { archived: z.boolean().optional() },
     },
     async ({ archived }) => {
-      const body: Record<string, unknown> = { callerChatId };
-      if (archived !== undefined) body['archived'] = archived;
       return toolResult(
-        await uds<unknown>({ method: 'POST', path: '/internal/artifact-list', body }),
+        await call(contract.artifactList, { body: definedOnly({ callerChatId, archived }) }),
       );
     },
   );
@@ -1983,23 +1981,19 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ artifactIds, restore }) => {
-      const body: Record<string, unknown> = { artifactIds, callerChatId };
-      if (restore !== undefined) body['restore'] = restore;
       return toolResult(
-        await uds<unknown>({ method: 'POST', path: '/internal/artifact-archive', body }),
+        await call(contract.artifactArchive, {
+          body: definedOnly({ artifactIds, callerChatId, restore }),
+        }),
       );
     },
   );
 
   // ---- patch_pad_* ---------------------------------------------------------
-  const padCall = async (body: Record<string, unknown>): Promise<ReturnType<typeof toolResult>> =>
-    toolResult(
-      await uds<unknown>({
-        method: 'POST',
-        path: '/internal/pad',
-        body: { ...body, callerChatId },
-      }),
-    );
+  const padCall = async (
+    body: Omit<RouteInput<typeof contract.pad>['body'], 'callerChatId'>,
+  ): Promise<ReturnType<typeof toolResult>> =>
+    toolResult(await call(contract.pad, { body: { ...body, callerChatId } }));
 
   server.registerTool(
     'patch_pad_create',
@@ -2112,11 +2106,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ file_path }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/view_file',
-        body: { file_path, callerChatId },
-      });
+      const res = await call(contract.viewFile, { body: { file_path, callerChatId } });
       return toolResult(res);
     },
   );
@@ -2132,11 +2122,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ file_path }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/link_file',
-        body: { file_path, callerChatId },
-      });
+      const res = await call(contract.linkFile, { body: { file_path, callerChatId } });
       return toolResult(res);
     },
   );
