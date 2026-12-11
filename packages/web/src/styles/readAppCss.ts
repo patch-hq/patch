@@ -68,3 +68,26 @@ export function sourceOf(lineIndex: number): string {
 export function readStylesheet(path: string): string {
   return readFileSync(resolve(SRC, 'styles', path), 'utf8');
 }
+
+let resolved: string | null = null;
+
+/**
+ * `readAppCss()` with every scale token (tokens/scale.css: type, fonts, radii,
+ * layers) replaced by its value, and integer `calc()`s on layers folded. For
+ * tests that check what a rule resolves to — a font face, a size, a stacking
+ * order — rather than which token it names. Colour tokens are left alone: they
+ * differ per theme, so they have no single value to substitute.
+ */
+export function readAppCssResolved(): string {
+  if (resolved !== null) return resolved;
+  const scale = new Map<string, string>();
+  for (const m of readStylesheet('tokens/scale.css').matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)) {
+    scale.set(m[1] as string, (m[2] as string).trim());
+  }
+  resolved = readAppCss()
+    .replace(/var\((--[\w-]+)\)/g, (whole, name: string) => scale.get(name) ?? whole)
+    .replace(/calc\((\d+) ([+-]) (\d+)\)/g, (_, a: string, op: string, b: string) =>
+      String(op === '+' ? Number(a) + Number(b) : Number(a) - Number(b)),
+    );
+  return resolved;
+}

@@ -94,7 +94,7 @@ export function HostsPage(): JSX.Element {
       actions={
         <button
           type="button"
-          className="set-btn primary"
+          className="btn btn-primary"
           data-testid="add-host"
           disabled={adding}
           onClick={() => setAdding(true)}
@@ -192,7 +192,7 @@ function HostListRow({
       {report?.updateAvailable ? (
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           disabled={updating || !host.online}
           onClick={applyUpdate}
           data-testid={`host-${host.hostId}-update`}
@@ -375,7 +375,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
               {report.updateAvailable ? (
                 <button
                   type="button"
-                  className="set-btn"
+                  className="btn"
                   disabled={updating || !host.online}
                   onClick={applyUpdate}
                   data-testid={`host-${host.hostId}-detail-update`}
@@ -473,7 +473,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
                 {status.needsSignIn ? (
                   <button
                     type="button"
-                    className="set-btn"
+                    className="btn"
                     disabled={!host.online}
                     data-testid={`host-${host.hostId}-backend-${b.id}-connect`}
                     onClick={() => void connectBackend(b.id, b.label)}
@@ -514,7 +514,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
                 {c.state === 'not-installed' || c.state === 'failed' ? (
                   <button
                     type="button"
-                    className="set-btn"
+                    className="btn"
                     data-testid={`host-${host.hostId}-component-${c.id}-install`}
                     onClick={() =>
                       sendToHost(host, {
@@ -529,7 +529,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
                 ) : c.state === 'installed' ? (
                   <button
                     type="button"
-                    className="set-btn ghost"
+                    className="btn btn-ghost"
                     data-testid={`host-${host.hostId}-component-${c.id}-remove`}
                     onClick={() =>
                       sendToHost(host, {
@@ -556,7 +556,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
         <Row title="Remove this host">
           <button
             type="button"
-            className="set-btn danger"
+            className="btn btn-ghost btn-danger"
             data-testid={`host-${host.hostId}-remove`}
             onClick={() => void removeHost()}
           >
@@ -682,7 +682,7 @@ function ThisMac(): JSX.Element | null {
           {name === null ? (
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid="this-mac-install"
               onClick={() => void askName()}
             >
@@ -705,7 +705,7 @@ function ThisMac(): JSX.Element | null {
             />
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid="this-mac-confirm"
               disabled={installing || !name.trim()}
               onClick={() => void install()}
@@ -740,7 +740,7 @@ function AddHost({ onClose }: { onClose: () => void }): JSX.Element {
       <div className="set-row set-form-actions">
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="add-host-close"
           onClick={onClose}
         >

@@ -16,7 +16,7 @@
   list-style: none;
   cursor: pointer;
   color: var(--ink-3);
-  font-size: 15px;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -84,7 +84,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
 }
 /* Likewise the field chrome: a toggle's real <input> is the visually hidden one
@@ -106,8 +106,8 @@
 .job-editor select:focus,
 .job-editor textarea:focus {
   outline: none;
-  border-color: var(--leaf, #3f6f3f);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--leaf, #3f6f3f) 18%, transparent);
+  border-color: var(--leaf);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--leaf) 18%, transparent);
 }
 /* The action's Prompt (spec/14 § Jobs view — Prompt). A job prompt runs to
    several paragraphs, so this is an editing box, not a field: tall enough to
@@ -140,23 +140,23 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 10px;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
 }
 .job-editor .cron-computed code {
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 .job-editor .cron-computed .cron-warn {
-  color: var(--waiting, #c46a12);
+  color: var(--waiting);
 }
 .job-editor .link-btn {
   background: none;
   border: 0;
   padding: 0;
   font: inherit;
-  font-size: 15px;
-  color: var(--leaf, #4f7a3e);
+  font-size: var(--text-sm);
+  color: var(--leaf);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -174,7 +174,7 @@
   background: none;
   padding: 4px 10px;
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
   cursor: pointer;
 }
@@ -183,8 +183,8 @@
   color: var(--ink);
 }
 .job-editor .chip-row button[aria-pressed='true'] {
-  background: var(--leaf, #4f7a3e);
-  border-color: var(--leaf, #4f7a3e);
+  background: var(--leaf);
+  border-color: var(--leaf);
   color: var(--on-accent);
 }
 /* Live-preview readout for the recurrence builder — same visual role as
@@ -194,15 +194,15 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 10px;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
 }
 .job-editor .recurrence-computed code {
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 .job-editor .recurrence-computed .cron-warn {
-  color: var(--waiting, #c46a12);
+  color: var(--waiting);
 }
 /* The natural-language translate row: a text input plus its own button,
    never triggered on keystroke (spec/08 § Recurrence — explicit action only). */
@@ -216,11 +216,11 @@
 }
 .job-editor .recurrence-nl-confirm {
   color: var(--ink-2);
-  font-size: 15px;
+  font-size: var(--text-sm);
 }
 .job-editor .recurrence-nl-error {
-  color: var(--waiting, #c46a12);
-  font-size: 15px;
+  color: var(--waiting);
+  font-size: var(--text-sm);
 }
 /* The Edit link under a chosen Skill (spec/14 § Jobs view). The label is a
    column, so the link would otherwise stretch the field's full width and read
@@ -228,7 +228,7 @@
 .job-editor .skill-edit,
 .job-editor .skill-edit-reason {
   align-self: flex-start;
-  font-size: 15px;
+  font-size: var(--text-sm);
 }
 /* Why there is no link — stated, never guessed around. Muted so it sits below
    the dropdown as a note, not as an error. */
@@ -253,7 +253,7 @@
 }
 .job-editor .form-group-title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-sm);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -267,7 +267,7 @@
 }
 .job-editor .field-hint {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 .form-actions {
@@ -317,7 +317,7 @@
   line-height: 1.5;
 }
 .job-script-hint code {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   color: var(--ink-2);
 }
 
@@ -331,12 +331,7 @@
 .unsaved-chip {
   display: inline-block;
   flex: 0 0 auto;
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
+  font-family: var(--font-body);
   font-size: var(--text-min);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -355,12 +350,7 @@
 .job-lifecycle-chip {
   display: inline-block;
   flex: 0 0 auto;
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
+  font-family: var(--font-body);
   font-size: var(--text-min);
   text-transform: uppercase;
   letter-spacing: 0.06em;

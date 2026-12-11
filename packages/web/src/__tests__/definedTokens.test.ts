@@ -104,53 +104,11 @@ function references(): { name: string; hasFallback: boolean; line: number; text:
 }
 
 /**
- * RATCHET. The stylesheet already breaks both rules below in places; fixing
- * every rule is its own piece of work. Until then the counts per token are
- * frozen here: a NEW violation fails, and so does a fixed one that has not been
- * taken off this list, so the numbers only ever go down. Never raise an entry.
+ * Both rules hold everywhere: no token is used undefined, and no defined token
+ * carries a fallback. A violation names itself here with its file and line.
  */
-const UNDEFINED_BASELINE: Record<string, number> = {
-  '--ink-1': 11,
-  '--text-base': 1,
-  '--hover': 1,
-  '--font-mono': 3,
-  '--border': 1,
-  '--paper': 3,
-  '--bg-1': 2,
-  '--bg-hover': 1,
-  '--bg-subtle': 1,
-  '--bg-2': 1,
-  '--space-sm': 1,
-  '--radius-md': 1,
-};
-const SHADOWED_BASELINE: Record<string, number> = {
-  '--accent-tint': 3,
-  '--accent-soft': 10,
-  '--danger': 6,
-  '--ink-1': 11,
-  '--line': 1,
-  '--text-base': 1,
-  '--hover': 1,
-  '--radius-pill': 5,
-  '--ink-2': 1,
-  '--accent': 5,
-  '--voice-tint': 2,
-  '--voice': 3,
-  '--accent-strong': 2,
-  '--font-mono': 3,
-  '--border': 1,
-  '--text-muted': 1,
-  '--running': 1,
-  '--leaf': 5,
-  '--waiting': 3,
-  '--paper': 3,
-  '--bg-1': 2,
-  '--bg-hover': 1,
-  '--bg-soft': 1,
-  '--bg-2': 1,
-  '--space-sm': 1,
-  '--radius-md': 1,
-};
+const UNDEFINED_BASELINE: Record<string, number> = {};
+const SHADOWED_BASELINE: Record<string, number> = {};
 
 function countByName(rs: { name: string }[]): Record<string, number> {
   const out: Record<string, number> = {};

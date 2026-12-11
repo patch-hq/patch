@@ -68,17 +68,14 @@
 .model-popup {
   position: absolute;
   left: 0;
-  z-index: 20;
+  z-index: var(--z-dropdown);
   min-width: 220px;
   /* Sized by its longest model name, not by the pill it hangs from: an absolute
      box shrinks to its anchor's width, which wrapped "GPT-5.6-Terra · ChatGPT"
      into a narrow column and pushed a horizontal scrollbar across the page. */
   width: max-content;
   max-width: min(360px, calc(100vw - 32px));
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  display: block;
   padding: 8px;
   overflow-x: hidden;
   overflow-y: auto;
@@ -97,7 +94,7 @@
    in place, the list was both clipped and painted over, so it opened but could
    not be clicked. Above those bars, below the modal layer (1000+). */
 .model-popup.is-portalled {
-  z-index: 60;
+  z-index: var(--z-popover);
 }
 .model-group-label {
   padding: 8px 8px 2px;
@@ -118,19 +115,11 @@
   font-size: var(--text-min);
 }
 .model-option {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
   padding: 8px;
   font-size: var(--text-min);
   color: var(--ink-2);
-  cursor: pointer;
+  white-space: normal;
 }
 .model-option:disabled,
 .model-quick:disabled.is-spent {
@@ -138,7 +127,7 @@
   cursor: not-allowed;
 }
 .model-option:hover:not(:disabled) {
-  /* Was var(--bg-hover, var(--bg-subtle)) — neither token exists, so the
+  /* Was var(--bg-soft) — neither token exists, so the
      hovered row got no highlight at all. */
   background: var(--bg-soft);
 }

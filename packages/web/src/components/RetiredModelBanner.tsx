@@ -23,7 +23,7 @@ export function RetiredModelBanner({ row }: { row: ChatRow }): JSX.Element | nul
       <span className="archived-banner-label">{notice.message}</span>
       <button
         type="button"
-        className="archived-unarchive-btn"
+        className="chip archived-unarchive-btn"
         data-testid="retired-model-new-chat"
         onClick={() => openPath(newChatOnModelHref(row, notice.replacementModel))}
       >

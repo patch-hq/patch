@@ -23,7 +23,7 @@ export function AddAccount({
       {only ? (
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           data-testid={`add-account-${providerKey}`}
           onClick={() => start(only)}
         >
@@ -32,7 +32,7 @@ export function AddAccount({
       ) : (
         <ActionMenu
           testid={`add-account-${providerKey}`}
-          className="set-btn"
+          className="btn"
           items={choices.map((c) => ({
             label: c.label,
             testid: `add-account-${providerKey}-${c.id}`,

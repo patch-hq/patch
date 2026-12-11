@@ -59,7 +59,7 @@ export function KeepRunningGroup(): JSX.Element | null {
         >
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid="keep-running-server-off"
             onClick={() => {
               setError(null);

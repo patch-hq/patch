@@ -64,12 +64,12 @@
   width: 100%;
   padding: 7px 10px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: none;
   color: var(--ink-2);
   font-family: inherit;
   font-weight: 500;
-  font-size: 14px;
+  font-size: var(--text-min);
   text-align: left;
   text-decoration: none;
   cursor: pointer;
@@ -141,7 +141,7 @@
   margin: 0 0 22px;
   max-width: 62ch;
   color: var(--ink-3);
-  font-size: 15px;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 /* A page that only exists while Experimental features is on says so. */
@@ -210,7 +210,7 @@ button.set-row-open {
 button.set-row-open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 .set-list {
   list-style: none;
@@ -228,13 +228,13 @@ button.set-row-open:focus-visible {
   margin: 0;
   padding: 14px 16px;
   color: var(--ink-3);
-  font-size: 14px;
+  font-size: var(--text-min);
 }
 .set-val,
 .set-unit,
 .set-state {
   color: var(--ink-3);
-  font-size: 14px;
+  font-size: var(--text-min);
 }
 .set-state.ok {
   color: var(--accent-strong);
@@ -284,8 +284,8 @@ button.set-row-open:focus-visible {
   gap: 10px;
 }
 .set-chord {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
   color: var(--ink);
   white-space: nowrap;
 }
@@ -301,11 +301,11 @@ button.set-row-open:focus-visible {
 .mm-settings input[type='number'],
 .mm-settings textarea {
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink);
   background: var(--bg-panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   /* Was padding: 6px 10px with no min-height — ~36px tall, under spec/14 §
      Legibility's 44px (--tap-min) hit-target floor every control gets. */
   padding: 10px 12px;
@@ -326,7 +326,7 @@ button.set-row-open:focus-visible {
 .mm-settings textarea {
   width: 100%;
   resize: vertical;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   line-height: 1.5;
   /* Sized by what it holds, so a 30-line settings.json is not read through a
@@ -349,13 +349,13 @@ button.set-row-open:focus-visible {
 }
 /* Settings → Manager → Folder: a path is read as a path. */
 .mgr-path {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 .set-path {
   width: 100%;
   box-sizing: border-box;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 /* The row's ⋯ and the panel it opens. The panel floats over the rows below
    (never pushing them), anchored under its button; the card's own clipping is
@@ -374,34 +374,14 @@ button.set-row-open:focus-visible {
   z-index: 10;
   min-width: 240px;
   max-width: min(320px, calc(100vw - 32px));
-  padding: 6px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow);
 }
 .set-acct-menu-item {
-  all: unset;
-  display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  width: 100%;
+  align-items: stretch;
+  gap: 0;
   padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  color: var(--ink);
+  white-space: normal;
   font-weight: 500;
-}
-.set-acct-menu-item:hover,
-.set-acct-menu-item:focus-visible {
-  background: var(--bg-soft);
-}
-.set-acct-menu-item:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.set-acct-menu-item.danger {
-  color: var(--danger);
 }
 .set-acct-menu-detail {
   color: var(--ink-3);
@@ -417,13 +397,13 @@ button.set-row-open:focus-visible {
   background: var(--bg-panel);
   white-space: pre-wrap;
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--text-min);
   line-height: 1.55;
 }
 .settings-route .pairing-code {
   margin: 0;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: 18px;
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
   letter-spacing: 0.08em;
 }
 
@@ -564,16 +544,16 @@ button.set-row-open:focus-visible {
   align-items: flex-start;
   gap: 8px;
   padding: 16px;
-  background: var(--accent-tint, var(--bg-soft));
+  background: var(--accent-tint);
 }
 .set-computer-live-title {
-  font-size: 16px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--ink);
 }
 .set-computer-live-copy {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-2);
 }
 .welcome {
@@ -617,7 +597,7 @@ button.set-row-open:focus-visible {
 }
 .welcome .set-error {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-min);
 }
 
 .set-val-available {
@@ -628,7 +608,7 @@ button.set-row-open:focus-visible {
 .set-nav-title {
   margin: 4px 0 8px;
   padding: 0 12px;
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -643,7 +623,7 @@ button.set-row-open:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 14px;
+  font-size: var(--text-min);
 }
 
 /* Voice settings: rows that open, state chips, the match cut-off stepper. */
@@ -672,7 +652,7 @@ button.set-row-open.vs-more-btn {
   font-size: var(--text-min);
   color: var(--ink-3);
   border: 1px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 1px 9px;
 }
 .vs-chip.on {
@@ -701,7 +681,7 @@ button.set-row-open.vs-more-btn {
 .set-label-close:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 .task.is-done .task-tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .task.is-done .task-row .name { color: var(--ink-3); text-decoration: line-through; font-weight: 400; }

@@ -122,7 +122,7 @@
   box-shadow: none;
   border-radius: 0;
   color: var(--ink-3);
-  font-size: 14px;
+  font-size: var(--text-min);
   line-height: 1;
   width: var(--badge-box);
   height: var(--badge-box);

@@ -22,7 +22,7 @@
   flex-wrap: wrap;
 }
 .diff-panel-tool {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -33,7 +33,7 @@
   font-weight: 500;
 }
 .diff-panel-path {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   color: var(--ink);
   font-weight: 500;
@@ -153,7 +153,7 @@
   font-size: var(--text-min);
 }
 .browse-content-error-path {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   color: var(--ink-3);
   word-break: break-all;
 }
@@ -178,7 +178,7 @@
 }
 .prompt-editor-bar button,
 .prompt-editor-find button {
-  font-size: 15px;
+  font-size: var(--text-sm);
   padding: 2px 10px;
 }
 .prompt-editor-tabs button[aria-selected='true'] {
@@ -198,6 +198,6 @@
   min-height: 240px;
   padding: 8px 12px;
   border: 1px solid var(--line-soft);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   overflow: auto;
 }

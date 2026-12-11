@@ -50,7 +50,7 @@
   min-width: 100px;
   padding: 7px 10px;
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-sm);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -71,7 +71,7 @@
   margin-right: 8px;
   padding: 7px 8px;
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-sm);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -87,7 +87,7 @@
 .jobs-no-matches {
   margin: 0;
   padding: 16px 28px;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 .pads-flex {
@@ -363,10 +363,10 @@
 }
 .pad-share .jobs-control,
 .pad-share .jobs-search,
-.pad-share .secondary-btn {
+.pad-share .btn {
   min-height: var(--tap-min);
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-sm);
 }
 .pad-share .jobs-control {
   max-width: none;
@@ -394,7 +394,7 @@
 }
 .pads-input {
   font: inherit;
-  font-size: 16px;
+  font-size: var(--text-md);
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -430,7 +430,7 @@
   background: var(--bg-elevated);
   color: var(--ink-2);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-min);
   cursor: pointer;
 }
 .pads-app.on {
@@ -445,7 +445,7 @@
 .pads-app-ic {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -501,7 +501,7 @@
   border-color: var(--accent);
 }
 .pads-shot-name {
-  font-size: 14px;
+  font-size: var(--text-min);
 }
 .pads-shot.on .pads-shot-name {
   font-weight: 600;

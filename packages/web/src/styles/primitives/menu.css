@@ -1,40 +1,77 @@
-/* Right-click menu on a sidebar chat row (spec/14 § Row context menu). Fixed,
-   not absolute: it is portalled to the body and positioned in the viewport
-   coordinates the pointer event carried, because every container it opens over
-   either scrolls or clips. Above the sidebar and the panels it overhangs. */
-.context-menu {
-  position: fixed;
-  z-index: 1100; /* above the 1000 image viewer it can open over */
-  /* Sized to the widest label so no item wraps and strands its icon (the same
-     trap `.head-menu` hit), with a floor so a one-item menu is still a menu. */
-  width: max-content;
-  min-width: 140px;
+/* Menus — a floating list of actions or choices (spec/14 § Row context menu,
+   header menu, view and sort pickers, account actions).
+
+   .menu        the floating surface; the feature positions it
+   .menu-item   one row: icon, label, optional trailing check or chevron
+   .menu-section / .menu-sep   a heading or a divider between groups
+
+   A feature adds its own class for position and for anything genuinely its own
+   (a row with a second line, a check mark), and leaves the surface and the row
+   chrome to these. */
+.menu {
   display: flex;
   flex-direction: column;
   padding: 4px;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--ink);
 }
-.context-menu-item {
+.menu-item {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
   padding: 6px 10px;
   text-align: left;
   white-space: nowrap;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
-  color: var(--ink);
+  color: inherit;
   font: inherit;
   cursor: pointer;
 }
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--bg-soft);
+  outline: none;
+}
+.menu-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.menu-item.danger {
+  color: var(--danger);
+}
+.menu-item.danger:hover,
+.menu-item.danger:focus-visible {
+  background: var(--danger-tint);
+}
+.menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line-soft);
+}
+
+/* Right-click menu on a sidebar chat row (spec/14 § Row context menu). Fixed,
+   not absolute: it is portalled to the body and positioned in the viewport
+   coordinates the pointer event carried, because every container it opens over
+   either scrolls or clips. Above the sidebar and the panels it overhangs. */
+.context-menu {
+  position: fixed;
+  z-index: calc(var(--z-overlay) + 100); /* above the 1000 image viewer it can open over */
+  /* Sized to the widest label so no item wraps and strands its icon (the same
+     trap `.head-menu` hit), with a floor so a one-item menu is still a menu. */
+  width: max-content;
+  min-width: 140px;
+}
 /* Keyboard focus reads exactly as hover: the menu is walked with the arrow
    keys, so the focused item is the highlighted one. */
-.context-menu-item:hover,
-.context-menu-item:focus {
+.context-menu .menu-item:hover,
+.context-menu .menu-item:focus {
   background: var(--accent-tint);
   color: var(--accent-strong);
   outline: none;
@@ -74,22 +111,23 @@
   display: inline-flex;
   opacity: 0.6;
 }
-.context-menu-item.sub {
+.context-menu .menu-item.sub {
   padding-left: 28px;
 }
-.context-menu-item.danger:hover,
-.context-menu-item.danger:focus {
+.context-menu .menu-item.danger {
+  color: inherit;
+}
+.context-menu .menu-item.danger:hover,
+.context-menu .menu-item.danger:focus {
   color: var(--danger);
   background: var(--danger-tint);
 }
 
 /* Move to task: the chat's current task carries a tick. */
-.context-menu-item.is-current { font-weight: 600; }
-.menu-tick { margin-left: auto; color: var(--accent); }
-
-
-.context-menu-sep {
-  height: 1px;
-  margin: 4px 0;
-  background: var(--line-soft);
+.context-menu .menu-item.is-current {
+  font-weight: 600;
+}
+.menu-tick {
+  margin-left: auto;
+  color: var(--accent);
 }

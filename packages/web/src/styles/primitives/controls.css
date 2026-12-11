@@ -6,7 +6,7 @@
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
   user-select: none;
   /* Load-bearing, and not for the switch's own appearance: it makes this label
@@ -33,7 +33,7 @@
   position: relative;
   width: 34px;
   height: 20px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--line);
   transition: background 0.15s ease;
 }

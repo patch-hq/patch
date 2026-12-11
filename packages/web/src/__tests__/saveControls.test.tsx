@@ -65,10 +65,7 @@ describe('the commit controls carry the app focus ring', () => {
   it.each([
     '.diff-panel-actions button:focus-visible',
     '.msg-edit-save:focus-visible',
-    '.primary-btn:focus-visible',
-    '.secondary-btn:focus-visible',
-    '.danger-btn:focus-visible',
-    '.set-btn:focus-visible',
+    '.btn:focus-visible',
     '.set-nav button:focus-visible',
     '.model-option:focus-visible',
   ])('covers %s too', (selector) => {

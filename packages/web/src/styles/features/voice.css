@@ -14,13 +14,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
-  font-size: 16px;
+  font-family: var(--font-body);
+  font-size: var(--text-md);
   color: var(--ink);
 }
 .ho-dir {
@@ -123,7 +118,7 @@
   margin-bottom: 3px;
 }
 .voice-overlay-text {
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--bg-elevated);
   font-style: italic;
   white-space: nowrap;
@@ -131,7 +126,7 @@
   text-overflow: ellipsis;
 }
 .voice-overlay-hint {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   color: rgba(255, 255, 255, 0.55);
   border-left: 1px solid rgba(255, 255, 255, 0.18);
@@ -150,7 +145,7 @@
   box-shadow: var(--shadow-lg);
   padding: 0;
   min-width: 360px;
-  z-index: 1000;
+  z-index: var(--z-overlay);
 }
 .incoming-call-strip {
   background: var(--voice);
@@ -162,7 +157,7 @@
 }
 .incoming-call-msg {
   padding: 16px;
-  font-size: 14px;
+  font-size: var(--text-min);
 }
 .incoming-call-buttons {
   display: flex;
@@ -205,7 +200,7 @@
   left: 50%;
   bottom: 28px;
   transform: translateX(-50%);
-  z-index: 60;
+  z-index: var(--z-popover);
   /* It must NOT steal focus from the underlying app (spec/07). */
   pointer-events: none;
 }
@@ -240,7 +235,7 @@
   flex: 1;
   max-height: 40vh;
   overflow-y: auto;
-  font-size: 15px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 22px;
   white-space: pre-wrap;
@@ -314,7 +309,7 @@
   left: 50%;
   bottom: 92px;
   transform: translateX(-50%);
-  z-index: 61;
+  z-index: calc(var(--z-popover) + 1);
   display: flex;
   align-items: center;
   gap: 14px;
@@ -381,14 +376,14 @@
   animation: ripple 1.8s ease-out infinite;
 }
 .incoming-call-avatar .ica-initial {
-  font-family: 'Fraunces Variable', Georgia, serif;
+  font-family: var(--font-display);
   font-style: italic;
   font-size: 26px;
   color: var(--accent-strong);
 }
 .incoming-call-name {
   text-align: center;
-  font-size: 15px;
+  font-size: var(--text-sm);
   font-weight: 500;
   padding: 0 16px;
 }
@@ -550,7 +545,7 @@
 }
 .vb-timer,
 .vb-cost {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: #cfc8b8;
   flex: 0 0 auto;
@@ -604,7 +599,7 @@
 .vb-video {
   /* A small window over the page; its place is set inline. */
   position: fixed;
-  z-index: 40;
+  z-index: var(--z-panel);
   touch-action: none;
   cursor: grab;
   border-radius: 12px;
@@ -639,7 +634,7 @@
   top: 6px;
   left: 6px;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--voice);
   color: var(--on-accent);
   font-size: var(--text-min);
@@ -694,7 +689,7 @@
 .dictation-popup {
   position: fixed;
   transform: translateX(-50%);
-  z-index: 2000;
+  z-index: var(--z-blocking);
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -742,7 +737,7 @@
   min-height: 0;
 }
 .dictation-popup .dp-text {
-  font-size: 17px;
+  font-size: var(--text-body);
   line-height: 1.45;
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -91,14 +91,14 @@
 }
 .empty-chat-title {
   margin: 0;
-  font-family: 'Fraunces Variable', Georgia, serif;
+  font-family: var(--font-display);
   font-style: italic;
   font-size: 22px;
   color: var(--ink);
 }
 .empty-chat-line {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 
@@ -119,7 +119,7 @@
 }
 .chat-missing-title {
   margin: 0;
-  font-family: 'Fraunces Variable', Georgia, serif;
+  font-family: var(--font-display);
   font-style: italic;
   font-size: 22px;
   color: var(--ink);
@@ -143,7 +143,7 @@
 }
 /* The Retry beside a route's load error — set apart from the message rather
    than running straight on from it ("HTTP 500Retry"). */
-.route-error .secondary-btn {
+.route-error .btn {
   margin-left: 12px;
 }
 
@@ -192,7 +192,7 @@
     flex: 1 1 100%;
     order: 1;
   }
-  .jobs-route .route-head .primary-btn {
+  .jobs-route .route-head .btn-primary {
     grid-column: 3;
     grid-row: 1;
     justify-self: end;

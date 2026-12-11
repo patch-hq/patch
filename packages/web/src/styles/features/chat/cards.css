@@ -7,7 +7,7 @@
   margin: 10px 0 18px;
   padding: 10px 14px;
   border: 1px solid var(--danger);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--danger-tint);
 }
 .turn-failure.past {
@@ -73,7 +73,7 @@
 .link-preview-toggle:hover,
 .link-preview-toggle[aria-expanded='true'] {
   color: var(--ink-2);
-  background: var(--accent-soft, #cad9be);
+  background: var(--accent-soft);
 }
 .link-preview-external {
   display: inline-flex;
@@ -90,19 +90,19 @@
 }
 .link-preview-external:hover {
   color: var(--ink-2);
-  background: var(--accent-soft, #cad9be);
+  background: var(--accent-soft);
 }
 .link-preview-card {
   display: block;
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-popover);
   width: max-content;
   max-width: min(480px, calc(100vw - 16px));
   overflow-y: auto;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
   padding: 8px 10px;
   background: var(--bg-elevated);
-  border: 1px solid var(--accent-soft, #cad9be);
+  border: 1px solid var(--accent-soft);
   border-radius: var(--radius-sm);
   font-family: -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: var(--text-min);
@@ -135,13 +135,13 @@
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   /* spec/14 § Legibility — the floor token, not a hand-picked size: this is the
      command Tom is being asked to approve, so it is the last thing that should
      be set smaller than everything else. */
   font-size: var(--text-min);
-  border: 1px solid var(--border, currentColor);
-  border-radius: 6px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
 }
 
 .permission-buttons {
@@ -197,7 +197,7 @@
 }
 .permission-outcome {
   margin: 6px 0 0;
-  font-size: 15px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink-3);
 }
@@ -300,12 +300,7 @@
 }
 .question-header {
   display: inline-block;
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
+  font-family: var(--font-body);
   font-size: var(--text-min);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -527,7 +522,7 @@
 .lightbox-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--z-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -548,7 +543,7 @@
   position: absolute;
   top: 16px;
   right: 16px;
-  z-index: 1001;
+  z-index: calc(var(--z-overlay) + 1);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -583,7 +578,7 @@
   color: inherit;
   opacity: 0.8;
   border: 1px solid currentColor;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 @media (max-width: 760px), (hover: none) {
   .kbd-hint {
@@ -621,7 +616,7 @@
 .error-detail > code {
   display: block;
   margin-top: 4px;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: max(0.8em, var(--text-min));
   color: var(--ink-2);
   overflow-wrap: anywhere;
@@ -636,7 +631,7 @@
   align-items: flex-start;
   background: var(--accent-tint);
   border: 1px solid var(--accent-soft);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 10px 12px;
   color: var(--ink);
 }
@@ -691,7 +686,7 @@
   cursor: pointer;
 }
 .ask-human-code code {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
 }
 
@@ -707,12 +702,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-elevated);
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
+  font-family: var(--font-body);
   color: var(--ink);
   min-width: 0;
 }

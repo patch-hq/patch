@@ -210,12 +210,7 @@
      card with the state as its icon, a plain sentence, where it came from
      underneath, and the time on the right. Body face; only the expanded
      detail — real args and results — is code (`.tool-detail`). */
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
+  font-family: var(--font-body);
   font-size: inherit;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
@@ -320,7 +315,7 @@
   flex: none;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -360,7 +355,7 @@
   width: 20px;
   height: 20px;
   color: var(--ink-3);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   cursor: pointer;
 }
 .tool-cancel:hover {
@@ -378,7 +373,7 @@
   font-size: var(--text-min);
   color: var(--danger);
   background: var(--danger-tint);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 2px 10px;
 }
 .tool-summary-failed {
@@ -402,8 +397,8 @@
   color: var(--ink-3);
 }
 .tool-detail {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
   padding: 4px 10px 10px 22px;
   border-top: 1px solid var(--bg-panel);
 }
@@ -428,7 +423,7 @@
 .tool-field-key {
   flex: 0 0 auto;
   color: var(--ink-3);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
 }
 .tool-field-key::after {
@@ -440,7 +435,7 @@
   min-width: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
 }
 .tool-field-value .tool-fields {
@@ -490,7 +485,7 @@
   min-width: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
 }
 /* The result half of a folded call+result row, separated from the args above
@@ -531,7 +526,7 @@
   background: none;
   cursor: pointer;
   color: var(--ink-3);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
 }
 .view-file-open {
@@ -566,7 +561,7 @@ button.view-file-download {
 .view-file-path {
   padding: 0 10px 8px;
   color: var(--ink-3);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   overflow-wrap: anywhere;
 }
@@ -662,7 +657,7 @@ button.view-file-download {
 }
 .diff {
   margin: 0;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   white-space: pre-wrap;
   word-break: break-word;
@@ -677,7 +672,7 @@ button.view-file-download {
 .diff-path {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   color: var(--ink-3);
 }
@@ -710,12 +705,12 @@ button.view-file-download {
   opacity: 0.8;
 }
 .diff-del {
-  background: var(--voice-tint, #ecc99a);
-  color: var(--voice, #a64a3a);
+  background: var(--voice-tint);
+  color: var(--voice);
 }
 .diff-add {
-  background: var(--accent-tint, #e3ecdb);
-  color: var(--accent-strong, #3a5e2c);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
 }
 /* A rail that has been opened once keeps its editor mounted so reopening it is
    free (see EditorRail). `display: none` is what takes the closed rail off the
@@ -732,13 +727,8 @@ button.view-file-download {
    same box as any tool call; its message and an optional deepLink sit under the
    header, always visible (the point is one click, not disclosure-then-click). */
 .tool-call-notify-message {
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
-  font-size: 16px;
+  font-family: var(--font-body);
+  font-size: var(--text-md);
   line-height: 1.5;
   padding: 0 14px 10px 54px;
   color: var(--ink);

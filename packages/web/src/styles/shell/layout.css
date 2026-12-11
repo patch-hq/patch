@@ -258,7 +258,7 @@
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--accent-strong);
   background: color-mix(in srgb, var(--accent-tint) 85%, transparent);
   border: 1px dashed var(--accent);

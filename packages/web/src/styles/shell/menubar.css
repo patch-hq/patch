@@ -79,7 +79,7 @@
 }
 .menubar-row.manager .menubar-name {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-min);
 }
 .menubar-row:hover {
   background: var(--bg-soft);

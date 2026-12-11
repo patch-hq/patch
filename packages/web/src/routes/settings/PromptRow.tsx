@@ -68,7 +68,7 @@ export function PromptRow({
         {custom && !editing ? (
           <button
             type="button"
-            className="set-btn ghost"
+            className="btn btn-ghost"
             data-testid={`prompt-${id}-edit`}
             onClick={() => setDraft(current)}
           >
@@ -96,7 +96,7 @@ export function PromptRow({
           <div className="set-actions">
             <button
               type="button"
-              className="set-btn ghost"
+              className="btn btn-ghost"
               data-testid={`prompt-${id}-cancel`}
               onClick={() => setDraft(null)}
             >
@@ -104,7 +104,7 @@ export function PromptRow({
             </button>
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid={`prompt-${id}-save`}
               disabled={(!allowEmpty && draft.trim() === '') || draft === current}
               onClick={save}

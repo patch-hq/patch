@@ -67,7 +67,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--line-soft);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 /* spec/14 § Main chat panel — the copy control sits over the block's top-right
    corner. The wrapper (not `.md-pre`) is the positioning context: `.md-pre`
@@ -131,7 +131,7 @@
 }
 .md-pre code,
 .md-pre code.hljs {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   background: transparent;
   padding: 0;

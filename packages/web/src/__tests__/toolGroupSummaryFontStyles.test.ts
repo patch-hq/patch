@@ -6,9 +6,9 @@
 // (same approach as `desktopReviewStyles.test.ts`).
 
 import { describe, it, expect } from 'vitest';
-import { readAppCss } from '../styles/readAppCss.js';
+import { readAppCssResolved } from '../styles/readAppCss.js';
 
-const css = readAppCss();
+const css = readAppCssResolved();
 
 /** The declaration body of exactly one selector, comments stripped. */
 function body(selector: string): string {

@@ -166,7 +166,7 @@ export function BugReportsPage(): JSX.Element {
         <div className="set-row">
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid="bug-open"
             onClick={openPreview}
             disabled={draft !== null}
@@ -229,7 +229,7 @@ export function BugReportsPage(): JSX.Element {
                   <span className="set-spacer" />
                   <button
                     type="button"
-                    className="set-btn"
+                    className="btn"
                     data-testid="bug-recent-error-remove"
                     onClick={() =>
                       edit({ recentErrors: draft.recentErrors.filter((_, j) => j !== i) })
@@ -249,7 +249,7 @@ export function BugReportsPage(): JSX.Element {
               <span className="set-spacer" />
               <button
                 type="button"
-                className="set-btn"
+                className="btn"
                 data-testid="bug-cancel"
                 onClick={() => setDraft(null)}
                 disabled={sending}
@@ -258,7 +258,7 @@ export function BugReportsPage(): JSX.Element {
               </button>
               <button
                 type="submit"
-                className="set-btn primary"
+                className="btn btn-primary"
                 data-testid="bug-send"
                 disabled={sending || draft.title.trim() === ''}
               >

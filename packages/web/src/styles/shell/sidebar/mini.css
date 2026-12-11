@@ -73,6 +73,6 @@
   color: var(--accent);
 }
 .mini-row.active {
-  background: var(--accent-tint, var(--bg-soft));
+  background: var(--accent-tint);
   box-shadow: inset 0 0 0 1px var(--accent);
 }

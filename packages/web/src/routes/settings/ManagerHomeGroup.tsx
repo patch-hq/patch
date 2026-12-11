@@ -126,7 +126,7 @@ export function ManagerHomeGroup(): JSX.Element {
           <div className="set-actions">
             <button
               type="button"
-              className="set-btn ghost"
+              className="btn btn-ghost"
               data-testid="manager-home-cancel"
               disabled={busy}
               onClick={() => setPending(null)}
@@ -135,7 +135,7 @@ export function ManagerHomeGroup(): JSX.Element {
             </button>
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid="manager-home-move"
               disabled={busy}
               onClick={() => void move()}
@@ -230,7 +230,7 @@ function ManagerFolderRow(): JSX.Element {
           <div className="set-actions">
             <button
               type="button"
-              className="set-btn ghost"
+              className="btn btn-ghost"
               data-testid="manager-folder-cancel"
               disabled={busy}
               onClick={() => setDraft(null)}
@@ -239,7 +239,7 @@ function ManagerFolderRow(): JSX.Element {
             </button>
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid="manager-folder-save"
               disabled={busy}
               onClick={() => void save()}

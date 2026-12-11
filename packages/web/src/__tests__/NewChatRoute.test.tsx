@@ -990,7 +990,7 @@ describe('/chats/new', () => {
     fireEvent.click(pill);
     fireEvent.click(await screen.findByTestId('model-option-claude-old-2'));
     expect(pill.querySelector('.model-pill-label')?.textContent).toBe('Old 2');
-    expect(pill.classList.contains('is-active')).toBe(true);
+    expect(pill.classList.contains('selected')).toBe(true);
     expect(
       screen.getByTestId('new-chat-setup').querySelector('.model-quick[aria-pressed="true"]'),
     ).toBeNull();

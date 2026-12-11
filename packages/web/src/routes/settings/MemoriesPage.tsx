@@ -265,7 +265,7 @@ function MemoryDetail({
         {memory.body !== undefined && !editing ? (
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid="memory-edit"
             onClick={() => setEditing(true)}
           >
@@ -274,7 +274,7 @@ function MemoryDetail({
         ) : null}
         <button
           type="button"
-          className="set-btn danger"
+          className="btn btn-ghost btn-danger"
           data-testid={`${id}-remove`}
           onClick={() => void remove()}
         >

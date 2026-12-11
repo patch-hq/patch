@@ -33,7 +33,7 @@
   margin: 0;
   padding: 18px 28px 0;
   color: var(--ink-3);
-  font-size: 15px;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -57,12 +57,12 @@
 }
 .notif-panel {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-overlay);
   width: 320px;
   max-height: 420px;
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg-elevated);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
   /* Portaled to <body> but opens over the desktop shell's drag row; drag is
@@ -347,7 +347,7 @@
   margin: 0 auto;
   box-sizing: border-box;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--bg-elevated);
 }
 .triage-card-head {
@@ -360,7 +360,7 @@
 }
 .triage-chip {
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-soft);
   color: var(--ink-2);
 }
@@ -371,7 +371,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 15px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
 }
@@ -470,7 +470,7 @@
   gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--bg-elevated);
 }
 .inbox-card.is-done {
@@ -486,7 +486,7 @@
 }
 .inbox-chip {
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-tint);
   color: var(--accent-strong);
 }
@@ -500,7 +500,7 @@
 .inbox-prompt,
 .inbox-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-md);
   color: var(--ink);
 }
 .inbox-title {
@@ -554,7 +554,7 @@
   text-align: left;
   background: var(--bg-panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--ink);
   cursor: pointer;
 }

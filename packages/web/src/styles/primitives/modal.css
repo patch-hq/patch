@@ -37,7 +37,7 @@
   /* The web panel is a native view above the page: stop at its edge so the
      modal is centred in what is visible, not half hidden under the panel. */
   right: var(--panel-inset, 0px);
-  z-index: 3000;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -59,7 +59,7 @@
 }
 .modal-title {
   margin: 0 0 10px;
-  font-size: 18px;
+  font-size: var(--text-lg);
   color: var(--ink);
 }
 .modal-message {
@@ -76,7 +76,7 @@
 .cheat-sheet-overlay {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: var(--z-dialog);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -106,7 +106,7 @@
 }
 .cheat-sheet-head h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 .cheat-sheet-close {
   display: inline-flex;
@@ -130,7 +130,7 @@
   border-bottom: 1px solid var(--table-border);
 }
 .cheat-sheet-table .kbd {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   color: var(--accent-strong);
   white-space: nowrap;
 }
@@ -140,7 +140,7 @@
 }
 .cheat-sheet-trouble h3 {
   margin: 0 0 8px;
-  font-size: 16px;
+  font-size: var(--text-md);
 }
 .cheat-sheet-trouble h4 {
   margin: 0 0 6px;
@@ -152,7 +152,7 @@
   color: var(--ink-3);
 }
 .cheat-sheet-trouble code {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 .cheat-sheet-table .scope {
   color: var(--ink-3);
@@ -182,8 +182,8 @@
   cursor: pointer;
 }
 .move-chat-host.is-selected {
-  border-color: var(--accent, var(--ink));
-  background: var(--bg-2, transparent);
+  border-color: var(--accent);
+  background: transparent;
 }
 .move-chat-host:disabled {
   cursor: default;
@@ -201,7 +201,7 @@
   padding: 8px 10px;
   font: inherit;
   color: var(--ink-2);
-  background: var(--bg-1, transparent);
+  background: transparent;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
 }

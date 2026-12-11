@@ -25,7 +25,7 @@
 *::-webkit-scrollbar-thumb {
   background-color: var(--ink-faint);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 *::-webkit-scrollbar-thumb:hover {
@@ -46,16 +46,11 @@ body,
 body {
   /* DESKTOP-REVIEW B3: Figtree reads warmer/rounder than Inter for the
      transcript body; Inter kept as the metrics-compatible fallback. */
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
+  font-family: var(--font-body);
   background: var(--bg-app);
   color: var(--ink);
   /* todo "font too small": base bumped 16px → 17px — the transcript read small. Secondary/metadata text still floors at --text-min. */
-  font-size: 17px;
+  font-size: var(--text-body);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }

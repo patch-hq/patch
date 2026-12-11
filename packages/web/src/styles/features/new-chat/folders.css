@@ -8,7 +8,7 @@
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  z-index: 60;
+  z-index: var(--z-popover);
   width: min(560px, calc(100vw - 32px));
   height: min(520px, calc(100vh - 32px));
   background: var(--bg-elevated);
@@ -235,7 +235,7 @@
 .folder-browser-entry-chevron {
   flex-shrink: 0;
   color: var(--ink-3);
-  font-size: 16px;
+  font-size: var(--text-md);
   line-height: 1;
 }
 .folder-browser-entry:hover .folder-browser-entry-chevron {
@@ -257,7 +257,7 @@
   margin-top: 4px;
 }
 .folder-browser-use:hover {
-  background: var(--accent-soft, var(--accent-tint));
+  background: var(--accent-soft);
 }
 
 .folder-create,

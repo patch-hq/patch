@@ -77,7 +77,7 @@ export function SetupRow({
           <>
             <span className="new-chat-setup-label">Task</span>
             <div className="new-chat-setup-row" data-testid="new-chat-task">
-              <span className="folder-quick selected task-chip">
+              <span className="chip folder-quick selected task-chip">
                 {chosenTask.name}
                 <button
                   type="button"
@@ -145,7 +145,7 @@ export function SetupRow({
               <button
                 type="button"
                 role="radio"
-                className={`folder-quick ${m.preferredAccountId === null ? 'selected' : ''}`}
+                className={`chip folder-quick ${m.preferredAccountId === null ? 'selected' : ''}`}
                 data-testid="new-chat-account-auto"
                 aria-checked={m.preferredAccountId === null}
                 onClick={() => m.chooseAccount(null)}
@@ -157,7 +157,7 @@ export function SetupRow({
                   key={a.id}
                   type="button"
                   role="radio"
-                  className={`folder-quick ${m.preferredAccountId === a.id ? 'selected' : ''}`}
+                  className={`chip folder-quick ${m.preferredAccountId === a.id ? 'selected' : ''}`}
                   data-testid={`new-chat-account-${a.id}`}
                   aria-checked={m.preferredAccountId === a.id}
                   onClick={() => m.chooseAccount(a.id)}

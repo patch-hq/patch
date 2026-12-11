@@ -169,7 +169,7 @@ export function NotificationsPage(): JSX.Element {
               ) : (
                 <button
                   type="button"
-                  className="set-btn"
+                  className="btn"
                   data-testid="browser-notifications-grant"
                   disabled={browserNotify === 'denied'}
                   onClick={() => void allowBrowserNotifications()}
@@ -201,7 +201,7 @@ export function NotificationsPage(): JSX.Element {
               ) : (
                 <button
                   type="button"
-                  className="set-btn"
+                  className="btn"
                   data-testid="idle-detection-grant"
                   disabled={idle === 'denied'}
                   onClick={() => void grant()}

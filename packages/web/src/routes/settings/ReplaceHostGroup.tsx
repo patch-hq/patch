@@ -123,7 +123,7 @@ export function ReplaceHostGroup({ host }: { host: HostPresence }): JSX.Element 
           <div className="set-actions">
             <button
               type="button"
-              className="set-btn ghost"
+              className="btn btn-ghost"
               data-testid="replace-cancel"
               disabled={busy}
               onClick={() => setPlan(null)}
@@ -132,7 +132,7 @@ export function ReplaceHostGroup({ host }: { host: HostPresence }): JSX.Element 
             </button>
             <button
               type="button"
-              className="set-btn ghost"
+              className="btn btn-ghost"
               data-testid="replace-recheck"
               disabled={busy}
               onClick={() => void choose(plan.to.hostId)}
@@ -141,7 +141,7 @@ export function ReplaceHostGroup({ host }: { host: HostPresence }): JSX.Element 
             </button>
             <button
               type="button"
-              className="set-btn danger"
+              className="btn btn-ghost btn-danger"
               data-testid="replace-confirm"
               disabled={busy}
               onClick={() => void replace()}

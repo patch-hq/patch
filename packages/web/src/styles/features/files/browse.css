@@ -26,24 +26,6 @@
   opacity: 0.45;
   cursor: default;
 }
-/* The app's focus ring on every control that commits something (spec/14
-   § Controls). Each of these is a real `<button>` and so was already a tab
-   stop, but with no ring of its own the cursor was invisible on it — reachable
-   by keyboard and impossible to see. One rule rather than one per control, so a
-   new save control joins by name instead of re-deriving the treatment. */
-.browse-actions button:focus-visible,
-.diff-panel-actions button:focus-visible,
-.msg-edit-save:focus-visible,
-.primary-btn:focus-visible,
-.secondary-btn:focus-visible,
-.danger-btn:focus-visible,
-.set-btn:focus-visible,
-.set-nav button:focus-visible,
-.model-option:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 /* Browse / file tree */
 .browse-panel {
   display: grid;
@@ -70,7 +52,7 @@
   border-right: 1px solid var(--line-soft);
   background: var(--bg-panel);
   overflow-y: auto;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   padding: 8px 0;
 }
@@ -181,7 +163,7 @@
 }
 .browse-meta-path {
   color: var(--ink-3);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   margin-right: auto;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -231,7 +213,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
-  z-index: 80;
+  z-index: calc(var(--z-dialog) + 10);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -240,7 +222,7 @@
   border: 0;
   border-bottom: 1px solid var(--line-soft);
   padding: 10px 14px;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   outline: none;
   background: var(--bg-elevated);
@@ -260,7 +242,7 @@
   text-align: left;
   font: inherit;
   cursor: pointer;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   display: flex;
   gap: 10px;
@@ -625,28 +607,12 @@ input.browse-filter {
   position: absolute;
   right: 0;
   top: 100%;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
+  z-index: var(--z-dropdown);
   min-width: 160px;
-  padding: 4px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
 }
 .browse-places-item {
   padding: 5px 8px;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--ink);
   font-size: var(--text-min);
-  text-align: left;
-  cursor: pointer;
-}
-.browse-places-item:hover {
-  background: var(--bg-soft);
 }
 .browse-places-empty {
   padding: 6px 8px;
@@ -815,7 +781,7 @@ input.browse-filter {
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-2);
   cursor: pointer;

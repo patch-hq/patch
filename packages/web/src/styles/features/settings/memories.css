@@ -80,7 +80,7 @@
 }
 .set-mem-item b {
   font-weight: 500;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink);
 }
 .set-mem-item small {
@@ -95,7 +95,7 @@
   gap: 4px;
 }
 .set-mem-detail h3 {
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
   margin: 6px 0 0;
 }

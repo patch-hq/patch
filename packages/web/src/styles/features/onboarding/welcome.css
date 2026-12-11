@@ -50,7 +50,7 @@
 }
 .welcome-step h1 {
   margin: 0;
-  font-family: 'Fraunces Variable', Georgia, serif;
+  font-family: var(--font-display);
   font-variation-settings:
     'opsz' 144,
     'SOFT' 30,
@@ -74,11 +74,11 @@
   gap: 12px;
 }
 .welcome-provider-name {
-  font-size: 16px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .welcome-ok {
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--accent-strong);
 }
 .welcome-ok::before {
@@ -86,12 +86,12 @@
 }
 .welcome-warn {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--amber);
 }
 .welcome-note {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-3);
 }
 .welcome-note p {
@@ -113,7 +113,7 @@
   gap: 12px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   cursor: pointer;
 }
@@ -130,11 +130,11 @@
   gap: 2px;
 }
 .welcome-option-title {
-  font-size: 16px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 .welcome-option-hint {
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-3);
 }
 .welcome-option-hint.warn {
@@ -162,10 +162,10 @@
 .welcome-skip,
 .welcome-back {
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-min);
   padding: 8px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: none;
   color: var(--ink-3);
   cursor: pointer;
@@ -187,10 +187,10 @@
 /* Later: a real bordered button, the same size as the way forward beside it. */
 .welcome-secondary {
   font: inherit;
-  font-size: 16px;
+  font-size: var(--text-md);
   font-weight: 500;
   padding: 10px 20px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   border: 1px solid var(--line);
   background: var(--bg-elevated);
   color: var(--ink);
@@ -218,7 +218,7 @@
   justify-content: space-between;
   gap: 16px;
   padding: 14px 16px;
-  font-size: 15px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 .welcome-switch + .welcome-switch {
@@ -289,11 +289,11 @@
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--ink);
   color: var(--bg-app);
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--text-sm);
   text-decoration: none;
 }
 .welcome-waiting {
@@ -301,7 +301,7 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-3);
 }
 .welcome-phone-steps {
@@ -311,7 +311,7 @@
   counter-reset: s;
   display: grid;
   gap: 12px;
-  font-size: 15px;
+  font-size: var(--text-sm);
 }
 .welcome-phone-steps li {
   display: flex;
@@ -327,19 +327,19 @@
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  font-size: 14px;
+  font-size: var(--text-min);
   font-weight: 600;
   background: var(--accent-tint);
   color: var(--accent-strong);
 }
 .welcome-lead {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-md);
   color: var(--ink);
 }
 .welcome-muted {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-3);
 }
 .welcome-phone-steps a {
@@ -369,7 +369,7 @@
 .machine-icon {
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   display: grid;
   place-items: center;
   background: var(--bg-soft);
@@ -380,7 +380,7 @@
 }
 .machine-meta,
 .machine-muted {
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-3);
 }
 .machine-chip {
@@ -392,7 +392,7 @@
   color: var(--accent-strong);
   background: var(--accent-tint);
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .machine-add {
   display: grid;

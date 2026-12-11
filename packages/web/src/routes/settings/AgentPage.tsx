@@ -467,7 +467,7 @@ export function LayerEditor({
         {draft === null ? (
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid={`${testid}-edit`}
             onClick={() => setDraft(initial)}
           >
@@ -496,7 +496,7 @@ export function LayerEditor({
             {onReset ? (
               <button
                 type="button"
-                className="set-btn ghost"
+                className="btn btn-ghost"
                 data-testid={`${testid}-reset`}
                 onClick={() => {
                   void onReset().then((ok) => {
@@ -509,7 +509,7 @@ export function LayerEditor({
             ) : null}
             <button
               type="button"
-              className="set-btn ghost"
+              className="btn btn-ghost"
               onClick={() => setDraft(null)}
               data-testid={`${testid}-cancel`}
             >
@@ -517,7 +517,7 @@ export function LayerEditor({
             </button>
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid={`${testid}-save`}
               title={shortcutLabel('⌘↵')}
               onClick={save}

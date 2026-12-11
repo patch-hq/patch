@@ -1,5 +1,5 @@
 .display {
-  font-family: 'Fraunces Variable', Georgia, serif;
+  font-family: var(--font-display);
   /* Upright (roman) Fraunces — keeps the elegant high-contrast serif but drops
      the heavy italic slant the page titles used to carry. The `.brand-mark`
      wordmark stays italic on purpose (it's the logo). */
@@ -11,5 +11,5 @@
 }
 
 .mono {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
 }

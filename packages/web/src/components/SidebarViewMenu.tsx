@@ -78,7 +78,7 @@ export function SidebarViewMenu(): JSX.Element {
       </button>
       {open ? (
         <div
-          className="sidebar-view-popup"
+          className="menu sidebar-view-popup"
           data-testid="sidebar-view-popup"
           role="listbox"
           aria-label="Sidebar view"
@@ -91,7 +91,7 @@ export function SidebarViewMenu(): JSX.Element {
                 type="button"
                 role="option"
                 aria-selected={opt.value === view}
-                className={`sidebar-view-option ${opt.value === view ? 'selected' : ''}`}
+                className={`menu-item sidebar-view-option ${opt.value === view ? 'selected' : ''}`}
                 data-testid={`sidebar-view-option-${opt.value}`}
                 onClick={() => choose(opt.value)}
               >

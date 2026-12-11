@@ -156,7 +156,7 @@
   margin: 16px 0;
 }
 .sysline {
-  font-size: 15px;
+  font-size: var(--text-sm);
   line-height: 24px;
   color: var(--ink-3);
   padding: 1px 0;

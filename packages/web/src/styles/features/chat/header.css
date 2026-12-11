@@ -13,7 +13,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-3);
 }
 .chat-bar-actions {
@@ -85,7 +85,7 @@
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  z-index: 40;
+  z-index: var(--z-panel);
   min-width: 140px;
   /* An absolutely positioned box shrink-to-fits against its containing block —
      here the 28px hamburger button — so without this the menu collapsed to its
@@ -168,7 +168,7 @@
 }
 .scroll-rail-label {
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   position: absolute;
@@ -232,7 +232,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent, currentColor);
+  background: var(--accent);
   opacity: 0.35;
   animation: thinking-blink 1.2s ease-in-out infinite;
 }
@@ -249,7 +249,7 @@
   border-top: 1px solid var(--line);
   padding: 14px 20px;
   background: var(--bg-panel);
-  color: var(--text-muted, #888);
+  color: var(--text-muted);
   font-size: var(--text-min);
   font-style: italic;
   text-align: center;
@@ -262,7 +262,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: var(--paper, var(--bg-elevated));
+  background: var(--bg-elevated);
   color: var(--ink-3);
   padding: 8px 16px;
   font-size: var(--text-min);
@@ -274,20 +274,8 @@
   gap: 8px;
 }
 .archived-unarchive-btn {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill, 999px);
-  background: var(--bg-elevated);
-  color: var(--ink-2);
   padding: 3px 12px;
-  font-size: var(--text-min);
-  cursor: pointer;
-}
-.archived-unarchive-btn:hover {
-  border-color: var(--accent, var(--ink-2));
-  color: var(--ink-1, var(--ink-2));
 }
 
 /* Read mode is a button so it is keyboard-reachable, but it must read as the
@@ -304,7 +292,7 @@
   min-width: 0;
 }
 .inline-edit-read:hover {
-  color: var(--ink-1, var(--ink-2));
+  color: var(--ink-2);
 }
 .inline-edit-input {
   flex: 1;
@@ -312,35 +300,26 @@
   border: none;
   border-bottom: 1px solid var(--line-soft);
   background: transparent;
-  color: var(--ink-1, var(--ink-2));
+  color: var(--ink-2);
   font: inherit;
   padding: 0;
   outline: none;
 }
 .model-pill {
+  align-self: flex-start;
+}
+/* The crumb form is plain text in the header, not a chip. */
+.model-pill.as-crumb {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill, 999px);
-  padding: 4px 12px;
-  background: var(--bg-elevated);
-  color: var(--ink-2);
-  font-size: var(--text-min);
-  cursor: pointer;
-}
-.model-pill:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.model-pill.as-crumb {
   border: 0;
   background: none;
   padding: 0;
   gap: 2px;
   color: var(--ink-3);
+  font: inherit;
   font-size: var(--text-min);
+  cursor: pointer;
 }
 .model-pill.as-crumb:hover,
 .model-pill.as-crumb[aria-expanded='true'] {
@@ -368,12 +347,12 @@
   position: absolute;
   top: 56px;
   right: 16px;
-  z-index: 20;
+  z-index: var(--z-dropdown);
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
@@ -409,7 +388,7 @@
   padding: 6px 0;
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--line);
-  font-size: 14px;
+  font-size: var(--text-min);
   line-height: 20px;
   color: var(--ink);
   /* An opened Artifacts or Agents list can run to dozens of rows: cap it so the
@@ -433,7 +412,7 @@
   border: 0;
   border-radius: 7px;
   color: var(--ink-3);
-  font-size: 16px;
+  font-size: var(--text-md);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -477,7 +456,7 @@
   background: transparent;
   color: #f4f0e4;
   border: 1px solid #5a5242;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 2px 10px;
   font: inherit;
   font-weight: 600;
@@ -488,7 +467,7 @@
   background: #a9d391;
   color: #1f1c17;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 2px 10px;
   font: inherit;
   font-weight: 600;
@@ -502,7 +481,7 @@
   padding: 8px 12px;
   background: var(--bg-soft);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: var(--text-min);
   color: var(--ink);
 }

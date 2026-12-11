@@ -110,7 +110,7 @@
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -148,7 +148,7 @@
   background: var(--bg-soft);
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   resize: none;
 }
@@ -193,7 +193,7 @@
   background: transparent;
   color: var(--ink-3);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-min);
   text-align: left;
   cursor: pointer;
 }

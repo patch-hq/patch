@@ -18,8 +18,8 @@
   outline: none;
   resize: none;
   background: transparent;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
   line-height: 1.6;
   color: var(--ink);
 }
@@ -27,7 +27,7 @@
    agent). Positioned by the component at the selection's own screen
    coordinates (`position: fixed`), so only its own look lives here. */
 .document-editor-ask-popover {
-  z-index: 20;
+  z-index: var(--z-dropdown);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -42,7 +42,7 @@
   background: var(--accent-tint);
 }
 .document-editor-selection-popover {
-  z-index: 20;
+  z-index: var(--z-dropdown);
   display: flex;
   gap: 4px;
 }
@@ -52,7 +52,7 @@
 /* Comments both ways (spec/14 § Document editor, step 2 of 3): the inline
    form that replaces the popover once "Comment" is clicked. */
 .document-editor-comment-form {
-  z-index: 20;
+  z-index: var(--z-dropdown);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -138,7 +138,7 @@
 }
 .doc-suggestion-diff {
   font-size: var(--text-min);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 .doc-suggestion-find {

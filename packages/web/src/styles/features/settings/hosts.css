@@ -1,6 +1,6 @@
 .set-chev {
   color: var(--ink-faint);
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 .set-form-actions {
   justify-content: flex-end;
@@ -38,7 +38,7 @@
   top: 50%;
   transform: translateY(-50%);
   color: var(--ink-faint);
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 .set-optional[open] > summary::after {
   transform: translateY(-50%) rotate(90deg);

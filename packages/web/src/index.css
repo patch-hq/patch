@@ -17,7 +17,8 @@
 @import 'highlight.js/styles/github-dark.css' (prefers-color-scheme: dark);
 @import 'tailwindcss';
 
-@import './styles/tokens.css';
+@import './styles/tokens/color.css';
+@import './styles/tokens/scale.css';
 @import './styles/base/reset.css';
 @import './styles/base/typography.css';
 @import './styles/primitives/banner.css';
@@ -28,6 +29,7 @@
 @import './styles/primitives/tooltip.css';
 @import './styles/primitives/toast.css';
 @import './styles/primitives/button.css';
+@import './styles/primitives/chip.css';
 @import './styles/primitives/page.css';
 @import './styles/primitives/form.css';
 @import './styles/primitives/controls.css';

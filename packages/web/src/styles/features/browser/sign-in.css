@@ -11,7 +11,7 @@
   min-width: 320px;
   max-width: calc(100vw - 24px);
   text-align: center;
-  z-index: 1100;
+  z-index: calc(var(--z-overlay) + 100);
 }
 .signin-prompt p {
   margin: 0 0 14px;
@@ -89,7 +89,7 @@
   text-align: right;
 }
 .signin-code {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 36px;
   letter-spacing: 0.25em;
   margin: 0 0 16px;
@@ -114,7 +114,7 @@
   border: 1px solid var(--line);
 }
 .signin-error {
-  color: var(--danger, #ff6b6b);
+  color: var(--danger);
 }
 
 /* Sign-in card in the transcript for a browser hand-off (spec/14 § Browser). */
@@ -136,7 +136,7 @@
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   display: grid;
   place-items: center;
   font-weight: 700;
@@ -149,13 +149,13 @@
 }
 .signin-card .si-site {
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .signin-card .si-why {
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-3);
 }
 .signin-card .si-acts {
@@ -166,12 +166,12 @@
 .si-btn {
   min-height: 34px;
   padding: 0 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--line);
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-min);
   font-weight: 500;
   cursor: pointer;
 }
@@ -193,7 +193,7 @@
   justify-items: start;
 }
 .claude-signin-label {
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-3);
 }
 /* The sign-in link reads as a link, not as more of the grey label. */
@@ -203,11 +203,11 @@
 .claude-signin .set-input {
   width: 100%;
   box-sizing: border-box;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg-elevated);
   color: var(--ink);
 }

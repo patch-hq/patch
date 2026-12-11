@@ -4,7 +4,7 @@
 .annotator-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  z-index: var(--z-blocking);
   display: flex;
   flex-direction: column;
   background: rgba(0, 0, 0, 0.86);
@@ -62,7 +62,7 @@
 .annotator-color {
   width: 20px;
   height: 20px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 2px solid transparent;
   cursor: pointer;
   padding: 0;

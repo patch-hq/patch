@@ -378,7 +378,7 @@ function InstallStatus({
           </p>
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid={`welcome-${testId}-install-retry`}
             onClick={() => requestInstall(failed.host, backendId)}
           >
@@ -767,7 +767,7 @@ function PairPhase({ onNext }: { onNext: () => void }): JSX.Element {
         {error ? (
           <p className="set-error" role="alert" data-testid="welcome-qr-error">
             Could not make a pairing code: {(error as Error).message}{' '}
-            <button type="button" className="set-btn" onClick={() => void refetch()}>
+            <button type="button" className="btn" onClick={() => void refetch()}>
               Retry
             </button>
           </p>

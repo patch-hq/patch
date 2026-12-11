@@ -4,7 +4,7 @@
   position: fixed;
   right: 24px;
   bottom: 150px;
-  z-index: 2000;
+  z-index: var(--z-blocking);
   width: min(380px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
@@ -65,7 +65,7 @@
   font-weight: 600;
   min-height: 32px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 .toast .t-body .t-act {
@@ -88,7 +88,7 @@
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--ink-faint);
   cursor: pointer;
@@ -122,9 +122,9 @@
   border-radius: var(--radius-pill);
   padding: 4px 10px;
   font-size: var(--text-min);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   cursor: pointer;
-  z-index: 9999;
+  z-index: var(--z-debug);
 }
 .dev-error-overlay {
   position: fixed;
@@ -138,7 +138,7 @@
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18);
   display: flex;
   flex-direction: column;
-  z-index: 9999;
+  z-index: var(--z-debug);
   overflow: hidden;
 }
 .dev-error-header {
@@ -191,7 +191,7 @@
   padding: 6px 12px;
   border-bottom: 1px solid var(--line-soft);
   font-size: var(--text-min);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 .dev-error-type {
   color: var(--danger);
@@ -215,7 +215,7 @@
   background: var(--accent-tint);
   color: var(--accent-strong);
   border: 1px solid var(--accent-soft);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   font-weight: 600;
   letter-spacing: 0.02em;

@@ -197,7 +197,7 @@ function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
     <Row title="">
       <button
         type="button"
-        className="set-btn"
+        className="btn"
         data-testid="dictation-remove-unused"
         disabled={busy}
         onClick={() => void remove()}
@@ -280,7 +280,7 @@ function ShortcutGroup(): JSX.Element {
         </kbd>
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           data-testid="dictate-chord-change"
           aria-pressed={recording}
           onClick={() => setRecording(!recording)}
@@ -335,7 +335,7 @@ function LocalSttStatus(): JSX.Element {
           Not downloaded ({mb(status.downloadBytes)}).{' '}
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid="dictation-local-download"
             onClick={download}
           >

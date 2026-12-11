@@ -13,7 +13,6 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { readAppCss } from '../styles/readAppCss.js';
-import { resolve } from 'node:path';
 import {
   DARK_SCHEME_QUERY,
   DIFF_LINE_ALPHA,

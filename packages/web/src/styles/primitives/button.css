@@ -1,86 +1,82 @@
-.modal-btn {
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  border: 1px solid var(--ink-3);
-  background: transparent;
-  color: var(--ink);
-}
-.modal-btn.primary-btn,
-.modal-btn.danger-btn {
-  border: 0;
-}
-.primary-btn {
-  background: var(--accent);
-  color: var(--on-accent);
-  border: 0;
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  text-decoration: none;
-}
-.danger-btn {
-  background: var(--voice);
-  color: var(--on-accent);
-  border: 0;
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.secondary-btn {
-  background: var(--bg-elevated);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
+/* Buttons (spec/14 § Controls). One family for every text button in the app.
 
-/* Controls. */
-.set-btn {
+   .btn               the standard button: bordered, on the raised surface
+   .btn-primary       the one commit action in its group (accent fill)
+   .btn-danger        a destructive confirm (danger fill)
+   .btn-ghost         no border or fill, for secondary actions in a row
+   .btn-ghost.btn-danger  a quiet destructive action (danger text)
+   .btn-lg            dialog and page-level buttons; takes its text size from
+                      the surrounding copy
+
+   A feature places a button (margin, grid cell, width) but does not restyle
+   its chrome. A button that genuinely needs a different chrome is an icon
+   button or a chip (primitives/chip.css), not a one-off. */
+.btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 6px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--line);
   background: var(--bg-elevated);
   color: var(--ink-2);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-min);
   font-weight: 500;
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
 }
-.set-btn:hover {
+.btn:hover {
   background: var(--bg-soft);
 }
-.set-btn:disabled {
+.btn:disabled {
   opacity: 0.55;
   cursor: default;
 }
-.set-btn.primary {
+.btn-lg {
+  padding: 8px 14px;
+  font-size: inherit;
+}
+.btn-primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.set-btn.primary:hover {
+.btn-primary:hover {
   background: var(--accent-strong);
 }
-.set-btn.danger {
-  border-color: transparent;
-  background: none;
-  color: var(--danger);
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
 }
-.set-btn.danger:hover {
-  background: var(--danger-tint);
-}
-.set-btn.ghost {
+.btn-ghost {
   border-color: transparent;
   background: none;
   color: var(--ink-3);
 }
-.set-btn.ghost:hover {
+.btn-ghost:hover {
   background: var(--bg-soft);
+}
+.btn-ghost.btn-danger {
+  color: var(--danger);
+}
+.btn-ghost.btn-danger:hover {
+  background: var(--danger-tint);
+}
+
+/* The app's focus ring on every control that commits something (spec/14
+   § Controls). Each of these is a real `<button>` and so was already a tab
+   stop, but with no ring of its own the cursor was invisible on it — reachable
+   by keyboard and impossible to see. One rule rather than one per control, so a
+   new save control joins by name instead of re-deriving the treatment. */
+.btn:focus-visible,
+.browse-actions button:focus-visible,
+.diff-panel-actions button:focus-visible,
+.msg-edit-save:focus-visible,
+.set-nav button:focus-visible,
+.model-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

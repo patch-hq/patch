@@ -7,7 +7,7 @@
 .conn-diagnostics {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-popover);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -63,7 +63,7 @@
 }
 .conn-check-detail {
   grid-column: 1 / -1;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-min);
   color: var(--ink-3);
   overflow-wrap: anywhere;
@@ -98,10 +98,10 @@
 }
 .welcome-primary {
   font: inherit;
-  font-size: 16px;
+  font-size: var(--text-md);
   font-weight: 600;
   padding: 10px 20px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--on-accent);
@@ -130,7 +130,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 14px;
+  font-size: var(--text-min);
   font-weight: 600;
 }
 .gs-head {
@@ -145,7 +145,7 @@
   flex-shrink: 0;
   font-weight: 400;
   color: var(--ink-3);
-  font-size: 14px;
+  font-size: var(--text-min);
 }
 .gs-bar {
   height: 4px;
@@ -166,7 +166,7 @@
   background: none;
   color: var(--ink-3);
   padding: 4px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .gs-x:hover {
@@ -176,7 +176,7 @@
 .gs-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 39;
+  z-index: calc(var(--z-panel) - 1);
 }
 .gs-panel {
   position: fixed;
@@ -186,7 +186,7 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: var(--shadow-lg);
-  z-index: 40;
+  z-index: var(--z-panel);
   overflow: hidden;
 }
 .gs-title {
@@ -203,7 +203,7 @@
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  font-size: 15px;
+  font-size: var(--text-sm);
 }
 .gs-row + .gs-row {
   border-top: 1px solid var(--line);
@@ -251,7 +251,7 @@
   box-shadow: var(--shadow-lg);
   padding: 14px 16px;
   max-width: 320px;
-  z-index: 1050;
+  z-index: calc(var(--z-overlay) + 50);
 }
 .tz-offer p {
   margin: 0 0 10px;
@@ -270,7 +270,7 @@
   gap: 20px;
   padding: 28px 28px 20px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
 }
@@ -312,13 +312,13 @@
 }
 .fs-choice-title {
   display: block;
-  font-size: 16px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .fs-hint {
   display: block;
   margin: 2px 0 0;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink-3);
 }
 .fs-key {
@@ -327,10 +327,10 @@
   margin-top: 10px;
   padding: 8px 10px;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-min);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg-elevated);
 }
 .fs-footer {
@@ -344,10 +344,10 @@
 }
 .fs-later {
   font: inherit;
-  font-size: 16px;
+  font-size: var(--text-md);
   padding: 10px 20px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: none;
   color: var(--ink);
   cursor: pointer;

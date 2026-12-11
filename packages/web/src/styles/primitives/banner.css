@@ -150,7 +150,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--voice-tint, var(--waiting-tint));
+  background: var(--voice-tint);
   color: var(--voice);
   padding: 8px 16px;
   font-size: var(--text-min);

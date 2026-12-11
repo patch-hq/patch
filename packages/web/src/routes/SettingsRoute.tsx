@@ -116,7 +116,7 @@ export function SettingsRoute({ page, host, tabId }: SettingsRouteProps): JSX.El
     return (
       <div className="route-error" data-testid="settings-error">
         Failed to load settings: {(error as Error).message}
-        <button type="button" className="secondary-btn" onClick={() => refetch()}>
+        <button type="button" className="btn btn-lg" onClick={() => refetch()}>
           Retry
         </button>
       </div>

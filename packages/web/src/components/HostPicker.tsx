@@ -32,7 +32,7 @@ export function HostPicker({ hosts, selected, onSelect, testId }: HostPickerProp
           key={h.hostId}
           type="button"
           role="radio"
-          className={`folder-quick ${h.hostId === selected ? 'selected' : ''}`}
+          className={`chip folder-quick ${h.hostId === selected ? 'selected' : ''}`}
           data-testid={`host-option-${h.hostId}`}
           aria-checked={h.hostId === selected}
           disabled={!h.online}

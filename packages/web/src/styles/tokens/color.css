@@ -1,4 +1,5 @@
-/* Design tokens — lifted from design/hi-fi-tokens.css per spec/14.
+/* Colour tokens — lifted from design/hi-fi-tokens.css per spec/14. Shadows
+   live here too because they change with the theme.
    THEME SYSTEM (spec/14 § Theming): `:root` is the LIGHT palette (default); the
    DARK palette is applied purely by `@media (prefers-color-scheme: dark)`, so the
    theme ALWAYS follows the OS and paints correctly on first load before any JS.
@@ -6,7 +7,6 @@
    localStorage). The `:root[data-theme='dark']` block below is retained only as a
    defensive mirror of the media block and is not set at runtime; keep them in sync. */
 :root {
-  --page-head-height: 79px;
   color-scheme: light;
   /* De-mung pass: the original warm-beige surfaces read muddy. Lifted +
      de-saturated toward a clean warm-paper, white elevated surfaces, so the
@@ -105,27 +105,9 @@
   /* Wash under the drag grip on hover — darkens light paper, lightens dark. */
   --term-resize-tint: rgb(0 0 0 / 10%);
 
-  /* Minimum text size (spec/14 § Legibility). NO UI text smaller than this —
-     body is 17px, small/secondary/metadata text floors at 14px. */
-  --text-min: 14px;
-  /* Minimum hit target on both axes (spec/14 § Legibility). A control's TEXT
-     may sit at --text-min; the thing you have to hit may not. */
-  --tap-min: 44px;
-
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 16px;
-  --radius-pill: 999px;
-
   --shadow-sm: 0 1px 2px rgba(40, 30, 15, 0.06);
   --shadow: 0 6px 18px rgba(40, 30, 15, 0.08), 0 1px 3px rgba(40, 30, 15, 0.05);
   --shadow-lg: 0 14px 32px rgba(40, 30, 15, 0.1), 0 2px 6px rgba(40, 30, 15, 0.06);
-
-  /* Width of the app's own scrollbar (see `*::-webkit-scrollbar` below, which
-     reads this). A layout that has to reserve the gutter a scrollbar will take
-     — the sidebar does, so its scrolling and non-scrolling bands stay the same
-     width — needs the number, so it lives here rather than inline. */
-  --scrollbar-w: 10px;
 }
 
 /* ---------- Dark palette ----------
