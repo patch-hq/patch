@@ -1,0 +1,46 @@
+{
+ "screens": [
+  {
+   "id": "before",
+   "name": "Before",
+   "path": "before.html",
+   "width": 412
+  },
+  {
+   "id": "index",
+   "name": "Busy chat",
+   "path": "index.html",
+   "width": 412
+  },
+  {
+   "id": "status-open",
+   "name": "Status opened",
+   "path": "status-open.html",
+   "width": 412
+  },
+  {
+   "id": "needs-you",
+   "name": "Needs you",
+   "path": "needs-you.html",
+   "width": 412
+  },
+  {
+   "id": "broken",
+   "name": "Something wrong",
+   "path": "broken.html",
+   "width": 412
+  },
+  {
+   "id": "send-menu",
+   "name": "Send menu (long-press Send)",
+   "path": "send-menu.html",
+   "width": 412
+  },
+  {
+   "id": "menu",
+   "name": "⋯ menu",
+   "path": "menu.html",
+   "width": 412
+  }
+ ]
+}
