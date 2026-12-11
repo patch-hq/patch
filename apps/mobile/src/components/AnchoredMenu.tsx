@@ -39,8 +39,12 @@ export interface AnchoredMenuItem {
   iconAfter?: boolean;
 }
 
-/** A divider line, or several items sharing one row at equal widths (a Previous / Next pair). */
-export type AnchoredMenuEntry = AnchoredMenuItem | { divider: true } | { row: AnchoredMenuItem[] };
+/** A divider line, a plain group heading, or several items sharing one row at equal widths (a Previous / Next pair). */
+export type AnchoredMenuEntry =
+  | AnchoredMenuItem
+  | { divider: true }
+  | { heading: string }
+  | { row: AnchoredMenuItem[] };
 
 export function AnchoredMenu({
   visible,
@@ -187,6 +191,24 @@ export function AnchoredMenu({
                   marginHorizontal: space.sm,
                 }}
               />
+            );
+          }
+          if ('heading' in entry) {
+            return (
+              <Text
+                key={`heading-${index}`}
+                accessibilityRole="header"
+                style={{
+                  color: colors.ink3,
+                  fontSize: textMin,
+                  fontFamily: fonts.body,
+                  paddingTop: space.sm,
+                  paddingBottom: 2,
+                  paddingHorizontal: space.md,
+                }}
+              >
+                {entry.heading}
+              </Text>
             );
           }
           if ('row' in entry) {

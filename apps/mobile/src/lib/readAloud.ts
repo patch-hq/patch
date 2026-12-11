@@ -22,7 +22,7 @@ const READ_ALL_KEY = 'patch.readAll';
 const RATE_KEY = 'patch.readRate';
 
 /** The speeds the speed control cycles through. */
-const READ_RATES = [1, 1.25, 1.5, 2] as const;
+export const READ_RATES = [1, 1.25, 1.5, 2] as const;
 
 function loadRate(): number {
   const saved = store().getNumber(RATE_KEY);
@@ -64,8 +64,8 @@ interface ReadAloudState {
   speak(key: string, markdown: string, opts?: { quiet?: boolean }): void;
   stop(): void;
   setReadAll(on: boolean): void;
-  /** Step to the next speed, applying it to a clip already playing. */
-  cycleRate(): void;
+  /** Set the speed (one of READ_RATES), applying it to a clip already playing. */
+  setRate(rate: number): void;
 }
 
 let player: VideoPlayer | null = null;
@@ -149,8 +149,10 @@ export const useReadAloud = create<ReadAloudState>((set, get) => ({
     if (!on && get().speaking !== null) get().stop();
     set({ readAll: on });
   },
-  cycleRate() {
-    const next = READ_RATES[(READ_RATES.indexOf(get().rate as 1) + 1) % READ_RATES.length]!;
+  setRate(next) {
+    if (!(READ_RATES as readonly number[]).includes(next)) {
+      throw new Error(`unknown read-aloud speed: ${next}`);
+    }
     store().set(RATE_KEY, next);
     if (player !== null) player.playbackRate = next;
     set({ rate: next });

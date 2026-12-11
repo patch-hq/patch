@@ -86,11 +86,11 @@ describe('useReadAloud', () => {
     expect(JSON.stringify(useUiStore.getState())).toContain('Read aloud failed');
     expect(JSON.stringify(useUiStore.getState())).toContain('bad wav');
   });
-  it('the speed cycles, persists, and applies to a clip already playing', async () => {
+  it('the speed is set, persists, and applies to a clip already playing', async () => {
     vi.spyOn(api, 'ttsClip').mockResolvedValue('AAAA');
     useReadAloud.getState().speak('a:1', 'hello');
     await flush();
-    useReadAloud.getState().cycleRate();
+    useReadAloud.getState().setRate(1.25);
     expect(useReadAloud.getState().rate).toBe(1.25);
     expect(video.__players()[0]?.playbackRate).toBe(1.25);
   });
@@ -126,37 +126,28 @@ describe('freshReply', () => {
 });
 
 describe('kebab', () => {
-  it('offers read-everything and its off state', () => {
-    expect(
-      chatKebabItems('01HXREGULAR', {
-        pinned: false,
-        snoozed: false,
-        archived: false,
-        hidden: false,
-        disabled: false,
-      }),
-    ).toContain('Read everything aloud');
-    expect(
-      chatKebabItems('01HXREGULAR', {
-        pinned: false,
-        snoozed: false,
-        archived: false,
-        hidden: false,
-        disabled: false,
-        readAll: true,
-      }),
-    ).toContain('Stop reading everything');
+  it('offers Read aloud, ticked while everything is read aloud', () => {
+    const plain = {
+      pinned: false,
+      snoozed: false,
+      archived: false,
+      hidden: false,
+      disabled: false,
+    };
+    expect(chatKebabItems('01HXREGULAR', plain)).toContain('Read aloud');
+    expect(chatKebabItems('01HXREGULAR', { ...plain, readAll: true })).toContain('Read aloud');
   });
-  it('offers the speed control when the speed is known', () => {
-    expect(
-      chatKebabItems('01HXREGULAR', {
-        pinned: false,
-        snoozed: false,
-        archived: false,
-        hidden: false,
-        disabled: false,
-        readRate: 1.5,
-      }),
-    ).toContain('Reading speed 1.5×');
+  it('carries no speed control: the speed is in Settings → Chats', () => {
+    const items = chatKebabItems('01HXREGULAR', {
+      pinned: false,
+      snoozed: false,
+      archived: false,
+      hidden: false,
+      disabled: false,
+    });
+    expect(items.some((l) => l.startsWith('Reading speed'))).toBe(false);
+  });
+  it('refuses a speed it does not offer', () => {
+    expect(() => useReadAloud.getState().setRate(3)).toThrow('unknown read-aloud speed: 3');
   });
 });

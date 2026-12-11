@@ -1,0 +1,7 @@
+.sheet .hd2 { padding: 10px 12px 2px; font-size: 13px; color: var(--ink3); }
+.sheet .it span { flex: 1; }
+.sheet .it .tick { flex: 0; color: var(--leaf); display: flex; }
+.sheet .it .tick svg { color: var(--leaf); }
+.sheet .pn { display: flex; }
+.sheet .pn span { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; font-size: 15px; }
+.sheet .pn svg { color: var(--ink3); }
