@@ -62,19 +62,14 @@ export async function seedDrafts(page: Page): Promise<void> {
 }
 
 /**
- * Load the harness in the user's reported state: two drafts + one chat, short
- * enough to overflow the band. 740px, not the original 800px: App Updates'
- * cold-storage icon row (spec/14 § Sidebar item 6) shrank the fixed chrome
- * enough that this same roster no longer overflows at 800 — the band gained
- * back exactly the height five stacked text rows used to cost it. Shrinking
- * the window is truer to the report than padding the roster would be: the user's
- * bug was "this ordinary amount of content clips silently", not "some
- * specific dataset clips".
+ * Load the harness in the user's reported state: two drafts + one chat in a
+ * window short enough that this ordinary roster overflows the band. The height
+ * is the variable, not the roster: the bug is "ordinary content clips silently".
  * `hydrate` REPLACES the chat map, so the whole roster goes in one call.
  */
 export async function openReportedState(page: Page): Promise<void> {
   await seedDrafts(page);
-  await page.setViewportSize({ width: 1280, height: 740 });
+  await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto(HARNESS);
   await expect(page.getByTestId('sidebar')).toBeVisible();
   await page.evaluate((rows) => {
