@@ -527,7 +527,7 @@
   background: var(--call-raised);
   color: var(--call-ink);
   border: 1px solid var(--call-line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--black) 40%, transparent);
   font:
     400 14px/1.4 'Figtree Variable',
