@@ -130,6 +130,31 @@ describe('patch-tools MCP server — full client round-trip', () => {
     expect(text).toContain('addSeconds');
   });
 
+  it('describes goals as judged when the chat stops, not after each turn', async () => {
+    const list = (await client.listTools()) as {
+      tools: {
+        name: string;
+        description?: string;
+        inputSchema: { properties: Record<string, { description?: string }> };
+      }[];
+    };
+    const tool = (name: string) => list.tools.find((t) => t.name === name)!;
+    for (const name of ['patch_send_to', 'patch_spawn']) {
+      const goal = tool(name).inputSchema.properties['goal']!.description!;
+      expect(goal).toContain('when it stops');
+      expect(goal).not.toContain('after each of its turns');
+    }
+    const ask = tool('patch_ask_human').description!;
+    expect(ask).toContain('goes to needs-you');
+    expect(ask).toContain('goal-owned wake');
+    expect(ask).not.toContain('is held');
+    expect(tool('patch_goal_get').description).toContain('or it was cleared');
+    for (const name of ['patch_wake_me', 'patch_loop', 'patch_watch']) {
+      const prop = tool(name).inputSchema.properties['belongsToGoal']!;
+      expect(prop.description).toContain("belongs to the chat's goal");
+    }
+  });
+
   it('listTools returns the full tool catalogue', async () => {
     const list = (await client.listTools()) as { tools: { name: string }[] };
     const names = list.tools.map((t) => t.name).sort();

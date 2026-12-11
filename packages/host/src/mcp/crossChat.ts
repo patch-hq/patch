@@ -48,7 +48,7 @@ export function registerCrossChat(ctx: ToolCtx): void {
           .min(1)
           .optional()
           .describe(
-            "Arm a goal on the RECIPIENT chat (replaces any it has), judged by Patch's evaluator after each of its turns.",
+            "Arm a goal on the RECIPIENT chat (replaces any it has), judged by Patch's evaluator when it stops.",
           ),
       },
     },

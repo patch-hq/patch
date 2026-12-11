@@ -1558,8 +1558,8 @@ function detachDenyMessage(): string {
 /**
  * The message shown to the AGENT (not the user) when it reaches for native
  * backgrounding. Doubles as the "point the agent at patch_watch" guidance this
- * codebase would otherwise need a system prompt for (principles.md § No
- * system-prompt injection, per the comment on `SHARED_OPTS` below) — delivered
+ * codebase would otherwise need more system prompt for (patch appends only the
+ * tools guidance, see the comment on `SHARED_OPTS` below) — delivered
  * exactly when it's relevant instead of prepended to every turn.
  */
 function backgroundToolDenyMessage(toolName: string): string {
@@ -1573,7 +1573,8 @@ function backgroundToolDenyMessage(toolName: string): string {
   );
 }
 
-// Patch injects NO system prompt (principles.md § No system-prompt injection).
+// Patch's only system-prompt content is the tools guidance it appends (`toolsPrompt.ts`,
+// visible and editable in Settings: principles.md § No hidden prompt content).
 // `includePartialMessages` makes the SDK emit `stream_event` text-delta partials
 // → `assistant_delta` envelopes → live `chat.message_delta` fan-out.
 const SHARED_OPTS = {

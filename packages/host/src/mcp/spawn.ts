@@ -21,9 +21,7 @@ export function registerSpawn(ctx: ToolCtx): void {
           .string()
           .min(1)
           .optional()
-          .describe(
-            "Arm a goal on the NEW chat, judged by Patch's evaluator after each of its turns.",
-          ),
+          .describe("Arm a goal on the NEW chat, judged by Patch's evaluator when it stops."),
       },
     },
     async ({ folder, host, name, prompt, model, account, goal }) => {

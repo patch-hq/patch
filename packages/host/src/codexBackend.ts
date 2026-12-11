@@ -8,6 +8,7 @@ import type { CodexNotification, RpcObject } from './codexClient.js';
 import { discoverSkills, skillCatalogueText } from './projectSkills.js';
 import { DurableCodexProcess } from './codexDurable.js';
 import { keepRunnerLog, retireTurn, turnDirFor } from './durableTurn.js';
+import { toolsPromptForCodex } from './toolsPrompt.js';
 import { TurnStoppedError } from './turnStopped.js';
 import { isEndpointModel } from '@patch/wire';
 import type { CodexEndpointLaunch, ModelEndpointRegistry } from './modelEndpoints.js';
@@ -276,7 +277,9 @@ export class CodexBackend implements SdkBackend {
         ...policy,
         config,
         ...(opts.systemPrompt ? { baseInstructions: opts.systemPrompt } : {}),
-        ...(opts.toolsPrompt ? { developerInstructions: opts.toolsPrompt } : {}),
+        ...(opts.toolsPrompt
+          ? { developerInstructions: toolsPromptForCodex(opts.toolsPrompt) }
+          : {}),
       };
       // A fork keeps everything through the entry the record names; Codex
       // forks at whole turns, so it keeps the turn that holds that entry.
