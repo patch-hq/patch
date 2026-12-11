@@ -6,7 +6,7 @@ import {
   DICTATION_FADE_BAND_HEIGHT,
 } from '../../lib/composerHeight';
 import { space, useTheme } from '../../lib/theme';
-import { FIELD_FONT_SIZE } from './metrics';
+import { FIELD_TEXT } from './metrics';
 
 /**
  * The committed draft in normal ink plus the in-progress transcript in grey
@@ -65,7 +65,7 @@ export function DictationMirror({
               paddingLeft: padLeft + 1,
               paddingRight: padRight + 1,
               paddingVertical: space.sm + 1,
-              fontSize: FIELD_FONT_SIZE,
+              ...FIELD_TEXT,
             }}
           >
             <Text style={{ color: colors.ink }}>{before}</Text>

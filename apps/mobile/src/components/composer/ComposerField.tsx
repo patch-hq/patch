@@ -20,7 +20,7 @@ import { AddButton } from './AddButton';
 import { ChipMirror } from './ChipMirror';
 import { DictationMirror } from './DictationMirror';
 import { MicButton } from './MicButton';
-import { FIELD_FONT_SIZE, FIELD_PAD_SIDE, FIELD_RADIUS } from './metrics';
+import { FIELD_TEXT, FIELD_PAD_SIDE, FIELD_RADIUS } from './metrics';
 import type { Attachments } from './useAttachments';
 import type { ComposerDraft } from './useComposerDraft';
 import type { useDictation } from './useDictation';
@@ -140,7 +140,7 @@ export function ComposerField({
           backgroundColor: colors.paperRaised,
           borderRadius: FIELD_RADIUS,
           color: livePreviewOn || showChips ? 'transparent' : colors.ink,
-          fontSize: FIELD_FONT_SIZE,
+          ...FIELD_TEXT,
         }}
       />
       {/* Drawn after the input: its opaque background would paint over an earlier mirror. */}

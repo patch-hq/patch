@@ -211,6 +211,26 @@ describe('Composer — skill chips (mobile)', () => {
     expect(transform).toEqual([{ translateY: -120 }]);
   });
 
+  it('the chip mirror sets its text in the same face, size and line height as the input', async () => {
+    // A mirror in another face wraps and stacks lines differently from the
+    // input that sizes and scrolls the box, so its last line ends up clipped.
+    const r = renderRN(<Composer chatId="c1" folder="work" />);
+    const long = `/plant ${Array.from({ length: 12 }, (_, i) => `line ${i}`).join(' ')}`;
+    await actAsync(async () => {
+      findHost(r.root, byType('TextInput')).props['onChangeText'](long);
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    const type = (style: unknown) => {
+      const flat = Object.assign({}, ...[style].flat(5).filter(Boolean));
+      return { fontFamily: flat.fontFamily, fontSize: flat.fontSize, lineHeight: flat.lineHeight };
+    };
+    const input = type(findHost(r.root, byType('TextInput')).props['style']);
+    expect(input.fontFamily).toBeTruthy();
+    expect(input.lineHeight).toBeTruthy();
+    expect(type(findHost(r.root, byTestId('chip-mirror')).props['style'])).toEqual(input);
+  });
+
   it('sends exactly what is in the box, chip or not', async () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(async () => {
