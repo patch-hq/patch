@@ -89,7 +89,7 @@ export function DictationMirror({
               key={opacity}
               style={{
                 height: DICTATION_FADE_BAND_HEIGHT,
-                backgroundColor: colors.paper,
+                backgroundColor: colors.paperRaised,
                 opacity,
               }}
             />

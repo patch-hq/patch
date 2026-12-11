@@ -37,9 +37,8 @@ export function AttachmentStrip({
                 paddingHorizontal: space.xs,
                 paddingVertical: 4,
                 borderRadius: radii.sm,
-                borderWidth: 1,
-                borderColor: a.status === 'failed' ? colors.red : colors.divider,
-                backgroundColor: colors.paper,
+                ...(a.status === 'failed' ? { borderWidth: 1, borderColor: colors.red } : {}),
+                backgroundColor: colors.paperRaised,
                 maxWidth: 220,
               }}
             >

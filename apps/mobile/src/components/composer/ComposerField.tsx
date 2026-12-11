@@ -14,13 +14,13 @@ import {
 } from '../../lib/composerHeight';
 import { extractLongPaste } from '../../lib/longPaste';
 import { receiveImagePaste } from '../../lib/nativePaste';
-import { radii, space, useTheme } from '../../lib/theme';
+import { space, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
 import { AddButton } from './AddButton';
 import { ChipMirror } from './ChipMirror';
 import { DictationMirror } from './DictationMirror';
 import { MicButton } from './MicButton';
-import { FIELD_FONT_SIZE, FIELD_PAD_SIDE } from './metrics';
+import { FIELD_FONT_SIZE, FIELD_PAD_SIDE, FIELD_RADIUS } from './metrics';
 import type { Attachments } from './useAttachments';
 import type { ComposerDraft } from './useComposerDraft';
 import type { useDictation } from './useDictation';
@@ -137,10 +137,8 @@ export function ComposerField({
           paddingLeft: padLeft,
           paddingRight: FIELD_PAD_SIDE,
           paddingVertical: space.sm,
-          backgroundColor: colors.paper,
-          borderWidth: 1,
-          borderColor: colors.lineSoft,
-          borderRadius: radii.lg,
+          backgroundColor: colors.paperRaised,
+          borderRadius: FIELD_RADIUS,
           color: livePreviewOn || showChips ? 'transparent' : colors.ink,
           fontSize: FIELD_FONT_SIZE,
         }}

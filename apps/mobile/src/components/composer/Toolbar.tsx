@@ -1,13 +1,14 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import {
-  CircleGauge,
-  CircleUserRound,
-  ShieldAlert,
-  ShieldCheck,
-  ShieldEllipsis,
-  ShieldOff,
-  ShieldQuestion,
+  Brain,
+  ClipboardList,
+  FilePen,
+  Lock,
+  LockOpen,
+  Sparkles,
+  UserRound,
+  type LucideIcon,
 } from 'lucide-react-native';
 import type { PermissionMode } from '@patch/wire';
 import { permissionModeLabel } from '../../lib/permissionModes';
@@ -18,19 +19,19 @@ import { ModelPicker } from '../ModelPicker';
 import { ACTION_HEIGHT, ACTION_SIZE, ICON_SIZE, ICON_STROKE } from './metrics';
 import { EFFORT_LABELS, type ChatSettings, type NewChatSetup } from './useChatSettings';
 
-/** The shield's glyph for each mode: what the next turn is allowed to do. */
-function permissionModeIcon(mode: PermissionMode | string): typeof ShieldCheck {
+/** The glyph for each mode, as on desktop: what the next turn is allowed to do. */
+function permissionModeIcon(mode: PermissionMode | string): LucideIcon {
   switch (mode) {
     case 'acceptEdits':
-      return ShieldEllipsis;
+      return FilePen;
     case 'plan':
-      return ShieldQuestion;
+      return ClipboardList;
     case 'auto':
-      return ShieldAlert;
+      return Sparkles;
     case 'bypassPermissions':
-      return ShieldOff;
+      return LockOpen;
     default:
-      return ShieldCheck;
+      return Lock;
   }
 }
 
@@ -124,7 +125,7 @@ export function Toolbar({
               : EFFORT_LABELS[settings.effortShown]
           }`}
         >
-          <CircleGauge size={ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink3} />
+          <Brain size={ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink3} />
         </Pressable>
       ) : null}
       <Pressable
@@ -134,7 +135,7 @@ export function Toolbar({
         accessibilityRole="button"
         accessibilityLabel={`Account: ${settings.accountLabel}`}
       >
-        <CircleUserRound size={ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink3} />
+        <UserRound size={ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink3} />
       </Pressable>
       <AnchoredMenu
         visible={menu === 'mode'}

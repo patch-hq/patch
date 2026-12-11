@@ -27,7 +27,7 @@ export function QuoteCards({
             paddingLeft: space.sm,
             paddingRight: space.xs,
             borderRadius: radii.sm,
-            backgroundColor: colors.paper,
+            backgroundColor: colors.paperRaised,
           }}
         >
           <Text style={{ flex: 1, color: colors.ink2 }} numberOfLines={3}>

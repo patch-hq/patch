@@ -216,15 +216,15 @@ describe('Composer action row — order', () => {
     }
   });
 
-  it('draws one icon system: shield, gauge circle and user circle, 20px at stroke 1.75 in the quiet ink', () => {
+  it('draws one icon system, as desktop: lock, brain and user, 20px at stroke 1.75 in the quiet ink', () => {
     seed();
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     const icon = (id: string): ReactTestInstance =>
       findHost(r.root, byTestId(id)).findAll((i) => i.type === ('Icon' as unknown as string))[0]!;
     for (const [id, name] of [
-      ['permission-mode-padlock', 'ShieldCheck'],
-      ['composer-effort', 'CircleGauge'],
-      ['chat-account', 'CircleUserRound'],
+      ['permission-mode-padlock', 'Lock'],
+      ['composer-effort', 'Brain'],
+      ['chat-account', 'UserRound'],
     ] as const) {
       expect(icon(id).props).toMatchObject({
         name,
@@ -755,15 +755,12 @@ describe('Composer — Send stays active across the send→running gap', () => {
   // 6hf2JM6695c7rhJ6 — "looks big even if it isn't"). The drawn circle is
   // smaller; hit slop makes up the difference so the touch target still
   // matches every other action-row control.
-  it('paints Send/Stop smaller than the shared touch target, with hit slop making up the difference', () => {
+  it('draws Send and Stop as the same 40px circle', () => {
     seed({ chatStatus: { state: 'running', since: 0 } });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     const stop = findHost(r.root, byTestId('composer-stop'));
-    const stopWidth = stop.props['style'].width as number;
-    const stopHitSlop = stop.props['hitSlop'] as number;
-    expect(stopWidth).toBeLessThan(36);
-    expect(stopWidth).toBe(stop.props['style'].height);
-    expect(stopHitSlop).toBe((36 - stopWidth) / 2);
+    expect(stop.props['style'].width).toBe(40);
+    expect(stop.props['style'].height).toBe(40);
 
     actSync(() => {
       const row = useChatStore.getState().chats['c1']!;
@@ -775,8 +772,7 @@ describe('Composer — Send stays active across the send→running gap', () => {
       });
     });
     const send = findHost(r.root, byLabel('Send message'));
-    expect(send.props['style'].width).toBe(stopWidth);
-    expect(send.props['hitSlop']).toBe(stopHitSlop);
+    expect(send.props['style'].width).toBe(40);
   });
 });
 

@@ -1,8 +1,8 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, Text } from 'react-native';
-import { ArrowUp, Square } from 'lucide-react-native';
+import { Send, Square } from 'lucide-react-native';
 import { radii, typography, useTheme } from '../../lib/theme';
-import { SEND_HIT_SLOP, SEND_VISUAL_SIZE } from './metrics';
+import { SEND_SIZE } from './metrics';
 import type { ComposerEdit } from './useComposerDraft';
 import type { SendPipeline } from './useSendPipeline';
 
@@ -16,8 +16,8 @@ export function SendButton({
 }): React.ReactElement {
   const colors = useTheme();
   const circle = {
-    width: SEND_VISUAL_SIZE,
-    height: SEND_VISUAL_SIZE,
+    width: SEND_SIZE,
+    height: SEND_SIZE,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     borderRadius: radii.pill,
@@ -52,7 +52,6 @@ export function SendButton({
         testID="composer-stop"
         onPress={send.stop}
         disabled={send.linkDown}
-        hitSlop={SEND_HIT_SLOP}
         style={({ pressed }) => ({
           ...circle,
           backgroundColor: send.linkDown ? colors.divider : pressed ? colors.inkFaint : colors.ink2,
@@ -70,7 +69,6 @@ export function SendButton({
     <Pressable
       onPress={send.submit}
       disabled={send.sendDisabled}
-      hitSlop={SEND_HIT_SLOP}
       style={({ pressed }) => ({
         ...circle,
         backgroundColor: send.looksInactive
@@ -85,7 +83,7 @@ export function SendButton({
       {send.busy ? (
         <ActivityIndicator size="small" color={colors.onAccent} />
       ) : (
-        <ArrowUp size={18} color={colors.onAccent} />
+        <Send size={18} color={colors.onAccent} />
       )}
     </Pressable>
   );

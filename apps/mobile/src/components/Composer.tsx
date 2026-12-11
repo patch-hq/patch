@@ -153,9 +153,7 @@ export function Composer({
         paddingHorizontal: 10,
         paddingBottom: space.sm,
         gap: space.xs,
-        backgroundColor: colors.paperRaised,
-        borderTopWidth: 1,
-        borderColor: colors.lineSoft,
+        backgroundColor: colors.paper,
       }}
     >
       {send.hookBlock ? (
