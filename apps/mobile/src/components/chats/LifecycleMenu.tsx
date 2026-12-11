@@ -1,0 +1,77 @@
+// The ⋯ menu (spec/15 ## Chats tab § Lifecycle menu): desktop's lifecycle row as five
+// tiles under the header. Tapping one opens that screen; tapping outside closes.
+
+import React from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
+import { LIFECYCLE_KINDS, LIFECYCLE_SCREENS } from '../../lib/lifecycleScreens';
+import { fixed, radii, space, typography, useTheme } from '../../lib/theme';
+import { HEADER_HEIGHT } from './ChatsHeader';
+
+export function LifecycleMenu({ onClose }: { onClose: () => void }): React.ReactElement {
+  const colors = useTheme();
+  const router = useRouter();
+  return (
+    <>
+      <Pressable
+        testID="lifecycle-scrim"
+        accessibilityLabel="Close menu"
+        onPress={onClose}
+        style={{
+          position: 'absolute',
+          top: HEADER_HEIGHT,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: fixed.backdrop,
+        }}
+      />
+      <View
+        testID="lifecycle-menu"
+        style={{
+          position: 'absolute',
+          top: HEADER_HEIGHT,
+          left: space.md,
+          right: space.md,
+          flexDirection: 'row',
+          gap: space.xs,
+          padding: space.sm,
+          backgroundColor: colors.bgElevated,
+          borderColor: colors.divider,
+          borderWidth: 1,
+          borderRadius: radii.lg,
+        }}
+      >
+        {LIFECYCLE_KINDS.map((kind) => {
+          const { title, icon: Icon } = LIFECYCLE_SCREENS[kind];
+          return (
+            <Pressable
+              key={kind}
+              testID={`lifecycle-tile-${kind}`}
+              accessibilityRole="button"
+              accessibilityLabel={title}
+              onPress={() => {
+                onClose();
+                router.push(`/lifecycle/${kind}` as Href);
+              }}
+              style={{
+                flex: 1,
+                aspectRatio: 1,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: space.sm,
+                borderRadius: radii.md,
+                backgroundColor: colors.paperRaised,
+              }}
+            >
+              <Icon size={22} color={colors.ink2} />
+              <Text numberOfLines={1} style={{ ...typography.meta, color: colors.ink3 }}>
+                {title}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </>
+  );
+}

@@ -1,5 +1,5 @@
 // An account with thousands of chats (the real one holds 7,156 hidden and 1,258
-// archived). Opening the Chats tab, or its Hidden section, must do work bounded
+// archived). Opening the Chats tab, or its Hidden screen, must do work bounded
 // by what is on screen, never by the account's size: the phone's JS thread
 // stalled for tens of seconds when the Hidden section pulled all of them.
 
@@ -7,32 +7,21 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderRN, findAllHost, byType, actSync, actAsync } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
+import LifecycleScreen from '../app/lifecycle/[kind]';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { __resetRouterMock } from './stubs/expo-router';
+import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { setSectionOpen } from '../src/lib/sectionCollapse';
-import { SECTION_PAGE_SIZE } from '../src/lib/archivedChats';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-const { listHiddenSpy, listArchivedSpy } = vi.hoisted(() => ({
-  listHiddenSpy: vi.fn(),
-  listArchivedSpy: vi.fn(),
-}));
+const { listChatsPageSpy } = vi.hoisted(() => ({ listChatsPageSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    chatSectionCounts: vi.fn().mockResolvedValue({
-      archived: 1258,
-      snoozed: 0,
-      hidden: 7156,
-      deleted: 0,
-      automations: 7379,
-    }),
-    listArchivedChats: listArchivedSpy,
-    listHiddenChats: listHiddenSpy,
+    listChatsPage: listChatsPageSpy,
+    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
   },
 }));
 
@@ -79,8 +68,7 @@ const titles = (r: ReturnType<typeof renderRN>): number =>
 
 beforeEach(() => {
   __clearAllMmkv();
-  listHiddenSpy.mockReset().mockImplementation(servedHidden());
-  listArchivedSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
+  listChatsPageSpy.mockReset().mockImplementation((_filter, opts) => servedHidden()(opts));
   useChatStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
@@ -103,19 +91,20 @@ describe('Chats tab on an account of 8,500 chats', () => {
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
     expect(titles(r)).toBeLessThan(400);
+    expect(listChatsPageSpy).not.toHaveBeenCalled();
   });
 
-  it('an open Hidden section fetches one page, not the 7,156 hidden chats', async () => {
-    setSectionOpen('hidden', true);
-    const r = renderRN(<ChatsScreen />);
+  it('the Hidden screen fetches one page, not the 7,156 hidden chats', async () => {
+    __setLocalSearchParams({ kind: 'hidden' });
+    const r = renderRN(<LifecycleScreen />);
     await actAsync(async () => {});
-    expect(listHiddenSpy).toHaveBeenCalledTimes(1);
-    expect(listHiddenSpy).toHaveBeenCalledWith({ limit: SECTION_PAGE_SIZE });
-    expect(Object.keys(useChatStore.getState().chats)).toHaveLength(SECTION_PAGE_SIZE);
+    expect(listChatsPageSpy).toHaveBeenCalledTimes(1);
+    expect(listChatsPageSpy).toHaveBeenCalledWith('hidden=only', { limit: 30 });
+    expect(Object.keys(useChatStore.getState().chats)).toHaveLength(30);
     expect(titles(r)).toBeLessThan(400);
   });
 
-  it('starting a search fetches one page of each section, not every chat', async () => {
+  it('starting a search fetches nothing: the server search covers what is not loaded', async () => {
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
     const search = findAllHost(r.root, byType('Pressable')).find(
@@ -124,11 +113,10 @@ describe('Chats tab on an account of 8,500 chats', () => {
     expect(search).toBeDefined();
     actSync(() => search!.props.onPress());
     await actAsync(async () => {});
-    expect(listHiddenSpy).toHaveBeenCalledTimes(1);
-    expect(listArchivedSpy).toHaveBeenCalledTimes(1);
+    expect(listChatsPageSpy).not.toHaveBeenCalled();
   });
 
-  it('a streamed message redraws its own row and a reorder only the row that moved', async () => {
+  it('a streamed message redraws its own row and a reorder only the rows whose place in a card changed', async () => {
     useChatStore
       .getState()
       .hydrate(
@@ -163,6 +151,8 @@ describe('Chats tab on an account of 8,500 chats', () => {
         lastUserActivity: 5_000,
       } as never),
     );
-    expect(redrawn()).toEqual(['c0']);
+    // c0 jumps from the foot of its project's card to the head: it, the row it displaced
+    // from first place and the row that became last each take a new place in the card.
+    expect(redrawn().sort()).toEqual(['c0', 'c1996', 'c4']);
   });
 });

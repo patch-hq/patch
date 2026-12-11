@@ -44,11 +44,7 @@ vi.mock('../src/api/rest', () => ({
     snoozeChat: snoozeChatSpy,
     draftGoal: draftGoalSpy,
     setGoal: setGoalSpy,
-    chatSectionCounts: vi
-      .fn()
-      .mockResolvedValue({ archived: 0, snoozed: 0, hidden: 0, deleted: 0, automations: 0 }),
-    listArchivedChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
-    listHiddenChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
+    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
   },
 }));
 
@@ -347,7 +343,7 @@ describe('the Snooze sheet', () => {
 });
 
 describe('the Chats tab', () => {
-  it('a project with snoozed chats shows one row, even when all are snoozed, that opens the Snoozed section', () => {
+  it('a project with snoozed chats closes its card with one line, even when all are snoozed, that opens the Snoozed screen', () => {
     useChatStore
       .getState()
       .hydrate([
@@ -357,13 +353,12 @@ describe('the Chats tab', () => {
       ]);
     const r = renderRN(<ChatsScreen />);
     const work = findHost(r.root, byTestId(`folder-snoozed-${FOLDER}`));
-    expect(hasText(work, '1 snoozed')).toBe(true);
-    expect(hasText(work, 'back 17:05')).toBe(true);
+    expect(hasText(work, '1 snoozed · back 17:05')).toBe(true);
     const other = findHost(r.root, byTestId('folder-snoozed-/home/tom/projects/other'));
     expect(hasText(other, 'back when done')).toBe(true);
-    expect(hasText(r.root, '/home/tom/projects/other')).toBe(true);
+    expect(findAllHost(r.root, byTestId('folder-snooze-/home/tom/projects/other'))).toHaveLength(1);
     actSync(() => other.props['onPress']());
-    expect(hasText(findHost(r.root, byTestId('snoozed-section')), 'z')).toBe(true);
+    expect(routerMock.push).toHaveBeenCalledWith('/lifecycle/snoozed');
   });
 
   it('a project with nothing snoozed has no row', () => {
@@ -379,7 +374,6 @@ describe('the Chats tab', () => {
     const r = renderRN(<ChatsScreen />);
     expect(textOf(findHost(r.root, byTestId('snooze-state-a')))).toBe('snoozed until done');
     expect(findAllHost(r.root, byTestId(`folder-snoozed-${FOLDER}`))).toHaveLength(0);
-    expect(findAllHost(r.root, byTestId('wake-time-a'))).toHaveLength(0);
   });
 
   it('the project header carries a clock that opens the project sheet', () => {

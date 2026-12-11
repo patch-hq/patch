@@ -36,15 +36,7 @@ const wsSend = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    chatSectionCounts: vi.fn().mockResolvedValue({
-      archived: 0,
-      snoozed: 0,
-      hidden: 0,
-      deleted: 0,
-      automations: 0,
-    }),
-    listArchivedChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
-    listHiddenChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
+    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
     getBatch: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
   },
 }));
@@ -166,14 +158,13 @@ describe('Tasks grouping — the list', () => {
 
   it('Unsorted rows name their project on the second line', () => {
     const r = renderRN(<ChatsScreen />);
-    expect(textOf(findHost(r.root, byTestId('row-sub-c3')))).toBe('other');
-    expect(queryHost(r.root, byTestId('row-sub-c1'))).toBeNull();
+    expect(texts(r).filter((t) => t === 'other')).toHaveLength(1);
   });
 
   it('Unsorted folds away and is remembered', () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('tasks-unsorted')).props['onPress']();
-    expect(queryHost(r.root, byTestId('row-sub-c3'))).toBeNull();
+    expect(texts(r)).not.toContain('other');
     expect(getSectionOpen('unsortedTasks', true)).toBe(false);
   });
 

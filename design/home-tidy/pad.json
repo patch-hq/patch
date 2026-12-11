@@ -1,0 +1,58 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Now",
+   "path": "index.html",
+   "width": 412
+  },
+  {
+   "id": "home",
+   "name": "Chats",
+   "path": "home.html",
+   "width": 412
+  },
+  {
+   "id": "menu",
+   "name": "\u22ef tapped",
+   "path": "menu.html",
+   "width": 412
+  },
+  {
+   "id": "archived",
+   "name": "Archived \u00b7 filtered to one project and a date range",
+   "path": "archived.html",
+   "width": 412
+  },
+  {
+   "id": "filter",
+   "name": "Filter \u00b7 any field",
+   "path": "filter.html",
+   "width": 412
+  },
+  {
+   "id": "range",
+   "name": "A date field \u00b7 quick picks or a custom range",
+   "path": "range.html",
+   "width": 412
+  },
+  {
+   "id": "sort",
+   "name": "Sort \u00b7 any field, either direction",
+   "path": "sort.html",
+   "width": 412
+  },
+  {
+   "id": "archived-select",
+   "name": "Long-press to select; Select all takes every match",
+   "path": "archived-select.html",
+   "width": 412
+  },
+  {
+   "id": "snoozed",
+   "name": "Snoozed \u00b7 by when it wakes",
+   "path": "snoozed.html",
+   "width": 412
+  }
+ ]
+}

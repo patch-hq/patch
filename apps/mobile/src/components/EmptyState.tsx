@@ -5,11 +5,10 @@
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import type { LucideIcon } from 'lucide-react-native';
 import { fonts, radii, space, useTheme } from '../lib/theme';
 
 interface Props {
-  icon: LucideIcon;
+  icon: React.ComponentType<{ size?: number; color?: string }>;
   title: string;
   body: string;
   action?: { label: string; onPress: () => void };
