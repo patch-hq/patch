@@ -193,7 +193,7 @@ function build(info, { box }) {
     execFileSync(cmd, args, { stdio: 'inherit', cwd: repo, ...opts });
   // @patch/relay too: the app's relay transport imports it, and a clean checkout
   // has no dist for Metro to resolve (a host that had built it once never saw this).
-  console.log('==> rebuilding @patch/wire + @patch/auth + @patch/relay (Metro bundles their dist)');
+  console.log('==> rebuilding @patch/wire + @patch/auth + @patch/relay + @patch/outbox (Metro bundles their dist)');
   run('corepack', [
     'pnpm',
     '--filter',
@@ -202,6 +202,8 @@ function build(info, { box }) {
     '@patch/auth',
     '--filter',
     '@patch/relay',
+    '--filter',
+    '@patch/outbox',
     'build',
   ]);
 
