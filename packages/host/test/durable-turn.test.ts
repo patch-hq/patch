@@ -318,6 +318,30 @@ describe('a durable turn', () => {
     second.release();
   }, 30000);
 
+  it('waits for the runner of an earlier attempt of the same turn before starting it again', async () => {
+    const { cfg, cwd } = fresh();
+    const first = new DurableTurn({ config: cfg, chatId: 'c5t', localId: 'L5t', log });
+    const d1 = drive(first.spawn({ ...spawnOpts, cwd }));
+    d1.send(initialize('r1'));
+    d1.send(prompt);
+    await d1.until(() => texts(d1.lines).includes('a1'), 'first a1');
+    const retry = new DurableTurn({ config: cfg, chatId: 'c5t', localId: 'L5t', log });
+    let done = false;
+    const waited = retry.awaitPreviousRunnerGone().then(() => {
+      done = true;
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(done).toBe(false);
+    writeFileSync(join(cwd, 'go'), '');
+    await d1.until(() => d1.lines.some((l) => l['type'] === 'result'), 'first result');
+    d1.send({ type: 'control_request', request_id: 'x', request: { subtype: 'noop' } });
+    await d1.exited;
+    first.release();
+    await waited;
+    expect(() => retry.spawn({ ...spawnOpts, cwd })).not.toThrow();
+    retry.release();
+  }, 30000);
+
   it('keeps runner.log when the runner dies without reporting claude exit', async () => {
     const { cfg, cwd } = fresh();
     const turn = new DurableTurn({ config: cfg, chatId: 'c7', localId: 'L7', log });
