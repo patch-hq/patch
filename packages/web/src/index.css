@@ -461,10 +461,17 @@ body {
  * window buttons down). Here the banners are moved to the bottom of the shell
  * instead — still in flow, so they cover nothing — and the top row stays put
  * whichever banners are showing. */
-.overlay-titlebar :is(.offline-banner, .daemon-offline-banner, .desktop-update-banner) {
+.overlay-titlebar
+  :is(
+    .offline-banner,
+    .daemon-offline-banner,
+    .desktop-update-banner,
+    .host-stuck-banners,
+    .meeting-detection-banner
+  ) {
   order: 2;
 }
-.overlay-titlebar .daemon-offline-banner {
+.overlay-titlebar :is(.daemon-offline-banner, .host-stuck-banner) {
   border-bottom: 0;
   border-top: 1px solid var(--line-soft);
 }
