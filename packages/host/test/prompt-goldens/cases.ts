@@ -343,7 +343,7 @@ export function buildPromptGoldens(): Goldens {
     lastAssistantText: 'It backs off for 30 seconds on every attempt.',
   });
   g['oneshot.recurrence'] = buildRecurrencePrompt('every 3rd Sunday between May and August');
-  g['oneshot.link-summary.default'] = DEFAULT_LINK_SUMMARY_PROMPT;
+  g['oneshot.link-summary.instruction'] = DEFAULT_LINK_SUMMARY_PROMPT;
   g['oneshot.link-summary'] = buildLinkSummaryPrompt({
     prompt: DEFAULT_LINK_SUMMARY_PROMPT,
     url: 'https://example.com/post',
@@ -440,11 +440,11 @@ export function buildPromptGoldens(): Goldens {
   });
 
   // --- Settings-backed defaults ---------------------------------------------------------------
-  g['default.job-autonomy'] = DEFAULT_JOB_AUTONOMY_PROMPT;
-  g['default.question-expired'] = DEFAULT_QUESTION_EXPIRED_PROMPT;
-  g['default.question-expired.rendered'] = questionExpiredMessage(120);
-  g['default.watch-check-in'] = DEFAULT_WATCH_CHECK_IN_PROMPT;
-  g['default.watch-check-in.rendered'] = DEFAULT_WATCH_CHECK_IN_PROMPT.replace(
+  g['job.autonomy'] = DEFAULT_JOB_AUTONOMY_PROMPT;
+  g['agent.question-expired'] = DEFAULT_QUESTION_EXPIRED_PROMPT;
+  g['agent.question-expired.rendered'] = questionExpiredMessage(120);
+  g['agent.watch-check-in'] = DEFAULT_WATCH_CHECK_IN_PROMPT;
+  g['agent.watch-check-in.rendered'] = DEFAULT_WATCH_CHECK_IN_PROMPT.replace(
     /\{(\w+)\}/g,
     (m, k: string) =>
       ({ description: 'build', running: '12m', lastOutput: 'ok', taskId: 'w1' })[k] ?? m,

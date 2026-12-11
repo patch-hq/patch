@@ -43,13 +43,13 @@ describe('golden prompts', () => {
   // regenerating the golden on purpose.
   it.each([
     ['agent.manager-prompt', DEFAULT_MANAGER_PROMPT],
-    ['oneshot.link-summary.default', DEFAULT_LINK_SUMMARY_PROMPT],
+    ['oneshot.link-summary.instruction', DEFAULT_LINK_SUMMARY_PROMPT],
     ['meeting.now', DEFAULT_MEETING_NOW_PROMPT],
     ['meeting.notes', DEFAULT_MEETING_NOTES_PROMPT],
     ['meeting.actions', DEFAULT_MEETING_ACTIONS_PROMPT],
-    ['default.job-autonomy', DEFAULT_JOB_AUTONOMY_PROMPT],
-    ['default.question-expired', DEFAULT_QUESTION_EXPIRED_PROMPT],
-    ['default.watch-check-in', DEFAULT_WATCH_CHECK_IN_PROMPT],
+    ['job.autonomy', DEFAULT_JOB_AUTONOMY_PROMPT],
+    ['agent.question-expired', DEFAULT_QUESTION_EXPIRED_PROMPT],
+    ['agent.watch-check-in', DEFAULT_WATCH_CHECK_IN_PROMPT],
     ['voice.instructions', DEFAULT_VOICE_INSTRUCTIONS],
     ['voice.guest', DEFAULT_VOICE_GUEST_PROMPT],
     ['voice.relay.handoff-answer', DEFAULT_VOICE_RELAY_HANDOFF_ANSWER],
