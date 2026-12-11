@@ -68,7 +68,7 @@ export function ThisMacInstall(): JSX.Element | null {
           {name === null ? (
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid="this-mac-install"
               onClick={() => void askName()}
             >
@@ -91,7 +91,7 @@ export function ThisMacInstall(): JSX.Element | null {
             />
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid="this-mac-confirm"
               disabled={installing || !name.trim()}
               onClick={() => void install()}

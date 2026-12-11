@@ -149,10 +149,12 @@ test('a call opens with OpenAI over WebRTC, runs a tool through the host and rep
   const bar = page.getByTestId('voice-bar');
   // The page opened the session with the client secret, and says it is listening.
   await expect(bar).toHaveAttribute('data-state', 'live', { timeout: 15_000 });
-  const calls = await page.evaluate(
-    () => (window as unknown as { __openaiCalls: unknown[] }).__openaiCalls,
-  );
-  expect(calls).toEqual([{ auth: 'Bearer ek_e2e', type: 'application/sdp' }]);
+  // The bar is up as the call is placed; the session opens once the host's record is followed.
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { __openaiCalls: unknown[] }).__openaiCalls),
+    )
+    .toEqual([{ auth: 'Bearer ek_e2e', type: 'application/sdp' }]);
 
   const sent = (): Promise<Frame[]> =>
     page.evaluate(

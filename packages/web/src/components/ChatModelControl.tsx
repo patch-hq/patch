@@ -72,7 +72,7 @@ export function AccountControl({
     if (changeLabel !== undefined) return null;
     return row.account ? (
       <span
-        className="model-pill chat-account"
+        className="chip model-pill chat-account"
         data-testid="chat-account"
         title={`The latest turn ran on the ${row.account.label} account`}
       >

@@ -163,7 +163,7 @@ function TaskBlock({
             {pending.sentAt === null ? (
               <button
                 type="button"
-                className="undo-chip"
+                className="chip undo-chip"
                 data-testid={`task-undo-${task.id}`}
                 onClick={() => useTasksStore.getState().undo(task.id)}
               >

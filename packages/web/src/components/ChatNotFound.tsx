@@ -116,14 +116,14 @@ export function ChatNotFound({ chatId }: { chatId: string }): JSX.Element {
         <div className="chat-missing-actions">
           <OpenableLink
             opens={{ kind: 'chat', chatId: SPECIAL_THREAD_IDS.manager }}
-            className="primary-btn"
+            className="btn btn-lg btn-primary"
             data-testid="chat-missing-manager"
           >
             Back to Manager
           </OpenableLink>
           <button
             type="button"
-            className="secondary-btn"
+            className="btn btn-lg"
             data-testid="chat-missing-retry"
             onClick={retry}
           >

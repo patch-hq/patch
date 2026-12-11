@@ -1,0 +1,315 @@
+/* Colour tokens — lifted from design/hi-fi-tokens.css per spec/14. Shadows
+   live here too because they change with the theme.
+   THEME SYSTEM (spec/14 § Theming): `:root` is the LIGHT palette (default); the
+   DARK palette is applied purely by `@media (prefers-color-scheme: dark)`, so the
+   theme ALWAYS follows the OS and paints correctly on first load before any JS.
+   There is NO in-app override — the app never sets `data-theme` (no picker, no
+   localStorage). The `:root[data-theme='dark']` block below is retained only as a
+   defensive mirror of the media block and is not set at runtime; keep them in sync. */
+:root {
+  color-scheme: light;
+  /* De-mung pass: the original warm-beige surfaces read muddy. Lifted +
+     de-saturated toward a clean warm-paper, white elevated surfaces, so the
+     green actually pops instead of sinking into brown mud. */
+  --bg-app: #f2f0ea;
+  --bg-panel: #faf8f3;
+  --bg-elevated: #ffffff;
+  --bg-soft: #f4f2eb;
+
+  --ink: #1b1813;
+  --ink-2: #423b32;
+  /* ink-3/ink-faint were too light for body-secondary + status ticks (~1.4:1
+     on the panel). Darkened to readable contrast while staying warm-grey. */
+  --ink-3: #645c50;
+  --ink-faint: #8a8175;
+
+  --line: #ddd6c6;
+  --line-soft: #e8e2d4;
+  /* GFM table grid lines. Same as --line-soft in light, where it already reads
+     clearly against the white panel — but --line-soft's dark value sits
+     almost on top of --bg-elevated (1.05:1), so a table's grid all but
+     disappears in dark mode. Own token because the dark value needs to jump
+     to something visible without darkening every other --line-soft divider
+     in the app (spec/14 § Theming: every token themes independently). */
+  --table-border: var(--line-soft);
+  /* GFM table header row and every other body row. A header filled with the
+     panel's own colour, and rows told apart only by a hairline, is a table
+     the eye cannot track across (spec/14 § Theming → Tables). */
+  --table-head: var(--bg-soft);
+  --table-stripe: var(--bg-panel);
+
+  --accent: #46802f;
+  --accent-soft: #cfddc1;
+  --accent-strong: #356026;
+  --accent-tint: #e7f0dd;
+
+  --running: #4f7a3e;
+  --waiting: #c46a12;
+  /* "Waiting on you" (a paused permission prompt) — the ONE sidebar state that
+     changes what you do next, so it gets its own hue rather than sharing the
+     `--waiting` orange with `working` and leaning on a ring-vs-fade shape
+     difference that all but disappears at 8-9px. The rest of the palette is
+     warm (green / orange / terracotta), so a cool indigo is the one thing that
+     can't be mistaken for a neighbouring state at that size — and unlike red
+     it doesn't read as "failed". 6.4:1 on `--bg-panel`. */
+  --permission: #574fa6;
+  --voice: #a64a3a;
+  --read: #857d72;
+  --waiting-tint: #ecc99a;
+  /* Pill wash behind the chat header's `waiting on you` label — 4.7:1 with
+     `--permission` on top, so the 13px pill text clears AA. */
+  --permission-tint: #d6d2ef;
+
+  --diff-add: #e6efde;
+  --diff-del: #f1ddd2;
+
+  /* Semantic tokens (previously inlined as var() fallbacks scattered through the
+     file — promoted to real tokens so they theme in dark too). */
+  /* Foreground colour for text/icons that sit on an accent/state-colour FILL
+     (green/orange/terracotta buttons). White in light; a dark warm ink in dark
+     (where the fills brighten) so button labels always clear AA. */
+  --on-accent: #ffffff;
+  --danger: #b4462f;
+  /* Soft wash behind a danger control at rest/hover — the danger counterpart of
+     --accent-tint. Was hardcoded rgba() at two call sites; spec/14 § Theming:
+     "no component hardcodes a colour". */
+  --danger-tint: rgba(180, 70, 47, 0.08);
+  --amber: #a86a00;
+  --goal-working: #d9730d;
+  --goal-met: #2f8a4a;
+  --amber-tint: rgba(214, 140, 0, 0.14);
+  --leaf: #4f7a3e;
+  --voice-tint: #ecc99a;
+  --text-muted: var(--ink-3);
+  /* Code block sat inside a green user bubble — a wash over the tint. */
+  --bg-code-on-accent: rgba(255, 255, 255, 0.6);
+  /* Monaco per-line edit highlights (yellow) + git pending-changes dot. */
+  --diff-line-mod: rgba(244, 218, 132, 0.32);
+  --diff-line-mod-edited: rgba(244, 218, 132, 0.55);
+  --diff-line-mod-edited-outline: rgba(196, 106, 18, 0.6);
+  --git-pending: #2ea043;
+
+  /* Terminal sub-palette (spec/14 § Theming). The shell is a RECESSED surface in
+     both modes, not an ordinary panel: warm paper set below the white chat panel
+     here, the deepest surface of all in dark. It needs its own set because no
+     existing surface token sits below --bg-elevated in light AND below --bg-app
+     in dark. Ink, stderr and caret clear AA on --term-bg in both palettes. */
+  --term-bg: #eeebe2;
+  --term-ink: #22201a;
+  --term-ink-dim: #645c50;
+  --term-line: #d8d2c2;
+  --term-line-strong: #b6ae9b;
+  --term-btn-bg: #f7f5ef;
+  --term-stderr: #8f2c1c;
+  --term-caret: #2b5220;
+  /* Wash under the drag grip on hover — darkens light paper, lightens dark. */
+  --term-resize-tint: rgb(0 0 0 / 10%);
+
+  --shadow-sm: 0 1px 2px rgba(40, 30, 15, 0.06);
+  --shadow: 0 6px 18px rgba(40, 30, 15, 0.08), 0 1px 3px rgba(40, 30, 15, 0.05);
+  --shadow-lg: 0 14px 32px rgba(40, 30, 15, 0.1), 0 2px 6px rgba(40, 30, 15, 0.06);
+}
+
+/* ---------- Dark palette ----------
+   Warm dark paper — NOT pure black. Surfaces invert their elevation so the main
+   content panel (bg-elevated) is the LIGHTEST surface, exactly as it is the
+   white panel in light mode; the app background is the deepest. Ink is a warm
+   off-white. The accent and state hues are MUTED against that ground rather than
+   brightened onto it: same brand leaf-green, orange, indigo and terracotta, held
+   at roughly two-thirds of the light palette's chroma so a solid `--accent` fill
+   (a button, a badge) reads as considered colour on warm charcoal instead of a
+   neon slab. Everything still clears AA on every dark surface — the headroom
+   came out of saturation, not contrast. Every token that exists in :root has a
+   dark value here.
+
+   Shared by the explicit override (`[data-theme='dark']`) AND the OS-preference
+   block below (`:root:not([data-theme])`). KEEP THE TWO IN SYNC. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-app: #191817;
+  --bg-panel: #211f1d;
+  --bg-soft: #262421;
+  --bg-elevated: #2d2b28;
+
+  --ink: #efede9;
+  --ink-2: #c6c2ba;
+  --ink-3: #928d84;
+  --ink-faint: #817c75;
+
+  --line: #4a463f;
+  --line-soft: #3e3a34;
+  --table-border: var(--ink-3);
+  --table-head: #433f3a;
+  --table-stripe: #353330;
+
+  --accent: #77a966;
+  --accent-soft: #415337;
+  --accent-strong: #95c186;
+  --accent-tint: #252e1f;
+
+  --running: #77a966;
+  --waiting: #e8873a;
+  /* A dusty indigo — the light-mode #574fa6 goes muddy against the dark panel.
+     The ONE cool hue in a warm palette, so it stays clearly blue-dominant at
+     badge size however far the chroma comes down. 6.3:1 on `--bg-panel`. */
+  --permission: #a39ad0;
+  --voice: #ca887d;
+  --read: #928d84;
+  --waiting-tint: #372b1b;
+  --permission-tint: #25213b;
+
+  --diff-add: #1e281a;
+  --diff-del: #382624;
+
+  --on-accent: #0f1a08;
+  --danger: #cd7e70;
+  --danger-tint: rgba(205, 126, 112, 0.14);
+  --amber: #e0a43a;
+  --goal-working: #f0903a;
+  --goal-met: #5cb877;
+  --amber-tint: rgba(224, 164, 58, 0.16);
+  --leaf: #77a966;
+  --voice-tint: #3a2b22;
+  --text-muted: var(--ink-3);
+  --bg-code-on-accent: rgba(0, 0, 0, 0.24);
+  --diff-line-mod: rgba(200, 172, 106, 0.16);
+  --diff-line-mod-edited: rgba(200, 172, 106, 0.28);
+  --diff-line-mod-edited-outline: rgba(200, 172, 106, 0.7);
+  --git-pending: #60a970;
+
+  --term-bg: #14140f;
+  --term-ink: #e8e6df;
+  --term-ink-dim: #8f8a7e;
+  --term-line: #2b2b2b;
+  --term-line-strong: #4a4a3f;
+  --term-btn-bg: #1f1f18;
+  /* Lifted + desaturated: stderr is a stream marker, not an error marker, so it
+     carries walls of git/pnpm progress at 12px. AAA, 8.7:1. */
+  --term-stderr: #daa59a;
+  --term-caret: #77a966;
+  --term-resize-tint: rgb(255 255 255 / 12%);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow: 0 6px 18px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 14px 32px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* System mode (no explicit override): follow the OS. Scoped to
+   `:root:not([data-theme])` so a manual Light/Dark choice always wins. This is
+   what paints correctly on very first load, before any JS runs. Mirror of the
+   block above — keep in sync. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --bg-app: #191817;
+    --bg-panel: #211f1d;
+    --bg-soft: #262421;
+    --bg-elevated: #2d2b28;
+
+    --ink: #efede9;
+    --ink-2: #c6c2ba;
+    --ink-3: #928d84;
+    /* Was #6c6862 — 2.6:1 on --bg-elevated, so the hover timestamps and
+       meeting/pad times set in it were near-invisible in dark while light
+       sat at ~3.7:1. Lifted to match light, still a clear step below ink-3. */
+    --ink-faint: #817c75;
+
+    /* Hairlines lifted to the same strength as light's (--line 1.5:1,
+       --line-soft 1.3:1 on --bg-elevated). They were 1.16:1 and 1.05:1 — the
+       soft one darker than the card it divides — so settings rows, input and
+       button outlines all but vanished in dark. */
+    --line: #4a463f;
+    --line-soft: #3e3a34;
+    --table-border: var(--ink-3);
+    --table-head: #433f3a;
+    --table-stripe: #353330;
+
+    --accent: #77a966;
+    --accent-soft: #415337;
+    --accent-strong: #95c186;
+    --accent-tint: #252e1f;
+
+    --running: #77a966;
+    --waiting: #e8873a;
+    /* Dusty indigo — see the explicit dark block above. 6.3:1 on `--bg-panel`. */
+    --permission: #a39ad0;
+    --voice: #ca887d;
+    --read: #928d84;
+    --waiting-tint: #372b1b;
+    --permission-tint: #25213b;
+
+    --diff-add: #1e281a;
+    --diff-del: #382624;
+
+    --on-accent: #0f1a08;
+    --danger: #cd7e70;
+    --danger-tint: rgba(205, 126, 112, 0.14);
+    --amber: #e0a43a;
+    --goal-working: #f0903a;
+    --goal-met: #5cb877;
+    --goal-working: #f0903a;
+    --goal-met: #5cb877;
+    --amber-tint: rgba(224, 164, 58, 0.16);
+    --leaf: #77a966;
+    --voice-tint: #3a2b22;
+    --text-muted: var(--ink-3);
+    --bg-code-on-accent: rgba(0, 0, 0, 0.24);
+    --diff-line-mod: rgba(200, 172, 106, 0.16);
+    --diff-line-mod-edited: rgba(200, 172, 106, 0.28);
+    --diff-line-mod-edited-outline: rgba(200, 172, 106, 0.7);
+    --git-pending: #60a970;
+
+    --term-bg: #14140f;
+    --term-ink: #e8e6df;
+    --term-ink-dim: #8f8a7e;
+    --term-line: #2b2b2b;
+    --term-line-strong: #4a4a3f;
+    --term-btn-bg: #1f1f18;
+    /* Keep in sync with the [data-theme='dark'] block above. */
+    --term-stderr: #daa59a;
+    --term-caret: #77a966;
+    --term-resize-tint: rgb(255 255 255 / 12%);
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow: 0 6px 18px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 14px 32px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* Fixed colours — the same in both themes, for surfaces that do not follow the
+   page: imagery and QR codes, the backdrops behind dialogs and the media
+   viewer, find-in-chat highlights, and the call UI, which is always dark. */
+:root {
+  --white: #ffffff;
+  --black: #000000;
+  /* Mid grey: a wash that reads on light and dark alike. Use through color-mix. */
+  --neutral: #7f7f7f;
+  /* Text on a white surface that stays white in dark mode (a map tile). */
+  --ink-on-white: #333333;
+
+  --scrim: rgba(20, 20, 20, 0.55);
+  --scrim-soft: rgba(20, 18, 12, 0.28);
+  --scrim-media: rgba(0, 0, 0, 0.82);
+
+  --find-hit: rgb(255 214 0 / 0.45);
+  --find-current: rgb(255 140 0 / 0.8);
+
+  --call-bg: #1f1c17;
+  --call-bg-top: #2a221a;
+  --call-bg-bottom: #1a1410;
+  --call-raised: #2c2820;
+  --call-muted: #555049;
+  --call-line: #3a342a;
+  --call-line-strong: #5a5242;
+  --call-glass: rgba(28, 28, 30, 0.82);
+  --call-glass-strong: rgba(30, 30, 32, 0.88);
+  --call-ink: #f4f0e4;
+  --call-ink-2: #cfc8b8;
+  --call-accent: #a9d391;
+  --call-amber: #e8c77a;
+  --call-danger: #f0a597;
+  --call-danger-strong: #ff9f9a;
+  --call-voice-ring: rgba(166, 74, 58, 0.4);
+}

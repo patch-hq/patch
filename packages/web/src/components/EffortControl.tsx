@@ -133,7 +133,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
         createPortal(
           <div
             ref={popupRef}
-            className={`model-popup place-${placement.direction} is-portalled`}
+            className={`menu model-popup place-${placement.direction} is-portalled`}
             style={
               placement.direction === 'down'
                 ? {
@@ -169,7 +169,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
               <li>
                 <button
                   type="button"
-                  className={`model-option ${current === null ? 'selected' : ''}`}
+                  className={`menu-item model-option ${current === null ? 'selected' : ''}`}
                   data-testid="effort-option-default"
                   role="option"
                   aria-selected={current === null}
@@ -190,7 +190,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
                 <li key={level}>
                   <button
                     type="button"
-                    className={`model-option ${level === current ? 'selected' : ''}`}
+                    className={`menu-item model-option ${level === current ? 'selected' : ''}`}
                     data-testid={`effort-option-${level}`}
                     role="option"
                     aria-selected={level === current}

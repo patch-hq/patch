@@ -62,7 +62,7 @@ function KeyForm({
       />
       <button
         type="button"
-        className="set-btn ghost"
+        className="btn btn-ghost"
         data-testid={`${testid}-cancel`}
         onClick={onDone}
       >
@@ -70,7 +70,7 @@ function KeyForm({
       </button>
       <button
         type="submit"
-        className="set-btn primary"
+        className="btn btn-primary"
         data-testid={`${testid}-save`}
         disabled={busy || key.trim() === ''}
       >
@@ -81,7 +81,7 @@ function KeyForm({
 }
 
 const CancelRow = ({ onDone }: { onDone: () => void }): JSX.Element => (
-  <button type="button" className="set-btn ghost" data-testid="add-cancel" onClick={onDone}>
+  <button type="button" className="btn btn-ghost" data-testid="add-cancel" onClick={onDone}>
     Cancel
   </button>
 );
@@ -170,7 +170,7 @@ export function WelcomeClaudeControls(): JSX.Element {
       apiKey={
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="claude-add-api-key"
           onClick={() =>
             void (async () => {
@@ -201,7 +201,7 @@ export function AddChatGPTAccount(): JSX.Element {
         apiKey={
           <button
             type="button"
-            className="set-btn ghost"
+            className="btn btn-ghost"
             data-testid="chatgpt-add-api-key"
             onClick={() =>
               void (async () => {

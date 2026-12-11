@@ -112,7 +112,7 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
     <div className="set-actions">
       <button
         type="button"
-        className="set-btn ghost"
+        className="btn btn-ghost"
         data-testid="link-device-close"
         onClick={onClose}
       >
@@ -127,7 +127,7 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
         {switcher}
         <p className="set-error" data-testid="link-device-error">
           Could not issue a pairing code: {(error as Error).message}
-          <button type="button" className="set-btn" onClick={() => refetch()}>
+          <button type="button" className="btn" onClick={() => refetch()}>
             Retry
           </button>
         </p>
@@ -171,7 +171,7 @@ export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element 
           {payload ? (
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid="link-device-copy"
               onClick={copy.copy}
             >

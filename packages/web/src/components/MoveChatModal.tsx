@@ -164,7 +164,7 @@ export function MoveChatModal({
         <div className="modal-actions">
           <button
             type="button"
-            className="modal-btn"
+            className="btn btn-lg"
             data-testid="move-chat-cancel"
             disabled={moving}
             onClick={onClose}
@@ -173,7 +173,7 @@ export function MoveChatModal({
           </button>
           <button
             type="button"
-            className="modal-btn primary-btn"
+            className="btn btn-lg btn-primary"
             data-testid="move-chat-confirm"
             disabled={!hostId || folder.trim().length === 0 || moving}
             onClick={() => void move()}

@@ -1,0 +1,542 @@
+.jobs-search {
+  margin-left: auto;
+  margin-right: 8px;
+  /* Small basis, grows to 240px: wrapping is decided on the basis, so a wide
+     one pushes New job onto a second line once the four selects are in. */
+  flex: 1 1 100px;
+  max-width: 240px;
+  min-width: 100px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: var(--text-sm);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+.jobs-search::placeholder {
+  color: var(--ink-3);
+}
+.jobs-search:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-tint);
+}
+/* Sort + the two filter axes. Each select is labelled by its own default
+   option, so the head needs no captions and they sit as a run of compact
+   fields between the search and the primary action. */
+.jobs-control {
+  margin-right: 8px;
+  padding: 7px 8px;
+  font: inherit;
+  font-size: var(--text-sm);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+  max-width: 170px;
+}
+.jobs-control:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-tint);
+}
+.jobs-no-matches {
+  margin: 0;
+  padding: 16px 28px;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+.pads-flex {
+  flex: 1;
+}
+.pads-route,
+.pads-new-route {
+  flex: 1;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  padding-bottom: 28px;
+  min-width: 0;
+}
+.pads-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pads-count {
+  margin-left: 6px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  letter-spacing: 0;
+}
+.pads-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 18px;
+  padding: 12px 28px 6px;
+}
+.pads-tile {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.pads-tile:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow);
+}
+.pads-thumb {
+  aspect-ratio: 16 / 10;
+  background: var(--bg-soft);
+  border-bottom: 1px solid var(--line-soft);
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+}
+.pads-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  display: block;
+}
+.pads-thumb.is-phone,
+.is-phone > .pads-thumb {
+  padding-top: 12px;
+}
+.pads-thumb.is-phone img,
+.is-phone > .pads-thumb img {
+  width: 52%;
+  height: auto;
+  object-fit: initial;
+  border-radius: 12px 12px 0 0;
+  box-shadow: var(--shadow);
+}
+.pads-thumb-err {
+  padding: 8px;
+  font-size: var(--text-min);
+  color: var(--danger);
+  overflow: hidden;
+}
+.pads-tile-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pads-tile-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pads-tile-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.pads-tile-title svg {
+  flex: none;
+}
+.pads-tile-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pads-tile-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.pads-chat {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pads-when {
+  flex: none;
+  color: var(--ink-faint);
+}
+.pads-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font-size: var(--text-min);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pads-badge.working {
+  background: var(--waiting-tint);
+  color: var(--ink);
+}
+.pads-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--waiting);
+  animation: pads-pulse 1.6s infinite;
+}
+@keyframes pads-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* A Pad card in a transcript */
+.pads-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 8px 12px 8px 8px;
+  max-width: 420px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+.pads-card .pads-thumb {
+  flex: none;
+  width: 96px;
+  height: 60px;
+  aspect-ratio: auto;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+}
+.pads-card.is-phone .pads-thumb {
+  padding-top: 5px;
+}
+.pads-card.is-phone .pads-thumb img {
+  width: 42%;
+  border-radius: 4px 4px 0 0;
+}
+.pads-card-body {
+  flex: 1;
+  min-width: 0;
+}
+.pads-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pads-card-title svg {
+  flex: none;
+  color: var(--accent);
+}
+.pads-card-title span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pads-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.pads-open {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* A Pad open in a pane */
+.pad-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elevated);
+}
+.pad-pane-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.pad-pane-title {
+  flex: 1;
+  min-width: 0;
+}
+.pad-pane-title h1 {
+  margin: 0;
+  font-size: 19px;
+}
+.pad-pane-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.pad-pane-sub > span:not(.pads-badge) + span:not(.pads-badge)::before {
+  content: '·';
+  margin-right: 10px;
+}
+.pad-pane-actions {
+  display: flex;
+  gap: 4px;
+}
+.pad-share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.pad-share-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.pad-share .jobs-control,
+.pad-share .jobs-search,
+.pad-share .btn {
+  min-height: var(--tap-min);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.pad-share .jobs-control {
+  max-width: none;
+}
+.pad-share .jobs-search {
+  flex: 1;
+  min-width: 200px;
+  max-width: none;
+}
+.pad-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  min-height: 0;
+  background: var(--bg-soft);
+}
+
+/* New Pad */
+.pads-form {
+  padding: 20px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 760px;
+}
+.pads-input {
+  font: inherit;
+  font-size: var(--text-md);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+.pads-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-tint);
+}
+.pads-label {
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: -6px;
+}
+.pads-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pads-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.pads-app.on {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--ink);
+  font-weight: 600;
+}
+.pads-app.blank {
+  border-style: dashed;
+}
+.pads-app-ic {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: var(--on-accent);
+  background: var(--ink-3);
+}
+.pads-app.blank .pads-app-ic {
+  background: transparent;
+  color: var(--ink-3);
+}
+.pads-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+.pads-shot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+.pads-shot-img {
+  display: block;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--bg-soft);
+}
+.pads-shot-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  display: block;
+}
+.pads-shot-live {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+}
+.pads-shot.on .pads-shot-img {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+.pads-shot-name {
+  font-size: var(--text-min);
+}
+.pads-shot.on .pads-shot-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.pads-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+.pads-seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+}
+.pads-seg button {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.pads-seg button.on {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.pads-create {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pads-row .jobs-control {
+  min-height: 44px;
+  margin-right: 0;
+  border-radius: var(--radius);
+}
+.pads-create:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The pads list head on a phone. */
+@media (max-width: 640px) {
+  .pads-route .route-head .pads-new {
+    margin-left: auto;
+  }
+  /* Same shape as Jobs: arrows and New Pad on the first row, search full
+     width beneath, instead of all three squeezed into one row past the edge. */
+  .pads-route .route-head {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .pads-route .route-head .jobs-search {
+    flex: 1 1 100%;
+    order: 1;
+  }
+}

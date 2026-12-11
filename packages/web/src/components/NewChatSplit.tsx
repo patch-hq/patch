@@ -56,14 +56,14 @@ export function NewChatSplit({
       {open ? (
         <div
           ref={menuRef}
-          className="new-chat-split-menu"
+          className="menu new-chat-split-menu"
           role="menu"
           data-testid="new-chat-split-menu"
         >
           <button
             type="button"
             role="menuitem"
-            className="new-chat-split-item"
+            className="menu-item new-chat-split-item"
             data-testid="new-chat-in-new-window"
             onClick={() => {
               setOpen(false);

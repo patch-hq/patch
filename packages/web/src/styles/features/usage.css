@@ -1,0 +1,433 @@
+/* Usage (spec/14 §8): one read-only card per connected subscription account,
+   two meters each (5-hour, week) with the figure said in words — `79% used ·
+   resets 14:00` — so a bar is never read backwards. Four cards at a time; the
+   rest are a page away. */
+.new-chat-usage {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 16px;
+  display: grid;
+  gap: 10px;
+}
+.new-chat-usage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.new-chat-usage-title {
+  margin: 0;
+  font-size: var(--text-min);
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.new-chat-usage-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.new-chat-usage-pager button {
+  min-width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.new-chat-usage-pager button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.new-chat-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.new-chat-usage-card {
+  display: grid;
+  row-gap: 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  padding: 10px 14px 12px;
+  background: var(--bg-panel);
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  line-height: 1.25;
+  min-width: 0;
+}
+.new-chat-usage-card.selectable {
+  cursor: pointer;
+}
+.new-chat-usage-card.blocked {
+  opacity: 0.45;
+}
+.new-chat-usage-card.used {
+  border-color: var(--goal-met);
+  box-shadow: 0 0 0 1px var(--goal-met);
+}
+.new-chat-usage-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink);
+  font-weight: 500;
+  min-width: 0;
+}
+.new-chat-usage-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.new-chat-usage-backend {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+.new-chat-usage-meters {
+  display: grid;
+  grid-template-columns: max-content minmax(72px, 1fr) minmax(0, max-content);
+  column-gap: 10px;
+  row-gap: 6px;
+  align-items: center;
+}
+.new-chat-usage-label,
+.new-chat-usage-fig,
+.new-chat-usage-empty {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.new-chat-usage-label {
+  white-space: nowrap;
+}
+/* The figure wraps at its own ` · ` rather than running past the card. */
+.new-chat-usage-fig {
+  min-width: 0;
+  max-width: 100%;
+}
+.new-chat-usage-empty {
+  margin: 0;
+}
+.new-chat-usage-bar {
+  position: relative;
+  display: block;
+  height: 8px;
+  min-width: 72px;
+  border-radius: var(--radius-xs);
+  background: var(--line-soft);
+  overflow: hidden;
+}
+.new-chat-usage-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: block;
+  background: var(--accent);
+  border-radius: var(--radius-xs);
+}
+.new-chat-usage-bar.warn i {
+  background: var(--waiting);
+}
+.new-chat-usage-bar.blocked i {
+  background: var(--danger);
+}
+/* A window the host did not report says so, in the meter's place. */
+.new-chat-usage-missing {
+  grid-column: 2 / -1;
+}
+
+/* Out of usage everywhere on this host. A WARNING colour, not an error one:
+   nothing is broken, and it comes back on its own at the time the banner
+   states. Same shape as the disconnected banner above it, because they are the
+   same kind of fact about the same host. */
+.out-of-usage-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--waiting-tint);
+  color: var(--waiting);
+  padding: 8px 16px;
+  font-size: var(--text-min);
+  border-bottom: 1px solid var(--line-soft);
+}
+.out-of-usage-banner .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--waiting);
+  flex: none;
+}
+.out-of-usage-banner a {
+  color: inherit;
+  text-decoration: underline;
+}
+.out-of-usage-banner .out-of-usage-switch {
+  margin-left: auto;
+  flex: none;
+}
+.out-of-usage-banner .out-of-usage-switch-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.out-of-usage-banner .out-of-usage-switch-btn {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-xs);
+  padding: 2px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+/* --- Usage, where the work happens ---------------------------------------
+   A crumb on the New chat header (spec/14 §8 New-chat setup row), and the
+   notes on the pause banner. Both exist because the only way to learn an
+   account was nearly spent used to be to spend it: the chat said nothing
+   until a turn failed, and then said it in Anthropic's words rather than in
+   figures. */
+.chat-usage-crumb {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+.chat-usage-crumb.warn {
+  color: var(--amber);
+}
+.chat-usage-crumb.blocked {
+  color: var(--danger);
+  font-weight: 600;
+}
+/* The limit notice reads as a message, because that is what it is: the reply
+   that is not coming yet. It borrows the system-message bubble rather than the
+   banner strip it used to be. */
+.rate-limit-bubble .content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-self: stretch;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  font-size: var(--text-min);
+  line-height: 1.5;
+}
+.limit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.rate-limit-headline {
+  /* Grows, so the reset time sits right beside the retry icon rather than
+     floating mid-row between the headline and the icon. */
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.limit-when {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.limit-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  order: 1;
+}
+.limit-retry:hover {
+  color: var(--ink);
+}
+.limit-unsent {
+  margin: -6px 0 0;
+  color: var(--ink-3);
+}
+.limit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+.limit-btn {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+  color: var(--ink);
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: var(--text-min);
+  text-decoration: none;
+  cursor: pointer;
+}
+.limit-btn-main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.limit-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.limit-menu-wrap {
+  position: relative;
+}
+.limit-menu {
+  position: absolute;
+  left: 0;
+  z-index: var(--z-dropdown);
+  min-width: 100%;
+  overflow-y: auto;
+}
+.limit-menu.place-down {
+  top: calc(100% + 4px);
+}
+.limit-menu.place-up {
+  bottom: calc(100% + 4px);
+}
+.limit-menu button {
+  padding: 8px 12px;
+  font-size: var(--text-min);
+}
+.limit-auto {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.limit-auto > span {
+  white-space: nowrap;
+}
+.limit-auto input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+button.chat-usage-crumb {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 2px;
+  vertical-align: middle;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+button.chat-usage-crumb:hover {
+  color: var(--ink-2);
+}
+.chat-usage-text {
+  margin-left: 6px;
+  font-size: var(--text-min);
+  white-space: nowrap;
+}
+.chat-usage-bar {
+  display: inline-block;
+  width: 36px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--bg-soft);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  overflow: hidden;
+}
+.chat-usage-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.chat-usage-crumb.warn .chat-usage-bar i {
+  background: var(--waiting);
+}
+.chat-usage-crumb.blocked .chat-usage-bar i {
+  background: var(--danger);
+}
+.context-ring {
+  flex: 0 0 auto;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 6px;
+  gap: 4px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  margin-left: auto;
+}
+.context-ring:hover {
+  background: var(--bg-soft);
+}
+.context-ring-track {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2.5;
+}
+.context-ring-fill {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.context-ring.warn .context-ring-fill {
+  stroke: var(--waiting);
+}
+.context-ring.blocked .context-ring-fill {
+  stroke: var(--danger);
+}
+.usage-pop {
+  z-index: var(--z-popover);
+  width: min(480px, calc(100vw - 16px));
+  box-sizing: border-box;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.usage-pop-section h4 {
+  margin: 0;
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.usage-pop-read-at {
+  margin-top: -8px;
+}
+.usage-pop .set-bars {
+  grid-template-columns: 96px minmax(100px, 1fr) max-content max-content;
+  margin-top: 6px;
+}
+.usage-pop-link {
+  align-self: flex-end;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}

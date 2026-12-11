@@ -55,7 +55,7 @@ export function HostComponents({ host }: { host: HostPresence }): JSX.Element | 
             {c.state === 'not-installed' || c.state === 'failed' ? (
               <button
                 type="button"
-                className="set-btn"
+                className="btn"
                 data-testid={`host-${host.hostId}-component-${c.id}-install`}
                 onClick={() => send('host.component_install', c.id)}
               >
@@ -64,7 +64,7 @@ export function HostComponents({ host }: { host: HostPresence }): JSX.Element | 
             ) : c.state === 'installed' ? (
               <button
                 type="button"
-                className="set-btn ghost"
+                className="btn btn-ghost"
                 data-testid={`host-${host.hostId}-component-${c.id}-remove`}
                 onClick={() => send('host.component_remove', c.id)}
               >

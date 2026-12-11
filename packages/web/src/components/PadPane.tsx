@@ -296,7 +296,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
               />
               <button
                 type="button"
-                className="secondary-btn"
+                className="btn btn-lg"
                 data-testid="pad-share-copy"
                 onClick={() => void copyLink(pad.share!.url)}
               >
@@ -305,7 +305,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
               {pad.share.mode === 'link' ? (
                 <button
                   type="button"
-                  className="secondary-btn"
+                  className="btn btn-lg"
                   data-testid="pad-share-rotate"
                   disabled={share.isPending}
                   onClick={() => share.mutate({ share: 'link', rotate: true })}

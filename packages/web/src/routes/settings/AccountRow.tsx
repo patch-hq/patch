@@ -113,7 +113,7 @@ export function AccountRow({
         items={accountMenu(entry, row, { signIn: () => setSigningIn(true), edit: onEdit })}
         testid={`account-menu-${id}`}
         ariaLabel={`${row.label} actions`}
-        className="set-btn ghost set-more"
+        className="btn btn-ghost set-more"
       >
         ⋯
       </ActionMenu>

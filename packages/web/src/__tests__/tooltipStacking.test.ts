@@ -3,10 +3,9 @@
 // overlay or it is drawn behind the very control it describes.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCssResolved } from '../styles/readAppCss.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCssResolved();
 
 function zIndexByRule(): Map<string, number> {
   const out = new Map<string, number>();

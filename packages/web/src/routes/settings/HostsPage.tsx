@@ -43,7 +43,7 @@ export function HostsPage(): JSX.Element {
       actions={
         <button
           type="button"
-          className="set-btn primary"
+          className="btn btn-primary"
           data-testid="add-host"
           disabled={adding}
           onClick={() => setAdding(true)}

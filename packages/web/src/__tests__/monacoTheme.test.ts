@@ -12,8 +12,7 @@
 //      contrast floor is asserted, not eyeballed.
 
 import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss } from '../styles/readAppCss.js';
 import {
   DARK_SCHEME_QUERY,
   DIFF_LINE_ALPHA,
@@ -277,7 +276,7 @@ describe('startMonacoThemeSync', () => {
 // human can actually see on the dark surface.
 // ---------------------------------------------------------------------------
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCss();
 
 function paletteBlock(selector: string): string {
   const at = css.indexOf(selector);

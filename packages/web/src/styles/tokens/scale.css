@@ -1,0 +1,57 @@
+/* Scale tokens — every size, step and layer that does not change with the
+   theme. Components read these; a raw number in a component is either a local
+   detail (a 1px nudge, a stacking order inside one component) or a gap in this
+   scale.
+
+   Tailwind's own theme variables share some of these names (--text-sm,
+   --font-mono, --radius-md…). These are declared outside any layer, so the
+   values here always win; never rely on a Tailwind variable directly. */
+:root {
+  /* Type. Body is 17px; UI text steps down from it and never goes below
+     --text-min (spec/14 § Legibility, enforced by minFontSize.test.ts). Sizes
+     above --text-lg are display headings and are set where they are used. */
+  --font-body: 'Figtree Variable', 'Inter Variable', -apple-system, system-ui, sans-serif;
+  --font-display: 'Fraunces Variable', Georgia, serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  /* Minimum text size (spec/14 § Legibility). NO UI text smaller than this —
+     body is 17px, small/secondary/metadata text floors at 14px. */
+  --text-min: 14px;
+  --text-sm: 15px;
+  --text-md: 16px;
+  --text-body: 17px;
+  --text-lg: 18px;
+
+  /* Minimum hit target on both axes (spec/14 § Legibility). A control's TEXT
+     may sit at --text-min; the thing you have to hit may not. */
+  --tap-min: 44px;
+
+  /* Corners. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Layers. A z-index of 10 or less orders things inside one component; anything
+     that has to sit above other components takes one of these, plus a small
+     offset where two things in the same layer must stack. */
+  --z-dropdown: 20; /* a menu or popover anchored to its control */
+  --z-panel: 40; /* a panel floating over its own route */
+  --z-popover: 60; /* a popover that escapes its route */
+  --z-dialog: 70; /* a non-blocking dialog */
+  --z-drawer: 100; /* the narrow-width sidebar drawer and its backdrop */
+  --z-overlay: 1000; /* app-wide overlays: lightbox, notifications, incoming call */
+  --z-blocking: 2000; /* things that must cover overlays: toasts, dictation */
+  --z-modal: 3000; /* modal dialogs */
+  --z-tooltip: 4000;
+  --z-debug: 9999; /* the dev error overlay */
+
+  /* Layout. */
+  --page-head-height: 79px;
+  /* Width of the app's own scrollbar (see `*::-webkit-scrollbar` in
+     base/reset.css, which reads this). A layout that has to reserve the gutter
+     a scrollbar will take — the sidebar does, so its scrolling and
+     non-scrolling bands stay the same width — needs the number. */
+  --scrollbar-w: 10px;
+}

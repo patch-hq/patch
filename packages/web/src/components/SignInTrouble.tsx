@@ -21,7 +21,7 @@ export function SignInTrouble({
     return (
       <button
         type="button"
-        className="set-btn ghost"
+        className="btn btn-ghost"
         data-testid={`${testId}-trouble`}
         onClick={() => setOpen(true)}
       >
@@ -36,7 +36,7 @@ export function SignInTrouble({
       </span>
       <button
         type="button"
-        className="set-btn ghost"
+        className="btn btn-ghost"
         data-testid={`${testId}-retry`}
         onClick={onRetry}
       >

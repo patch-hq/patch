@@ -56,7 +56,7 @@ export function PromptRow({
         {draft === null ? (
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid={`prompt-${id}-edit`}
             onClick={() => setDraft(current)}
           >
@@ -83,7 +83,7 @@ export function PromptRow({
             {current !== defaultText ? (
               <button
                 type="button"
-                className="set-btn ghost"
+                className="btn btn-ghost"
                 data-testid={`prompt-${id}-reset`}
                 onClick={() => close(onDefault())}
               >
@@ -93,7 +93,7 @@ export function PromptRow({
             <span className="set-spacer" />
             <button
               type="button"
-              className="set-btn ghost"
+              className="btn btn-ghost"
               data-testid={`prompt-${id}-cancel`}
               onClick={() => setDraft(null)}
             >
@@ -101,7 +101,7 @@ export function PromptRow({
             </button>
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid={`prompt-${id}-save`}
               title={shortcutLabel('⌘↵')}
               disabled={(!allowEmpty && draft.trim() === '') || draft === current}

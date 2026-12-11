@@ -1,0 +1,76 @@
+/* Empty-chat graphic (spec/14 § Main chat panel — empty state): an on-brand
+   illustration instead of bare placeholder text. Centred in the stream. */
+.empty-chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  padding: 56px 24px;
+  margin: auto;
+}
+.empty-chat-art {
+  width: 176px;
+  height: auto;
+  margin-bottom: 14px;
+}
+.empty-chat-bubble {
+  fill: var(--accent-tint);
+  stroke: var(--accent);
+}
+.empty-chat-dot,
+.empty-chat-leaf {
+  fill: var(--accent);
+}
+.empty-chat-stem {
+  stroke: var(--accent);
+}
+.empty-chat-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 22px;
+  color: var(--ink);
+}
+.empty-chat-line {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+/* The chat panel when the route names a chat this surface has no row for
+   (spec/14 § Main chat panel — Unknown chat). Same centred treatment as
+   `main.empty-state` below: the panel has no header, banners or composer to
+   give it structure, so without this the whole state is one line of text in the
+   top-left corner of an otherwise blank panel. */
+.chat-missing {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 56px 24px;
+}
+.chat-missing-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 22px;
+  color: var(--ink);
+}
+.chat-missing-note {
+  margin: 0;
+  max-width: 420px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  overflow-wrap: anywhere;
+}
+.chat-missing-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}

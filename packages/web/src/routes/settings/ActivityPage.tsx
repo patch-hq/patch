@@ -91,7 +91,7 @@ export function ActivityPage(): JSX.Element {
         <div className="set-add-bar start">
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid="activity-load-older"
             onClick={() => setSince((s) => s - WINDOW_MS)}
           >

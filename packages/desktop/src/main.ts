@@ -572,7 +572,7 @@ export function createMainWindow(): BrowserWindow {
     // No native title bar — the SPA runs to the window's top edge and the
     // traffic lights float over its top-left (spec/05 § Window chrome; the user,
     // App Updates: "clean at top, no patch top bar"). The renderer reserves
-    // the strip they land in; see `--overlay-titlebar-inset` in index.css.
+    // the strip they land in; see `--overlay-titlebar-inset` in packages/web/src/styles/shell/window-chrome.css.
     ...documentWindowChrome(),
     webPreferences: {
       preload: join(__dirname, 'preload.js'),

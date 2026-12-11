@@ -34,7 +34,7 @@ function Card({ card }: { card: InboxCard }): JSX.Element {
                 <button
                   key={o}
                   type="button"
-                  className={o === card.defaultOption ? 'primary-btn' : 'secondary-btn'}
+                  className={o === card.defaultOption ? 'btn btn-lg btn-primary' : 'btn btn-lg'}
                   data-testid={`inbox-option-${card.id}-${o}`}
                   onClick={() => answer(card.id, o)}
                 >
@@ -53,7 +53,7 @@ function Card({ card }: { card: InboxCard }): JSX.Element {
           {card.done ? null : (
             <button
               type="button"
-              className="secondary-btn inbox-tick"
+              className="btn btn-lg inbox-tick"
               data-testid={`inbox-tick-${card.id}`}
               onClick={() => tick(card.id)}
             >
