@@ -21,6 +21,7 @@ import { DEFAULT_ADDRESS_WORD, isAddressed, modeRequiresAddress } from '@patch/w
 import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
 import { FollowUpWindow } from './follow-up.js';
+import { NotePreview } from './note-preview.js';
 import { GROQ_MIN_BILLED_SECONDS, type EngineCosting, type SttUsage } from './voiceCost.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 
@@ -240,14 +241,10 @@ export class VoiceSession implements VoiceSessionLike {
   /** Streaming live words for the utterance in progress (backends with `openLiveStream`). */
   private liveStream?: LiveTranscriptStream;
   // A NOTE is dictation: its live transcript covers everything said since the
-  // gesture began, not just the phrase since the last pause. The buffer still
-  // resets per phrase (it is capped at 30 s), so the words of each finished
-  // phrase are kept here and every partial is sent as all of them plus the
-  // phrase in progress.
-  /** Voice note only: the text of each finished phrase, in order. */
-  private notePhrases: string[] = [];
-  /** Voice note only: an utterance has started, so the buffer holds a phrase. */
-  private notePhraseOpen = false;
+  // gesture began, not just the phrase since the last pause. `NotePreview`
+  // keeps its own copy of the audio and its phrases (note-preview.ts).
+  /** Voice note only (not a device): the live words while the user talks. */
+  private notePreview?: NotePreview;
   /** Bumped at each phrase boundary; a partial from an earlier phrase is stale. */
   private phraseSeq = 0;
 
@@ -305,6 +302,22 @@ export class VoiceSession implements VoiceSessionLike {
     this.deps = deps;
     this.currentChatId = init.chatId;
     this.mode = init.mode ?? 'call';
+    // NOT for a `surfaceKind: 'device'` session — the firmware's wire is kept
+    // byte-identical, and a speaker has no overlay to paint.
+    if (init.role === 'voice-note' && init.surfaceKind !== 'device') {
+      this.notePreview = new NotePreview({
+        whisper: counted,
+        logger: deps.logger,
+        sessionId: init.sessionId,
+        reread: counted.supportsLivePartials,
+        ...(counted.livePartialStepSamples !== undefined
+          ? { stepSamples: counted.livePartialStepSamples }
+          : {}),
+        isLive: () => this.state === 'listening',
+        send: (text) =>
+          deps.sendAudio({ type: 'audio.transcript_partial', sessionId: init.sessionId, text }),
+      });
+    }
   }
 
   private readonly stt: SttUsage = { requests: 0, audioSeconds: 0, billedSeconds: 0 };
@@ -477,10 +490,8 @@ export class VoiceSession implements VoiceSessionLike {
         });
         this.setState('listening');
       }
-      if (this.isNote) {
-        if (this.notePhraseOpen) this.closeNotePhrase();
-        this.notePhraseOpen = true;
-      }
+      this.notePreview?.speechStart();
+      this.phraseSeq += 1;
       this.utteranceLen = 0;
       this.resetPartials();
       this.openLiveStream();
@@ -511,7 +522,10 @@ export class VoiceSession implements VoiceSessionLike {
     }
     // Live transcript while the user is still speaking (spec/03
     // `audio.transcript_partial`). Fire-and-forget; never blocks the mic path.
-    if (this.state === 'listening' && result.event !== 'utterance_end') {
+    if (this.notePreview && this.state === 'listening') {
+      this.notePreview.push(pcm);
+      if (result.event === 'utterance_end') this.notePreview.speechEnd();
+    } else if (this.state === 'listening' && result.event !== 'utterance_end') {
       // Per-backend: a partial costs a whole extra transcription request, so
       // only a backend that can absorb that offers one (spec/07 § Live
       // transcript).
@@ -529,43 +543,8 @@ export class VoiceSession implements VoiceSessionLike {
     }
   }
 
-  /**
-   * A note's phrase has ended (the next one is starting). Keep what the user
-   * has already seen of it, then re-read the whole phrase once so its words
-   * settle on the full audio rather than the last prefix pass.
-   */
-  private closeNotePhrase(): void {
-    const idx = this.notePhrases.length;
-    this.notePhrases.push(this.lastPartialText);
-    this.phraseSeq += 1;
-    if (!this.whisper.supportsLivePartials) return;
-    if (this.utteranceLen < PARTIAL_MIN_TOTAL_SAMPLES) return;
-    const pcm = this.utterance.slice(0, this.utteranceLen);
-    void this.whisper
-      .transcribe(pcm, { priority: 'partial' })
-      .then((text) => {
-        const t = text.trim();
-        if (this.state !== 'listening') return;
-        if (t.length === 0 || t === this.notePhrases[idx]) return;
-        this.notePhrases[idx] = t;
-        this.sendPartial(this.lastPartialText);
-      })
-      .catch((err: Error) => {
-        // The phrase keeps the text its last prefix pass produced; only the
-        // settling re-read is lost.
-        if (err.name === 'PartialBudgetExhaustedError') return;
-        this.deps.logger.error(
-          { sessionId: this.init.sessionId, err: err.message },
-          'voice-session: re-reading a finished note phrase failed; keeping its last partial',
-        );
-      });
-  }
-
-  /** Emit the live transcript — for a note, every finished phrase plus this one. */
-  private sendPartial(current: string): void {
-    const text = this.isNote
-      ? [...this.notePhrases, current].filter((p) => p.length > 0).join(' ')
-      : current;
+  /** Emit a call's live transcript: the utterance in progress. */
+  private sendPartial(text: string): void {
     if (text.length === 0) return;
     this.deps.sendAudio({
       type: 'audio.transcript_partial',
@@ -589,7 +568,8 @@ export class VoiceSession implements VoiceSessionLike {
           return;
         }
         this.lastPartialText = text;
-        this.sendPartial(text);
+        if (this.notePreview) this.notePreview.streamed(text);
+        else this.sendPartial(text);
       },
       (message) => {
         this.deps.logger.error(
