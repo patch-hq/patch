@@ -4,11 +4,13 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
+import { useExperimental } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { AddDevice } from '../../components/AddDevice.js';
 import { LinkDeviceQr } from '../../components/LinkDeviceQr.js';
-import { Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
+import { Disclosure, Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
 import { TvGroup } from './TvGroup.js';
+import { splitByUse } from '@patch/wire/audio';
 import { errorCopy } from '@patch/wire';
 
 export type LinkedDevice = Awaited<ReturnType<typeof api.settings>>['devices'][number];
@@ -79,7 +81,7 @@ export function DeviceRow({
   const sub = [
     d.isCurrent ? 'This device' : (KIND_LABEL[d.surfaceKind] ?? d.surfaceKind),
     extra ?? null,
-    d.pushDead ? `Cannot receive notifications: ${d.pushDead.reason}` : null,
+    d.pushDead ? 'Notifications off' : null,
     d.presence ? presenceLine(d.presence) : null,
   ].filter((x): x is string => x !== null);
   return (
@@ -109,11 +111,27 @@ export function DeviceRow({
 export function DevicesPage(): JSX.Element {
   const { devices, pushCount, revoke } = useDevices();
   const [linking, setLinking] = useState(false);
+  const screensOn = useExperimental('experimentalScreens');
   const linked =
     devices?.filter(
       (d) =>
         d.surfaceKind !== 'voice-device' && d.surfaceKind !== 'screen' && d.surfaceKind !== 'tv',
     ) ?? null;
+  const { active, unused } = splitByUse(linked ?? [], Date.now());
+  const row = (d: LinkedDevice): JSX.Element => (
+    <DeviceRow
+      key={d.surfaceId}
+      device={d}
+      onRevoke={revoke}
+      // Push registration belongs to the devices it is about, not to a
+      // heading of its own stating a bare number.
+      extra={
+        d.surfaceKind === 'mobile' && pushCount !== null
+          ? `${pushCount} registered for push`
+          : undefined
+      }
+    />
+  );
 
   return (
     <SettingsPage
@@ -148,25 +166,59 @@ export function DevicesPage(): JSX.Element {
         ) : linked.length === 0 ? (
           <Note>No linked surfaces.</Note>
         ) : (
-          linked.map((d) => (
-            <DeviceRow
-              key={d.surfaceId}
-              device={d}
-              onRevoke={revoke}
-              // Push registration belongs to the devices it is about, not to a
-              // heading of its own stating a bare number.
-              extra={
-                d.surfaceKind === 'mobile' && pushCount !== null
-                  ? `${pushCount} registered for push`
-                  : undefined
-              }
-            />
-          ))
+          <>
+            {active.map(row)}
+            {unused.length > 0 ? (
+              <Disclosure
+                title="Not seen lately"
+                summary={`${unused.length}`}
+                testid="devices-unused"
+              >
+                {unused.map(row)}
+                <RemoveUnused unused={unused} />
+              </Disclosure>
+            ) : null}
+          </>
         )}
       </Group>
-      <ScreensGroup />
-      <TvGroup />
+      {screensOn ? (
+        <>
+          <ScreensGroup />
+          <TvGroup />
+        </>
+      ) : null}
     </SettingsPage>
+  );
+}
+
+/** Take away the devices not used for a month, together. */
+function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
+  const qc = useQueryClient();
+  const pushError = useUiStore((s) => s.pushError);
+  const [busy, setBusy] = useState(false);
+  const remove = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await Promise.all(unused.map((d) => api.revoke(d.surfaceId)));
+    } catch (e) {
+      pushError(errorCopy.failed('revoke'), { detail: (e as Error).message });
+    } finally {
+      setBusy(false);
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+    }
+  };
+  return (
+    <Row title="">
+      <button
+        type="button"
+        className="set-btn"
+        data-testid="devices-remove-unused"
+        disabled={busy}
+        onClick={() => void remove()}
+      >
+        {`Remove ${unused.length} not used for 30 days`}
+      </button>
+    </Row>
   );
 }
 

@@ -27,7 +27,6 @@ import {
   speechToTextLabel,
   SpeechToTextEngine,
   backendSetupLine,
-  splitByUse,
   tidyApplies,
   type AudioSurfaceKind,
   DictationEngineSchema,
@@ -732,10 +731,7 @@ function DictateWith(): React.ReactElement {
         const own = data.preferences.deviceDictation ?? {};
         const dictating = data.devices.filter((d) => DICTATING_KINDS.has(d.surfaceKind));
         const here = dictating.find((d) => d.isCurrent);
-        const { active, unused } = splitByUse(
-          dictating.filter((d) => !d.isCurrent),
-          Date.now(),
-        );
+        const others = dictating.filter((d) => !d.isCurrent);
         const engineOf = (d: (typeof dictating)[number]): Open<DictationEngine> =>
           own[d.surfaceId] ?? (d.surfaceKind === 'mobile' ? dictation.phone : dictation.computer);
         const keys = (engine: Open<DictationEngine>, testID: string): React.ReactNode => {
@@ -805,36 +801,14 @@ function DictateWith(): React.ReactElement {
                 />
               </Row>
             ) : null}
-            {active.length > 0 ? (
+            {others.length > 0 ? (
               <Disclosure
                 title="Other devices"
-                summary={`${active.length} active`}
+                summary={`${others.length}`}
                 testID="dictation-others"
               >
-                {active.map((d) => engineRow(d, d.label))}
+                {others.map((d) => engineRow(d, d.label))}
               </Disclosure>
-            ) : null}
-            {unused.length > 0 ? (
-              <Row
-                title=""
-                right={
-                  <SettingsButton
-                    testID="dictation-remove-unused"
-                    label={`Remove ${unused.length} not used for 30 days`}
-                    variant="quiet"
-                    disabled={busy}
-                    onPress={() => {
-                      setBusy(true);
-                      void Promise.all(unused.map((d) => api.revoke(d.surfaceId)))
-                        .catch((e: Error) => Alert.alert('Revoke failed', e.message))
-                        .finally(() => {
-                          setBusy(false);
-                          void useSettingsStore.getState().load();
-                        });
-                    }}
-                  />
-                }
-              />
             ) : null}
           </>
         );

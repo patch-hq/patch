@@ -6,19 +6,16 @@
 import type { JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import {
   SPEECH_TO_TEXT_LABEL,
   SpeechToTextEngine,
   backendSetupLine,
-  splitByUse,
   tidyApplies,
   type AudioSurfaceKind,
   type DictationConfig,
   type DictationEngine,
 } from '@patch/wire/audio';
 import { DICTATION_PAUSE_CHOICES, errorCopy, type Open } from '@patch/wire';
-import { api } from '../../api/rest.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useAccountKeys } from '../../lib/accountKeys.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -67,7 +64,7 @@ function dictationEngineShown(
 
 /**
  * Where dictation's words come from: this device's engine, tidy-up where the
- * engine has one, the other devices, and the ones no longer in use.
+ * engine has one, and the other devices.
  */
 function DictateWithGroup(): JSX.Element {
   const voiceConfig = usePreferencesStore((s) => s.preferences.voiceConfig);
@@ -80,10 +77,7 @@ function DictateWithGroup(): JSX.Element {
   const accountKeys = useAccountKeys();
   const dictating = (devices ?? []).filter((d) => DICTATING_KINDS.has(d.surfaceKind));
   const here = dictating.find((d) => d.isCurrent);
-  const { active, unused } = splitByUse(
-    dictating.filter((d) => !d.isCurrent),
-    Date.now(),
-  );
+  const others = dictating.filter((d) => !d.isCurrent);
   const keys = (engine: Open<DictationEngine>, testid: string): JSX.Element | undefined => {
     const status = accountKeys === null ? null : backendSetupLine(engine, accountKeys);
     return status ? <SetupLine text={status} testid={testid} /> : undefined;
@@ -163,48 +157,12 @@ function DictateWithGroup(): JSX.Element {
           />
         </Row>
       ) : null}
-      {active.length > 0 ? (
-        <Disclosure
-          title="Other devices"
-          summary={`${active.length} active`}
-          testid="dictation-others"
-        >
-          {active.map((d) => engineRow(d, d.label))}
+      {others.length > 0 ? (
+        <Disclosure title="Other devices" summary={`${others.length}`} testid="dictation-others">
+          {others.map((d) => engineRow(d, d.label))}
         </Disclosure>
       ) : null}
-      {unused.length > 0 ? <RemoveUnused unused={unused} /> : null}
     </Group>
-  );
-}
-
-/** Take away the devices not used for a month, together. */
-function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
-  const qc = useQueryClient();
-  const pushError = useUiStore((s) => s.pushError);
-  const [busy, setBusy] = useState(false);
-  const remove = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      await Promise.all(unused.map((d) => api.revoke(d.surfaceId)));
-    } catch (e) {
-      pushError(errorCopy.failed('revoke'), { detail: (e as Error).message });
-    } finally {
-      setBusy(false);
-      await qc.invalidateQueries({ queryKey: ['settings'] });
-    }
-  };
-  return (
-    <Row title="">
-      <button
-        type="button"
-        className="set-btn"
-        data-testid="dictation-remove-unused"
-        disabled={busy}
-        onClick={() => void remove()}
-      >
-        {`Remove ${unused.length} not used for 30 days`}
-      </button>
-    </Row>
   );
 }
 
