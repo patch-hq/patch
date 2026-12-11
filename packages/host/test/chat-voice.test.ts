@@ -595,8 +595,24 @@ describe('chat voice glue', () => {
     const chatA = await daemon.spawner.spawn({ folder });
     const chatB = await daemon.spawner.spawn({ folder });
     listing.push(
-      { chatId: chatA, name: 'Shopping', folder, status: 'active' },
-      { chatId: chatB, name: 'Garden', folder, status: 'active' },
+      {
+        chatId: chatA,
+        name: 'Shopping',
+        folder,
+        status: 'active',
+        hidden: false,
+        snoozed: false,
+        job: false,
+      },
+      {
+        chatId: chatB,
+        name: 'Garden',
+        folder,
+        status: 'active',
+        hidden: false,
+        snoozed: false,
+        job: false,
+      },
     );
     expect(await glue.moveCall(chatA, 'garden')).toEqual({ open: false });
     const { session, pushed } = fakeSession(chatA);
@@ -614,7 +630,15 @@ describe('chat voice glue', () => {
   it('move call: a refused move tells the voice agent nothing', async () => {
     const { daemon, folder, glue, listing, retargeted, byId } = setup();
     const chatA = await daemon.spawner.spawn({ folder });
-    listing.push({ chatId: chatA, name: 'Shopping', folder, status: 'active' });
+    listing.push({
+      chatId: chatA,
+      name: 'Shopping',
+      folder,
+      status: 'active',
+      hidden: false,
+      snoozed: false,
+      job: false,
+    });
     const { session, pushed } = fakeSession(chatA);
     byId.set('sess-1', session);
     expect(await glue.moveCall(chatA, 'nothing like it')).toMatchObject({

@@ -2563,18 +2563,23 @@ describe('C1 Control IPC: POST /internal/switch_call', () => {
   it('moves the calling chat call, and says when none is open or the move is refused', async () => {
     const { daemon, jobs } = setup();
     const asked: Array<[string, string]> = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      switchOpenCall: async (from, chat) => {
-        asked.push([from, chat]);
-        if (from === 'c9') return { open: false };
-        if (chat === 'nowhere')
-          return { open: true, outcome: { ok: false, message: 'no such chat' } };
-        return { open: true, outcome: { ok: true, chatId: 'c2', name: 'Mockups', context: 'ctx' } };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        switchOpenCall: async (from, chat) => {
+          asked.push([from, chat]);
+          if (from === 'c9') return { open: false };
+          if (chat === 'nowhere')
+            return { open: true, outcome: { ok: false, message: 'no such chat' } };
+          return {
+            open: true,
+            outcome: { ok: true, chatId: 'c2', name: 'Mockups', context: 'ctx' },
+          };
+        },
+      }),
+    );
     const post = (payload: object) =>
       app.inject({ method: 'POST', url: '/internal/switch_call', headers: AUTH, payload });
     try {
