@@ -10672,6 +10672,22 @@ export const PatchVoiceDirectCallStartEvent = z
   .strict();
 export type PatchVoiceDirectCallStartEvent = z.infer<typeof PatchVoiceDirectCallStartEvent>;
 
+/** Server → host: how long the stages of a direct call's turns took on the device, for the host's log. */
+export const PatchVoiceDirectCallTimingEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_call_timing'),
+    chatId: z.string().min(1),
+    callId: z.string().min(1).optional(),
+    /** The surface kind that measured them, stamped by the server. */
+    surfaceKind: z.string().min(1),
+    lines: z
+      .array(z.object({ at: z.number().int().nonnegative(), line: z.string().min(1).max(500) }))
+      .min(1)
+      .max(200),
+  })
+  .strict();
+export type PatchVoiceDirectCallTimingEvent = z.infer<typeof PatchVoiceDirectCallTimingEvent>;
+
 export const PatchVoiceDirectCallEndEvent = z
   .object({
     type: z.literal('patch.voice.direct_call_end'),
@@ -11974,6 +11990,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchVoiceDirectSpeakChunkEvent,
   PatchVoiceDirectSpeakCancelEvent,
   PatchVoiceDirectCallStartEvent,
+  PatchVoiceDirectCallTimingEvent,
   PatchVoiceDirectCallEndEvent,
   // Composer attachment store
   PatchAttachmentStoreRequestEvent,
@@ -12330,6 +12347,7 @@ export const EVENT_SCHEMAS = {
   'patch.voice.direct_speak_chunk': PatchVoiceDirectSpeakChunkEvent,
   'patch.voice.direct_speak_cancel': PatchVoiceDirectSpeakCancelEvent,
   'patch.voice.direct_call_start': PatchVoiceDirectCallStartEvent,
+  'patch.voice.direct_call_timing': PatchVoiceDirectCallTimingEvent,
   'patch.voice.direct_call_end': PatchVoiceDirectCallEndEvent,
   'patch.attachment.store_request': PatchAttachmentStoreRequestEvent,
   'patch.attachment.store_response': PatchAttachmentStoreResponseEvent,
