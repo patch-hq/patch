@@ -977,12 +977,14 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'patch.host_log.request': {
     type: 'patch.host_log.request',
+    requestId: 'r1',
     sourceChatId: 'c1',
     chatId: 'c2',
     lines: 100,
   },
   'patch.host_log.response': {
     type: 'patch.host_log.response',
+    requestId: 'r1',
     sourceChatId: 'c1',
     ok: true,
     result: { hostId: 'host-a', path: '/home/u/.patch/logs/daemon.log', lines: ['a', 'b'] },

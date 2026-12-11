@@ -128,6 +128,7 @@ describe('serverAsk', () => {
     const ok = ask.hostLog('c1', { chatId: 'c2' }, 50);
     expect(sent[0]).toEqual({
       type: 'patch.host_log.request',
+      requestId: expect.any(String),
       sourceChatId: 'c1',
       chatId: 'c2',
       lines: 50,
@@ -135,6 +136,7 @@ describe('serverAsk', () => {
     const result = { hostId: 'h', path: '/p', lines: ['x'] };
     ask.accept({
       type: 'patch.host_log.response',
+      requestId: (sent[0] as { requestId: string }).requestId,
       sourceChatId: 'c1',
       ok: true,
       result,
@@ -143,11 +145,31 @@ describe('serverAsk', () => {
     const refused = ask.hostLog('c1', { host: 'zzz' });
     ask.accept({
       type: 'patch.host_log.response',
+      requestId: (sent[1] as { requestId: string }).requestId,
       sourceChatId: 'c1',
       ok: false,
       error: { code: 'host_not_registered', message: 'host "zzz" matches no registered host' },
     } as WireEvent);
     await expect(refused).rejects.toThrow('matches no registered host');
+  });
+
+  it('answers two host-log reads from one chat by request, whatever order they finish in', async () => {
+    const { ask, sent } = harness();
+    const a = ask.hostLog('c1', { host: 'a' });
+    const b = ask.hostLog('c1', { host: 'b' });
+    const id = (i: number) => (sent[i] as { requestId: string }).requestId;
+    const reply = (i: number, hostId: string) =>
+      ask.accept({
+        type: 'patch.host_log.response',
+        requestId: id(i),
+        sourceChatId: 'c1',
+        ok: true,
+        result: { hostId, path: '/p', lines: [] },
+      } as WireEvent);
+    reply(1, 'host-b');
+    reply(0, 'host-a');
+    expect((await a).hostId).toBe('host-a');
+    expect((await b).hostId).toBe('host-b');
   });
 
   it('builds the activity request without unset optionals', () => {
