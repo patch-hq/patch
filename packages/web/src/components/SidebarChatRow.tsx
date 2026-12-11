@@ -5,7 +5,7 @@ import { leaveChats } from '../lib/leaveChats.js';
 import { archiveLosesGoal, confirmArchive } from '../lib/confirmArchive.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
 import { refDragSource } from './useTabDrag.js';
-import { visibleChatIds } from '../model/select.js';
+import { focusedChatId } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { renameChat, deleteChat } from './chatActions.js';
@@ -149,8 +149,8 @@ export const ChatRowView = memo(function ChatRowView({
       : null;
   const ref: Ref = { kind: 'chat', chatId: row.chatId };
   const clicks = openClicks(ref, 'here', seq);
-  // Lit while any visible tab shows this chat. A boolean, so a switch re-renders two rows, not all.
-  const active = useLayoutStore((s) => visibleChatIds(s).includes(row.chatId));
+  // Lit while the focused tab belongs to this chat. A boolean, so a switch re-renders two rows, not all.
+  const active = useLayoutStore((s) => focusedChatId(s) === row.chatId);
   // Stable and context-free: a row must not re-render just because the location changed.
   const menu = useContextMenu();
   // Multi-select (spec/14 § Sidebar → Selecting multiple rows). Only ordinary

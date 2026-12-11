@@ -4,7 +4,7 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { hrefOf } from '../../layout/url.js';
 import { openClicks } from '../../lib/useOpenable.js';
 import { startCall } from '../../lib/voiceController.js';
-import { visibleChatIds } from '../../model/select.js';
+import { focusedChatId } from '../../model/select.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useExperimental } from '../../stores/preferencesStore.js';
@@ -18,7 +18,7 @@ export function ManagerRow(): JSX.Element | null {
     const r = s.chats[SPECIAL_THREAD_IDS.manager];
     return r !== undefined && r.awaitingState !== true ? r : null;
   });
-  const active = useLayoutStore((s) => row !== null && visibleChatIds(s).includes(row.chatId));
+  const active = useLayoutStore((s) => row !== null && focusedChatId(s) === row.chatId);
   if (!enabled) return null;
   if (row === null) {
     return (

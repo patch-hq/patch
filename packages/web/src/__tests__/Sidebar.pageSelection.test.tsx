@@ -80,7 +80,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     expect(screen.getByTestId('chat-row-r2')).not.toHaveClass('active');
   });
 
-  it('highlights a chat shown in another group too, but not one behind a tab', () => {
+  it('highlights only the focused chat, not one shown in another group or behind a tab', () => {
     useChatStore
       .getState()
       .hydrate([
@@ -93,8 +93,8 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     openRef(chat('r3'), 'tab');
     openRef(chat('r2'), 'here');
     mount();
-    expect(screen.getByTestId('chat-row-r1')).toHaveClass('active');
     expect(screen.getByTestId('chat-row-r2')).toHaveClass('active');
+    expect(screen.getByTestId('chat-row-r1')).not.toHaveClass('active');
     expect(screen.getByTestId('chat-row-r3')).not.toHaveClass('active');
   });
 

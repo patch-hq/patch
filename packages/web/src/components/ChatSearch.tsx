@@ -15,7 +15,7 @@ import { CloseIcon } from './icons.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOpenable } from '../lib/useOpenable.js';
 import { hrefOf } from '../layout/url.js';
-import { visibleChatIds } from '../model/select.js';
+import { focusedChatId } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { ChatSearchHit, ChatSearchHostResult } from '@patch/wire';
@@ -431,7 +431,7 @@ function SearchHitRow({
   const ref: Ref = { kind: 'chat', chatId: hit.chatId };
   const seq = searchHitSeq(hit);
   const open = useOpenable(ref, 'here', seq);
-  const active = useLayoutStore((s) => visibleChatIds(s).includes(hit.chatId));
+  const active = useLayoutStore((s) => focusedChatId(s) === hit.chatId);
   return (
     <>
       <a
