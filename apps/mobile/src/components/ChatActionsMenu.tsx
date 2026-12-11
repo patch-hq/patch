@@ -15,7 +15,7 @@
 // - Tools pushes the full-screen per-chat tools page (app/chats/[chatId]/tools).
 // - Documents pushes the chat-folder document browser (app/chats/[chatId]/docs).
 // - Add tasks (only while the chat has no list) summons the task bar, open;
-//   Set goal… does the same for the goal row.
+//   Set goal… opens the goal editor.
 // - Threads opens the side threads screen; Copy chat ID copies the id.
 // - Move to… pushes the Move page (app/chats/[chatId]/move): another host,
 //   and the folder the chat will run in there.
@@ -69,6 +69,8 @@ import { space, useTheme } from '../lib/theme';
 import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
 import { navigateAfterSnooze } from '../lib/snoozeNav';
+import { confirmArchive } from '../lib/confirmArchive';
+import { showGoalEditor } from './goal/GoalEditorSheet';
 
 /** The route of a chat's full-screen Tools page. */
 function chatToolsRoute(chatId: string): `/chats/${string}/tools` {
@@ -218,7 +220,7 @@ export function ChatActionsMenu({
         useUiStore.getState().setTaskAddChatId(chatId);
         return;
       case 'goal':
-        useUiStore.getState().setGoalEditChatId(chatId);
+        showGoalEditor({ chatId });
         return;
       case 'threads':
         router.push(`/chats/${chatId}/threads`);
@@ -255,12 +257,12 @@ export function ChatActionsMenu({
         // Archiving takes the chat off the active list, so go back to it, as
         // Delete does; unarchiving keeps the user in the chat just restored.
         if (!row) return;
-        {
+        confirmArchive(row, () => {
           const archiving = row.status !== 'archived';
           if (archiving) markLeavingForArchive(chatId);
           toggleArchive(row);
           if (archiving) router.back();
-        }
+        });
         return;
       case 'show':
         // Showing moves the chat into the active list; the user stays in it.

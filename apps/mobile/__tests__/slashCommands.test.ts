@@ -16,16 +16,15 @@ function deps(over: Partial<SlashDeps> = {}) {
   const d = {
     chatId: 'c1',
     hostId: 'home' as string | null,
-    goal: 'old goal' as string | null,
     reminder: 'old reminder' as string | null,
     reminderEvery: null,
-    setGoal: vi.fn(),
+    clearGoal: vi.fn(),
+    editGoal: vi.fn(),
     setReminder: vi.fn(),
     clearTimeline: vi.fn(),
     chooseModel: vi.fn(),
     pushError: vi.fn(),
     api: {
-      setGoal: vi.fn().mockResolvedValue(undefined),
       setReminder: vi.fn().mockResolvedValue(undefined),
       setLoop: vi.fn().mockResolvedValue(undefined),
       models: vi.fn().mockResolvedValue({
@@ -60,26 +59,18 @@ describe('slash commands', () => {
     expect(d.clearTimeline).toHaveBeenCalled();
   });
 
-  it('/goal <text> sets the goal and sends the text as the turn', async () => {
+  it('/goal <text> opens the goal editor on the text and sends nothing yet', () => {
     const d = deps();
-    expect(runSlashCommand('/goal ship it', d)).toEqual({ handled: false, text: 'ship it' });
-    expect(d.setGoal).toHaveBeenCalledWith('ship it');
-    expect(d.api.setGoal).toHaveBeenCalledWith('c1', 'ship it');
+    expect(runSlashCommand('/goal ship it', d)).toEqual({ handled: true });
+    expect(d.editGoal).toHaveBeenCalledWith('ship it');
+    expect(d.clearGoal).not.toHaveBeenCalled();
   });
 
   it('bare /goal clears and sends nothing', () => {
     const d = deps();
     expect(runSlashCommand('/goal', d)).toEqual({ handled: true });
-    expect(d.api.setGoal).toHaveBeenCalledWith('c1', null);
-  });
-
-  it('a failed goal write reverts the local goal and says so', async () => {
-    const d = deps();
-    d.api.setGoal.mockRejectedValue(new Error('nope'));
-    runSlashCommand('/goal x', d);
-    await tick();
-    expect(d.setGoal).toHaveBeenLastCalledWith('old goal');
-    expect(d.pushError).toHaveBeenCalledWith(title('Set goal failed'), { detail: 'nope' });
+    expect(d.clearGoal).toHaveBeenCalled();
+    expect(d.editGoal).not.toHaveBeenCalled();
   });
 
   it('/remind sets, clears, and reverts on failure — never sent as a turn', async () => {

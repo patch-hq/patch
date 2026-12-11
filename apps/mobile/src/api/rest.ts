@@ -12,7 +12,6 @@ import {
 } from '@patch/wire';
 import { ndjsonLines } from '@patch/wire/direct-call-runtime';
 import { multipartBody } from '../lib/multipart';
-import type { GoalPlan } from '../stores/types';
 import type {
   SnoozeRecord,
   DocAction,
@@ -25,6 +24,8 @@ import type {
   SharedSettings,
   AttachmentRef,
   ChatSearchResponse,
+  GoalSetInput,
+  GoalSetView,
   PendingWake,
   PermissionMode,
   ReminderEvery,
@@ -255,11 +256,9 @@ export interface ChatListEntry {
   statusSummary?: string | null;
   statusKind?: StatusKind | null;
   statusDeclared?: boolean | null;
-  /** The chat's goal (`/goal`), or `null`. Optional: an older server omits it. */
-  goal?: string | null;
-  goalQueue?: string[];
-  goalReminderEvery?: ReminderEvery | null;
-  goalCheckInEvery?: ReminderEvery | null;
+  statusItems?: string[];
+  /** The chat's goals and the judge's marks, or `null`. */
+  goalSet?: GoalSetView | null;
   /** The chat's reminder (`/remind`), or `null`. Optional, as `goal`. */
   reminder?: string | null;
   reminderEvery?: ReminderEvery | null;
@@ -681,12 +680,17 @@ export const api = {
     request<{ session?: { messages: number; startedAt: number } | null }>(
       `/api/chats/${encodeURIComponent(chatId)}`,
     ),
-  // `/goal` — set (or clear, with null) the chat's goal (same route as web).
-  setGoal: (chatId: string, goal: string | null, plan: GoalPlan = {}) =>
-    request<unknown>(`/api/chats/${chatId}/goal`, { method: 'POST', body: { goal, ...plan } }),
   // spec/04 § Snooze — the goal "Snooze until complete" offers a chat with none. Sets nothing.
   draftGoal: (chatId: string) =>
     request<{ goal: string }>(`/api/chats/${chatId}/goal-draft`, { method: 'POST', body: {} }),
+  // Set the chat's goals, or clear them with null (same route as web).
+  setGoal: (chatId: string, goals: GoalSetInput | null) =>
+    request<unknown>(`/api/chats/${chatId}/goal`, { method: 'POST', body: { goals } }),
+  // spec/04 § Current status — the user did what the chat's patch_ask_human asked, or refused it.
+  askDone: (chatId: string) =>
+    request<unknown>(`/api/chats/${chatId}/ask-done`, { method: 'POST' }),
+  askReject: (chatId: string) =>
+    request<unknown>(`/api/chats/${chatId}/ask-reject`, { method: 'POST' }),
   // spec/02 § Task list — replace the chat's task list with `todos` (the WHOLE list).
   setTodos: (chatId: string, todos: TodoItem[]) =>
     request<unknown>(`/api/chats/${chatId}/todos`, { method: 'POST', body: { todos } }),

@@ -12,15 +12,18 @@ import {
   type BulkAction,
   type BulkTarget,
   type ChatQuery,
+  CHAT_QUERY_MAX_LIMIT,
+  goalSetOpen,
 } from '@patch/wire';
 import { api, ApiError } from '../api/rest';
+import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 
-function confirm(title: string, confirmLabel: string): Promise<boolean> {
+function confirm(title: string, confirmLabel: string, message?: string): Promise<boolean> {
   return new Promise((resolve) =>
     Alert.alert(
       title,
-      undefined,
+      message,
       [
         { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
         { text: confirmLabel, onPress: () => resolve(true) },
@@ -28,6 +31,34 @@ function confirm(title: string, confirmLabel: string): Promise<boolean> {
       { cancelable: true, onDismiss: () => resolve(false) },
     ),
   );
+}
+
+/** How many chats the target would act on that have an open goal. */
+async function openGoalChats(target: BulkTarget): Promise<number> {
+  if ('ids' in target) {
+    const chats = useChatStore.getState().chats;
+    return target.ids.filter((id) => goalSetOpen(chats[id]?.goalSet ?? null)).length;
+  }
+  const except = new Set(target.except ?? []);
+  let n = 0;
+  let cursor: string | undefined;
+  do {
+    const page = await api.queryChats({
+      query: target.query,
+      limit: CHAT_QUERY_MAX_LIMIT,
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
+    for (const c of page.chats) {
+      if (!except.has(c.chatId) && goalSetOpen(c.goalSet ?? null)) n += 1;
+    }
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  return n;
+}
+
+/** Archiving stops a chat's open goal and its watches; one confirm names how many. */
+function goalWarning(n: number): string {
+  return `${count(n, 'chat')} with an open goal. Archiving stops the goal and its watches.`;
 }
 
 /** Run `action` on `target`; true when it was done. `where` finishes the question ("in forage"). */
@@ -41,11 +72,24 @@ export async function bulkChats(
   let t = target;
   let changed = false;
   for (;;) {
-    if ('query' in t) {
-      const question = `${label} ${count(t.expectedTotal - (t.except ?? []).length, 'chat')}${where}?`;
-      if (!(await confirm(changed ? `The list changed. ${question}` : question, label))) {
+    let warning: string | undefined;
+    if (action === 'archive') {
+      try {
+        const n = await openGoalChats(t);
+        if (n > 0) warning = goalWarning(n);
+      } catch (e) {
+        ui.pushError(errorCopy.failed(action), { detail: (e as Error).message });
         return false;
       }
+    }
+    if ('query' in t) {
+      const question = `${label} ${count(t.expectedTotal - (t.except ?? []).length, 'chat')}${where}?`;
+      if (!(await confirm(changed ? `The list changed. ${question}` : question, label, warning))) {
+        return false;
+      }
+    } else if (warning !== undefined) {
+      if (!(await confirm(`${label} ${count(t.ids.length, 'chat')}?`, label, warning)))
+        return false;
     }
     try {
       const res = await api.bulkChats({ action, target: t });

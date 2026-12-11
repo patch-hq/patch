@@ -8,6 +8,7 @@ import type {
   ChatContextUsage,
   ChatStatus,
   EffortLevel,
+  GoalSetView,
   PendingWake,
   PermissionMode,
   ReminderEvery,
@@ -157,18 +158,10 @@ export interface ChatRow {
   statusKind: StatusKind | null;
   /** Whether `statusKind` was declared by the agent rather than guessed — see wire. */
   statusDeclared: boolean | null;
-  /**
-   * The chat's goal (`/goal`), mirrored from the roster and `chat.state`.
-   * `null` when none is set. Drives the goal bar above the transcript (spec/15
-   * § Chat detail → Status bars), same data as web's GoalBanner.
-   */
-  goal: string | null;
-  /** Goals that start in order once the active one is met (spec/04 § Goals — sequence). */
-  goalQueue?: string[];
-  /** How often the active goal is restated to the agent; `null`/absent = never. */
-  goalReminderEvery?: ReminderEvery | null;
-  /** How often the evaluator is asked whether the goal is on track; `null`/absent = never. */
-  goalCheckInEvery?: ReminderEvery | null;
+  /** What a declared question asks of the user, one line each. */
+  statusItems?: string[];
+  /** The chat's goals and the judge's marks, from `chat.state`; `null` when none is set. */
+  goalSet: GoalSetView | null;
   /** The chat's reminder (`/remind`), or `null`. Drives the reminder bar. */
   reminder: string | null;
   /** How often the reminder is re-injected into the agent; `null` = banner only. */
@@ -219,7 +212,7 @@ export type ChatListRow = Omit<
   | 'statusSummary'
   | 'statusKind'
   | 'statusDeclared'
-  | 'goal'
+  | 'goalSet'
   | 'reminder'
   | 'reminderEvery'
   | 'todos'
@@ -244,7 +237,8 @@ export type ChatListRow = Omit<
   statusSummary?: string | null;
   statusKind?: StatusKind | null;
   statusDeclared?: boolean | null;
-  goal?: string | null;
+  statusItems?: string[];
+  goalSet?: GoalSetView | null;
   reminder?: string | null;
   reminderEvery?: ReminderEvery | null;
   todos?: TodoItem[];
@@ -337,11 +331,4 @@ export function isRunning(row: { chatStatus?: { state: string } } | undefined): 
 export function isTurnOpen(row: { chatStatus?: { state: string } } | undefined): boolean {
   const s = statusOf(row);
   return s === 'running' || s === 'waiting_for_user';
-}
-
-/** What surrounds a goal when it is set from a surface (spec/04 § Goals). */
-export interface GoalPlan {
-  then?: string[];
-  remindEvery?: ReminderEvery | null;
-  checkInEvery?: ReminderEvery | null;
 }
