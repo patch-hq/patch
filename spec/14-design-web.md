@@ -1470,7 +1470,7 @@ One modal sheet — scrim, a centred card (`min(540px, 100vw − 24px)`), the ap
 
 - The list. Title "Snooze" and, beneath it in ink-3, the chat's name; for a project, "<project> · <N> chats". One list of rows, each with its label on the left and, muted on the right, its detail: `Until done` ("turns, goals and agents complete"), a separator, then the timed rows with their resolved wake times. Choosing a row snoozes at once and closes the sheet. A footer line, "Snoozed chats run in the background", and nothing else.
 - Pick a time. A back link "‹ Snooze", the title "Pick a time", the date and time picker (the calendar and a dial for the time) and one button, "Snooze until <wake>".
-- Set goal to snooze, from `Until done` on a chat with no goal and nothing running. A back link, the title "Set goal to snooze", the chat's name, the drafted goal in an editable box (a quiet "writing a goal…" while it drafts) and one button, "Snooze".
+- Set goal to snooze, from `Until done` on a chat with no goal, whether or not a turn is running. A back link, the title "Set goal to snooze", the chat's name, the drafted goal in an editable box (a quiet "writing a goal…" while it drafts) and one button, "Snooze".
 
 Esc and the scrim close the sheet. Choosing shows a dark toast: the clock icon, the bold "<name> snoozed until <wake>" and `Undo`.
 
