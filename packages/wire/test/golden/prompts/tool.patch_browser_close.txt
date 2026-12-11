@@ -1,0 +1,2 @@
+Close a browser tab opened with patch_browser_open. A "logged-out" tab's throwaway cookies go with it.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

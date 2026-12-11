@@ -1,0 +1,2 @@
+Click the element at `ref` (from patch_browser_read) with a real mouse event. Ask the user first before a click that is irreversible — submitting a payment, sending a message, placing an order, deleting something.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

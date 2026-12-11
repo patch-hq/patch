@@ -1,0 +1,6 @@
+Change a page already on a screen: replace its HTML, rename its tab, or switch full screen. Give at least one change.
+[param] screen: Which screen: its name or id (from patch_list_screens). Empty when there is only one.
+[param] page: Which page: its id or title (from patch_list_screens). Empty when only one page is showing.
+[param] title: A new tab name.
+[param] html: The new page, as HTML.
+[param] fullscreen: Draw with no frame (true) or in the box (false).

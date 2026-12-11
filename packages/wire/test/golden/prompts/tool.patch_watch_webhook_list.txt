@@ -1,0 +1,1 @@
+List this chat's webhook watches: id, the hook it listens on, filter and expiry.

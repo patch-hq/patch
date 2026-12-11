@@ -1,0 +1,1 @@
+Follow the user instruction exactly. Use the read-only file tools to check what you are asked about, then return only the requested answer.

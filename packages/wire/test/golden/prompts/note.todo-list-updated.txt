@@ -1,0 +1,7 @@
+[Note: Todo list updated]
+The user edited this chat's task list. It is now, in order:
+1. [completed] "Write tests"
+2. [pending] "Ship it" (1 attached, sent when it fires)
+This replaces your own list. Call TodoWrite with exactly these items and statuses before continuing, then work the list as usual.
+[End note]
+

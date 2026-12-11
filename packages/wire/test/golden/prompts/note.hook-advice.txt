@@ -1,0 +1,7 @@
+[Note: Hook advice]
+One or more agent_response hooks advised on your last reply (they did not block it):
+
+"tone": Too brisk.
+Suggestion: Soften it.
+[End note]
+

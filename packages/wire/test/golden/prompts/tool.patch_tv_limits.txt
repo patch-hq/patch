@@ -1,0 +1,1 @@
+Read the TV's bedtime, or change it with bedtimeStart and/or bedtimeEnd (HH:MM, the account's time zone). At bedtime the TV goes to standby and a woken TV asks for a PIN.

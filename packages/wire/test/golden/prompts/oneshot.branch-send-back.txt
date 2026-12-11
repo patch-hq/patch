@@ -1,0 +1,12 @@
+A side conversation ("branch") just finished and is reporting its
+conclusion back to the main conversation it branched from. Write the
+one-line summary of what it found or did — like a short status update,
+not a transcript.
+
+It was asked: Why is the retry loop slow?
+It last said: It backs off for 30 seconds on every attempt.
+
+Say what it concluded, in one sentence, past tense — e.g. "Found three
+candidate flights, cheapest is the Tuesday redeye", "Confirmed the bug is
+in the retry loop, not the parser". Reply with the summary only: no
+quotes, no markdown, no trailing full stop.

@@ -1,0 +1,4 @@
+[goal: not met]
+Goal: Ship the release
+
+The changelog is still missing.

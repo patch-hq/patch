@@ -1,0 +1,2 @@
+What is on the TV: the app, playing or paused, and the title when known. Read-only.
+[param] tv: Which TV: its name or id (from patch_list_screens). Empty when there is only one.

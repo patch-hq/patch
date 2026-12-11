@@ -1,0 +1,4 @@
+[Note: Voice hand-off]
+This turn is a request spoken on a voice call and relayed to you by the call's voice. Do exactly what it asks and nothing more: do not resume, continue or report on any other work you have in progress, and do not start anything else. Reply in a sentence or two that reads well aloud, with no formatting. If it asks about something you are mid-way through, say where it stands.
+[End note]
+

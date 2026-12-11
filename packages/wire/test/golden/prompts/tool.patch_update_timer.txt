@@ -1,0 +1,6 @@
+Change a timer: pause it, resume it, add or take off time, set the time left, or rename it. Give at least one change; several at once is fine. A timer that is already ringing cannot be changed: cancel it.
+[param] timer: Which timer: its label or id (from patch_list_timers). Empty when there is only one.
+[param] paused: true pauses it, false resumes it.
+[param] addSeconds: Seconds to add; negative takes time off.
+[param] setSeconds: Make this the time left.
+[param] label: A new name.

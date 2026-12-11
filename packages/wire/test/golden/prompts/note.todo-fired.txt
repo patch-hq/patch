@@ -1,0 +1,4 @@
+[Note: Todo item fired]
+This turn was fired from this chat's task list, from the item "Ship it" — an item on your own TodoWrite list. Call TodoWrite to mark it in_progress now, and again to mark it completed the moment it is genuinely done; the list does not advance past it until you do. If you cannot finish it, leave it incomplete and say what you need.
+[End note]
+

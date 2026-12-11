@@ -1,0 +1,6 @@
+{
+  "met": "The goal is satisfied by what has actually happened, not by what the agent says it would do.",
+  "not_met": "Keep going. Give a short, actionable reason the agent should act on next. If it asked permission or offered options for work the goal already covers, say to go ahead and which way, without asking again.",
+  "blocked": "The agent cannot go any further without something only the user can give or do (a decision, a credential, access, a physical action), or has reached a point where a skill or standing rule says to stop and confirm with the user. Name exactly what it needs. Not the same as asking permission for work the goal already covers: that is not_met.",
+  "impossible": "The goal cannot be satisfied by anyone; say why. Not the same as the agent being unwilling."
+}

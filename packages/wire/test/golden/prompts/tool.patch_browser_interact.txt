@@ -1,0 +1,10 @@
+What a person does besides click and type. Name the element with `ref` (from patch_browser_read) or, for something with no ref such as a paragraph or a drop zone, a CSS `selector`. `action`: hover, scroll_to (scroll it into view), drag (onto `toRef` / `toSelector`, real mouse drag and drop), press (focus it, then press `keys` — names or chords like "Enter", "Control+a"), select_text (`text` selects just that substring, else all of the element), copy / paste (Ctrl/Cmd+C / +V on whatever has focus), clipboard_read, clipboard_write (`text`; the page must be https or localhost). Ask the user first before anything irreversible.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).
+[param] ref: A ref from patch_browser_read.
+[param] ref: A ref from patch_browser_read.
+[param] selector: CSS selector, for an element that has no ref.
+[param] toRef: drag: the element to drop onto.
+[param] toRef: A ref from patch_browser_read.
+[param] toSelector: drag: CSS selector of the drop target.
+[param] keys: press: key names or chords.
+[param] text: select_text: the substring; clipboard_write: the text.

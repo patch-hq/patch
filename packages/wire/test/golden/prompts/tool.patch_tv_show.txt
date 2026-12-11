@@ -1,0 +1,6 @@
+Put a note (`note`) or a page (`html`, as patch_show_on_screen) on the TV's screen, filling it. It is a screen page: remove it with patch_remove_from_screen.
+[param] tv: Which TV: its name or id (from patch_list_screens). Empty when there is only one.
+[param] title: The page's tab name.
+[param] note: The words to show, large.
+[param] html: A complete HTML page, instead of a note.
+[param] fullscreen: Default true on the TV.

@@ -1,0 +1,2 @@
+Resize the tab (`width`, `height`), emulate a named device (`device`, e.g. "Pixel 7", "iPhone 14": viewport, pixel ratio, touch and the matching mobile user agent) or put it back (`reset`). Returns the resulting size, user agent and pixel ratio. The user agent is changed ONLY when you ask for a device.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

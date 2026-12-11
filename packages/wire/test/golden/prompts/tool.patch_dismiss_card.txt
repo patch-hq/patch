@@ -1,0 +1,2 @@
+Take a glance card down, everywhere.
+[param] card: Which card: its id or text (from patch_list_cards). Empty when only one is showing.

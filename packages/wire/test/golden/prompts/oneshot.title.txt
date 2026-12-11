@@ -1,0 +1,6 @@
+Name this chat by what the user wants done: the task and its subject, so it is recognisable in a list of chats.
+
+First user message: can you help me respond to the workday form?
+
+The title is a label for the job, not a quote, opinion or remark taken from the message. If the message asks for help with something ("help me respond", "fix", "plan"), the title names that action and its object, e.g. "Reply To Workday Form", "Fix Login Redirect Bug".
+Reply with ONLY a concise title of 2-6 words in sentence case (only the first word and proper nouns capitalised). No surrounding quotes, no trailing punctuation, no file paths or URLs, no markdown.

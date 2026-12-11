@@ -1,0 +1,1 @@
+List every background task THIS chat has running or recently finished — each with its taskId, description, command, status, startedAt, and endedAt/exitCode where it has ended. Use to check on work started with patch_watch without reading its full output.
