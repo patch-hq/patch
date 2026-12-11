@@ -489,7 +489,6 @@
   stroke: var(--accent-strong);
 }
 
-
 /* The sidebar's scrolling middle band (spec/14 § Sidebar → Scroll regions):
    pinned chats, Drafts, Folders, Recent folders, Channels. It absorbs the free
    vertical space (so the lifecycle group + nav stay pinned to the bottom when

@@ -18,7 +18,7 @@ import { ArchivedBanner } from '../components/ArchivedBanner.js';
 import { SnoozedBanner } from '../components/SnoozedBanner.js';
 import { HiddenBanner } from '../components/HiddenBanner.js';
 import { ParentChatBar } from '../components/ParentChatBar.js';
-import { FinishedGoalBanner, GoalBanner } from '../components/GoalBanner.js';
+import { GoalRow } from '../components/goal/GoalRow.js';
 import { TaskBar } from '../components/TaskBar.js';
 import { ReminderBanner } from '../components/ReminderBanner.js';
 import { ManagerBar } from '../components/ManagerBar.js';
@@ -47,6 +47,7 @@ import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ArtifactBar } from '../components/ArtifactBar.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
+import { isAskOutstanding } from '../lib/askDone.js';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
@@ -202,16 +203,7 @@ export function ChatRoute({
         />
       ) : null}
       <div className="status-list" data-testid="status-list">
-        <GoalBanner
-          row={row}
-          onDone={() =>
-            void handleSend('I have done what the goal was waiting on. Carry on with the goal.')
-          }
-        />
-        <FinishedGoalBanner
-          row={row}
-          onReset={(condition) => void handleSend(`/goal ${condition}`)}
-        />
+        <GoalRow row={row} />
         <RunningList chatId={chatId} />
         <ArtifactBar chatId={chatId} />
       </div>
@@ -325,7 +317,11 @@ export function ChatRoute({
               autoFocus
               onSend={handleSend}
               checking={hookChecking}
-              {...(meetingShown ? { placeholder: 'Ask about the meeting…' } : {})}
+              {...(meetingShown
+                ? { placeholder: 'Ask about the meeting…' }
+                : isAskOutstanding(row)
+                  ? { placeholder: 'Answer, or say what to change' }
+                  : {})}
               {...(modelHasCapability(row.model, 'interrupt') ? { onStop: handleStop } : {})}
             />
           </>

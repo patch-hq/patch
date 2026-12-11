@@ -29,6 +29,8 @@ import { ConfirmModal } from './components/ConfirmModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { DevErrorOverlay } from './components/DevErrorOverlay.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
+import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
+import { GOAL_ROWS, seedGoalChats, workingGoal } from './dev-harness-goals.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { useAppTasksStore } from './stores/appTasksStore.js';
@@ -352,15 +354,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 6,
-    goal: 'Get the search index rebuilding nightly',
-    goalProgress: {
-      startedAt: Date.now() - 2 * 60_000,
-      turnsEvaluated: 1,
-      tokensSpent: 3_800_000,
-      lastVerdict: 'not_met' as const,
-      lastReason:
-        'The index rebuild has not been scheduled yet and the nightly job still needs wiring up and a passing test run before this can be called done',
-    },
+    goalSet: workingGoal(),
     todos: [
       { text: 'read the current indexer', status: 'completed' as const },
       { text: 'rebuild the index', status: 'in_progress' as const },
@@ -592,7 +586,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
-    goal: 'build this as you have it now, but it should all actually work',
+    goalSet: workingGoal('build this as you have it now, but it should all actually work'),
   },
   // A run of tools whose AI summary failed — drives the failed-summary marker e2e.
   {
@@ -1416,6 +1410,7 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
+  ...GOAL_ROWS,
 ]);
 
 // `hydrate()` cannot set `lastReadSeq` (spec/14 § Status badges — it is
@@ -3493,6 +3488,7 @@ const furniture: Furniture[] = [
     line: {
       type: 'trigger',
       source: 'goal',
+      step: 'continue',
       detail: 'the tests still fail',
       body: 'The goal was not met: the tests still fail.',
     },
@@ -3505,17 +3501,20 @@ const furniture: Furniture[] = [
   {
     role: 'system',
     content: '',
-    line: { type: 'goal_appeal', result: 'appealed', reason: 'The suite passes locally.' },
+    line: {
+      type: 'goal',
+      kind: 'checked',
+      index: 0,
+      title: 'The tests pass',
+      done: 1,
+      total: 2,
+      ask: { question: 'Did CI pass?', answer: 'CI is still red.' },
+    },
   },
   {
     role: 'system',
     content: '',
-    line: { type: 'goal_appeal', result: 'rejected', reason: 'CI is still red.' },
-  },
-  {
-    role: 'system',
-    content: '',
-    line: { type: 'goal_outcome', outcome: 'met', reason: 'CI is green.' },
+    line: { type: 'goal', kind: 'met', index: 0, title: 'The tests pass', done: 2, total: 2 },
   },
   {
     role: 'user',
@@ -3572,6 +3571,7 @@ furniture.forEach((e, i) => {
     ...e,
   });
 });
+seedGoalChats();
 // `chat_system_context` (spec/02 § System-reminder disclosure): a turn carrying
 // a todo-edit reminder, re-sent after a restart with the restart reminder, then
 // answered — all through the real reducer, so the fold is the store's own.
@@ -4961,6 +4961,7 @@ function Harness(): JSX.Element {
         <DictationPopup />
         <FeatureSetupModal />
         <SnoozeSheet />
+        <GoalEditorHost />
         <TooltipHost />
         <DevErrorOverlay />
       </MemoryRouter>

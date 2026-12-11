@@ -1,0 +1,273 @@
+/* Goal UI (spec/04 § Goals): goal rows in the status list, the goal editor, the Needs you card. */
+.status-row[data-phase='needs_you'] .status-pill {
+  color: var(--amber);
+  border-color: var(--amber);
+  background: var(--amber-tint);
+}
+.g-seq,
+.g-seq .sub,
+.g-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.g-seq {
+  gap: 8px;
+}
+.g-seq > li,
+.g-list li,
+.g-seq .sub li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.g-seq > li {
+  color: var(--ink);
+}
+.g-seq .m,
+.g-list .m {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  color: var(--ink-3);
+}
+.g-seq .sub {
+  margin: 6px 0 2px;
+  gap: 4px;
+  color: var(--ink-3);
+}
+.g-seq .sub li.done .m {
+  color: var(--goal-met);
+}
+.g-seq .sub li.needs_you,
+.g-seq .sub li.needs_you .m,
+.g-list li.ask .m {
+  color: var(--amber);
+}
+.g-foot {
+  margin-top: 10px;
+  color: var(--ink-3);
+}
+.g-foot .status-link {
+  margin-left: 8px;
+}
+
+/* Goal editor (spec/04 § Goals): the modal, the snooze step and the job editor share it. */
+.goal-edit-modal {
+  width: 90%;
+  max-width: 560px;
+  max-height: 86vh;
+  overflow: auto;
+}
+.ge-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ge {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 600px;
+}
+.gc {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+.gc-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gc-top .sp {
+  flex: 1;
+}
+.gc-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg-soft);
+  color: var(--ink-2);
+  font-size: var(--text-min);
+}
+.gc-tg {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+}
+.gc-tg button,
+.gc-x,
+.ge-more {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.gc-tg button {
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+}
+.gc-x {
+  display: inline-flex;
+}
+.ge-more {
+  align-self: flex-start;
+}
+.gc-tg button.on {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.gc-t,
+.gc-cl input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+}
+.gc-t::placeholder {
+  color: var(--ink-3);
+}
+.gc-t {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 1px 0;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+.gc-cl input {
+  flex: 1;
+  min-width: 0;
+}
+.gc[data-kind='checklist'] .gc-t {
+  font-weight: 500;
+}
+.gc[data-kind='prose'] .gc-t {
+  min-height: 68px;
+}
+.gc-cl {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gc-cl li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+  color: var(--ink-2);
+}
+.gc-cl .bx {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: var(--radius-xs);
+}
+.gc-cl li.new {
+  color: var(--ink-3);
+}
+.gc-cl li.new .bx {
+  border-style: dashed;
+}
+.ge-more:hover {
+  color: var(--accent);
+}
+.ge-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.ge-opt {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.ge-opt > .l {
+  padding-top: 6px;
+  color: var(--ink-3);
+}
+.ge-opt select,
+.ge-cadence input {
+  padding: 5px 8px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.ge-cadence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ge-cadence input {
+  width: 72px;
+}
+.ge-opts .hint {
+  margin-top: 6px;
+  max-width: 380px;
+  color: var(--ink-3);
+}
+
+/* ---------- Inline click-to-edit text (goal bar, task rows) ---------- */
+
+.status-list:has(.g-seq) {
+  max-height: none;
+}
+
+.ny {
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.ny-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 6px;
+  font-weight: 600;
+  color: var(--amber);
+}
+.ny-head > span:first-child {
+  white-space: nowrap;
+}
+.ny-head .src {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.ny .modal-actions {
+  padding: 0 12px 10px;
+}
+.ny .g-list {
+  gap: 6px;
+  padding: 2px 16px 12px;
+  max-height: 40vh;
+  overflow-y: auto;
+}

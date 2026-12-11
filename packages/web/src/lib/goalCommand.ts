@@ -1,6 +1,6 @@
-// patch/todo.md — `/goal` slash command. Typing `/goal <text>` in the composer
-// sets the chat's goal instead of sending a message; the goal then shows at the
-// top of the chat (GoalBanner). `/goal clear` (or off/none/cancel/remove/stop), or a bare `/goal`, CLEARS it.
+// `/goal <text>` in the composer opens the goal editor on the text (spec/04 § Goals);
+// confirming sets the goal and sends the text as the turn. `/goal clear` (or
+// off/none/cancel/remove/stop), or a bare `/goal`, CLEARS it.
 //
 // This is a pure parse so it's unit-testable in isolation and the composer's
 // send path stays a thin dispatch. `/goal` is matched case-insensitively on the

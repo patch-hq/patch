@@ -15,7 +15,7 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     hostId: c.hostId,
     permissionMode: c.permissionMode,
     preview: c.preview,
-    goal: c.goal,
+    goalSet: c.goalSet,
     reminder: c.reminder,
     pendingWake: c.pendingWake,
     folder: c.folder,

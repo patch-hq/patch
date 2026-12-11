@@ -450,18 +450,6 @@ describe('Settings → Goals (account-wide)', () => {
     await waitFor(() => expect(server.writes[1]).toEqual({ goalGuidance: '' }));
   });
 
-  it('writes the refusal limit, and ignores a value that is not a positive whole number', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-    vi.stubGlobal('fetch', makeFetch({}, server.handler));
-    renderSettings('/settings/goals');
-    const input = (await screen.findByTestId('goal-refusal-limit')) as HTMLInputElement;
-    expect(input.value).toBe('3');
-    fireEvent.change(input, { target: { value: '0' } });
-    fireEvent.change(input, { target: { value: '2.5' } });
-    fireEvent.change(input, { target: { value: '5' } });
-    await waitFor(() => expect(server.writes).toEqual([{ goalRefusalLimit: 5 }]));
-  });
-
   it('shows the stringency as 2 by default and writes the one picked', async () => {
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));

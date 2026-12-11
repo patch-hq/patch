@@ -724,7 +724,18 @@ export type SnoozeSheetTarget =
   | { kind: 'project'; folder: string; hostId: string; name: string }
   | { kind: 'chats'; chatIds: string[] };
 
+/** The goal editor opened on a chat; `text` pre-fills a new goal, `onConfirmed` runs once it is set. */
+export interface GoalEditorTarget {
+  chatId: string;
+  text?: string;
+  onConfirmed?: () => void;
+}
+
 interface UiState {
+  /** The open goal editor, or `null`. Held here so it outlives the menu that opened it. */
+  goalEditor: GoalEditorTarget | null;
+  openGoalEditor(target: GoalEditorTarget): void;
+  closeGoalEditor(): void;
   /** The open Snooze sheet, or `null`. Held here so it outlives the menu that opened it. */
   snoozeSheet: SnoozeSheetTarget | null;
   openSnoozeSheet(target: SnoozeSheetTarget): void;
@@ -1434,6 +1445,13 @@ export const useUiStore = create<UiState>((set, get) => ({
         },
       ],
     });
+  },
+  goalEditor: null,
+  openGoalEditor(target) {
+    set({ goalEditor: target });
+  },
+  closeGoalEditor() {
+    set({ goalEditor: null });
   },
   snoozeSheet: null,
   openSnoozeSheet(target) {

@@ -20,6 +20,7 @@ import {
 } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
+import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
 import { loadSnoozedChats } from './lib/queryRows.js';
 import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
 import { resumeOutbox } from './lib/outbox.js';
@@ -818,6 +819,7 @@ export function AppShell(): JSX.Element {
       <ConnectionDiagnosticsGate />
       <ErrorToasts />
       <SnoozeSheet />
+      <GoalEditorHost />
       <ConfirmModal />
       <SpeechSetupModal />
       <FeatureSetupModal />

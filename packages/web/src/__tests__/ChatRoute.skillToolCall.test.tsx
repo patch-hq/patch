@@ -47,7 +47,7 @@ function seed(folder = '/home/tom/projects/bus'): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
-      goal: null,
+      goalSet: null,
       reminder: null,
       pendingWake: null,
       todos: [],

@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
-import { permissionModesFor } from '@patch/wire';
+import { goalEditorReduce, permissionModesFor } from '@patch/wire';
+import { GoalEditor } from '../../components/goal/GoalEditor.js';
 import type { PermissionMode } from '@patch/wire';
 import { PromptEditor } from '../../components/PromptEditor.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -44,18 +45,15 @@ export function SpawnFields({ form, setForm }: SectionProps): JSX.Element {
           testid="job-spawn-prompt"
         />
       </div>
-      <label>
+      <div className="field-group" data-testid="job-spawn-goal">
         Goal
-        <textarea
-          rows={2}
-          value={form.spawnGoal}
-          onChange={(e) => {
-            const next = e.target.value;
-            setForm((f) => ({ ...f, spawnGoal: next }));
-          }}
-          data-testid="job-spawn-goal"
+        <GoalEditor
+          state={form.spawnGoals}
+          dispatch={(action) =>
+            setForm((f) => ({ ...f, spawnGoals: goalEditorReduce(f.spawnGoals, action) }))
+          }
         />
-      </label>
+      </div>
       <label>
         Loop every
         <input

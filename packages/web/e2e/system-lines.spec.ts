@@ -10,8 +10,7 @@ const TYPES = [
   'approval_mode',
   'host_offline',
   'trigger',
-  'goal_appeal',
-  'goal_outcome',
+  'goal',
   'call',
   'session_gone',
   'provider_switch',
@@ -52,7 +51,7 @@ test.describe('system lines', () => {
   test('lines are 15px text with 17px icons, and the tone sits on icon and label only', async ({
     page,
   }) => {
-    const line = page.locator('[data-line-type="goal_outcome"]');
+    const line = page.locator('[data-line-type="goal"]').last();
     const size = await line.evaluate((el) => getComputedStyle(el).fontSize);
     expect(size).toBe('15px');
     const icon = await line.locator('svg').first().boundingBox();
@@ -67,7 +66,7 @@ test.describe('system lines', () => {
   });
 
   test('a line with a body opens and closes on its chevron, and only then', async ({ page }) => {
-    const appeal = page.locator('[data-line-type="goal_appeal"]').last();
+    const appeal = page.locator('[data-line-type="goal"]').first();
     await expect(page.locator('[data-line-type="notice"] .sl-chev')).toHaveCount(0);
     await expect(appeal.locator('.sl-chev')).toHaveCount(1);
     await appeal.locator('button.sl-main').click();

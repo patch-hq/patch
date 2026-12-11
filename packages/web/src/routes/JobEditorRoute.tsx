@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Job, JobCreateBody } from '@patch/wire/jobs';
-import { errorCopy, parseRecurrenceFields } from '@patch/wire';
+import {
+  errorCopy,
+  goalEditorIsBlank,
+  goalEditorProblems,
+  parseRecurrenceFields,
+} from '@patch/wire';
 import { api } from '../api/rest.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import { promoteTab } from '../lib/open.js';
@@ -109,7 +114,7 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
     setBaseline(seed);
   }, [isNew, mruPair?.folder, mruPair?.hostId, form.spawnFolder, form.spawnHostId]);
 
-  const dirty = isDirty(form, baseline);
+  const dirty = isDirty(form, baseline, ['spawnGoals']);
   useEffect(() => useLayoutStore.getState().setDirty(tabId, dirty), [tabId, dirty]);
   useEffect(() => () => useLayoutStore.getState().setDirty(tabId, false), [tabId]);
 
@@ -207,6 +212,14 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
         pushError(errorCopy.title('promptNeeded'), { detail: 'Add a Skill or a Prompt' });
         return;
       }
+    }
+    const goalProblems =
+      usesSpawnFields && !goalEditorIsBlank(form.spawnGoals)
+        ? goalEditorProblems(form.spawnGoals)
+        : [];
+    if (goalProblems.length > 0) {
+      pushError(errorCopy.failed('set goal'), { detail: goalProblems.join('. ') });
+      return;
     }
     if (usesSpawnFields && !!form.spawnLoopEvery.trim() !== !!form.spawnLoopMessage.trim()) {
       pushError(errorCopy.title('loopIncomplete'), {

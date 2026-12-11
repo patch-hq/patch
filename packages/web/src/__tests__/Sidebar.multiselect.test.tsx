@@ -19,6 +19,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
+import { goalSetOf } from './goalFixtures.js';
 
 function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -170,6 +171,18 @@ describe('Sidebar — shift-click multi-select', () => {
     expect(useUiStore.getState().confirmDialog?.message).toContain('2');
     expect(archiveSpy).not.toHaveBeenCalled();
     expect(useChatStore.getState().chats['r2']?.status).toBe('active');
+  });
+
+  it('bulk archive warns once when the selection includes a chat with an open goal', async () => {
+    seedFour();
+    useChatStore.getState().patchRow('r3', { goalSet: goalSetOf('ship it') });
+    vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    renderInRouter();
+    fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
+    shiftClick('chat-row-r3');
+    fireEvent.click(screen.getByTestId('selection-archive'));
+    expect(await screen.findByTestId('confirm-ok')).toBeInTheDocument();
+    expect(useUiStore.getState().confirmDialog?.message).toContain('stops the goal');
   });
 
   it('cancelling the archive confirm archives nothing and keeps the selection', async () => {

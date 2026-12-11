@@ -7,8 +7,14 @@ import type {
   Queueing,
   WebhookScheme,
 } from '@patch/wire/jobs';
-import type { PermissionMode } from '@patch/wire';
-import { parseRecurrenceFields } from '@patch/wire';
+import type { GoalEditorState, PermissionMode } from '@patch/wire';
+import {
+  goalEditorFrom,
+  goalEditorInput,
+  goalEditorIsBlank,
+  parseRecurrenceFields,
+  strictnessFromSetting,
+} from '@patch/wire';
 import {
   parseDateRangeFromFilter,
   buildFilterFromDateRange,
@@ -120,7 +126,7 @@ export interface FormState {
   spawnHostId: string;
   spawnFolder: string;
   spawnPrompt: string;
-  spawnGoal: string;
+  spawnGoals: GoalEditorState;
   spawnLoopEvery: string;
   spawnLoopMessage: string;
   spawnSkill: string;
@@ -257,7 +263,7 @@ export const BASE_FORM: FormState = {
   // "Select a host and folder…" prompt rather than a path with no host.
   spawnFolder: '',
   spawnPrompt: '',
-  spawnGoal: '',
+  spawnGoals: goalEditorFrom(null, { id: 'goal', strictness: 'review' }),
   spawnLoopEvery: '',
   spawnLoopMessage: '',
   spawnSkill: '',
@@ -307,8 +313,16 @@ export const BASE_FORM: FormState = {
 
 /** A new job's form: schedules are read in the account's zone unless the user picks another. */
 export function defaultForm(): FormState {
-  const zone = usePreferencesStore.getState().preferences.timezone;
-  return { ...BASE_FORM, cronTimezone: zone, recurrenceTimezone: zone };
+  const { timezone: zone, goalStringency } = usePreferencesStore.getState().preferences;
+  return {
+    ...BASE_FORM,
+    cronTimezone: zone,
+    recurrenceTimezone: zone,
+    spawnGoals: goalEditorFrom(null, {
+      id: 'goal',
+      strictness: strictnessFromSetting(goalStringency),
+    }),
+  };
 }
 
 /** The instant a date input stands for: the loaded one, if the input still shows it untouched. */
@@ -427,7 +441,10 @@ export function jobToForm(job: Job): FormState {
     f.spawnHostId = job.action.hostId;
     f.spawnFolder = job.action.folder;
     f.spawnPrompt = job.action.prompt ?? '';
-    f.spawnGoal = job.action.goal ?? '';
+    f.spawnGoals = goalEditorFrom(job.action.goals ?? null, {
+      id: 'goal',
+      strictness: f.spawnGoals.strictness,
+    });
     f.spawnLoopEvery = job.action.loop?.every ?? '';
     f.spawnLoopMessage = job.action.loop?.message ?? '';
     f.spawnSkill = job.action.skill ?? '';
@@ -510,6 +527,7 @@ export function formToBody(form: FormState): Omit<
       break;
   }
 
+  const goals = goalEditorIsBlank(form.spawnGoals) ? null : goalEditorInput(form.spawnGoals);
   let action: JobAction;
   if (form.actionType === 'spawn' || form.actionType === 'continue') {
     // spawn (fresh chat each fire) and ensure (one durable chat) share shape.
@@ -518,8 +536,8 @@ export function formToBody(form: FormState): Omit<
       hostId: form.spawnHostId,
       folder: form.spawnFolder,
       ...(form.spawnPrompt ? { prompt: form.spawnPrompt } : {}),
-      // Creation-time chat goal (spec/08 ## Action); absent when empty.
-      ...(form.spawnGoal.trim() ? { goal: form.spawnGoal.trim() } : {}),
+      // Creation-time chat goals (spec/08 ## Action); absent while the editor is untouched.
+      ...(goals ? { goals } : {}),
       // Creation-time recurring loop prompt (spec/08 ## Action); both halves
       // or neither — validated before this point.
       ...(form.spawnLoopEvery.trim() && form.spawnLoopMessage.trim()
