@@ -147,6 +147,25 @@ export class DurableTurn {
     return this.proc !== undefined && !this.proc.finished;
   }
 
+  /**
+   * A turn of this chat that just ended (a stop, or a message straight after a
+   * result) can leave its runner alive for a moment while it shuts down. Wait
+   * for that runner to go before starting over its directory. A runner some
+   * turn of this process still runs, or one that outlasts `timeoutMs`, is left
+   * for `spawn` to refuse.
+   */
+  async awaitPreviousRunnerGone(timeoutMs = 10000): Promise<void> {
+    if (this.req.attach) return;
+    const deadline = Date.now() + timeoutMs;
+    const staleLive = (): boolean => {
+      const disk = inspectTurnDir(this.dir);
+      return disk?.state === 'live' && disk.localId !== this.req.localId;
+    };
+    while (staleLive() && !hasDurableTurn(this.chatId) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
   /** The SDK's `spawnClaudeCodeProcess`. */
   spawn = (opts: SpawnOptions): SpawnedProcess => {
     linkUserConfigIntoChatDir(opts.env);

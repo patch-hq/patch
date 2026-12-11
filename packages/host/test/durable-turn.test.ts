@@ -279,6 +279,21 @@ describe('a durable turn', () => {
     expect(existsSync(first.dir)).toBe(false);
   }, 30000);
 
+  it("waits for a released turn's runner to go before starting the next turn of the chat", async () => {
+    const { cfg, cwd } = fresh();
+    const first = new DurableTurn({ config: cfg, chatId: 'c5r', localId: 'L5ra', log });
+    const d1 = drive(first.spawn({ ...spawnOpts, cwd }));
+    d1.send(initialize('r1'));
+    d1.send(prompt);
+    await d1.until(() => texts(d1.lines).includes('a1'), 'first a1');
+    first.release();
+    const second = new DurableTurn({ config: cfg, chatId: 'c5r', localId: 'L5rb', log });
+    expect(inspectTurn(cfg, 'c5r')?.state).toBe('live');
+    await second.awaitPreviousRunnerGone();
+    expect(() => second.spawn({ ...spawnOpts, cwd })).not.toThrow();
+    second.release();
+  }, 30000);
+
   it('keeps runner.log when the runner dies without reporting claude exit', async () => {
     const { cfg, cwd } = fresh();
     const turn = new DurableTurn({ config: cfg, chatId: 'c7', localId: 'L7', log });
