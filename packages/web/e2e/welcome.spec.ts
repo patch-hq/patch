@@ -26,29 +26,10 @@ async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
-/** A desktop shell that runs Patch on this computer: the keep-running bridge. */
+/** A desktop shell: the bridge the welcome page reads to know it runs in the desktop app. */
 async function localShell(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const state = {
-      openAtLogin: true,
-      keepAwake: true,
-      holdingAwake: true,
-      canOpenAtLogin: true,
-      chosen: false,
-    };
-    const calls: unknown[] = [];
-    (window as unknown as { __keepCalls: unknown[] }).__keepCalls = calls;
-    (window as unknown as { patch: unknown }).patch = {
-      overlayTitleBar: false,
-      keepRunning: {
-        get: async () => ({ ...state }),
-        set: async (p: Partial<typeof state>) => {
-          calls.push(p);
-          Object.assign(state, p);
-          return { ...state };
-        },
-      },
-    };
+    (window as unknown as { patch: unknown }).patch = { overlayTitleBar: false };
   });
 }
 
@@ -90,8 +71,8 @@ test('this computer: every step, each choice written where Settings writes it', 
   await expect(page.getByTestId('welcome-providers')).toBeVisible();
   await expect(page.getByTestId('welcome-next')).toBeDisabled();
   // One dot per step this computer can have: where agents run, AI,
-  // permissions, model, keep running, phone. The bar is the same length before and after an AI connects.
-  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(6);
+  // permissions, model, phone. The bar is the same length before and after an AI connects.
+  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(5);
   await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(2);
   await expect(page.getByTestId('welcome-claude-plans')).toHaveCount(0);
   await expect(page.getByTestId('claude-add-api-key')).toBeVisible();
@@ -107,7 +88,7 @@ test('this computer: every step, each choice written where Settings writes it', 
   await page.getByTestId('claude-signin-code').fill('the-code#state');
   await page.getByTestId('claude-signin-finish').click();
   await expect(page.getByTestId('welcome-claude-connected')).toContainText('Claude 1');
-  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(6);
+  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(5);
   expect(server.writes.map((w) => [w.path, w.body])).toEqual([
     ['/api/accounts/claude-code/signin', {}],
     ['/api/accounts/claude-code/signin/complete', { signInId: 's1', code: 'the-code#state' }],
@@ -141,22 +122,7 @@ test('this computer: every step, each choice written where Settings writes it', 
       specialThreadModel: 'claude-sonnet-5',
     });
 
-  // 4. Keep running — on by default; turning one off reaches the shell.
-  await expect(page.getByTestId('welcome-keep-running')).toBeVisible();
-  await expect(page.getByTestId('welcome-open-at-login').locator('input')).toBeChecked();
-  await expect(page.getByTestId('welcome-keep-awake').locator('input')).toBeChecked();
-  await shot(page, '5-keep-running');
-  await page.getByTestId('welcome-keep-awake').click();
-  // Nothing reaches the shell (so no login item) until Continue.
-  expect(
-    await page.evaluate(() => (window as unknown as { __keepCalls: unknown[] }).__keepCalls),
-  ).toEqual([]);
-  await page.getByTestId('welcome-next').click();
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __keepCalls: unknown[] }).__keepCalls))
-    .toEqual([{ openAtLogin: true, keepAwake: false }]);
-
-  // 5. The phone: first a QR that opens the app download on the phone, then,
+  // 4. The phone: first a QR that opens the app download on the phone, then,
   // on its own, the pairing QR — never both on screen to be scanned wrongly.
   await expect(page.getByTestId('welcome-phone')).toHaveAttribute('data-phase', 'app');
   await expect(page.getByTestId('welcome-apk-qr')).toHaveAttribute(
@@ -174,7 +140,7 @@ test('this computer: every step, each choice written where Settings writes it', 
     'https://github.com/patch-hq/patch/releases/latest/download/Patch-android.apk',
   );
   await expect(page.getByTestId('welcome-skip')).toHaveText('Later');
-  await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(6);
+  await expect(page.getByTestId('welcome-dots').locator('li.done')).toHaveCount(5);
   await shot(page, '6-phone');
   await page.getByTestId('welcome-next').click();
   await expect(page.getByTestId('welcome-phone')).toHaveAttribute('data-phase', 'pair');
@@ -336,24 +302,18 @@ test('model step shows no option, and Continue is disabled, until the real list 
   await expect(page.getByTestId('welcome-next')).toBeEnabled();
 });
 
-test('a computer that joined an existing Patch has Keep Patch running, but no where-agents-run step', async ({
-  page,
-}) => {
+test('a computer that joined an existing Patch has no where-agents-run step', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 720 });
   await localShell(page);
   await stub(page);
   await page.goto('/app/dev-harness.html?route=/welcome?machine=joined');
   await expect(page.getByTestId('machines-step')).toHaveCount(0);
   await expect(page.getByTestId('welcome-providers')).toBeVisible();
-  // AI, permissions, keep running, phone (no model step with nothing connected).
-  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(5);
-  await page.getByTestId('welcome-skip').click();
-  await page.getByTestId('welcome-next').click();
-  await expect(page.getByTestId('welcome-keep-running')).toBeVisible();
-  await expect(page.getByTestId('welcome-open-at-login').locator('input')).toBeChecked();
+  // AI, permissions, phone (no model step with nothing connected).
+  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(3);
 });
 
-test('own server: no keep-running step, and the AI step can be skipped', async ({ page }) => {
+test('own server: the AI step can be skipped', async ({ page }) => {
   await stub(page, { secrets: { claude: [{ id: 'c1', label: 'Claude 1', connected: true }] } });
   await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
   await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(4);
@@ -363,7 +323,6 @@ test('own server: no keep-running step, and the AI step can be skipped', async (
   await expect(page.getByTestId('welcome-model')).toBeVisible();
   await page.getByTestId('welcome-next').click();
   await expect(page.getByTestId('welcome-phone')).toBeVisible();
-  await expect(page.getByTestId('welcome-keep-running')).toHaveCount(0);
   await page.getByTestId('welcome-skip').click();
   await expectFinishedOnNewChat(page);
 });

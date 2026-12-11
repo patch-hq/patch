@@ -11417,10 +11417,6 @@ main.empty-state p {
   text-decoration: underline;
   margin-left: auto;
 }
-.host-stuck-chip {
-  color: var(--waiting);
-  font-size: var(--text-min);
-}
 .row-signin {
   all: unset;
   display: inline-flex;
@@ -19262,59 +19258,6 @@ a.drop-target,
 .welcome-footer > .welcome-secondary + .welcome-primary {
   margin-left: 0;
 }
-/* Switch rows (Keep Patch running). */
-.welcome-switches {
-  display: grid;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-}
-.welcome-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 16px;
-  font-size: 15px;
-  cursor: pointer;
-}
-.welcome-switch + .welcome-switch {
-  border-top: 1px solid var(--line);
-}
-.welcome-switch input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.welcome-switch-track {
-  width: 38px;
-  height: 22px;
-  border-radius: 11px;
-  background: var(--line);
-  position: relative;
-  flex: none;
-}
-.welcome-switch-track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-.welcome-switch input:checked + .welcome-switch-track {
-  background: var(--accent);
-}
-.welcome-switch input:checked + .welcome-switch-track::after {
-  left: 18px;
-}
-.welcome-switch input:focus-visible + .welcome-switch-track {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 /* A step that is already done (notifications). */
 .welcome-status {
   display: flex;
@@ -19731,31 +19674,6 @@ a.drop-target,
 }
 
 /* Settings → Hosts: the collapsed optional section. The summary is a row. */
-.set-optional > summary {
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  position: relative;
-  padding-right: 40px;
-}
-.set-optional > summary::after {
-  content: '›';
-  position: absolute;
-  right: 18px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--ink-faint);
-  font-size: 18px;
-}
-.set-optional[open] > summary::after {
-  transform: translateY(-50%) rotate(90deg);
-}
-.set-optional > summary::-webkit-details-marker {
-  display: none;
-}
 
 /* Getting started: the sidebar card and the panel it opens. */
 .gs-card {
@@ -21188,4 +21106,82 @@ button.set-row-open.vs-more-btn {
 .sysline.bad svg:first-child,
 .sysline.bad .sl-label {
   color: var(--danger);
+}
+
+/* Settings → Hosts: an accordion of hosts (design/settings-hosts). */
+.hs-host {
+  border-top: 1px solid var(--line-soft);
+}
+.hs-host:first-child {
+  border-top: 0;
+}
+.hs-sum {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+.hs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.hs-dot.off {
+  background: var(--ink-3);
+}
+.hs-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.hs-chev {
+  color: var(--ink-3);
+  font-size: 14px;
+  transition: transform 0.15s;
+}
+.hs-host.open .hs-chev {
+  transform: rotate(90deg);
+}
+.hs-warn {
+  color: var(--waiting);
+}
+.hs-body {
+  padding: 0 16px 6px 36px;
+}
+.hs-body .set-row {
+  padding-left: 0;
+  padding-right: 0;
+}
+.hs-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 0 10px;
+}
+.hs-name {
+  width: 180px;
+  max-width: 100%;
+  font-family: inherit;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+@media (max-width: 520px) {
+  .hs-body {
+    padding-left: 16px;
+  }
+  .hs-name {
+    width: 130px;
+  }
 }
