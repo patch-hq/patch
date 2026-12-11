@@ -14,7 +14,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.1',
+  version: '0.3.2',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -171,7 +171,11 @@ const config: ExpoConfig = {
   // reloads into a downloaded update even when the launch found none
   // (patches/expo-updates@58.0.23.patch): both native, so this JS must not reach
   // a 0.3.0 APK.
-  runtimeVersion: '0.3.1',
+  //
+  // 0.3.2: PatchDirectCallModule streams reply audio (openPcmStream/appendPcm/
+  // finishPcmStream) and runs Silero VAD (loadSileroVad/vadProbability/vadReset);
+  // a direct call calls them, so this JS must not reach a 0.3.1 APK.
+  runtimeVersion: '0.3.2',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
