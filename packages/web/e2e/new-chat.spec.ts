@@ -456,9 +456,15 @@ test.describe('new chat header', () => {
       }),
     );
     await page.goto(NEW);
-    // Folder is MRU-seeded by the harness, so the send goes straight to spawn.
+    // Folder is MRU-seeded by the harness, so the send goes straight to spawn —
+    // once the seeded folder has landed (the pill shows it) and the typed text has held.
+    await expect(page.getByTestId('new-chat-folder-pill')).toBeVisible();
     const composer = page.getByTestId('composer-input');
-    await composer.fill('my first message');
+    await expect(async () => {
+      await composer.fill('my first message');
+      await page.waitForTimeout(300);
+      await expect(composer).toHaveValue('my first message', { timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
     await composer.press('Enter');
 
     const SENTENCE = 'Folder not found';
