@@ -99,16 +99,21 @@ describe('TimeZoneOffer', () => {
 });
 
 describe('Settings → Account time zone', () => {
-  it('shows the account zone and writes the one typed', async () => {
+  it('shows the account zone and writes the one picked from the list', async () => {
     account('Europe/London');
     const view = renderRN(<AccountPage />);
-    const field = findHost(view.root, byTestId('timezone-field'));
-    expect(field.props.value).toBe('Europe/London');
-    actSync(() => field.props.onChangeText('America/New_York'));
+    expect(hasText(findHost(view.root, byTestId('timezone-field')), 'Europe/London')).toBe(true);
+    actSync(() => findHost(view.root, byTestId('timezone-field')).props.onPress());
     await actAsync(async () => {
-      findHost(view.root, byTestId('timezone-field')).props.onBlur();
+      findHost(view.root, byTestId('timezone-field-option-America/New_York')).props.onPress();
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ timezone: 'America/New_York' });
+  });
+
+  it('an unset zone reads Not set', () => {
+    account('');
+    const view = renderRN(<AccountPage />);
+    expect(hasText(findHost(view.root, byTestId('timezone-field')), 'Not set')).toBe(true);
   });
 });
