@@ -42,6 +42,11 @@
       "import": "./dist/machine-name.js",
       "default": "./dist/machine-name.js"
     },
+    "./machine-id": {
+      "types": "./dist/machine-id.d.ts",
+      "import": "./dist/machine-id.js",
+      "default": "./dist/machine-id.js"
+    },
     "./hooks": {
       "types": "./dist/hooks.d.ts",
       "import": "./dist/hooks.js",

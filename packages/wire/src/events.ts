@@ -4280,6 +4280,12 @@ export const HostInfoEvent = z
      */
     serverMove: z.boolean().optional(),
     /**
+     * A salted hash of the OS's id for the machine this host runs on, so the server
+     * can tell which host shares its machine. Optional: absent from an older host
+     * and from a machine whose id cannot be read; neither is ever taken to match.
+     */
+    machineId: z.string().optional(),
+    /**
      * This host delivers finished chats to the Manager (`manager.finished_run`).
      * Optional: an older host never says, and is never sent one; its chats are
      * kept until it is updated (spec/06 § Finished chats).

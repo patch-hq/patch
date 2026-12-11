@@ -93,11 +93,9 @@ function NewDevice({ onArrived }: { onArrived: (hostId: string) => void }): JSX.
 
 function Choices({
   preflight,
-  machine,
   onClose,
 }: {
   preflight: ServerMovePreflight;
-  machine: string | undefined;
   onClose: () => void;
 }): JSX.Element {
   const qc = useQueryClient();
@@ -119,14 +117,13 @@ function Choices({
     <>
       <Group label="Move it to" testid="move-targets">
         {preflight.targets.map((t) => {
-          const current = t.name === machine;
           return (
             <Pick
               key={t.hostId}
               title={t.name}
-              sub={current ? 'Current server' : t.eligible ? undefined : t.reason}
+              sub={t.current ? 'Current server' : t.eligible ? undefined : t.reason}
               checked={picked === t.hostId}
-              disabled={current || !t.eligible}
+              disabled={t.current === true || !t.eligible}
               testid={`move-target-${t.hostId}`}
               onPick={() => setPicked(t.hostId)}
             />
@@ -168,13 +165,7 @@ function Choices({
   );
 }
 
-export function MoveChoose({
-  machine,
-  onClose,
-}: {
-  machine: string | undefined;
-  onClose: () => void;
-}): JSX.Element {
+export function MoveChoose({ onClose }: { onClose: () => void }): JSX.Element {
   const { data, error } = useQuery({
     queryKey: ['server-move-preflight'],
     queryFn: () => api.serverMovePreflight(),
@@ -204,7 +195,7 @@ export function MoveChoose({
           </div>
         </>
       ) : data ? (
-        <Choices preflight={data} machine={machine} onClose={onClose} />
+        <Choices preflight={data} onClose={onClose} />
       ) : null}
     </SettingsPage>
   );
