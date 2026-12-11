@@ -73,3 +73,7 @@ export function bootLayout(loc: Pick<Location, 'pathname' | 'search'> = location
   }
   return () => stops.forEach((stop) => stop());
 }
+
+/** Leave a bare screen for the app: boot it as if the window had been opened at `path`. */
+export const enterApp = (path: string): (() => void) =>
+  bootLayout({ pathname: `${APP_BASE}${path}`, search: '' });

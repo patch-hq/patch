@@ -16,9 +16,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Check, LoaderCircle, Smartphone } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { openRef } from '../lib/open.js';
-import { bootLayout } from '../layout/boot.js';
-import { APP_BASE } from '../layout/url.js';
+import { enterApp } from '../layout/boot.js';
 import { useQuery } from '@tanstack/react-query';
 import {
   ACCOUNT_PROVIDERS,
@@ -154,11 +152,8 @@ export function WelcomeRoute(): JSX.Element {
   const next = (): void => {
     // A newcomer lands on a chat ready to type into, not on the Manager.
     if (last) {
-      // The welcome window booted without a layout (it is a bare path), so start
-      // one now: it loads, mirrors to the address bar and saves, then opens the chat.
       navigate('/', { replace: true });
-      bootLayout({ pathname: APP_BASE + '/', search: '' });
-      openRef({ kind: 'newChat' });
+      enterApp('/chats/new');
     } else setIndex(index + 1);
   };
   const back = (): void => {

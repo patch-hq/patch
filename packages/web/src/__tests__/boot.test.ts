@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bootLayout, appPath } from '../layout/boot.js';
+import { bootLayout, appPath, enterApp } from '../layout/boot.js';
 import { LAYOUT_KEY, LAYOUT_KEY_V2, encodeLayout } from '../layout/persist.js';
 import { focusedRef } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
@@ -32,6 +32,17 @@ describe('appPath', () => {
   it('drops the router basename and keeps the query', () => {
     expect(appPath({ pathname: '/app/chats/x', search: '?seq=3' })).toBe('/chats/x?seq=3');
     expect(appPath({ pathname: '/app', search: '' })).toBe('/');
+  });
+});
+
+describe('leaving a bare screen', () => {
+  it('boots the layout at the page asked for, and the address follows it', () => {
+    at('/app/welcome');
+    boot();
+    expect(focusedRef(store())).toBeUndefined();
+    stop = enterApp('/chats/new');
+    expect(focusedRef(store())).toEqual({ kind: 'newChat' });
+    expect(location.pathname).toBe('/app/chats/new');
   });
 });
 

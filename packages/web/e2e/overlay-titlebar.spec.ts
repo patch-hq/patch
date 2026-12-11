@@ -146,7 +146,9 @@ test.describe('overlay title bar', () => {
 
     await expect(page.locator('.tab-row-origin')).toBeVisible();
     expect(await region(page.locator('.tab-row-origin'))).toBe('drag');
-    for (const sel of ['.pane-tab', '.tab-plus', '[data-testid="nav-back"]']) {
+    // Back and Forward sit in the fixed `.nav-fixed` zone, punched out as a whole: the region
+    // does not inherit, so the buttons inside it compute `none` and take the zone's.
+    for (const sel of ['.pane-tab', '.tab-plus', '.nav-fixed']) {
       expect(await region(page.locator(sel).first())).toBe('no-drag');
     }
   });

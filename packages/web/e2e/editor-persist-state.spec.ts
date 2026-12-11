@@ -73,7 +73,9 @@ test.describe('the file browser reopens where it was left', () => {
     await page.keyboard.type('const unsaved = 1;', { delay: 30 });
     await expect(page.getByTestId('browse-save')).toBeEnabled();
 
+    // Closing a tab with unsaved edits asks before throwing them away.
     await page.keyboard.press('ControlOrMeta+w');
+    await page.getByRole('button', { name: 'Discard' }).click();
     await expect(page.getByTestId('browse-editor')).toHaveCount(0);
 
     // It was the pane's only tab, so the pane is empty now — back to the
