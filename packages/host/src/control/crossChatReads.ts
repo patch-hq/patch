@@ -1,61 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
 import { withSpokenTimes } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import { OPEN_CHATS_PAGE, filterOpen, pageOpenChats } from '../audio/chatLookup.js';
 import type { CrossChatDeps } from './crossChat.js';
+import { activity, history, listChats, peek, searchChats } from './contract/index.js';
 import { parse, refuse, relayFailure, type Refusal } from './errors.js';
 import type { RouteKit } from './kit.js';
-
-const IdParams = z.object({ id: z.string().min(1) }).strict();
-
-const ListChatsQuery = z
-  .object({
-    scope: z.enum(['archived', 'all', 'open']).optional(),
-    /** For scope 'open': where the page starts and how many chats it holds. */
-    offset: z.coerce.number().int().nonnegative().optional(),
-    limit: z.coerce.number().int().positive().optional(),
-    hidden: z.enum(['true', 'false']).optional(),
-    jobs: z.enum(['true', 'false']).optional(),
-    /** The calling chat, when there is one (the CLI in a terminal has none). */
-    callerChatId: z.string().min(1).optional(),
-  })
-  .strict();
-
-const SearchChatsQuery = z
-  .object({
-    query: z.string().min(1),
-    limit: z.coerce.number().int().positive().max(100).optional(),
-    callerChatId: z.string().min(1),
-  })
-  .strict();
-
-// since/until are required: the window is always explicit. The server clamps the
-// span and page size; this schema only validates shape.
-const ActivityQuery = z
-  .object({
-    since: z.coerce.number().int().nonnegative(),
-    until: z.coerce.number().int().nonnegative(),
-    messagesCursor: z.coerce.number().int().nonnegative().optional(),
-    /** Also return chat dwell sessions; a `sessionsCursor` implies it. */
-    includeSessions: z
-      .enum(['true', 'false', '1', '0'])
-      .transform((v) => v === 'true' || v === '1')
-      .optional(),
-    sessionsCursor: z.coerce.number().int().nonnegative().optional(),
-    limit: z.coerce.number().int().positive().optional(),
-    callerChatId: z.string().min(1),
-  })
-  .strict();
-
-// A limit above the cap is clamped, not refused: asking for 5000 gets the first 200.
-const HistoryQuery = z
-  .object({
-    fromSeq: z.coerce.number().int().nonnegative().optional(),
-    limit: z.coerce.number().int().positive().optional(),
-    callerChatId: z.string().min(1).optional(),
-  })
-  .strict();
 
 const PEEK_LIMIT = 50;
 const PAGE_CAP = 200;
@@ -96,29 +46,25 @@ type ReadDeps = Pick<
  */
 export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps: ReadDeps): void {
   // patch_peek: the chat's entry and status, the latest slice of its record, and whether older entries exist.
-  app.get<{ Params: { id: string }; Querystring: { limit?: string; callerChatId?: string } }>(
-    '/internal/peek/:id',
-    async (req) => {
-      const limit = peekLimit(req.query.limit);
-      const { callerChatId } = req.query;
-      return spoken(
-        await asked(
-          () =>
-            deps.peekFromServer({
-              sourceChatId: callerChatId ?? 'cli',
-              targetChatId: req.params.id,
-              limit,
-            }),
-          relayFailure,
-        ),
-      );
-    },
-  );
+  kit.route(app, peek, async ({ params, query }) => {
+    const limit = peekLimit(query.limit);
+    return spoken(
+      await asked(
+        () =>
+          deps.peekFromServer({
+            sourceChatId: query.callerChatId ?? 'cli',
+            targetChatId: params.id,
+            limit,
+          }),
+        relayFailure,
+      ),
+    );
+  });
 
   // patch_history: a page of the chat's record.
-  app.get<{ Params: { id: string } }>('/internal/history/:id', async (req) => {
-    const { id } = parse(IdParams, req.params);
-    const q = parse(HistoryQuery, req.query);
+  kit.route(app, history, async ({ params, query }) => {
+    const { id } = parse(history.params, params);
+    const q = parse(history.query, query);
     return spoken(
       await asked(
         () =>
@@ -134,8 +80,8 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   });
 
   // patch_list_chats: every host's chats, each carrying the server's status.
-  app.get('/internal/chats', async (req) => {
-    const q = parse(ListChatsQuery, req.query);
+  kit.route(app, listChats, async ({ query }) => {
+    const q = parse(listChats.query, query);
     const chats = await asked(
       () => deps.listAccountChats(q.callerChatId ?? 'cli', q.scope),
       unavailable('server_unreachable'),
@@ -148,8 +94,8 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   });
 
   // patch_search_chats: the whole account, from the server's chat index.
-  app.get('/internal/search-chats', async (req) => {
-    const q = parse(SearchChatsQuery, req.query);
+  kit.route(app, searchChats, async ({ query }) => {
+    const q = parse(searchChats.query, query);
     const answer = await asked(
       () => deps.searchAccountChats(q.callerChatId, q.query, q.limit),
       unavailable('search_unavailable'),
@@ -165,8 +111,8 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   });
 
   // patch_activity: the user's own messages, gathered server-side from every host's chat logs.
-  app.get('/internal/activity', async (req) => {
-    const q = parse(ActivityQuery, req.query);
+  kit.route(app, activity, async ({ query }) => {
+    const q = parse(activity.query, query);
     return spoken(
       await asked(
         () =>

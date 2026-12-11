@@ -1,10 +1,19 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
-import { TimersRequestEvent, spokenTime } from '@patch/wire';
+import { spokenTime } from '@patch/wire';
 import type { TimerRequest } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { Daemon } from '../chatRunner.js';
-import { parse, refuse, viaChat } from './errors.js';
+import {
+  timers,
+  wake,
+  wakeCancel,
+  wakeStatus,
+  watch,
+  watchList,
+  watchOutput,
+  watchStop,
+} from './contract/index.js';
+import { refuse, viaChat } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface BackgroundDeps {
@@ -30,34 +39,6 @@ function wakeSummary(rec: {
   };
 }
 
-/** The MCP child bakes `chatId` from PATCH_CHAT_ID, so a wake or watch always belongs to the calling chat. */
-const ChatBody = z.object({ chatId: z.string().min(1) }).strict();
-
-/** `patch_loop` posts here too: `every` is the one extra field that turns a wake into a loop. */
-const WakeBody = ChatBody.extend({
-  message: z.string().min(1),
-  /** Relative delay ("10m", "1h30m", "90s", "PT10M", or seconds). */
-  in: z.union([z.string(), z.number()]).optional(),
-  /** Absolute fire time (ISO 8601). Exactly one of `in`/`at`/`every`-alone. */
-  at: z.string().optional(),
-  /** Recurring interval, same grammar as `in`; the host re-arms on every fire instead of clearing. */
-  every: z.union([z.string(), z.number()]).optional(),
-  /** Drop the wake if it fires past this (ISO 8601). */
-  notAfter: z.string().optional(),
-}).strict();
-
-const WatchStartBody = ChatBody.extend({
-  command: z.string().min(1),
-  description: z.string().min(1),
-  timeoutSec: z.number().int().positive(),
-  checkInSec: z.number().int().positive().optional(),
-  wakeOnMatch: z.string().min(1).optional(),
-  rerunOnReboot: z.boolean().optional(),
-  cwd: z.string().min(1).optional(),
-}).strict();
-
-const TimerRequestBody = TimersRequestEvent.omit({ type: true, requestId: true, deviceId: true });
-
 export function registerBackground(
   app: FastifyInstance,
   kit: RouteKit,
@@ -66,8 +47,8 @@ export function registerBackground(
   const { daemon } = deps;
   const { limit } = kit;
 
-  app.post('/internal/wake', async (req) => {
-    const { chatId, message, in: inDelay, at, every, notAfter } = parse(WakeBody, req.body);
+  kit.route(app, wake, async ({ body }) => {
+    const { chatId, message, in: inDelay, at, every, notAfter } = body;
     limit(`wake:${chatId}`);
     const res = await viaChat(() =>
       daemon.wakes.schedule(chatId, {
@@ -102,22 +83,17 @@ export function registerBackground(
   });
 
   // Reads the chat's pending self-wake without re-arming it.
-  app.post('/internal/wake/status', async (req) => {
-    const { chatId } = parse(ChatBody, req.body);
+  kit.route(app, wakeStatus, async ({ body: { chatId } }) => {
     const rec = daemon.wake.peek(chatId);
     return { ok: true, pending: rec ? wakeSummary(rec) : null };
   });
 
-  app.post('/internal/wake/cancel', async (req) => {
-    const { chatId } = parse(ChatBody, req.body);
+  kit.route(app, wakeCancel, async ({ body: { chatId } }) => {
     return { ok: true, cancelled: daemon.wakes.cancel(chatId) };
   });
 
-  app.post('/internal/watch', async (req) => {
-    const { chatId, command, description, timeoutSec, ...optional } = parse(
-      WatchStartBody,
-      req.body,
-    );
+  kit.route(app, watch, async ({ body }) => {
+    const { chatId, command, description, timeoutSec, ...optional } = body;
     limit(`watch:${chatId}`);
     const rec = await viaChat(() =>
       daemon.watches.start(chatId, { command, description, timeoutSec, ...optional }),
@@ -126,39 +102,35 @@ export function registerBackground(
   });
 
   // Every watch this chat has running or recently ended.
-  app.get<{ Querystring: { chatId?: string } }>('/internal/watch', async (req) => {
-    const chatId = req.query.chatId;
+  kit.route(app, watchList, async ({ query }) => {
+    const chatId = query.chatId;
     if (!chatId) throw refuse(400, 'invalid_input', 'chatId is required');
     return { tasks: daemon.watches.list(chatId) };
   });
 
   // A task's combined stdout+stderr.
-  app.get<{ Params: { taskId: string }; Querystring: { chatId?: string; tail?: string } }>(
-    '/internal/watch/:taskId/output',
-    async (req) => {
-      const chatId = req.query.chatId;
-      if (!chatId) throw refuse(400, 'invalid_input', 'chatId is required');
-      const tail = req.query.tail !== undefined ? Number(req.query.tail) : undefined;
-      if (tail !== undefined && (!Number.isInteger(tail) || tail < 0)) {
-        throw refuse(400, 'invalid_input', 'tail must be a non-negative integer');
-      }
-      try {
-        return { output: daemon.watch.output(chatId, req.params.taskId, tail) };
-      } catch (err) {
-        throw refuse(404, 'task_not_found', err);
-      }
-    },
-  );
-
-  // Kills a running task's process group outright.
-  app.post<{ Params: { taskId: string } }>('/internal/watch/:taskId/stop', async (req) => {
-    const { chatId } = parse(ChatBody, req.body);
-    return { ok: true, stopped: daemon.watches.stop(chatId, req.params.taskId) };
+  kit.route(app, watchOutput, async ({ params, query }) => {
+    const chatId = query.chatId;
+    if (!chatId) throw refuse(400, 'invalid_input', 'chatId is required');
+    const tail = query.tail !== undefined ? Number(query.tail) : undefined;
+    if (tail !== undefined && (!Number.isInteger(tail) || tail < 0)) {
+      throw refuse(400, 'invalid_input', 'tail must be a non-negative integer');
+    }
+    try {
+      return { output: daemon.watch.output(chatId, params.taskId, tail) };
+    } catch (err) {
+      throw refuse(404, 'task_not_found', err);
+    }
   });
 
+  // Kills a running task's process group outright.
+  kit.route(app, watchStop, async ({ params, body: { chatId } }) => ({
+    ok: true,
+    stopped: daemon.watches.stop(chatId, params.taskId),
+  }));
+
   // set / update / cancel / list timers.
-  app.post('/internal/timers', async (req) => {
-    const body = parse(TimerRequestBody, req.body);
+  kit.route(app, timers, async ({ body }) => {
     try {
       return { message: await deps.timers(body) };
     } catch (err) {

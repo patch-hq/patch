@@ -16,7 +16,8 @@ import {
   relayFailure,
 } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
-import { SpawnBody, spawnAccount, spawnOptions } from './spawn.js';
+import { SpawnBody } from './contract/index.js';
+import { spawnAccount, spawnOptions } from './spawn.js';
 import type { RouteKit } from './kit.js';
 
 export interface ChatsDeps extends Pick<
