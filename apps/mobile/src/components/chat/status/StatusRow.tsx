@@ -80,7 +80,6 @@ export function StatusRow({
         }
         title={
           <Text
-            numberOfLines={1}
             style={{
               fontFamily: item.mono ? fonts.mono : fonts.bodyMedium,
               textDecorationLine: item.ended ? 'line-through' : 'none',
@@ -89,6 +88,7 @@ export function StatusRow({
             {item.summary}
           </Text>
         }
+        titleLines={item.titleLines ?? 1}
         titleColor={item.ended ? colors.ink3 : colors.ink}
         subtitle={kind || undefined}
         right={

@@ -64,3 +64,12 @@ describe('chatMenuItems', () => {
     ]);
   });
 });
+
+describe('chatMenuItems sections', () => {
+  it('each item names its section, and Delete is on its own', () => {
+    const items = chatMenuItems('c1', { ...PLAIN, noTasks: true });
+    const sections = items.map((i) => i.section).filter((s, n, all) => s !== all[n - 1]);
+    expect(sections).toEqual(['open', 'info', 'lifecycle', 'danger']);
+    expect(items.filter((i) => i.section === 'danger').map((i) => i.id)).toEqual(['delete']);
+  });
+});

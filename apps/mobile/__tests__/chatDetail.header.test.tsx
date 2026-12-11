@@ -584,19 +584,19 @@ describe('chat-detail — kebab menu', () => {
       'Hands-free',
       'Voice settings',
       'New chat',
-      'Read everything aloud',
-      'Reading speed 1×',
       'Tools',
       'Documents',
       'Set goal…',
       'Loop or wake…',
       'Add tasks',
+      'Read everything aloud',
+      'Reading speed 1×',
       'Copy chat ID',
-      'Pin chat',
+      'Pin',
       'Snooze…',
       'Snooze until done',
       'Hide',
-      'Archive chat',
+      'Archive',
       'Move to…',
       'Delete',
     ]);
@@ -649,12 +649,12 @@ describe('chat-detail — kebab menu', () => {
     expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
-  it('Archive chat archives through the same API the list uses and navigates back', async () => {
+  it('Archive archives through the same API the list uses and navigates back', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
-    tapItem(r.root, 'Archive chat');
+    tapItem(r.root, 'Archive');
     await Promise.resolve();
     expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', true);
     expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
@@ -685,7 +685,7 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     await actAsync(async () => {
-      tapItem(r.root, 'Archive chat');
+      tapItem(r.root, 'Archive');
     });
     expect(routerMock.back).toHaveBeenCalledTimes(1);
   });
@@ -702,7 +702,7 @@ describe('chat-detail — kebab menu', () => {
     });
   });
 
-  it('an archived chat offers Unarchive chat, which restores it and stays put', async () => {
+  it('an archived chat offers Unarchive, which restores it and stays put', async () => {
     seedChat('c1', { status: 'archived' });
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
@@ -715,22 +715,22 @@ describe('chat-detail — kebab menu', () => {
       'Hands-free',
       'Voice settings',
       'New chat',
-      'Read everything aloud',
-      'Reading speed 1×',
       'Tools',
       'Documents',
       'Set goal…',
       'Loop or wake…',
       'Add tasks',
+      'Read everything aloud',
+      'Reading speed 1×',
       'Copy chat ID',
-      'Pin chat',
+      'Pin',
       'Snooze…',
       'Snooze until done',
-      'Unarchive chat',
+      'Unarchive',
       'Move to…',
       'Delete',
     ]);
-    tapItem(r.root, 'Unarchive chat');
+    tapItem(r.root, 'Unarchive');
     await Promise.resolve();
     expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false);
     expect(routerMock.back).not.toHaveBeenCalled();
@@ -751,13 +751,13 @@ describe('chat-detail — kebab menu', () => {
       'Manager settings',
       'Auto-notify',
       'New chat',
-      'Read everything aloud',
-      'Reading speed 1×',
       'Tools',
       'Documents',
       'Set goal…',
       'Loop or wake…',
       'Add tasks',
+      'Read everything aloud',
+      'Reading speed 1×',
       'Copy chat ID',
       'Clear context',
     ]);
@@ -811,13 +811,13 @@ describe('chat-detail — kebab menu', () => {
     expect(useChatStore.getState().chats['c1']).toBeUndefined();
   });
 
-  it('Pin chat pins an unpinned chat', async () => {
+  it('Pin pins an unpinned chat', async () => {
     seedChat('c1', { pinned: false });
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     const pin = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
-      hasText(i, 'Pin chat'),
+      hasText(i, 'Pin'),
     )!;
     pin.props.onPress();
     await Promise.resolve();
@@ -825,13 +825,13 @@ describe('chat-detail — kebab menu', () => {
     expect(useChatStore.getState().chats['c1']!.pinned).toBe(true);
   });
 
-  it('Unpin chat unpins a pinned chat', async () => {
+  it('Unpin unpins a pinned chat', async () => {
     seedChat('c1', { pinned: true });
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     const unpin = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
-      hasText(i, 'Unpin chat'),
+      hasText(i, 'Unpin'),
     )!;
     unpin.props.onPress();
     await Promise.resolve();

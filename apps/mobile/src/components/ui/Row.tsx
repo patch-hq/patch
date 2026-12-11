@@ -27,6 +27,7 @@ export function Row({
   dense = false,
   children,
   titleColor,
+  titleLines,
 }: {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
@@ -44,6 +45,8 @@ export function Row({
   dense?: boolean;
   children?: React.ReactNode;
   titleColor?: string;
+  /** Cut the title off after this many lines; unlimited when unset. */
+  titleLines?: number;
 }): React.ReactElement {
   const colors = useTheme();
   const body = (
@@ -60,6 +63,7 @@ export function Row({
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text
               testID={titleTestID}
+              numberOfLines={titleLines}
               style={{
                 fontFamily: fonts.bodyMedium,
                 fontSize: dense ? 14 : 15,

@@ -1,6 +1,7 @@
 // The ⋯ menu's icons: the lucide icon the desktop menu draws for the same item.
 
 import {
+  AlarmClock,
   Archive,
   ArrowRightLeft,
   Clock,
@@ -24,11 +25,10 @@ import {
 export const CHAT_MENU_ICONS: Record<string, LucideIcon> = {
   'new-chat': Plus,
   'read-all': Volume2,
-  'read-speed': Volume2,
   tools: Wrench,
   documents: FileText,
   goal: Target,
-  wake: Clock,
+  wake: AlarmClock,
   tasks: ListPlus,
   threads: GitFork,
   'copy-id': Copy,
