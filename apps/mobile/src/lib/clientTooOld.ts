@@ -6,6 +6,7 @@
 
 import * as Updates from 'expo-updates';
 import { store } from './credential';
+import { noteIntentionalRestart } from './exitLog';
 import { runUpdateCheck } from './updateCheck';
 import { refreshPublishedApk } from './publishedApk';
 import { usePresenceStore } from '../stores/presenceStore';
@@ -26,6 +27,7 @@ export async function updateTooOldClient(now: number = Date.now()): Promise<void
     return;
   }
   store().set(KEY, now);
+  noteIntentionalRestart('restarted to apply an update the server required');
   await Updates.reloadAsync();
 }
 

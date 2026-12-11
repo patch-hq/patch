@@ -19,6 +19,8 @@ async function load() {
   const { usePresenceStore } = await import('../src/stores/presenceStore');
   usePresenceStore.getState().setUpdateNeeded(null);
   const { updateTooOldClient } = await import('../src/lib/clientTooOld');
+  // The app always has a session by the time the server can refuse its hello.
+  (await import('../src/lib/exitLog')).beginSession(500, false, 'active');
   return { Updates, reload, usePresenceStore, updateTooOldClient };
 }
 
@@ -46,5 +48,14 @@ describe('updateTooOldClient', () => {
     await updateTooOldClient(5_000);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(usePresenceStore.getState().updateNeeded).toBe('apk');
+  });
+
+  it('marks its restart as expected so the next launch is not an unexplained exit', async () => {
+    const { Updates, updateTooOldClient } = await load();
+    const { beginSession, readExitLog } = await import('../src/lib/exitLog');
+    Updates.__setCheckResult({ isAvailable: true });
+    await updateTooOldClient(2_000);
+    expect(beginSession(3_000, false, 'active').unexplained).toBe(false);
+    expect(readExitLog().map((e) => e.kind)).toEqual(['restart']);
   });
 });
