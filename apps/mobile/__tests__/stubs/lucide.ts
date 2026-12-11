@@ -57,6 +57,7 @@ export const MessageSquare = icon('MessageSquare');
 export const MessageSquareShare = icon('MessageSquareShare');
 export const Mic = icon('Mic');
 export const MicOff = icon('MicOff');
+export const LoaderCircle = icon('LoaderCircle');
 export const MoreHorizontal = icon('MoreHorizontal');
 export const Paperclip = icon('Paperclip');
 export const PenLine = icon('PenLine');

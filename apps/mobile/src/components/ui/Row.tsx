@@ -1,12 +1,13 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, type AccessibilityState } from 'react-native';
 import { fonts, space, typography, useTheme } from '../../lib/theme';
 
 /**
  * One row of a card: title and optional subtitle on the left, `right` (the
  * control) on the right. `stack` puts the control under the title instead, for
  * one too wide to sit beside it (chips, a field). `children` render full width
- * below — an inline form a row's button opened. Pressable when `onPress` is
+ * below — an inline form a row's button opened. `dense` is the compact size for
+ * long lists of small rows (tool calls). Pressable when `onPress` is
  * given (a row that opens a page).
  */
 export function Row({
@@ -15,11 +16,15 @@ export function Row({
   right,
   leading,
   onPress,
+  onLongPress,
+  accessibilityState,
+  role = 'button',
   testID,
   titleTestID,
   subtitleTestID,
   accessibilityLabel,
   stack = false,
+  dense = false,
   children,
   titleColor,
 }: {
@@ -28,11 +33,15 @@ export function Row({
   right?: React.ReactNode;
   leading?: React.ReactNode;
   onPress?: () => void;
+  onLongPress?: () => void;
+  accessibilityState?: AccessibilityState;
+  role?: 'button' | 'checkbox' | 'radio';
   testID?: string;
   titleTestID?: string;
   subtitleTestID?: string;
   accessibilityLabel?: string;
   stack?: boolean;
+  dense?: boolean;
   children?: React.ReactNode;
   titleColor?: string;
 }): React.ReactElement {
@@ -53,8 +62,8 @@ export function Row({
               testID={titleTestID}
               style={{
                 fontFamily: fonts.bodyMedium,
-                fontSize: 15,
-                lineHeight: 21,
+                fontSize: dense ? 14 : 15,
+                lineHeight: dense ? 20 : 21,
                 color: titleColor ?? colors.ink,
               }}
             >
@@ -85,18 +94,21 @@ export function Row({
     </>
   );
   const style = {
-    paddingVertical: space.md,
+    paddingVertical: dense ? space.sm : space.md,
     paddingHorizontal: space.md + 2,
-    minHeight: 52,
+    minHeight: dense ? 40 : 52,
     justifyContent: 'center' as const,
   };
   if (onPress) {
     return (
       <Pressable
         testID={testID}
-        accessibilityRole="button"
+        accessibilityRole={role}
         accessibilityLabel={accessibilityLabel}
         onPress={onPress}
+        onLongPress={onLongPress}
+        delayLongPress={350}
+        accessibilityState={accessibilityState}
         style={({ pressed }) => ({
           ...style,
           backgroundColor: pressed ? colors.bgSoft : colors.paperRaised,
@@ -107,7 +119,12 @@ export function Row({
     );
   }
   return (
-    <View testID={testID} style={{ ...style, backgroundColor: colors.paperRaised }}>
+    <View
+      testID={testID}
+      accessibilityRole={role === 'button' ? undefined : role}
+      accessibilityState={accessibilityState}
+      style={{ ...style, backgroundColor: colors.paperRaised }}
+    >
       {body}
     </View>
   );
