@@ -1,4 +1,5 @@
 // spec/14 § Triage — every waiting chat as a card with the chat's own composer.
+import { serverRead } from './helpers/readMark.js';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -18,6 +19,7 @@ import { HistoryLedger } from '@patch/wire';
 vi.mock('../api/rest.js', () => ({
   api: {
     skills: vi.fn(async () => ({ skills: [] })),
+    readChats: vi.fn(async () => ({ done: 1, skipped: [] })),
     checkHooks: vi.fn(async () => ({ decision: 'pass' as const, results: [] })),
   },
 }));
@@ -41,7 +43,8 @@ function row(chatId: string, name: string, lastUpdated: number, over: Partial<Ch
     disabled: false,
     lastUpdated,
     lastSeq: 5,
-    lastReadSeq: 1,
+    lastMessageSeq: 5,
+    readSeq: 1,
     pendingPermissions: [],
     ...over,
   } as unknown as ChatRow;
@@ -94,7 +97,7 @@ beforeEach(() => {
       a: row('a', 'first chat', 10),
       b: row('b', 'second chat', 20, {
         chatStatus: { state: 'waiting_for_user', since: 0 },
-        lastReadSeq: 5,
+        readSeq: 5,
       }),
     },
     timelines: { a: msg('Message from **A**\n\n- one\n- two'), b: msg('Message from B') },
@@ -131,13 +134,12 @@ describe('TriagePage', () => {
     ]);
   });
 
-  it('sends a reply through the chat send path, marks it read and moves the cursor on', async () => {
+  it('sends a reply through the chat send path and moves the cursor on', async () => {
     mount();
     await reply(cards()[0]!, 'do it');
     await waitFor(() => expect(titles()).toEqual(['second chat']));
     expect(sentInputs()).toEqual([expect.objectContaining({ chatId: 'a', message: 'do it' })]);
     expect(api.checkHooks).toHaveBeenCalledWith('a', 'do it', []);
-    expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(5);
     expect(document.activeElement).toBe(inputOf(cards()[0]!));
   });
 
@@ -152,23 +154,27 @@ describe('TriagePage', () => {
     expect(titles()).toEqual(['first chat', 'second chat']);
   });
 
-  it('Mark read clears a card without replying, and it stays cleared after a reload', () => {
+  it('Mark read asks the server, clears the card without replying, and it stays cleared after a reload', async () => {
     mount();
     fireEvent.click(within(cards()[1]!).getByTestId('triage-mark-read'));
-    expect(titles()).toEqual(['first chat']);
+    await waitFor(() => expect(titles()).toEqual(['first chat']));
+    expect(api.readChats).toHaveBeenCalledWith(['b']);
     expect(ws.send).not.toHaveBeenCalled();
     cleanup();
     mount();
     expect(titles()).toEqual(['first chat']);
   });
 
-  it('brings a handled chat back once it has new output', () => {
+  it('brings a handled chat back once it has new output', async () => {
     mount();
     fireEvent.click(within(cards()[0]!).getByTestId('triage-mark-read'));
-    expect(titles()).toEqual(['second chat']);
+    await waitFor(() => expect(titles()).toEqual(['second chat']));
     act(() => {
       useChatStore.setState((s) => ({
-        chats: { ...s.chats, a: { ...s.chats['a']!, lastSeq: 9, lastUpdated: 30 } },
+        chats: {
+          ...s.chats,
+          a: { ...s.chats['a']!, lastSeq: 9, lastMessageSeq: 9, lastUpdated: 30 },
+        },
       }));
     });
     expect(titles()).toEqual(['second chat', 'first chat']);
@@ -176,11 +182,11 @@ describe('TriagePage', () => {
 
   it('keeps a card that gets read while it is on the page', () => {
     mount();
-    act(() => useChatStore.getState().markRead('a'));
+    act(() => serverRead('a'));
     expect(titles()).toEqual(['first chat', 'second chat']);
   });
 
-  it('adds a chat that finishes later to the end, and says when nothing is left', () => {
+  it('adds a chat that finishes later to the end, and says when nothing is left', async () => {
     mount();
     act(() => {
       useChatStore.setState((s) => ({
@@ -190,6 +196,7 @@ describe('TriagePage', () => {
     });
     expect(titles()).toEqual(['first chat', 'second chat', 'third chat']);
     for (const c of cards()) fireEvent.click(within(c).getByTestId('triage-mark-read'));
+    await waitFor(() => expect(screen.getByTestId('triage-empty')).toBeTruthy());
     expect(screen.getByTestId('triage-empty').textContent).toBe('Nothing waiting.');
     expect(screen.queryByTestId('triage-count')).toBeNull();
   });
@@ -220,7 +227,7 @@ describe('TriagePage', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     await act(async () => {});
     expect(titles()).toEqual(['first chat', 'second chat']);
-    expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(1);
+    expect(useChatStore.getState().chats['a']!.readSeq).toBe(1);
   });
 
   it('keeps the card and the text when there is no connection', async () => {
@@ -234,10 +241,10 @@ describe('TriagePage', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     await act(async () => {});
     expect(titles()).toEqual(['first chat', 'second chat']);
-    expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(1);
+    expect(useChatStore.getState().chats['a']!.readSeq).toBe(1);
   });
 
-  it('Send anyway after a hook block sends, marks the chat read and clears the card', async () => {
+  it('Send anyway after a hook block sends and clears the card', async () => {
     vi.mocked(api.checkHooks).mockResolvedValueOnce({
       decision: 'block',
       results: [{ hookId: 'h', hookName: 'Check', status: 'ok', decision: 'block' }],
@@ -246,7 +253,6 @@ describe('TriagePage', () => {
     await reply(cards()[0]!, 'please');
     fireEvent.click(await screen.findByTestId('hook-block-send-anyway'));
     expect(titles()).toEqual(['second chat']);
-    expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(5);
     await waitFor(() =>
       expect(sentInputs()).toEqual([expect.objectContaining({ chatId: 'a', message: 'please' })]),
     );
@@ -255,7 +261,7 @@ describe('TriagePage', () => {
   it('a card read while the page was away (opened on a phone) is still there on return', () => {
     mount();
     cleanup();
-    act(() => useChatStore.getState().markRead('a'));
+    act(() => serverRead('a'));
     mount();
     expect(titles()).toEqual(['first chat', 'second chat']);
   });

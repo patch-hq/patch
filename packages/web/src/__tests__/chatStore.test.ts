@@ -1,11 +1,10 @@
-import { focusChat } from './helpers/focusChat.js';
-import { chat, group, layout, split } from './layoutFixtures.js';
+import { serverRead } from './helpers/readMark.js';
+import { deriveBadge } from '@patch/wire';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { rowsOf, rowsStateOf } from '@patch/wire/rows';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { deriveBadge } from '../stores/types.js';
 
 const endsOf = (chatId: string) =>
   rowsOf(rowsStateOf(useChatStore.getState().timelines[chatId] ?? []))
@@ -31,10 +30,6 @@ describe('chatStore reducer', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     useLayoutStore.getState()._reset();
-    // The read watermark now persists to localStorage so a page reload restores
-    // read rows. Clear it between cases so a persisted watermark from one test
-    // (e.g. a markRead at seq 5) doesn't seed the next test's hydrate.
-    localStorage.removeItem('patch.readState.v1');
   });
 
   it('chat.spawned adds a row', () => {
@@ -1000,37 +995,35 @@ describe('chatStore reducer', () => {
       permissionMode: 'bypassPermissions' as const,
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
+      readSeq: -1,
+      lastMessageSeq: 0,
       lastUpdated: 2,
     });
-    // unvisited & lastSeq(0) > lastReadSeq(-1) → done
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('done');
-    useChatStore.getState().markRead('c1');
+    serverRead('c1');
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
   });
 
-  it('opening (markRead) flips an unread chat to read, by seq watermark', () => {
-    useChatStore
-      .getState()
-      .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'assistant',
-      content: 'done!',
-      seq: 5,
-    });
-    useChatStore.getState().applyEvent({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions' as const,
-      chatId: 'c1',
-      chatStatus: { state: 'idle', since: 0 },
-      lastUpdated: 100,
-    });
+  it("takes chat.state's read mark as sent, lets it fall, and keeps it when absent", () => {
+    const s = useChatStore.getState();
+    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
+    const state = (extra: object, lastUpdated: number) =>
+      s.applyEvent({
+        type: 'chat.state',
+        permissionMode: 'bypassPermissions' as const,
+        chatId: 'c1',
+        chatStatus: { state: 'idle', since: 0 },
+        lastUpdated,
+        ...extra,
+      });
+    const read = () => useChatStore.getState().chats['c1']!.readSeq;
+    state({ readSeq: 5, lastMessageSeq: 5 }, 1);
+    expect(read()).toBe(5);
+    state({}, 2);
+    expect(read()).toBe(5);
+    state({ readSeq: 2 }, 3);
+    expect(read()).toBe(2);
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('done');
-    // A visit marks it read.
-    useChatStore.getState().markRead('c1');
-    expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
-    expect(useChatStore.getState().chats['c1']!.lastReadSeq).toBe(5);
   });
 
   it('a history read of old events does NOT re-mark a read chat unread', () => {
@@ -1055,7 +1048,7 @@ describe('chatStore reducer', () => {
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 50,
     });
-    useChatStore.getState().markRead('c1');
+    serverRead('c1');
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
 
     // Now replay the same history (same seqs) — as happens on open / reconnect.
@@ -1094,7 +1087,7 @@ describe('chatStore reducer', () => {
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 10,
     });
-    useChatStore.getState().markRead('c1');
+    serverRead('c1');
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
     // A brand-new message with a higher seq arrives while the chat is NOT active.
     useChatStore.getState().applyEvent({
@@ -1107,32 +1100,10 @@ describe('chatStore reducer', () => {
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('done');
   });
 
-  it('hydrate on an already-known chat with no persisted watermark keeps its in-memory lastReadSeq', () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    // Never marked read, so localStorage carries no watermark for c1.
-    s.hydrate([
-      {
-        chatId: 'c1',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: null,
-        folder: '~/p',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 5,
-      },
-    ]);
-    expect(useChatStore.getState().chats['c1']?.lastReadSeq).toBe(-1);
-  });
-
   it('a REST refetch (hydrate) preserves read state for known chats', () => {
     // Reproduces the roster-wide "zero read badges" bug: hydrate runs on every
     // GET /api/chats (including React Query refetches), and used to rebuild rows
-    // from defaults, wiping lastReadSeq/lastSeq back to unread.
+    // from defaults, wiping readSeq/lastSeq back to unread.
     useChatStore
       .getState()
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
@@ -1150,7 +1121,7 @@ describe('chatStore reducer', () => {
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 20,
     });
-    useChatStore.getState().markRead('c1');
+    serverRead('c1');
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
 
     // Refetch arrives (no seq in the REST payload).
@@ -1171,123 +1142,8 @@ describe('chatStore reducer', () => {
     ]);
     // Still read — the watermark and lastSeq survived the refetch.
     const row = useChatStore.getState().chats['c1']!;
-    expect(row.lastReadSeq).toBe(4);
+    expect(row.readSeq).toBe(4);
     expect(row.lastSeq).toBe(4);
-    expect(deriveBadge(row)).toBe('read');
-  });
-
-  it('events arriving in the active chat keep it read (seen while open)', () => {
-    useChatStore
-      .getState()
-      .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    focusChat('c1');
-    useChatStore.getState().markRead('c1'); // the chat's route does this when it opens
-    expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
-    // A post-open history read raises lastSeq while the chat is active — must
-    // stay read, not flip to done.
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'assistant',
-      content: 'replayed history',
-      seq: 9,
-    });
-    expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
-  });
-
-  it('events keep every visible chat read, in any group, and no other', () => {
-    const store = useChatStore.getState();
-    for (const chatId of ['a', 'b', 'hidden'])
-      store.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '~/p' });
-    useLayoutStore
-      .getState()
-      .load(
-        layout(
-          split('s', 'row', group('g1', [chat('a'), chat('hidden')]), group('g2', [chat('b')])),
-          'g1',
-        ),
-      );
-    for (const chatId of ['a', 'b', 'hidden'])
-      store.applyEvent({ type: 'chat.message', chatId, role: 'assistant', content: 'x', seq: 3 });
-    const badge = (id: string) => deriveBadge(useChatStore.getState().chats[id]!);
-    expect([badge('a'), badge('b'), badge('hidden')]).toEqual(['read', 'read', 'done']);
-  });
-
-  it('a chat finishing while its tab is backgrounded still goes done, not read', () => {
-    // A chat on screen stays on screen while the tab or
-    // window is merely backgrounded (phone locked, switched app, occluded
-    // desktop window). Without a visibility check, every event the still-"active"
-    // chat received while nobody was looking — including the one that finished
-    // it — pinned the read watermark to lastSeq, so the sidebar never showed
-    // the green `done` dot at all: it went straight from `working` to `read`.
-    useChatStore
-      .getState()
-      .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    focusChat('c1');
-    useChatStore.getState().markRead('c1');
-    expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
-
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
-    try {
-      // The turn finishes while the tab is backgrounded.
-      useChatStore.getState().applyEvent({
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'assistant',
-        content: 'finished while you were away',
-        seq: 3,
-      });
-    } finally {
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
-    }
-
-    expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('done');
-  });
-
-  it('a visit marks read DURABLY — a reload (fresh store + hydrate) restores read', () => {
-    // Build an unread chat with activity at seq 7.
-    useChatStore
-      .getState()
-      .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'assistant',
-      content: 'done',
-      seq: 7,
-    });
-    expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('done');
-
-    // Visit it — marks read and persists the watermark to localStorage.
-    focusChat('c1');
-    useChatStore.getState().markRead('c1');
-    focusChat(null);
-    expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
-    expect(JSON.parse(localStorage.getItem('patch.readState.v1')!)['c1']).toBe(7);
-
-    // Simulate a page reload: in-memory store is wiped; only the REST snapshot
-    // (no seq, no read state) comes back. Without persistence the chat would
-    // revert to `done` — the bug spec/14 forbids.
-    useChatStore.getState()._reset();
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'c1',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: null,
-        folder: '~/p',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 20,
-      },
-    ]);
-    const row = useChatStore.getState().chats['c1']!;
-    expect(row.lastReadSeq).toBe(7);
-    // lastSeq from emptyRow is 0 (REST carries none) — read because the
-    // persisted watermark (7) is not exceeded by any seen seq.
     expect(deriveBadge(row)).toBe('read');
   });
 
@@ -1809,7 +1665,7 @@ describe('chatStore reducer', () => {
       content: 'seen already',
       seq: 3,
     });
-    s.markRead('c1');
+    serverRead('c1');
 
     s.mergeChats([
       {
@@ -1828,7 +1684,7 @@ describe('chatStore reducer', () => {
     ]);
     const state = useChatStore.getState();
     // The pre-existing chat is untouched.
-    expect(state.chats['c1']?.lastReadSeq).toBe(3);
+    expect(state.chats['c1']?.readSeq).toBe(3);
     // The new archived row was folded in.
     expect(state.chats['c-archived']?.folder).toBe('~/old');
     expect(state.chats['c-archived']?.status).toBe('archived');
@@ -1844,7 +1700,7 @@ describe('chatStore reducer', () => {
       content: 'hi',
       seq: 5,
     });
-    s.markRead('c1');
+    serverRead('c1');
     s.mergeChats([
       {
         chatId: 'c1',
@@ -1863,7 +1719,7 @@ describe('chatStore reducer', () => {
     const row = useChatStore.getState().chats['c1']!;
     expect(row.name).toBe('renamed');
     expect(row.pinned).toBe(true);
-    expect(row.lastReadSeq).toBe(5); // preserved, not reset
+    expect(row.readSeq).toBe(5); // preserved, not reset
   });
 
   it('applyEvent chat.spawned tags the row with jobId when the wire event carries one (spec/14 § Sidebar)', () => {
@@ -1944,50 +1800,6 @@ describe('chatStore reducer', () => {
     expect(useChatStore.getState().chats['c1']?.jobId).toBe('j1');
   });
 
-  it('mergeChats on an already-known chat with no persisted watermark keeps its in-memory lastReadSeq', () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    // Never marked read, so localStorage carries no watermark for c1.
-    s.mergeChats([
-      {
-        chatId: 'c1',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: null,
-        folder: '~/p',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 5,
-      },
-    ]);
-    expect(useChatStore.getState().chats['c1']?.lastReadSeq).toBe(-1);
-  });
-
-  it('mergeChats seeds a brand-new chat from a persisted watermark left over from a prior session', () => {
-    // Simulate a prior session's mark-read persisting to localStorage, then a
-    // fresh store (mergeChats folding the chat in for the first time this run).
-    window.localStorage.setItem('patch.readState.v1', JSON.stringify({ 'c-old': 12 }));
-    useChatStore.getState().mergeChats([
-      {
-        chatId: 'c-old',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: null,
-        folder: '~/p',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 5,
-      },
-    ]);
-    expect(useChatStore.getState().chats['c-old']?.lastReadSeq).toBe(12);
-  });
-
   it('setPinned pins and unpins a chat, stamping/clearing pinnedAt', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
@@ -2035,24 +1847,6 @@ describe('chatStore reducer', () => {
     expect(tl[0]?.attachments).toEqual(attachments);
   });
 
-  it('markRead is a no-op when the chat does not exist, or the watermark is already current', () => {
-    const s = useChatStore.getState();
-    expect(() => s.markRead('never-seen')).not.toThrow();
-
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    s.applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'assistant',
-      content: 'done',
-      seq: 3,
-    });
-    s.markRead('c1');
-    const after1 = useChatStore.getState().chats['c1'];
-    s.markRead('c1'); // already at the watermark — no-op
-    expect(useChatStore.getState().chats['c1']).toBe(after1);
-  });
-
   it('applyEvent no-ops for an unhandled event type (switch default)', () => {
     const s = useChatStore.getState();
     const before = useChatStore.getState().chats;
@@ -2077,41 +1871,6 @@ describe('chatStore reducer', () => {
     s.failDelivery('c1', 'does-not-exist');
     s.retryDelivery('c1', 'does-not-exist');
     expect(useChatStore.getState().timelines['c1']).toBe(before);
-  });
-
-  it('an unvisited unread chat stays unread across a reload (no auto-mark-read)', () => {
-    useChatStore
-      .getState()
-      .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '~/p' });
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c2',
-      role: 'assistant',
-      content: 'unseen',
-      seq: 3,
-    });
-    expect(deriveBadge(useChatStore.getState().chats['c2']!)).toBe('done');
-    // Never visited → nothing persisted.
-    expect(localStorage.getItem('patch.readState.v1')).toBeNull();
-
-    // Reload: still unread (a visit, not time, is the only thing that reads it).
-    useChatStore.getState()._reset();
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'c2',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: null,
-        folder: '~/p',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 20,
-      },
-    ]);
-    expect(deriveBadge(useChatStore.getState().chats['c2']!)).toBe('done');
   });
 });
 
@@ -2229,7 +1988,6 @@ describe('chatStore — chat.provider_context (spec/02 § Provider-level context
 describe('chatStore message queueing (spec/04)', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   it('chat.queued flags the optimistic message; dequeued{running} clears it', () => {
@@ -2664,7 +2422,6 @@ describe('chatStore — a stop by something other than the user', () => {
 describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   function seedRunningTurn(chatId: string): void {
@@ -2842,7 +2599,6 @@ describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
 describe('chatStore — live voice-note transcription', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   it('addTranscribingMessage seeds an optimistic user bubble in the transcribing state', () => {
@@ -3097,7 +2853,6 @@ describe('chatStore — live voice-note transcription', () => {
 describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   it('sdk_error with a causeSeq attaches turnFailed to the matching message, not a standalone row', () => {
@@ -3239,7 +2994,6 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
 describe('chatStore — a resolved daemon_unavailable notice clears itself', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   /** Spawn c1, send a turn, then drop the link: what ws-hub emits on offline. */
@@ -3481,7 +3235,6 @@ describe('chatStore — a chat model change arriving on chat.state', () => {
 describe('chatStore applyEvents — batched replay application', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   // A history read arrives as one wire frame per transcript entry. Applying
@@ -3673,7 +3426,6 @@ describe('spec/04 § Forking — branchable entries', () => {
 describe('chatStore — paging earlier history', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   const message = (seq: number) =>

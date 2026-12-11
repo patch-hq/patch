@@ -28,7 +28,7 @@ function row(chatId: string, over: Partial<ChatRow> & { state?: string } = {}): 
     disabled: false,
     lastUpdated: 1000,
     lastUserActivity: 1000,
-    lastReadSeq: 5,
+    readSeq: 5,
     lastSeq: 5,
     jobId: null,
     snoozedUntil: null,

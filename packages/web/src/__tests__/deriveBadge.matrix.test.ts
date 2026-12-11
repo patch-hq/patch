@@ -1,9 +1,10 @@
+import { deriveBadge, type DisplayBadge } from '@patch/wire';
 // spec/14 § Status badges, spec/05 § Chat status — what the chat is doing is the
 // server's status alone; the surface adds only its read mark and the quiet work
 // the server reports alongside. Nothing the surface holds overrides the status.
 
 import { describe, it, expect } from 'vitest';
-import { deriveBadge, type ChatRow, type DisplayBadge } from '../stores/types.js';
+import { type ChatRow } from '../stores/types.js';
 
 const WAKE = { message: 'check back', fireAt: 1, notAfter: undefined };
 const PERM = { requestId: 'r1', tool: 'Bash', description: undefined, args: {} };
@@ -31,7 +32,8 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     snoozedUntil: null,
     lastUpdated: 1,
     lastSeq: 1,
-    lastReadSeq: 1,
+    lastMessageSeq: 1,
+    readSeq: 1,
     pendingPermissions: [],
     pendingWake: null,
     jobId: null,
@@ -59,7 +61,11 @@ describe('deriveBadge — the server status decides', () => {
     ['host offline', st('host_offline'), 'away'],
     ['host restarting', st('host_restarting'), 'away'],
     ['queued for an offline host', st('queued_offline'), 'away'],
-    ['idle with unread output', { ...st('idle'), lastSeq: 5, lastReadSeq: 1 }, 'done'],
+    [
+      'idle with unread output',
+      { ...st('idle'), lastSeq: 5, lastMessageSeq: 5, readSeq: 1 },
+      'done',
+    ],
     ['idle with agents running', { ...st('idle'), runningAgents: 1, backgroundTasks: 2 }, 'agents'],
     ['idle with a background task', { ...st('idle'), backgroundTasks: 1 }, 'background'],
     ['idle with a self-wake armed', { ...st('idle'), pendingWake: WAKE }, 'monitoring'],
@@ -83,7 +89,9 @@ describe('deriveBadge — the surface never derives a status of its own', () => 
 
   it('before the server has spoken, no status is shown, only the read mark', () => {
     expect(deriveBadge(row({ chatStatus: undefined }))).toBe('read');
-    expect(deriveBadge(row({ chatStatus: undefined, lastSeq: 3, lastReadSeq: 1 }))).toBe('done');
+    expect(
+      deriveBadge(row({ chatStatus: undefined, lastSeq: 3, lastMessageSeq: 3, readSeq: 1 })),
+    ).toBe('done');
   });
 
   it('a status this surface does not know reads as no status, never a neighbour', () => {
@@ -91,22 +99,24 @@ describe('deriveBadge — the surface never derives a status of its own', () => 
   });
 
   it('a failure and an away host outrank unread output; a pause is below it', () => {
-    expect(deriveBadge(row({ ...st('failed'), lastSeq: 5, lastReadSeq: 1 }))).toBe('errored');
-    expect(deriveBadge(row({ ...st('paused'), lastSeq: 5, lastReadSeq: 1 }))).toBe('done');
-    expect(deriveBadge(row({ ...st('host_offline'), lastSeq: 5, lastReadSeq: 1 }))).toBe('away');
+    expect(deriveBadge(row({ ...st('failed'), lastSeq: 5, lastMessageSeq: 5, readSeq: 1 }))).toBe(
+      'errored',
+    );
+    expect(deriveBadge(row({ ...st('paused'), lastSeq: 5, lastMessageSeq: 5, readSeq: 1 }))).toBe(
+      'done',
+    );
+    expect(
+      deriveBadge(row({ ...st('host_offline'), lastSeq: 5, lastMessageSeq: 5, readSeq: 1 })),
+    ).toBe('away');
   });
 });
 
 describe('unread counts agent messages, not every record the log gains', () => {
   it('stays read when only notes, call summaries or tool rows arrived after the last agent message', () => {
-    expect(deriveBadge(row({ lastSeq: 40, lastMessageSeq: 30, lastReadSeq: 30 }))).not.toBe('done');
+    expect(deriveBadge(row({ lastSeq: 40, lastMessageSeq: 30, readSeq: 30 }))).not.toBe('done');
   });
 
   it('goes unread when an agent message arrived after the last visit', () => {
-    expect(deriveBadge(row({ lastSeq: 40, lastMessageSeq: 38, lastReadSeq: 30 }))).toBe('done');
-  });
-
-  it('keeps the old rule for a host that does not report the agent-message seq', () => {
-    expect(deriveBadge(row({ lastSeq: 40, lastReadSeq: 30 }))).toBe('done');
+    expect(deriveBadge(row({ lastSeq: 40, lastMessageSeq: 38, readSeq: 30 }))).toBe('done');
   });
 });

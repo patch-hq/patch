@@ -32,7 +32,7 @@ function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow 
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    lastReadSeq: 5,
+    readSeq: 5,
     preview: null,
     goal: null,
     goalProgress: null,
@@ -43,12 +43,13 @@ function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow 
     statusDeclared: null,
     pendingPermissions: [],
     lastSeq: 5,
+    lastMessageSeq: 5,
     jobId: null,
     model: null,
   };
   return badge === 'working'
     ? { ...base, chatStatus: { state: 'running', since: 0 } }
-    : { ...base, lastSeq: 9, lastReadSeq: 5 };
+    : { ...base, lastSeq: 9, lastMessageSeq: 9, readSeq: 5 };
 }
 
 function seedChats(...rows: ChatRow[]): void {

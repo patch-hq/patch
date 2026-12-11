@@ -34,7 +34,11 @@ import {
   formatWakeAt,
   rowBack,
   snoozeStateLine,
+  deriveBadge,
+  isUnread,
+  type DisplayBadge,
 } from '@patch/wire';
+import { setChatsRead } from '../lib/chatReadMarks.js';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -44,7 +48,7 @@ import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js
 import { filesFromDataTransfer } from '../lib/dropFiles.js';
 import { api, ApiError } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
-import { isSnoozed, type ChatRow, type DisplayBadge } from '../stores/types.js';
+import { isSnoozed, type ChatRow } from '../stores/types.js';
 import { Link } from 'react-router-dom';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -55,7 +59,6 @@ import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { VoiceNoteButton } from './sidebar/VoiceNoteButton.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
-import { useChatBadge } from './ChatStatusBadge.js';
 
 // How long a row's badge must be QUIET before we show its new value.
 const BADGE_SETTLE_MS = 250;
@@ -69,7 +72,7 @@ const BADGE_SETTLE_MS = 250;
 // mobile's `useSettledPreview` (apps/mobile/src/components/ChatRow.tsx) for
 // the analogous reconnect-replay flicker on message previews.
 function useSettledBadge(row: ChatRow): DisplayBadge {
-  const target = useChatBadge(row)!;
+  const target = deriveBadge(row);
   const [shown, setShown] = useState(target);
   useEffect(() => {
     if (target === shown) return;
@@ -123,8 +126,6 @@ export const ChatRowView = memo(function ChatRowView({
    */
   automations?: boolean;
 }): JSX.Element {
-  // Includes the unread-notification lift (spec/09 § Notification log), shared
-  // with every other surface through `useChatBadge`.
   const badge = useSettledBadge(row);
   const goalMet = row.goal === null && row.lastGoal?.outcome === 'met';
   const hostLabel = useAmbiguousHostLabel(row);
@@ -356,13 +357,13 @@ export const ChatRowView = memo(function ChatRowView({
         icon: <Copy size={14} aria-hidden />,
         run: () => void duplicateChat(row),
       },
-      ...(row.lastSeq >= 0 && (row.lastMessageSeq ?? row.lastSeq) <= row.lastReadSeq
+      ...(row.lastMessageSeq !== undefined && !isUnread(row)
         ? [
             {
               id: 'mark-unread',
               label: 'Mark as unread',
               icon: <MailOpen size={14} aria-hidden />,
-              run: () => useChatStore.getState().markUnread(row.chatId),
+              run: () => void setChatsRead([row.chatId], false),
             },
           ]
         : []),

@@ -3,7 +3,6 @@
 // NO FALLBACK: a failed load leaves `error` set for the bell to show, rather
 // than presenting an empty list as the truth.
 
-import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api, type NotificationEntry } from '../api/rest.js';
 
@@ -36,36 +35,3 @@ export const useNotificationsStore = create<NotificationsState>((set) => ({
     }
   },
 }));
-
-/** True when the chat has at least one unread agent notification (spec/09 § bell). */
-export function useChatHasUnread(chatId: string): boolean {
-  return useNotificationsStore((s) =>
-    s.items.some((n) => n.chatId === chatId && n.readAt === null),
-  );
-}
-
-/**
- * Looking at a chat reads its notifications (spec/09 § bell): while `chatId`
- * is on screen, any unread entry for it — already there or arriving live — is
- * marked read.
- */
-export function useMarkChatNotificationsRead(chatId: string): void {
-  const ids = useNotificationsStore((s) =>
-    s.items
-      .filter((n) => n.chatId === chatId && n.readAt === null)
-      .map((n) => n.id)
-      .join(','),
-  );
-  useEffect(() => {
-    if (ids === '') return;
-    // A chat open in a hidden window is not being looked at: the entry stays
-    // unread (and the row keeps its dot) until the window is back on screen.
-    const mark = (): void => {
-      if (document.hidden) return;
-      void useNotificationsStore.getState().markRead({ ids: ids.split(',') });
-    };
-    mark();
-    document.addEventListener('visibilitychange', mark);
-    return () => document.removeEventListener('visibilitychange', mark);
-  }, [ids]);
-}

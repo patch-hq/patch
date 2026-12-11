@@ -26,7 +26,8 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: 1,
     lastSeq: 5,
-    lastReadSeq: 1,
+    lastMessageSeq: 5,
+    readSeq: 1,
     pendingPermissions: [],
     ...over,
   } as ChatRow;
@@ -43,7 +44,7 @@ describe('awaitsReply', () => {
     expect(awaitsReply(row({ chatId: 'thread_manager' }))).toBe(false);
   });
   it('skips a chat already read', () => {
-    expect(awaitsReply(row({ lastReadSeq: 5 }))).toBe(false);
+    expect(awaitsReply(row({ readSeq: 5 }))).toBe(false);
   });
   it('skips a chat still working, archived or hidden', () => {
     expect(awaitsReply(row({ chatStatus: { state: 'running', since: 0 } }))).toBe(false);
@@ -64,7 +65,7 @@ describe('awaitsReply', () => {
     expect(
       awaitsReply(
         row({
-          lastReadSeq: 5,
+          readSeq: 5,
           statusKind: 'question',
           statusDeclared: true,
           chatStatus: { state: 'waiting_for_user', since: 0 },
@@ -92,22 +93,22 @@ describe('triageQueue', () => {
     expect(q2.map((r) => r.chatId)).toEqual(['a', 'b', 'c']);
   });
   it('drops an answered chat until newer output arrives', () => {
-    const chats = byId(row({ chatId: 'a', lastSeq: 5 }));
+    const chats = byId(row({ chatId: 'a', lastSeq: 5, lastMessageSeq: 5 }));
     expect(triageQueue(chats, { a: 5 })).toEqual([]);
-    const again = byId(row({ chatId: 'a', lastSeq: 9 }));
+    const again = byId(row({ chatId: 'a', lastSeq: 9, lastMessageSeq: 9 }));
     expect(triageQueue(again, { a: 5 }).map((r) => r.chatId)).toEqual(['a']);
   });
 });
 
 describe('triageQueue — cards already on the page', () => {
   it('keeps a shown chat once it has been read (opened beside the list to read it)', () => {
-    const read = byId(row({ chatId: 'a', lastReadSeq: 5 }));
+    const read = byId(row({ chatId: 'a', readSeq: 5 }));
     expect(triageQueue(read, {})).toEqual([]);
     expect(triageQueue(read, {}, new Set(['a'])).map((r) => r.chatId)).toEqual(['a']);
   });
   it('lets a shown chat go once it is running again, handled, hidden or archived', () => {
     const shown = new Set(['a']);
-    const running = { chatStatus: { state: 'running' as const, since: 0 }, lastReadSeq: 5 };
+    const running = { chatStatus: { state: 'running' as const, since: 0 }, readSeq: 5 };
     expect(triageQueue(byId(row({ chatId: 'a', ...running })), {}, shown)).toEqual([]);
     expect(triageQueue(byId(row({ chatId: 'a' })), { a: 5 }, shown)).toEqual([]);
     expect(triageQueue(byId(row({ chatId: 'a', hidden: true })), {}, shown)).toEqual([]);

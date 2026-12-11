@@ -1,3 +1,4 @@
+import { deriveBadge } from '@patch/wire';
 // What the window shows about Patch outside the page itself: the browser tab
 // (title and favicon) and, on the desktop app, the menu-bar (tray) icon.
 //
@@ -13,7 +14,7 @@
 // A call outranks working: it is what holds the microphone.
 
 import { useEffect } from 'react';
-import { deriveBadge, useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { useVoiceStore, type VoiceCallState } from '../stores/voiceStore.js';
 import { deriveChatTitle } from './chatTitle.js';
 import { endVoiceCall } from './voiceController.js';

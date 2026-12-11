@@ -1,9 +1,10 @@
+import { deriveBadge } from '@patch/wire';
 // spec/05 § Chat status — the surface stores the server's status with its copy
 // of the chat and shows it. Sending, a tool call or a permission card never
 // makes it assume one; the badge moves only when the server says so.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useChatStore, deriveBadge } from '../stores/chatStore.js';
+import { useChatStore } from '../stores/chatStore.js';
 
 const state = (s: string, lastUpdated = 9e12) => ({
   type: 'chat.state' as const,
