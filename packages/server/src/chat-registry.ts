@@ -269,6 +269,12 @@ export interface ChatSummary {
   feedPos?: number;
 }
 
+/** The account's read marks as the registry needs them (`read-marks.ts`). */
+export interface ReadMarkLookup {
+  get(chatId: string): number;
+  forget(chatId: string): void;
+}
+
 export interface ChatRegistryOptions {
   logger?: Pick<Logger, 'warn'>;
   /** Injectable clock — snooze filtering compares `snoozedUntil` against it. */
@@ -341,6 +347,8 @@ export class ChatRegistry {
   private owed: (chatId: string) => boolean = () => false;
   /** Each account's state, as the shared settings hold it (spec/10 § Account states). */
   private accountState: AccountStateLookup = () => undefined;
+  /** The account's read mark per chat, which is the server's and never a host's. */
+  private readMarks: ReadMarkLookup | null = null;
   /** Told of every status change a fact made that no host `chat.state` carries. */
   private readonly statusListeners = new Set<(event: ChatStateEvent) => void>();
   /** The latest turn details each chat's host reported, carried on the server's own frames. */
@@ -591,6 +599,24 @@ export class ChatRegistry {
   /** Work the server itself holds for a chat keeps it running between turns. */
   setOwedWork(owed: (chatId: string) => boolean): void {
     this.owed = owed;
+  }
+
+  setReadMarks(marks: ReadMarkLookup): void {
+    this.readMarks = marks;
+  }
+
+  /** The row as a surface reads it over REST: with the account's read mark. */
+  withReadSeq(row: ChatSummary): ChatSummary & { readSeq?: number } {
+    return this.readMarks ? { ...row, readSeq: this.readMarks.get(row.chatId) } : row;
+  }
+
+  /** A chat's read mark moved: its row changed, so the account feed carries it. */
+  readMarkChanged(chatIds: readonly string[]): void {
+    for (const id of chatIds) {
+      const row = this.chats.get(id);
+      if (row) this.chats.set(id, { ...row, feedPos: ++this.feedCounter });
+    }
+    this.markDirty();
   }
 
   /** Where account states come from: a chat stopped on a limit or a sign-in reads its status from the account it ran on. */
@@ -878,6 +904,7 @@ export class ChatRegistry {
       // Spawn-time errors mean the chat never came into existence — clear
       // any phantom row and forget the spawn marker.
       if (SPAWN_TIME_ERROR_CODES.has(event.error.code)) {
+        this.readMarks?.forget(event.chatId);
         this.chats.delete(event.chatId);
         this.spawnedSet.delete(event.chatId);
         this.facts.delete(event.chatId);
@@ -899,6 +926,10 @@ export class ChatRegistry {
       this.chats.set(c.chatId, c);
     }
     this.markDirty();
+  }
+
+  ids(): IterableIterator<string> {
+    return this.chats.keys();
   }
 
   get(chatId: string): ChatSummary | undefined {
@@ -1101,6 +1132,7 @@ export class ChatRegistry {
         : {}),
       ...((next.lastSeq ?? 0) > 0 ? { lastSeq: next.lastSeq } : {}),
       ...(next.lastMessageSeq !== undefined ? { lastMessageSeq: next.lastMessageSeq } : {}),
+      ...(this.readMarks ? { readSeq: this.readMarks.get(next.chatId) } : {}),
       // `folder` on the wire is min(1); a spawned chat always has one, but guard
       // against an empty mirror value so `decode()` never rejects the frame.
       ...(next.folder ? { folder: next.folder } : {}),
@@ -1209,6 +1241,7 @@ export class ChatRegistry {
   remove(chatId: string): void {
     const localId = this.chats.get(chatId)?.spawnLocalId;
     if (localId !== undefined) this.spawnLocalIds.delete(localId);
+    this.readMarks?.forget(chatId);
     this.chats.delete(chatId);
     this.spawnedSet.delete(chatId);
     this.facts.delete(chatId);

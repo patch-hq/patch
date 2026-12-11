@@ -185,6 +185,15 @@ export interface BulkTotalMismatch {
   total: number;
 }
 
+/**
+ * `POST /api/chats/read` and `POST /api/chats/unread` (spec/05 § Chat status):
+ * set the account's read mark on the chats named by id or matched by a query.
+ * The server takes the mark from its own newest agent message, never from the
+ * caller. Answers `BulkResponse`, or 409 `BulkTotalMismatch` for a query target.
+ */
+export const ReadMarkRequest = z.object({ target: BulkTarget }).strict();
+export type ReadMarkRequest = z.infer<typeof ReadMarkRequest>;
+
 /** Canonical form of a query: the same description always yields the same string. */
 export function canonicalQuery(q: ChatQuery): string {
   const sorted = (v: unknown): unknown =>

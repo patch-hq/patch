@@ -5,6 +5,9 @@ import { registerChatContinueRoutes } from '../chat-continue-routes.js';
 import { registerChatQueryRoutes } from '../chat-query-routes.js';
 import { registerChatRoutes } from '../chat-routes.js';
 import { registerChatSearchRoutes } from '../chat-search-routes.js';
+import { sendExpoData } from '../notifications/expo.js';
+import { startReadMarkPush } from '../read-marks-push.js';
+import { registerReadMarkRoutes } from '../read-marks-routes.js';
 import { registerLinkPreviewRoutes } from '../link-preview-routes.js';
 import { registerLinkSummaryRoutes } from '../link-summary-routes.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
@@ -57,6 +60,24 @@ export function buildChatsArea(
     attachmentsDir: drafts.attachmentsDir,
   });
   chatRegistry.onSectionsMoved((count) => void hub.sendToAll({ type: 'chats.moved', count }));
+  registerReadMarkRoutes(app, {
+    registry,
+    chatRegistry,
+    chatLogStore,
+    readMarks: core.readMarks,
+    notificationLog: core.notificationLog,
+  });
+  // A read on one surface wakes the phones that did not make it, so a put-away phone's list and ready chip follow.
+  const stopReadMarkPush = startReadMarkPush({
+    readMarks: core.readMarks,
+    phones: () => {
+      const account = registry.getAccount();
+      return account ? registry.listPushTokenRecords(account.accountId) : [];
+    },
+    sendData: opts.sendPushData ?? ((tokens, data) => sendExpoData(tokens, data)),
+    logger: log.child({ component: 'read-marks' }),
+  });
+  app.addHook('onClose', async () => stopReadMarkPush());
   registerChatSearchRoutes(app, {
     logger: log.child({ component: 'chat-search-routes' }),
     registry,

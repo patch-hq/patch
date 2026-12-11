@@ -53,6 +53,7 @@ Surfaces read only from the server's record (`01-server.md`). Opening a chat nev
 
 The server decides each chat's status; the statuses and their allowed transitions are listed in `12-error-and-offline.md` § Chat status. A surface displays the status the server sends and stores it with its copy of the chat. It never derives a status from transcript events, connection state, timers or its own sends, and never shows an assumed one before the server's arrives. Snoozed, archived, pinned and read are user flags, drawn beside the status and never mixed into it.
 
+- Read is the account's one mark per chat, `readSeq`: the highest agent-message seq read. The server sets it from its own newest agent message, never from what a surface has loaded, when any surface reads or unreads a chat (`POST /api/chats/read`, `/unread`, by id or query) and when a notification is logged for the chat. It travels on the chat's `chat.state` and every chat row, so every surface, a put-away phone included (by data push), shows the same unread. A chat is unread when its newest agent message is past its mark. The first start marks every chat read.
 - Failed carries Continue and Retry on its newest turn (`12-error-and-offline.md` § A turn that did not finish).
 - Waiting for sign-in carries a Sign in action, which works from every surface, including the device-code flow (`10-auth.md` § Signing in).
 - Paused until a reset names the reset time and the behaviour the user chose for limits (`10-auth.md` § Limits).
