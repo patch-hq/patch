@@ -190,9 +190,13 @@ describe('Host ChatRunner', () => {
 
     const deltas = events.filter(
       (e) => e.type === 'chat.message_delta' && (e as { chatId: string }).chatId === chatId,
-    ) as unknown as Array<{ delta: string; messageSeq: number }>;
-    // Three progressive chunks fanned out, in order.
-    expect(deltas.map((d) => d.delta)).toEqual(['The ', 'cat ', 'sat.']);
+    ) as unknown as Array<{ delta: string; messageSeq: number; offset: number }>;
+    // Three progressive chunks fanned out, in order, each saying where it starts.
+    expect(deltas.map((d) => [d.delta, d.offset])).toEqual([
+      ['The ', 0],
+      ['cat ', 4],
+      ['sat.', 8],
+    ]);
     // All reference the SAME reserved messageSeq (seq 1 here — seq 0 is the
     // user turn), which is the seq the finalising chat.message carries.
     expect(deltas.every((d) => d.messageSeq === 1)).toBe(true);

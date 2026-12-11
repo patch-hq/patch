@@ -1221,10 +1221,10 @@ export type ChatInputAckEvent = z.infer<typeof ChatInputAckEvent>;
  * SDK is driven with `includePartialMessages`, so chat text arrives as a
  * stream of token/chunk deltas before the turn's final `chat.message`).
  *
- * Mirrors the audio partial pattern (`audio.transcript_partial`): it is a
- * TRANSIENT live event and is NOT persisted / NOT replayed. The durable
- * record of the turn is the final `chat.message` (same `seq` as `messageSeq`
- * here), which is what history reads and `patch_history` return. A surface
+ * Not persisted: the durable record of the turn is the final `chat.message`
+ * (same `seq` as `messageSeq` here), which is what history reads and
+ * `patch_history` return. The server holds the reply so far until then and
+ * sends it to a surface that starts watching the chat mid-reply. A surface
  * accumulates `delta`s keyed by `messageSeq` to render the reply progressively,
  * then the matching `chat.message` arrives carrying the complete text and
  * supersedes the accumulator. Carries no own `seq` (not a replayable stream
@@ -1238,6 +1238,12 @@ export const ChatMessageDeltaEvent = z
     messageSeq: z.number().int().nonnegative(),
     /** Incremental text chunk to append to the accumulator for `messageSeq`. */
     delta: z.string(),
+    /**
+     * Where `delta` starts in the reply, in UTF-16 code units: the accumulator keeps its first
+     * `offset` units and `delta` replaces the rest. The server sends a page that starts watching
+     * mid-reply the whole reply so far at offset 0. Absent from hosts that predate it: append.
+     */
+    offset: z.number().int().nonnegative().optional(),
     ...forSurfaceIdField,
   })
   .strict();

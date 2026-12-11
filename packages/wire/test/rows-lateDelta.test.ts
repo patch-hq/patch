@@ -19,4 +19,15 @@ describe('rows fold — late message_delta', () => {
       [6, 'second block', false],
     ]);
   });
+
+  it('a delta replaces the reply from its offset, so the reply so far sent on reconnect is not doubled', () => {
+    const entries = fold([
+      { type: 'chat.message_delta', chatId: 'c', messageSeq: 6, delta: 'On Wickes', offset: 0 },
+      { type: 'chat.message_delta', chatId: 'c', messageSeq: 6, delta: 'On Wickes and', offset: 0 },
+      { type: 'chat.message_delta', chatId: 'c', messageSeq: 6, delta: ' B&Q', offset: 13 },
+    ]);
+    expect(entries.map((e) => [e.seq, e.content, e.streaming === true])).toEqual([
+      [6, 'On Wickes and B&Q', true],
+    ]);
+  });
 });
