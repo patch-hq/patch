@@ -1,11 +1,10 @@
-// `AskUserQuestion` argument parsing (spec/15 § Chat detail). NO FALLBACK: a
-// shape that is not the tool's own is rejected outright rather than
-// half-rendered, because a question the user answers against the wrong
-// options is worse than one the card refuses to draw. Mirrors
-// `packages/web/src/__tests__/askUserQuestion.test.ts`.
+// `AskUserQuestion` argument parsing (spec/14 § Main chat panel — Question
+// prompts). NO FALLBACK: a shape that is not the tool's own is rejected
+// outright rather than half-rendered, because a question the user answers
+// against the wrong options is worse than one the card refuses to draw.
 
 import { describe, it, expect } from 'vitest';
-import { joinAnswer, parseAskUserQuestion, parseStoredAnswer } from '../src/lib/askUserQuestion';
+import { joinAnswer, parseAskUserQuestion, parseStoredAnswer } from '../src/ask-user-question.js';
 
 const good = {
   questions: [
@@ -108,17 +107,21 @@ describe('parseStoredAnswer', () => {
     });
   });
 
+  it('splits a single-select answer into its option plus the text added to it', () => {
+    const opts = [
+      { label: 'date-fns', description: '' },
+      { label: 'Luxon', description: '' },
+    ];
+    expect(parseStoredAnswer('Luxon, also Temporal', opts, false)).toEqual({
+      picked: ['Luxon'],
+      other: 'also Temporal',
+    });
+  });
+
   it('treats a single-select answer matching no option as free-text Other', () => {
     expect(parseStoredAnswer('Temporal', dateFnsOrLuxon, false)).toEqual({
       picked: [],
       other: 'Temporal',
-    });
-  });
-
-  it('reads a single-select "Label, extra text" answer as the option plus its comment (as web)', () => {
-    expect(parseStoredAnswer('Luxon, but later', dateFnsOrLuxon, false)).toEqual({
-      picked: ['Luxon'],
-      other: 'but later',
     });
   });
 
@@ -137,6 +140,13 @@ describe('parseStoredAnswer', () => {
     expect(parseStoredAnswer('Search, once it ships', searchOrSync, true)).toEqual({
       picked: ['Search'],
       other: 'once it ships',
+    });
+  });
+
+  it('treats a multiSelect answer of Other alone as free-text with no options picked', () => {
+    expect(parseStoredAnswer('Temporal', searchOrSync, true)).toEqual({
+      picked: [],
+      other: 'Temporal',
     });
   });
 });

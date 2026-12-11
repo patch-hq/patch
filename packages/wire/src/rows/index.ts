@@ -27,7 +27,7 @@ export {
   type Applied,
   type RowsState,
 } from './state.js';
-export { pageAttempts } from './attempts.js';
+export { liveAttemptSelection, pageAttempts, type AttemptSelection } from './attempts.js';
 export {
   editTimeline,
   entriesOf,

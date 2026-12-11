@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { branchPointsOf } from '../src/lib/branchPoints';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { branchPointsOf, type TimelineBranchEntry } from '../src/branch-points.js';
 
 const msg = (
   seq: number,
   role: 'user' | 'assistant',
-  extra: Partial<ChatEventEntry> = {},
-): ChatEventEntry => ({ seq, kind: 'message', role, content: `m${seq}`, at: 0, ...extra });
+  extra: Partial<TimelineBranchEntry> = {},
+): TimelineBranchEntry => ({ seq, kind: 'message', role, ...extra });
 
 describe('branchPointsOf (spec/04 § Forking)', () => {
   it('offers edit and side thread where the entries carry provider ids', () => {

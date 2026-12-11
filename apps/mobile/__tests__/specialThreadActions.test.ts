@@ -9,17 +9,21 @@
 
 import { describe, it, expect } from 'vitest';
 import { SPECIAL_THREAD_IDS, isReservedSpecialThread } from '@patch/wire';
-import { chatKebabItems } from '../src/lib/chatActions';
+import { chatKebabItems as kebabItems } from '../src/lib/chatActions';
+
+type KebabState = Parameters<typeof kebabItems>[1];
+const chatKebabItems = (chatId: string, state: KebabState): string[] =>
+  kebabItems(chatId, state).map((i) => i.label);
 
 const LIFECYCLE = [
   'Pin chat',
   'Unpin chat',
-  'Snooze chat',
-  'Unsnooze chat',
+  'Snooze…',
+  'Unsnooze',
   'Archive chat',
   'Unarchive chat',
   'Move to…',
-  'Delete chat',
+  'Delete',
 ];
 
 describe('mobile special-thread action policy', () => {

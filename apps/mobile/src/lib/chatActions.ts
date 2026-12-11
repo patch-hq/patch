@@ -1,19 +1,8 @@
-// Pure derivation of the chat-detail ⋯ menu (spec/15 § Chat detail), in
-// parity with desktop's header actions (packages/web/src/components/
-// ChatHeader.tsx): New chat, Call, Tools, Show (a hidden chat), Pin, Snooze,
-// Archive, Disable, and Delete last. Each item appears only where it applies:
-//
-// - Manager occupy fixed slots, so they cannot be pinned,
-//   snoozed, archived or deleted — but they CAN be turned off (Disable, spec/06
-//   § Disabled) or have their session rotated (Clear context, spec/06 §
-//   Session rotation), and still start a new chat.
-// - The read-only mirror (Speakers) has no call and nothing a tool
-//   switch could gate, so it drops Call and Tools too.
-//
-// The raw wire event log is NOT reachable from the chat view — it is a
-// developer surface available via the CLI (`patch history` / `patch doctor`).
+// The chat-detail ⋯ menu (spec/15 § Chat detail): the mobile-only items (New
+// chat, read aloud, Call, Documents) around the shared chat menu from
+// @patch/wire, which decides what applies to a given chat.
 
-import { SPECIAL_THREAD_IDS, isReservedSpecialThread } from '@patch/wire';
+import { chatMenuItems, type ChatMenuItemId } from '@patch/wire';
 
 interface ChatMenuState {
   pinned: boolean;
@@ -39,28 +28,54 @@ interface ChatMenuState {
   readRate?: number;
 }
 
-/** Label prefix of the read-aloud speed item; the speed follows it. */
-export const READ_SPEED_PREFIX = 'Reading speed ';
+/** The shared menu items the mobile header can carry out; the rest wait on their handlers. */
+const HANDLED: ReadonlySet<ChatMenuItemId> = new Set([
+  'tools',
+  'wake',
+  'tasks',
+  'disable',
+  'clear-context',
+  'pin',
+  'snooze',
+  'show',
+  'archive',
+  'move',
+  'delete',
+]);
 
-export function chatKebabItems(chatId: string, state: ChatMenuState): string[] {
-  const items = ['New chat', state.readAll ? 'Stop reading everything' : 'Read everything aloud'];
-  if (state.readRate !== undefined) items.push(`${READ_SPEED_PREFIX}${state.readRate}×`);
-  items.push('Call', 'Tools', 'Documents');
-  if (state.noTasks) items.push('Add tasks');
-  items.push('Loop or wake…');
-  if (isReservedSpecialThread(chatId)) {
-    // The Manager's on/off is the Auto manager toggle at the top of its chat.
-    if (chatId !== SPECIAL_THREAD_IDS.manager) items.push(state.disabled ? 'Enable' : 'Disable');
-    items.push('Clear context');
-    return items;
+export interface KebabItem {
+  id: string;
+  label: string;
+}
+
+/** The speed item's label; its id is `read-speed`. */
+const readSpeed = (rate: number): string => `Reading speed ${rate}×`;
+
+export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[] {
+  const items: KebabItem[] = [
+    { id: 'new-chat', label: 'New chat' },
+    {
+      id: 'read-all',
+      label: state.readAll ? 'Stop reading everything' : 'Read everything aloud',
+    },
+  ];
+  if (state.readRate !== undefined) {
+    items.push({ id: 'read-speed', label: readSpeed(state.readRate) });
   }
-  if (state.hidden) items.push('Show chat');
-  items.push(
-    state.pinned ? 'Unpin chat' : 'Pin chat',
-    state.snoozed ? 'Unsnooze chat' : 'Snooze chat',
-    state.archived ? 'Unarchive chat' : 'Archive chat',
-    'Move to…',
-    'Delete chat',
-  );
+  items.push({ id: 'call', label: 'Call' });
+  for (const item of chatMenuItems(chatId, {
+    pinned: state.pinned,
+    snoozed: state.snoozed,
+    hidden: state.hidden,
+    archived: state.archived,
+    active: !state.archived,
+    disabled: state.disabled,
+    noTasks: state.noTasks ?? false,
+    hasThreads: false,
+  })) {
+    if (!HANDLED.has(item.id)) continue;
+    items.push(item);
+    if (item.id === 'tools') items.push({ id: 'documents', label: 'Documents' });
+  }
   return items;
 }

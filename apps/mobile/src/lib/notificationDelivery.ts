@@ -9,8 +9,7 @@
 // because a widget redraw never carried one; every notification here already
 // has its `requestId` on the push's own `data`, so there is nothing to
 // discover and the two call shapes diverge enough that sharing would mean a
-// parameter neither caller needs. Same convention as `askUserQuestion.ts`'s
-// comment: deliberately duplicated rather than shared.
+// parameter neither caller needs.
 
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { deviceIdentity } from './deviceIdentity';

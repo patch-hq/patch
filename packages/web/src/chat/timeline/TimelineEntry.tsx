@@ -1,14 +1,18 @@
 import type { JSX } from 'react';
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
-import { isTransientChatError, isTurnFailureCode, parseChatSend } from '@patch/wire';
+import {
+  isTransientChatError,
+  isTurnFailureCode,
+  parseChatSend,
+  ASK_USER_QUESTION,
+} from '@patch/wire';
 import { jobSpawnLine } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
 import { TurnFailure } from './TurnFailure.js';
 import type { ChatEventEntry, VoiceHandoffView } from '../../stores/chatStore.js';
 import { VoiceHandoffRow } from '../../components/VoiceHandoffRow.js';
-import { ASK_USER_QUESTION } from '../../lib/askUserQuestion.js';
 import { QuestionCard } from '../../components/QuestionCard.js';
 import { ArtifactCard } from './MessageAttachments.js';
 import { MessageEntry } from './MessageEntry.js';

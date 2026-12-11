@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatEventEntry } from '../stores/chatStore.js';
-import { liveAttemptSelection } from './turnAttempts.js';
+import { liveAttemptSelection } from '../src/rows/attempts.js';
 
-const user = (seq: number, attempts?: { seq: number; error?: string }[]): ChatEventEntry =>
-  ({
-    kind: 'message',
-    role: 'user',
-    seq,
-    content: 'q',
-    ...(attempts ? { attempts } : {}),
-  }) as ChatEventEntry;
-const reply = (seq: number): ChatEventEntry =>
-  ({ kind: 'message', role: 'assistant', seq, content: 'a' }) as ChatEventEntry;
+interface TestEntry {
+  seq: number;
+  attempts?: { seq: number; error?: string }[];
+}
+
+const user = (seq: number, attempts?: { seq: number; error?: string }[]): TestEntry => ({
+  seq,
+  ...(attempts ? { attempts } : {}),
+});
+const reply = (seq: number): TestEntry => ({ seq });
 
 describe('liveAttemptSelection', () => {
   const sel = (idx: number, lastSeq: number) => new Map([[2, { idx, lastSeq }]]);

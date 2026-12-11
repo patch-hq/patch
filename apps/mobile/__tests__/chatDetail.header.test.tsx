@@ -520,13 +520,13 @@ describe('chat-detail — kebab menu', () => {
       'Reading speed 1×',
       'Tools',
       'Documents',
-      'Add tasks',
       'Loop or wake…',
+      'Add tasks',
       'Pin chat',
-      'Snooze chat',
+      'Snooze…',
       'Archive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
   });
 
@@ -647,13 +647,13 @@ describe('chat-detail — kebab menu', () => {
       'Reading speed 1×',
       'Tools',
       'Documents',
-      'Add tasks',
       'Loop or wake…',
+      'Add tasks',
       'Pin chat',
-      'Snooze chat',
+      'Snooze…',
       'Unarchive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
     tapItem(r.root, 'Unarchive chat');
     await Promise.resolve();
@@ -680,8 +680,8 @@ describe('chat-detail — kebab menu', () => {
       'Reading speed 1×',
       'Tools',
       'Documents',
-      'Add tasks',
       'Loop or wake…',
+      'Add tasks',
       'Clear context',
     ]);
   });
@@ -717,15 +717,15 @@ describe('chat-detail — kebab menu', () => {
     expect(routerMock.push).toHaveBeenCalledWith('/new-chat');
   });
 
-  it('opens on tap and Delete chat removes the chat + navigates back', async () => {
+  it('opens on tap and Delete removes the chat + navigates back', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     // AnchoredMenu should now render its items.
-    expect(hasText(r.root, 'Delete chat')).toBe(true);
+    expect(hasText(r.root, 'Delete')).toBe(true);
     const del = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
-      hasText(i, 'Delete chat'),
+      hasText(i, 'Delete'),
     )!;
     del.props.onPress();
     await Promise.resolve();
@@ -774,13 +774,13 @@ describe('chat-detail — kebab menu', () => {
   // Snooze from the chat detail (spec/15 ## Chat detail; spec/04 § Snooze).
   // The kebab hands off to the SAME preset sheet the Chats-tab row tools open,
   // so there is one preset ladder on the phone, not two.
-  it('Snooze chat opens the Snooze sheet without committing anything', async () => {
+  it('Snooze opens the Snooze sheet without committing anything', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     const snooze = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
-      hasText(i, 'Snooze chat'),
+      hasText(i, 'Snooze…'),
     )!;
     snooze.props.onPress();
     expect(apiMocks.snoozeChat).not.toHaveBeenCalled();
@@ -793,14 +793,14 @@ describe('chat-detail — kebab menu', () => {
     useSnoozeSheetStore.getState().close();
   });
 
-  it('a snoozed chat offers Unsnooze chat, clearing it in one tap', async () => {
+  it('a snoozed chat offers Unsnooze, clearing it in one tap', async () => {
     seedChat('c1', { snoozedUntil: Date.now() + 60 * 60_000 });
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
-    expect(hasText(r.root, 'Snooze chat')).toBe(false);
+    expect(hasText(r.root, 'Snooze…')).toBe(false);
     const unsnooze = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find(
-      (i) => hasText(i, 'Unsnooze chat'),
+      (i) => hasText(i, 'Unsnooze'),
     )!;
     unsnooze.props.onPress();
     await Promise.resolve();

@@ -20,18 +20,13 @@ import {
   parseAskUserQuestion,
   parseStoredAnswer,
   type AskQuestion,
-} from '../lib/askUserQuestion';
+  count,
+} from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
-import { count } from '@patch/wire';
+import { useNow } from '../lib/useNow';
 
 /** The label of the free-text escape hatch Claude Code always offers. */
 const OTHER = 'Other';
-
-/**
- * How often the countdown ring redraws (mirrors web's `QuestionCard.tsx`).
- * Four times a second reads as movement rather than a ticking clock.
- */
-const COUNTDOWN_TICK_MS = 250;
 
 /** The ring's geometry, in the SVG's own user units. */
 const RING_RADIUS = 9;
@@ -49,29 +44,13 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
  */
 function QuestionCountdown({
   expiry,
-  now,
 }: {
   expiry: { at: number; windowMs: number; paused?: boolean };
-  now(): number;
 }): React.JSX.Element {
   const colors = useTheme();
-  const [remainingMs, setRemainingMs] = useState(() => Math.max(0, expiry.at - now()));
-
-  useEffect(() => {
-    // Paused: the user is in the chat, so the clock is held at a full window.
-    if (expiry.paused) {
-      setRemainingMs(expiry.windowMs);
-      return;
-    }
-    setRemainingMs(Math.max(0, expiry.at - now()));
-    if (expiry.at - now() <= 0) return;
-    const id = setInterval(() => {
-      const left = Math.max(0, expiry.at - now());
-      setRemainingMs(left);
-      if (left === 0) clearInterval(id);
-    }, COUNTDOWN_TICK_MS);
-    return () => clearInterval(id);
-  }, [expiry.at, expiry.windowMs, expiry.paused, now]);
+  const now = useNow();
+  // Paused: the user is in the chat, so the clock is held at a full window.
+  const remainingMs = expiry.paused ? expiry.windowMs : Math.max(0, expiry.at - now);
 
   // A window of zero (a malformed deadline) would be 0/0 — NaN in the dash offset.
   const fraction =
@@ -206,7 +185,7 @@ export function QuestionCard({
         }}
       >
         {entry.permissionExpiry && !entry.permissionResolved ? (
-          <QuestionCountdown expiry={entry.permissionExpiry} now={Date.now} />
+          <QuestionCountdown expiry={entry.permissionExpiry} />
         ) : null}
         <Text testID="question-parse-error" style={{ color: colors.red }}>
           The agent asked a question this app could not read. Cancel it and ask the agent to try
@@ -461,7 +440,7 @@ function QuestionForm({
       }}
     >
       {entry.permissionExpiry && !resolved ? (
-        <QuestionCountdown expiry={entry.permissionExpiry} now={Date.now} />
+        <QuestionCountdown expiry={entry.permissionExpiry} />
       ) : null}
       {questions.map((q) => {
         const selected = resolved

@@ -2,7 +2,7 @@ import React from 'react';
 import type { ChatRow } from '../../stores/types';
 import { type ChatEventEntry, isLocalIdSettled, useChatStore } from '../../stores/chatStore';
 import { NO_TIMELINE } from './shared';
-import { branchPointsOf } from '../../lib/branchPoints';
+import { branchPointsOf } from '@patch/wire';
 import { deriveBadge } from '../../stores/types';
 import { editQueuedMessage, takeSentEdit } from '../../lib/queuedActions';
 import { queueRefusedCopy, errorCopy } from '@patch/wire';

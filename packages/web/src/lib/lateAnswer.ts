@@ -3,7 +3,7 @@
 // The card resolves optimistically on Send; the host then denies it as expired,
 // so the agent never receives it. Rather than lose what the user typed, the
 // surface re-sends it as a normal chat message (the same path as the composer).
-import { ASK_USER_QUESTION, parseAskUserQuestion } from './askUserQuestion.js';
+import { ASK_USER_QUESTION, parseAskUserQuestion } from '@patch/wire';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 
 /**

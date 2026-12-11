@@ -46,7 +46,7 @@ import {
   showHiddenChat,
   toggleArchive,
 } from './ChatLongPressSheet';
-import { chatKebabItems, READ_SPEED_PREFIX } from '../lib/chatActions';
+import { chatKebabItems } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
 import { startCall, startVoiceCall } from '../lib/voiceCall';
@@ -99,10 +99,10 @@ export function ChatActionsMenu({
     readAll,
     readRate,
   });
-  const hasCall = kebab.includes('Call');
+  const hasCall = kebab.some((i) => i.id === 'call');
   const rest = kebab
-    .filter((label) => label !== 'Call')
-    .map((label) => ({ id: label, label, destructive: label === 'Delete chat' }));
+    .filter((i) => i.id !== 'call')
+    .map((i) => ({ ...i, destructive: i.id === 'delete' }));
   const items: AnchoredMenuEntry[] = [
     {
       row: [
@@ -126,7 +126,7 @@ export function ChatActionsMenu({
     { divider: true },
   ];
   if (hasCall) {
-    items.push({ id: 'Call', label: 'Call', icon: Phone, testID: 'call-menu-call' });
+    items.push({ id: 'call', label: 'Call', icon: Phone, testID: 'call-menu-call' });
     if (experimental) {
       items.push(
         { id: 'Video call', label: 'Video call', icon: Video, testID: 'chat-video-call' },
@@ -180,16 +180,14 @@ export function ChatActionsMenu({
 
   // AnchoredMenu dismisses itself before calling this.
   const onSelect = (id: string): void => {
-    if (id.startsWith(READ_SPEED_PREFIX)) {
-      useReadAloud.getState().cycleRate();
-      return;
-    }
     switch (id) {
-      case 'New chat':
+      case 'read-speed':
+        useReadAloud.getState().cycleRate();
+        return;
+      case 'new-chat':
         newChatHere();
         return;
-      case 'Read everything aloud':
-      case 'Stop reading everything':
+      case 'read-all':
         useReadAloud.getState().setReadAll(!readAll);
         return;
       case 'Previous chat':
@@ -198,7 +196,7 @@ export function ChatActionsMenu({
         if (target) router.replace(`/chats/${target}` as Href);
         return;
       }
-      case 'Call':
+      case 'call':
         void startCall(chatId);
         return;
       case 'Video call':
@@ -216,54 +214,53 @@ export function ChatActionsMenu({
       case 'Auto-notify':
         void toggleReach();
         return;
-      case 'Tools':
+      case 'tools':
         router.push(chatToolsRoute(chatId));
         return;
-      case 'Documents':
+      case 'documents':
         router.push(docsRoute(chatId));
         return;
-      case 'Add tasks':
+      case 'tasks':
         useUiStore.getState().setTaskAddChatId(chatId);
         return;
-      case 'Loop or wake…':
+      case 'wake':
         setWakeOpen(true);
         return;
-      case 'Move to…':
+      case 'move':
         router.push(`/chats/${chatId}/move`);
         return;
-      case 'Disable':
-      case 'Enable':
+      case 'disable':
         void toggleDisabled(chatId);
         return;
-      case 'Clear context':
+      case 'clear-context':
         void clearContext(chatId);
         return;
-      case 'Delete chat':
+      case 'delete':
         void api.deleteChat(chatId);
         useChatStore.getState().removeChat(chatId);
         router.back();
         return;
-      case 'Archive chat':
-      case 'Unarchive chat':
+      case 'archive':
         // Archiving takes the chat off the active list, so go back to it, as
         // Delete does; unarchiving keeps the user in the chat just restored.
         if (!row) return;
-        if (id === 'Archive chat') markLeavingForArchive(chatId);
-        toggleArchive(row);
-        if (id === 'Archive chat') router.back();
+        {
+          const archiving = row.status !== 'archived';
+          if (archiving) markLeavingForArchive(chatId);
+          toggleArchive(row);
+          if (archiving) router.back();
+        }
         return;
-      case 'Show chat':
+      case 'show':
         // Showing moves the chat into the active list; the user stays in it.
         showHiddenChat(chatId);
         return;
-      case 'Snooze chat':
-        if (row) showChatSnoozeSheet(row);
+      case 'snooze':
+        if (!row) return;
+        if (isSnoozed(row)) unsnoozeChat(chatId);
+        else showChatSnoozeSheet(row);
         return;
-      case 'Unsnooze chat':
-        unsnoozeChat(chatId);
-        return;
-      case 'Pin chat':
-      case 'Unpin chat': {
+      case 'pin': {
         const pinned = !(row?.pinned ?? false);
         useChatStore.getState().setPinned(chatId, pinned);
         void api.pinChat(chatId, pinned);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ASK_USER_QUESTION } from '../../../lib/askUserQuestion';
+import { ASK_USER_QUESTION } from '@patch/wire';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { NO_TIMELINE, answerInputFocusedRef } from '../shared';

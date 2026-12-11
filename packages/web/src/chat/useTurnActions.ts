@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { errorCopy, modelHasCapability, type AttachmentRef } from '@patch/wire';
 import { api } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
-import { branchPointsOf } from '../lib/branchPoints.js';
+import { branchPointsOf } from '@patch/wire';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import type { OutgoingFile } from '../lib/sendQueue.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';

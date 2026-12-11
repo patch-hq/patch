@@ -1,5 +1,11 @@
-import { entriesOf, pageAttempts, type Row, type RowsState } from '@patch/wire/rows';
-import { liveAttemptSelection, type AttemptSelection } from '../../lib/turnAttempts.js';
+import {
+  entriesOf,
+  liveAttemptSelection,
+  pageAttempts,
+  type AttemptSelection,
+  type Row,
+  type RowsState,
+} from '@patch/wire/rows';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { isRunning, type ChatRow } from '../../stores/types.js';
 

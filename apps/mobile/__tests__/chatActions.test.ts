@@ -5,7 +5,11 @@
 
 import { describe, it, expect } from 'vitest';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { chatKebabItems } from '../src/lib/chatActions';
+import { chatKebabItems as kebabItems } from '../src/lib/chatActions';
+
+type KebabState = Parameters<typeof kebabItems>[1];
+const chatKebabItems = (chatId: string, state: KebabState): string[] =>
+  kebabItems(chatId, state).map((i) => i.label);
 
 const PLAIN = { pinned: false, snoozed: false, archived: false, hidden: false, disabled: false };
 
@@ -25,10 +29,10 @@ describe('chatKebabItems', () => {
       'Documents',
       'Loop or wake…',
       'Pin chat',
-      'Snooze chat',
+      'Snooze…',
       'Archive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
     expect(items).not.toContain('Disable');
   });
@@ -49,10 +53,10 @@ describe('chatKebabItems', () => {
       'Documents',
       'Loop or wake…',
       'Unpin chat',
-      'Unsnooze chat',
+      'Unsnooze',
       'Unarchive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
   });
 
@@ -66,10 +70,10 @@ describe('chatKebabItems', () => {
       'Loop or wake…',
       'Show chat',
       'Pin chat',
-      'Snooze chat',
+      'Snooze…',
       'Archive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
   });
 
