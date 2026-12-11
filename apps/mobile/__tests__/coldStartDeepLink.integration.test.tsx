@@ -21,6 +21,7 @@ import { __setLocalSearchParams } from './stubs/expo-router';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { saveCredential } from '../src/lib/credential';
 import { getWs, resetWs, STORE_BATCH_MS } from '../src/api/ws';
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -108,6 +109,7 @@ describe('cold start from a tapped notification', () => {
       sock.emitMessage(
         JSON.stringify({
           type: 'auth.ok',
+          protocol: WIRE_PROTOCOL_VERSION,
           hosts: [],
           accountId: 'a',
           surfaceId: 's',

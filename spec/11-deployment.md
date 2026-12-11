@@ -543,7 +543,9 @@ Rules.
   Update control when it is not, plus Check now, the auto-update toggle and
   when it last checked. A Versions group states, for the Patch app (desktop
   shell only), the installed version and the latest available one
-  ("Installed 0.1.317 · Latest 0.1.320"); each host row likewise shows its
+  ("Installed 0.1.317 · Latest 0.1.320"); on the phone a This phone row
+  states the bundle it runs, the APK version under it and when that bundle
+  first launched there (its last update); each host row likewise shows its
   installed version and, when it is behind, the latest (the server's version —
   hosts run in lockstep with it). The server's own version is on Settings → Server. The page shows no shas, drift detail or developer
   commands. Patch works out what is behind (hosts, drift, the app, the APK) and

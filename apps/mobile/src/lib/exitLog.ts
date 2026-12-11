@@ -39,6 +39,8 @@ interface Session {
   state: 'active' | 'background';
   build: string;
   updateId: string | null;
+  /** When this build and update first launched on this phone: when it last updated. */
+  runningSince: number;
   /** Set when the session ended for a reason we already know. */
   endedBy?: 'crash' | 'restart' | 'install';
   /** What the app was showing and doing, kept current by the stall watchdog. */
@@ -198,9 +200,18 @@ export function beginSession(
       state: appState === 'active' ? 'active' : 'background',
       build,
       updateId,
+      runningSince:
+        previous && previous.build === build && previous.updateId === updateId
+          ? previous.runningSince
+          : now,
     } satisfies Session),
   );
   return finding;
+}
+
+/** When the running build first launched on this phone, or null before `beginSession`. */
+export function runningSince(): number | null {
+  return readSession()?.runningSince ?? null;
 }
 
 /** Keep the marker current while the app runs. Returns a teardown. */

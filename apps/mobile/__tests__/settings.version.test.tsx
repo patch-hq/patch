@@ -1,8 +1,8 @@
 // Settings → Updates (spec/11 § Mobile OTA, § Version reporting).
 //
 // Check now in the header; a status line (Up to date / Update available / Update
-// ready) with one action; the auto-update toggle; Last checked. No versions are
-// shown. updateCheck is mocked so every render/outcome branch is driven deterministically — their
+// ready) with one action; this phone's and each host's version; the auto-update
+// toggle; Last checked. updateCheck is mocked so every render/outcome branch is driven deterministically — their
 // own logic is covered by their unit tests.
 
 // Pin the timezone so formatWhen's local-time rendering is deterministic
@@ -30,6 +30,7 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
+import { mobileBuildInfo } from '../src/lib/buildInfo';
 import { __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
 import { getLastCheckedAt, runUpdateCheck } from '../src/lib/updateCheck';
@@ -183,6 +184,14 @@ describe('Settings — Updates — page', () => {
     getLastCheckedAtMock.mockReturnValue('2026-07-31T09:00:00.000Z');
     const r = await mount();
     expect(textOf(findHost(r.root, byTestId('update-last-checked')))).toBe('31 Jul 2026, 09:00');
+  });
+
+  it('shows the bundle this phone runs, the app under it and when it last updated', async () => {
+    const r = await mount();
+    const row = textOf(findHost(r.root, byTestId('version-phone-row')));
+    expect(row).toContain('This phone');
+    expect(row).toContain(mobileBuildInfo().version);
+    expect(row).toMatch(/App 0\.3\.3 · Updated \d+ \w{3} \d{4}, \d\d:\d\d/);
   });
 
   it('lists each host with its plain version, but no shas, layers or developer commands', async () => {

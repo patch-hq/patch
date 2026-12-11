@@ -32,6 +32,7 @@ import {
   restartingVersion,
   type WireEvent,
   errorCopy,
+  MIN_SERVER_PROTOCOL,
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
@@ -119,6 +120,36 @@ function onUnreadableFrame(
   });
 }
 
+/**
+ * The protocol an `auth.ok` states when it is below `MIN_SERVER_PROTOCOL`, else
+ * null. Read from the raw frame, before decoding: an older server's messages
+ * are exactly what this app cannot decode (its `settings.changed` lacks fields
+ * this build requires), so the greeting is checked before any of them is read.
+ */
+export function olderServerProtocol(data: string): number | null {
+  if (!data.includes('"auth.ok"')) return null;
+  let frame: { type?: unknown; protocol?: unknown };
+  try {
+    frame = JSON.parse(data) as typeof frame;
+  } catch {
+    return null;
+  }
+  if (frame.type !== 'auth.ok') return null;
+  // A greeting with no protocol predates the field.
+  const protocol = typeof frame.protocol === 'number' ? frame.protocol : 0;
+  return protocol < MIN_SERVER_PROTOCOL ? protocol : null;
+}
+
+let serverTooOldSaid = false;
+function sayServerTooOld(protocol: number): void {
+  console.error(`[ws] server speaks protocol ${protocol}; this app needs ${MIN_SERVER_PROTOCOL}`);
+  if (serverTooOldSaid) return;
+  serverTooOldSaid = true;
+  useUiStore.getState().pushError(errorCopy.title('serverTooOld'), {
+    detail: `This server is older than this app supports (protocol ${protocol}, needs ${MIN_SERVER_PROTOCOL}). Update the Patch server; the app reconnects once it has.`,
+  });
+}
+
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30_000;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
@@ -176,6 +207,8 @@ export class PatchWs {
   private lastInboundAt = 0;
   /** The server's build, from its last `auth.ok`, for saying which side is behind. */
   private serverVersion: string | undefined = undefined;
+  /** This socket's greeting was from a server below `MIN_SERVER_PROTOCOL`: nothing more is read from it. */
+  private serverTooOld = false;
   /** True once the current socket has received a heartbeat ack (arms the watchdog). */
   private pongSupported = false;
   private heartbeatTimer: TimerHandle | null = null;
@@ -525,6 +558,7 @@ export class PatchWs {
     this.history.socketClosed();
     // Nothing is followed on a new socket until `feed.resume` says so.
     this.followed = null;
+    this.serverTooOld = false;
     ws.onopen = (): void => {
       this.clearConnectTimer();
       this.lastInboundAt = Date.now();
@@ -562,9 +596,16 @@ export class PatchWs {
       // A socket already replaced (`reconnectNow`) can still deliver a frame it
       // had in flight. Handling it would answer on the successor, which may
       // still be CONNECTING, and `send` throws INVALID_STATE_ERR (#1951).
-      if (this.ws !== ws) return;
+      if (this.ws !== ws || this.serverTooOld) return;
       this.lastInboundAt = Date.now();
       const data = typeof msg.data === 'string' ? msg.data : '';
+      const olderServer = olderServerProtocol(data);
+      if (olderServer !== null) {
+        this.serverTooOld = true;
+        sayServerTooOld(olderServer);
+        ws.close();
+        return;
+      }
       let result: ReturnType<typeof decodeCompat>;
       try {
         // `decodeCompat`, not `decode`: a phone is the surface most likely to
@@ -633,6 +674,14 @@ export class PatchWs {
         this.endUnauthenticated(
           ev.reason && ev.reason.length > 0 ? ev.reason : 'invalid credential',
         );
+        return;
+      }
+      // The server is too old for this app: nothing here can fix that, so say
+      // it once (sayServerTooOld) and dial slowly until it has been updated.
+      if (this.serverTooOld) {
+        this.clearOutage();
+        usePresenceStore.getState().setConnection('offline');
+        this.scheduleReconnect(TOO_OLD_RETRY_MS);
         return;
       }
       // The hello was refused as too old: update (OTA, else a new APK) rather

@@ -19,6 +19,7 @@ import {
   noteInstallStarting,
   noteIntentionalRestart,
   readExitLog,
+  runningSince,
   setTelemetryEnabled,
   telemetryEnabled,
 } from '../src/lib/exitLog';
@@ -79,6 +80,15 @@ describe('beginSession', () => {
     const found = beginSession();
     expect(found.unexplained).toBe(false);
     expect(readExitLog().map((e) => e.kind)).toEqual(['updated']);
+  });
+
+  it('keeps when the running build first launched until an update replaces it', () => {
+    beginSession(1000);
+    beginSession(2000);
+    expect(runningSince()).toBe(1000);
+    updates.updateId = 'u2';
+    beginSession(3000);
+    expect(runningSince()).toBe(3000);
   });
 });
 
