@@ -216,6 +216,7 @@ function table(d: SharedSettingsDeps): Entry[] {
       ],
     },
     { take: ['toolPromptOverrides'], log: ['tool prompt overrides changed'] },
+    { take: ['promptOverrides'], log: ['prompt overrides changed'] },
     { take: ['smallJobModels'], log: ['small-job models changed', 'smallJobModels'] },
     { always: true, apply: d.applySpeechEngine },
     { take: ['accountStrategy', 'backgroundAccount'] },

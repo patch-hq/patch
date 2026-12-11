@@ -17,14 +17,13 @@ import type { OAuthCheckResult } from './hostOptions.js';
 import type { GoalEvalInput, GoalEvalResult } from './goalEvalTypes.js';
 import { buildPrompt } from './goalPrompt.js';
 import { parseRuling, verdictTool } from './goalVerdictTool.js';
+import type { PromptStore } from './promptStore.js';
 import { sdkCredential, type SdkBackend } from './sdkBackend.js';
 
 /** Abort a hung evaluator call so it never leaks a warm SDK query. The judge reads files over several steps, so it gets minutes. */
 const GOAL_EVAL_TIMEOUT_MS = 180_000;
 
 export interface GoalJudgeSettings {
-  /** Optional extra guidance (Settings → Goals), added on top of the fixed instructions. Empty adds nothing. */
-  guidance: string;
   /** The model that judges every chat, whichever provider the chat runs on. */
   model: string;
 }
@@ -32,6 +31,8 @@ export interface GoalJudgeSettings {
 export interface MakeGoalEvaluatorOptions {
   /** Read per evaluation, so an edit in Settings applies to the next one. Absent means the defaults. */
   settings?: () => GoalJudgeSettings;
+  /** Where the judge's prompts come from; the host's own store unless a test gives one. */
+  prompts?: PromptStore;
   sdkBackend: SdkBackend;
   /** The host's own model-aware OAuth gate (mirrors chatRunner's `resolveOAuth`). */
   resolveOAuth: (model?: string) => OAuthCheckResult | Promise<OAuthCheckResult>;
@@ -47,7 +48,7 @@ export function makeGoalEvaluator(
   opts: MakeGoalEvaluatorOptions,
 ): (input: GoalEvalInput) => Promise<GoalEvalResult | null> {
   return async function evaluateGoal(input: GoalEvalInput): Promise<GoalEvalResult | null> {
-    const judge = opts.settings?.() ?? { guidance: '', model: DEFAULT_GOAL_MODEL };
+    const judge = opts.settings?.() ?? { model: DEFAULT_GOAL_MODEL };
     const model = isEndpointModel(input.chatModel) ? input.chatModel! : judge.model;
     const auth = await opts.resolveOAuth(model);
     if (!auth.ok) {
@@ -59,16 +60,19 @@ export function makeGoalEvaluator(
     }
     const abortController = new AbortController();
     const timer = setTimeout(() => abortController.abort(), GOAL_EVAL_TIMEOUT_MS);
-    const tool = verdictTool({
-      mayAsk: input.mayAsk,
-      ...(input.checkIn && !input.appeal ? { checkIn: true } : {}),
-    });
+    const tool = verdictTool(
+      {
+        mayAsk: input.mayAsk,
+        ...(input.checkIn && !input.appeal ? { checkIn: true } : {}),
+      },
+      opts.prompts,
+    );
     const toolName = `mcp__${tool.server}__${tool.name}`;
     try {
       let given: GoalEvalResult | null = null;
       let gaveOne = false;
       for await (const env of opts.sdkBackend.run({
-        prompt: buildPrompt(input, judge.guidance),
+        prompt: buildPrompt(input, opts.prompts),
         inferenceProfile: input.strictness === 'trust' ? 'classifier' : 'investigator',
         answerTool: tool,
         cwd: input.folder,

@@ -60,6 +60,7 @@ import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createMemorySync, withMemorySync } from './memorySync.js';
 import { createHostSettings } from './hostSettings.js';
+import { hostPromptSource, prompts } from './promptStore.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
@@ -162,6 +163,8 @@ async function startHost(
   const persistedHostState = hostStateStore.get();
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
   const settings = createHostSettings(hostStateStore, config.hostName);
+  // Every prompt Patch sends reads the user's edits from these settings, at send time.
+  prompts.attach(hostPromptSource(settings));
   const accounts = assembleAccounts({
     patchHome: config.patchHome,
     hostId: selfHostId,

@@ -2,6 +2,7 @@
 // table and the context manifest; the entries arrive group by group in part 1.
 
 import { createCatalogue } from './catalogue.js';
+import { GOAL_ENTRIES } from './goal.js';
 import type { PromptEntry } from './types.js';
 
 export * from './types.js';
@@ -9,8 +10,9 @@ export * from './render.js';
 export * from './catalogue.js';
 export * from './legacy.js';
 export * from './context.js';
+export * from './sent.js';
 
-/** Every Patch prompt. Empty until part 1 moves the text in. */
-export const PROMPT_ENTRIES: readonly PromptEntry[] = [];
+/** Every Patch prompt, group by group in the order of the Prompts page. */
+export const PROMPT_ENTRIES: readonly PromptEntry[] = [...GOAL_ENTRIES];
 
 export const PROMPT_CATALOGUE = createCatalogue(PROMPT_ENTRIES);

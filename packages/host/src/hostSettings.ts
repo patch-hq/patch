@@ -32,6 +32,7 @@ const DEFAULTED = [
   'questionExpirySeconds',
   'questionExpiredPrompt',
   'toolPromptOverrides',
+  'promptOverrides',
   'smallJobModels',
   'harnessMemoryEnabled',
   'harnessMcpServers',

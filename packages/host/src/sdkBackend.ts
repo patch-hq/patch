@@ -32,6 +32,7 @@ import { resolveClaudeExecutable } from './claudeExecutable.js';
 import { discoverSkills, skillsReloader } from './projectSkills.js';
 import { McpSupervisor, MCP_START_TIMEOUT_MS, supervisorHooks } from './mcpSupervisor.js';
 import { readSidecar, type DocMode } from './docSidecar.js';
+import { prompts } from './promptStore.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
 import type {
@@ -2350,7 +2351,7 @@ export async function answerToolOptions(tool: AnswerTool | undefined): Promise<P
     ],
   }));
   server.server.setRequestHandler(CallToolRequestSchema, () => ({
-    content: [{ type: 'text' as const, text: 'Recorded. Your answer is complete; stop now.' }],
+    content: [{ type: 'text' as const, text: prompts.text('goal.verdict.ack') }],
   }));
   return {
     allowedTools: [`mcp__${tool.server}__${tool.name}`],

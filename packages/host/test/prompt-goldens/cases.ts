@@ -80,8 +80,9 @@ import {
 } from '../../src/chat/permissionPolicy.js';
 import type { GoalAppeal, GoalEvalInput } from '../../src/goalEvalTypes.js';
 import { buildPrompt as buildGoalDraftPrompt } from '../../src/goalDraft.js';
-import { APPEAL_PROMPT, buildPrompt as buildJudgePrompt, judgeCore } from '../../src/goalPrompt.js';
-import { VERDICT_DEFINITIONS, verdictTool } from '../../src/goalVerdictTool.js';
+import { appealPrompt, buildPrompt as buildJudgePrompt, judgeCore } from '../../src/goalPrompt.js';
+import { verdictDefinitions, verdictTool } from '../../src/goalVerdictTool.js';
+import { PromptStore, prompts as promptStore } from '../../src/promptStore.js';
 import { buildPromptHookQuery } from '../../src/hookCheck.js';
 import { buildBranchSendBackPrompt } from '../../src/branchSendBackGen.js';
 import { buildLinkSummaryPrompt } from '../../src/linkSummary.js';
@@ -116,6 +117,18 @@ import {
 import { getPatchToolsPrompt, toolsPromptForCodex } from '../../src/toolsPrompt.js';
 
 export type Goldens = Record<string, string>;
+
+/** A store whose only edit is the judge's extra guidance, to render the branch that has some. */
+const withGuidance = new PromptStore({
+  overrides: () => ({
+    'goal.judge.guidance': {
+      text: 'Be sceptical about anything the agent says it will do later.',
+      baseHash: 'golden',
+      editedAt: 0,
+    },
+  }),
+  legacy: () => undefined,
+});
 
 const STRICTNESS: readonly GoalStrictness[] = ['trust', 'review', 'full'];
 
@@ -260,14 +273,13 @@ export function buildPromptGoldens(): Goldens {
         strictness: s,
         ...(s === 'trust' ? {} : { historyFile: '/tmp/judge/chat-1.txt' }),
       }),
-      '',
     );
     g[`goal.judge.prompt.${s}.guidance`] = buildJudgePrompt(
       judgeInput({
         strictness: s,
         ...(s === 'trust' ? {} : { historyFile: '/tmp/judge/chat-1.txt' }),
       }),
-      'Be sceptical about anything the agent says it will do later.',
+      withGuidance,
     );
     g[`goal.judge.prompt.${s}.appeal`] = buildJudgePrompt(
       judgeInput({
@@ -276,7 +288,6 @@ export function buildPromptGoldens(): Goldens {
         mayAsk: false,
         ...(s === 'trust' ? {} : { historyFile: '/tmp/judge/chat-1.txt' }),
       }),
-      '',
     );
     g[`goal.judge.prompt.${s}.ask-checkin`] = buildJudgePrompt(
       judgeInput({
@@ -286,7 +297,6 @@ export function buildPromptGoldens(): Goldens {
         current: 1,
         ...(s === 'trust' ? {} : { historyFile: '/tmp/judge/chat-1.txt' }),
       }),
-      '',
     );
     g[`goal.judge.verdict-tool.${s}`] = JSON.stringify(
       verdictTool({ mayAsk: s !== 'trust' }),
@@ -299,9 +309,9 @@ export function buildPromptGoldens(): Goldens {
       2,
     );
   }
-  g['goal.judge.appeal'] = APPEAL_PROMPT;
-  g['goal.judge.verdict-definitions'] = JSON.stringify(VERDICT_DEFINITIONS, null, 2);
-  g['goal.judge.verdict-ack'] = 'Recorded. Your answer is complete; stop now.';
+  g['goal.judge.appeal'] = appealPrompt();
+  g['goal.judge.verdict-definitions'] = JSON.stringify(verdictDefinitions(), null, 2);
+  g['goal.judge.verdict-ack'] = promptStore.text('goal.verdict.ack');
   g['goal.draft'] = buildGoalDraftPrompt({
     chatId: 'chat-1',
     folder: '/work/app',
