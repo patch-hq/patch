@@ -351,6 +351,10 @@ Backing `GET /api/chats/search?q=&limit=&offset=` (`04-chats-and-folders.md` § 
 
 A hit is `{chatId, hostId, name, preview, folder, status, section, pinned, snoozedUntil, snoozeShown?, lastUpdated, jobId, nameMatch, nameHighlights, messageMatches, snippet}`. `section` is one of `manager`, `channels`, `pinned`, `folders`, `snoozed`, `archived`. `snippet` is `null` for a name-only hit, else `{text, highlights, role: 'user'|'assistant', seq, createdAt}`, where `text` is a whitespace-collapsed window of the message with `…` marking a cut end, `seq` is the entry's seq in the record and `createdAt` the time the entry carries (both `null` for a match on the stored preview, `createdAt` also for an entry written without one), and every `highlights` / `nameHighlights` entry is a `[start, end)` character range into its string.
 
+### Server info (surface → server)
+
+`GET /api/server` → `{version, machine, dataDir, dataBytes?}`: the server's own version, the name of the machine it runs on (the name its owner gave it, never the network hostname), the folder holding its data, and that folder's size in bytes. The size is measured without blocking the server and reused for a minute; `dataBytes` is absent when it could not be measured. It backs Settings → Server (`14-design-web.md`, `15-design-mobile.md`). A server that predates it answers 404, and the page says the server is too old to show this.
+
 ### Background task stats (surface ↔ host)
 
 Backing the background task bar (`14-design-web.md` § Main chat panel — Background task bar). Measured on the chat's own host, where the processes are.

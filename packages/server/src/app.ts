@@ -20,6 +20,7 @@ import { buildManagerArea } from './areas/manager.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
+import { buildServerInfoArea } from './areas/server-info.js';
 import { buildUpdatesArea } from './areas/updates.js';
 import { buildVoiceArea } from './areas/voice.js';
 import { buildWebArea } from './areas/web.js';
@@ -218,6 +219,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     downloadsDir: downloads.dir,
   });
   buildUpdatesArea(app, core, { hub, downloads, web });
+  buildServerInfoArea(app, core);
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
   const artifacts = buildArtifactsArea(app, core);
   buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });

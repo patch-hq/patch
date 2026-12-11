@@ -24,6 +24,7 @@ import type {
   TodoItem,
   ToolLogEntry,
   ManagerFinishedStatus,
+  ServerInfo,
 } from '@patch/wire';
 import type { GoalPlan } from '../stores/types.js';
 
@@ -530,6 +531,7 @@ export const api = {
   // "Version & updates" panel — spec/11 § Version reporting.
   // Validated at the boundary: a partial report must reach the panel's error state,
   // not render as "all layers agree".
+  server: () => request<ServerInfo>('/api/server'),
   version: async () => assertVersionReport(await request<unknown>('/api/version')),
   setReleaseChannel: (channel: 'stable' | 'dev') =>
     request<{ channel: 'stable' | 'dev' }>('/api/release-channel', {

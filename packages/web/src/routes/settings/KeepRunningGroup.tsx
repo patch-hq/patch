@@ -10,7 +10,6 @@ import { Group, Row } from './ui.js';
 
 export function KeepRunningGroup(): JSX.Element | null {
   const bridge = getDesktopBridge()?.keepRunning;
-  const server = getDesktopBridge()?.localServer;
   const [state, setState] = useState<KeepRunningState | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -52,24 +51,6 @@ export function KeepRunningGroup(): JSX.Element | null {
           onChange={(v) => set({ keepAwake: v })}
         />
       </Row>
-      {server ? (
-        <Row
-          title="Stop Patch running in the background"
-          sub="Your phone and other devices can still reach this computer after you close the window. This stops that until you open Patch again."
-        >
-          <button
-            type="button"
-            className="set-btn"
-            data-testid="keep-running-server-off"
-            onClick={() => {
-              setError(null);
-              void server.turnOff().catch((e: Error) => setError(e.message));
-            }}
-          >
-            Stop until reopened
-          </button>
-        </Row>
-      ) : null}
       {error ? (
         <p className="set-error" role="alert">
           {error}

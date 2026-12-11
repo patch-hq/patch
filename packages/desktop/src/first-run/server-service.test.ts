@@ -143,9 +143,6 @@ test('installing registers the agent once, restarts it only when it changed, and
     lc.calls.some((c) => c.startsWith('bootout')) &&
       lc.calls.some((c) => c.startsWith('bootstrap')),
   );
-  lc.calls.length = 0;
-  await svc.turnOff();
-  assert.deepEqual(lc.calls, [`disable ${t}`, `print ${t}`, `bootout ${t}`]);
 });
 
 test('a reinstall does not bootstrap until launchd has finished removing the old agent', async () => {
@@ -203,7 +200,6 @@ function launchdStandIn(
   const children: ChildProcess[] = [];
   const svc: ServiceControl = {
     loaded: async () => children.length > 0,
-    turnOff: async () => undefined,
     setAtLogin: () => undefined,
     install: async () => {
       children.push(

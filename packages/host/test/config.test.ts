@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { join } from 'node:path';
-import { defaultHostName, defaultSocketPath, loadConfig } from '../src/config.js';
+import { defaultSocketPath, loadConfig } from '../src/config.js';
 
 const base: NodeJS.ProcessEnv = {
   PATCH_SERVER_WS_URL: 'ws://server:3000/ws',
@@ -202,22 +202,5 @@ describe('the local control key is not configuration', () => {
       env: { ...base, PATCH_DAEMON_LOCAL_KEY: 'smuggled-in-from-outside' },
     });
     expect('localKey' in cfg).toBe(false);
-  });
-});
-
-describe('defaultHostName (spec/02 § Host identity)', () => {
-  it('a Mac is called what its owner named it, not its numbered network hostname', () => {
-    expect(defaultHostName('darwin', () => "Tom's MacBook Pro\n", 'Toms-MacBook-Pro-7.local')).toBe(
-      "Tom's MacBook Pro",
-    );
-  });
-  it('anywhere else it is the hostname without its domain', () => {
-    expect(defaultHostName('linux', () => 'unused', 'box.example.com')).toBe('box');
-    expect(defaultHostName('linux', () => 'unused', 'ubuntu-4gb-hel1-1')).toBe('ubuntu-4gb-hel1-1');
-  });
-  it('a Mac with no Computer Name set keeps its hostname, minus .local', () => {
-    expect(defaultHostName('darwin', () => '', 'Toms-MacBook-Pro-7.local')).toBe(
-      'Toms-MacBook-Pro-7',
-    );
   });
 });

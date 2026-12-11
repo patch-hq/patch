@@ -49,6 +49,7 @@ const PAGE_TESTID: Record<string, string> = {
   hooks: 'settings-hooks-page',
   computer: 'settings-computer-use',
   activity: 'settings-activity',
+  server: 'settings-server',
   hosts: 'settings-hosts',
   identity: 'settings-identity',
   providers: 'settings-providers',
@@ -86,6 +87,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       .filter((b) => b.getAttribute('data-testid')?.startsWith('settings-nav-'));
     const collapsed = [
       'Providers',
+      'Server',
       'Hosts',
       'Linked devices',
       'Connected services',

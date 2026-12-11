@@ -150,9 +150,11 @@ function renderPage(): QueryClient {
   return qc;
 }
 
-/** Wait for the report itself, not just the page: the server row needs data. */
+/** Wait for the report itself, not just the page: the rows need data. */
 async function loaded(): Promise<void> {
-  await waitFor(() => expect(screen.getByTestId('version-server')).not.toHaveTextContent('—'));
+  await waitFor(() =>
+    expect(screen.getByTestId('version-last-updated')).not.toHaveTextContent('—'),
+  );
 }
 
 beforeEach(() => {
@@ -193,7 +195,7 @@ describe('UpdatesPage', () => {
       await loaded();
       expect(screen.getByTestId('update-status')).toHaveTextContent('Up to date');
       expect(screen.getByTestId('auto-update')).toHaveTextContent(AUTO_ON_HINT);
-      expect(screen.getByTestId('version-server')).toHaveTextContent('0.1.317');
+      expect(screen.queryByTestId('version-server')).toBeNull();
       expect(screen.getByTestId('version-last-updated')).not.toHaveTextContent('—');
       expect(screen.queryByTestId('update-all')).toBeNull();
     });

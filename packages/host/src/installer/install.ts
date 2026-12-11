@@ -6,7 +6,7 @@
 
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { defaultHostName } from '../config.js';
+import { machineName } from '@patch/wire/machine-name';
 import { removeLegacyRuntimes } from '../migrations/legacy.js';
 import { readDaemonKey } from '../registration.js';
 import { currentVersion, versionDir } from '../update/current.js';
@@ -83,7 +83,7 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
     return { code: EXIT.usage };
   }
   const internalToken = args.internalToken ?? stored.internalToken;
-  const host = args.hostName ?? stored.hostName ?? defaultHostName();
+  const host = args.hostName ?? stored.hostName ?? machineName();
   const firstRun =
     args.code !== undefined || !internalToken || readDaemonKey(patchHome) === undefined;
   if (firstRun) {
