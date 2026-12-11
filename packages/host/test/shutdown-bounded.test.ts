@@ -15,7 +15,8 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { runShutdownSteps } from '../src/shutdownSteps.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { createServerLink } from '../src/serverLink.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
@@ -122,7 +123,7 @@ describe('runShutdownSteps', () => {
 
 describe('closing the pieces that wait on outside peers', () => {
   it('the control server closes with a request still open', async () => {
-    const app = await buildControl({});
+    const app = await buildControl(testControlDeps({}));
     app.get('/never', () => new Promise(() => undefined));
     await app.listen({ port: 0, host: '127.0.0.1' });
     const { port } = app.server.address() as AddressInfo;

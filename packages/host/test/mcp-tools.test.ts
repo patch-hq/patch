@@ -13,7 +13,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
 import { DEFAULT_GOAL_CHECK_IN } from '../src/chat/goalRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -49,24 +50,26 @@ describe('patch-tools MCP server — full client round-trip', () => {
   let client: any;
 
   beforeAll(async () => {
-    app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      // patch_peek reads the server's record; stand in for the server here.
-      peekFromServer: async (req) => ({
-        chat_state: { chatId: req.targetChatId, chatStatus: { state: 'idle' } },
-        events: [],
-        truncated: false,
+    app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        // patch_peek reads the server's record; stand in for the server here.
+        peekFromServer: async (req) => ({
+          chat_state: { chatId: req.targetChatId, chatStatus: { state: 'idle' } },
+          events: [],
+          truncated: false,
+        }),
+        historyFromServer: async () => ({ events: [] }),
+        // patch_list_chats lists the server's account-wide list; stand in for it.
+        listAccountChats: async () =>
+          daemon
+            .listAll()
+            .filter((c) => !c.subagent)
+            .map((c) => ({ chatId: c.chatId, hostId: 'd1', name: c.name, folder: c.folder })),
       }),
-      historyFromServer: async () => ({ events: [] }),
-      // patch_list_chats lists the server's account-wide list; stand in for it.
-      listAccountChats: async () =>
-        daemon
-          .listAll()
-          .filter((c) => !c.subagent)
-          .map((c) => ({ chatId: c.chatId, hostId: 'd1', name: c.name, folder: c.folder })),
-    });
+    );
     await app.listen({ path: socketPath });
 
     const server = buildPatchToolsServer({
@@ -468,17 +471,6 @@ describe('patch-tools MCP server — full client round-trip', () => {
     expect(Array.isArray(parsed.events)).toBe(true);
   });
 
-  it('patch_activity surfaces the host 503 as a tool error when activity is not configured', async () => {
-    // This file's shared `buildControl` call (beforeAll) doesn't pass
-    // `getActivity` — the success path is covered end-to-end below, in its
-    // own describe block with a configured one.
-    const res = (await client.callTool({
-      name: 'patch_activity',
-      arguments: { since: 0, until: 1000 },
-    })) as { content: { text: string }[]; isError?: boolean };
-    expect(res.content[0]!.text).toMatch(/activity not configured/i);
-  });
-
   // Every tool above was exercised with its OPTIONAL fields at their default
   // (omitted) — this test flips every one of those `!== undefined` spreads to
   // its TRUE side in one pass, so each tool's mcp.ts wrapper gets both branch
@@ -669,53 +661,55 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
   let client: any;
 
   beforeAll(async () => {
-    app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      getActivity: async (
-        callerChatId,
-        since,
-        until,
-        messagesCursor,
-        limit,
-        includeSessions,
-        sessionsCursor,
-      ) => {
-        calls.push({ callerChatId, since, until, messagesCursor, limit });
-        sessionCalls.push({ includeSessions, sessionsCursor });
-        return {
-          ...(includeSessions || sessionsCursor !== undefined
-            ? {
-                chatSessions: [
-                  {
-                    chatId: 'c2',
-                    chatName: 'bus watch',
-                    hostId: 'd1',
-                    folder: '/tmp/bus',
-                    start: 1_000,
-                    end: 2_000,
-                    durationMs: 1_000,
-                  },
-                ],
-                sessionsTruncated: true,
-                nextSessionsCursor: 1_001,
-              }
-            : {}),
-          messages: [
-            {
-              chatId: 'c2',
-              chatName: 'bus watch',
-              hostId: 'd1',
-              folder: '/tmp/bus',
-              text: 'is it late',
-              ts: 1_500,
-            },
-          ],
-          messagesTruncated: false,
-        };
-      },
-    });
+    app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        getActivity: async (
+          callerChatId,
+          since,
+          until,
+          messagesCursor,
+          limit,
+          includeSessions,
+          sessionsCursor,
+        ) => {
+          calls.push({ callerChatId, since, until, messagesCursor, limit });
+          sessionCalls.push({ includeSessions, sessionsCursor });
+          return {
+            ...(includeSessions || sessionsCursor !== undefined
+              ? {
+                  chatSessions: [
+                    {
+                      chatId: 'c2',
+                      chatName: 'bus watch',
+                      hostId: 'd1',
+                      folder: '/tmp/bus',
+                      start: 1_000,
+                      end: 2_000,
+                      durationMs: 1_000,
+                    },
+                  ],
+                  sessionsTruncated: true,
+                  nextSessionsCursor: 1_001,
+                }
+              : {}),
+            messages: [
+              {
+                chatId: 'c2',
+                chatName: 'bus watch',
+                hostId: 'd1',
+                folder: '/tmp/bus',
+                text: 'is it late',
+                ts: 1_500,
+              },
+            ],
+            messagesTruncated: false,
+          };
+        },
+      }),
+    );
     await app.listen({ path: socketPath });
 
     const server = buildPatchToolsServer({
@@ -835,19 +829,21 @@ describe('patch_search_chats — full MCP round-trip with a configured searchAcc
   let client: any;
 
   beforeAll(async () => {
-    app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs: new MemoryJobsStore(),
-      searchAccountChats: async (callerChatId, query, limit) => {
-        calls.push({ callerChatId, query, limit });
-        return {
-          results: [{ chatId: 'c9', hostId: 'other-host', name: 'Garden', matchedIn: ['name'] }],
-          truncated: false,
-          chatsWithoutLog: 2,
-        };
-      },
-    });
+    app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs: new MemoryJobsStore(),
+        searchAccountChats: async (callerChatId, query, limit) => {
+          calls.push({ callerChatId, query, limit });
+          return {
+            results: [{ chatId: 'c9', hostId: 'other-host', name: 'Garden', matchedIn: ['name'] }],
+            truncated: false,
+            chatsWithoutLog: 2,
+          };
+        },
+      }),
+    );
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
@@ -877,13 +873,23 @@ describe('patch_search_chats — full MCP round-trip with a configured searchAcc
   });
 
   it('surfaces a server failure as an error, never an empty result', async () => {
-    const bare = await buildControl({ localKey: LOCAL_KEY, daemon, jobs: new MemoryJobsStore() });
+    const bare = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs: new MemoryJobsStore(),
+        searchAccountChats: async () => {
+          throw new Error('server unreachable');
+        },
+      }),
+    );
     const r = await bare.inject({
       method: 'GET',
       url: '/internal/search-chats?callerChatId=c&query=x',
       headers: { authorization: `Bearer ${LOCAL_KEY}` },
     });
-    expect(r.statusCode).toBe(503);
+    expect(r.statusCode).toBe(502);
+    expect(r.json().error).toBe('search_unavailable');
     await bare.close();
   });
 });
@@ -906,16 +912,18 @@ describe('timer tools — full MCP round-trip through the shared timers request'
   let client: any;
 
   beforeAll(async () => {
-    app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs: new MemoryJobsStore(),
-      timers: async (req) => {
-        asked.push(req);
-        if (req.timer === 'nope') throw new Error('No timer matches "nope".');
-        return 'done';
-      },
-    });
+    app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs: new MemoryJobsStore(),
+        timers: async (req) => {
+          asked.push(req);
+          if (req.timer === 'nope') throw new Error('No timer matches "nope".');
+          return 'done';
+        },
+      }),
+    );
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
@@ -991,16 +999,18 @@ describe('screen tools — full MCP round-trip through the shared screens reques
   let client: any;
 
   beforeAll(async () => {
-    app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs: new MemoryJobsStore(),
-      screens: async (req) => {
-        asked.push(req);
-        if (req.page === 'nope') throw new Error('No page matches "nope".');
-        return 'done';
-      },
-    });
+    app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs: new MemoryJobsStore(),
+        screens: async (req) => {
+          asked.push(req);
+          if (req.page === 'nope') throw new Error('No page matches "nope".');
+          return 'done';
+        },
+      }),
+    );
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,

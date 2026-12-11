@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -45,7 +46,7 @@ const EMPTY_RESULT = {
 describe('GET /internal/activity', () => {
   it('requires auth', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -59,12 +60,14 @@ describe('GET /internal/activity', () => {
 
   it('rejects a missing since/until/callerChatId as invalid_input', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      getActivity: async () => EMPTY_RESULT,
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        getActivity: async () => EMPTY_RESULT,
+      }),
+    );
     try {
       const res = await app.inject({ method: 'GET', url: '/internal/activity', headers: AUTH });
       expect(res.statusCode).toBe(400);
@@ -74,46 +77,33 @@ describe('GET /internal/activity', () => {
     }
   });
 
-  it('503s when activity is not configured', async () => {
-    const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/internal/activity?since=0&until=1000&callerChatId=c1',
-        headers: AUTH,
-      });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('forwards since/until/cursors/limit to getActivity and returns its result verbatim', async () => {
     const { daemon, jobs } = setup();
     const calls: unknown[] = [];
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      getActivity: async (callerChatId, since, until, messagesCursor, limit) => {
-        calls.push({ callerChatId, since, until, messagesCursor, limit });
-        return {
-          messages: [
-            {
-              chatId: 'c2',
-              chatName: 'bus watch',
-              hostId: 'd1',
-              folder: '/tmp/x',
-              text: 'hi',
-              ts: 1_500,
-            },
-          ],
-          messagesTruncated: true,
-          nextMessagesCursor: 1_501,
-        };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        getActivity: async (callerChatId, since, until, messagesCursor, limit) => {
+          calls.push({ callerChatId, since, until, messagesCursor, limit });
+          return {
+            messages: [
+              {
+                chatId: 'c2',
+                chatName: 'bus watch',
+                hostId: 'd1',
+                folder: '/tmp/x',
+                text: 'hi',
+                ts: 1_500,
+              },
+            ],
+            messagesTruncated: true,
+            nextMessagesCursor: 1_501,
+          };
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -154,28 +144,30 @@ describe('GET /internal/activity', () => {
   it('forwards includeSessions/sessionsCursor to getActivity and returns the session fields', async () => {
     const { daemon, jobs } = setup();
     const calls: unknown[] = [];
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      getActivity: async (
-        _callerChatId,
-        _since,
-        _until,
-        _messagesCursor,
-        _limit,
-        includeSessions,
-        sessionsCursor,
-      ) => {
-        calls.push({ includeSessions, sessionsCursor });
-        return {
-          ...EMPTY_RESULT,
-          chatSessions: [{ chatId: 'c2', start: 1_000, end: 2_000, durationMs: 1_000 }],
-          sessionsTruncated: true,
-          nextSessionsCursor: 1_001,
-        };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        getActivity: async (
+          _callerChatId,
+          _since,
+          _until,
+          _messagesCursor,
+          _limit,
+          includeSessions,
+          sessionsCursor,
+        ) => {
+          calls.push({ includeSessions, sessionsCursor });
+          return {
+            ...EMPTY_RESULT,
+            chatSessions: [{ chatId: 'c2', start: 1_000, end: 2_000, durationMs: 1_000 }],
+            sessionsTruncated: true,
+            nextSessionsCursor: 1_001,
+          };
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -208,14 +200,16 @@ describe('GET /internal/activity', () => {
 
   it('502s naming the problem when getActivity rejects (e.g. link offline)', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      getActivity: async () => {
-        throw new Error('patch_activity: the server link is offline; cannot read activity');
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        getActivity: async () => {
+          throw new Error('patch_activity: the server link is offline; cannot read activity');
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',

@@ -1,974 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`control route table > a host with nothing wired answers every route the same way 1`] = `
-{
-  "DELETE /internal/jobs/j1": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "GET /accounts": {
-    "body": {
-      "error": "accounts_unavailable",
-      "message": "accounts are not wired on this host",
-    },
-    "status": 503,
-  },
-  "GET /backends": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "GET /chats/folders": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /chats/nope": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /chats/unreadable": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /claude-settings": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "GET /folders": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "GET /host": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "GET /internal/accounts": {
-    "body": {
-      "error": "accounts_unavailable",
-      "message": "accounts are not wired on this host",
-    },
-    "status": 503,
-  },
-  "GET /internal/activity": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "number",
-    "received": "nan",
-    "path": [
-      "since"
-    ],
-    "message": "Expected number, received nan"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "number",
-    "received": "nan",
-    "path": [
-      "until"
-    ],
-    "message": "Expected number, received nan"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "GET /internal/browser/tabs": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/chats": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/delegate": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/diag/link": {
-    "body": {
-      "error": "server link not wired",
-    },
-    "status": 503,
-  },
-  "GET /internal/diag/resume/x": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/files/c1": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/files/c1?path=..%2F..": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/goal": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/history/x": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/jobs": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "GET /internal/jobs/j1/runs": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "GET /internal/jobs/j1/runs?limit=abc": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "GET /internal/jobs/j1/webhooks": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "GET /internal/peek/x": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/search-chats": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "query"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "GET /internal/tool-prompts": {
-    "body": {
-      "error": "tool prompts not wired on this host",
-    },
-    "status": 503,
-  },
-  "GET /internal/watch": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /internal/watch/t1": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: GET /internal/watch/t1",
-    },
-    "status": 404,
-  },
-  "GET /list": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "GET /models": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "GET /server-events": {
-    "body": {
-      "error": "server_events_unavailable",
-      "message": "the server link is not wired on this host",
-    },
-    "status": 503,
-  },
-  "PATCH /internal/jobs/j1 empty": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "PATCH /internal/jobs/j1 junk": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "POST /claude-settings empty": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /claude-settings junk": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /claude-settings/memory/delete empty": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /claude-settings/memory/delete junk": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /clean empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /clean junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /components/install empty": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /components/install junk": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /components/remove empty": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /components/remove junk": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /folders/add empty": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /folders/add junk": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /folders/remove empty": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /folders/remove junk": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /internal/artifact empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/artifact junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/ask_human empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/ask_human junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/ask_human_done empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/ask_human_done junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/browser/handoff empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/browser/handoff junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/call empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/call junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/delegate empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/delegate junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/delegate/send empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/delegate/send junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/delegate/stop empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/delegate/stop junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/diag/drop-link empty": {
-    "body": {
-      "error": "server link not wired",
-    },
-    "status": 503,
-  },
-  "POST /internal/diag/drop-link junk": {
-    "body": {
-      "error": "server link not wired",
-    },
-    "status": 503,
-  },
-  "POST /internal/diag/flood-buffer empty": {
-    "body": {
-      "error": "server link not wired",
-    },
-    "status": 503,
-  },
-  "POST /internal/diag/flood-buffer junk": {
-    "body": {
-      "error": "server link not wired",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/comment empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/comment junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/convert empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/convert junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/export empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/export junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/reply empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/reply junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/suggest empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/doc/suggest junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/end_call empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/end_call junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/goal empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/goal junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/goal/appeal empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/goal/appeal junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/goal/finish empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/goal/finish junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/jobs empty": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "POST /internal/jobs junk": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "POST /internal/jobs/j1/disable empty": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "POST /internal/jobs/j1/disable junk": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "POST /internal/jobs/j1/enable empty": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "POST /internal/jobs/j1/enable junk": {
-    "body": {
-      "error": "jobs not configured",
-    },
-    "status": 503,
-  },
-  "POST /internal/link_file empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/link_file junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/meeting-notes empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/meeting-notes junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/notify empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/notify junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/pad empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/pad junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/phone empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/phone junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/screens empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/screens junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/send-back empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/send-back junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/send-to empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/send-to junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/spawn empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/spawn junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/stop/x empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/stop/x junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/surface empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/surface junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/timers empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/timers junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/view_file empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/view_file junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/wake empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/wake junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/wake/cancel empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/wake/cancel junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/wake/status empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/wake/status junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/watch empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/watch junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/watch/t1/stop empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /internal/watch/t1/stop junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /server-api empty": {
-    "body": {
-      "error": "server_api_unavailable",
-      "message": "the server link is not wired on this host",
-    },
-    "status": 503,
-  },
-  "POST /server-api junk": {
-    "body": {
-      "error": "server_api_unavailable",
-      "message": "the server link is not wired on this host",
-    },
-    "status": 503,
-  },
-  "POST /spawn-chat empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /spawn-chat junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /stop empty": {
-    "body": {
-      "error": "shutdown not wired",
-    },
-    "status": 503,
-  },
-  "POST /stop junk": {
-    "body": {
-      "error": "shutdown not wired",
-    },
-    "status": 503,
-  },
-  "POST /stop-chat empty": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /stop-chat junk": {
-    "body": {
-      "error": "host not initialised",
-    },
-    "status": 503,
-  },
-  "POST /update empty": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "POST /update junk": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
-  },
-  "PUT /accounts/claude/order empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "received": "claude",
-    "code": "invalid_enum_value",
-    "options": [
-      "claude-code",
-      "codex"
-    ],
-    "path": [
-      "backendId"
-    ],
-    "message": "Invalid enum value. Expected 'claude-code' | 'codex', received 'claude'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "PUT /accounts/claude/order junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "received": "claude",
-    "code": "invalid_enum_value",
-    "options": [
-      "claude-code",
-      "codex"
-    ],
-    "path": [
-      "backendId"
-    ],
-    "message": "Invalid enum value. Expected 'claude-code' | 'codex', received 'claude'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "PUT /accounts/claude/strategy empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "received": "claude",
-    "code": "invalid_enum_value",
-    "options": [
-      "claude-code",
-      "codex"
-    ],
-    "path": [
-      "backendId"
-    ],
-    "message": "Invalid enum value. Expected 'claude-code' | 'codex', received 'claude'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "PUT /accounts/claude/strategy junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "received": "claude",
-    "code": "invalid_enum_value",
-    "options": [
-      "claude-code",
-      "codex"
-    ],
-    "path": [
-      "backendId"
-    ],
-    "message": "Invalid enum value. Expected 'claude-code' | 'codex', received 'claude'"
-  }
-]",
-    },
-    "status": 400,
-  },
-}
-`;
-
-exports[`control route table > a host with only a daemon answers every route the same way 1`] = `
+exports[`control route table > a wired host answers every route the same way 1`] = `
 {
   "DELETE /internal/jobs/j1": {
     "body": {
@@ -978,16 +10,16 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "GET /accounts": {
     "body": {
-      "error": "accounts_unavailable",
-      "message": "accounts are not wired on this host",
+      "accounts": [],
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /backends": {
     "body": {
-      "error": "host controls not wired",
+      "accounts": [],
+      "backends": [],
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /chats/folders": {
     "body": {
@@ -998,10 +30,9 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "GET /chats/nope": {
     "body": {
-      "error": "unavailable",
-      "message": "patch chats get: no Patch server to read from",
+      "id": "x",
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /chats/unreadable": {
     "body": {
@@ -1011,28 +42,27 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "GET /claude-settings": {
     "body": {
-      "error": "host controls not wired",
+      "memories": [],
+      "settingsJson": "{}",
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /folders": {
     "body": {
-      "error": "host controls not wired",
+      "recent": [],
+      "roots": [],
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /host": {
-    "body": {
-      "error": "host controls not wired",
-    },
-    "status": 503,
+    "body": {},
+    "status": 200,
   },
   "GET /internal/accounts": {
     "body": {
-      "error": "accounts_unavailable",
-      "message": "accounts are not wired on this host",
+      "accounts": [],
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /internal/activity": {
     "body": {
@@ -1078,10 +108,9 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "GET /internal/chats": {
     "body": {
-      "error": "unavailable",
-      "message": "listing chats: no Patch server to ask",
+      "chats": [],
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /internal/delegate": {
     "body": {
@@ -1102,9 +131,9 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "GET /internal/diag/link": {
     "body": {
-      "error": "server link not wired",
+      "connected": true,
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /internal/diag/resume/x": {
     "body": {
@@ -1136,10 +165,9 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "GET /internal/history/x": {
     "body": {
-      "error": "unavailable",
-      "message": "patch_history: no Patch server to read from",
+      "events": [],
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /internal/jobs": {
     "body": {
@@ -1168,10 +196,13 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "GET /internal/peek/x": {
     "body": {
-      "error": "unavailable",
-      "message": "patch_peek: no Patch server to read from",
+      "chat_state": {
+        "id": "x",
+      },
+      "events": [],
+      "truncated": false,
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /internal/search-chats": {
     "body": {
@@ -1200,10 +231,8 @@ exports[`control route table > a host with only a daemon answers every route the
     "status": 400,
   },
   "GET /internal/tool-prompts": {
-    "body": {
-      "error": "tool prompts not wired on this host",
-    },
-    "status": 503,
+    "body": {},
+    "status": 200,
   },
   "GET /internal/watch": {
     "body": {
@@ -1227,16 +256,16 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "GET /models": {
     "body": {
-      "error": "host controls not wired",
+      "models": [],
     },
-    "status": 503,
+    "status": 200,
   },
   "GET /server-events": {
     "body": {
-      "error": "server_events_unavailable",
-      "message": "the server link is not wired on this host",
+      "message": "closed",
+      "type": "stream.error",
     },
-    "status": 503,
+    "status": 200,
   },
   "PATCH /internal/jobs/j1 empty": {
     "body": {
@@ -1265,27 +294,69 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "POST /claude-settings empty": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "text": [
+            "Required",
+          ],
+        },
+        "formErrors": [],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /claude-settings junk": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "text": [
+            "Required",
+          ],
+        },
+        "formErrors": [
+          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
+        ],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /claude-settings/memory/delete empty": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "file": [
+            "Required",
+          ],
+          "project": [
+            "Required",
+          ],
+        },
+        "formErrors": [],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /claude-settings/memory/delete junk": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "file": [
+            "Required",
+          ],
+          "project": [
+            "Required",
+          ],
+        },
+        "formErrors": [
+          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
+        ],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /clean empty": {
     "body": {
@@ -1301,51 +372,123 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "POST /components/install empty": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "componentId": [
+            "Required",
+          ],
+        },
+        "formErrors": [],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /components/install junk": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "componentId": [
+            "Required",
+          ],
+        },
+        "formErrors": [
+          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
+        ],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /components/remove empty": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "componentId": [
+            "Required",
+          ],
+        },
+        "formErrors": [],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /components/remove junk": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "componentId": [
+            "Required",
+          ],
+        },
+        "formErrors": [
+          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
+        ],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /folders/add empty": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "path": [
+            "Required",
+          ],
+        },
+        "formErrors": [],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /folders/add junk": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "path": [
+            "Expected string, received number",
+          ],
+        },
+        "formErrors": [
+          "Unrecognized key(s) in object: 'chatId', 'unknownField'",
+        ],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /folders/remove empty": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "path": [
+            "Required",
+          ],
+        },
+        "formErrors": [],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /folders/remove junk": {
     "body": {
-      "error": "host controls not wired",
+      "detail": {
+        "fieldErrors": {
+          "path": [
+            "Expected string, received number",
+          ],
+        },
+        "formErrors": [
+          "Unrecognized key(s) in object: 'chatId', 'unknownField'",
+        ],
+      },
+      "error": "bad_request",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /internal/artifact empty": {
     "body": {
@@ -1848,27 +991,76 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "POST /internal/diag/drop-link empty": {
     "body": {
-      "error": "server link not wired",
+      "dropped": true,
     },
-    "status": 503,
+    "status": 200,
   },
   "POST /internal/diag/drop-link junk": {
     "body": {
-      "error": "server link not wired",
+      "dropped": true,
     },
-    "status": 503,
+    "status": 200,
   },
   "POST /internal/diag/flood-buffer empty": {
     "body": {
-      "error": "server link not wired",
+      "error": "invalid_input",
+      "message": "[
+  {
+    "code": "invalid_type",
+    "expected": "string",
+    "received": "undefined",
+    "path": [
+      "chatId"
+    ],
+    "message": "Required"
+  },
+  {
+    "code": "invalid_type",
+    "expected": "number",
+    "received": "undefined",
+    "path": [
+      "count"
+    ],
+    "message": "Required"
+  }
+]",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /internal/diag/flood-buffer junk": {
     "body": {
-      "error": "server link not wired",
+      "error": "invalid_input",
+      "message": "[
+  {
+    "code": "invalid_type",
+    "expected": "string",
+    "received": "number",
+    "path": [
+      "chatId"
+    ],
+    "message": "Expected string, received number"
+  },
+  {
+    "code": "invalid_type",
+    "expected": "number",
+    "received": "undefined",
+    "path": [
+      "count"
+    ],
+    "message": "Required"
+  },
+  {
+    "code": "unrecognized_keys",
+    "keys": [
+      "path",
+      "unknownField"
+    ],
+    "path": [],
+    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+  }
+]",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /internal/doc/comment empty": {
     "body": {
@@ -3622,17 +2814,64 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "POST /server-api empty": {
     "body": {
-      "error": "server_api_unavailable",
-      "message": "the server link is not wired on this host",
+      "error": "invalid_input",
+      "message": "[
+  {
+    "expected": "'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'",
+    "received": "undefined",
+    "code": "invalid_type",
+    "path": [
+      "method"
+    ],
+    "message": "Required"
+  },
+  {
+    "code": "invalid_type",
+    "expected": "string",
+    "received": "undefined",
+    "path": [
+      "path"
+    ],
+    "message": "Required"
+  }
+]",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /server-api junk": {
     "body": {
-      "error": "server_api_unavailable",
-      "message": "the server link is not wired on this host",
+      "error": "invalid_input",
+      "message": "[
+  {
+    "expected": "'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'",
+    "received": "undefined",
+    "code": "invalid_type",
+    "path": [
+      "method"
+    ],
+    "message": "Required"
+  },
+  {
+    "code": "invalid_type",
+    "expected": "string",
+    "received": "number",
+    "path": [
+      "path"
+    ],
+    "message": "Expected string, received number"
+  },
+  {
+    "code": "unrecognized_keys",
+    "keys": [
+      "chatId",
+      "unknownField"
+    ],
+    "path": [],
+    "message": "Unrecognized key(s) in object: 'chatId', 'unknownField'"
+  }
+]",
     },
-    "status": 503,
+    "status": 400,
   },
   "POST /spawn-chat empty": {
     "body": {
@@ -3666,15 +2905,15 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "POST /stop empty": {
     "body": {
-      "error": "shutdown not wired",
+      "ok": true,
     },
-    "status": 503,
+    "status": 200,
   },
   "POST /stop junk": {
     "body": {
-      "error": "shutdown not wired",
+      "ok": true,
     },
-    "status": 503,
+    "status": 200,
   },
   "POST /stop-chat empty": {
     "body": {
@@ -3708,15 +2947,17 @@ exports[`control route table > a host with only a daemon answers every route the
   },
   "POST /update empty": {
     "body": {
-      "error": "host controls not wired",
+      "error": "no_update_available",
+      "message": "none",
     },
-    "status": 503,
+    "status": 409,
   },
   "POST /update junk": {
     "body": {
-      "error": "host controls not wired",
+      "error": "no_update_available",
+      "message": "none",
     },
-    "status": 503,
+    "status": 409,
   },
   "PUT /accounts/claude/order empty": {
     "body": {
@@ -3872,8 +3113,8 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 400,
   },
   "24 POST /internal/spawn": {
-    "body": "{"error":"link_offline","message":"patch_spawn: this host has no server link, so it cannot spawn on other"}",
-    "status": 503,
+    "body": "{"error":"host_offline","message":"patch_spawn: host other is not online"}",
+    "status": 409,
   },
   "25 GET /internal/history/x?limit=5": {
     "body": "{"events":[]}",
@@ -3920,8 +3161,8 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 404,
   },
   "35 POST /internal/pad": {
-    "body": "{"error":"pads_unavailable","message":"pads are not wired on this host"}",
-    "status": 503,
+    "body": "[]",
+    "status": 200,
   },
   "36 POST /internal/view_file": {
     "body": "{"error":"view_file_not_found","message":"file not found in the chat folder: nope.png"}",
@@ -3964,8 +3205,8 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 200,
   },
   "45 POST /internal/end_call": {
-    "body": "{"error":"voice_unavailable","message":"this host runs no audio server, so it has no call to end"}",
-    "status": 503,
+    "body": "{"ok":true,"ended":false}",
+    "status": 200,
   },
   "46 GET /internal/jobs": {
     "body": "{"jobs":[]}",

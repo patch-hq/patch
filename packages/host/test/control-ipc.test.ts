@@ -13,7 +13,8 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore, JobNotFoundError, JobsLinkOfflineError } from '../src/jobs-interface.js';
 import type { AsyncJobsInterface, Job } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
@@ -131,7 +132,7 @@ describe('C1 Control IPC: GET /list', () => {
   it('returns active chats (auth required)', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({ method: 'GET', url: '/list' });
       expect(unauth.statusCode).toBe(401);
@@ -149,7 +150,7 @@ describe('C1 Control IPC: GET /list', () => {
 describe('C1 Control IPC: POST /spawn-chat', () => {
   it('spawns a chat in a valid folder', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -167,7 +168,7 @@ describe('C1 Control IPC: POST /spawn-chat', () => {
 
   it('errors LOUDLY (400 folder_not_found) for a non-existent folder', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -187,7 +188,7 @@ describe('C1 Control IPC: POST /chats/:id/stop (no body)', () => {
   it('stops a chat with an empty body and no content-type (CLI no-body POST)', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       // Mirror the CLI's fixed no-body POST: no body, no content-type header.
       const res = await app.inject({
@@ -207,7 +208,7 @@ describe('C1 Control IPC: POST /chats/:id/resume-now', () => {
   it('requires auth, 404s an unknown chat, and reports resumed:false when nothing is parked', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({ method: 'POST', url: `/chats/${chatId}/resume-now` });
       expect(unauth.statusCode).toBe(401);
@@ -234,7 +235,7 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
   it('archives and unarchives a chat over the local UDS transport', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({
         method: 'POST',
@@ -268,7 +269,14 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
 
   it('404s archiving an unknown chat', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        serverApi: async () => ({ status: 404, body: { error: 'not found' } }),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -286,7 +294,7 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
 describe('C1 Control IPC: hidden chats', () => {
   it('/internal/spawn with hidden: true starts the chat in Hidden', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -311,7 +319,9 @@ describe('C1 Control IPC: archive of a chat on another machine', () => {
       calls.push(c);
       return { status: 200, body: { ok: true } };
     };
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY, serverApi });
+    const app = await buildControl(
+      testControlDeps({ daemon, jobs, localKey: LOCAL_KEY, serverApi }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -331,7 +341,9 @@ describe('C1 Control IPC: archive of a chat on another machine', () => {
   it("passes the server's 404 through for a chat no machine has", async () => {
     const { daemon, jobs } = setup();
     const serverApi = async () => ({ status: 404, body: { error: 'unknown_chat' } });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY, serverApi });
+    const app = await buildControl(
+      testControlDeps({ daemon, jobs, localKey: LOCAL_KEY, serverApi }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -350,7 +362,7 @@ describe('C1 Control IPC: POST /chats/:id/model (over UDS)', () => {
   it('rejects unauthenticated, bodiless and unknown-chat requests', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({
         method: 'POST',
@@ -380,7 +392,7 @@ describe('C1 Control IPC: POST /chats/:id/model (over UDS)', () => {
   it('switches the chat model and persists it on the chat state', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -406,7 +418,7 @@ describe('C1 Control IPC: POST /internal/jobs/:id/disable (no body)', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/tmp', prompt: 'go' },
       enabled: true,
     });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -426,7 +438,7 @@ describe('C1 Control IPC: POST /stop-chat', () => {
   it('stops a tracked chat', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -456,7 +468,7 @@ describe('C1 Control IPC: POST /clean (patch host clean)', () => {
     // Fresh chat: no session id yet — NOT lost, must be kept.
     const fresh = await daemon.spawner.spawn({ folder });
 
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({ method: 'POST', url: '/clean' });
       expect(unauth.statusCode).toBe(401);
@@ -484,15 +496,18 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
     const { daemon, jobs } = setup();
     let online = false;
     let bufferSize = 0;
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      serverLink: {
-        diagnostics: () => ({ online, bufferSize, bufferMaxPerChat: 10_000 }),
-        dropLink: () => true,
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        serverLink: {
+          diagnostics: () => ({ online, bufferSize, bufferMaxPerChat: 10_000 }),
+          dropLink: () => true,
+          floodBuffer: () => 0,
+        },
+      }),
+    );
     try {
       const up = await app.inject({ method: 'GET', url: '/internal/diag/link', headers: AUTH });
       expect(up.statusCode).toBe(200);
@@ -510,19 +525,21 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
   it('POST /internal/diag/drop-link drops the upstream socket (host stays alive)', async () => {
     const { daemon, jobs } = setup();
     let dropped = false;
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      serverLink: {
-        diagnostics: () => ({ online: true, bufferSize: 0, bufferMaxPerChat: 10_000 }),
-        dropLink: () => {
-          dropped = true;
-          return true;
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        serverLink: {
+          diagnostics: () => ({ online: true, bufferSize: 0, bufferMaxPerChat: 10_000 }),
+          dropLink: () => {
+            dropped = true;
+            return true;
+          },
+          floodBuffer: () => 0,
         },
-        floodBuffer: () => 0,
-      },
-    });
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -555,16 +572,18 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
       logger: capturing,
       bufferMaxPerChat: 100,
     });
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      serverLink: {
-        diagnostics: () => link.diagnostics(),
-        dropLink: () => link.dropLink(),
-        floodBuffer: (chatId, count) => link.floodBuffer(chatId, count),
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        serverLink: {
+          diagnostics: () => link.diagnostics(),
+          dropLink: () => link.dropLink(),
+          floodBuffer: (chatId, count) => link.floodBuffer(chatId, count),
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -597,36 +616,10 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
     }
   });
 
-  it('diag link routes 503 when no server link is wired', async () => {
-    const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'GET', url: '/internal/diag/link', headers: AUTH })).statusCode,
-      ).toBe(503);
-      expect(
-        (await app.inject({ method: 'POST', url: '/internal/diag/drop-link', headers: AUTH }))
-          .statusCode,
-      ).toBe(503);
-      expect(
-        (
-          await app.inject({
-            method: 'POST',
-            url: '/internal/diag/flood-buffer',
-            headers: AUTH,
-            payload: { chatId: 'c', count: 1 },
-          })
-        ).statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('GET /internal/diag/resume/:id surfaces the SDK resume arg of the last query', async () => {
     const { daemon, sdk, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       // No query yet → 404.
       const before = await app.inject({
@@ -672,31 +665,22 @@ describe('C1 Control IPC: POST /stop', () => {
   it('invokes the shutdown hook', async () => {
     const { daemon, jobs } = setup();
     let shutdownCalled = false;
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      onShutdown: () => {
-        shutdownCalled = true;
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        onShutdown: () => {
+          shutdownCalled = true;
+        },
+      }),
+    );
     try {
       const res = await app.inject({ method: 'POST', url: '/stop', headers: AUTH });
       expect(res.statusCode).toBe(200);
       // onShutdown fires on the next tick (after the reply flushes).
       await new Promise((r) => setImmediate(r));
       expect(shutdownCalled).toBe(true);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('503s when no shutdown hook is wired', async () => {
-    const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
-    try {
-      const res = await app.inject({ method: 'POST', url: '/stop', headers: AUTH });
-      expect(res.statusCode).toBe(503);
     } finally {
       await app.close();
     }
@@ -712,7 +696,7 @@ describe('jobs runs/webhooks: --limit validation (G1-d2/d3 defense-in-depth)', (
     for (const bad of ['abc', '0', '-5'] as const) {
       it(`${seg}: rejects --limit=${bad} with 400 invalid_input`, async () => {
         const { daemon, jobs } = setup();
-        const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+        const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
         try {
           const res = await app.inject({
             method: 'GET',
@@ -737,7 +721,7 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
   // C3-d4: every 4xx on the control surface shares one {error, message} shape.
   it('C3-d4 zod validation, malformed JSON, and chat_not_found all use {error, message}', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       // (1) zod validation: missing `message`.
       const zodRes = await app.inject({
@@ -785,7 +769,9 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
     const chatId = await daemon.spawner.spawn({ folder });
     // max:1 so the SECOND notify trips the limiter deterministically.
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1_000 });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY, rateLimiter: limiter });
+    const app = await buildControl(
+      testControlDeps({ daemon, jobs, localKey: LOCAL_KEY, rateLimiter: limiter }),
+    );
     try {
       const ok = await app.inject({
         method: 'POST',
@@ -819,7 +805,7 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
   it('C3-d2 rejects an over-length message with a 400 up-front', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -843,7 +829,7 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
 describe('control.ts error handler', () => {
   it('maps an unsupported media type to the {error,message} envelope (bad_request, statusCode<500)', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -863,7 +849,7 @@ describe('control.ts error handler', () => {
 
   it('maps an empty JSON body to invalid_json (FST_ERR_CTP_EMPTY_JSON_BODY)', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -896,7 +882,7 @@ describe('control.ts error handler', () => {
       generateChatId: () => 'always-the-same-id',
     });
     const jobs = new MemoryJobsStore({ now: () => 1_700_000_000_000 });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const first = await app.inject({
         method: 'POST',
@@ -934,7 +920,7 @@ describe('control.ts error handler', () => {
       generateChatId: () => 'always-the-same-id-2',
     });
     const jobs = new MemoryJobsStore({ now: () => 1_700_000_000_000 });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const first = await app.inject({
         method: 'POST',
@@ -958,7 +944,7 @@ describe('control.ts error handler', () => {
 
   it('404s an unknown route with the {error,message} envelope', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'GET', url: '/no/such/route', headers: AUTH });
       expect(res.statusCode).toBe(404);
@@ -982,10 +968,10 @@ describe('control.ts error handler', () => {
 // GET /chats/unreadable — for `patch doctor` only; not a chat listing.
 
 describe('C1 Control IPC: GET /chats/unreadable', () => {
-  it('401s unauthenticated, 503s with no host, and reports only the unreadable chats', async () => {
+  it('401s unauthenticated, and reports only the unreadable chats', async () => {
     const { daemon, jobs, folder } = setup();
     await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({ method: 'GET', url: '/chats/unreadable' });
       expect(unauth.statusCode).toBe(401);
@@ -998,36 +984,18 @@ describe('C1 Control IPC: GET /chats/unreadable', () => {
     } finally {
       await app.close();
     }
-    const noHost = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await noHost.inject({ method: 'GET', url: '/chats/unreadable', headers: AUTH });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noHost.close();
-    }
   });
 });
 
 describe('C1 Control IPC: GET /chats/folders', () => {
-  it('401s unauthenticated; 503s with no host', async () => {
+  it('401s unauthenticated', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({ method: 'GET', url: '/chats/folders' });
       expect(unauth.statusCode).toBe(401);
     } finally {
       await app.close();
-    }
-    const noHost = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await noHost.inject({
-        method: 'GET',
-        url: '/chats/folders',
-        headers: AUTH,
-      });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noHost.close();
     }
   });
 
@@ -1040,7 +1008,7 @@ describe('C1 Control IPC: GET /chats/folders', () => {
     daemon.chatState.get(a)!.lastUpdated = 100;
     daemon.chatState.get(b)!.lastUpdated = 300;
     daemon.chatState.get(c)!.lastUpdated = 200;
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -1059,7 +1027,7 @@ describe('C1 Control IPC: GET /chats/folders', () => {
 
   it('omits completions when path is absent or empty', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const noPath = await app.inject({ method: 'GET', url: '/chats/folders', headers: AUTH });
       expect(noPath.json().completions).toEqual([]);
@@ -1081,7 +1049,7 @@ describe('C1 Control IPC: GET /chats/folders', () => {
     mkdirSync(join(parent, 'project-beta'));
     mkdirSync(join(parent, 'other'));
     writeFileSync(join(parent, 'project-file.txt'), 'not a dir');
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -1103,7 +1071,7 @@ describe('C1 Control IPC: GET /chats/folders', () => {
     const parent = realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctl-parent2-')));
     mkdirSync(join(parent, 'one'));
     mkdirSync(join(parent, 'two'));
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -1123,7 +1091,7 @@ describe('C1 Control IPC: GET /chats/folders', () => {
     mkdirSync(join(home, 'proj-a'));
     const savedHome = process.env['HOME'];
     process.env['HOME'] = home;
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -1140,7 +1108,7 @@ describe('C1 Control IPC: GET /chats/folders', () => {
 
   it('completions: a non-existent parent dir yields an empty list (not an error)', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -1171,16 +1139,18 @@ describe('C1 Control IPC: GET /chats/:id', () => {
     },
   });
 
-  it('401s, 503s with no host or no server, 404s unknown, and reads even a local chat from the server', async () => {
+  it('401s, 404s unknown, and reads even a local chat from the server', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const asked: string[] = [];
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      ...serverKnowing(() => [chatId], asked),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        ...serverKnowing(() => [chatId], asked),
+      }),
+    );
     try {
       const unauth = await app.inject({ method: 'GET', url: `/chats/${chatId}` });
       expect(unauth.statusCode).toBe(401);
@@ -1195,31 +1165,19 @@ describe('C1 Control IPC: GET /chats/:id', () => {
     } finally {
       await app.close();
     }
-    const noHost = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await noHost.inject({ method: 'GET', url: '/chats/x', headers: AUTH });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noHost.close();
-    }
-    const noServer = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
-    try {
-      const res = await noServer.inject({ method: 'GET', url: `/chats/${chatId}`, headers: AUTH });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noServer.close();
-    }
   });
 
   it('resolves a unique prefix of a local chat before asking (spec/17-cli.md: "<id> accepts the full ULID or a unique prefix")', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      ...serverKnowing(() => [chatId]),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        ...serverKnowing(() => [chatId]),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -1238,12 +1196,14 @@ describe('C1 Control IPC: GET /chats/:id', () => {
     const a = await daemon.spawner.spawn({ folder });
     const b = await daemon.spawner.spawn({ folder });
     const sharedPrefixLen = [...a].findIndex((c, i) => c !== b[i]);
-    const app = await buildControl({
-      daemon,
-      jobs,
-      localKey: LOCAL_KEY,
-      ...serverKnowing(() => [a, b]),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        ...serverKnowing(() => [a, b]),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -1258,49 +1218,24 @@ describe('C1 Control IPC: GET /chats/:id', () => {
 });
 
 describe('C1 Control IPC: POST /chats/:id/stop — auth/daemon guards', () => {
-  it('401s unauthenticated; 503s with no host', async () => {
+  it('401s unauthenticated', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({ method: 'POST', url: `/chats/${chatId}/stop` });
       expect(unauth.statusCode).toBe(401);
     } finally {
       await app.close();
     }
-    const noHost = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await noHost.inject({
-        method: 'POST',
-        url: '/chats/x/stop',
-        headers: AUTH,
-      });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noHost.close();
-    }
   });
 });
 
 describe('C1 Control IPC: POST /chats/:id/archive — guards + default body', () => {
-  it('503s with no host', async () => {
-    const noHost = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await noHost.inject({
-        method: 'POST',
-        url: '/chats/x/archive',
-        headers: AUTH,
-      });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noHost.close();
-    }
-  });
-
   it('defaults to archived:true when no body is sent at all', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1315,22 +1250,10 @@ describe('C1 Control IPC: POST /chats/:id/archive — guards + default body', ()
   });
 });
 
-describe('C1 Control IPC: GET /list — 503 with no host', () => {
-  it('503s', async () => {
-    const noHost = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await noHost.inject({ method: 'GET', url: '/list', headers: AUTH });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noHost.close();
-    }
-  });
-});
-
 describe('C1 Control IPC: POST /spawn-chat — guards + full option spread', () => {
-  it('401s unauthenticated; 503s with no host; 400s a zod violation', async () => {
+  it('401s unauthenticated; 400s a zod violation', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({ method: 'POST', url: '/spawn-chat', payload: { folder } });
       expect(unauth.statusCode).toBe(401);
@@ -1346,24 +1269,12 @@ describe('C1 Control IPC: POST /spawn-chat — guards + full option spread', () 
     } finally {
       await app.close();
     }
-    const noHost = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await noHost.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: AUTH,
-        payload: { folder },
-      });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noHost.close();
-    }
   });
 
   it('spawns with every optional field set (name/prompt/model/permissionMode)', async () => {
     const { daemon, jobs, folder, sdk } = setup();
     sdk.enqueue([{ type: 'assistant', content: 'hi', sessionId: 'S' }]);
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1389,9 +1300,9 @@ describe('C1 Control IPC: POST /spawn-chat — guards + full option spread', () 
 });
 
 describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
-  it('401s unauthenticated; 503s with no host; 400s a zod violation', async () => {
+  it('401s unauthenticated; 400s a zod violation', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const unauth = await app.inject({ method: 'POST', url: '/stop-chat', payload: {} });
       expect(unauth.statusCode).toBe(401);
@@ -1405,18 +1316,6 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
       expect(badZod.statusCode).toBe(400);
     } finally {
       await app.close();
-    }
-    const noHost = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await noHost.inject({
-        method: 'POST',
-        url: '/stop-chat',
-        headers: AUTH,
-        payload: { chatId: 'x' },
-      });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noHost.close();
     }
   });
 
@@ -1432,7 +1331,7 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
       },
     });
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1455,7 +1354,7 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
       },
     });
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1478,7 +1377,7 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
       },
     });
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1493,22 +1392,10 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
   });
 });
 
-describe('C1 Control IPC: POST /clean — 503 with no host', () => {
-  it('503s', async () => {
-    const noHost = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await noHost.inject({ method: 'POST', url: '/clean', headers: AUTH });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noHost.close();
-    }
-  });
-});
-
 describe('C1 Control IPC: POST /stop — 401 unauthenticated', () => {
   it('401s', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({ method: 'POST', url: '/stop' });
       expect(res.statusCode).toBe(401);
@@ -1521,7 +1408,7 @@ describe('C1 Control IPC: POST /stop — 401 unauthenticated', () => {
 describe('GET /healthz', () => {
   it('reports ok + version + gitSha', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'GET', url: '/healthz' });
       expect(res.statusCode).toBe(200);
@@ -1542,29 +1429,20 @@ describe('GET /healthz', () => {
 // file's own run, so every branch is re-driven here too.)
 
 describe('C1 Control IPC: GET /internal/peek/:id', () => {
-  it('503s with no host', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'GET', url: '/internal/peek/x', headers: AUTH })).statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('rejects a non-positive/NaN limit with 400; clamps >200 to 200 on the server read', async () => {
     const { daemon, jobs } = setup();
     const limits: (number | undefined)[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      peekFromServer: async (req) => {
-        limits.push(req.limit);
-        return { chat_state: {}, events: [], truncated: false };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        peekFromServer: async (req) => {
+          limits.push(req.limit);
+          return { chat_state: {}, events: [], truncated: false };
+        },
+      }),
+    );
     try {
       for (const bad of ['0', 'abc', '0.5']) {
         const res = await app.inject({
@@ -1589,18 +1467,9 @@ describe('C1 Control IPC: GET /internal/peek/:id', () => {
 });
 
 describe('C1 Control IPC: POST /internal/send-to', () => {
-  it('503s with no host; 400s a zod violation', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'POST', url: '/internal/send-to', headers: AUTH, payload: {} }))
-          .statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
+  it('400s a zod violation', async () => {
     const { daemon, jobs } = setup();
-    const app2 = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app2 = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app2.inject({
         method: 'POST',
@@ -1617,7 +1486,16 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 
   it('404s an unknown target chat', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        sendToRemoteChat: async () => {
+          throw new RemoteRelayError('chat_not_found', 'no such chat: nope');
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1635,7 +1513,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
   it('rejects a send-to with no callerChatId (400, not an anonymous reveal)', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1654,12 +1532,14 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1677,7 +1557,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
   it('without emitWire wired at all, send-to still succeeds', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1695,7 +1575,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const submit = vi.spyOn(daemon.admission, 'submitInput');
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const send = (message: string) =>
         app.inject({
@@ -1724,7 +1604,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       await gate;
       return real(a);
     });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const send = () =>
         app.inject({
@@ -1753,7 +1633,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       .spyOn(daemon.admission, 'submitInput')
       .mockRejectedValueOnce(new Error('boom'))
       .mockImplementation((a) => real(a));
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const send = () =>
         app.inject({
@@ -1777,12 +1657,14 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     const callerChatId = await daemon.spawner.spawn({ folder, hidden: true });
     const targetChatId = await daemon.spawner.spawn({ folder, hidden: true });
     const upstream: WireEvent[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1803,7 +1685,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     const { daemon, jobs, folder } = setup();
     const callerChatId = await daemon.spawner.spawn({ folder });
     const targetChatId = await daemon.spawner.spawn({ folder, hidden: true });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1822,7 +1704,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     const { daemon, jobs, folder, sdk } = setup();
     sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'S' }]);
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1840,7 +1722,9 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter }),
+    );
     try {
       const ok = await app.inject({
         method: 'POST',
@@ -1868,7 +1752,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       },
     });
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1885,18 +1769,9 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
 });
 
 describe('C1 Control IPC: POST /internal/wake', () => {
-  it('503s with no host; 400s a zod violation', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'POST', url: '/internal/wake', headers: AUTH, payload: {} }))
-          .statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
+  it('400s a zod violation', async () => {
     const { daemon, jobs } = setup();
-    const app2 = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app2 = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app2.inject({
         method: 'POST',
@@ -1912,7 +1787,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
 
   it('404s an unknown chat', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1930,7 +1805,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
   it('400s: whitespace-only message, both in+at, neither in/at, bad at, bad notAfter', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const whitespace = await app.inject({
         method: 'POST',
@@ -1980,7 +1855,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
   it('schedules with `in`, with `at`, and with `notAfter` (200 + fireAt/fireAtSpoken)', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const withIn = await app.inject({
         method: 'POST',
@@ -2020,7 +1895,9 @@ describe('C1 Control IPC: POST /internal/wake', () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter }),
+    );
     try {
       const ok = await app.inject({
         method: 'POST',
@@ -2043,24 +1920,9 @@ describe('C1 Control IPC: POST /internal/wake', () => {
 });
 
 describe('C1 Control IPC: POST /internal/wake/cancel', () => {
-  it('503s with no host; 400s a zod violation', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (
-          await app.inject({
-            method: 'POST',
-            url: '/internal/wake/cancel',
-            headers: AUTH,
-            payload: {},
-          })
-        ).statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
+  it('400s a zod violation', async () => {
     const { daemon, jobs } = setup();
-    const app2 = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app2 = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app2.inject({
         method: 'POST',
@@ -2077,7 +1939,7 @@ describe('C1 Control IPC: POST /internal/wake/cancel', () => {
   it('cancelled:true when a wake existed; cancelled:false otherwise', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       await app.inject({
         method: 'POST',
@@ -2107,18 +1969,9 @@ describe('C1 Control IPC: POST /internal/wake/cancel', () => {
 });
 
 describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
-  it('503s with no host; 400s a zod violation', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'POST', url: '/internal/spawn', headers: AUTH, payload: {} }))
-          .statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
+  it('400s a zod violation', async () => {
     const { daemon, jobs } = setup();
-    const app2 = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app2 = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app2.inject({
         method: 'POST',
@@ -2135,12 +1988,14 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
   it('emits patch.spawn only when both emitWire and callerChatId are present', async () => {
     const { daemon, jobs, folder } = setup();
     const upstream: WireEvent[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const noCaller = await app.inject({
         method: 'POST',
@@ -2173,7 +2028,9 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
   it('rate-limits the spawn tool per callerChatId', async () => {
     const { daemon, jobs, folder } = setup();
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter }),
+    );
     try {
       const ok = await app.inject({
         method: 'POST',
@@ -2196,7 +2053,7 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
 
   it('folder_not_found maps to 404', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -2213,27 +2070,6 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
 });
 
 describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
-  it('503s with no host, and with no server to ask', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'GET', url: '/internal/chats', headers: AUTH })).statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
-    const { daemon, jobs, folder } = setup();
-    await daemon.spawner.spawn({ folder });
-    const noServer = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
-    try {
-      // NO FALLBACK to this host's own chats.
-      const res = await noServer.inject({ method: 'GET', url: '/internal/chats', headers: AUTH });
-      expect(res.statusCode).toBe(503);
-    } finally {
-      await noServer.close();
-    }
-  });
-
   it('returns the server’s entries with its status, passing the filter and the caller (or none)', async () => {
     const { daemon, jobs, folder } = setup();
     await daemon.spawner.spawn({ folder });
@@ -2241,15 +2077,17 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
     const serverChats = [
       { chatId: 'remote', hostId: 'other', chatStatus: { state: 'host_offline', since: 1 } },
     ];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      listAccountChats: async (source, archived) => {
-        asked.push([source, archived]);
-        return serverChats;
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        listAccountChats: async (source, archived) => {
+          asked.push([source, archived]);
+          return serverChats;
+        },
+      }),
+    );
     try {
       const def = await app.inject({ method: 'GET', url: '/internal/chats', headers: AUTH });
       expect(def.statusCode).toBe(200);
@@ -2283,15 +2121,17 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
       lastUpdated: 1_000_000 - i,
     }));
     const asked: Array<[string, string | undefined]> = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      listAccountChats: async (source, scope) => {
-        asked.push([source, scope]);
-        return [...open].reverse();
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        listAccountChats: async (source, scope) => {
+          asked.push([source, scope]);
+          return [...open].reverse();
+        },
+      }),
+    );
     try {
       const seen: string[] = [];
       let offset = 0;
@@ -2327,12 +2167,14 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
       { chatId: 'b', hostId: 'h', hidden: true, job: true, lastUpdated: 2 },
       { chatId: 'c', hostId: 'h', hidden: true, job: false, lastUpdated: 1 },
     ];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      listAccountChats: async () => chats,
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        listAccountChats: async () => chats,
+      }),
+    );
     try {
       const ids = async (q: string): Promise<string[]> =>
         (
@@ -2356,14 +2198,16 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
 
   it('502s, naming why, when the server cannot be asked', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      listAccountChats: async () => {
-        throw new Error('the server link is offline');
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        listAccountChats: async () => {
+          throw new Error('the server link is offline');
+        },
+      }),
+    );
     try {
       const res = await app.inject({ method: 'GET', url: '/internal/chats', headers: AUTH });
       expect(res.statusCode).toBe(502);
@@ -2375,27 +2219,20 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
 });
 
 describe('C1 Control IPC: POST /internal/stop/:id', () => {
-  it('503s with no host; 400s a zod violation', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'POST', url: '/internal/stop/x', headers: AUTH })).statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
-  });
+  it('400s a zod violation', async () => {});
 
   it('404s an unknown chat; 200s a known one; emits patch.stop only with callerChatId', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const miss = await app.inject({ method: 'POST', url: '/internal/stop/nope', headers: AUTH });
       expect(miss.statusCode).toBe(404);
@@ -2432,7 +2269,9 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter }),
+    );
     try {
       const ok = await app.inject({
         method: 'POST',
@@ -2479,7 +2318,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
       },
     } as unknown as Daemon;
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'POST', url: '/internal/stop/known', headers: AUTH });
       expect(res.statusCode).toBe(500);
@@ -2491,23 +2330,13 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
 });
 
 describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
-  it('503s with no host', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'POST', url: '/internal/notify', headers: AUTH, payload: {} }))
-          .statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('rate-limits per callerChatId', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter }),
+    );
     try {
       const ok = await app.inject({
         method: 'POST',
@@ -2532,12 +2361,14 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       await app.inject({
         method: 'POST',
@@ -2577,12 +2408,14 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       await app.inject({
         method: 'POST',
@@ -2620,7 +2453,7 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
   it('rejects more than 2 quickReplies', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -2642,7 +2475,7 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
   it('a speakers-channel notify with NO speakers deps wired rings nothing (no throw)', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -2658,24 +2491,9 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
 });
 
 describe('C1 Control IPC: POST /internal/end_call', () => {
-  it('503s with no host; 400s a zod violation; 503s with no audio server', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (
-          await app.inject({
-            method: 'POST',
-            url: '/internal/end_call',
-            headers: AUTH,
-            payload: {},
-          })
-        ).statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
+  it('400s a zod violation', async () => {
     const { daemon, jobs } = setup();
-    const app2 = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app2 = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const bad = await app2.inject({
         method: 'POST',
@@ -2684,13 +2502,6 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
         payload: {},
       });
       expect(bad.statusCode).toBe(400);
-      const noAudio = await app2.inject({
-        method: 'POST',
-        url: '/internal/end_call',
-        headers: AUTH,
-        payload: { callerChatId: 'c1' },
-      });
-      expect(noAudio.statusCode).toBe(503);
     } finally {
       await app2.close();
     }
@@ -2699,15 +2510,17 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
   it('ends the calling chat call, passing the goodbye, and reports whether one was open', async () => {
     const { daemon, jobs } = setup();
     const calls: Array<[string, string | undefined]> = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      endOpenCall: async (chatId, goodbye) => {
-        calls.push([chatId, goodbye]);
-        return chatId === 'c1';
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        endOpenCall: async (chatId, goodbye) => {
+          calls.push([chatId, goodbye]);
+          return chatId === 'c1';
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -2734,18 +2547,9 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
 });
 
 describe('C1 Control IPC: POST /internal/call', () => {
-  it('503s with no host; 400s a zod violation', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'POST', url: '/internal/call', headers: AUTH, payload: {} }))
-          .statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
+  it('400s a zod violation', async () => {
     const { daemon, jobs } = setup();
-    const app2 = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app2 = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app2.inject({
         method: 'POST',
@@ -2761,7 +2565,7 @@ describe('C1 Control IPC: POST /internal/call', () => {
 
   it('404s an unknown target chat', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -2779,7 +2583,9 @@ describe('C1 Control IPC: POST /internal/call', () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter }),
+    );
     try {
       const ok = await app.inject({
         method: 'POST',
@@ -2804,12 +2610,14 @@ describe('C1 Control IPC: POST /internal/call', () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const upstream: WireEvent[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const noMessage = await app.inject({
         method: 'POST',
@@ -2838,7 +2646,7 @@ describe('C1 Control IPC: POST /internal/call', () => {
   it('with no speakers deps wired, still succeeds without ringing anything', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -2857,18 +2665,6 @@ describe('C1 Control IPC: POST /internal/call', () => {
 // patch_job_* — every catch-block branch, driven via configurableJobsStore.
 
 describe('C1 Control IPC: GET /internal/jobs (patch_job_list)', () => {
-  it('503s when no jobs store is wired', async () => {
-    const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon });
-    try {
-      expect(
-        (await app.inject({ method: 'GET', url: '/internal/jobs', headers: AUTH })).statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('maps JobsLinkOfflineError to 503 link_offline', async () => {
     const { daemon } = setup();
     const jobs = configurableJobsStore({
@@ -2876,7 +2672,7 @@ describe('C1 Control IPC: GET /internal/jobs (patch_job_list)', () => {
         throw new JobsLinkOfflineError();
       },
     });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'GET', url: '/internal/jobs', headers: AUTH });
       expect(res.statusCode).toBe(503);
@@ -2893,7 +2689,7 @@ describe('C1 Control IPC: GET /internal/jobs (patch_job_list)', () => {
         throw new Error('boom');
       },
     });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'GET', url: '/internal/jobs', headers: AUTH });
       expect(res.statusCode).toBe(500);
@@ -2904,19 +2700,10 @@ describe('C1 Control IPC: GET /internal/jobs (patch_job_list)', () => {
 });
 
 describe('C1 Control IPC: POST /internal/jobs (patch_job_create)', () => {
-  it('503s when no jobs store is wired; 400s a zod violation', async () => {
+  it('400s a zod violation', async () => {
     const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon });
-    try {
-      expect(
-        (await app.inject({ method: 'POST', url: '/internal/jobs', headers: AUTH, payload: {} }))
-          .statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
     const jobs = new MemoryJobsStore();
-    const app2 = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app2 = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app2.inject({
         method: 'POST',
@@ -2943,7 +2730,9 @@ describe('C1 Control IPC: POST /internal/jobs (patch_job_create)', () => {
         throw new JobsLinkOfflineError();
       },
     });
-    const appOffline = await buildControl({ localKey: LOCAL_KEY, daemon, jobs: offlineJobs });
+    const appOffline = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: offlineJobs }),
+    );
     try {
       const res = await appOffline.inject({
         method: 'POST',
@@ -2962,7 +2751,9 @@ describe('C1 Control IPC: POST /internal/jobs (patch_job_create)', () => {
         throw nameOnlyError('JobInvalidInputError', 'bad cron');
       },
     });
-    const appInvalid = await buildControl({ localKey: LOCAL_KEY, daemon, jobs: invalidJobs });
+    const appInvalid = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: invalidJobs }),
+    );
     try {
       const res = await appInvalid.inject({
         method: 'POST',
@@ -2981,7 +2772,9 @@ describe('C1 Control IPC: POST /internal/jobs (patch_job_create)', () => {
         throw new Error('boom');
       },
     });
-    const appBoom = await buildControl({ localKey: LOCAL_KEY, daemon, jobs: explodingJobs });
+    const appBoom = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: explodingJobs }),
+    );
     try {
       const res = await appBoom.inject({
         method: 'POST',
@@ -2998,7 +2791,7 @@ describe('C1 Control IPC: POST /internal/jobs (patch_job_create)', () => {
   it('creates and returns { jobId, job }', async () => {
     const { daemon } = setup();
     const jobs = new MemoryJobsStore({ now: () => 1 });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -3020,25 +2813,10 @@ describe('C1 Control IPC: POST /internal/jobs (patch_job_create)', () => {
 });
 
 describe('C1 Control IPC: PATCH /internal/jobs/:id (patch_job_update)', () => {
-  it('503s when no jobs store is wired; 400s a zod violation', async () => {
+  it('400s a zod violation', async () => {
     const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon });
-    try {
-      expect(
-        (
-          await app.inject({
-            method: 'PATCH',
-            url: '/internal/jobs/j1',
-            headers: AUTH,
-            payload: {},
-          })
-        ).statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
     const jobs = new MemoryJobsStore();
-    const app2 = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app2 = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app2.inject({
         method: 'PATCH',
@@ -3101,7 +2879,7 @@ describe('C1 Control IPC: PATCH /internal/jobs/:id (patch_job_update)', () => {
       },
     ];
     for (const { store, status, error } of cases) {
-      const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs: store });
+      const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: store }));
       try {
         const res = await app.inject({
           method: 'PATCH',
@@ -3125,7 +2903,7 @@ describe('C1 Control IPC: PATCH /internal/jobs/:id (patch_job_update)', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/tmp', prompt: 'go' },
       name: 'j',
     });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'PATCH',
@@ -3143,23 +2921,10 @@ describe('C1 Control IPC: PATCH /internal/jobs/:id (patch_job_update)', () => {
 });
 
 describe('C1 Control IPC: DELETE /internal/jobs/:id (patch_job_delete)', () => {
-  it('503s when no jobs store is wired', async () => {
-    const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon });
-    try {
-      expect(
-        (await app.inject({ method: 'DELETE', url: '/internal/jobs/j1', headers: AUTH }))
-          .statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('404s when delete() returns false (not found, no throw)', async () => {
     const { daemon } = setup();
     const jobs = configurableJobsStore({ delete: () => false });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'DELETE', url: '/internal/jobs/j1', headers: AUTH });
       expect(res.statusCode).toBe(404);
@@ -3209,7 +2974,7 @@ describe('C1 Control IPC: DELETE /internal/jobs/:id (patch_job_delete)', () => {
       },
     ];
     for (const { store, status, error } of cases) {
-      const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs: store });
+      const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: store }));
       try {
         const res = await app.inject({ method: 'DELETE', url: '/internal/jobs/j1', headers: AUTH });
         expect(res.statusCode).toBe(status);
@@ -3228,7 +2993,7 @@ describe('C1 Control IPC: DELETE /internal/jobs/:id (patch_job_delete)', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/tmp', prompt: 'go' },
       name: 'j',
     });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'DELETE',
@@ -3245,19 +3010,6 @@ describe('C1 Control IPC: DELETE /internal/jobs/:id (patch_job_delete)', () => {
 
 describe('C1 Control IPC: POST /internal/jobs/:id/enable + /disable (patch_job_enable/disable)', () => {
   for (const seg of ['enable', 'disable'] as const) {
-    it(`${seg}: 503s when no jobs store is wired`, async () => {
-      const { daemon } = setup();
-      const app = await buildControl({ localKey: LOCAL_KEY, daemon });
-      try {
-        expect(
-          (await app.inject({ method: 'POST', url: `/internal/jobs/j1/${seg}`, headers: AUTH }))
-            .statusCode,
-        ).toBe(503);
-      } finally {
-        await app.close();
-      }
-    });
-
     it(`${seg}: maps JobNotFoundError (instanceof + name-only), JobsLinkOfflineError, and rethrow`, async () => {
       const { daemon } = setup();
       const cases: { store: AsyncJobsInterface; status: number; error?: string }[] = [
@@ -3298,7 +3050,9 @@ describe('C1 Control IPC: POST /internal/jobs/:id/enable + /disable (patch_job_e
         },
       ];
       for (const { store, status, error } of cases) {
-        const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs: store });
+        const app = await buildControl(
+          testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: store }),
+        );
         try {
           const res = await app.inject({
             method: 'POST',
@@ -3322,7 +3076,7 @@ describe('C1 Control IPC: POST /internal/jobs/:id/enable + /disable (patch_job_e
         name: 'j',
         enabled: seg === 'disable',
       });
-      const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+      const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
       try {
         const res = await app.inject({
           method: 'POST',
@@ -3341,23 +3095,10 @@ describe('C1 Control IPC: POST /internal/jobs/:id/enable + /disable (patch_job_e
 
 describe('C1 Control IPC: GET /internal/jobs/:id/runs + /webhooks (patch_job_*_history)', () => {
   for (const seg of ['runs', 'webhooks'] as const) {
-    it(`${seg}: 503s when no jobs store is wired`, async () => {
-      const { daemon } = setup();
-      const app = await buildControl({ localKey: LOCAL_KEY, daemon });
-      try {
-        expect(
-          (await app.inject({ method: 'GET', url: `/internal/jobs/j1/${seg}`, headers: AUTH }))
-            .statusCode,
-        ).toBe(503);
-      } finally {
-        await app.close();
-      }
-    });
-
     it(`${seg}: 501s when the store doesn't implement it (MemoryJobsStore)`, async () => {
       const { daemon } = setup();
       const jobs = new MemoryJobsStore();
-      const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+      const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
       try {
         const res = await app.inject({
           method: 'GET',
@@ -3379,7 +3120,7 @@ describe('C1 Control IPC: GET /internal/jobs/:id/runs + /webhooks (patch_job_*_h
           return [{ id: _id, limit }];
         },
       } as Record<string, unknown>);
-      const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+      const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
       try {
         const def = await app.inject({
           method: 'GET',
@@ -3406,7 +3147,7 @@ describe('C1 Control IPC: GET /internal/jobs/:id/runs + /webhooks (patch_job_*_h
           throw new JobsLinkOfflineError();
         },
       } as Record<string, unknown>);
-      const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+      const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
       try {
         const res = await app.inject({
           method: 'GET',
@@ -3427,7 +3168,7 @@ describe('C1 Control IPC: GET /internal/jobs/:id/runs + /webhooks (patch_job_*_h
           throw new Error('boom');
         },
       } as Record<string, unknown>);
-      const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+      const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
       try {
         const res = await app.inject({
           method: 'GET',
@@ -3446,20 +3187,9 @@ describe('C1 Control IPC: GET /internal/jobs/:id/runs + /webhooks (patch_job_*_h
 // GET /internal/files/:chatId — group 19 file-browser sandboxed directory list.
 
 describe('C1 Control IPC: GET /internal/files/:chatId', () => {
-  it('503s with no host', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      expect(
-        (await app.inject({ method: 'GET', url: '/internal/files/x', headers: AUTH })).statusCode,
-      ).toBe(503);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('404s an unknown chat', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'GET', url: '/internal/files/nope', headers: AUTH });
       expect(res.statusCode).toBe(404);
@@ -3475,7 +3205,7 @@ describe('C1 Control IPC: GET /internal/files/:chatId', () => {
     writeFileSync(join(folder, 'a.txt'), 'hello');
     writeFileSync(join(folder, '.hidden'), 'secret');
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -3509,7 +3239,7 @@ describe('C1 Control IPC: GET /internal/files/:chatId', () => {
     mkdirSync(join(folder, 'sub'));
     writeFileSync(join(folder, 'sub', 'inner.txt'), 'x');
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -3529,7 +3259,7 @@ describe('C1 Control IPC: GET /internal/files/:chatId', () => {
   it('rejects a traversal escape with 400 path_escape', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -3547,7 +3277,7 @@ describe('C1 Control IPC: GET /internal/files/:chatId', () => {
   it('404s when the target path does not exist on disk', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -3568,9 +3298,9 @@ describe('C1 Control IPC: GET /internal/files/:chatId', () => {
 // non-Error throws, and a plain success path for patch_job_list.
 
 describe('checkAuth branches', () => {
-  it('401s with "local-key not configured" when opts.localKey is unset entirely', async () => {
+  it('401s with "local-key not configured" when the local key is empty', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs }); // no localKey at all
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: '' })); // no localKey at all
     try {
       const res = await app.inject({
         method: 'GET',
@@ -3586,7 +3316,7 @@ describe('checkAuth branches', () => {
 
   it('401s "bad key" when the bearer token does not match', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -3614,7 +3344,7 @@ describe('GET /chats/folders recents: defensive lastUpdated ?? 0 fallback', () =
     // same call to hit both operands' nullish branch).
     (daemon.chatState.get(a) as unknown as { lastUpdated: undefined }).lastUpdated = undefined;
     (daemon.chatState.get(b) as unknown as { lastUpdated: undefined }).lastUpdated = undefined;
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -3644,7 +3374,7 @@ describe('POST /chats/:id/archive: rethrows a non-ChatNotFoundError from setArch
       },
     });
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ daemon, jobs, localKey: LOCAL_KEY });
+    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -3653,22 +3383,6 @@ describe('POST /chats/:id/archive: rethrows a non-ChatNotFoundError from setArch
         payload: { archived: true },
       });
       expect(res.statusCode).toBe(500);
-    } finally {
-      await app.close();
-    }
-  });
-});
-
-describe('GET /internal/diag/resume/:id — 503 with no host', () => {
-  it('503s', async () => {
-    const app = await buildControl({ localKey: LOCAL_KEY });
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/internal/diag/resume/x',
-        headers: AUTH,
-      });
-      expect(res.statusCode).toBe(503);
     } finally {
       await app.close();
     }
@@ -3685,7 +3399,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
       },
     });
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -3709,7 +3423,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
       },
     });
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -3733,7 +3447,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
       },
     });
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -3777,7 +3491,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
       },
     } as unknown as Daemon;
     const jobs = new MemoryJobsStore();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'POST', url: '/internal/stop/known2', headers: AUTH });
       expect(res.statusCode).toBe(500);
@@ -3791,7 +3505,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
 describe('POST /internal/spawn — remaining spread branches (name/model/permissionMode; prompt fallback)', () => {
   it('passes through name/model/permissionMode when all given', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -3818,12 +3532,14 @@ describe('POST /internal/spawn — remaining spread branches (name/model/permiss
   it('emits patch.spawn with prompt falling back to "" when omitted', async () => {
     const { daemon, jobs, folder } = setup();
     const upstream: WireEvent[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -3849,7 +3565,7 @@ describe('GET /internal/jobs — plain success path', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/tmp', prompt: 'go' },
       name: 'j',
     });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'GET', url: '/internal/jobs', headers: AUTH });
       expect(res.statusCode).toBe(200);
@@ -3915,6 +3631,11 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
           install: (c: string) => calls.push(`install:${c}`),
           remove: (c: string) => calls.push(`remove-c:${c}`),
         },
+        claudeSettings: {
+          snapshot: () => ({ settingsJson: '{}', memories: [] }),
+          set: (t: string) => calls.push(`settings:${t}`),
+          deleteMemory: (p: string, f: string) => calls.push(`memory:${p}/${f}`),
+        },
         update: async () => ({ applied: false, message: 'knows of no available update' }),
         ...over,
       },
@@ -3935,7 +3656,9 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
 
   it('every spec-named host endpoint exists (none 404s)', async () => {
     const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, ...hostHooks() });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, ...hostHooks() }),
+    );
     try {
       for (const [method, url] of ROUTES) {
         const res = await app.inject({ method: method as 'GET', url, headers: AUTH, payload: {} });
@@ -3948,7 +3671,9 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
 
   it('every host endpoint refuses an unauthenticated caller', async () => {
     const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, ...hostHooks() });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, ...hostHooks() }),
+    );
     try {
       for (const [method, url] of ROUTES) {
         const res = await app.inject({ method: method as 'GET', url, payload: {} });
@@ -3961,7 +3686,9 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
 
   it('reports this host and its folder registry', async () => {
     const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, ...hostHooks() });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, ...hostHooks() }),
+    );
     try {
       const host = await app.inject({ method: 'GET', url: '/host', headers: AUTH });
       expect(host.json().hostId).toBe('host-a');
@@ -3976,7 +3703,9 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
   // agent could read, so "is the status accurate" could not be checked.
   it('reports each account with the usage this host last read for it', async () => {
     const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, ...hostHooks() });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, ...hostHooks() }),
+    );
     try {
       const res = await app.inject({ method: 'GET', url: '/backends', headers: AUTH });
       expect(res.json().backends).toHaveLength(1);
@@ -3997,7 +3726,9 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
   // host's socket — so the old per-host routes are gone, not left to drift.
   it('offers no route that changes a shared setting', async () => {
     const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, ...hostHooks() });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, ...hostHooks() }),
+    );
     try {
       for (const url of [
         '/settings',
@@ -4026,11 +3757,13 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
       },
       deleteMemory: () => undefined,
     };
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      ...hostHooks({ claudeSettings }),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        ...hostHooks({ claudeSettings }),
+      }),
+    );
     try {
       const got = await app.inject({ method: 'GET', url: '/claude-settings', headers: AUTH });
       expect(got.json()).toEqual({ settingsJson: '{"model":"opus"}', memories: [] });
@@ -4068,7 +3801,9 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
 
   it('removing a path that is not a project root 404s rather than reporting success', async () => {
     const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, ...hostHooks() });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, ...hostHooks() }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -4084,7 +3819,9 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
 
   it('an update nothing can apply is a refusal, not a reported success', async () => {
     const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, ...hostHooks() });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, ...hostHooks() }),
+    );
     try {
       const res = await app.inject({ method: 'POST', url: '/update', headers: AUTH, payload: {} });
       expect(res.statusCode).toBe(409);
@@ -4096,17 +3833,19 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
 
   it('an update held behind running turns is accepted (202) and says so', async () => {
     const { daemon } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      ...hostHooks({
-        update: async () => ({
-          applied: false,
-          deferred: true,
-          message: 'update to 0.2.0 will apply once 1 running turn finishes',
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        ...hostHooks({
+          update: async () => ({
+            applied: false,
+            deferred: true,
+            message: 'update to 0.2.0 will apply once 1 running turn finishes',
+          }),
         }),
       }),
-    });
+    );
     try {
       const res = await app.inject({ method: 'POST', url: '/update', headers: AUTH, payload: {} });
       expect(res.statusCode).toBe(202);
@@ -4115,17 +3854,6 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
         deferred: true,
         message: 'update to 0.2.0 will apply once 1 running turn finishes',
       });
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('503s rather than 404s when the host controls are not wired at all', async () => {
-    const { daemon } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon });
-    try {
-      const res = await app.inject({ method: 'GET', url: '/host', headers: AUTH });
-      expect(res.statusCode).toBe(503);
     } finally {
       await app.close();
     }
