@@ -32,7 +32,7 @@ test.describe('new chat — which host', () => {
       'aria-pressed',
       'true',
     );
-    await expect(page.locator('.folder-pill-label')).toHaveText('Other…');
+    await expect(page.locator('.folder-pill-label')).toHaveText('More');
 
     const composer = page.getByTestId('composer-input');
     await composer.fill('hello mac');

@@ -207,23 +207,12 @@ test.describe('new chat header', () => {
     );
     await page.goto(NEW);
     await page.getByTestId('new-chat-folder-pill').click();
-    const browser = page.getByTestId('folder-browser');
-    await expect(browser.getByTestId('folder-browser-entry-portfolio')).toBeVisible();
-    // Between the "Browse" heading and the first drillable row there must be
-    // nothing — no synthetic "Projects" crumb, no other loose text (spec/14 §8).
-    await expect(page.getByTestId('folder-browser-crumb')).toHaveCount(0);
-    const stray = await browser.evaluate((el) => {
-      const bar = el.querySelector('.folder-browser-bar');
-      const out: string[] = [];
-      for (const node of Array.from(el.childNodes)) {
-        if (node === bar) continue;
-        if (node.nodeType === Node.ELEMENT_NODE && (node as Element).tagName === 'UL') continue;
-        const t = (node.textContent ?? '').trim();
-        if (t) out.push(t);
-      }
-      return out;
-    });
-    expect(stray).toEqual([]);
+    await page.getByTestId('folder-browse').click();
+    await expect(page.getByTestId('folder-browser-entry-portfolio')).toBeVisible();
+    // The header names the level and nothing else — no synthetic "Projects"
+    // crumb, no path line, nothing to Use (spec/14 §8).
+    await expect(page.getByTestId('folder-browser-crumb')).toHaveText('Browse');
+    await expect(page.getByTestId('folder-browser-use')).toHaveCount(0);
   });
 
   // Round-7 blocker: the browse list was squashed to zero height, so no folder
@@ -246,25 +235,20 @@ test.describe('new chat header', () => {
       );
       await page.goto(NEW);
       await page.getByTestId('new-chat-folder-pill').click();
-      const browser = page.getByTestId('folder-browser');
-      await expect(browser.getByTestId('folder-browser-entry-Desktop')).toBeVisible();
-      const m = await browser.evaluate((el) => {
-        const list = el.querySelector('.folder-browser-list') as HTMLElement;
-        const bar = el.querySelector('.folder-browser-bar') as HTMLElement;
-        return {
-          list: list.getBoundingClientRect().height,
-          bar: bar.getBoundingClientRect().height,
-          barScroll: bar.scrollHeight,
-          rows: list.querySelectorAll('li').length,
-        };
-      });
+      await page.getByTestId('folder-browse').click();
+      const body = page.getByTestId('folder-popup-body');
+      await expect(body.getByTestId('folder-browser-entry-Desktop')).toBeVisible();
+      const m = await body.evaluate((el) => ({
+        list: el.getBoundingClientRect().height,
+        rows: el.querySelectorAll('.fp-row').length,
+      }));
       // The picker hides Library (and dot-folders); the host still serves it.
       expect(m.rows).toBe(names.filter((n) => n !== 'Library').length);
-      await expect(browser.getByTestId('folder-browser-entry-Library')).toHaveCount(0);
+      await expect(body.getByTestId('folder-browser-entry-Library')).toHaveCount(0);
       expect(m.list).toBeGreaterThan(40);
-      expect(m.bar + 1).toBeGreaterThanOrEqual(m.barScroll);
+      await expect(page.getByTestId('folder-browser-crumb')).toBeVisible();
       // The first subfolder can be scrolled to and clicked.
-      await browser.getByTestId('folder-browser-entry-Desktop').click();
+      await body.getByTestId('folder-browser-entry-Desktop').click();
     });
   }
 
@@ -295,12 +279,13 @@ test.describe('new chat header', () => {
     expect(box.height).toBeGreaterThan(400);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(800);
-    const head = page.getByTestId('folder-browser').locator('.folder-section-head');
+    await page.getByTestId('folder-browse').click();
+    const head = page.getByTestId('folder-browser-crumb');
     await expect(head).toBeVisible();
     const hb = (await head.boundingBox())!;
     expect(hb.y).toBeGreaterThanOrEqual(box.y);
     // Several folders are inside the list's own box right away.
-    const list = page.getByTestId('folder-browser').locator('.folder-browser-list');
+    const list = page.getByTestId('folder-popup-body');
     const lb = (await list.boundingBox())!;
     expect(lb.height).toBeGreaterThan(120);
     for (const name of names.slice(0, 3)) {
@@ -355,7 +340,7 @@ test.describe('new chat header', () => {
     const second = quick.nth(1);
     await second.click();
     await expect(second).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.folder-pill-label')).toHaveText('Other…');
+    await expect(page.locator('.folder-pill-label')).toHaveText('More');
     const fills = await quick.evaluateAll((els) =>
       els.map((el) => getComputedStyle(el).backgroundColor),
     );
@@ -365,8 +350,7 @@ test.describe('new chat header', () => {
     await second.click();
     await expect(second).toHaveAttribute('aria-pressed', 'true');
 
-    // No tooltip on a chip or the model pill: the name is the whole story. The
-    // folder pill shows the full path, since its name may be cut short.
+    // No tooltip on a chip or the model pill: the name is the whole story.
     for (const el of await setup.locator('.folder-quick, .model-pill').all()) {
       await expect(el).not.toHaveAttribute('title', /.*/);
     }

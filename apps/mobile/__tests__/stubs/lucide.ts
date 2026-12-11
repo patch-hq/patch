@@ -42,6 +42,7 @@ export const EyeOff = icon('EyeOff');
 export const FileText = icon('FileText');
 export const GitFork = icon('GitFork');
 export const Folder = icon('Folder');
+export const FolderPlus = icon('FolderPlus');
 export const FolderOpen = icon('FolderOpen');
 export const File = icon('File');
 export const House = icon('House');

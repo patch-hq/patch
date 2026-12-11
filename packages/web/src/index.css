@@ -4470,7 +4470,6 @@ button.nav-row {
   }
 }
 
-
 /* Live voice-note placeholder (the user, patch/todo.md — "Voice message should
    appear live."): the user's message bubble is up the instant they finish
    speaking, showing an animated mic + "Transcribing…" until the recognised text
@@ -5332,7 +5331,6 @@ button.view-file-download {
 .mode-change-label {
   flex: 0 0 auto;
 }
-
 
 /* spec/14 § Message links — the Summarise icon next to a link, and the card
    its summary opens in. */
@@ -12146,14 +12144,6 @@ main.empty-state p {
 .folder-popup > .folder-input {
   flex: none;
 }
-.folder-popup-body > .folder-section:not(.folder-browser) {
-  flex: none;
-  max-height: 156px;
-  overflow-y: auto;
-}
-.folder-popup-body > .folder-browser {
-  flex: none;
-}
 /* The one scroll region: Recent + Browse lists. The scrollbar is styled so it
    is always drawn — macOS hides overlay scrollbars until you scroll, which left
    a fresh-Mac user with no hint that Desktop / Documents were below the fold. */
@@ -12165,7 +12155,7 @@ main.empty-state p {
   overflow-y: scroll;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 .folder-popup-body::-webkit-scrollbar {
   width: 10px;
@@ -12191,9 +12181,6 @@ main.empty-state p {
   bottom: 0;
   background: var(--bg-elevated);
 }
-.folder-popup-footer .folder-browser-use {
-  margin-top: 0;
-}
 /* Which side the pop-up opens toward is decided by measurement, not by a fixed
    guess — see lib/popupPlacement.ts. */
 .place-down {
@@ -12202,52 +12189,6 @@ main.empty-state p {
 .place-up {
   bottom: calc(100% + 4px);
 }
-/* A titled block within the picker (Recent / Browse / Or type a path). */
-.folder-section {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.folder-section + .folder-section {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-.folder-section-head {
-  margin: 0;
-  padding: 0 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink-3);
-}
-/* No inner cap: the pop-up itself is the single scroll region (see
-   .folder-popup). Nesting a second scroller here meant the Recent list and the
-   Browse list each scrolled separately inside a pop-up that also scrolled —
-   the same three-scrollbar trap the Tools dialog had. */
-.folder-popup-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* Recent-folder row — a SELECT shortcut (one tap starts here). Name + path
-   in a column on the left; a check marks the current selection on the right. */
-.folder-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
 /* ---------- Model picker (new-chat setup row) ---------- */
 
 /* Deliberately NOT a native <select> (todo "model selector is native, but folder
@@ -12474,187 +12415,133 @@ main.empty-state p {
   opacity: 0.55;
   font-style: italic;
 }
-.folder-option-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-/* Folder NAME is the primary label (bold ink); the full path is muted
-   secondary text — it must not compete with the name (spec/14 § Sidebar §8). */
-.folder-option-name {
-  font-weight: 600;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-option-path {
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-option-check {
-  flex-shrink: 0;
-  color: var(--accent);
-  font-size: var(--text-min);
-}
-.folder-option:hover {
-  background: var(--bg-soft);
-}
-.folder-option.selected {
-  background: var(--accent-tint);
-}
-.folder-option.selected .folder-option-name {
-  color: var(--ink);
-}
+/* One list, one scroll (spec/14 § New-chat setup row → folder picker). */
 .folder-popup-empty {
   margin: 0;
+  padding: 8px 10px;
   font-size: var(--text-min);
   color: var(--ink-3);
-  padding: 4px 8px;
 }
-
-/* ---------- Folder browser (spec/04 § Browsing) ---------- */
-.folder-browser-bar {
+.fp-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.folder-browser-crumb {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
-  padding: 0 8px;
-}
-.folder-browser-crumb-name {
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-browser-up {
-  flex-shrink: 0;
-  background: none;
-  border: 0;
-  color: var(--accent);
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-  padding: 2px 8px;
-}
-.folder-browser-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* Browse row — a DRILL target (opens subfolders, never selects). The trailing
-   chevron signals "go deeper"; it reads distinctly from the SELECT actions. */
-.folder-browser-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  text-align: left;
-  background: none;
+  min-height: 40px;
+  padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  color: var(--ink-2);
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
   cursor: pointer;
 }
-.folder-browser-entry:hover {
+.fp-row:hover:not(:disabled) {
   background: var(--bg-soft);
 }
-.folder-browser-entry-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-browser-entry-chevron {
-  flex-shrink: 0;
-  color: var(--ink-3);
-  font-size: 16px;
-  line-height: 1;
-}
-.folder-browser-entry:hover .folder-browser-entry-chevron {
-  color: var(--accent);
-}
-/* SELECT the currently-browsed directory — a filled accent action, visually
-   distinct from the plain drill rows above it. */
-.folder-browser-use {
-  width: 100%;
-  text-align: center;
-  background: var(--accent-tint);
-  color: var(--accent);
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-  margin-top: 4px;
-}
-.folder-browser-use:hover {
-  background: var(--accent-soft, var(--accent-tint));
-}
-
-.folder-create,
-.folder-browser-new {
-  background: transparent;
-  color: var(--accent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-  word-break: break-all;
-}
-.folder-create {
-  width: 100%;
-  margin-top: 6px;
-}
-.folder-browser-new {
-  width: 100%;
-  margin-top: 4px;
-  text-align: center;
-}
-.folder-create:hover,
-.folder-browser-new:hover {
+.fp-row.selected {
   background: var(--accent-tint);
 }
-.folder-create:disabled,
-.folder-browser-new:disabled {
+.fp-row:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.folder-browser-newform {
+.fp-ico {
+  flex: none;
+  color: var(--ink-3);
+}
+.fp-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fp-name {
+  font-size: var(--text-base, 14px);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-path {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-tick,
+.fp-action,
+.fp-action .fp-ico {
+  color: var(--accent);
+}
+.fp-chev {
+  flex: none;
+  color: var(--ink-faint);
+}
+.fp-browse {
+  margin-top: 4px;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+.fp-crumb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.fp-icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.fp-icon-btn:hover {
+  background: var(--bg-soft);
+}
+.fp-newform {
+  flex: none;
   display: flex;
   gap: 6px;
-  margin-top: 4px;
 }
-.folder-browser-newform .folder-input {
+.fp-newform .folder-input {
   flex: 1;
   min-width: 0;
 }
-.folder-browser-newform .folder-browser-new {
-  width: auto;
-  margin-top: 0;
+.fp-primary,
+.fp-secondary {
+  border: 0;
+  border-radius: var(--radius-sm);
   padding: 8px 12px;
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-primary {
+  width: 100%;
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+}
+.fp-primary:hover {
+  background: var(--accent-strong, var(--accent));
+}
+.fp-secondary {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.fp-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Shared input field — white with a green focus ring (spec/14 § Palette). */
@@ -20775,76 +20662,166 @@ button.set-row-open.vs-more-btn {
   font-weight: 600;
   color: var(--ink);
 }
-.task-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-row .row-tools { display: none; gap: 2px; }
-.task-row:hover, .task-row.is-hover { background: var(--bg-soft); }
-.task-row:hover .row-tools, .task-row.is-hover .row-tools { display: inline-flex; }
-.task-row:hover .task-count, .task-row.is-hover .task-count { display: none; }
-.task-count { font-weight: 400; }
+.task-row .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-row .row-tools {
+  display: none;
+  gap: 2px;
+}
+.task-row:hover,
+.task-row.is-hover {
+  background: var(--bg-soft);
+}
+.task-row:hover .row-tools,
+.task-row.is-hover .row-tools {
+  display: inline-flex;
+}
+.task-row:hover .task-count,
+.task-row.is-hover .task-count {
+  display: none;
+}
+.task-count {
+  font-weight: 400;
+}
 
 .task-tick {
-  width: 16px; height: 16px; padding: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
   border-radius: 50%;
   border: 1.5px solid var(--ink-3);
   background: transparent;
-  display: grid; place-items: center;
+  display: grid;
+  place-items: center;
   color: transparent;
   cursor: pointer;
 }
-.task-tick:hover, .task-row.is-hover .task-tick { border-color: var(--accent); color: var(--accent); }
-.task.is-done .task-tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.task.is-done .task-row .name { color: var(--ink-3); text-decoration: line-through; font-weight: 400; }
-.task.is-done .task-chats .sb-row { opacity: .45; }
+.task-tick:hover,
+.task-row.is-hover .task-tick {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.task.is-done .task-tick {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.task.is-done .task-row .name {
+  color: var(--ink-3);
+  text-decoration: line-through;
+  font-weight: 400;
+}
+.task.is-done .task-chats .sb-row {
+  opacity: 0.45;
+}
 .undo-chip {
-  font: inherit; font-size: var(--text-min); font-weight: 500;
-  border: 1px solid var(--line); background: var(--bg-elevated); color: var(--ink-2);
-  border-radius: 999px; padding: 1px 10px; cursor: pointer;
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 1px 10px;
+  cursor: pointer;
 }
 
 /* Chats under a task: the highlight keeps the column, the label steps in. */
-.task-chats .sb-row { padding-left: 40px; }
-.task-chats { margin-bottom: 4px; }
+.task-chats .sb-row {
+  padding-left: 40px;
+}
+.task-chats {
+  margin-bottom: 4px;
+}
 .task-empty {
-  display: flex; align-items: center; gap: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
   margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
   padding: 6px 14px 6px 40px;
-  border: 0; background: transparent; border-radius: var(--radius);
-  font: inherit; font-size: 14px; color: var(--ink-3); cursor: pointer; text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink-3);
+  cursor: pointer;
+  text-align: left;
 }
-.task-empty:hover { background: var(--bg-soft); color: var(--ink-2); }
+.task-empty:hover {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
 
 /* Typing a new task in place. */
-.task-new .task-tick { cursor: default; }
+.task-new .task-tick {
+  cursor: default;
+}
 .task-input {
-  font: inherit; font-weight: 400; color: var(--ink);
-  border: 1px solid var(--accent); border-radius: var(--radius-sm);
-  padding: 2px 6px; background: var(--bg-elevated); min-width: 0; grid-column: 2 / -1;
+  font: inherit;
+  font-weight: 400;
+  color: var(--ink);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  background: var(--bg-elevated);
+  min-width: 0;
+  grid-column: 2 / -1;
   outline: none;
 }
 
 .add-area {
-  display: flex; align-items: center; gap: 6px;
-  margin: 6px 0 4px; padding: 6px 20px;
-  border: 0; background: transparent; cursor: pointer;
-  font: inherit; font-size: var(--text-min); color: var(--ink-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 4px;
+  padding: 6px 20px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink-3);
 }
-.add-area:hover { color: var(--ink-2); }
+.add-area:hover {
+  color: var(--ink-2);
+}
 
 /* Three options now share the grouping switch. */
-[data-testid="sidebar-grouping"] button { flex: 1; }
-
-/* Move to task: the chat's current task carries a tick. */
-.context-menu-item.is-current { font-weight: 600; }
-.menu-tick { margin-left: auto; color: var(--accent); }
-
-/* New chat: the task chip, with an × to start it outside the task. */
-.task-chip { display: inline-flex; align-items: center; gap: 6px; }
-.task-chip-x {
-  border: 0; background: transparent; color: inherit; font: inherit;
-  font-size: 15px; line-height: 1; padding: 0; cursor: pointer; opacity: .8;
+[data-testid='sidebar-grouping'] button {
+  flex: 1;
 }
 
+/* Move to task: the chat's current task carries a tick. */
+.context-menu-item.is-current {
+  font-weight: 600;
+}
+.menu-tick {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+/* New chat: the task chip, with an × to start it outside the task. */
+.task-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-chip-x {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.8;
+}
 
 .context-menu-sep {
   height: 1px;

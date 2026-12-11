@@ -1,6 +1,17 @@
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useEffect, useMemo, useState, type JSX, type KeyboardEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { errorCopy, folderName } from '@patch/wire';
+import { ChevronLeft, ChevronRight, Check, Folder, FolderPlus, Search } from 'lucide-react';
+import {
+  completePath,
+  errorCopy,
+  filterPathEntries,
+  folderMatches,
+  folderName,
+  isPathQuery,
+  shortHomePath,
+  splitPathQuery,
+  trimPathQuery,
+} from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
 import { isPlainEnter } from '../../lib/submitChord.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -9,63 +20,82 @@ import type { FolderChoice } from './useFolderChoice.js';
 
 interface FolderPopupProps {
   choice: FolderChoice;
-  /** Take a folder from the lists, the browser or a freshly created one, and close. */
+  /** Take a folder from the list, the browser or a freshly created one, and close. */
   onChoose: (path: string) => void;
   onClose: () => void;
+  /** The search box's opening text: empty, or a typed path a send was refused for. */
+  initialQuery?: string;
 }
 
-/** The full project list, the host's directory tree, and a field that is both search and path. */
-export function FolderPopup({ choice, onChoose, onClose }: FolderPopupProps): JSX.Element {
-  const { folder, pickerHostId } = choice;
+/**
+ * The folder picker (spec/14 § New-chat setup row → folder picker): one search
+ * box over ONE list. The list is the host's projects; text that starts with `/`
+ * or `~` turns it into that directory's subfolders; Browse folders… turns it
+ * into the host's directory tree. Only one of the three shows at a time.
+ */
+export function FolderPopup({
+  choice,
+  onChoose,
+  onClose,
+  initialQuery = '',
+}: FolderPopupProps): JSX.Element {
+  const { pickerHostId } = choice;
   const pushError = useUiStore((s) => s.pushError);
   const queryClient = useQueryClient();
-  // `null` is the roots view (the host's browsable roots).
-  const [browseDir, setBrowseDir] = useState<string | null>(null);
-  const {
-    data: browse,
-    isLoading: browseLoading,
-    error: browseErr,
-  } = useQuery({
-    queryKey: ['folders-browse', pickerHostId, browseDir],
-    queryFn: () => api.browseFolders(pickerHostId as string, browseDir ?? undefined),
-    enabled: pickerHostId !== null,
-    retry: (n, err) => !isStillOpening(err) && n < 1,
-    refetchInterval: (q) => (isStillOpening(q.state.error) ? 1_500 : false),
-  });
+  const [query, setQuery] = useState(initialQuery);
+  // `undefined` = not browsing; `null` = the host's roots; a string = that directory.
+  const [browseDir, setBrowseDir] = useState<string | null | undefined>(undefined);
+  const browsing = browseDir !== undefined;
+  const pathMode = !browsing && isPathQuery(query);
 
-  // While the field's text is not itself one of the options, only the recents containing it are listed.
-  const shownFolderIdx = useMemo(() => {
-    const q = folder.trim().toLowerCase();
-    const idx = choice.folderOptions.map((_, i) => i);
-    if (!q || choice.folderOptions.includes(folder)) return idx;
-    return idx.filter((i) => (choice.folderOptions[i] as string).toLowerCase().includes(q));
-  }, [folder, choice.folderOptions]);
+  // ---- the project list ----
+  const shown = useMemo(
+    () => choice.folderOptions.filter((f) => folderMatches(f, pathMode ? '' : query)),
+    [choice.folderOptions, query, pathMode],
+  );
 
-  // Does the typed path exist on the host? Only an explicit 404 means missing.
-  const typedPath = folder.trim();
-  const [debouncedTyped, setDebouncedTyped] = useState(typedPath);
+  // ---- path mode: list the typed directory, check the typed path ----
+  const typed = trimPathQuery(query);
+  const [debounced, setDebounced] = useState(query);
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedTyped(typedPath), 250);
+    const t = setTimeout(() => setDebounced(query), 200);
     return () => clearTimeout(t);
-  }, [typedPath]);
-  const typedIsPath = debouncedTyped.startsWith('/') || debouncedTyped.startsWith('~');
-  const { error: typedErr } = useQuery({
-    queryKey: ['folder-exists', pickerHostId, debouncedTyped],
-    queryFn: () => api.browseFolders(pickerHostId as string, debouncedTyped),
-    enabled: pickerHostId !== null && typedIsPath && !choice.folderOptions.includes(debouncedTyped),
+  }, [query]);
+  const settled = debounced === query;
+  const split = pathMode ? splitPathQuery(debounced.trim()) : null;
+  const listing = useQuery({
+    queryKey: ['folders-browse', pickerHostId, split?.dir ?? null],
+    queryFn: () => api.browseFolders(pickerHostId as string, split?.dir),
+    enabled: pickerHostId !== null && split !== null,
+    retry: false,
+  });
+  const typedCheck = useQuery({
+    queryKey: ['folder-exists', pickerHostId, trimPathQuery(debounced)],
+    queryFn: () => api.browseFolders(pickerHostId as string, trimPathQuery(debounced)),
+    enabled: pickerHostId !== null && pathMode,
     retry: false,
     staleTime: 0,
   });
   const typedMissing =
-    typedPath === debouncedTyped &&
-    typedErr instanceof ApiError &&
-    typedErr.status === 404 &&
-    typedIsPath;
-  const [creatingFolder, setCreatingFolder] = useState(false);
+    settled && pathMode && typedCheck.error instanceof ApiError && typedCheck.error.status === 404;
+  const suggestions =
+    split && listing.data ? filterPathEntries(listing.data.entries, split.partial) : [];
+
+  // ---- browse mode ----
+  const browse = useQuery({
+    queryKey: ['folders-browse', pickerHostId, browseDir ?? null],
+    queryFn: () => api.browseFolders(pickerHostId as string, browseDir ?? undefined),
+    enabled: pickerHostId !== null && browsing,
+    retry: (n, err) => !isStillOpening(err) && n < 1,
+    refetchInterval: (q) => (isStillOpening(q.state.error) ? 1_500 : false),
+  });
+  const browsedDir = browsing ? (browse.data?.dir ?? null) : null;
   const [newFolderName, setNewFolderName] = useState<string | null>(null);
-  async function createFolderAt(path: string): Promise<void> {
-    if (pickerHostId === null || creatingFolder) return;
-    setCreatingFolder(true);
+
+  const [creating, setCreating] = useState(false);
+  async function createAt(path: string): Promise<void> {
+    if (pickerHostId === null || creating) return;
+    setCreating(true);
     try {
       const made = await api.createFolder(pickerHostId, path);
       await queryClient.invalidateQueries({ queryKey: ['folders-browse'] });
@@ -74,226 +104,265 @@ export function FolderPopup({ choice, onChoose, onClose }: FolderPopupProps): JS
     } catch (err) {
       pushError(errorCopy.title('folderNotCreated'), { detail: (err as Error).message });
     } finally {
-      setCreatingFolder(false);
+      setCreating(false);
     }
   }
 
+  /** Use the typed path, or create it when the host has said it is missing. A path the host cannot open is refused on send. */
+  function chooseTyped(): void {
+    if (typedMissing) void createAt(typed);
+    else onChoose(typed);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>): void {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+      return;
+    }
+    if (!isPlainEnter(e)) return;
+    e.preventDefault();
+    if (pathMode) {
+      if (typed) chooseTyped();
+    } else if (shown[0] !== undefined) {
+      onChoose(shown[0]);
+    }
+  }
+
+  if (browsing) {
+    const atRoots = browse.data !== undefined && !browse.data.dir;
+    const entries = browse.data?.entries.filter(isBrowsableFolder) ?? [];
+    return (
+      <div
+        className="folder-popup"
+        data-testid="folder-popup"
+        role="dialog"
+        aria-label="Choose a folder"
+      >
+        <div className="fp-crumb" data-testid="folder-browser-crumb">
+          <button
+            type="button"
+            className="fp-icon-btn"
+            data-testid="folder-browser-back"
+            aria-label={atRoots ? 'Back to projects' : 'Up a level'}
+            onClick={() => {
+              setNewFolderName(null);
+              if (atRoots || !browse.data?.dir) setBrowseDir(undefined);
+              else setBrowseDir(browse.data.parent);
+            }}
+          >
+            <ChevronLeft size={18} aria-hidden />
+          </button>
+          {/* Named from the directory asked for, so the header never flicks back to
+              Browse while the next listing loads. */}
+          <span className="fp-text">
+            <span className="fp-name">{browseDir ? folderName(browseDir) : 'Browse'}</span>
+            {browseDir ? <span className="fp-path">{shortHomePath(browseDir)}</span> : null}
+          </span>
+          {browsedDir ? (
+            <button
+              type="button"
+              className="fp-icon-btn"
+              data-testid="folder-browser-new"
+              aria-label="New folder"
+              title="New folder"
+              onClick={() => setNewFolderName(newFolderName === null ? '' : null)}
+            >
+              <FolderPlus size={18} aria-hidden />
+            </button>
+          ) : null}
+        </div>
+        {newFolderName !== null && browsedDir ? (
+          <form
+            className="fp-newform"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = newFolderName.trim();
+              if (name) void createAt(`${browsedDir.replace(/\/$/, '')}/${name}`);
+            }}
+          >
+            <input
+              type="text"
+              className="folder-input"
+              data-testid="folder-browser-new-name"
+              aria-label="new folder name"
+              placeholder="Folder name"
+              autoFocus
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="fp-secondary"
+              data-testid="folder-browser-new-create"
+              disabled={creating || !newFolderName.trim()}
+            >
+              Create
+            </button>
+          </form>
+        ) : null}
+        <div className="folder-popup-body" data-testid="folder-popup-body">
+          {browse.isLoading ? (
+            <p className="folder-popup-empty">Loading…</p>
+          ) : browse.error ? (
+            <BrowseError err={browse.error} />
+          ) : entries.length === 0 ? (
+            browsedDir ? (
+              <p className="folder-popup-empty">No subfolders here.</p>
+            ) : (
+              <p className="folder-popup-empty" data-testid="folder-browser-no-roots">
+                Nothing to browse on this host. Type a path instead.
+              </p>
+            )
+          ) : (
+            entries.map((e) => (
+              <button
+                key={e.path}
+                type="button"
+                className="fp-row"
+                data-testid={`folder-browser-entry-${e.name}`}
+                onClick={() => {
+                  setNewFolderName(null);
+                  setBrowseDir(e.path);
+                }}
+              >
+                <Folder size={16} className="fp-ico" aria-hidden />
+                <span className="fp-text">
+                  <span className="fp-name">{e.name}</span>
+                </span>
+                <ChevronRight size={16} className="fp-chev" aria-hidden />
+              </button>
+            ))
+          )}
+        </div>
+        {browsedDir ? (
+          <div className="folder-popup-footer" data-testid="folder-popup-footer">
+            <button
+              type="button"
+              className="fp-primary"
+              data-testid="folder-browser-use"
+              onClick={() => onChoose(browsedDir)}
+            >
+              Use {folderName(browsedDir)}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
-    <div className="folder-popup" data-testid="folder-popup" role="listbox">
-      {/* One field for both jobs: type to narrow the recents below, or
-                type any absolute path the daemon can reach and press Enter. */}
+    <div
+      className="folder-popup"
+      data-testid="folder-popup"
+      role="dialog"
+      aria-label="Choose a folder"
+    >
       <input
         type="text"
         className="folder-input"
         data-testid="new-chat-folder"
-        placeholder="Search projects or type a path"
-        aria-label="folder"
-        value={choice.folder}
-        onChange={(e) => choice.typeFolder(e.target.value)}
-        onKeyDown={(e) => {
-          if (isPlainEnter(e)) {
-            e.preventDefault();
-            onClose();
-          }
-        }}
+        placeholder="Search or type a path"
+        aria-label="Search projects or type a path"
+        autoFocus
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={onKeyDown}
       />
-      {typedMissing ? (
-        <button
-          type="button"
-          className="folder-create"
-          data-testid="folder-create"
-          disabled={creatingFolder}
-          onClick={() => void createFolderAt(typedPath)}
-        >
-          Create “{typedPath}”
-        </button>
-      ) : null}
-      <div className="folder-popup-body" data-testid="folder-popup-body">
-        {/* RECENT — configured + recently-used folders. These are
-                    shortcuts: one tap SELECTS the folder and closes the picker
-                    ("start here"). Each row shows the folder NAME (bold) as the
-                    primary label; the full path is muted secondary text, never
-                    the primary (spec/14 § Sidebar §8). No chevron — a recent row
-                    is a destination, not a drill target. */}
-        <section className="folder-section">
-          <p className="folder-section-head">Recent projects</p>
-          {choice.folderOptions.length === 0 ? (
-            /* H3 (desktop review): a proper empty state when there are no
-                       recent folders — a short prompt pointing at Browse. */
-            <div className="folder-recent-empty" data-testid="folder-recent-empty">
-              <p className="folder-recent-empty-title">No recent projects</p>
-            </div>
-          ) : shownFolderIdx.length === 0 ? (
-            <p className="folder-popup-empty muted" data-testid="folder-recent-nomatch">
-              No match. Press Enter to use this path.
-            </p>
-          ) : (
-            <ul className="folder-popup-list">
-              {shownFolderIdx.map((i) => {
-                const f = choice.folderOptions[i] as string;
-                return (
-                  <li key={f}>
-                    <button
-                      type="button"
-                      className={`folder-option ${f === choice.folder ? 'selected' : ''}`}
-                      data-testid={`folder-option-${f}`}
-                      role="option"
-                      aria-selected={f === choice.folder}
-                      title={f}
-                      onClick={() => onChoose(f)}
-                    >
-                      <span className="folder-option-text">
-                        <span className="folder-option-name">{folderName(f)}</span>
-                        {/* The extra path line shows ONLY when this option's
-                                  basename collides with another's — then the
-                                  disambiguating label (…/parent/name) is the extra
-                                  the user needs. Unique names stand alone. */}
-                        {choice.folderOptionLabels[i] !== folderName(f) ? (
-                          <span className="folder-option-path mono">
-                            {choice.folderOptionLabels[i]}
-                          </span>
-                        ) : null}
-                      </span>
-                      {f === choice.folder ? (
-                        <span className="folder-option-check" aria-hidden>
-                          ✓
-                        </span>
-                      ) : null}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-        {/* BROWSE (spec/04 § Browsing): drill into the daemon's directory
-                        tree. Entry rows carry a chevron — clicking DRILLS IN (opens
-                        subfolders), it does NOT select. Selecting the folder you're
-                        currently looking at is a separate, clearly-labelled accent
-                        action ("Use this folder") below the list. Distinct
-                        affordances so drill vs select never read the same. */}
-        <section className="folder-section folder-browser" data-testid="folder-browser">
-          <div className="folder-browser-bar">
-            <p className="folder-section-head">Browse</p>
-            {browse?.dir ? (
+      <div className="folder-popup-body" data-testid="folder-popup-body" role="listbox">
+        {pathMode ? (
+          <>
+            {typed ? (
               <button
                 type="button"
-                className="folder-browser-up"
-                data-testid="folder-browser-up"
-                onClick={() => setBrowseDir(browse.parent)}
+                className="fp-row fp-action"
+                data-testid={typedMissing ? 'folder-create' : 'folder-use-typed'}
+                disabled={creating || pickerHostId === null}
+                onClick={chooseTyped}
               >
-                ↑ Up
+                {typedMissing ? (
+                  <FolderPlus size={16} className="fp-ico" aria-hidden />
+                ) : (
+                  <Check size={16} className="fp-ico" aria-hidden />
+                )}
+                <span className="fp-text">
+                  <span className="fp-name">
+                    {typedMissing ? 'Create' : 'Use'} {typed}
+                  </span>
+                </span>
               </button>
             ) : null}
-          </div>
-          {/* Breadcrumb — current folder NAME as the primary label; the
-                          full absolute path is muted secondary text (spec/14 §8).
-                          ONLY once drilled in: at the roots view there is no current
-                          directory, and a synthetic "Projects" crumb under the
-                          "Browse" heading is a stray line of text — not clickable
-                          like the rows beneath it, not a heading, and saying nothing
-                          the heading doesn't already say. */}
-          {browse?.dir ? (
-            <span className="folder-browser-crumb" data-testid="folder-browser-crumb">
-              <span className="folder-browser-crumb-name">{folderName(browse.dir)}</span>
-            </span>
-          ) : null}
-          {browseLoading ? (
-            <p className="folder-popup-empty muted">Loading…</p>
-          ) : browseErr ? (
-            <BrowseError err={browseErr} />
-          ) : (browse?.entries?.length ?? 0) === 0 ? (
-            // Two different emptinesses, and conflating them stalls people:
-            // AT THE ROOTS VIEW (no `dir`), nothing to browse means this
-            // host has no project folders registered at all — "No
-            // subfolders here" blames the wrong thing and offers no way
-            // out. Drilled INTO a folder, it really is an empty folder.
-            browse?.dir ? (
-              <p className="folder-popup-empty muted">No subfolders here.</p>
+            {listing.error &&
+            !(listing.error instanceof ApiError && listing.error.status === 404) ? (
+              <BrowseError err={listing.error} />
             ) : (
-              <p className="folder-popup-empty muted" data-testid="folder-browser-no-roots">
-                Nothing here. Type a path below to open any folder on this host.
-              </p>
-            )
-          ) : (
-            <ul className="folder-browser-list">
-              {browse?.entries.filter(isBrowsableFolder).map((e) => (
-                <li key={e.path}>
-                  <button
-                    type="button"
-                    className="folder-browser-entry"
-                    data-testid={`folder-browser-entry-${e.name}`}
-                    onClick={() => setBrowseDir(e.path)}
-                  >
-                    <span className="folder-browser-entry-name">{e.name}</span>
-                    <span className="folder-browser-entry-chevron" aria-hidden>
-                      ›
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-      {browse?.dir ? (
-        <div className="folder-popup-footer" data-testid="folder-popup-footer">
-          {/* SELECT the currently-browsed directory (distinct from the
-                          drill rows above). Absent at the roots view — you can't open
-                          a chat in the synthetic "Projects" root. */}
-          {browse?.dir ? (
-            newFolderName === null ? (
-              <button
-                type="button"
-                className="folder-browser-new"
-                data-testid="folder-browser-new"
-                onClick={() => setNewFolderName('')}
-              >
-                New folder
-              </button>
-            ) : (
-              <form
-                className="folder-browser-newform"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const name = newFolderName.trim();
-                  if (name && browse.dir)
-                    void createFolderAt(`${browse.dir.replace(/\/$/, '')}/${name}`);
-                }}
-              >
-                <input
-                  type="text"
-                  className="folder-input"
-                  data-testid="folder-browser-new-name"
-                  aria-label="new folder name"
-                  placeholder="Folder name"
-                  autoFocus
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                />
+              suggestions.filter(isBrowsableFolder).map((e) => (
                 <button
-                  type="submit"
-                  className="folder-browser-new"
-                  data-testid="folder-browser-new-create"
-                  disabled={creatingFolder || !newFolderName.trim()}
+                  key={e.path}
+                  type="button"
+                  className="fp-row"
+                  data-testid={`folder-suggestion-${e.name}`}
+                  onClick={() => setQuery(completePath(split?.dir ?? '/', e.name))}
                 >
-                  Create
+                  <Folder size={16} className="fp-ico" aria-hidden />
+                  <span className="fp-text">
+                    <span className="fp-name">{e.name}</span>
+                  </span>
+                  <ChevronRight size={16} className="fp-chev" aria-hidden />
                 </button>
-              </form>
-            )
-          ) : null}
-          {browse?.dir ? (
+              ))
+            )}
+          </>
+        ) : (
+          <>
+            {choice.folderOptions.length === 0 ? (
+              <p className="folder-popup-empty" data-testid="folder-recent-empty">
+                No recent projects
+              </p>
+            ) : shown.length === 0 ? (
+              <p className="folder-popup-empty" data-testid="folder-recent-nomatch">
+                No matching projects
+              </p>
+            ) : (
+              shown.map((f) => {
+                const on = f === choice.folder;
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    className={`fp-row${on ? ' selected' : ''}`}
+                    data-testid={`folder-option-${f}`}
+                    role="option"
+                    aria-selected={on}
+                    title={f}
+                    onClick={() => onChoose(f)}
+                  >
+                    <Folder size={16} className="fp-ico" aria-hidden />
+                    <span className="fp-text">
+                      <span className="fp-name">{folderName(f)}</span>
+                      <span className="fp-path">{shortHomePath(f)}</span>
+                    </span>
+                    {on ? <Check size={16} className="fp-tick" aria-hidden /> : null}
+                  </button>
+                );
+              })
+            )}
             <button
               type="button"
-              className="folder-browser-use"
-              data-testid="folder-browser-use"
-              onClick={() => onChoose(browse.dir as string)}
+              className="fp-row fp-action fp-browse"
+              data-testid="folder-browse"
+              disabled={pickerHostId === null}
+              onClick={() => setBrowseDir(null)}
             >
-              Use “{folderName(browse.dir)}”
+              <Search size={16} className="fp-ico" aria-hidden />
+              <span className="fp-text">
+                <span className="fp-name">Browse folders…</span>
+              </span>
+              <ChevronRight size={16} className="fp-chev" aria-hidden />
             </button>
-          ) : null}
-        </div>
-      ) : null}
+          </>
+        )}
+      </div>
     </div>
   );
 }
