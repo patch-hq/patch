@@ -65,7 +65,7 @@ test('the agent runs the launcher from the install home and comes back whenever 
   assert.doesNotMatch(plist, /<string>\/bin\/sh<\/string>/, 'the entry must not be named sh');
   assert.ok(plist.includes(`<string>${process.execPath}</string>`));
   assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
-  assert.match(plist, /<key>KeepAlive<\/key><true\/>/);
+  assert.match(plist, /<key>KeepAlive<\/key><dict><key>SuccessfulExit<\/key><false\/><\/dict>/);
   assert.match(plist, /<key>PORT<\/key><string>21000<\/string>/);
   assert.match(plist, /<key>HOST<\/key><string>127.0.0.1<\/string>/);
   assert.match(plist, /<key>PATCH_SERVER_HOME<\/key><string>\/h\/server<\/string>/);
@@ -144,6 +144,24 @@ test('installing registers the agent once, restarts it only when it changed', as
   );
 });
 
+test('after a hand-over the agent is stopped, disabled and dropped from login', async () => {
+  const userHome = scratch();
+  const lc = fakeLaunchctl();
+  const svc = serviceControl({
+    userHome,
+    serverHome: join(userHome, 'srv'),
+    uid: 501,
+    launchctl: lc.fn,
+  });
+  await svc.install('<plist a/>', false);
+  lc.calls.length = 0;
+  await svc.stopAfterHandover();
+  const t = `gui/501/${SERVER_SERVICE_LABEL}`;
+  assert.deepEqual(lc.calls, [`disable ${t}`, `print ${t}`, `bootout ${t}`]);
+  assert.equal(existsSync(serverPlistPath(userHome)), false);
+  assert.equal(await svc.loaded(), false);
+});
+
 test('a reinstall does not bootstrap until launchd has finished removing the old agent', async () => {
   const calls: string[] = [];
   let loaded = false;
@@ -197,6 +215,9 @@ function launchdStandIn(
   const children: ChildProcess[] = [];
   const svc: ServiceControl = {
     loaded: async () => children.length > 0,
+    stopAfterHandover: async () => {
+      for (const c of children.splice(0)) c.kill();
+    },
     install: async () => {
       children.push(
         spawn('/bin/sh', [join(home, 'current', 'patch-server')], {

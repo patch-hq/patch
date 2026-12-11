@@ -93,7 +93,7 @@ const compatSeen = new Set<string>();
 
 export interface ServerLinkOptions {
   /** ws:// or wss:// URL of the patch-server, e.g. ws://server:3000/ws. */
-  url: string;
+  url: string | (() => string);
   /** EdDSA-JWT daemonKey read from ~/.patch/daemon.key. */
   daemonKey: string;
   /** Host package version, sent in the hello frame. */
@@ -477,7 +477,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     reconnectTimer = undefined;
     let socket: WebSocket;
     try {
-      socket = wsFactory(opts.url);
+      socket = wsFactory(typeof opts.url === 'function' ? opts.url() : opts.url);
     } catch (err) {
       log.error({ err }, 'server-link: failed to construct WebSocket');
       scheduleReconnect();

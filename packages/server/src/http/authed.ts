@@ -77,6 +77,39 @@ async function isSurfaceOrHost(req: FastifyRequest, registry: Registry): Promise
   }
 }
 
+/** The host behind a request's daemon key, or null when it is missing, invalid, replaced or revoked. */
+export async function authenticateHost(
+  req: FastifyRequest,
+  registry: Registry,
+): Promise<string | null> {
+  const account = registry.getAccount();
+  const header = req.headers.authorization;
+  if (!account || !header?.startsWith('Bearer ')) return null;
+  try {
+    const claims = await verifyDaemonKey(header.slice('Bearer '.length).trim(), {
+      userPublicKey: account.userPublicKey,
+    });
+    return registry.registeredHostIds().includes(claims.daemon_id) &&
+      !registry.isDaemonKeySuperseded(claims.daemon_id, claims.iat)
+      ? claims.daemon_id
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Route handler that runs only for a registered host calling with its own key. */
+export function hostAuthed<R extends RouteGenericInterface = RouteGenericInterface>(
+  registry: Registry,
+  handler: (req: FastifyRequest<R>, reply: FastifyReply, hostId: string) => unknown,
+): (req: FastifyRequest<R>, reply: FastifyReply) => Promise<unknown> {
+  return async (req, reply) => {
+    const hostId = await authenticateHost(req, registry);
+    if (hostId === null) return replyUnauthenticated(reply);
+    return handler(req, reply, hostId);
+  };
+}
+
 /**
  * Like `authed`, but a host may also call with its own key: a tool call running
  * on a host has no surface credential to present.

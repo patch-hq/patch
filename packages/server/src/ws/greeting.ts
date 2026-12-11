@@ -1,4 +1,4 @@
-import { encode, WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
+import { encode, WIRE_PROTOCOL_VERSION, type ServerMoveRecord, type WireEvent } from '@patch/wire';
 import type WebSocket from 'ws';
 import type { ComposerDraftStore } from '../composer-drafts.js';
 import type { DraftAttachmentStore } from '../draft-attachments.js';
@@ -29,6 +29,7 @@ export interface GreetingDeps {
   sharedSettings?: () => WireEvent;
   timersSnapshot?: () => WireEvent;
   cardsSnapshot?: () => WireEvent;
+  serverMove?: () => ServerMoveRecord | null;
 }
 
 /**
@@ -43,6 +44,7 @@ export function sendGreeting(
 ): void {
   const send = (event: WireEvent): void => socket.send(encode(event));
   const webBundleHash = deps.getAppVersion?.();
+  const serverMove = deps.serverMove?.();
   send({
     type: 'auth.ok',
     accountId,
@@ -53,6 +55,7 @@ export function sendGreeting(
     // So a surface that meets a frame it cannot read can tell which side is behind.
     protocol: WIRE_PROTOCOL_VERSION,
     ...(deps.serverVersion ? { serverVersion: deps.serverVersion } : {}),
+    ...(serverMove ? { serverMove } : {}),
   });
 
   const drafts = deps.composerDrafts?.list() ?? [];

@@ -41,6 +41,8 @@ export interface FirstRunApi {
   forgetConnection(userData: string): void;
   /** Remember the credential the page now holds, so a relaunch hands over that one. */
   updateCredential(userData: string, credential: string): void;
+  /** Calls `handler` once when this Mac's server hands over to another machine; returns a stop function. */
+  onHandover(userData: string, handler: () => void): () => void;
   remembered(userData: string): { connection: { mode: 'local' | 'remote' | 'relay' } } | null;
 }
 

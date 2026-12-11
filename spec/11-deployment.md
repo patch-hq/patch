@@ -183,15 +183,23 @@ in `data/` moves.
 
 ## Moving the server
 
-The server's data folder is self-contained (`01-server.md` § Data folder), so
-moving the server to another machine is carrying that folder across: stop the
-server, copy the folder into the new machine's install home, install the
-server there (§ Server installation, § Server on a Mac) and start it. It comes
-up as the same server, with the same accounts, chats, credentials and relay
-channel. Hosts and devices that reach it through its relay channel follow it
-at once; those that reach it by address follow once that address points at
-the new machine. The old copy is not started again: two servers running from
-one folder's contents would each accept hosts' outboxes.
+The server's data folder is self-contained (`01-server.md` § Data folder), so moving the server is carrying that folder to another machine. A person does it from the app: pick a host, and that host installs the server, stops the old one, copies the folder, starts it and brings every other host across. The new server is the same server: same accounts, chats, credentials and relay channel, so devices that reach it through the relay follow it without being touched.
+
+What can move: a server reached through a relay (`10-auth.md` § Relay) and run by a service manager (the systemd unit, or the launchd agent a Mac gets), whose release is published on its own downloads (`server-release/`), to an online host that reports `serverMove` in `host.host`. Anything else is refused with a reason before anything stops: `not_relayed`, `relay_down`, `not_managed`, `no_release`, `host_too_old`, `host_offline`. A server reached only by its address is refused because hosts and devices have nowhere to follow it to.
+
+The target host runs the move; the old server only answers it.
+
+1. Install the server. The host downloads the release the old server publishes and installs it into `~/.patch-server` (`--no-start`: the files and the service are laid down, nothing is enabled or started). Cancel is free until the copy is committed.
+2. Stop the server. The old server tells every capable host where the relay is (`server.endpoint`), writes `server-move.json` (`role: source`, `state: frozen`) durably, and exits with status 75 so its service manager restarts it. It comes back _frozen_: listening, holding its relay channel, serving only the move routes and `/api/healthz`, with no registry, chat or host work. Frozen is a state of the data folder, so a crash and restart anywhere in the move comes back the same way. It hashes the folder into a manifest (sha256 per file and the effective config that lives outside it, such as `PATCH_RELAY_URL`) and its root hash, and the host polls `POST /freeze` until it answers.
+3. Copy the data folder. The host pulls the manifest in pages and the files in ranged chunks (48 KiB, under the relay's 128 KB message cap) over the link it already has, six files at a time, into `data.partial`. Each file is hashed while it is written; a mismatch is fetched again, then fails the move. A file part-way is resumed from the last whole chunk, so a dropped link or a restarted host loses a chunk, not the copy. The host reports progress; the old server relays it to surfaces. Anything that fails before the commit unfreezes the old server (exit 75 again) and the host discards the copy; the person sees `failed` with the reason, and Cancel does the same.
+4. Commit and start. The host re-hashes `data.partial` against the root hash, writes a receipt (`move-receipt.json`) beside the data folder (outside it) and an `incoming` marker inside the copy, then calls `POST /commit`. The old server writes `handed-over` durably; from here the move only goes forward. The host calls `POST /release` once (its answer may die with the server), the old server drops its relay channel and exits 0, which neither service manager restarts, and the host renames `data.partial` to `data`, applies the carried config to `server.env`, and starts the service. A new server whose data folder holds an `incoming` marker starts only if the receipt beside it matches the move id and root hash (it then writes `target`/`arrived`); otherwise it exits 78, which is not restarted. A server whose marker says `handed-over` exits 0 at once.
+5. Reconnect hosts. The new server counts each host's connect event against the hosts the move expected, and `server.move.progress` reaches `done` when all have connected. Hosts already told `server.endpoint` dial the relay through a loopback bridge, so they find the server where it has gone.
+
+The old data folder is never deleted. `patch-server move --reclaim` on the old machine, once nothing is answering on the relay, turns its `handed-over` marker back into a running server (for a move whose target never came up). A source killed after it wrote `handed-over` and before the target got the answer is ambiguous: the target's commit call fails, it discards, and the person reclaims.
+
+On a Mac the desktop app watches its server's data folder; when the marker says `handed-over` it turns the launchd agent off, saves the connection as a relay connection with the same credential, and relaunches. The agent is `KeepAlive: SuccessfulExit=false` with `PATCH_SERVICE_MANAGER=launchd`; the systemd unit is `Restart=on-failure` with `RestartPreventExitStatus=78` and `PATCH_SERVICE_MANAGER=systemd`.
+
+Older hosts report no `serverMove` and are refused as targets; they are not told `server.endpoint`, so a host that is too old to follow stays on the old address and is counted as not reconnected. Above 2 GiB the start request must carry `confirmLargeCopy: true`, so the app shows the size first.
 
 ## Relay
 
