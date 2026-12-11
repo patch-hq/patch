@@ -15,7 +15,8 @@ export function createRouteKit({ limiter }: RouteKitDeps) {
     /**
      * Registers `entry` at its method and path. The body is parsed against the entry's
      * schema (a mismatch is a 400 `invalid_input`); params and query are typed but left
-     * as received, for a handler that validates them to do so itself.
+     * as received, for a handler that validates them to do so itself. `before` runs first,
+     * for a refusal that does not depend on the request (a feature switched off).
      */
     route<D extends RouteDef>(
       app: FastifyInstance,
@@ -23,18 +24,21 @@ export function createRouteKit({ limiter }: RouteKitDeps) {
       handler: (
         ctx: RouteParts<D> & { req: FastifyRequest; reply: FastifyReply },
       ) => RouteResult<D> | Promise<RouteResult<D>>,
+      before?: () => void,
     ): void {
       app.route({
         method: entry.method,
         url: entry.path,
-        handler: (req, reply) =>
-          handler({
+        handler: async (req, reply) => {
+          before?.();
+          return handler({
             params: req.params,
             query: req.query,
             body: entry.body ? parse(entry.body, req.body) : undefined,
             req,
             reply,
-          } as Parameters<typeof handler>[0]),
+          } as Parameters<typeof handler>[0]);
+        },
       });
     },
     /** One slot of `key`'s window, or a 429 saying when the next frees. */

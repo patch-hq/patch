@@ -1829,11 +1829,15 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ message, importance, deepLink, quickReplies, spoken }) => {
-      const body: Record<string, unknown> = { message, priority: importance, callerChatId };
-      if (deepLink !== undefined) body['deepLink'] = deepLink;
-      if (quickReplies !== undefined) body['quickReplies'] = quickReplies;
-      if (spoken !== undefined) body['spoken'] = spoken;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/notify', body });
+      const body = definedOnly({
+        message,
+        priority: importance,
+        callerChatId,
+        deepLink,
+        quickReplies,
+        spoken,
+      });
+      const res = await call(contract.notify, { body });
       return toolResult(res);
     },
   );
@@ -1847,11 +1851,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { command: PhoneCommand },
     },
     async ({ command }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/phone',
-        body: { callerChatId, command },
-      });
+      const res = await call(contract.phone, { body: { callerChatId, command } });
       return toolResult(res);
     },
   );
@@ -1868,9 +1868,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ message, deviceId }) => {
-      const body: Record<string, unknown> = { channel: 'speakers', message, callerChatId };
-      if (deviceId !== undefined) body['deviceId'] = deviceId;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/notify', body });
+      const body = definedOnly({ channel: 'speakers' as const, message, callerChatId, deviceId });
+      const res = await call(contract.notify, { body });
       return toolResult(res);
     },
   );
@@ -1896,22 +1895,17 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         if (task !== undefined || why !== undefined || until !== undefined) {
           throw new Error('patch_ask_human: done:true takes no task, why or until');
         }
-        const res = await uds<unknown>({
-          method: 'POST',
-          path: '/internal/ask_human_done',
-          body: { callerChatId },
-        });
+        const res = await call(contract.askHumanDone, { body: { callerChatId } });
         return toolResult(res);
       }
       if (task === undefined) throw new Error('patch_ask_human: task is required');
-      const body: Record<string, unknown> = { task, callerChatId };
-      if (why !== undefined) body['why'] = why;
-      if (until !== undefined) {
-        const at = Date.parse(until);
-        if (Number.isNaN(at)) throw new Error('patch_ask_human: until must be an ISO time');
-        body['resumeAt'] = at;
+      const resumeAt = until === undefined ? undefined : Date.parse(until);
+      if (resumeAt !== undefined && Number.isNaN(resumeAt)) {
+        throw new Error('patch_ask_human: until must be an ISO time');
       }
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/ask_human', body });
+      const res = await call(contract.askHuman, {
+        body: definedOnly({ task, callerChatId, why, resumeAt }),
+      });
       return toolResult(res);
     },
   );
@@ -1927,11 +1921,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ summary }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/surface',
-        body: { summary, callerChatId },
-      });
+      const res = await call(contract.surface, { body: { summary, callerChatId } });
       return toolResult(res);
     },
   );
@@ -2139,10 +2129,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, message }) => {
-      const body: Record<string, unknown> = { callerChatId };
-      if (chatId !== undefined) body['chatId'] = chatId;
-      if (message !== undefined) body['message'] = message;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/call', body });
+      const res = await call(contract.placeCall, {
+        body: definedOnly({ callerChatId, chatId, message }),
+      });
       return toolResult(res);
     },
   );
@@ -2163,10 +2152,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, message }) => {
-      const body: Record<string, unknown> = { callerChatId };
-      if (chatId !== undefined) body['chatId'] = chatId;
-      if (message !== undefined) body['message'] = message;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/end_call', body });
+      const res = await call(contract.endCall, {
+        body: definedOnly({ callerChatId, chatId, message }),
+      });
       return toolResult(res);
     },
   );
