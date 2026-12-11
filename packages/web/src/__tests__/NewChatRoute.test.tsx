@@ -113,6 +113,20 @@ function openFolderPicker(): void {
   );
 }
 
+/** Type a path into the open picker's field and press Enter: the picker takes it and closes. */
+function typeFolderPath(
+  value: string,
+  input: HTMLElement = screen.getByTestId('new-chat-folder'),
+): void {
+  fireEvent.change(input, { target: { value } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+}
+
+/** In the open picker, switch the list to the host's directory tree. */
+async function openBrowse(): Promise<void> {
+  fireEvent.click(await screen.findByTestId('folder-browse'));
+}
+
 function chosenFolderLabel(): string | null | undefined {
   const pressed = screen
     .getByTestId('new-chat-setup')
@@ -238,7 +252,7 @@ describe('/chats/new', () => {
     );
     // Choose a folder, then click the Editor action.
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     expect(screen.getByTestId('call-btn')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('new-chat-action-editor'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled()); // chat was created before acting
@@ -269,7 +283,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     fireEvent.click(screen.getByTestId('new-chat-model'));
     fireEvent.click(screen.getByTestId('model-option-claude-sonnet-5'));
     const composer = screen.getByTestId('composer-input');
@@ -315,27 +329,25 @@ describe('/chats/new', () => {
         <NewChatTab start={{ folder: '/home/tom/myproj' }} />
       </QueryClientProvider>,
     );
-    // Not among the chips, so the pill reads it — and carries no tooltip.
+    // Not among the project chips, so it joins the row as a pressed chip of its own.
     expect(chosenFolderLabel()).toBe('myproj');
-    expect(
-      screen.getByTestId('new-chat-folder-pill').querySelector('.folder-pill-label'),
-    ).not.toHaveAttribute('title');
+    expect(screen.getByTestId('new-chat-folder-pill')).toHaveTextContent('More');
+    // The search box opens empty: it searches, it does not hold the choice.
     openFolderPicker();
-    expect((screen.getByTestId('new-chat-folder') as HTMLInputElement).value).toBe(
-      '/home/tom/myproj',
-    );
+    expect((screen.getByTestId('new-chat-folder') as HTMLInputElement).value).toBe('');
   });
 
-  it("shows the chosen project's full folder path under the project chips", () => {
+  it('a chosen folder past the chips joins the row as a pressed chip, named and without a tooltip', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
         <NewChatTab start={{ folder: '/home/tom/My first project' }} />
       </QueryClientProvider>,
     );
-    const pill = screen.getByTestId('new-chat-folder-pill');
-    expect(pill).toHaveTextContent('My first project');
-    expect(pill).toHaveAttribute('title', '/home/tom/My first project');
+    const chip = screen.getByTestId('new-chat-folder-chosen');
+    expect(chip).toHaveTextContent('My first project');
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+    expect(chip).not.toHaveAttribute('title');
   });
 
   // spec/14 § Empty states — the "Type your first message below…" hint is
@@ -379,7 +391,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'first message' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -445,7 +457,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'immediate message' } });
 
@@ -492,7 +504,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'first message' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -553,7 +565,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     fireEvent.click(screen.getByTestId('call-btn'));
 
     await waitFor(() => expect(screen.getByTestId('navigated')).toBeInTheDocument());
@@ -588,7 +600,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     fireEvent.click(screen.getByTestId('meeting-btn'));
 
     await waitFor(() => expect(screen.getByTestId('navigated')).toBeInTheDocument());
@@ -684,18 +696,16 @@ describe('/chats/new', () => {
     );
   }
 
-  it('recent-folder row shows ONLY the NAME when its basename is unique, and one tap selects it', async () => {
+  it('a project row reads its name over its short path, and one tap selects it', async () => {
     stubPickerFetch();
     renderPicker();
     openFolderPicker();
 
     // The configured folder appears as a recent shortcut once settings load.
     const opt = await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
-    // Primary label is the basename. Its basename is unique among the options, so
-    // NO extra path line is shown (todo: "recent should just show folder name,
-    // extra only if needed for disambiguation"). Full path stays on the tooltip.
-    expect(opt.querySelector('.folder-option-name')?.textContent).toBe('portfolio');
-    expect(opt.querySelector('.folder-option-path')).toBeNull();
+    // The name leads; the short path sits under it.
+    expect(opt.querySelector('.fp-name')?.textContent).toBe('portfolio');
+    expect(opt.querySelector('.fp-path')?.textContent).toBe('~/projects/portfolio');
     expect(opt).toHaveAttribute('title', '/home/tom/projects/portfolio');
 
     // One tap SELECTS and closes the picker (a recent row is a destination).
@@ -733,7 +743,7 @@ describe('/chats/new', () => {
     expect(chosenFolderLabel()).toBe('portfolio');
   });
 
-  it('recent-folder rows add a disambiguating parent path ONLY when two basenames collide', async () => {
+  it('two projects with one name are told apart by their paths', async () => {
     // Two configured folders share the basename `portfolio` — the picker must
     // show the extra path so the user can tell them apart.
     const fetchMock = vi.fn(async (path: string) => {
@@ -758,27 +768,36 @@ describe('/chats/new', () => {
 
     const projectsOpt = await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
     const workOpt = screen.getByTestId('folder-option-/home/tom/work/portfolio');
-    // Both still lead with the basename…
-    expect(projectsOpt.querySelector('.folder-option-name')?.textContent).toBe('portfolio');
-    expect(workOpt.querySelector('.folder-option-name')?.textContent).toBe('portfolio');
-    // …but each now carries the minimal disambiguating parent segment.
-    expect(projectsOpt.querySelector('.folder-option-path')?.textContent).toBe(
-      '…/projects/portfolio',
-    );
-    expect(workOpt.querySelector('.folder-option-path')?.textContent).toBe('…/work/portfolio');
+    expect(projectsOpt.querySelector('.fp-name')?.textContent).toBe('portfolio');
+    expect(workOpt.querySelector('.fp-name')?.textContent).toBe('portfolio');
+    expect(projectsOpt.querySelector('.fp-path')?.textContent).toBe('~/projects/portfolio');
+    expect(workOpt.querySelector('.fp-path')?.textContent).toBe('~/work/portfolio');
   });
 
-  it('labels the Recent / Browse / path sections', async () => {
+  it('opens on one list — the projects, then Browse folders… — with no second list beside it', async () => {
     stubPickerFetch();
     renderPicker();
     openFolderPicker();
     await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
-    // The recents section is headed "Recent projects" — user-facing copy calls a
-    // folder a project (spec/14 §4b).
-    expect(screen.getByText('Recent projects')).toBeInTheDocument();
-    expect(screen.queryByText('Recent folders')).not.toBeInTheDocument();
-    expect(screen.getByText('Browse')).toBeInTheDocument();
-    expect(screen.queryByText('Or type a path')).not.toBeInTheDocument();
+    const body = screen.getByTestId('folder-popup-body');
+    expect(body.lastElementChild).toBe(screen.getByTestId('folder-browse'));
+    expect(screen.queryByText('Recent projects')).not.toBeInTheDocument();
+    // The directory tree is not drawn until asked for.
+    expect(screen.queryByTestId('folder-browser-crumb')).not.toBeInTheDocument();
+  });
+
+  it('typing filters the projects; Enter takes the first match', async () => {
+    stubPickerFetch();
+    renderPicker();
+    openFolderPicker();
+    await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
+    const input = screen.getByTestId('new-chat-folder');
+    fireEvent.change(input, { target: { value: 'nothing-like-it' } });
+    expect(screen.getByTestId('folder-recent-nomatch')).toHaveTextContent('No matching projects');
+    fireEvent.change(input, { target: { value: 'PORT' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.queryByTestId('folder-popup')).not.toBeInTheDocument();
+    expect(chosenFolderLabel()).toBe('portfolio');
   });
 
   it('puts the path field first in the pop-up and lets it narrow the recents', async () => {
@@ -852,8 +871,8 @@ describe('/chats/new', () => {
       'aria-pressed',
       'true',
     );
-    // The chip carries the choice, so the pill is only the way to the rest.
-    expect(pill.querySelector('.folder-pill-label')?.textContent).toBe('Other…');
+    // The chip carries the choice; the pill only ever opens the rest.
+    expect(pill.querySelector('.folder-pill-label')?.textContent).toBe('More');
     expect(screen.queryByTestId('folder-popup')).not.toBeInTheDocument();
   });
 
@@ -1438,10 +1457,11 @@ describe('/chats/new', () => {
     renderPicker();
 
     fireEvent.click(await screen.findByTestId('new-chat-folder-pill'));
-    await screen.findByTestId('folder-browser');
+    await openBrowse();
     openFolderPicker();
     chooseHost('d2');
     openFolderPicker();
+    await openBrowse();
 
     const fetchMock = vi.mocked(fetch);
     await waitFor(() => {
@@ -1882,28 +1902,32 @@ describe('/chats/new', () => {
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
     renderPicker();
     openFolderPicker();
+    await openBrowse();
     const msg = await screen.findByTestId('folder-browser-no-roots');
-    expect(msg).toHaveTextContent('Type a path below to open any folder');
+    expect(msg).toHaveTextContent('Type a path instead');
     // It must not misdiagnose it as an empty folder.
     expect(screen.queryByText('No subfolders here.')).not.toBeInTheDocument();
   });
 
-  it('draws NO breadcrumb at the roots view — the "Projects" placeholder is a stray line (spec/14 §8)', async () => {
+  it('the roots view is headed Browse with a way back to the projects, and nothing to Use', async () => {
     stubPickerFetch();
     renderPicker();
     openFolderPicker();
-    // Roots view: the tree has loaded, so this is the settled state, not a flash.
+    await openBrowse();
     await screen.findByTestId('folder-browser-entry-portfolio');
-    // The `Browse` heading alone labels this level. A synthetic "Projects" crumb
-    // under it is unexplained text: not clickable, not a heading, says nothing
-    // the heading doesn't.
-    expect(screen.queryByTestId('folder-browser-crumb')).not.toBeInTheDocument();
+    expect(screen.getByTestId('folder-browser-crumb')).toHaveTextContent('Browse');
     expect(screen.queryByText('Projects')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('folder-browser-use')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('folder-browser-new')).not.toBeInTheDocument();
+    // Back from the roots returns to the project list.
+    fireEvent.click(screen.getByTestId('folder-browser-back'));
+    expect(await screen.findByTestId('folder-browse')).toBeInTheDocument();
+    await openBrowse();
+    await screen.findByTestId('folder-browser-entry-portfolio');
 
     // …but drilling in DOES name the current directory (the crumb has a job then).
     fireEvent.click(screen.getByTestId('folder-browser-entry-portfolio'));
-    const crumb = await screen.findByTestId('folder-browser-crumb');
-    expect(crumb).toHaveTextContent('portfolio');
+    expect(screen.getByTestId('folder-browser-crumb')).toHaveTextContent('portfolio');
   });
 
   it('the picker empty state reads "No recent projects" (spec/14 §4b)', async () => {
@@ -1911,15 +1935,14 @@ describe('/chats/new', () => {
     renderPicker();
     openFolderPicker();
     const empty = await screen.findByTestId('folder-recent-empty');
-    expect(empty.querySelector('.folder-recent-empty-title')?.textContent).toBe(
-      'No recent projects',
-    );
+    expect(empty).toHaveTextContent('No recent projects');
   });
 
   it('a Browse row DRILLS IN (does not select); "Use this folder" SELECTS the current dir', async () => {
     stubPickerFetch();
     renderPicker();
     openFolderPicker();
+    await openBrowse();
 
     // At the roots view there is no "use this folder" — you can't select the
     // synthetic "Projects" root.
@@ -1931,7 +1954,6 @@ describe('/chats/new', () => {
     fireEvent.click(rootEntry);
     await screen.findByTestId('folder-browser-entry-patch');
     expect(screen.getByTestId('folder-popup')).toBeInTheDocument();
-    expect(screen.queryByTestId('new-chat-folder-pill')).toBeNull();
 
     // The breadcrumb now names the current dir, and a distinct SELECT action
     // ("Use …") appears for it.
@@ -1997,6 +2019,7 @@ describe('/chats/new', () => {
     }) as unknown as typeof fetch);
     renderPicker();
     openFolderPicker();
+    await openBrowse();
     fireEvent.click(await screen.findByTestId('folder-browser-entry-portfolio'));
     fireEvent.click(await screen.findByTestId('folder-browser-new'));
     fireEvent.change(screen.getByTestId('folder-browser-new-name'), { target: { value: 'fresh' } });
@@ -2063,7 +2086,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const file = new File(['hello'], 'notes.txt', { type: 'text/plain' });
     fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
     // Uploaded to the DRAFT immediately — before the chat exists, before Send.
@@ -2124,9 +2147,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), {
-      target: { value: '/tmp/does-not-exist-g5' },
-    });
+    typeFolderPath('/tmp/does-not-exist-g5');
     const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'my first message' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -2184,7 +2205,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/proj' } });
+    typeFolderPath('~/proj');
     const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'my first message' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -2238,7 +2259,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/proj' } });
+    typeFolderPath('~/proj');
     const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'a long first message' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -2271,7 +2292,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -2324,7 +2345,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '/tmp/nope' } });
+    typeFolderPath('/tmp/nope');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -2456,7 +2477,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
     // First submit kicks off createChatInFolder, which sets `submitting` and
@@ -2514,7 +2535,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -2550,6 +2571,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
+    await openBrowse();
     const err = await screen.findByTestId('folder-browser-error');
     expect(err).toHaveTextContent('Host not answering');
     expect(err.querySelector('p')?.textContent).not.toContain('daemon_timeout');
@@ -2580,7 +2602,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hi' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -2650,7 +2672,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const file = new File(['a'], 'a.txt', { type: 'text/plain' });
     fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
     const composer = screen.getByTestId('composer-input');
@@ -2693,7 +2715,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'no ws here' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -2778,7 +2800,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'my important message' } });
 
@@ -2860,14 +2882,17 @@ describe('/chats/new', () => {
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
     renderPicker();
     openFolderPicker();
+    await openBrowse();
     const rootEntry = await screen.findByTestId('folder-browser-entry-portfolio');
     fireEvent.click(rootEntry);
-    const up = await screen.findByTestId('folder-browser-up');
+    await screen.findByTestId('folder-browser-entry-patch');
+    const up = screen.getByTestId('folder-browser-back');
+    expect(up).toHaveAttribute('aria-label', 'Up a level');
     fireEvent.click(up);
     // Back at the roots view — the "portfolio" entry (not "patch") is shown,
-    // and the breadcrumb disappears again (no current dir to name; spec/14 §8).
+    // with nothing to Use (no current dir; spec/14 §8).
     await screen.findByTestId('folder-browser-entry-portfolio');
-    expect(screen.queryByTestId('folder-browser-crumb')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('folder-browser-use')).not.toBeInTheDocument();
   });
 
   it('pressing Enter in the ad-hoc path input closes the picker without submitting', () => {
@@ -2894,8 +2919,9 @@ describe('/chats/new', () => {
     openFolderPicker();
 
     // The daemon-backed tree and the type-a-path field are both present…
-    expect(await screen.findByTestId('folder-browser')).toBeInTheDocument();
     expect(screen.getByTestId('new-chat-folder')).toBeInTheDocument();
+    await openBrowse();
+    expect(await screen.findByTestId('folder-browser-entry-portfolio')).toBeInTheDocument();
     // …and there is no native Browse affordance at all.
     expect(screen.queryByTestId('folder-native')).toBeNull();
     expect(screen.queryByTestId('folder-native-browse')).toBeNull();
@@ -2907,6 +2933,7 @@ describe('/chats/new', () => {
     stubPickerFetch();
     renderPicker();
     openFolderPicker();
+    await openBrowse();
     fireEvent.click(await screen.findByTestId('folder-browser-entry-portfolio'));
     fireEvent.click(await screen.findByTestId('folder-browser-use'));
     expect(chosenFolderLabel()).toBe('portfolio');
@@ -2990,7 +3017,7 @@ describe('/chats/new model defaulting', () => {
     const send = vi.fn();
     renderNewChat({ send } as unknown as PatchWs);
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
     fireEvent.change(composer, { target: { value: 'hello' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -3018,7 +3045,7 @@ describe('/chats/new model defaulting', () => {
     const send = vi.fn();
     renderNewChat({ send } as unknown as PatchWs);
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const target = MODEL_OPTIONS[MODEL_OPTIONS.length - 1]!.id;
     fireEvent.click(screen.getByTestId('new-chat-model'));
     fireEvent.click(screen.getByTestId(`model-option-${target}`));

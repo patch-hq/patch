@@ -1,51 +1,11 @@
 // The folder picker sheet's pure logic (spec/15 § Folder picker sheet).
 
 import { describe, it, expect } from 'vitest';
-import {
-  buildRecentFolders,
-  completePath,
-  filterPathEntries,
-  filterRows,
-  isPathQuery,
-  shortHomePath,
-  splitPathQuery,
-} from '../src/lib/folderPicker';
+import { buildRecentFolders, filterRows } from '../src/lib/folderPicker';
 import type { ChatRow } from '../src/stores/types';
 
 const chat = (p: Partial<ChatRow> & { chatId: string }): ChatRow =>
   ({ hostId: 'd1', folder: '', status: 'active', lastUpdated: 1, jobId: null, ...p }) as ChatRow;
-
-describe('shortHomePath', () => {
-  it('shortens linux and mac home directories', () => {
-    expect(shortHomePath('/home/tom/projects/x')).toBe('~/projects/x');
-    expect(shortHomePath('/Users/tom/x')).toBe('~/x');
-    expect(shortHomePath('/home/tom')).toBe('~');
-    expect(shortHomePath('/srv/x')).toBe('/srv/x');
-  });
-});
-
-describe('isPathQuery / splitPathQuery', () => {
-  it('detects path-like text', () => {
-    expect(isPathQuery('/a')).toBe(true);
-    expect(isPathQuery('~')).toBe(true);
-    expect(isPathQuery('proj')).toBe(false);
-  });
-  it('splits the directory from the partial segment', () => {
-    expect(splitPathQuery('~/projects/po')).toEqual({ dir: '~/projects', partial: 'po' });
-    expect(splitPathQuery('~/')).toEqual({ dir: '~', partial: '' });
-    expect(splitPathQuery('/')).toEqual({ dir: '/', partial: '' });
-    expect(splitPathQuery('/abc')).toEqual({ dir: '/', partial: 'abc' });
-  });
-  it('completes a suggestion into a drillable path', () => {
-    expect(completePath('~/projects', 'x')).toBe('~/projects/x/');
-    expect(completePath('/', 'x')).toBe('/x/');
-  });
-  it('filters entries by prefix, case-insensitively', () => {
-    const e = [{ name: 'Alpha' }, { name: 'beta' }];
-    expect(filterPathEntries(e, 'a')).toEqual([{ name: 'Alpha' }]);
-    expect(filterPathEntries(e, '')).toEqual(e);
-  });
-});
 
 describe('buildRecentFolders', () => {
   it('orders by recency, drops junk, job and deleted chats, dedupes, adds roots at 0', () => {

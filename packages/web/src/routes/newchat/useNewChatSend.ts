@@ -36,8 +36,8 @@ interface NewChatSendInput {
   choice: FolderChoice;
   modelChoice: ModelChoice;
   continuedFrom: string | undefined;
-  /** Send was pressed with no folder chosen: show the picker rather than fail. */
-  askForFolder: () => void;
+  /** Send needs a folder: show the picker rather than fail, seeded with a typed path the host lacks. */
+  askForFolder: (seed?: string) => void;
 }
 
 /**
@@ -102,7 +102,7 @@ export function useNewChatSend({
           await api.browseFolders(pickerHostId, trimmed);
         } catch (err) {
           if (err instanceof ApiError && err.status === 404) {
-            askForFolder();
+            askForFolder(trimmed);
             pushError(errorCopy.title('folderNotFound'), {
               detail: `${trimmed} — create it from the folder picker`,
             });

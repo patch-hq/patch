@@ -25,12 +25,14 @@ test('footer stays visible with a long list and the list scrolls', async ({ page
   });
   await page.goto(NEW);
   await page.getByTestId('new-chat-folder-pill').click();
+  await page.getByTestId('folder-browse').click();
   const popup = page.getByTestId('folder-popup');
   const body = page.getByTestId('folder-popup-body');
   const footer = page.getByTestId('folder-popup-footer');
   await expect(footer).toBeVisible();
   await expect(page.getByTestId('folder-browser-use')).toBeInViewport();
   await expect(page.getByTestId('folder-browser-new')).toBeInViewport();
+  await expect(page.getByTestId('folder-browser-entry-Folder 0')).toBeVisible();
   const m = await body.evaluate((el) => ({
     scrolls: el.scrollHeight > el.clientHeight,
     // Headless Chromium runs with --hide-scrollbars, so the drawn width is 0

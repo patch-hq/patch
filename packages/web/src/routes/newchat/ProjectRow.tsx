@@ -1,4 +1,5 @@
 import { useRef, type JSX, type KeyboardEvent, type RefObject } from 'react';
+import { Search } from 'lucide-react';
 import { folderName } from '@patch/wire';
 import { FolderPopup } from './FolderPopup.js';
 import type { FolderChoice } from './useFolderChoice.js';
@@ -10,6 +11,8 @@ interface ProjectRowProps {
   /** Wraps the pill and its pop-up, so a press on either is not a click-off. */
   anchorRef: RefObject<HTMLDivElement | null>;
   onChoose: (path: string) => void;
+  /** What the pop-up's search box opens holding. */
+  seed: string;
 }
 
 /** The Project row: chips for the head of the picker's list, then the pill that opens the rest. */
@@ -19,6 +22,7 @@ export function ProjectRow({
   setOpen,
   anchorRef,
   onChoose,
+  seed,
 }: ProjectRowProps): JSX.Element {
   const { folder, quickFolders } = choice;
   const folderIsQuick = folder !== '' && quickFolders.includes(folder);
@@ -69,36 +73,40 @@ export function ProjectRow({
                 {choice.folderOptionLabels[choice.folderOptions.indexOf(f)]}
               </button>
             ))}
-          </div>
-          {/* Folder picker pop-up (spec/14 § Sidebar §8): the pill opens the
-              full list, the browse tree and the ad-hoc path field. It reads
-              the chosen folder only when no chip does. */}
-          <div className="folder-picker">
-            {choice.folder.trim() === '' ? null : (
+            {folderIsQuick || choice.folder.trim() === '' ? null : (
               <button
                 type="button"
-                className={`folder-pill ${choice.folder !== '' && !folderIsQuick ? 'selected' : ''}`}
+                className="folder-quick selected"
+                data-testid="new-chat-folder-chosen"
+                aria-pressed
+                onClick={() => onChoose(choice.folder)}
+              >
+                {folderName(choice.folder)}
+              </button>
+            )}
+          </div>
+          {/* The way to everything else (spec/14 § New-chat setup row): the
+              projects past the chips, a typed path, or the host's folders. It
+              always reads More, whatever is chosen. */}
+          <div className="folder-picker">
+            {projectRowEmpty ? null : (
+              <button
+                type="button"
+                className="folder-pill"
                 data-testid="new-chat-folder-pill"
-                title={choice.folder || undefined}
-                aria-haspopup="listbox"
+                aria-haspopup="dialog"
                 aria-expanded={open}
                 onClick={() => setOpen(!open)}
               >
-                {/* The folder's BASENAME when no chip shows the choice (an ad-hoc or
-                browsed path, or one past the chips); otherwise the pill is the
-                way to the rest of the list and says so. The full path is the tooltip. */}
-                <span className="folder-pill-label">
-                  {folderIsQuick ? 'Other…' : folderName(choice.folder)}
-                </span>
-                <span className="folder-pill-caret" aria-hidden>
-                  ▾
-                </span>
+                <Search size={14} aria-hidden />
+                <span className="folder-pill-label">More</span>
               </button>
             )}
             {open ? (
               <FolderPopup
-                key={choice.pickerHostId}
+                key={`${choice.pickerHostId}:${seed}`}
                 choice={choice}
+                initialQuery={seed}
                 onChoose={onChoose}
                 onClose={() => setOpen(false)}
               />

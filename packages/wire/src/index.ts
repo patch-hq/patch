@@ -212,6 +212,7 @@ export * from './permissionModeCopy.js';
 export * from './modelCapabilities.js';
 export * from './modelLabel.js';
 export * from './accountDisplay.js';
+export * from './folder-picker.js';
 // Which of an account's rate-limit windows can actually stop work (spec/12) —
 // one copy of the rule, because the host, the usage probe and every surface
 // all render from it.
