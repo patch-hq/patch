@@ -16,6 +16,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { PhoneCommand } from '@patch/wire';
+import * as contract from './control/contract/index.js';
+import {
+  buildPath,
+  type RouteDef,
+  type RouteInput,
+  type RouteResult,
+} from './control/contract/index.js';
 import { strictArgsSchema } from './toolArgs.js';
 
 export interface PatchToolsServerOptions {
@@ -59,7 +66,7 @@ export interface PatchToolsServerOptions {
 }
 
 interface UdsRequestOptions {
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method: RouteDef['method'];
   path: string;
   body?: unknown;
   /** Bearer presented on the socket. */
@@ -77,9 +84,13 @@ function screenshotResult(res: { data: string; mimeType: string; width: number; 
   };
 }
 
-/** Drops `undefined` so an optional tool argument is absent from the request, not null. */
-function definedOnly(o: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+/** `o` without its `undefined` fields, so an optional tool argument is absent from the request, not null. */
+function definedOnly<T extends Record<string, unknown>>(
+  o: T,
+): { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
+  [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined>;
+} {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as never;
 }
 
 /** The one browser tool that is always listed; calling it enables the others. */
@@ -180,6 +191,12 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   function uds<T>(req: UdsRequestOptions): Promise<T> {
     const localKey = typeof opts.localKey === 'function' ? opts.localKey() : opts.localKey;
     return withRetry(() => udsRequest<T>(opts.hostSocketPath, { ...req, localKey }));
+  }
+
+  /** Calls a control route: the path is built from `input`, and the answer is the route's result. */
+  function call<D extends RouteDef>(entry: D, input: RouteInput<D>): Promise<RouteResult<D>> {
+    const { body } = input as { body?: unknown };
+    return uds({ method: entry.method, path: buildPath(entry, input), body });
   }
 
   function toolResult(payload: unknown): { content: { type: 'text'; text: string }[] } {
@@ -407,24 +424,14 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ folder, host, name, prompt, model, account, goal }) => {
-      const body: Record<string, unknown> = { folder, callerChatId };
-      if (goal !== undefined) body['goal'] = goal;
-      if (host !== undefined) body['host'] = host;
-      if (account !== undefined) body['account'] = account;
-      if (model !== undefined) body['model'] = model;
-      if (name !== undefined) body['name'] = name;
-      if (prompt !== undefined) body['prompt'] = prompt;
+      const body = definedOnly({ folder, callerChatId, goal, host, account, model, name, prompt });
       // A cross-host spawn blocks here until the NAMED host answers with
       // its own outcome. NO FALLBACK: a refusal (or an unanswered call) is a
       // tool ERROR naming the host, never a `created:'remote'` for a chat
       // that was never created — an agent orchestrating work on a chat that
       // does not exist is the worst possible failure mode.
       try {
-        const res = await uds<{ chatId?: string; host?: string }>({
-          method: 'POST',
-          path: '/internal/spawn',
-          body,
-        });
+        const res = await call(contract.spawn, { body });
         return toolResult(res);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

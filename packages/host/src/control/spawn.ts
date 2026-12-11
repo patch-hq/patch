@@ -1,33 +1,13 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { resolveAccountRef } from '../accountsClient.js';
 import { FolderNotFoundError, NoModelCatalogueError } from '../chat/errors.js';
 import { SpawnGoalError } from '../chat/spawner.js';
 import type { SpawnChatOptions } from '../sendOptions.js';
 import type { CrossChatDeps } from './crossChat.js';
-import { RemoteSpawnError, parse, refuse } from './errors.js';
+import { spawn, type SpawnBody } from './contract/index.js';
+import { RemoteSpawnError, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
-
-export const SpawnBody = z
-  .object({
-    folder: z.string().min(1),
-    /** The host to create the chat on; omitted means this host, another is reached through the server. */
-    host: z.string().min(1).optional(),
-    name: z.string().min(1).optional(),
-    prompt: z.string().min(1).optional(),
-    /** Goal to arm on the new chat; same-host spawns only. */
-    goal: z.string().min(1).optional(),
-    callerChatId: z.string().min(1).optional(),
-    /** The stored account the chat starts on: its id or its label. Refused if not held. */
-    account: z.string().min(1).optional(),
-    /** Spawn into Hidden; same-machine spawns only. */
-    hidden: z.boolean().optional(),
-    model: z.string().min(1).optional(),
-    permissionMode: z
-      .enum(['auto', 'default', 'acceptEdits', 'bypassPermissions', 'plan'])
-      .optional(),
-  })
-  .strict();
 
 type SpawnInput = z.infer<typeof SpawnBody>;
 
@@ -159,8 +139,7 @@ async function spawnLocal(
 
 export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: SpawnDeps): void {
   const { daemon } = deps;
-  app.post('/internal/spawn', async (req) => {
-    const input = parse(SpawnBody, req.body);
+  kit.route(app, spawn, async ({ body: input }) => {
     const { callerChatId, host } = input;
     if (callerChatId !== undefined && daemon.delegates.isDelegate(callerChatId)) {
       throw refuse(
