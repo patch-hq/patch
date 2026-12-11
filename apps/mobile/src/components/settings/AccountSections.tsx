@@ -12,9 +12,11 @@ import { clearCredential, decodeSurfaceClaims } from '../../lib/credential';
 import { friendlyDeviceName } from '../../lib/labels';
 import { useUiStore } from '../../stores/uiStore';
 import { usePresenceStore } from '../../stores/presenceStore';
+import { timeZoneChoices } from '@patch/wire';
+import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
-import { Field, SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
+import { SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
 import { Row } from '../ui/Row';
 import { patchShared } from './sharedWrite';
 import { pushesToday, readLog, readTaskError } from '../../lib/handover';
@@ -40,29 +42,24 @@ function seededMe(): Me | null {
     : null;
 }
 
-/** The account's time zone, as an IANA name the server checks: a refused one is said in the server's words. */
+/** The account's time zone, picked from every zone this phone knows; the server still checks it. */
 function TimeZoneRow({ current }: { current: string }): React.ReactElement {
-  const [zone, setZone] = React.useState(current);
-  React.useEffect(() => setZone(current), [current]);
+  const options = React.useMemo(
+    () => timeZoneChoices(current).map((zone) => ({ id: zone, label: zone })),
+    [current],
+  );
   return (
     <Row
       title="Time zone"
-      subtitle="Agents and voice give times in this zone."
+      subtitle="Every time an agent or the voice is told is in this zone."
       right={
-        <Field
+        <OptionPicker
           testID="timezone-field"
-          accessibilityLabel="Time zone"
-          value={zone}
-          placeholder="Europe/London"
-          onChangeText={setZone}
-          style={{ width: 170 }}
-          onBlur={() => {
-            const next = zone.trim();
-            if (next === current) return;
-            void patchShared('Time zone', { timezone: next }).then((ok) => {
-              if (!ok) setZone(current);
-            });
-          }}
+          selectedId={current}
+          selectedLabel={current === '' ? 'Not set' : current}
+          options={options}
+          onSelect={(zone) => void patchShared('Time zone', { timezone: zone })}
+          emptyText="No time zones"
         />
       }
     />
