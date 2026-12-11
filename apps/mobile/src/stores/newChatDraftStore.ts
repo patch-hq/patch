@@ -55,6 +55,11 @@ export interface NewChatDraft {
   continuedFrom?: string;
   text: string;
   /**
+   * The chat this draft became, once Send or Call created it. Written once and
+   * never synced: whichever button comes next reuses it (`ensureDraftChat`).
+   */
+  chatId?: string;
+  /**
    * Why the chat this draft tried to start was refused (spec/04 § Spawn): the
    * draft lists as a failed chat, with a resend. Device-local, never synced.
    */
@@ -83,6 +88,7 @@ function parseCached(raw: string): CachedShape {
           ...(typeof dd.model === 'string' ? { model: dd.model } : {}),
           ...(typeof dd.hostId === 'string' ? { hostId: dd.hostId } : {}),
           ...(typeof dd.continuedFrom === 'string' ? { continuedFrom: dd.continuedFrom } : {}),
+          ...(typeof dd.chatId === 'string' ? { chatId: dd.chatId } : {}),
           ...(dd.failure &&
           typeof dd.failure.sentence === 'string' &&
           typeof dd.failure.at === 'number'
@@ -149,9 +155,13 @@ function migrateOldSingleDraft(): { cached: CachedShape; pending: string[] } | n
   return { cached, pending: [id] };
 }
 
-/** A server snapshot knows nothing of this device's failure marker: keep it. */
+/** A server snapshot knows nothing of this device's failure marker or the chat it became: keep them. */
 function withFailure(d: NewChatDraft, prior: NewChatDraft | undefined): NewChatDraft {
-  return prior?.failure ? { ...d, failure: prior.failure } : d;
+  return {
+    ...d,
+    ...(prior?.failure ? { failure: prior.failure } : {}),
+    ...(prior?.chatId !== undefined ? { chatId: prior.chatId } : {}),
+  };
 }
 
 interface PendingRemote {
@@ -169,6 +179,8 @@ interface NewChatDraftState {
     id: string,
     patch: Partial<Pick<NewChatDraft, 'folder' | 'text' | 'model' | 'hostId'>>,
   ): void;
+  /** The chat this draft became has been created. */
+  commitChat(id: string, chatId: string): void;
   /** A first send was refused: keep `text` and record why (a failed chat). */
   markFailed(id: string, text: string, sentence: string): void;
   clearFailure(id: string): void;
@@ -283,6 +295,14 @@ export const useNewChatDraftStore = create<NewChatDraftState>((set, get) => ({
     localEditAt.set(id, Date.now());
     pendingOp.add(id);
     armSendTimer(id);
+  },
+
+  commitChat(id, chatId) {
+    const cur = get().drafts[id];
+    if (!cur) return;
+    const drafts = { ...get().drafts, [id]: { ...cur, chatId } };
+    persist(drafts, get().order);
+    set({ drafts });
   },
 
   markFailed(id, text, sentence) {

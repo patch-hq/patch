@@ -2,6 +2,7 @@
 // A voice session that needs VAD while it is missing is refused BY NAME — the
 // session never runs without detection and never falls back to a mock.
 
+import { makeCalls } from './helpers/calls.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { createHmac } from 'node:crypto';
@@ -69,6 +70,7 @@ describe('audio server — voice component missing', () => {
 
   test('a voice device answering directly is refused with voice_component_missing, naming the component', async () => {
     const handle = await startAudioServer({
+      calls: makeCalls().calls,
       host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,

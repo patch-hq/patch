@@ -70,6 +70,8 @@ import {
 import { fileURLToPath } from 'node:url';
 import type { AudioServerHandle } from './audio/server.js';
 import { startAudioHost } from './audioHost.js';
+import { CallRegistry } from './calls/callRegistry.js';
+import { CallStore } from './calls/callStore.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError } from './audio/chatLookup.js';
@@ -617,7 +619,20 @@ async function startHost(
     publish: () => publishHost(),
   });
 
+  const calls = new CallRegistry({
+    store: new CallStore(join(config.patchHome, 'calls.json'), logger),
+    logger: logger.child({ component: 'calls' }),
+    emit,
+    lines: {
+      close: (sessionId, reason) => audioServer?.closeLine(sessionId, reason),
+      has: (sessionId) => audioServer?.sessionById(sessionId) !== undefined,
+    },
+  });
+  calls.restore();
+  lifecycle.own('calls', 'edges', () => calls.close());
+
   linked = assembleLink({
+    calls,
     patchHome: config.patchHome,
     hostId: selfHostId,
     logger,
@@ -718,6 +733,7 @@ async function startHost(
     speakerId,
     recentVoices,
     emit,
+    calls,
     lifecycle,
     ...(testHooks?.geminiWsCtor ? { geminiWsCtor: testHooks.geminiWsCtor } : {}),
     voiceFacts: voiceHostFacts,

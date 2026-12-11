@@ -8,7 +8,7 @@ import { findHost, byLabel, byType, renderRN, update, flushMicrotasks } from './
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 vi.mock('../src/lib/hookCheck', async (orig) => ({
@@ -73,7 +73,7 @@ beforeEach(() => {
     },
   ]);
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 afterEach(() => submitSpy.mockRestore());
 

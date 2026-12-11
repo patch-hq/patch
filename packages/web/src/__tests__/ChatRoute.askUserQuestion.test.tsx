@@ -127,6 +127,12 @@ function renderChat(chatId: string, send: ReturnType<typeof vi.fn>) {
   );
 }
 
+/** A render whose socket is also the one the outbox sends on. */
+function renderChatSending(chatId: string, send: ReturnType<typeof vi.fn>) {
+  setActiveWs({ send, requestHistory() {} } as never);
+  return renderChat(chatId, send);
+}
+
 function optionButton(label: string): HTMLElement {
   const found = screen
     .getAllByTestId('question-option')
@@ -559,7 +565,7 @@ describe('AskUserQuestion card', () => {
   it('accepts a message typed while a question card is open, and the host cancel echo settles the card', async () => {
     const send = vi.fn();
     seedChat('c-q-typed', [questionEntry('req-typed', libraryArgs)]);
-    renderChat('c-q-typed', send);
+    renderChatSending('c-q-typed', send);
 
     // The card is live and unanswered; the composer is still usable.
     expect(screen.getByTestId('question-card').getAttribute('data-resolved')).toBeNull();
@@ -573,7 +579,7 @@ describe('AskUserQuestion card', () => {
     // nothing configured) has resolved. The surface sends NO permission
     // response of its own — cancelling is the host's to do.
     await waitFor(() =>
-      expect(sentFrames(send)).toEqual([
+      expect(sentFrames(send).filter((f) => f['type'] === 'chat.input')).toEqual([
         expect.objectContaining({
           type: 'chat.input',
           chatId: 'c-q-typed',

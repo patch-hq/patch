@@ -20,6 +20,7 @@
 // group uses the real Kokoro sidecar when one is reachable on the standard
 // loopback port. NO audio is ever played — PCM values only.
 
+import { makeCalls } from './helpers/calls.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { createHmac } from 'node:crypto';
@@ -243,6 +244,7 @@ async function startServer(o: {
   // The REAL bridge, driven by the REAL chatRunner emission ordering.
   const bridge = createVoiceReplyBridge();
   const handle = await startAudioServer({
+    calls: makeCalls().calls,
     host: '127.0.0.1',
     // Voice devices follow the call mode: these tests are of calls with the chat's agent.
     getCallMode: () => 'direct' as const,

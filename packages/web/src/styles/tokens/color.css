@@ -284,6 +284,8 @@
 :root {
   --white: #ffffff;
   --black: #000000;
+  /* Mid grey: a wash that reads on light and dark alike. Use through color-mix. */
+  --neutral: #7f7f7f;
   /* Text on a white surface that stays white in dark mode (a map tile). */
   --ink-on-white: #333333;
 

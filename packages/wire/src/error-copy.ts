@@ -211,7 +211,7 @@ const TITLES = {
   notDelivered: 'Not delivered',
   messageGone: 'Message gone',
   messageSent: 'Already sent',
-  filesGone: 'Files gone',
+  messageBlocked: 'Message blocked',
   queueRefused: 'Not queued',
   // The rest.
   cantCallDirect: 'Can’t call direct',

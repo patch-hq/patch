@@ -120,8 +120,6 @@ export interface BuildOptions {
   pushBackend?: PushBackend;
   /** Data-only push sender (tests); production posts to Expo. */
   sendPushData?: (tokens: string[], data: Record<string, string>) => Promise<{ failed: string[] }>;
-  /** How long a call rings before it is given up on (default 30000). */
-  callTimeoutMs?: number;
   /** Inject a pairing-nonce store (tests); otherwise an in-memory store. */
   pairingNonceStore?: import('@patch/auth').PairingNonceStore;
   /** Inject the Claude token check (tests). */
@@ -198,7 +196,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const activity = buildActivityArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core);
-  const notifications = buildNotificationsArea(app, opts, core, settings, devices, jobs);
+  const notifications = buildNotificationsArea(app, core, settings, devices, jobs, (chatId) =>
+    hub.callLiveOnChat(chatId),
+  );
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
     settings,

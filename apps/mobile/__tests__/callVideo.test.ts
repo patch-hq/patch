@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import { useVoiceStore } from '../src/stores/voiceStore';
+import { clearCalls, seedCall } from './testUtils/calls';
 import { useUiStore } from '../src/stores/uiStore';
 import { __emitAppStateChange } from './stubs/react-native';
 
@@ -11,12 +12,16 @@ const h = vi.hoisted(() => ({
   permission: true,
   sent: [] as unknown[],
   started: [] as string[],
+  onLive: null as (() => void) | null,
 }));
 vi.mock('../src/lib/preferences', () => ({ voiceAgentOrNull: () => h.agent }));
 vi.mock('../src/lib/permissionGate', () => ({ ensurePermission: async () => h.permission }));
 vi.mock('../src/lib/voiceCall', () => ({
   sendVideoFrame: (f: unknown) => (h.sent.push(f), true),
-  startVoiceCall: (chatId: string) => h.started.push(chatId),
+  startVoiceCall: (chatId: string, _mode: string, opts: { onLive: () => void }) => {
+    h.started.push(chatId);
+    h.onLive = opts.onLive;
+  },
 }));
 
 import {
@@ -41,12 +46,8 @@ beforeEach(() => {
   h.permission = true;
   agent('gemini');
   useUiStore.setState({ errors: [] });
-  useVoiceStore.getState().setActive({
-    sessionId: 'sess-1',
-    chatId: 'c1',
-    audioUrl: '/audio/sess-1',
-    startedAt: 0,
-  });
+  clearCalls();
+  seedCall('c1');
 });
 
 const errors = (): string[] => useUiStore.getState().errors.map((e) => toastText(e));
@@ -96,9 +97,8 @@ describe('the camera on a call', () => {
   it('a new call starts with it off, and the cost warning cleared', async () => {
     await startCallCamera();
     useVoiceStore.getState().setCallCostWarning({ usd: 1.1, passedUsd: 1 });
-    useVoiceStore
-      .getState()
-      .setActive({ sessionId: 'sess-2', chatId: 'c1', audioUrl: '/a', startedAt: 0 });
+    clearCalls();
+    seedCall('c1', { callId: 'call-2' });
     expect(useVoiceStore.getState().callVideo).toBeNull();
     expect(useVoiceStore.getState().callCostWarning).toBeNull();
   });
@@ -131,7 +131,7 @@ describe('which voice agents take video', () => {
   );
   it('a direct call says it has no voice agent to see', async () => {
     useVoiceStore.getState().setCallDirect({
-      setup: 'x',
+      engines: { hearing: 'x', voice: 'y' },
       status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
     });
     await startCallCamera();
@@ -143,6 +143,9 @@ describe('a video call', () => {
   it('dials a voice agent call and turns the camera on', async () => {
     await startVideoCall('c1');
     expect(h.started).toEqual(['c1']);
+    expect(useVoiceStore.getState().callVideo).toBeNull();
+    h.onLive?.();
+    await new Promise((r) => setTimeout(r, 0));
     expect(useVoiceStore.getState().callVideo).toEqual({ facing: 'front' });
   });
   it('is refused before it dials when the voice agent takes no video', async () => {

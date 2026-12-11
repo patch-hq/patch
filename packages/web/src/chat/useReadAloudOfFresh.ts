@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import { useReadAloud } from '../lib/readAloud.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
+import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 
 const FRESH_REPLY_MS = 60_000;
 
@@ -13,10 +13,7 @@ const FRESH_REPLY_MS = 60_000;
  */
 export function useReadAloudOfFresh(chatId: string, timeline: readonly ChatEventEntry[]): void {
   const readAll = useReadAloud((s) => s.readAll);
-  const callLive = useVoiceStore(
-    (s) =>
-      s.call?.chatId === chatId || Object.values(s.remoteCalls).some((c) => c.chatId === chatId),
-  );
+  const callLive = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
   const baseline = useRef<{ chatId: string; seq: number } | null>(null);
   useEffect(() => {
     const prev = baseline.current?.chatId === chatId ? baseline.current.seq : null;

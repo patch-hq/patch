@@ -1260,7 +1260,7 @@ describe('Composer', () => {
 
     // Step 3 of 3 (spec/14 & spec/15 § Composer → Attachments) — attaching
     // uploads straight away; by the time Send is pressed the file is already
-    // up, so onSend's ref rides along and sendQueue never re-uploads it.
+    // up, so onSend's ref rides along and the outbox never re-uploads it.
     it('attaches upload immediately; by send time onSend gets the already-uploaded ref, and the draft is detached', async () => {
       const onSend = vi.fn();
       render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
@@ -1283,7 +1283,6 @@ describe('Composer', () => {
             ref: expect.objectContaining({ name: 'photo.png', kind: 'image' }),
           }),
         ],
-        chatId: 'c1',
       });
       // Attached once, at attach time — never re-uploaded for the send.
       expect(api.uploadAttachment).toHaveBeenCalledTimes(1);
@@ -1340,57 +1339,6 @@ describe('Composer', () => {
       fireEvent.click(screen.getByTestId('send-btn'));
       await waitFor(() => expect(input.value).toBe('again'));
       expect(screen.getByTestId('composer-attachment')).toBeInTheDocument();
-    });
-
-    it('resolveChatId creates the real chat first, and the files go to the resolved id', async () => {
-      const resolveChatId = vi.fn(async () => 'resolved-chat-id');
-      const onSend = vi.fn();
-      render(<Composer chatId="new" hostId="d1" onSend={onSend} resolveChatId={resolveChatId} />);
-      fireEvent.change(screen.getByTestId('composer-file-input'), {
-        target: { files: [new File(['b'], 'x.png', { type: 'image/png' })] },
-      });
-      fireEvent.click(screen.getByTestId('send-btn'));
-      await waitFor(() => expect(onSend).toHaveBeenCalled());
-      expect(resolveChatId).toHaveBeenCalled();
-      expect(onSend).toHaveBeenCalledWith(expect.any(String), {
-        files: expect.any(Array),
-        chatId: 'resolved-chat-id',
-      });
-    });
-
-    it('resolveChatId returning null aborts the send and keeps text + attachments', async () => {
-      const resolveChatId = vi.fn(async () => null);
-      const onSend = vi.fn();
-      render(<Composer chatId="new" hostId="d1" onSend={onSend} resolveChatId={resolveChatId} />);
-      const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-      fireEvent.change(input, { target: { value: 'keep me' } });
-      fireEvent.change(screen.getByTestId('composer-file-input'), {
-        target: { files: [new File(['b'], 'x.png', { type: 'image/png' })] },
-      });
-      fireEvent.click(screen.getByTestId('send-btn'));
-      await waitFor(() => expect(resolveChatId).toHaveBeenCalled());
-      expect(onSend).not.toHaveBeenCalled();
-      await waitFor(() =>
-        expect((screen.getByTestId('composer-add-btn') as HTMLButtonElement).disabled).toBe(false),
-      );
-      expect(input.value).toBe('keep me');
-      expect(screen.getByTestId('composer-attachment')).toBeInTheDocument();
-    });
-
-    it('while the new chat is being created the chips read as busy and attach is disabled', async () => {
-      let resolve!: (id: string) => void;
-      const resolveChatId = vi.fn(() => new Promise<string>((r) => (resolve = r)));
-      render(<Composer chatId="new" hostId="d1" onSend={() => {}} resolveChatId={resolveChatId} />);
-      fireEvent.change(screen.getByTestId('composer-file-input'), {
-        target: { files: [new File(['b'], 'x.png', { type: 'image/png' })] },
-      });
-      fireEvent.click(screen.getByTestId('send-btn'));
-      await waitFor(() => {
-        expect(screen.getByTestId('composer-attachment').className).toContain('uploading');
-      });
-      expect((screen.getByTestId('composer-add-btn') as HTMLButtonElement).disabled).toBe(true);
-      await act(async () => resolve('c-made'));
-      await waitFor(() => expect(screen.queryByTestId('composer-attachment')).toBeNull());
     });
 
     // Attachments are now server-synced and keyed by chatId,
@@ -1545,33 +1493,6 @@ describe('Composer', () => {
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(onSend).not.toHaveBeenCalled();
-    });
-
-    it('pressing Enter while the new chat is being created is a no-op (handleSubmit re-entrancy guard)', async () => {
-      let resolve!: (id: string) => void;
-      const resolveChatId = vi.fn(() => new Promise<string>((r) => (resolve = r)));
-      vi.stubGlobal('URL', {
-        ...URL,
-        createObjectURL: vi.fn(() => 'blob:x'),
-        revokeObjectURL: vi.fn(),
-      });
-      const onSend = vi.fn();
-      render(<Composer chatId="new" hostId="d1" onSend={onSend} resolveChatId={resolveChatId} />);
-      fireEvent.change(screen.getByTestId('composer-file-input'), {
-        target: { files: [new File(['b'], 'x.png', { type: 'image/png' })] },
-      });
-      const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-      fireEvent.change(input, { target: { value: 'first' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
-      await waitFor(() => {
-        expect(screen.getByTestId('composer-attachment').className).toContain('uploading');
-      });
-      // A second Enter while the chat is being created reaches handleSubmit's
-      // own guard (the textarea is not disabled by it).
-      fireEvent.keyDown(input, { key: 'Enter' });
-      expect(resolveChatId).toHaveBeenCalledTimes(1);
-      await act(async () => resolve('c-made'));
-      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
     });
 
     it('a synchronous false return from onSend restores the typed text', () => {

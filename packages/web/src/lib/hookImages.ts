@@ -6,7 +6,7 @@
 // sent message — never thrown, never silent.
 
 import { HOOK_IMAGES_MAX, HOOK_IMAGE_MAX_BASE64, type HookImage } from '@patch/wire/hooks';
-import type { OutgoingFile } from './sendQueue.js';
+import type { OutgoingFile } from './outgoingAttachments.js';
 
 const MEDIA_TYPES = new Set<string>(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 

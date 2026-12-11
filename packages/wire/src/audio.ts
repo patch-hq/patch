@@ -778,6 +778,13 @@ export const AudioSessionStartEvent = z
   .object({
     type: z.literal('audio.session_start'),
     sessionId: z.string().min(1),
+    /**
+     * The call this session carries (`call-model.ts`): the host's record of it,
+     * which the surface holds the line of. Dialling it again after a drop or a
+     * host restart puts a new session on the same call. Omitted by a build that
+     * predates call records, and by every role but `voice-call`.
+     */
+    callId: z.string().min(1).optional(),
     accountId: z.string().min(1),
     surfaceId: z.string().min(1),
     surfaceKind: AudioSurfaceKind,

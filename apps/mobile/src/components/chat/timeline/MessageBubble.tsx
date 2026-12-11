@@ -9,15 +9,8 @@ import { MessageLongPress } from '../../MessageActions';
 import { Pressable, Text, View } from 'react-native';
 import { SideThreadMarkers } from './SideThreadMarkers';
 import { copyableText } from '../../../lib/messageText';
-import { deliveryTracker } from '../../../lib/deliveryTracker';
-import {
-  discardUpload,
-  editSource,
-  editTurn,
-  retrySource,
-  retryTurn,
-  retryUpload,
-} from '../../../lib/sendQueue';
+import { outbox } from '../../../lib/outbox';
+import { editSource, editTurn, retrySource, retryTurn } from '../../../lib/turnForks';
 import {
   type CreditPause,
   QUEUE_EDIT_LABEL,
@@ -262,7 +255,7 @@ export function MessageBubble({
               testID="upload-retry"
               accessibilityRole="button"
               accessibilityLabel="Retry upload"
-              onPress={() => retryUpload(chatId, entry.localId!)}
+              onPress={() => outbox.retry(chatId, entry.localId!)}
               hitSlop={8}
             >
               <Text style={{ color: colors.red, fontSize: textMin, fontWeight: '600' }}>Retry</Text>
@@ -271,7 +264,7 @@ export function MessageBubble({
               testID="upload-discard"
               accessibilityRole="button"
               accessibilityLabel="Discard message"
-              onPress={() => discardUpload(chatId, entry.localId!)}
+              onPress={() => outbox.discard(chatId, entry.localId!)}
               hitSlop={8}
             >
               <X size={14} color={colors.red} />
@@ -285,12 +278,35 @@ export function MessageBubble({
             {`Uploading ${entry.upload.done}/${entry.upload.total}`}
           </Text>
         )
+      ) : entry.held && entry.localId ? (
+        <View
+          style={{
+            alignSelf: 'flex-end',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.sm,
+            marginTop: 2,
+          }}
+        >
+          <Text testID="hook-checking" style={{ color: colors.ink3, fontSize: textMin }}>
+            Checking…
+          </Text>
+          <Pressable
+            testID="hook-cancel"
+            accessibilityRole="button"
+            accessibilityLabel="Cancel message"
+            onPress={() => outbox.discard(chatId, entry.localId!)}
+            hitSlop={8}
+          >
+            <X size={14} color={colors.ink3} />
+          </Pressable>
+        </View>
       ) : entry.deliveryFailed && entry.localId ? (
         <Pressable
           testID="delivery-retry"
           accessibilityRole="button"
           accessibilityLabel="Not delivered — tap to retry"
-          onPress={() => deliveryTracker.retry(chatId, entry.localId!)}
+          onPress={() => outbox.retry(chatId, entry.localId!)}
           style={{ alignSelf: 'flex-end', marginTop: 2 }}
         >
           <Text style={{ color: colors.red, fontSize: textMin }}>Not delivered — tap to retry</Text>

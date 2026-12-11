@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { hookImages } from '../lib/hookImages.js';
-import type { OutgoingFile } from '../lib/sendQueue.js';
+import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 
 function out(name: string, type: string, kind: 'image' | 'file' = 'image'): OutgoingFile {
   return {

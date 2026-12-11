@@ -14,7 +14,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { findByRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 
 const skillsMock = vi.fn();
@@ -83,7 +83,7 @@ describe('ChatRoute — Skill tool call', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 

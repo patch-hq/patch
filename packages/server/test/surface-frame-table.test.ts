@@ -9,6 +9,7 @@ const ACCEPTED_SURFACE_FRAMES = [
   'surface.foregrounded',
   'surface.backgrounded',
   'voice.end_call_request',
+  'call.command',
   'chat.focus_change',
   'chat.input',
   'chat.spawn_request',

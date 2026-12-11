@@ -88,8 +88,6 @@ export interface AudioSessionCallbacks {
   onCallSwitched?(): void;
   /** The call's cost passed a multiple of the warning amount, or the shut-off is near (spec/07 § Spend guards). */
   onCostWarning?(frame: AudioCostWarningEvent): void;
-  /** The voice agent moved the call to another chat (spec/07 § A call stays on its chat). */
-  onChatSwitched?(chatId: string): void;
   /** WSS closed (clean or otherwise), with the close reason when one was given. */
   onClose(reason?: string): void;
 }
@@ -106,10 +104,8 @@ export interface OpenAudioSessionOpts {
   followUpSeconds?: HandsFreeFollowUpSeconds;
   /** The account's direct-call speech settings, so hands-free cuts and ends utterances as a direct call does. */
   speech?: { turnComplete: number; vadThreshold: number; minSpeechMs: number };
-  /** Move the chat's call from another surface to this one (spec/07 § A call can move between devices). */
-  takeOver?: boolean;
-  /** Redialling a call that dropped: the session it was last live on (spec/07 § A dropped call comes back). */
-  resumes?: string;
+  /** The call this session carries: dialling it again after a drop puts a new session on it (spec/07 § A dropped call comes back). */
+  callId?: string;
   /** Why the agent rang, on a call answering its `patch_call`: the voice opens with it. */
   callReason?: string;
   /**
@@ -499,8 +495,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
         ...(opts.addressWord !== undefined ? { addressWord: opts.addressWord } : {}),
         ...(opts.followUpSeconds !== undefined ? { followUpSeconds: opts.followUpSeconds } : {}),
         ...(opts.speech !== undefined ? opts.speech : {}),
-        ...(opts.takeOver === true ? { takeOver: true } : {}),
-        ...(opts.resumes !== undefined ? { resumes: opts.resumes } : {}),
+        ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
         ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
       };
       ws.send(JSON.stringify(start));
@@ -629,7 +624,6 @@ function dispatchFrame(frame: AudioEvent, cb: AudioSessionCallbacks, stopTts: ()
       cb.onCostWarning?.(frame);
       return;
     case 'audio.chat_switched':
-      cb.onChatSwitched?.(frame.chatId);
       return;
     case 'audio.error':
       // The host has no voice component: first use, so the setup window opens.

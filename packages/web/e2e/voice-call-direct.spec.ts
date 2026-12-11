@@ -148,7 +148,7 @@ test('a call opens with OpenAI over WebRTC, runs a tool through the host and rep
   await page.getByTestId('call-btn').click();
   const bar = page.getByTestId('voice-bar');
   // The page opened the session with the client secret, and says it is listening.
-  await expect(bar).toHaveAttribute('data-state', 'listening', { timeout: 15_000 });
+  await expect(bar).toHaveAttribute('data-state', 'live', { timeout: 15_000 });
   const calls = await page.evaluate(
     () => (window as unknown as { __openaiCalls: unknown[] }).__openaiCalls,
   );
@@ -189,13 +189,13 @@ test('a call opens with OpenAI over WebRTC, runs a tool through the host and rep
     });
     say({ type: 'response.done', response: { status: 'completed', usage: { input_tokens: 3 } } });
   });
-  await expect(bar).toHaveAttribute('data-state', 'speaking');
+  await expect(bar.getByRole('img', { name: 'Speaking' })).toBeVisible();
   await page.evaluate(() =>
     (window as unknown as { __openaiSay: (e: unknown) => void }).__openaiSay({
       type: 'output_audio_buffer.stopped',
     }),
   );
-  await expect(bar).toHaveAttribute('data-state', 'listening');
+  await expect(bar.getByRole('img', { name: 'Listening' })).toBeVisible();
   const frames = await sent();
   expect(
     frames.find((f) => f.type === 'audio.direct_transcript' && f.final === true),

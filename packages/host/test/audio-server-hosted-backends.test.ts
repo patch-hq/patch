@@ -8,6 +8,7 @@
 // APIs and this suite must never spend. Dictation on Deepgram is covered in
 // audio-server-native-tier.test.ts.
 
+import { makeCalls } from './helpers/calls.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach, vi } from 'vitest';
@@ -225,6 +226,7 @@ describe('audio server — hosted backends on every app surface', () => {
   ): Promise<AudioServerHandle & { port: number }> {
     const cfg: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...voiceConfig };
     const handle = await startAudioServer({
+      calls: makeCalls().calls,
       makeTimeline: () => ({
         beginTurn: () => ({ set() {}, finish() {} }),
       }),

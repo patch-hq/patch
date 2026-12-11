@@ -22,7 +22,7 @@ import {
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { outbox } from '../src/lib/outbox';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { __lastCopied, __resetClipboard, __setFail } from './stubs/expo-clipboard';
 import { __resetMessageActions } from '../src/components/MessageActions';
@@ -594,7 +594,7 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
     useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
     useChatStore.getState().failDelivery('c1', 'L1');
     const r = renderRN(<ChatDetailScreen />);
-    const retrySpy = vi.spyOn(deliveryTracker, 'retry').mockImplementation(() => {});
+    const retrySpy = vi.spyOn(outbox, 'retry').mockImplementation(() => {});
     const retry = findHost(r.root, byTestId('delivery-retry'));
     retry.props.onPress();
     expect(retrySpy).toHaveBeenCalledWith('c1', 'L1');

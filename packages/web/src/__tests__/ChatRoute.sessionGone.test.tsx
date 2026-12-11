@@ -10,7 +10,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
 
@@ -96,7 +96,7 @@ describe('ChatRoute — a provider session that is gone', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
   });
 
   it('keeps the record readable and says plainly where the memory ends', () => {

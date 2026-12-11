@@ -40,11 +40,11 @@ import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { api, type SettingsResponse } from '../src/api/rest';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import * as dictationModule from '../src/lib/dictation';
-import * as sendQueue from '../src/lib/sendQueue';
+import * as outboxModule from '../src/lib/outbox';
 
 // Message hooks have their own tests (Composer.hooks.test.tsx); here the check passes.
 vi.mock('../src/lib/hookCheck', async (orig) => ({
@@ -139,7 +139,7 @@ beforeEach(() => {
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   useComposerAttachmentStore.getState()._reset();
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {
@@ -1059,7 +1059,7 @@ describe('Composer — dictation never disturbs a pending attachment', () => {
 
   it('Send tapped mid-dictation still carries the attachment to sendMessage, then clears it', async () => {
     seedOneAttachment('c1');
-    const sendMessageSpy = vi.spyOn(sendQueue, 'sendMessage').mockImplementation(() => {});
+    const sendMessageSpy = vi.spyOn(outboxModule, 'sendMessage').mockResolvedValue('local');
     const { factory } = makeDictationFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
 

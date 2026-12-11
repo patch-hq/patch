@@ -12,7 +12,7 @@ import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { __resetPreferences } from '../src/lib/preferences';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
@@ -104,7 +104,7 @@ beforeEach(() => {
       updatedAt: 1,
     },
   });
-  vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  captureSends();
 });
 
 afterEach(() => {

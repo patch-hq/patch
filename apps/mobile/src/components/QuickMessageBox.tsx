@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { sendMessage } from '../lib/sendQueue';
+import { sendMessage } from '../lib/outbox';
 import { space, typography, useTheme } from '../lib/theme';
 
 export function QuickMessageBox({ chatId }: { chatId: string }): React.ReactElement {
@@ -13,7 +13,7 @@ export function QuickMessageBox({ chatId }: { chatId: string }): React.ReactElem
   const trimmed = text.trim();
   const send = (): void => {
     if (trimmed === '') return;
-    sendMessage(chatId, trimmed, []);
+    void sendMessage(chatId, trimmed, []);
     setText('');
   };
   return (

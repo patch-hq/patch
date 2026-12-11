@@ -19,14 +19,16 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { NOT_SET_UP } from '@patch/wire/direct-call';
 import { useUiStore } from '../stores/uiStore.js';
 import { VoiceBar } from '../components/VoiceBar.js';
+import { MemoryRouter } from 'react-router-dom';
 import { endVoiceCall } from '../lib/voiceController.js';
-import { startDirectCall, directCallActive, directCallLine } from '../lib/direct/directCall.js';
+import { startDirectCall, directLine } from '../lib/direct/directCall.js';
 import { deviceSpeechEngines } from '../lib/direct/engines.js';
 import { startSpeechEngineReports } from '../lib/direct/engineReport.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { PreparedSpeech } from '@patch/wire/direct-call-runtime';
 import type { ChatRow } from '../stores/types.js';
 import type { ProviderKeyId } from '@patch/wire';
+import { clearCalls, fakeHost } from './helpers/calls.js';
 import { setAccountKeys } from './presenceHelpers.js';
 
 const item = (id: string) => ({ id, label: id });
@@ -94,17 +96,26 @@ const fakeVad = async () => ({
   reset: () => undefined,
 });
 const flush = async (): Promise<void> => {
-  for (let i = 0; i < 5; i++) await act(async () => {});
+  for (let i = 0; i < 10; i++) await act(async () => {});
+};
+/** Ask for the call, and let the host's record bring this device's line up. */
+const start = async (...args: Parameters<typeof startDirectCall>): Promise<void> => {
+  await startDirectCall(...args);
+  await flush();
 };
 
+let host: ReturnType<typeof fakeHost>;
 beforeEach(() => {
-  useVoiceStore.setState({ call: null, session: null, note: null });
+  host = fakeHost();
+  clearCalls();
+  useVoiceStore.setState({ session: null, note: null });
   usePresenceStore.setState({ hosts: { h1: hostWithKeys(['groq', 'openai']) }, surfaceId: 's1' });
   usePreferencesStore.setState({ preferences: { ...PREFS } });
   useChatStore.setState({ chats: { c1: row(false) }, timelines: { c1: [] } });
 });
 afterEach(() => {
   endVoiceCall({ silent: true });
+  host.mockRestore();
   cleanup();
 });
 
@@ -122,7 +133,7 @@ describe('direct call', () => {
   it('a browser with no keys has No speech engine and nothing starts', async () => {
     usePresenceStore.setState({ hosts: { h1: hostWithKeys([]) } });
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
-    await startDirectCall('c1');
+    await start('c1');
     expect(useVoiceStore.getState().call).toBeNull();
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
       detail: 'No speech engine',
@@ -133,7 +144,7 @@ describe('direct call', () => {
     usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES } });
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
     useLayoutStore.getState()._reset();
-    await startDirectCall('c1');
+    await start('c1');
     expect(useVoiceStore.getState().call).toBeNull();
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
       detail: NOT_SET_UP,
@@ -153,7 +164,7 @@ describe('direct call', () => {
     const mic = fakeRecorder();
     const spoken: string[] = [];
     const post = vi.fn(async () => ({ ok: true })) as never;
-    await startDirectCall('c1', {
+    await start('c1', {
       recorder: async () => mic.rec,
       vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
@@ -204,7 +215,7 @@ describe('direct call', () => {
       if (path.endsWith('/transcribe')) return { transcript: 'what is the status' };
       return { ok: true };
     }) as never;
-    await startDirectCall('c1', {
+    await start('c1', {
       recorder: async () => mic.rec,
       vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
@@ -225,15 +236,19 @@ describe('direct call', () => {
     });
     // spec/07 § Call lines — the chat's host is told the call opened, once.
     expect(posts.filter(([p]) => p.endsWith('/start'))).toEqual([
-      ['/api/voice/direct/start', { chatId: 'c1' }],
+      ['/api/voice/direct/start', { chatId: 'c1', callId: expect.any(String) }],
     ]);
-    render(<VoiceBar />);
+    render(
+      <MemoryRouter>
+        <VoiceBar />
+      </MemoryRouter>,
+    );
     // The line is up once the microphone is: connected plays, connecting stops.
-    expect(sounds.cues).toContain('connected');
+    await vi.waitFor(() => expect(sounds.cues).toContain('connected'));
     expect(sounds.loops.get('connecting')).toBe(false);
-    expect(screen.getByTestId('voice-bar-head')).toHaveTextContent('On call · direct');
-    expect(screen.getByTestId('voice-bar-setup')).toHaveTextContent('Groq Whisper · OpenAI voice');
-    expect(screen.queryByTestId('voice-bar-mode')).toBeNull();
+    expect(screen.getByTestId('voice-bar-detail')).toHaveTextContent(
+      'HearingGroq WhisperVoiceOpenAIModeDirect call',
+    );
 
     mic.speak(200, false);
     mic.speak(1500, true);
@@ -251,9 +266,7 @@ describe('direct call', () => {
     // The agent works: the bar counts it.
     act(() => useChatStore.setState({ chats: { c1: row(true) } }));
     expect(useVoiceStore.getState().call?.direct?.status.workingSince).toBe(5_000);
-    expect(screen.getByTestId('voice-bar-direct-status').textContent).toMatch(
-      /^Agent working · \d+:\d\d$/,
-    );
+    expect(screen.getByLabelText('Agent working')).toBeTruthy();
 
     // Its turn ends with a reply: that is read aloud.
     act(() =>
@@ -273,7 +286,7 @@ describe('direct call', () => {
     expect(played).toEqual(['piece']);
 
     endVoiceCall({ silent: true });
-    expect(directCallActive()).toBe(false);
+    expect(directLine()).toBeNull();
     expect(mic.cancel).toHaveBeenCalled();
     expect(useVoiceStore.getState().call).toBeNull();
     // spec/07 § Call cost — the host is told the call ended, with what its cloud engines were sent.
@@ -293,7 +306,7 @@ describe('direct call', () => {
 
   it('a failed engine shows on the bar naming it, and the call stays open', async () => {
     const mic = fakeRecorder();
-    await startDirectCall('c1', {
+    await start('c1', {
       recorder: async () => mic.rec,
       vad: fakeVad,
       turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
@@ -307,15 +320,19 @@ describe('direct call', () => {
         close: () => {},
       }),
     });
-    render(<VoiceBar />);
+    render(
+      <MemoryRouter>
+        <VoiceBar />
+      </MemoryRouter>,
+    );
     mic.speak(200, false);
     mic.speak(1500, true);
     mic.speak(800, false);
     await flush();
-    expect(screen.getByTestId('voice-bar-note')).toHaveTextContent(
+    expect(screen.getByTestId('voice-bar-failure')).toHaveTextContent(
       'Groq Whisper failed — The account has no Groq key',
     );
-    expect(directCallActive()).toBe(true);
+    expect(directLine()).not.toBeNull();
   });
 
   it('a Smart Turn model that will not load is named, and nothing is sent', async () => {
@@ -324,7 +341,7 @@ describe('direct call', () => {
     usePreferencesStore.setState({
       preferences: { ...PREFS, dictationPauseSeconds: 2 },
     });
-    await startDirectCall('c1', {
+    await start('c1', {
       recorder: async () => mic.rec,
       vad: fakeVad,
       turn: async () => {
@@ -367,7 +384,7 @@ describe('direct call', () => {
         close: () => {},
       }),
     });
-    expect(directCallActive()).toBe(true);
+    expect(directLine()).not.toBeNull();
   });
 });
 
@@ -376,7 +393,7 @@ describe('direct call speech detection', () => {
     const mic = fakeRecorder();
     const sent: string[] = [];
     usePreferencesStore.setState({ preferences: { ...PREFS, dictationPauseSeconds: 2 } });
-    await startDirectCall('c1', {
+    await start('c1', {
       recorder: async () => mic.rec,
       vad: async () => {
         throw new Error("the server's Silero VAD model does not match its pinned checksum");
@@ -442,21 +459,13 @@ describe('engines on this device', () => {
     expect(sent.length).toBe(3);
     r.stop();
   });
-
-  it('the bar line names what the line is doing', () => {
-    expect(directCallLine({ line: 'working', workingSince: 0 }, 42_000)).toBe(
-      'Agent working · 0:42',
-    );
-    expect(directCallLine({ line: 'speaking', workingSince: null }, 0)).toBe('Speaking');
-    expect(directCallLine({ line: 'sending', workingSince: null }, 0)).toBe('Thinking…');
-  });
 });
 
 describe('pausing a direct call', () => {
   it('pause closes the line and keeps the call; resume reopens it on the same chat', async () => {
     const { pauseVoiceCall, resumeVoiceCall } = await import('../lib/voiceController.js');
     const opened: ReturnType<typeof fakeRecorder>[] = [];
-    await startDirectCall('c1', {
+    await start('c1', {
       recorder: async () => {
         const mic = fakeRecorder();
         opened.push(mic);
@@ -471,15 +480,15 @@ describe('pausing a direct call', () => {
         close: () => {},
       }),
     });
-    expect(directCallActive()).toBe(true);
+    expect(directLine()).not.toBeNull();
     pauseVoiceCall();
-    expect(directCallActive()).toBe(false);
+    expect(directLine()).toBeNull();
     expect(opened[0]!.cancel).toHaveBeenCalled();
     expect(useVoiceStore.getState().call?.paused).toBe('button');
     expect(useVoiceStore.getState().call?.direct).not.toBeNull();
     await resumeVoiceCall();
     await flush();
-    expect(directCallActive()).toBe(true);
+    expect(directLine()).not.toBeNull();
     expect(opened.length).toBe(2);
     expect(useVoiceStore.getState().call?.paused).toBeNull();
   });

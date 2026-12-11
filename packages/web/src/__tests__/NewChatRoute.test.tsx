@@ -4,7 +4,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { bedrockMonth, compactModelLabel } from '@patch/wire';
+import { bedrockMonth, compactModelLabel, type ChatInputEvent } from '@patch/wire';
+import { outbox } from '../lib/outbox.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { NewChatTab } from './helpers/newChatTab.js';
@@ -40,6 +41,7 @@ function seedModelCatalog(): void {
   resetModelCatalog();
   setModelCatalog({ status: 'ready', models: MODEL_OPTIONS });
 }
+import * as imageResizeModule from '../lib/imageResize.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useDraftStore } from '../stores/draftStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
@@ -51,11 +53,13 @@ import { groupsOf } from '../model/tree.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { __setAudioOpenerForTests, endVoiceCall } from '../lib/voiceController.js';
-import type { PatchWs } from '../api/ws.js';
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
+import { endVoiceCall } from '../lib/voiceController.js';
+import { setActiveWs, type PatchWs } from '../api/ws.js';
 import { loadLastNewChat, saveLastNewChat } from '../lib/lastNewChat';
 import { startMeeting } from '../lib/meetingControl.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { fakeHost } from './helpers/calls.js';
 
 vi.mock('../lib/meetingControl.js', async (orig) => ({
   ...(await orig<typeof import('../lib/meetingControl.js')>()),
@@ -383,6 +387,7 @@ describe('/chats/new', () => {
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
     const ws = { send } as unknown as PatchWs;
+    setActiveWs(ws);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -408,8 +413,10 @@ describe('/chats/new', () => {
     });
     // Chat was created via REST, then the first turn was delivered over WS.
     expect(fetchMock).toHaveBeenCalled();
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'chat.input', chatId: 'c-new', message: 'first message' }),
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'chat.input', chatId: 'c-new', message: 'first message' }),
+      ),
     );
     // I1-d1: the seq-0 user message is rendered optimistically into the new
     // chat's timeline so the freshly-created transcript shows the user bubble
@@ -554,6 +561,7 @@ describe('/chats/new', () => {
     // A call button reads the account's call mode, so the settings must have loaded.
     usePreferencesStore.setState({ loaded: true });
     const opened: string[] = [];
+    const host = fakeHost();
     __setAudioOpenerForTests((async (o: { chatId: string }) => {
       opened.push(o.chatId);
       return { close: vi.fn(), end: vi.fn() };
@@ -574,6 +582,102 @@ describe('/chats/new', () => {
     expect(useChatStore.getState().chats['c-call']?.folder).toBe('~/x');
 
     endVoiceCall({ silent: true });
+    host.mockRestore();
+    __setAudioOpenerForTests(null);
+    usePreferencesStore.setState({ loaded: false });
+  });
+
+  it('send, send, call on a new chat make one chat, and the image and both texts go into it', async () => {
+    let releaseSpawn!: () => void;
+    const spawnGate = new Promise<void>((r) => (releaseSpawn = r));
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+    const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
+      const u = String(url);
+      if (u === '/api/chats' && init?.method === 'POST') {
+        await spawnGate;
+        return json({ chatId: 'c-once', folder: '~/x', status: 'pending' }, 202);
+      }
+      if (u.includes('/new-chat-drafts/') && u.includes('/attachment')) {
+        return json({
+          ok: true,
+          ref: {
+            id: 'img1',
+            name: 'a.png',
+            mimeType: 'image/png',
+            kind: 'image',
+            url: `${u}/img1`,
+          },
+        });
+      }
+      if (u.includes('/promote')) {
+        return json({
+          ok: true,
+          refs: [{ id: 'img1', name: 'a.png', mimeType: 'image/png', kind: 'image' }],
+        });
+      }
+      if (u.startsWith('/api/folders/browse')) {
+        return json({ dir: '/x', parent: null, entries: [] });
+      }
+      throw new Error(`unexpected fetch: ${u}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    usePreferencesStore.setState({ loaded: true });
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL() {} }),
+    );
+    vi.spyOn(imageResizeModule, 'downscaleImageFile').mockImplementation(async (f) => f);
+    const send = vi.fn();
+    const ws = { send } as unknown as PatchWs;
+    setActiveWs(ws);
+    const host = fakeHost();
+    __setAudioOpenerForTests((async () => ({ close: vi.fn(), end: vi.fn() })) as never);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <NewChatTab ws={ws} />
+      </QueryClientProvider>,
+    );
+    openFolderPicker();
+    typeFolderPath('~/x');
+    const image = new File(['png'], 'a.png', { type: 'image/png' });
+    fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [image] } });
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/attachment'))).toBe(true),
+    );
+    const composer = screen.getByTestId('composer-input');
+    fireEvent.change(composer, { target: { value: 'one' } });
+    fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
+    fireEvent.change(composer, { target: { value: 'two' } });
+    fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
+    fireEvent.click(screen.getByTestId('call-btn'));
+    releaseSpawn();
+
+    const inputs = (): ChatInputEvent[] =>
+      send.mock.calls.map((c) => c[0]).filter((e) => e.type === 'chat.input');
+    await waitFor(() => expect(inputs()).toHaveLength(1));
+    outbox.ack('c-once', inputs()[0]!.localId);
+    await waitFor(() => expect(inputs()).toHaveLength(2));
+    await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('c-once'));
+    const spawns = fetchMock.mock.calls.filter(
+      (c) => String(c[0]) === '/api/chats' && (c[1] as RequestInit | undefined)?.method === 'POST',
+    );
+    expect(spawns).toHaveLength(1);
+    expect(inputs().map((e) => [e.chatId, e.message])).toEqual([
+      ['c-once', 'one'],
+      ['c-once', 'two'],
+    ]);
+    expect(inputs()[0]!.attachments).toEqual([
+      expect.objectContaining({ id: 'img1', kind: 'image' }),
+    ]);
+    expect(inputs()[1]!.attachments).toBeUndefined();
+
+    endVoiceCall({ silent: true });
+    host.mockRestore();
     __setAudioOpenerForTests(null);
     usePreferencesStore.setState({ loaded: false });
   });
@@ -2079,6 +2183,7 @@ describe('/chats/new', () => {
     usePresenceStore.getState().setConnection('connected');
     const send = vi.fn();
     const ws = { send } as unknown as PatchWs;
+    setActiveWs(ws);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -2107,13 +2212,15 @@ describe('/chats/new', () => {
     expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/api/chats/c-att/attachment')).toBe(
       false,
     );
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.input',
-        chatId: 'c-att',
-        message: 'look at this',
-        attachments: [expect.objectContaining({ id: 'att1', kind: 'file' })],
-      }),
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.input',
+          chatId: 'c-att',
+          message: 'look at this',
+          attachments: [expect.objectContaining({ id: 'att1', kind: 'file' })],
+        }),
+      ),
     );
     const timeline = useChatStore.getState().timelines['c-att'];
     const userMsg = timeline?.find((e) => e.kind === 'message' && e.role === 'user');

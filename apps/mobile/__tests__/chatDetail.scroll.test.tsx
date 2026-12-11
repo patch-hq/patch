@@ -47,6 +47,7 @@ import {
 import { useChatStore } from '../src/stores/chatStore';
 import { markDictatedSend } from '../src/lib/dictatedSends';
 import { usePresenceStore } from '../src/stores/presenceStore';
+import { SELF, callRecord } from './testUtils/calls';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useViewPositionStore } from '../src/stores/viewPositionStore';
 import { __emitKeyboardEvent, __flatListCalls, __resetFlatListCalls } from './stubs/react-native';
@@ -807,15 +808,9 @@ describe('a call in this chat', () => {
     expect(queryHost(r.root, byTestId('scroll-to-bottom'))).not.toBeNull();
     __flatListCalls.length = 0;
     actSync(() => {
-      useVoiceStore.getState().setRemoteCalls([
-        {
-          sessionId: 's1',
-          surfaceId: 'x',
-          surfaceKind: 'web',
-          chatId: 'scroll-call-1',
-          startedAt: 1,
-        },
-      ]);
+      useVoiceStore
+        .getState()
+        .applyCallRecord(callRecord('scroll-call-1', { surfaceId: 'x', surfaceKind: 'web' }), SELF);
     });
     await flush();
     expect(wasScrolledToNewest()).toBe(true);

@@ -75,27 +75,31 @@ test.describe('call in progress on another device', () => {
     await expect(page.getByTestId('remote-call')).toHaveCount(0);
   });
 
-  test('goes when the server says no call is live', async ({ page }) => {
+  test('goes when the host says no call is live', async ({ page }) => {
     await page.goto(REMOTE);
     await expect(page.getByTestId('remote-call')).toBeVisible();
     await page.evaluate(() => {
       const w = window as unknown as {
-        __voiceStore: { getState(): { setRemoteCalls(c: unknown[]): void } };
+        __voiceStore: { getState(): { setCallSet(r: unknown[], surfaceId: string): void } };
       };
-      w.__voiceStore.getState().setRemoteCalls([]);
+      w.__voiceStore.getState().setCallSet([], 'harness-self');
     });
     await expect(page.getByTestId('remote-call')).toHaveCount(0);
   });
 
-  test("is replaced by this surface's own voice bar once it is on the call", async ({ page }) => {
+  test("is replaced by this surface's own voice bar once it takes the call here", async ({
+    page,
+  }) => {
     await page.goto(REMOTE);
-    await page.evaluate(() => {
-      const w = window as unknown as {
-        __voiceStore: { getState(): { startCall(c: string): void } };
-      };
-      w.__voiceStore.getState().startCall('thread_manager');
-    });
+    await page.getByTestId('remote-call-switch').click();
     await expect(page.getByTestId('voice-bar')).toBeVisible();
     await expect(page.getByTestId('remote-call')).toHaveCount(0);
+  });
+
+  test('ending a call another surface holds clears the banner', async ({ page }) => {
+    await page.goto(REMOTE);
+    await page.getByTestId('remote-call-end').click();
+    await expect(page.getByTestId('remote-call')).toHaveCount(0);
+    await expect(page.getByTestId('voice-bar')).toHaveCount(0);
   });
 });

@@ -17,7 +17,6 @@ import {
   heartbeatEcho,
 } from '../packages/wire/dist/audio.js';
 import { CallLine } from '../packages/wire/dist/call-line.js';
-import { CallEndOutbox } from '../packages/wire/dist/call-end.js';
 
 /** Who the bench is on the server channel: stated on every connect (spec/10 § Surface linking). */
 const BENCH_DEVICE_ID = randomUUID();
@@ -150,7 +149,7 @@ export function dialCall({ mint, WebSocket, wsUrl, serverWsUrl, cred, chatId, on
     /**
      * Hang up as a surface does: the line sends its call log to the host, then
      * the end goes through the server's channel (spec/07 § Ending a call) and
-     * is held until the server has recorded it.
+     * the bench waits until the server has recorded it.
      */
     hangUp: async () => {
       const sessionId = line.sessionId;
@@ -172,8 +171,7 @@ export function endCallViaServer({ WebSocket, serverWsUrl, cred, chatId, session
       () => done(reject, new Error('the server did not record the end of the call within 20s')),
       20_000,
     );
-    const outbox = new CallEndOutbox({ send: (event) => sock.send(JSON.stringify(event)) });
-    const done = (fn, v) => (clearTimeout(t), outbox.reset(), sock.close(), fn(v));
+    const done = (fn, v) => (clearTimeout(t), sock.close(), fn(v));
     sock.on('open', () =>
       sock.send(
         JSON.stringify({
@@ -198,7 +196,15 @@ export function endCallViaServer({ WebSocket, serverWsUrl, cred, chatId, session
     );
     sock.on('message', (data) => {
       const ev = JSON.parse(data.toString());
-      if (ev.type === 'auth.ok') outbox.end(chatId, sessionId);
+      if (ev.type === 'auth.ok')
+        sock.send(
+          JSON.stringify({
+            type: 'voice.end_call_request',
+            chatId,
+            sessionId,
+            requestId: `end-${sessionId}`,
+          }),
+        );
       else if (ev.type === 'voice.call_ended' && ev.sessionId === sessionId) done(resolve);
       else if (ev.type === 'auth.revoked' || ev.type === 'auth.expired')
         done(reject, new Error(`server: ${ev.type}`));

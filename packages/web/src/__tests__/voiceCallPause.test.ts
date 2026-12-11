@@ -5,8 +5,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { playCallSound } from '../lib/callSound.js';
 vi.mock('../lib/callSound.js', () => ({ playCallSound: vi.fn(), syncCallSoundLoop: vi.fn() }));
 
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import {
-  __setAudioOpenerForTests,
   startVoiceCall,
   endVoiceCall,
   pauseVoiceCall,
@@ -14,6 +14,7 @@ import {
   setCallMode,
 } from '../lib/voiceController.js';
 import { watchCallHeadphones } from '../lib/callHeadphones.js';
+import { clearCalls, fakeHost } from './helpers/calls.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import type {
@@ -60,6 +61,13 @@ function stubOpener(opts: OpenAudioSessionOpts): Promise<AudioSession> {
 const sound = vi.mocked(playCallSound);
 const last = (): Opened => opened[opened.length - 1]!;
 
+/** Start a call and wait for the host's record to bring its line up. */
+async function up(...args: Parameters<typeof startVoiceCall>): Promise<void> {
+  const before = opened.length;
+  await startVoiceCall(...args);
+  await vi.waitFor(() => expect(opened.length).toBeGreaterThan(before));
+}
+
 function quietAfter(minutes: 0 | 2 | 5 | 10 | 30): void {
   usePreferencesStore.setState({
     preferences: { ...DEFAULT_PREFERENCES, pauseWhenQuietMinutes: minutes },
@@ -71,30 +79,33 @@ describe('pausing a call', () => {
   beforeEach(() => {
     opened = [];
     sound.mockClear();
-    useVoiceStore.setState({ call: null, session: null, incomingCall: null });
+    fakeHost();
+    clearCalls();
+    useVoiceStore.setState({ session: null, incomingCall: null });
     quietAfter(0);
     __setAudioOpenerForTests(stubOpener);
   });
   afterEach(() => {
     endVoiceCall({ silent: true });
     __setAudioOpenerForTests(null);
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
   it('closes the session but keeps the call on the bar, with the paused sound', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     pauseVoiceCall();
     const s = useVoiceStore.getState();
     expect(s.call?.paused).toBe('button');
     expect(s.call?.chatId).toBe('c1');
     expect(s.session).toBeNull();
-    expect(last().end).toHaveBeenCalledWith('paused');
+    expect(opened[0]!.end).toHaveBeenCalled();
     expect(sound).toHaveBeenLastCalledWith('paused');
   });
 
   it('the paused session closing is not taken for a drop: nothing redials', async () => {
     vi.useFakeTimers();
-    await startVoiceCall('c1');
+    await up('c1');
     pauseVoiceCall();
     last().callbacks.onClose('paused');
     last().callbacks.onError('host_unreachable: gone');
@@ -104,21 +115,21 @@ describe('pausing a call', () => {
   });
 
   it('resume opens a fresh session on the same chat — not a redial — and plays connected', async () => {
-    await startVoiceCall('c1', 'hands-free');
+    await up('c1', 'hands-free');
     pauseVoiceCall();
     sound.mockClear();
-    await resumeVoiceCall();
-    expect(opened).toHaveLength(2);
+    resumeVoiceCall();
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
     expect(last().opts.chatId).toBe('c1');
     expect(last().opts.mode).toBe('hands-free');
-    expect(last().opts.resumes).toBeUndefined();
+    expect(last().opts.callId).toBe(opened[0]!.opts.callId);
     expect(useVoiceStore.getState().call?.paused).toBeNull();
-    expect(useVoiceStore.getState().session).not.toBeNull();
+    await vi.waitFor(() => expect(useVoiceStore.getState().session).not.toBeNull());
     expect(sound).toHaveBeenLastCalledWith('connected');
   });
 
   it('ending a paused call hangs up with the ended sound', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     pauseVoiceCall();
     endVoiceCall();
     expect(useVoiceStore.getState().call).toBeNull();
@@ -126,9 +137,9 @@ describe('pausing a call', () => {
   });
 
   it("a new call (an agent's, accepted) replaces a paused one", async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     pauseVoiceCall();
-    await startVoiceCall('c2', 'call', undefined, { callReason: 'Need a decision' });
+    await up('c2', 'call', undefined, { callReason: 'Need a decision' });
     expect(useVoiceStore.getState().call?.chatId).toBe('c2');
     expect(useVoiceStore.getState().call?.paused).toBeNull();
     expect(last().opts.callReason).toBe('Need a decision');
@@ -136,11 +147,11 @@ describe('pausing a call', () => {
 
   it('a redial does not carry the reason the agent rang again', async () => {
     vi.useFakeTimers();
-    await startVoiceCall('c1', 'call', undefined, { callReason: 'Need a decision' });
+    await up('c1', 'call', undefined, { callReason: 'Need a decision' });
     last().callbacks.onClose();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(opened).toHaveLength(2);
-    expect(last().opts.resumes).toEqual(expect.any(String));
+    expect(last().opts.callId).toBe(opened[0]!.opts.callId);
     expect(last().opts.callReason).toBeUndefined();
   });
 });
@@ -149,28 +160,31 @@ describe('pause when quiet', () => {
   beforeEach(() => {
     opened = [];
     sound.mockClear();
-    useVoiceStore.setState({ call: null, session: null });
+    fakeHost();
+    clearCalls();
+    useVoiceStore.setState({ session: null });
     __setAudioOpenerForTests(stubOpener);
     vi.useFakeTimers();
   });
   afterEach(() => {
     endVoiceCall({ silent: true });
     __setAudioOpenerForTests(null);
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
   it('pauses a call after the set time with nothing said', async () => {
     quietAfter(2);
-    await startVoiceCall('c1');
-    await vi.advanceTimersByTimeAsync(2 * 60_000 - 1);
+    await up('c1');
+    await vi.advanceTimersByTimeAsync(2 * 60_000 - 500);
     expect(useVoiceStore.getState().call?.paused).toBeNull();
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(useVoiceStore.getState().call?.paused).toBe('quiet');
   });
 
   it('anything said by either side starts the clock again', async () => {
     quietAfter(2);
-    await startVoiceCall('c1');
+    await up('c1');
     await vi.advanceTimersByTimeAsync(90_000);
     last().callbacks.onTranscriptPartial('so what about');
     await vi.advanceTimersByTimeAsync(90_000);
@@ -184,7 +198,7 @@ describe('pause when quiet', () => {
 
   it('a reply still playing is not silence', async () => {
     quietAfter(2);
-    await startVoiceCall('c1');
+    await up('c1');
     last().callbacks.onTtsStart();
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(useVoiceStore.getState().call?.paused).toBeNull();
@@ -192,14 +206,14 @@ describe('pause when quiet', () => {
 
   it('is off by default', async () => {
     quietAfter(0);
-    await startVoiceCall('c1');
+    await up('c1');
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(useVoiceStore.getState().call?.paused).toBeNull();
   });
 
   it('leaves hands-free alone: it is a line left open on purpose', async () => {
     quietAfter(2);
-    await startVoiceCall('c1');
+    await up('c1');
     setCallMode('hands-free');
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(useVoiceStore.getState().call?.paused).toBeNull();
@@ -207,7 +221,7 @@ describe('pause when quiet', () => {
 
   it('does not resume by itself', async () => {
     quietAfter(2);
-    await startVoiceCall('c1');
+    await up('c1');
     await vi.advanceTimersByTimeAsync(2 * 60_000);
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(opened).toHaveLength(1);
@@ -279,9 +293,11 @@ describe('headphones out and back in', () => {
     });
     opened = [];
     __setAudioOpenerForTests(stubOpener);
-    useVoiceStore.setState({ call: null, session: null });
+    fakeHost();
+    clearCalls();
+    useVoiceStore.setState({ session: null });
     try {
-      await startVoiceCall('c1');
+      await up('c1');
       await flush();
       d.set([{ ...speakers, deviceId: 'default' }, speakers]);
       await flush();
@@ -307,9 +323,11 @@ describe('headphones out and back in', () => {
     });
     opened = [];
     __setAudioOpenerForTests(stubOpener);
-    useVoiceStore.setState({ call: null, session: null });
+    fakeHost();
+    clearCalls();
+    useVoiceStore.setState({ session: null });
     try {
-      await startVoiceCall('c1');
+      await up('c1');
       await flush();
       pauseVoiceCall();
       d.set([{ ...speakers, deviceId: 'default' }, speakers]);

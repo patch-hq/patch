@@ -12,7 +12,7 @@ import {
 } from '../src/components/ArtifactViewer';
 
 const sendMessage = vi.fn();
-vi.mock('../src/lib/sendQueue', () => ({ sendMessage: (...a: unknown[]) => sendMessage(...a) }));
+vi.mock('../src/lib/outbox', () => ({ sendMessage: (...a: unknown[]) => sendMessage(...a) }));
 
 beforeEach(() => {
   __clearAllMmkv();

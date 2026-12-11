@@ -32,6 +32,8 @@ import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patc
 import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent, ChatErrorCode, ChatMessageEvent, ChatErrorEvent } from '@patch/wire';
 import { Daemon } from '../../../host/src/chatRunner.js';
+import { CallRegistry } from '../../../host/src/calls/callRegistry.js';
+import { CallStore } from '../../../host/src/calls/callStore.js';
 import { ChatNotFoundError, FolderNotFoundError } from '../../../host/src/chat/errors.js';
 import { AttachmentChatNotFoundError } from '../../../host/src/chatAttachments.js';
 import { createMetaStore } from '../../../host/src/meta.js';
@@ -112,6 +114,8 @@ export interface HarnessOptions {
    * scenarios resolve fast + deterministically (no arbitrary sleeps).
    */
   hostBackoffMs?: readonly number[];
+  /** How long a call whose line is lost waits to be redialled, and how long an agent's call rings (ms). */
+  calls?: { resumeWindowMs?: number; ringMs?: number };
   /** Bootstrap the special threads (thread_manager etc.) on the host. */
   specialThreads?: boolean;
   /**
@@ -143,6 +147,8 @@ export interface E2EHarness {
   daemon: Daemon;
   link: ServerLink;
   sdk: MockSdkBackend;
+  /** The primary host's calls (no audio sessions: direct calls and ringing ones). */
+  calls: CallRegistry;
   user: { publicKey: string; privateKey: string };
   /** A real project folder that exists on disk (canonical realpath). */
   folder: string;
@@ -201,6 +207,7 @@ export interface E2EHost {
   daemon: Daemon;
   link: ServerLink;
   sdk: MockSdkBackend;
+  calls: CallRegistry;
   patchHome: string;
   /** Stop it: its link closes for good (no reconnect) and its host shuts down. */
   close(): Promise<void>;
@@ -284,6 +291,18 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       hostLink.send(event);
     };
 
+    const calls = new CallRegistry({
+      store: new CallStore(join(hostHome, 'calls.json'), silent),
+      logger: silent,
+      emit,
+      lines: { close: () => undefined, has: () => false },
+      ...(opts.calls?.resumeWindowMs !== undefined
+        ? { resumeWindowMs: opts.calls.resumeWindowMs }
+        : {}),
+      ...(opts.calls?.ringMs !== undefined ? { ringMs: opts.calls.ringMs } : {}),
+    });
+    calls.restore();
+
     const hostDaemon = new Daemon({
       hostId: id,
       metaStore,
@@ -342,6 +361,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           if (stateEvent) send(stateEvent);
         }
         send(hostDaemon.hostFacts.snapshot());
+        send({ type: 'call.set', hostId: id, records: calls.snapshot() });
         // Mirror index.ts's self-description, for the capabilities the server
         // gates frames on (spec/03 § host.host).
         send(
@@ -373,6 +393,9 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           dropNextInputLocalIds.delete(event.localId);
           return;
         }
+        if (event.type === 'call.command') return calls.command(event);
+        if (event.type === 'call.surface_gone') return calls.surfaceGone(event.surfaceId);
+        if (event.type === 'chat.call_request') return calls.ring(event);
         routeInboundFrame(event, hostDaemon, transcribe, send);
       },
       onDisconnected: () => {
@@ -385,8 +408,10 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       daemon: hostDaemon,
       link: hostLink,
       sdk: hostSdk,
+      calls,
       patchHome: hostHome,
       async close(): Promise<void> {
+        calls.close();
         await hostLink.close().catch(() => undefined);
         hostDaemon.shutdown();
         if (id !== hostId) {
@@ -414,6 +439,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     daemon,
     link,
     sdk,
+    calls: primary.calls,
     user,
     folder,
     claudeRoot,
@@ -454,6 +480,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       harness.daemon = primary.daemon;
       harness.link = primary.link;
       harness.sdk = primary.sdk;
+      harness.calls = primary.calls;
       await until(() => built.hostLink.status() === 'online', 5000, 'host back');
     },
     async waitHostOnline(timeoutMs = 5000): Promise<void> {

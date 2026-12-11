@@ -1,0 +1,296 @@
+// What a surface does about the calls it is told of (spec/07 § A call is a
+// record), the same on web and phone: a platform supplies only its audio, its
+// store and its sounds.
+
+import type { LiveCallCost } from './audio.js';
+import type { CallRequest } from './call-command.js';
+import { CallLine, type CallLineClock } from './call-line.js';
+import {
+  heldBy,
+  ringingFor,
+  takesCallFrom,
+  type CallRecord,
+  type CallSet,
+  type PauseReason,
+} from './call-model.js';
+
+/** The audio of one surface, which owns the line (the mic, the engines, the attempts and backoff). */
+export interface CallDriver {
+  /** The call the line is on, from the moment `dial` is called until it is hung up; null with none. */
+  line(): { callId: string } | null;
+  /** Open the line for the call: a new one, a redial after a drop, or a resume after a pause or a host restart. */
+  dial(record: CallRecord): void;
+  /** Stop the line and say nothing about it: the call is over, paused or someone else's now. */
+  hangUp(): void;
+}
+
+export type CallAction = { kind: 'dial'; record: CallRecord } | { kind: 'hangUp' };
+
+/** The line is wanted while its call is held by this surface and not paused. */
+const wanted = (r: CallRecord): boolean => r.state !== 'paused' && r.state !== 'ringing';
+
+export function reconcile(
+  set: CallSet,
+  surfaceId: string,
+  line: { callId: string } | null,
+): CallAction[] {
+  const mine = heldBy(set, surfaceId).filter(wanted);
+  if (line !== null) {
+    // A call that ended, was moved, was paused, or is not in the set at all: its line is not wanted.
+    return mine.some((r) => r.callId === line.callId) ? [] : [{ kind: 'hangUp' }];
+  }
+  return mine.slice(0, 1).map((record) => ({ kind: 'dial', record }));
+}
+
+/** Applies `reconcile` to a driver each time the set changes. */
+export class CallController {
+  constructor(
+    private readonly driver: CallDriver,
+    private readonly surfaceId: () => string,
+  ) {}
+
+  update(set: CallSet): void {
+    for (const action of reconcile(set, this.surfaceId(), this.driver.line())) {
+      if (action.kind === 'dial') this.driver.dial(action.record);
+      else this.driver.hangUp();
+    }
+  }
+}
+
+/** The facts of a call that follow its record, whatever shape a surface keeps its view in. */
+export function callFacts(
+  held: CallRecord,
+  reconnecting: boolean,
+): { connecting: boolean; reconnecting: boolean; paused: PauseReason | null } {
+  return {
+    connecting: held.state === 'connecting',
+    reconnecting: held.state === 'lost' || (reconnecting && held.state !== 'live'),
+    paused: held.state === 'paused' ? (held.pauseReason ?? 'button') : null,
+  };
+}
+
+/** A call ringing on this surface, for it to answer or decline. */
+export interface IncomingCall {
+  callId: string;
+  chatId: string;
+  message: string | undefined;
+  receivedAt: number;
+  /** Answer it on its own in hands-free instead of ringing (spec/07 § Agent-initiated voice). */
+  autoAnswer?: boolean;
+}
+
+/** What a surface's voice store gives the shared logic. */
+export interface CallStore {
+  calls: CallSet;
+  incomingCall: IncomingCall | null;
+  setIncoming(call: IncomingCall | null): void;
+  applyCallRecord(record: CallRecord, surfaceId: string | null): void;
+  setCallSet(records: CallRecord[], surfaceId: string | null): void;
+  markCallEnded(callId: string, surfaceId: string | null): void;
+}
+
+export interface CallSurfaceOptions {
+  surfaceId(): string | null;
+  surfaceKind(): string | null;
+  store(): CallStore;
+  commands: { request(request: CallRequest): void };
+}
+
+/** This surface's place among the calls: the one it holds, what rings for it, what it asks of the host. */
+export class CallSurface {
+  private readonly declined = new Set<string>();
+
+  constructor(private readonly o: CallSurfaceOptions) {}
+
+  id(): string | null {
+    return this.o.surfaceId();
+  }
+
+  /** The call this surface holds the line of. */
+  held(): CallRecord | undefined {
+    const me = this.id();
+    return me === null ? undefined : heldBy(this.o.store().calls, me)[0];
+  }
+
+  request(request: CallRequest): void {
+    this.o.commands.request(request);
+  }
+
+  /** End the call this surface holds: asked of the host, and over here at once. */
+  endHeld(): void {
+    const held = this.held();
+    if (held === undefined) return;
+    this.request({ op: 'end', callId: held.callId });
+    this.o.store().markCallEnded(held.callId, this.id());
+  }
+
+  /** Ask the host to pause the call this surface holds. False when there is none to pause. */
+  pause(reason: PauseReason): boolean {
+    const held = this.held();
+    if (held === undefined || held.state === 'paused') return false;
+    this.request({ op: 'pause', callId: held.callId, pauseReason: reason });
+    return true;
+  }
+
+  /** Ask the host to resume the call this surface holds, if it is paused. */
+  resume(): void {
+    const held = this.held();
+    if (held?.state === 'paused') this.request({ op: 'resume', callId: held.callId });
+  }
+
+  /** A host's record or set of records: applied, and the ringing view brought up to date. */
+  apply(event: { records: CallRecord[] } | { record: CallRecord }): {
+    /** The record takes the call this surface holds away from it. */
+    lostCall: boolean;
+    /** A call has just started ringing for this surface. */
+    rang: boolean;
+  } {
+    const store = this.o.store();
+    const me = this.id();
+    if ('records' in event) {
+      store.setCallSet(event.records, me);
+      return { lostCall: false, rang: this.syncIncoming() };
+    }
+    const lostCall = me !== null && takesCallFrom(store.calls, event.record, me);
+    store.applyCallRecord(event.record, me);
+    return { lostCall, rang: this.syncIncoming() };
+  }
+
+  /** Make the incoming call this surface's view of the records: the first that rings for it and is not declined here. */
+  private syncIncoming(): boolean {
+    const { calls, incomingCall, setIncoming } = this.o.store();
+    for (const id of this.declined) if (calls.calls[id] === undefined) this.declined.delete(id);
+    const kind = this.o.surfaceKind();
+    const ring =
+      kind === null ? undefined : ringingFor(calls, kind).find((r) => !this.declined.has(r.callId));
+    if (ring?.callId === incomingCall?.callId) return false;
+    setIncoming(
+      ring === undefined
+        ? null
+        : {
+            callId: ring.callId,
+            chatId: ring.chatId,
+            message: ring.message,
+            receivedAt: Date.now(),
+            ...(ring.autoAnswer === true ? { autoAnswer: true } : {}),
+          },
+    );
+    return ring !== undefined;
+  }
+
+  /** Declining is this surface's own: the call keeps ringing elsewhere until it is answered or missed. */
+  decline(callId: string): void {
+    this.declined.add(callId);
+    this.syncIncoming();
+  }
+}
+
+export interface QuietPauseOptions {
+  clock: CallLineClock;
+  /** The setting: minutes of silence before the call pauses; 0 is off. */
+  minutes(): number;
+  /** Whether silence counts: a call is open, not paused, and not hands-free (left open on purpose). */
+  counts(): boolean;
+  /** A reply still playing is not silence. */
+  speaking(): boolean;
+  pause(): void;
+}
+
+/** Pause when quiet (spec/07 § Pause), on the call's own clock: a quiet call is usually on a locked phone or in a hidden tab. */
+export class QuietPause {
+  private timer: unknown = null;
+
+  constructor(private readonly o: QuietPauseOptions) {}
+
+  clear(): void {
+    if (this.timer !== null) this.o.clock.clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  heard(): void {
+    this.clear();
+    const minutes = this.o.minutes();
+    if (minutes === 0 || !this.o.counts()) return;
+    this.timer = this.o.clock.setTimeout(() => {
+      this.timer = null;
+      if (this.o.speaking()) this.heard();
+      else this.o.pause();
+    }, minutes * 60_000);
+  }
+}
+
+/** A sound the line asks the surface to play. */
+export type LineSound = 'connected' | 'reconnected' | 'ended' | 'failed';
+
+/** What an agent call's line needs of the surface it runs on. */
+export interface AgentLineOptions {
+  clock: CallLineClock;
+  surface: CallSurface;
+  quiet: QuietPause;
+  store(): {
+    setCallReconnecting(on: boolean): void;
+    setCallPhase(phase: 'connecting'): void;
+    setCallCost(cost: LiveCallCost): void;
+  };
+  /** The chat the call is on now: the voice agent may have switched it since the call began. */
+  chatNow(): string | undefined;
+  /** Open this attempt's session. `reason` is given on the first dial only. */
+  open(line: CallLine, attempt: number, chatId: string, reason: string | undefined): void;
+  close(attempt: number): void;
+  send: ConstructorParameters<typeof CallLine>[0]['send'];
+  sound(name: LineSound): void;
+  /** The line dropped and is being resumed: the dead attempt's session goes. */
+  lineDown(): void;
+  /** The call failed, loudly: say why, and end or pause it. */
+  failed(reason: string): void;
+}
+
+/** The line for an agent call: `CallLine` runs attempts, redials and the resume window; this is what a surface does at each step. */
+export function startAgentLine(
+  record: CallRecord,
+  first: { callReason?: string; onLive?: () => void },
+  o: AgentLineOptions,
+): CallLine {
+  let reason = first.callReason;
+  let onLive = first.onLive;
+  const line: CallLine = new CallLine(
+    {
+      dial: (attempt, resumes) => {
+        // Never repeated on a redial: the voice already opened with it.
+        o.open(line, attempt, o.chatNow() ?? record.chatId, resumes === null ? reason : undefined);
+        reason = undefined;
+      },
+      hangUp: o.close,
+      send: o.send,
+      phase: (next, prev, why) => {
+        const store = o.store();
+        if (next === 'live') {
+          store.setCallReconnecting(false);
+          o.sound(prev === 'reconnecting' ? 'reconnected' : 'connected');
+          o.quiet.heard();
+          onLive?.();
+          onLive = undefined;
+        } else if (next === 'reconnecting') {
+          store.setCallReconnecting(true);
+          o.lineDown();
+          store.setCallPhase('connecting');
+        } else if (next === 'ended') {
+          // The resume window ran out: the call ends, and never starts another by itself.
+          o.sound('ended');
+          o.surface.endHeld();
+        } else {
+          o.failed(why as string);
+          o.sound('failed');
+        }
+      },
+      contact: (heard) => {
+        o.store().setCallReconnecting(!heard);
+        if (heard) o.sound('reconnected');
+      },
+      cost: (cost) => o.store().setCallCost(cost),
+    },
+    o.clock,
+  );
+  line.start();
+  return line;
+}

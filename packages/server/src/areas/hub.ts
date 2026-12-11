@@ -180,8 +180,7 @@ export function buildHubArea(
         : {}),
       ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
       ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
-      onCallResponse: (surfaceId, event) =>
-        notifications.callOrchestrator.handleResponse(surfaceId, event),
+      onCallMissed: (record) => void notifications.callOrchestrator.missed(record),
     },
     { connections },
   );

@@ -13,8 +13,6 @@ import { fixed } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { clearScreenToken, getScreenToken, screenUrl } from '../src/lib/screenMode';
 import { ScreenCallHolder } from '../src/lib/screenCall';
-import { callEnds } from '../src/lib/callEnds';
-import { forgetCallSession, rememberCallSession } from '../src/lib/callRecord';
 import {
   onVoiceServiceAction,
   startVoiceAudioService,
@@ -30,7 +28,7 @@ export default function ScreenRoute(): React.ReactElement {
   const webView = React.useRef<React.ComponentRef<typeof WebView>>(null);
 
   // A call the page holds gets the call notification and its foreground
-  // service, and ends if the display goes away holding it (screenCall.ts).
+  // service for as long as it holds it (screenCall.ts).
   const [calls] = React.useState(
     () =>
       new ScreenCallHolder({
@@ -38,9 +36,6 @@ export default function ScreenRoute(): React.ReactElement {
         update: updateVoiceAudioService,
         stop: stopVoiceAudioService,
         inject: (script) => webView.current?.injectJavaScript(script),
-        endSession: (chatId, sessionId) => callEnds.end(chatId, sessionId),
-        remember: rememberCallSession,
-        forget: forgetCallSession,
         onAction: onVoiceServiceAction,
         fail: (message) =>
           useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: message }),

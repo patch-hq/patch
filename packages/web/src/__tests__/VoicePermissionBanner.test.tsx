@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { VoicePermissionBanner } from '../components/VoicePermissionBanner.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
+import { seedCall } from './helpers/calls.js';
 
 describe('VoicePermissionBanner', () => {
   beforeEach(() => {
@@ -40,7 +41,7 @@ describe('VoicePermissionBanner', () => {
   it('Approve tap emits approve and clears the banner', () => {
     const onRespond = vi.fn();
     act(() => {
-      useVoiceStore.getState().startCall('c1');
+      seedCall('c1');
       useVoiceStore.getState().setPermission({ requestId: 'r9', chatId: 'c1', summary: 'go?' });
     });
     render(<VoicePermissionBanner onRespond={onRespond} />);
@@ -52,7 +53,7 @@ describe('VoicePermissionBanner', () => {
   it('Deny tap emits deny', () => {
     const onRespond = vi.fn();
     act(() => {
-      useVoiceStore.getState().startCall('c1');
+      seedCall('c1');
       useVoiceStore.getState().setPermission({ requestId: 'r9', chatId: 'c1', summary: 'go?' });
     });
     render(<VoicePermissionBanner onRespond={onRespond} />);

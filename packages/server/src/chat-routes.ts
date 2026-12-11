@@ -355,6 +355,17 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
           });
         }
       }
+      // A spawn naming a localId is idempotent: a repeat is answered with the chat
+      // the first one made. The host's own dedupe confirms nothing, so forwarding
+      // it would only time out.
+      const localId = parsed.data.localId;
+      const existing =
+        localId !== undefined ? deps.chatRegistry.chatForSpawnLocalId(localId) : undefined;
+      if (existing) {
+        return reply
+          .code(202)
+          .send({ chatId: existing.chatId, folder: existing.folder, status: 'pending' });
+      }
       const chatId = deps.idGenerator();
       const event: ChatSpawnRequestEvent = {
         type: 'chat.spawn_request',
@@ -429,6 +440,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
           retractChatId: result.wireChatId,
         });
       }
+
+      if (localId !== undefined) deps.chatRegistry.recordSpawnLocalId(chatId, localId);
 
       if (continuedFrom !== undefined) {
         // The chat exists now whatever happens here, so a link that cannot be
