@@ -1,14 +1,12 @@
-// App-wide bootstrap: handles deep-link credential acceptance, opens the
-// WS, registers push, sets up CallKeep. Called from the root layout AFTER
-// the user has been paired (or via the dev `?credential=…` deep link).
+// App-wide bootstrap: opens the WS, registers push, sets up CallKeep. Called from the root layout AFTER
+// the user has been paired (by a scanned code or a credential link, src/lib/credentialLink.ts).
 //
 // NO FALLBACK: if any required init step fails, we throw — caller logs to
 // the UI store and the user sees a banner. We do NOT continue half-set-up.
 
-import * as Linking from 'expo-linking';
 import Constants from 'expo-constants';
-import { saveCredential, loadCredential } from './credential';
-import { getRoute, setRoute } from '../config';
+import { loadCredential } from './credential';
+import { getRoute } from '../config';
 import { useNotificationsStore } from '../stores/notificationsStore';
 import { getWs, resetWs } from '../api/ws';
 import { resumeOutbox } from './hookGate';
@@ -29,25 +27,6 @@ let _booted = false;
 /** Unsubscribes the incoming-call bridge, so a re-pair does not stack a second one. */
 let stopCallBridge: (() => void) | null = null;
 
-/**
- * Accept `patch://?credential=<jwt>[&server=<origin>]` deep links (dev
- * convenience + tests). No server address is built into the app, so a link that
- * is to yield a usable device must name the server too; a credential alone
- * leaves the route unset and every screen that talks to the server throws.
- */
-export function maybeAcceptDevCredential(initialUrl: string | null): boolean {
-  if (!initialUrl) return false;
-  const parsed = Linking.parse(initialUrl);
-  const cred = parsed.queryParams?.['credential'];
-  if (typeof cred === 'string' && cred.length > 0) {
-    saveCredential(cred);
-    const server = parsed.queryParams?.['server'];
-    if (typeof server === 'string' && server.length > 0) setRoute({ kind: 'direct', url: server });
-    return true;
-  }
-  return false;
-}
-
 export function expoExtra<T = unknown>(key: string): T | undefined {
   const extra = Constants.expoConfig?.extra ?? {};
   return extra[key] as T | undefined;
@@ -55,10 +34,6 @@ export function expoExtra<T = unknown>(key: string): T | undefined {
 
 export async function bootstrap(): Promise<void> {
   if (_booted) return;
-  // Pull deep-linked credential (dev/test). Doesn't replace the pair flow.
-  const initial = await Linking.getInitialURL();
-  maybeAcceptDevCredential(initial);
-
   if (!loadCredential() || getRoute() === null) {
     // The auth gate in app/index.tsx will redirect to /pair.
     return;

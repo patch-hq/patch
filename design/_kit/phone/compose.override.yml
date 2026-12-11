@@ -1,0 +1,19 @@
+# The phone kit's test stack, kept apart from a default `docker-compose.test.yml`
+# run: its own data folder and ports (server on 23000).
+services:
+  seed:
+    volumes: !override
+      - /tmp/patch-phone-data:/data
+  server:
+    volumes: !override
+      - /tmp/patch-phone-data:/data
+    ports: !override
+      - '23000:3000'
+  daemon:
+    volumes: !override
+      - /tmp/patch-phone-data:/data
+    ports: !override
+      - '23003:3003'
+  caddy:
+    ports: !override
+      - '28080:80'

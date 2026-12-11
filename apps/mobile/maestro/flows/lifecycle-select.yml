@@ -10,7 +10,7 @@ appId: dev.patchhq.app
 ---
 - launchApp:
     clearState: true
-- openLink: 'patch://?credential=${CRED}&server=${SERVER}'
+- openLink: 'patch://pair?credential=${CRED}&server=${SERVER}'
 - assertVisible: 'patch'
 
 - tapOn:

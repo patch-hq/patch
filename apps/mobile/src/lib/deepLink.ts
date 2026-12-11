@@ -12,7 +12,7 @@
 //   patch://home                   → the tab navigator's root (Chats tab), where the tab bar is painted
 //   patch://settings/<page>        → navigate to a settings page (the emulator smoke reads the running version from updates)
 //
-// A `?credential=` link is handled separately (bootstrap.maybeAcceptDevCredential)
+// A credential link is handled before routing (app/+native-intent.tsx)
 // and resolves to null here.
 
 import * as Linking from 'expo-linking';

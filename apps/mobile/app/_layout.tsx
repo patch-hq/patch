@@ -168,8 +168,8 @@ export default function RootLayout(): React.ReactElement | null {
   );
 
   // Android launcher long-press shortcuts + patch:// deep links
-  // (spec/15 ## Mobile equivalent of the menu bar). A `?credential=` link is
-  // consumed by bootstrap; here we route voice-note / new-chat / chats links.
+  // (spec/15 ## Mobile equivalent of the menu bar). A credential link is
+  // consumed before routing (+native-intent.tsx); here we route voice-note / new-chat / chats links.
   React.useEffect(() => {
     const act = (url: string | null): void => {
       const action = resolveDeepLink(url);

@@ -47,45 +47,6 @@ beforeEach(async () => {
   __clearAllMmkv();
 });
 
-describe('maybeAcceptDevCredential', () => {
-  it('saves the credential from a patch://?credential= deep link', async () => {
-    const { maybeAcceptDevCredential } = await import('../src/lib/bootstrap');
-    const { loadCredential } = await import('../src/lib/credential');
-    expect(maybeAcceptDevCredential('patch://open?credential=abc.def.ghi')).toBe(true);
-    expect(loadCredential()).toBe('abc.def.ghi');
-  });
-
-  it('aims the device at the server a &server= param names — no server is built in, so a credential alone leaves every chat screen throwing', async () => {
-    const { maybeAcceptDevCredential } = await import('../src/lib/bootstrap');
-    const { getRoute, getServerUrl, clearRoute } = await import('../src/config');
-    clearRoute();
-    expect(getRoute()).toBeNull();
-    maybeAcceptDevCredential(
-      `patch://x?credential=abc.def.ghi&server=${encodeURIComponent('https://patch.example.test/')}`,
-    );
-    expect(getRoute()).toEqual({ kind: 'direct', url: 'https://patch.example.test' });
-    expect(getServerUrl()).toBe('https://patch.example.test');
-  });
-
-  it('leaves the route alone when the link carries no server', async () => {
-    const { maybeAcceptDevCredential } = await import('../src/lib/bootstrap');
-    const { getRoute, clearRoute } = await import('../src/config');
-    clearRoute();
-    maybeAcceptDevCredential('patch://x?credential=abc.def.ghi');
-    expect(getRoute()).toBeNull();
-  });
-
-  it('returns false for a null url', async () => {
-    const { maybeAcceptDevCredential } = await import('../src/lib/bootstrap');
-    expect(maybeAcceptDevCredential(null)).toBe(false);
-  });
-
-  it('returns false when there is no credential query param', async () => {
-    const { maybeAcceptDevCredential } = await import('../src/lib/bootstrap');
-    expect(maybeAcceptDevCredential('patch://open')).toBe(false);
-  });
-});
-
 describe('expoExtra', () => {
   it('reads a key out of Constants.expoConfig.extra', async () => {
     const { expoExtra } = await import('../src/lib/bootstrap');
