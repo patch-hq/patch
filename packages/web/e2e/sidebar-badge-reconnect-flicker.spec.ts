@@ -39,6 +39,8 @@ function baseRow(activity: 'running' | 'idle'): unknown {
     pinnedAt: null,
     disabled: false,
     lastUpdated: Date.now(),
+    lastMessageSeq: 0,
+    readSeq: -1,
   };
 }
 
@@ -74,7 +76,7 @@ test.describe('sidebar badge settles through a reconnect race', () => {
 
     // Reconnect: the REST refetch lands first, with a stale snapshot (the
     // host hasn't caught the WS stream up yet). A fresh idle row here reads
-    // as `done` (lastSeq 0 > lastReadSeq -1) — the wrong badge to show.
+    // as `done` (lastMessageSeq 0 > readSeq -1) — the wrong badge to show.
     await hydrate(page, 'idle');
 
     // Bounded INSIDE the settle window (250ms) — a badge that flips

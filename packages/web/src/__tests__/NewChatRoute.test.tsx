@@ -91,7 +91,7 @@ function makeRow(
     disabled: false,
     lastUpdated,
     lastUserActivity: lastUpdated,
-    lastReadSeq: -1,
+    readSeq: -1,
     preview: null,
     goal: null,
     goalProgress: null,

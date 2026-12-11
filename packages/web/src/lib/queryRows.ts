@@ -25,6 +25,8 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     disabled: c.disabled === true,
     lastUpdated: c.lastUpdated,
     lastUserActivity: c.lastUserActivity,
+    readSeq: c.readSeq,
+    lastMessageSeq: c.lastMessageSeq,
     ...(c.createdAt !== undefined ? { createdAt: c.createdAt } : {}),
     jobId: c.jobId,
     backgroundTasks: c.backgroundTasks,

@@ -88,43 +88,24 @@ test.describe('notifications bell', () => {
     await expect(page.getByTestId('notif-mark-all')).toBeDisabled();
   });
 
-  test('a chat with an unread notification shows a bell on its row, and opening it reads it', async ({
+  test('a chat the server marked unread for a notification shows the unread dot, and opening it reads it', async ({
     page,
   }) => {
-    const items = [
-      {
-        id: 'n1',
-        chatId: 'chat_monitoring',
-        message: 'Washing done',
-        importance: 'normal',
-        sentAt: Date.now(),
-        readAt: null as number | null,
-      },
-    ];
-    const snap = () => ({ items, unread: items.filter((i) => i.readAt === null).length });
-    await page.route('**/api/notifications', (r) =>
-      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(snap()) }),
-    );
-    await page.route('**/api/notifications/read', async (r) => {
-      for (const i of items) i.readAt = Date.now();
-      await r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(snap()),
-      });
-    });
-    // spec/09 § Bell → chat row: an unread entry draws as the row's ordinary
-    // unread dot, not a second glyph. `chat_monitoring` is read and quiet at
-    // rest (the harness marks it read), so the dot is the entry's doing.
+    // spec/09 § Bell → chat row: a logged notification marks its chat unread on the
+    // server (readSeq falls), so the row draws the ordinary unread dot, not a second glyph.
     await page.goto(HARNESS);
     const row = page.getByTestId('chat-row-chat_monitoring');
+    await expect(row.getByTestId('badge-monitoring')).toBeVisible();
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __store: { getState: () => { patchRow: (id: string, p: object) => void } };
+      };
+      w.__store.getState().patchRow('chat_monitoring', { readSeq: -1 });
+    });
     await expect(row.getByTestId('badge-done')).toBeVisible();
     await expect(row.locator('[data-testid^="name-"]')).toHaveCount(0);
 
-    // Opening the chat reads the entry, and the row settles back to its quiet
-    // monitoring state.
     await row.click();
-    await expect(page.getByTestId('notif-badge')).toHaveCount(0);
     await expect(row.getByTestId('badge-monitoring')).toBeVisible();
   });
 

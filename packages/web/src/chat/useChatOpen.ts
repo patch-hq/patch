@@ -3,6 +3,7 @@ import { backRecord, errorCopy, type SnoozeRecord, type WireEvent } from '@patch
 import { api } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useMarkChatRead } from './useMarkChatRead.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { loadTranscript, dropTranscript, setBranch, trimCache } from '../lib/transcriptCache.js';
 
@@ -17,22 +18,12 @@ export function useChatOpen(
   focused: boolean,
   snoozeRecords: readonly SnoozeRecord[] | undefined,
 ): { editedToBranchRef: MutableRefObject<string | null> } {
-  const markRead = useChatStore((s) => s.markRead);
   const pushError = useUiStore((s) => s.pushError);
   const cachedBranch = useRef<string | null>(null);
   const editedToBranchRef = useRef<string | null>(null);
   const activeBranchId = useChatStore((s) => s.branchGraphs[chatId]?.activeBranchId ?? null);
 
-  // A turn that finished while the window was hidden shows its green dot; it
-  // clears when the window is visible again.
-  useEffect(() => {
-    markRead(chatId);
-    const onVisibility = (): void => {
-      if (!document.hidden) markRead(chatId);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [chatId, markRead]);
+  useMarkChatRead(chatId);
 
   // Opening a snoozed-back chat clears Back for its whole set (the host does it).
   const backSetId = backRecord(snoozeRecords)?.setId ?? null;

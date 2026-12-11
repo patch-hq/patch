@@ -1,3 +1,4 @@
+import { deriveBadge } from '@patch/wire';
 // A tool call that has not returned shows it is running (spinner + elapsed
 // time), and the sidebar badge stays `working` until the call returns, even if
 // the host's `activity` has gone idle.
@@ -9,7 +10,6 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deriveBadge } from '../stores/types.js';
 import { act } from '@testing-library/react';
 import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';

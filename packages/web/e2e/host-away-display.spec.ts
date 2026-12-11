@@ -36,7 +36,7 @@ function setStatus(page: Page, state: string): Promise<void> {
             },
             lastSeq: 9,
             lastMessageSeq: 9,
-            lastReadSeq: 1,
+            readSeq: 1,
           },
         },
       }));

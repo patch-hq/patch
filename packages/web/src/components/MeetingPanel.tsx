@@ -41,6 +41,8 @@ import {
   type MeetingCard,
   type MeetingState,
   type MeetingTopic,
+  type DisplayBadge,
+  deriveBadge,
 } from '@patch/wire';
 import {
   addAction,
@@ -78,8 +80,7 @@ import { Toggle } from './Toggle.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
-import { deriveBadge, useChatStore } from '../stores/chatStore.js';
-import type { DisplayBadge } from '../stores/types.js';
+import { useChatStore } from '../stores/chatStore.js';
 
 const DECISION = /^Decision:\s*/;
 

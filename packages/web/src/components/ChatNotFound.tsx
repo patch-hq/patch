@@ -72,6 +72,8 @@ export function ChatNotFound({ chatId }: { chatId: string }): JSX.Element {
             disabled: c.disabled,
             lastUpdated: c.lastUpdated,
             lastUserActivity: c.lastUserActivity,
+            readSeq: c.readSeq,
+            lastMessageSeq: c.lastMessageSeq,
             jobId: c.jobId,
             // A hidden chat reached by URL must stay out of the active list
             // (spec/04 § Hidden) — it is exactly the kind of row this fetch finds.

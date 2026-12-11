@@ -170,7 +170,7 @@ function makeChatRow(chatId: string, folder: string, name: string | null = null)
     disabled: false,
     lastUpdated: Date.now(),
     lastUserActivity: Date.now(),
-    lastReadSeq: -1,
+    readSeq: -1,
     preview: null,
     goal: null,
     goalProgress: null,

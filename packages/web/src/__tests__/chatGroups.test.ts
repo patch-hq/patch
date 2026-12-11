@@ -29,8 +29,9 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    lastReadSeq: 0,
+    readSeq: 0,
     lastSeq: 0,
+    lastMessageSeq: 0,
     preview: null,
     goal: null,
     goalProgress: null,
@@ -112,11 +113,11 @@ describe('nextChatAfterArchive', () => {
   });
 
   it('walks the needs-attention list when that filter is on', () => {
-    // `done` (lastSeq beyond lastReadSeq) needs attention; `read` does not.
+    // `done` (lastSeq beyond readSeq) needs attention; `read` does not.
     const chats = [
-      row({ chatId: 'done1', lastUpdated: 300, lastSeq: 5, lastReadSeq: 1 }),
+      row({ chatId: 'done1', lastUpdated: 300, lastSeq: 5, lastMessageSeq: 5, readSeq: 1 }),
       row({ chatId: 'read1', lastUpdated: 200 }),
-      row({ chatId: 'done2', lastUpdated: 100, lastSeq: 5, lastReadSeq: 1 }),
+      row({ chatId: 'done2', lastUpdated: 100, lastSeq: 5, lastMessageSeq: 5, readSeq: 1 }),
     ];
     expect(nextChatAfterArchive(chats, 'done1', ['done1'], true)).toBe('done2');
     expect(nextChatAfterArchive(chats, 'done1', ['done1'], false)).toBe('read1');
@@ -321,7 +322,7 @@ describe('groupChats — automations', () => {
 // order — the user's own last activity, never agent-driven updates.
 describe('sortAttentionQueue', () => {
   const done = (overrides: Partial<ChatRow> = {}) =>
-    row({ lastSeq: 5, lastReadSeq: 1, ...overrides });
+    row({ lastSeq: 5, lastMessageSeq: 5, readSeq: 1, ...overrides });
 
   it('orders by last user activity, newest first', () => {
     const rows = [
@@ -736,14 +737,16 @@ describe('groupByStatus', () => {
       chatId: 'w',
       chatStatus: { state: 'running', since: 0 },
       lastSeq: 1,
+      lastMessageSeq: 1,
       lastUpdated: 5,
     });
-    const ready = row({ chatId: 'r', lastSeq: 3, lastReadSeq: 1, lastUpdated: 5 });
-    const read = row({ chatId: 'd', lastSeq: 3, lastReadSeq: 3, lastUpdated: 5 });
+    const ready = row({ chatId: 'r', lastSeq: 3, lastMessageSeq: 3, readSeq: 1, lastUpdated: 5 });
+    const read = row({ chatId: 'd', lastSeq: 3, lastMessageSeq: 3, readSeq: 3, lastUpdated: 5 });
     const waiting = row({
       chatId: 'p',
       chatStatus: { state: 'waiting_for_user', since: 0 },
       lastSeq: 1,
+      lastMessageSeq: 1,
       lastUpdated: 5,
     });
     const out = groupByStatus(grp([read, working, ready, waiting]));
@@ -760,6 +763,7 @@ describe('groupByStatus', () => {
       folder: '~/a',
       chatStatus: { state: 'running', since: 0 },
       lastSeq: 1,
+      lastMessageSeq: 1,
       lastUpdated: 5,
     });
     const b = row({
@@ -767,6 +771,7 @@ describe('groupByStatus', () => {
       folder: '~/b',
       chatStatus: { state: 'running', since: 0 },
       lastSeq: 1,
+      lastMessageSeq: 1,
       lastUpdated: 5,
     });
     const out = groupByStatus([

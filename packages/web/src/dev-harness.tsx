@@ -1418,17 +1418,13 @@ useChatStore.getState().hydrate([
   },
 ]);
 
-// `hydrate()` cannot set `lastReadSeq` (spec/14 § Status badges — it is
-// local-only read state, never carried on the wire), so every freshly
-// hydrated row defaults to `-1`: unread by construction, same as a chat
-// nobody has opened yet. Real usage never notices, because opening a chat is
-// what marks it read (`sidebar-background-badge.spec.ts` proves `chat_bgtask`
-// this way, via `?chat=chat_bgtask`) — but a fixture meant to demonstrate a
-// QUIET badge (`background`, `monitoring`) in the sidebar's OWN list, without
-// requiring a click into it first, has to be marked read explicitly or it
-// shows `done` instead, per "unread beats background/monitoring, always".
+// The server stamps every row with the account's read mark: a fixture starts with one unread message unless a fixture says otherwise.
+for (const row of Object.values(useChatStore.getState().chats)) {
+  useChatStore.getState().patchRow(row.chatId, { readSeq: -1, lastMessageSeq: 0 });
+}
+// Quiet fixtures start read.
 for (const id of ['chat_bgtask', 'chat_agents', 'chat_monitoring']) {
-  useChatStore.getState().markRead(id);
+  useChatStore.getState().patchRow(id, { readSeq: 0 });
 }
 
 // A markdown reply with headings, paragraphs, a rule and both list kinds (one
@@ -3760,6 +3756,31 @@ const chatsParam = Number(new URLSearchParams(window.location.search).get('chats
 if (chatsParam > 0) installChatQueryStub(chatsParam);
 // A spec says what the server's `chats.moved` hint says.
 (window as unknown as { __chatsMoved: () => void }).__chatsMoved = announceChatsMoved;
+// The harness is its own server for read marks: reading moves a chat's mark to its newest message.
+{
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const path = new URL(url, window.location.origin).pathname;
+    if (init?.method !== 'POST' || (path !== '/api/chats/read' && path !== '/api/chats/unread')) {
+      return prevFetch(input, init);
+    }
+    const { ids } = (JSON.parse(String(init.body)) as { target: { ids: string[] } }).target;
+    for (const id of ids) {
+      const newest = useChatStore.getState().chats[id]?.lastMessageSeq ?? 0;
+      useChatStore
+        .getState()
+        .patchRow(id, { readSeq: path === '/api/chats/read' ? newest : newest - 1 });
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify({ done: ids.length, skipped: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+  }) as typeof window.fetch;
+}
+
 // Scheduled-job ticks for the job tick bar (`job-tick-bar.spec.ts`): only
 // `chat_job_ticks` has a job; every other chat has none.
 {

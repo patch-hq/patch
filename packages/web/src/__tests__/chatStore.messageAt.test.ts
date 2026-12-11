@@ -24,7 +24,6 @@ function timeline() {
 describe('chatStore — messageAt (the real time a message was written)', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   it('carries createdAt through onto the entry as messageAt', () => {

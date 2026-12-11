@@ -13,12 +13,12 @@ import { useMemo } from 'react';
 import { OpenableLink } from './OpenableLink.js';
 import { CloseIcon } from './icons.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
-import { deriveBadge, useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '../stores/chatStore.js';
 import { useBatchStore } from '../stores/batchStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { BatchCheckInChoice } from '../api/rest.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, deriveBadge } from '@patch/wire';
 
 const CHECK_IN_CHOICES: { label: string; choice: BatchCheckInChoice }[] = [
   { label: '15 min', choice: { type: 'time', minutes: 15 } },

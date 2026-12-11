@@ -4,7 +4,6 @@
 // status is the server's (`chatStatus`, spec/05 § Chat status): the surface
 // stores it with its row and displays it, and never works one out itself.
 
-import { isHostAway } from '@patch/wire';
 import type {
   ChatContextUsage,
   ChatStatus,
@@ -55,24 +54,12 @@ export interface ChatRow {
    */
   continuedFrom?: string;
   continuedIn?: string;
-  /**
-   * Local-only: the highest per-chat `seq` the user had seen the last time they
-   * opened this chat. Drives unread vs read. We track read state by SEQ, not by
-   * wall-clock, because opening a chat triggers a history read that re-delivers
-   * the chat's history — those replayed events carry their ORIGINAL (≤ current)
-   * seqs, so a seq-based watermark is immune to replay. A wall-clock model is
-   * not: replayed messages would bump a `lastUpdated` to "now" and perpetually
-   * out-run any visit timestamp, so the chat could never settle to `read`.
-   *
-   * Initialised to `-1` (nothing seen) so a freshly-hydrated chat — whose true
-   * `seq` we don't yet know from the REST cold-start — reads as unread until the
-   * user actually visits it. `seq` is always `>= 0` for real stream items.
-   */
-  lastReadSeq: number;
+  /** The account's read mark, owned by the server (spec/14 § Mark-as-read). -1 is nothing read. */
+  readSeq?: number;
   /**
    * The seq of the chat's latest agent message. The unread badge reads this
    * rather than `lastSeq`, which moves for every record (notes, tool rows, call
-   * summaries). Absent from an older host, which then keeps the `lastSeq` rule.
+   * summaries).
    */
   lastMessageSeq?: number;
   /**
@@ -134,7 +121,7 @@ export interface ChatRow {
   /**
    * Whether `statusKind` is a real declared status (`patch_ask_human` /
    * `patch_surface`) rather than a generated one-shot's guess. Only a declared
-   * `question` outranks the read/unread check in `deriveBadge` — a generated
+   * `question` outranks the read/unread check in `deriveBadge` (@patch/wire) — a generated
    * guess is a frequent false positive (any reply containing a `?`) and must
    * not freeze the row indigo forever. `null`/`false` for a generated status
    * or when nothing has landed.
@@ -313,19 +300,6 @@ export interface PendingPermission {
   args: unknown;
 }
 
-export type DisplayBadge =
-  | 'working'
-  | 'permission'
-  | 'errored'
-  | 'signin'
-  | 'done'
-  | 'paused'
-  | 'away'
-  | 'agents'
-  | 'background'
-  | 'monitoring'
-  | 'read';
-
 /** The chat's status as the server sent it, or undefined before its first word. */
 export function statusOf(row: { chatStatus?: { state: string } } | undefined): string | undefined {
   return row?.chatStatus?.state;
@@ -334,29 +308,6 @@ export function statusOf(row: { chatStatus?: { state: string } } | undefined): s
 /** The server says a turn is in flight on this chat. */
 export function isRunning(row: { chatStatus?: { state: string } } | undefined): boolean {
   return statusOf(row) === 'running';
-}
-
-/**
- * The badge for a row, per spec/14 § Status badges. What the chat is doing is
- * the server's status alone (spec/05 § Chat status); the surface adds only its
- * own read mark and the quiet work the server reports alongside it.
- */
-export function deriveBadge(row: ChatRow): DisplayBadge {
-  const server = statusOf(row);
-  if (server === 'waiting_for_user') return 'permission';
-  if (server === 'failed') return 'errored';
-  if (server === 'waiting_for_sign_in') return 'signin';
-  if (server === 'running') return 'working';
-  // A state the user must act on or wait out outranks an unread mark.
-  if (isHostAway(row.chatStatus)) return 'away';
-  if ((row.lastMessageSeq ?? row.lastSeq) > row.lastReadSeq) return 'done';
-  if (server === 'paused') return 'paused';
-  // NO FALLBACK: only a POSITIVE count is background work; `null` is "nobody
-  // measured". Agents win over plain tasks, as they are the ones that talk back.
-  if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';
-  if (typeof row.backgroundTasks === 'number' && row.backgroundTasks > 0) return 'background';
-  if (row.pendingWake) return 'monitoring';
-  return 'read';
 }
 
 /** spec/04 § Snooze — a chat is snoozed only while its wake time is still ahead. */

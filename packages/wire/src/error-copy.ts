@@ -56,6 +56,8 @@ const FAILED_VERBS = [
   'update',
   'run',
   'mark done',
+  'mark read',
+  'mark unread',
   'reject',
   'promote',
   'unqueue',
