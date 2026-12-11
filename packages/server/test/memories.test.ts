@@ -148,7 +148,6 @@ async function setup() {
     registry,
     hostLink,
     jobsWatch: false,
-    gcalSubscriptions: false,
   });
   const call = (method: 'GET' | 'PUT' | 'DELETE', url: string, payload?: object) =>
     built.app.inject({ method, url, headers: { authorization: `Bearer ${jwt}` }, payload });

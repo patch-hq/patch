@@ -28,8 +28,6 @@ function setup() {
     hostId: 'h1',
     folderRegistry: folderRegistry as never,
     hostStateStore: { update },
-    claudeHome: dir,
-    claudeProjectsRoot: join(dir, 'projects'),
     logger: { info: () => undefined },
   });
   const sent: WireEvent[] = [];
