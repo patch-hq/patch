@@ -3,7 +3,7 @@
 // moved in or out since the count was shown the server refuses, and the bar
 // says the new count and asks again before acting on it.
 import { useState, type JSX } from 'react';
-import { errorCopy, type BulkAction, type ChatQuery } from '@patch/wire';
+import { BULK_ACTION_LABELS, errorCopy, type BulkAction, type ChatQuery } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
 import {
   NO_SELECTION,
@@ -14,15 +14,6 @@ import {
   type Selection,
 } from '../../lib/chatQuerySelection.js';
 import { useUiStore } from '../../stores/uiStore.js';
-
-const ACTION_LABEL: Record<BulkAction, string> = {
-  archive: 'Archive',
-  unarchive: 'Unarchive',
-  delete: 'Delete',
-  restore: 'Restore',
-  hide: 'Hide',
-  show: 'Show',
-};
 
 export function BulkBar({
   query,
@@ -68,7 +59,7 @@ export function BulkBar({
     }
   }
 
-  const label = (action: BulkAction): string => ACTION_LABEL[action];
+  const label = (action: BulkAction): string => BULK_ACTION_LABELS[action];
   return (
     <div className="cq-bulk" data-testid="cq-bulk" role="toolbar" aria-label="Bulk actions">
       <span className="cq-bulk-count" data-testid="cq-bulk-count">

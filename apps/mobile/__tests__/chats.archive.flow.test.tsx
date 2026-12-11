@@ -30,13 +30,13 @@ vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-const { listChatsPageSpy, archiveChatSpy } = vi.hoisted(() => ({
-  listChatsPageSpy: vi.fn(),
+const { queryChatsSpy, archiveChatSpy } = vi.hoisted(() => ({
+  queryChatsSpy: vi.fn(),
   archiveChatSpy: vi.fn(),
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    listChatsPage: listChatsPageSpy,
+    queryChats: queryChatsSpy,
     listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
     archiveChat: archiveChatSpy,
   },
@@ -75,7 +75,7 @@ function trayButton(r: ReturnType<typeof renderRN>, name: string, label: string)
 
 beforeEach(() => {
   __clearAllMmkv();
-  listChatsPageSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
+  queryChatsSpy.mockReset().mockResolvedValue({ chats: [], total: 0, nextCursor: null });
   archiveChatSpy.mockReset().mockResolvedValue(undefined);
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
@@ -145,7 +145,8 @@ describe('archiving from the Chats tab', () => {
 
 describe('unarchiving from the Archived screen', () => {
   it("lists the server's chats; their tray Unarchive takes them off the screen", async () => {
-    listChatsPageSpy.mockResolvedValue({
+    queryChatsSpy.mockResolvedValueOnce({
+      total: 1,
       chats: [
         {
           chatId: 'a1',
@@ -166,7 +167,7 @@ describe('unarchiving from the Archived screen', () => {
     });
     const r = archivedScreen();
     await actAsync(async () => {});
-    expect(listChatsPageSpy).toHaveBeenCalledWith('archived=only', { limit: 30 });
+    expect(queryChatsSpy.mock.lastCall![0].query.section).toBe('archived');
     expect(hasText(r.root, 'Old project')).toBe(true);
 
     touchRows(r.root);
@@ -174,7 +175,10 @@ describe('unarchiving from the Archived screen', () => {
     await actAsync(async () => {});
 
     expect(archiveChatSpy).toHaveBeenCalledWith('a1', false);
-    expect(useChatStore.getState().chats['a1']!.status).toBe('active');
+    // The server says chats moved; the screen asks again and the chat is no longer on it.
+    queryChatsSpy.mockResolvedValue({ chats: [], total: 0, nextCursor: null });
+    actSync(() => useChatStore.getState().hydrate([]));
+    await actAsync(async () => {});
     expect(hasText(r.root, 'Old project')).toBe(false);
   });
 });

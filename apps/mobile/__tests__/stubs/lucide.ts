@@ -15,6 +15,7 @@ export const AlarmClockOff = icon('AlarmClockOff');
 export const CalendarClock = icon('CalendarClock');
 export const Zap = icon('Zap');
 export const Archive = icon('Archive');
+export const SlidersHorizontal = icon('SlidersHorizontal');
 export const Bot = icon('Bot');
 export const ArchiveRestore = icon('ArchiveRestore');
 export const ArrowLeft = icon('ArrowLeft');

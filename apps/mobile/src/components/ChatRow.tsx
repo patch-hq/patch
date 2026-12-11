@@ -17,7 +17,15 @@
 import React from 'react';
 import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { AlarmClock, AlarmClockOff, Archive, Eye, PackageOpen, Pin } from 'lucide-react-native';
+import {
+  AlarmClock,
+  AlarmClockOff,
+  Archive,
+  Check,
+  Eye,
+  PackageOpen,
+  Pin,
+} from 'lucide-react-native';
 import type { ChatRow as ChatRowT } from '../stores/types';
 import { useChatBadge } from '../lib/chatBadge';
 import { isHidden, isSnoozed } from '../stores/types';
@@ -54,6 +62,10 @@ interface Props {
   trailing?: string;
   /** Search results: called when the row opens its chat, to clear the search. */
   onOpened?: () => void;
+  /** A lifecycle screen's selection: a tick replaces the badge, a tap toggles it and the swipe is off. */
+  selection?: { checked: boolean; onToggle: () => void };
+  /** What a long press does instead of opening the row's sheet. */
+  onLongPress?: () => void;
 }
 
 // How long a row's preview must be QUIET before we show its new value.
@@ -114,7 +126,7 @@ function TrayButton({
 
 /** The swipe trays behind a row. They change only with the few facts they show, not with every preview the row gets. */
 const RowTrays = React.memo(function RowTrays({
-  chatId,
+  getRow,
   hidden,
   pinned,
   snoozed,
@@ -122,7 +134,7 @@ const RowTrays = React.memo(function RowTrays({
   translateX,
   closeTray,
 }: {
-  chatId: string;
+  getRow: () => ChatRowT;
   hidden: boolean;
   pinned: boolean;
   snoozed: boolean;
@@ -131,7 +143,6 @@ const RowTrays = React.memo(function RowTrays({
   closeTray: () => void;
 }): React.ReactElement {
   const colors = useTheme();
-  const current = (): ChatRowT => useChatStore.getState().chats[chatId]!;
   const buttons = (
     <>
       {/* A hidden row's first slot is Show: it is what the Hidden screen is
@@ -142,7 +153,7 @@ const RowTrays = React.memo(function RowTrays({
           label="Show chat"
           onPress={() => {
             closeTray();
-            showHiddenChat(chatId);
+            showHiddenChat(getRow().chatId);
           }}
         />
       ) : (
@@ -151,7 +162,7 @@ const RowTrays = React.memo(function RowTrays({
           label={pinned ? 'Unpin chat' : 'Pin chat'}
           onPress={() => {
             closeTray();
-            togglePin(current());
+            togglePin(getRow());
           }}
         />
       )}
@@ -166,8 +177,8 @@ const RowTrays = React.memo(function RowTrays({
         label={snoozed ? 'Unsnooze chat' : 'Snooze chat'}
         onPress={() => {
           closeTray();
-          if (snoozed) unsnoozeChat(chatId);
-          else showChatSnoozeSheet(current());
+          if (snoozed) unsnoozeChat(getRow().chatId);
+          else showChatSnoozeSheet(getRow());
         }}
       />
       <TrayButton
@@ -181,7 +192,7 @@ const RowTrays = React.memo(function RowTrays({
         label={archived ? 'Unarchive chat' : 'Archive chat'}
         onPress={() => {
           closeTray();
-          toggleArchive(current());
+          toggleArchive(getRow());
         }}
       />
     </>
@@ -232,12 +243,16 @@ const RowTrays = React.memo(function RowTrays({
   );
 });
 
-/** A chat's row in the Chats tab, reading its own row so only a change to this chat redraws it. */
+/**
+ * A chat's row in the Chats tab, reading its own row so only a change to this chat redraws it.
+ * A chat the store does not hold (a lifecycle screen's) is drawn from `fallback`.
+ */
 export const ChatRowItem = React.memo(function ChatRowItem({
   chatId,
+  fallback,
   ...rest
-}: Omit<Props, 'row'> & { chatId: string }): React.ReactElement | null {
-  const row = useChatRow(chatId);
+}: Omit<Props, 'row'> & { chatId: string; fallback?: ChatRowT }): React.ReactElement | null {
+  const row = useChatRow(chatId) ?? fallback;
   return row === undefined ? null : <ChatRowView row={row} {...rest} />;
 });
 
@@ -249,6 +264,8 @@ function ChatRowView({
   project,
   trailing = compactTime(row.lastUserActivity),
   onOpened,
+  selection,
+  onLongPress,
 }: Props): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
@@ -275,6 +292,9 @@ function ChatRowView({
   // The trays are mounted when a touch lands on the row, not with every row of the list: a row nobody swipes never draws them.
   const [traysOn, setTraysOn] = React.useState(false);
   const dragStartX = React.useRef(0);
+  const latest = React.useRef(row);
+  latest.current = row;
+  const getRow = React.useCallback(() => latest.current, []);
   const closeTray = React.useCallback((): void => {
     Animated.spring(translateX, { toValue: 0, useNativeDriver: true }).start();
   }, [translateX]);
@@ -318,9 +338,9 @@ function ChatRowView({
     >
       {/* Trays sit UNDER the row (rendered first) at both edges; the row on
           top only lets them show once it has slid clear. */}
-      {traysOn ? (
+      {traysOn && !selection ? (
         <RowTrays
-          chatId={row.chatId}
+          getRow={getRow}
           hidden={isHidden(row)}
           pinned={row.pinned}
           snoozed={isSnoozed(row)}
@@ -332,7 +352,7 @@ function ChatRowView({
       <Animated.View
         testID="chat-row-surface"
         onTouchStart={() => setTraysOn(true)}
-        {...panResponder.panHandlers}
+        {...(selection ? {} : panResponder.panHandlers)}
         style={{
           transform: [{ translateX }],
           paddingHorizontal: space.md,
@@ -346,16 +366,34 @@ function ChatRowView({
         <CardRule pos={position} colors={colors} />
         <Pressable
           onPress={() => {
+            if (selection) return selection.onToggle();
             onOpened?.();
             router.push(to ?? `/chats/${row.chatId}`);
           }}
-          onLongPress={() => showChatLongPressSheet(row)}
+          onLongPress={selection ? undefined : (onLongPress ?? (() => showChatLongPressSheet(row)))}
           delayLongPress={350}
           style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}
           accessibilityRole="button"
           accessibilityLabel={`Open chat ${deriveChatTitle(row)}`}
         >
-          {badge === 'signin' ? (
+          {selection ? (
+            <View
+              testID={`row-check-${row.chatId}`}
+              accessibilityState={{ checked: selection.checked }}
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: radii.pill,
+                borderWidth: 1.5,
+                borderColor: selection.checked ? colors.leaf : colors.ink3,
+                backgroundColor: selection.checked ? colors.leaf : 'transparent',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {selection.checked ? <Check size={14} color={colors.onAccent} /> : null}
+            </View>
+          ) : badge === 'signin' ? (
             // Waiting for sign-in carries its Sign in action on the row too
             // (spec/05 § Chat status): the badge goes to Settings, where the
             // sign-in is.

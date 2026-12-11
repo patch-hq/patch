@@ -74,6 +74,7 @@ export type ChatQueryFilters = z.infer<typeof ChatQueryFilters>;
 export const CHAT_SORT_KEYS = [
   'archivedAt',
   'deletedAt',
+  'snoozedUntil',
   'lastActivity',
   'created',
   'name',

@@ -1139,6 +1139,12 @@ export class PatchWs {
       else if (followUp) this.history.abandon(chatId);
       return;
     }
+    // Chats moved between sections: the roster refresh bumps `rosterGeneration`, which
+    // every open lifecycle screen refetches on.
+    if (event.type === 'chats.moved') {
+      void refreshRoster();
+      return;
+    }
     if (event.type === 'feed.reset') {
       saveFeedPos(event.feedPos);
       void refreshRoster();
