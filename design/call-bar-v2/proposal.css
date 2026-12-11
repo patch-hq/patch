@@ -1,0 +1,57 @@
+@import url(parts.css);
+/* desktop: real tokens are used directly */
+:root { --c-ink: var(--ink); --c-ink2: var(--ink-2, var(--ink)); --c-muted: var(--ink-3); --c-faint: var(--ink-faint);
+  --c-accent: var(--accent-strong); --c-amber: var(--amber); --c-danger: var(--danger); --c-line: var(--line); --c-elevated: var(--bg-elevated); }
+@media (prefers-color-scheme: dark) { :root { --c-accent: var(--accent); } }
+html, body { height: auto; overflow: auto; background: var(--bg-app); }
+.stack { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 28px; }
+.win { position: relative; display: flex; flex-direction: column; height: 330px; overflow: hidden; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--bg-elevated); box-shadow: var(--shadow); }
+.win > .three-col { flex: 1; min-height: 0; overflow: hidden; }
+.lights { position: absolute; left: 20px; top: 31px; display: flex; gap: 8px; z-index: 9; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+
+/* the call bar: it is the window's top row, left of it clear of the lights */
+.cb { position: relative; z-index: 6; flex: none; display: flex; align-items: center; gap: 12px; box-sizing: border-box;
+  padding: 25px 14px 0 var(--overlay-titlebar-inset); min-height: 49px; height: 49px;
+  background: var(--accent-tint); border-bottom: 1px solid var(--accent-soft); color: var(--ink); font: 500 14px/1 'Figtree Variable', Inter, system-ui, sans-serif;
+  -webkit-app-region: drag; }
+.cb[data-state='paused'] { background: var(--bg-soft); border-bottom-color: var(--line-soft); }
+.cb[data-state='reconnecting'] { background: var(--amber-tint); border-bottom-color: var(--line); }
+.cb[data-state='lost'] { background: var(--danger-tint); border-bottom-color: var(--line); }
+.cb > * { -webkit-app-region: no-drag; }
+.cb-lead { height: 24px; }
+.cb-chat { all: unset; box-sizing: border-box; display: inline-block; max-width: 340px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  height: 24px; line-height: 24px; padding: 0 8px; margin-left: -8px; border-radius: 6px; font: 500 14px/24px 'Figtree Variable', Inter, system-ui, sans-serif; color: var(--ink); cursor: pointer; }
+button.cb-chat:hover { background: rgba(127,127,127,.16); }
+button.cb-chat:focus-visible { outline: 2px solid var(--accent); }
+.cb-chat.here { color: var(--ink-2, var(--ink)); cursor: default; }
+.cb-time { position: relative; font: 400 14px/24px 'JetBrains Mono Variable', ui-monospace, monospace; font-variant-numeric: tabular-nums; color: var(--ink-3); cursor: default; }
+.cb-time:hover .cb-detail, .cb-time.open .cb-detail { display: flex; }
+.cb-detail { top: 32px; left: -12px; }
+.cb-acts { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.cb-btn { all: unset; box-sizing: border-box; display: inline-grid; place-items: center; width: 28px; height: 24px; border-radius: 6px; color: var(--ink-2, var(--ink)); cursor: pointer; }
+.cb-btn:hover { background: rgba(127,127,127,.18); }
+.cb-btn:focus-visible { outline: 2px solid var(--accent); }
+.cb-btn.on { background: var(--accent); color: var(--on-accent); }
+.cb-btn[aria-label='Unmute'] { background: var(--danger-tint); color: var(--danger); }
+.cb-btn.end { width: 36px; margin-left: 8px; background: var(--voice); color: var(--on-accent); }
+.cb-btn.end:hover { filter: brightness(1.1); }
+
+/* alt: a pill sitting in the title row */
+.win-alt .alt-row { position: relative; z-index: 6; flex: none; height: 49px; padding: 14px 0 0 var(--overlay-titlebar-inset); display: flex; background: var(--bg-panel); border-bottom: 1px solid var(--line-soft); }
+.pill { display: inline-flex; align-items: center; gap: 10px; height: 32px; padding: 0 6px 0 10px; border-radius: 999px; background: var(--accent-tint); border: 1px solid var(--accent-soft); font: 500 14px/1 'Figtree Variable', Inter, system-ui, sans-serif; color: var(--ink); }
+.pill[data-state='paused'] { background: var(--bg-soft); border-color: var(--line); }
+.pill .cb-chat { margin-left: -6px; }
+.pill-acts { display: flex; align-items: center; gap: 2px; margin-left: 4px; }
+.pill .cb-btn.end { margin-left: 4px; width: 32px; height: 24px; border-radius: 999px; }
+
+@media (max-width: 760px) {
+  .sb, .sidebar-backdrop, .col-divider { display: none !important; }
+  .cb, .win-alt .alt-row { padding-left: 84px; }
+  .cb { padding-left: 84px; gap: 8px; }
+  .cb-chat { max-width: none; flex: 1 1 0; min-width: 0; }
+  .cb-btn[aria-label='Camera'], .cb-btn[aria-label='Share screen'] { display: none; }
+  .win { height: 300px; }
+}

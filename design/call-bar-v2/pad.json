@@ -1,0 +1,19 @@
+{
+ "screens": [
+  {
+   "id": "desktop",
+   "name": "Desktop call bar",
+   "path": "index.html"
+  },
+  {
+   "id": "phone",
+   "name": "Phone call strip",
+   "path": "mobile.html"
+  },
+  {
+   "id": "alt",
+   "name": "Desktop alternative \u2014 pill",
+   "path": "alt.html"
+  }
+ ]
+}
