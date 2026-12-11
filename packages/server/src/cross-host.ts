@@ -169,6 +169,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
         pinnedAt: c.pinnedAt,
         lastUpdated: c.lastUpdated,
         statusSummary: c.statusSummary,
+        inFlight: pendingWork(c),
       }));
       hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
         type: 'patch.list_chats.response',

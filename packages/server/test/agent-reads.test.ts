@@ -94,6 +94,7 @@ describe('peekChat', () => {
       eventCount: 5,
     });
     expect(out.result.chat_state.chatStatus).toMatchObject({ state: 'idle' });
+    expect(out.result.chat_state.inFlight).toMatchObject({ wake: null, goal: null });
     // The latest messages from the whole track, not just the returned slice.
     expect(out.result.chat_state.lastMessages).toEqual([
       { role: 'user', content: 'm0', seq: 0, ts: 1000 },
@@ -258,11 +259,11 @@ describe('the cross-host bridge answers peek/history itself', () => {
     const b = bridge();
     b.feed({ type: 'patch.list_chats.request', sourceChatId: 'cli' } as WireEvent, 'host-a');
     const reply = b.sent.find((x) => x.event.type === 'patch.list_chats.response')!.event as {
-      chats: Array<{ chatId: string; chatStatus?: { state: string } }>;
+      chats: Array<{ chatId: string; chatStatus?: { state: string }; inFlight: unknown }>;
     };
-    expect(reply.chats.find((c) => c.chatId === 'c1')?.chatStatus).toMatchObject({
-      state: 'idle',
-    });
+    const c1 = reply.chats.find((c) => c.chatId === 'c1');
+    expect(c1?.chatStatus).toMatchObject({ state: 'idle' });
+    expect(c1?.inFlight).toMatchObject({ wake: null, goal: null });
   });
 
   it('lists the open chats: not archived, hidden included (patch_list_open_chats, the start roster)', () => {
