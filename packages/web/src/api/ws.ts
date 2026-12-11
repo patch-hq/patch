@@ -1275,7 +1275,11 @@ export class PatchWs {
     // diff-rail path below for file-edit tools.
     if (event.type === 'chat.permission_request') {
       const voice = useVoiceStore.getState();
-      if (voice.note !== null || voice.call !== null) {
+      // spec/07 ## Permission prompts during voice: only the chat the session is
+      // on, and never a question — AskUserQuestion is answered by picking an
+      // option on its card, so a yes/no here could only approve an empty answer.
+      const sessionChatId = voice.call?.chatId ?? voice.note?.chatId ?? null;
+      if (sessionChatId === event.chatId && event.request.tool !== 'AskUserQuestion') {
         const req = event.request;
         const summary = req.description ?? `Approve ${req.tool}?`;
         voice.setPermission({ requestId: event.requestId, chatId: event.chatId, summary });

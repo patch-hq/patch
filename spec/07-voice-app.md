@@ -499,9 +499,11 @@ Streaming end-to-end: Kokoro starts speaking on the first sentence boundary whil
 
 ## Permission prompts during voice
 
-If the chat becomes waiting for the user on a permission mid-voice-session, the host emits `chat.permission_request` over the WSS. Surface UI:
+If the chat the voice session is on becomes waiting for the user on a permission mid-voice-session, the host emits `chat.permission_request` over the WSS. Surface UI:
 
 - Phone / Web: a banner with Approve / Deny + a "say yes / no" voice prompt. The user's spoken response goes through the same Whisper path; host parses "yes" / "no" and emits `chat.permission_response`.
+
+The banner is for the session's own chat only: a permission request in any other chat, viewed or not, is answered on that chat's own card. An `AskUserQuestion` never raises it either, being a question answered by choosing options on its card (`02-host.md` § Questions are not approvals). A chat in bypass mode raises no permission request, so no banner.
 
 The permission round-trip is text-only on the wire, but the user can answer it either by tap or by speaking.
 
