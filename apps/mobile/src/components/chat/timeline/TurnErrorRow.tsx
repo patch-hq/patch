@@ -2,9 +2,13 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { type ChatEventEntry } from '../../../stores/chatStore';
 import { TurnFailure } from './TurnFailure';
-import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
+import { space, textMin, useTheme } from '../../../lib/theme';
+import { Group } from '../../ui/Group';
+import { Row } from '../../ui/Row';
+import { StateChip } from '../../ui/StateChip';
 import { isTransientChatError, isTurnFailureCode } from '@patch/wire';
 
+/** A turn's error: a lost connection is one quiet line, a failure its own card, anything else a row naming the error. */
 export function TurnErrorRow({
   chatId,
   entry,
@@ -33,24 +37,16 @@ export function TurnErrorRow({
     );
   }
   return (
-    <View
-      accessibilityRole="alert"
-      testID="turn-error"
-      style={{
-        backgroundColor: colors.diffDel,
-        padding: space.md,
-        borderRadius: radii.lg,
-        marginBottom: space.sm,
-        borderWidth: 1,
-        borderColor: colors.red,
-      }}
-    >
-      <Text style={{ color: colors.red }}>{entry.content}</Text>
-      {entry.errorCode ? (
-        <Text style={{ ...typography.meta, color: colors.red, opacity: 0.75, marginTop: space.xs }}>
-          {entry.errorCode}
-        </Text>
-      ) : null}
+    <View accessibilityRole="alert" testID="turn-error">
+      <Group style={{ marginBottom: space.sm }}>
+        <Row
+          title={entry.content}
+          titleColor={colors.red}
+          subtitle={
+            entry.errorCode ? <StateChip tone="bad">{entry.errorCode}</StateChip> : undefined
+          }
+        />
+      </Group>
     </View>
   );
 }

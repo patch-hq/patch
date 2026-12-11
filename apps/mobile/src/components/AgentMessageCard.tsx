@@ -48,8 +48,6 @@ export function AgentMessageCard({
       testID={testID ?? `agent-msg-${direction}`}
       style={{
         backgroundColor: colors.paperRaised,
-        borderColor: colors.divider,
-        borderWidth: 1,
         borderRadius: radii.lg,
         paddingHorizontal: space.md,
         paddingVertical: space.sm,

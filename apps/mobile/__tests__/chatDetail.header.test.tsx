@@ -218,15 +218,13 @@ describe('chat-detail header', () => {
     }
   });
 
-  // The root layout's SafeAreaView already clears the status bar; the header
-  // adds only a small normal gap on top of that, never a second inset's worth.
-  it('the header adds only a small top padding (the inset is counted once, at the root)', () => {
+  it('the header is a fixed-height bar with no top padding of its own (the inset is counted once, at the root)', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     const header = findHost(r.root, byTestId('chat-header'));
     const style = header.props.style as { paddingTop?: number };
-    expect(style.paddingTop).toBeLessThanOrEqual(8);
+    expect(style.paddingTop ?? 0).toBe(0);
   });
 
   it('a brand-new chat (ensureChat, pre-chat.spawned) renders its real folder + title, not the row-less fallback', () => {
