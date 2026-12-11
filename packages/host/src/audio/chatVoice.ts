@@ -177,13 +177,10 @@ export function createChatVoice(deps: {
   replies: Pick<VoiceReplyBridge, 'awaitReply' | 'abandon'>;
   /** The open sessions on a chat; empty before the audio server is up. */
   sessionsOnChat: (chatId: string) => VoiceSessionLike[];
-<<<<<<< HEAD
   /** True while a device has a direct call open on the chat: it reads the chat's replies aloud. */
   isDirectCall: (chatId: string) => boolean;
-=======
   /** The ids of the app calls open on a chat. */
   openCallIdsOn: (chatId: string) => string[];
->>>>>>> bb56a8bf0 (patch_switch_call: a chat's agent can move the user's open call to another chat)
   /** One open session by id; undefined once it has closed. */
   sessionById?: (sessionId: string) => VoiceSessionLike | undefined;
   /** How many of a chat's last messages a call starts with (`voiceStartMessages`), read at each call start. */
