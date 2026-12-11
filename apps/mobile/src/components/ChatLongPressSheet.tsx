@@ -90,7 +90,7 @@ export function showChatSnoozeSheet(row: ChatRowT): void {
  * the displayed label, so a derived folder name is not promoted into a real one.
  * Empty clears the name back to the derived label.
  */
-export function renameChatRow(chatId: string, raw: string): void {
+function renameChatRow(chatId: string, raw: string): void {
   const previous = useChatStore.getState().chats[chatId]?.name ?? null;
   const next = raw.trim() === '' ? null : raw.trim();
   if (next === previous) return;
@@ -102,7 +102,7 @@ export function renameChatRow(chatId: string, raw: string): void {
 }
 
 /** Optimistic goal set/clear (the same mechanism as `/goal`), with an honest revert. Empty clears. */
-export function setChatGoal(chatId: string, raw: string): void {
+function setChatGoal(chatId: string, raw: string): void {
   const current = useChatStore.getState().chats[chatId];
   const previous = current?.goal ?? null;
   const next = raw.trim() === '' ? null : raw.trim();
@@ -241,7 +241,7 @@ export function showHiddenChat(chatId: string): void {
  * list, and the host tells the agent it is now in hidden mode. Optimistic,
  * with an honest revert and a toast when the host refuses.
  */
-export function hideChat(chatId: string): void {
+function hideChat(chatId: string): void {
   useChatStore.getState().setHidden(chatId, true);
   void api.hideChat(chatId, true).catch((e: Error) => {
     useChatStore.getState().setHidden(chatId, false);

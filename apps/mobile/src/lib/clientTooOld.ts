@@ -12,7 +12,7 @@ import { usePresenceStore } from '../stores/presenceStore';
 
 const KEY = 'patch.clientTooOldReloadAt';
 /** A second refusal inside this window of a restart means the OTA did not fix it. */
-export const RELOAD_GUARD_MS = 10 * 60_000;
+const RELOAD_GUARD_MS = 10 * 60_000;
 
 export async function updateTooOldClient(now: number = Date.now()): Promise<void> {
   const last = store().getNumber(KEY) ?? 0;

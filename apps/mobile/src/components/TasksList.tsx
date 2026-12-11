@@ -12,7 +12,7 @@ import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { showTaskSheet } from './TaskSheets';
 
 /** Chats sit this far in under their task's name. */
-export const TASK_CHAT_INDENT = 34;
+const TASK_CHAT_INDENT = 34;
 
 export function AreaHeader({
   area,

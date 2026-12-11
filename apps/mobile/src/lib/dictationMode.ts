@@ -20,7 +20,7 @@ import { TURN_CHECK_PAUSE_MS, TURN_COMPLETE } from '@patch/wire/smart-turn';
 
 const SAMPLE_RATE = 16000;
 
-export interface DictationModeCallbacks {
+interface DictationModeCallbacks {
   /** A finished utterance's text, non-empty and trimmed. */
   onText(text: string): void;
   /** Utterances waiting on a transcript. */

@@ -7,7 +7,7 @@
 import { useVoiceStore } from '../stores/voiceStore';
 
 /** Longest Android is given to settle the route before the call is called failed. */
-export const ROUTE_SETTLE_TIMEOUT_MS = 5000;
+const ROUTE_SETTLE_TIMEOUT_MS = 5000;
 
 /** Resolves once the active call's route has settled; rejects if Android does not report one in time. */
 export function waitForCallRoute(timeoutMs: number = ROUTE_SETTLE_TIMEOUT_MS): Promise<void> {

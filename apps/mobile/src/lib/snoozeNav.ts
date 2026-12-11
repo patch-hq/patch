@@ -9,7 +9,7 @@ import { roster } from '../stores/rosterIndex';
 import { goHome } from './goBack';
 
 /** The router surface this needs — satisfied by expo-router's `router`. */
-export interface SnoozeNavRouter {
+interface SnoozeNavRouter {
   replace(href: Href): void;
   dismissTo(href: Href): void;
 }

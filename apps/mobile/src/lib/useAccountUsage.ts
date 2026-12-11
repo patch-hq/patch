@@ -18,7 +18,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 
 type Usage = { session?: RateLimitWindow; week?: RateLimitWindow; at?: number } | undefined;
 
-export interface AccountUsageRow {
+interface AccountUsageRow {
   /** The shared account's id — what `preferredAccountId` carries. */
   id: string;
   label: string;

@@ -16,17 +16,17 @@
 // Kept as a standalone pure function so it is unit-testable without a React
 // Native renderer (the root layout calls it from useLastNotificationResponse).
 
-export interface NotificationData {
+interface NotificationData {
   [key: string]: unknown;
 }
 
 /** The notification as the user actually saw it. */
-export interface NotificationText {
+interface NotificationText {
   title?: unknown;
   body?: unknown;
 }
 
-export type NotificationAction =
+type NotificationAction =
   | { type: 'chat'; route: string }
   | { type: 'external'; url: string }
   /** A batch check-in notification (spec/15 § Batch view, `09-notifications.md`
@@ -45,20 +45,20 @@ export type NotificationAction =
    */
   | { type: 'install'; url?: string; version?: string };
 
-export type DeepLinkRejectionReason =
+type DeepLinkRejectionReason =
   /** The URI yielded no word distinctive enough to look for in the text. */
   | 'link-has-no-identifying-words'
   /** None of the link's words appear in the notification's title or body. */
   | 'link-not-named-in-notification-text';
 
-export interface RejectedDeepLink {
+interface RejectedDeepLink {
   url: string;
   reason: DeepLinkRejectionReason;
   /** The words looked for, so a log line explains itself. */
   words: string[];
 }
 
-export interface NotificationResolution {
+interface NotificationResolution {
   /** What to open, or null when the notification should open nothing. */
   action: NotificationAction | null;
   /** Present only when a deep link was carried and refused. */

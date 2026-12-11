@@ -97,7 +97,7 @@ import { useChatStore } from '../stores/chatStore';
 import { deriveChatTitle } from './labels';
 import { errorCopy } from '@patch/wire';
 
-export class VoiceAudioConnectError extends Error {
+class VoiceAudioConnectError extends Error {
   override readonly name = 'VoiceAudioConnectError';
   override readonly cause?: Error;
   constructor(message: string, cause?: Error) {

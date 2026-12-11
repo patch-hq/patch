@@ -16,7 +16,7 @@ import { store } from './credential';
 const SOURCE_KEY = 'patch.updates.source';
 export const UPDATE_PATH = '/api/mobile/updates';
 
-export type UpdateSource =
+type UpdateSource =
   /** Development or Expo Go: updates are off. */
   | { state: 'disabled' }
   /** Not paired yet, so there is no server to ask. */

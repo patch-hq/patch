@@ -22,7 +22,7 @@ const READ_ALL_KEY = 'patch.readAll';
 const RATE_KEY = 'patch.readRate';
 
 /** The speeds the speed control cycles through. */
-export const READ_RATES = [1, 1.25, 1.5, 2] as const;
+const READ_RATES = [1, 1.25, 1.5, 2] as const;
 
 function loadRate(): number {
   const saved = store().getNumber(RATE_KEY);

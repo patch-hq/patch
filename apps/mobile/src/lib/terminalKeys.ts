@@ -26,7 +26,7 @@ export type BarKey =
   | 'tilde'
   | 'slash';
 
-export interface BarKeySpec {
+interface BarKeySpec {
   key: BarKey;
   /** What the key shows. */
   label: string;

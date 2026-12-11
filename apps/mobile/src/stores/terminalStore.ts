@@ -15,7 +15,7 @@
 import { create } from 'zustand';
 import type { WireEvent } from '@patch/wire';
 
-export type TerminalStatus = 'starting' | 'live' | 'ended' | 'error';
+type TerminalStatus = 'starting' | 'live' | 'ended' | 'error';
 
 /**
  * Whether a dead session should reopen itself: `no` (the user's call, or a
@@ -23,9 +23,9 @@ export type TerminalStatus = 'starting' | 'live' | 'ended' | 'error';
  * down; wait until it has really gone), `now` (link or machine gone — reopen
  * once both are back).
  */
-export type TerminalReopen = 'no' | 'after-offline' | 'now';
+type TerminalReopen = 'no' | 'after-offline' | 'now';
 
-export interface HostTerminal {
+interface HostTerminal {
   sessionId: string;
   hostId: string;
   /** Where the shell was asked to start, then where it really did. */

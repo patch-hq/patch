@@ -46,7 +46,7 @@ import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 import { errorCopy } from '@patch/wire';
 
 /** What a direct call's line is doing, when it is not just listening. */
-export function directLine(status: DirectCallStatus, now: number): string {
+function directLine(status: DirectCallStatus, now: number): string {
   if (status.line === 'speaking') return 'Speaking';
   if (status.line === 'sending') return 'Thinking';
   if (status.line === 'working') return agentWorkingLabel(now - (status.workingSince ?? now));

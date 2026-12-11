@@ -19,7 +19,7 @@ export interface SecretEntry {
 /** Env-var-style identifier — must match packages/host/src/secrets.ts. */
 export const SECRET_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-export interface SecretValidation {
+interface SecretValidation {
   ok: boolean;
   /** Field-naming message when `ok` is false; empty otherwise. */
   message: string;

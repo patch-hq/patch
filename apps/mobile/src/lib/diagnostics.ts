@@ -17,7 +17,7 @@ import { apiUrl, getRoute, routeLabel } from '../config';
 import { mobileBuildInfo } from './buildInfo';
 import { wireCompatStats } from '@patch/wire';
 
-export type CheckStatus = 'pass' | 'fail';
+type CheckStatus = 'pass' | 'fail';
 export type CheckId = 'credential' | 'server' | 'agent' | 'websocket' | 'protocol';
 
 export interface DiagnosticCheck {
@@ -48,7 +48,7 @@ function errText(err: unknown): string {
 }
 
 /** Certificate/TLS failures as the Android and iOS network stacks word them. */
-export function isTlsError(message: string): boolean {
+function isTlsError(message: string): boolean {
   return /trust anchor|certpath|pkix|certificate|ssl|tls|handshake/i.test(message);
 }
 
@@ -161,7 +161,7 @@ function fixFor(c: DiagnosticCheck): string | undefined {
 }
 
 /** How long a diagnostics run waits for a dial already in flight to settle. */
-export const WS_SETTLE_TIMEOUT_MS = 5_000;
+const WS_SETTLE_TIMEOUT_MS = 5_000;
 
 /**
  * The live-connection check must describe the attempt happening NOW, not the

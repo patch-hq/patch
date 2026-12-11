@@ -84,7 +84,7 @@ export function serverTarget(s: McpServerConfig): string {
   return 'url' in s ? s.url : commandLine(s);
 }
 
-export interface McpDraft {
+interface McpDraft {
   name: string;
   transport: 'command' | 'url';
   commandLine: string;

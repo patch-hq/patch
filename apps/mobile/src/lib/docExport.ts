@@ -7,7 +7,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { EXPORT_MIME, type ExportFormat } from './docEditor';
 
-export type SaveExportResult = { status: 'saved'; uri: string } | { status: 'cancelled' };
+type SaveExportResult = { status: 'saved'; uri: string } | { status: 'cancelled' };
 
 /** `r.docx` to `r`: the picker adds the extension its MIME type implies. */
 function stem(filename: string): string {

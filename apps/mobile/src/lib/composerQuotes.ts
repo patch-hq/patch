@@ -4,7 +4,7 @@
 // just lifts the leading quote blocks out and draws each as a card above the
 // input, leaving the textarea holding only what the user types.
 
-export interface SplitDraft {
+interface SplitDraft {
   /** Each leading quote block, with the `> ` markers removed. */
   quotes: string[];
   /** Everything after the leading quotes: the textarea's content. */

@@ -12,8 +12,8 @@ export function writeChatFile(chatId: string, path: string, content: string): vo
   getWs().send({ type: 'file.write', chatId, path, content });
 }
 
-export const CONFIRM_ATTEMPTS = 8;
-export const CONFIRM_DELAY_MS = 250;
+const CONFIRM_ATTEMPTS = 8;
+const CONFIRM_DELAY_MS = 250;
 
 /** True once `read()` returns `expected`; false if it never does within the attempts. */
 export async function confirmWritten(

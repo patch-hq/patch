@@ -2,7 +2,7 @@
 // Composer — Run a job). A mirror of the web composer's
 // `packages/web/src/lib/jobToken.ts` (the two apps share no package). `/` is
 // taken by skills, so jobs get their own character; same word-start rule.
-export interface ActiveBangToken {
+interface ActiveBangToken {
   /** Index of the `#` itself. */
   start: number;
   /** Everything typed after the `#` so far (may be empty). */

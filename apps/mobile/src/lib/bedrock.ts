@@ -12,7 +12,7 @@ import {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** `$18.42`, or `$100` for whole dollars. */
-export function formatUsd(n: number): string {
+function formatUsd(n: number): string {
   return `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 }
 
@@ -52,7 +52,7 @@ export const PREFIX_LABEL: Record<BedrockRegionPrefix, string> = {
  * Where `auto` sends a region's requests, as Claude Code derives it from the
  * region's own geography; null when the region names none of them.
  */
-export function derivedPrefix(region: string): BedrockRegionPrefix | null {
+function derivedPrefix(region: string): BedrockRegionPrefix | null {
   const r = region.trim().toLowerCase();
   if (r.startsWith('us-')) return 'us';
   if (r.startsWith('eu-')) return 'eu';

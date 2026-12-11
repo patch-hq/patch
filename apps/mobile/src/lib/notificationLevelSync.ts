@@ -25,8 +25,3 @@ export function startNotificationLevelSync(): void {
       });
   });
 }
-
-export function stopNotificationLevelSync(): void {
-  unsubscribe?.();
-  unsubscribe = null;
-}

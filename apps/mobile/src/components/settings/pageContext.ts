@@ -4,7 +4,7 @@
 
 import React from 'react';
 
-export interface SettingsPageMeta {
+interface SettingsPageMeta {
   id: string;
   title: string;
   intro: string;

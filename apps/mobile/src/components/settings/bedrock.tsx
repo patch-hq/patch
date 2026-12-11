@@ -26,7 +26,7 @@ import { writeShared } from './sharedWrite';
 import { ButtonRow, Chips, Field, FieldLabel, Muted, SettingsButton } from './ui';
 
 /** How a Bedrock account whose host says its profile is signed out reads (spec/10 § Settings). */
-export const AWS_SIGNED_OUT = 'AWS sign-in expired';
+const AWS_SIGNED_OUT = 'AWS sign-in expired';
 
 /** The `Bedrock` tag beside a Bedrock account's label. */
 export function BedrockTag({ testID }: { testID?: string }): React.ReactElement {
@@ -207,7 +207,7 @@ function useBedrockHosts(): Array<{ hostId: string; name: string; profiles: AwsP
 }
 
 /** What the form starts with when it edits an account. */
-export interface BedrockFormInitial extends BedrockAccountFields {
+interface BedrockFormInitial extends BedrockAccountFields {
   label: string;
   auto: boolean;
 }

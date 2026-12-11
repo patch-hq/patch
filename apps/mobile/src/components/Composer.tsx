@@ -331,7 +331,7 @@ const EFFORT_LABELS: Record<EffortLevel, string> = {
 };
 
 /** The shield's glyph for each mode: what the next turn is allowed to do. */
-export function permissionModeIcon(mode: PermissionMode | string): typeof ShieldCheck {
+function permissionModeIcon(mode: PermissionMode | string): typeof ShieldCheck {
   switch (mode) {
     case 'acceptEdits':
       return ShieldEllipsis;
