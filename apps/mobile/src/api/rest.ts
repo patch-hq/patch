@@ -183,6 +183,9 @@ async function uploadMultipart(
   return parsed as { ok: true; ref: UploadedAttachment };
 }
 
+/** The query a paged lifecycle list asks the server for. */
+export type PagedChatFilter = 'archived=only' | 'hidden=only' | 'deleted=only' | 'automations=only';
+
 export interface ChatListEntry {
   chatId: string;
   name: string | null;
@@ -513,8 +516,8 @@ export const api = {
   setPreferences: (patch: Partial<AccountPreferences>) =>
     request<{ preferences: AccountPreferences }>('/api/settings', { method: 'PATCH', body: patch }),
   // GET /api/chats — `snoozed=include` because the phone DRAWS snoozed chats in
-  // their own section (spec/15 § Chats tab) rather than hiding them. The default
-  // response omits them entirely, which would leave the Snoozed section empty
+  // their own screen (spec/15 § Lifecycle screens) rather than hiding them. The default
+  // response omits them entirely, which would leave the Snoozed screen empty
   // until a live `chat.state` happened to arrive.
   listChats: () => request<{ chats: ChatListEntry[] }>('/api/chats?snoozed=include'),
   // GET /api/chats/:id — one chat by id, whatever its state. The roster above is
@@ -522,20 +525,21 @@ export const api = {
   // opened from a push or a link is found this way; a 404 means the server has
   // no record of it.
   getChat: (chatId: string) => request<ChatListEntry>(`/api/chats/${encodeURIComponent(chatId)}`),
-  // GET /api/chats?archived=only and ?hidden=only — the Archived and Hidden
-  // sections' own lists, fetched when a section opens or a search starts (spec/15
-  // ## Chats tab §§5, 7). The cold-start roster above excludes both, and both are
+  // GET /api/chats?<filter>=only — one lifecycle screen's own list (spec/15 ##
+  // Lifecycle screens). The cold-start roster above excludes all four and each is
   // unbounded, so each is paged by position (spec/01 § GET /api/chats): `cursor`
   // is the previous page's `nextCursor`, opaque here.
-  listArchivedChats: (opts: { limit: number; cursor?: string }) =>
+  listChatsPage: (filter: PagedChatFilter, opts: { limit: number; cursor?: string }) =>
     request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
-      `/api/chats?archived=only&limit=${opts.limit}` +
+      `/api/chats?${filter}&limit=${opts.limit}` +
         (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
     ),
-  listHiddenChats: (opts: { limit: number; cursor?: string }) =>
-    request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
-      `/api/chats?hidden=only&limit=${opts.limit}` +
-        (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
+  // GET /api/chats/folders — every folder holding a non-deleted chat, archived
+  // included (spec/04 § Folder roster): O(folders), so the Recent folders list
+  // survives archiving a project's last chat.
+  listChatFolders: () =>
+    request<{ folders: { folder: string; hostId: string; lastUpdated: number }[] }>(
+      '/api/chats/folders',
     ),
   // Global chat search (spec/03 § Chat search): names and full transcript text
   // across every chat on every host. The caller trims and enforces
@@ -599,18 +603,6 @@ export const api = {
     request<unknown>(`/api/chats/${chatId}/archive`, { method: 'POST', body: { archived } }),
   pinChat: (chatId: string, pinned: boolean) =>
     request<unknown>(`/api/chats/${chatId}/pin`, { method: 'POST', body: { pinned } }),
-  // GET /api/chats/counts — bare lifecycle-section totals (spec/04 § Section
-  // counts). The Archived and Hidden headers' numbers come from here, not from
-  // the store: the phone never lists either at cold start, so a locally-derived
-  // count would read `0` for a section that is full.
-  chatSectionCounts: () =>
-    request<{
-      archived: number;
-      snoozed: number;
-      hidden: number;
-      deleted: number;
-      automations: number;
-    }>('/api/chats/counts'),
   // Last lines of a task's combined stdout+stderr, for the detail sheet's log.
   watchOutput: (chatId: string, taskId: string, tail = 200) =>
     request<{ output: string }>(

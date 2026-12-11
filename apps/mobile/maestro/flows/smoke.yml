@@ -28,12 +28,10 @@ appId: dev.patchhq.app
     clearState: true
 
 # Inject a pairing credential via the dev deep link. The CRED env must be a
-# valid surface-mobile JWT for the test account. Assert the Channels section
-# header, not chat data — it renders unconditionally regardless of whether
-# the WS has hydrated chats yet (there is no wordmark/header bar to check
-# against any more — removed, it just ate vertical space).
+# valid surface-mobile JWT for the test account. Assert the header's wordmark,
+# not chat data — it renders whether or not the WS has hydrated chats yet.
 - openLink: 'patch://?credential=${CRED}&server=${SERVER}'
-- assertVisible: 'Channels'
+- assertVisible: 'patch'
 - takeScreenshot: 01-chats-empty
 
 # Navigate to Settings tab → assert account section renders.

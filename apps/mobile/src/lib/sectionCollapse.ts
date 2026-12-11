@@ -1,5 +1,5 @@
-// Remembered open/closed state of the Chats tab's collapsible sections
-// (spec/15 ## Chats tab). Persisted in MMKV — the same store the credential and
+// Remembered open/closed state of the collapsible sections of the Chats tab's
+// Tasks grouping and the Jobs screen (spec/15 § Tasks grouping, § Jobs screen). Persisted in MMKV — the same store the credential and
 // the last-used skill live in — so a section the user opened stays open across
 // launches. One boolean key per section; no key yet means the section has never
 // been toggled, and the caller's spec default applies.
@@ -7,9 +7,6 @@
 import { store } from './credential';
 
 export type CollapsibleSection =
-  | 'hidden'
-  | 'snoozed'
-  | 'archived'
   | 'jobsExpired'
   | 'jobsArchived'
   | 'unsortedTasks'

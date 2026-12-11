@@ -55,15 +55,7 @@ vi.mock('../src/lib/voiceCall', () => ({
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    chatSectionCounts: vi.fn().mockResolvedValue({
-      archived: 0,
-      snoozed: 0,
-      hidden: 0,
-      deleted: 0,
-      automations: 0,
-    }),
-    listArchivedChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
-    listHiddenChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
+    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
   },
 }));
 
@@ -314,18 +306,12 @@ describe('ChatsScreen — ManagerRow', () => {
   });
 });
 
-describe('ChatsScreen — ListEmptyComponent wiring (never actually reached via FlatList: the section headers always keep `data` non-empty, but the element + its action are still wired for a hypothetical zero-item render)', () => {
-  it('the FlatList ListEmptyComponent prop is an EmptyState wired to open /new-chat', () => {
+describe('ChatsScreen — empty list', () => {
+  it('says there are no chats, with an action that opens /new-chat', () => {
     const r = renderRN(<ChatsScreen />);
-    // The FlatList stub destructures ListEmptyComponent off the HOST node's
-    // props (it's consumed internally), so it must be read off the composite
-    // instance instead — exactly what chats.tsx actually passed in JSX.
-    const flatListInstance = r.root.findByType(RNFlatList as unknown as React.ComponentType);
-    const emptyEl = flatListInstance.props.ListEmptyComponent as React.ReactElement<{
-      action: { onPress: () => void };
-    }>;
-    expect(emptyEl.props.action.onPress).toBeInstanceOf(Function);
-    emptyEl.props.action.onPress();
+    expect(hasText(r.root, 'No chats yet')).toBe(true);
+    const action = findAllHost(r.root, byType('Pressable')).find((p) => hasText(p, 'New chat'))!;
+    actSync(() => action.props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/new-chat');
   });
 });

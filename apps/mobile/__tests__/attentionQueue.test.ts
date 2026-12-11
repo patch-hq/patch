@@ -1,9 +1,8 @@
-// Needs-attention filter + FIFO queue (spec/15 § Needs attention; mirrors
-// packages/web/src/lib/chatGroups.ts's `needsAttention` / `sortAttentionQueue`
-// test coverage).
+// Needs-attention filter (spec/15 § Needs attention; mirrors
+// packages/web/src/lib/chatGroups.ts's `needsAttention` test coverage).
 
 import { describe, it, expect } from 'vitest';
-import { needsAttention, sortAttentionQueue } from '../src/lib/attentionQueue';
+import { needsAttention } from '../src/lib/attentionQueue';
 import type { ChatRow } from '../src/stores/types';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
@@ -127,45 +126,5 @@ describe('needsAttention', () => {
         }),
       ),
     ).toBe(false);
-  });
-});
-
-describe('sortAttentionQueue', () => {
-  const r = (chatId: string, o: Partial<Parameters<typeof row>[0]> = {}) =>
-    row({ chatId, lastSeq: 5, lastReadSeq: 0, ...o });
-
-  it("orders by the user's last activity, newest first", () => {
-    const rows = [
-      r('a', { lastUserActivity: 100 }),
-      r('c', { lastUserActivity: 300 }),
-      r('b', { lastUserActivity: 200 }),
-    ];
-    expect(sortAttentionQueue(rows).map((x) => x.chatId)).toEqual(['c', 'b', 'a']);
-  });
-
-  it('agent activity and a permission prompt do not move a row', () => {
-    const before = [r('a', { lastUserActivity: 200 }), r('b', { lastUserActivity: 100 })];
-    const after = [
-      r('a', { lastUserActivity: 200, lastUpdated: 999 }),
-      r('b', {
-        lastUserActivity: 100,
-        chatStatus: { state: 'waiting_for_user', since: 0 },
-        lastUpdated: 999,
-      }),
-    ];
-    expect(sortAttentionQueue(before).map((x) => x.chatId)).toEqual(['a', 'b']);
-    expect(sortAttentionQueue(after).map((x) => x.chatId)).toEqual(['a', 'b']);
-  });
-
-  it('breaks a tie by chatId, stably', () => {
-    const rows = [r('b', { lastUserActivity: 100 }), r('a', { lastUserActivity: 100 })];
-    expect(sortAttentionQueue(rows).map((x) => x.chatId)).toEqual(['a', 'b']);
-  });
-
-  it('does not mutate the input array', () => {
-    const rows = [r('b', { lastUserActivity: 100 }), r('a', { lastUserActivity: 200 })];
-    const copy = [...rows];
-    sortAttentionQueue(rows);
-    expect(rows).toEqual(copy);
   });
 });

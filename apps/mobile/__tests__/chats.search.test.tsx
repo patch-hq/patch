@@ -11,7 +11,7 @@
 //   - "More results" fetches and appends the next page
 //   - tapping a hit opens the chat with the matched message's seq
 //   - clearing the text or closing the search restores the normal list
-//   - opening search fetches the archived list so it can be matched locally
+//   - opening search fetches no lifecycle list: the server's search covers what is not loaded
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -22,7 +22,6 @@ import {
   findAllHost,
   queryHost,
   byLabel,
-  byType,
   byTestId,
   hasText,
   textOf,
@@ -35,25 +34,20 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-const { listArchivedSpy, listHiddenSpy, searchSpy } = vi.hoisted(() => ({
-  listArchivedSpy: vi.fn(),
-  listHiddenSpy: vi.fn(),
+const { listChatsPageSpy, searchSpy } = vi.hoisted(() => ({
+  listChatsPageSpy: vi.fn(),
   searchSpy: vi.fn(),
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
-    chatSectionCounts: vi
-      .fn()
-      .mockResolvedValue({ archived: 0, snoozed: 0, hidden: 0, deleted: 0, automations: 0 }),
-    listArchivedChats: listArchivedSpy,
-    listHiddenChats: listHiddenSpy,
+    listChatsPage: listChatsPageSpy,
+    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
     searchChats: searchSpy,
   },
 }));
@@ -129,8 +123,7 @@ const IN_AN_HOUR = Date.now() + 60 * 60_000;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   __clearAllMmkv();
-  listArchivedSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
-  listHiddenSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
+  listChatsPageSpy.mockReset();
   searchSpy.mockReset().mockResolvedValue(answer([]));
   useChatStore.getState()._reset();
   usePresenceStore.setState({
@@ -191,7 +184,7 @@ describe('one character — the instant local filter', () => {
     openSearch(r);
     type(r, 'z');
     expect(hasText(r.root, 'Zebra')).toBe(true);
-    expect(hasText(r.root, '/zoo')).toBe(true);
+    expect(hasText(r.root, 'zoo')).toBe(true);
     expect(hasText(r.root, 'Folder other')).toBe(false);
     await settle(1000);
     expect(searchSpy).not.toHaveBeenCalled();
@@ -205,7 +198,6 @@ describe('one character — the instant local filter', () => {
     openSearch(r);
     type(r, '   ');
     expect(hasText(r.root, 'Folder other')).toBe(true);
-    expect(hasText(r.root, 'Snoozed ▸')).toBe(true);
   });
 
   it('a search that matches nothing on a phone with no archived or hidden chats still says "No matches", not "No chats yet"', async () => {
@@ -540,8 +532,6 @@ describe('search — clearing and closing', () => {
     type(r, 'pancakes');
     type(r, '');
     expect(hasText(r.root, 'Folder other')).toBe(true);
-    expect(hasText(r.root, 'Snoozed ▸')).toBe(true);
-    expect(hasText(r.root, 'Archived ▸')).toBe(true);
     expect(hasText(r.root, 'Archived pancakes')).toBe(false);
   });
 
@@ -560,56 +550,11 @@ describe('search — clearing and closing', () => {
   });
 });
 
-describe('search — archived rows', () => {
-  it('opening search fetches the archived list, so chats never loaded match locally', async () => {
-    listArchivedSpy.mockResolvedValue({
-      chats: [
-        {
-          chatId: 'a9',
-          name: 'Old pancakes',
-          hostId: 'd1',
-          folder: '/old',
-          chatStatus: { state: 'idle', since: 0 },
-          permissionMode: 'default',
-          status: 'archived',
-          pinned: false,
-          pinnedAt: null,
-          lastUpdated: 5,
-          pendingWake: null,
-          snoozedUntil: null,
-        },
-      ],
-      nextOffset: null,
-    });
-    const r = renderRN(<ChatsScreen />);
-    await actAsync(async () => {});
-    expect(listArchivedSpy).not.toHaveBeenCalled();
-    openSearch(r);
-    await actAsync(async () => {});
-    expect(listArchivedSpy).toHaveBeenCalledTimes(1);
-    type(r, 'old pan');
-    expect(hits(r, 'chat-search-local-hit').join()).toContain('Old pancakes');
-  });
-
-  it('a failed archived fetch raises a toast rather than passing silently', async () => {
-    listArchivedSpy.mockRejectedValue(new Error('boom'));
+describe('search — lifecycle lists', () => {
+  it('opening search fetches no hidden or archived chats: the server search covers them', async () => {
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
     await actAsync(async () => {});
-    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
-      'Couldn’t load chats: boom',
-    );
-  });
-
-  it('there is no search box inside the Archived section any more', () => {
-    hydrateEverySection();
-    const r = renderRN(<ChatsScreen />);
-    const archivedHeader = findAllHost(r.root, byType('Pressable')).find((p) =>
-      hasText(p, 'Archived ▸'),
-    )!;
-    actSync(() => archivedHeader.props.onPress());
-    expect(hasText(r.root, 'Archived ▾')).toBe(true);
-    expect(queryHost(r.root, byLabel('archived-search'))).toBeNull();
-    expect(findAllHost(r.root, byType('TextInput'))).toHaveLength(0);
+    expect(listChatsPageSpy).not.toHaveBeenCalled();
   });
 });
