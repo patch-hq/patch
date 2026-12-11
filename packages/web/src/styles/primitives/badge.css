@@ -1,0 +1,162 @@
+/* Variant classes here are NAMESPACED — `.badge.badge-permission`, never
+   `.badge.permission`. `StatusBadge.tsx` used to emit the bare state name, and
+   the unrelated `.permission` approval-card rule further down this file (§ Main
+   chat panel) then leaked `padding: 12px; margin: 12px 0; border-radius:
+   var(--radius)` onto the 8px sidebar dot — a 32px blob over the row title.
+   Keep the `badge-` prefix so a future bare `.working`/`.done`/`.read` rule
+   cannot do the same. Guarded by e2e/status-badge-size.spec.ts. */
+.badge {
+  /* ONE FOOTPRINT (spec/14 § Status badges). Every state occupies the same
+     16px box, so the sidebar's status column reads as a line of equal marks
+     that differ by hue and shape only. The three dot states are a 10px disc
+     (the element itself, measured by e2e/status-badge-size.spec.ts); the drawn
+     states override to the full box and centre a glyph whose outer size matches
+     the disc. A badge that grows its own box pushes the row title out of place
+     and stops reading as a status marker, which is how the sidebar came to show
+     dots at four sizes.
+     Unread: a clean solid accent dot with a soft tint halo. The old double
+     box-shadow (panel gap + accent ring) rendered as a hollow target that read
+     as "broken". */
+  --badge-box: 16px;
+  --badge-dot: 10px;
+  display: inline-block;
+  flex: none;
+  width: var(--badge-dot);
+  height: var(--badge-dot);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+  vertical-align: middle;
+}
+.badge.badge-working {
+  /* Orange, no glow — a plain dot that fades via opacity (`pulse`). Used to
+     carry a blurred box-shadow glow too, which read as fuzzy rather than
+     "pulsing"; the fade plus flat colour is enough to read as "still going".
+     It is now the ONLY orange badge: `permission` used to share this token and
+     differ by shape alone (see `.badge.badge-permission`). */
+  background: var(--waiting);
+  /* Overrides the base `.badge` tint-halo shadow — that halo is sized/coloured
+     for the accent (green) dot and would otherwise leak through here. */
+  box-shadow: none;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.badge.badge-permission {
+  /* Its own indigo, not the `working` orange. The crisp hard ring stays — shape
+     and colour now both separate the two — but the ring alone was carrying the
+     distinction, and at 8-9px a 2px ring against a slow opacity fade is the
+     weakest signal in the sidebar for the state that most needs you to act. */
+  background: var(--permission);
+  /* The ring stays inside the 16px footprint (10px disc + 1px gap + 2px ring). */
+  box-shadow:
+    0 0 0 1px var(--bg-panel),
+    0 0 0 3px var(--permission);
+}
+/* A FAILED chat. A drawn glyph, not a tinted dot: the dots differ only by
+   colour, which is the weakest possible signal for the one state that means the
+   work did not happen — and no signal at all to a colour-blind reader. Uses the
+   existing danger token so it matches every other failure in the app. */
+
+.badge.badge-errored {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  color: var(--danger);
+  width: var(--badge-box);
+  height: var(--badge-box);
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* An idle chat with a background command or sub-agent still running. A drawn,
+   STATIC glyph rather than another tinted dot: it stands in for the `done` dot
+   and the `read` tick, so it has to read as "not finished" by SHAPE. Grey, like
+   `read` — not `working`'s orange, and deliberately not spinning: a spin is the
+   strongest "happening right now" signal in the list, and giving it to a quiet
+   background job that needs no attention until it reports back would make it
+   compete with `working` for the eye instead of sitting calmly below it. */
+.badge.badge-paused,
+.badge.badge-away,
+.badge.badge-interrupted,
+.badge.badge-signin,
+.badge.badge-background,
+.badge.badge-agents {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  color: var(--ink-3);
+  width: var(--badge-box);
+  height: var(--badge-box);
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* The server's held and cut-off states (spec/14 § Status badges): `paused` and
+   `host away` grey like `background`, `interrupted` orange, `sign-in` indigo. */
+.badge.badge-interrupted {
+  color: var(--waiting);
+}
+.badge.badge-signin {
+  color: var(--permission);
+}
+/* A self-wake armed (`patch_wake_me`): the agent has nothing more to say right
+   now and will check back on its own. Same grey, static treatment as
+   `background` — neither should draw the eye — but a different glyph (an eye,
+   not a cog), because "watching, will come back" and "a job is running right
+   now" are different facts the reader may want to tell apart at a glance. */
+.badge.badge-monitoring {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  color: var(--ink-3);
+  width: var(--badge-box);
+  height: var(--badge-box);
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.badge.badge-read {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  color: var(--ink-3);
+  font-size: 14px;
+  line-height: 1;
+  width: var(--badge-box);
+  height: var(--badge-box);
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* ===================================================================}
+   DESKTOP-REVIEW 2026-07-14 — appended overrides (A/B items).
+   Kept in one labelled block to minimise merge conflicts with sibling work.
+   ========================================================================== */
+
+/* (A5/A1 header-centering removed — the chat header is now a 3-zone grid with
+   the title centred natively; see `.chat-head`.) */
+
+/* B4 — the read-receipt tick is now a drawn SVG glyph; centre it in the badge
+   slot and colour it with the muted ink used for the old character. */
+.badge.badge-read {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.badge.badge-read svg {
+  display: block;
+}
+
+/* A chat whose host is away (spec/14 § Main chat panel). */
+.badge.badge-away[data-status-kind='updating'] {
+  color: var(--waiting);
+}

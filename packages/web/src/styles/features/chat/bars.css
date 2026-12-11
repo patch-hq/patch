@@ -1,0 +1,695 @@
+.timers-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 6px 16px;
+  font-size: var(--text-min);
+  border-bottom: 1px solid var(--line);
+}
+.timer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.timer-row.ringing .timer-name,
+.timer-row.ringing .timer-left {
+  color: var(--waiting);
+}
+.timer-left {
+  font-variant-numeric: tabular-nums;
+}
+.timer-btn {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.cards-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 6px 16px;
+  font-size: var(--text-min);
+  border-bottom: 1px solid var(--line);
+}
+.card-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-detail {
+  color: var(--ink-3);
+  opacity: 0.7;
+}
+
+.goal-icon-working {
+  color: var(--goal-working);
+}
+.goal-icon-met {
+  color: var(--goal-met);
+}
+.goal-edit-input {
+  width: 100%;
+  margin: 4px 0 12px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink-1, var(--ink-2));
+  background: var(--bg-1, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
+/* Goal editor: follow-on goals and the two cadences under the goal text. */
+.goal-then-row,
+.goal-cadence {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.goal-then-index,
+.goal-cadence-label {
+  flex: 0 0 64px;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+}
+.goal-then-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.goal-then-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+.goal-cadence select,
+.goal-cadence input {
+  padding: 5px 8px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.goal-cadence input {
+  width: 72px;
+}
+
+.task-bar {
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  /* 14px more on top: .chat-stream runs 14px down under whatever follows it.
+     Sides: the same centred 780px column as the composer below it. */
+  margin: 22px max(20px, calc((100% - 780px) / 2)) 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.task-bar-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 12px 16px 8px 16px;
+}
+.task-bar-head {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-bar-count {
+  flex: none;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.task-bar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px 12px 16px;
+}
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+.task-row-completed .task-text {
+  color: var(--ink-3);
+}
+.task-row-completed .task-status-btn {
+  color: var(--ink-3);
+}
+.task-row-pending .task-text {
+  color: var(--ink-2);
+}
+.task-pending-icon {
+  stroke-dasharray: 2.5 3;
+}
+.task-spin {
+  animation: task-spin 1s linear infinite;
+}
+@keyframes task-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-spin {
+    animation: none;
+  }
+}
+.task-status-btn,
+.task-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  padding: 2px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.task-status-btn:hover,
+.task-delete-btn:hover {
+  color: var(--ink-1, var(--ink-2));
+  background: var(--bg-elevated);
+}
+.task-row-in_progress .task-status-btn {
+  color: var(--accent, var(--ink-1, var(--ink-2)));
+}
+.task-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-row-draft .task-text {
+  color: var(--ink-3);
+}
+.task-done-btn {
+  flex: none;
+  border: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--ink-1, var(--ink-2));
+  font: inherit;
+  padding: 1px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.task-add-icon {
+  cursor: default;
+}
+.task-add-input {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  outline: none;
+}
+.task-add-input::placeholder {
+  color: var(--ink-3);
+}
+
+.reminder-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--paper, var(--bg-elevated));
+  color: var(--ink-2);
+  padding: 8px 16px;
+  font-size: var(--text-min);
+  border-bottom: 1px solid var(--line-soft);
+}
+.reminder-banner-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.reminder-banner-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reminder-banner-every {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.reminder-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  padding: 2px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.reminder-clear-btn:hover {
+  color: var(--ink-1, var(--ink-2));
+  background: var(--bg-elevated);
+}
+
+.wake-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--paper, var(--bg-elevated));
+  color: var(--ink-2);
+  padding: 8px 16px;
+  font-size: var(--text-min);
+  border-bottom: 1px solid var(--line-soft);
+}
+.wake-bar-warn .wake-bar-label {
+  color: var(--amber);
+}
+.wake-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  color: var(--ink-1, var(--ink-2));
+  font-variant-numeric: tabular-nums;
+}
+.wake-bar-message {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+.wake-bar-stop-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  padding: 2px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.wake-edit-modal {
+  max-width: 640px;
+  /* A long message grows the card past the window and pushes the date/time
+     picker off-screen: cap it and scroll inside instead. */
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+.wake-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.wake-edit-textarea {
+  max-height: 40vh;
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.wake-bar-stop-btn:hover {
+  color: var(--ink-1, var(--ink-2));
+  background: var(--bg-elevated);
+}
+/* Stacks with the wake bar and reuses its look; the name truncates so the
+   cadence and countdown stay visible on a narrow screen. */
+.job-tick-bars {
+  display: flex;
+  flex-direction: column;
+}
+.job-tick-bar {
+  position: relative;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.job-tick-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-tick-schedule {
+  flex: none;
+  color: var(--ink-3);
+}
+.job-tick-countdown {
+  flex: none;
+}
+.job-tick-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--line-soft);
+}
+.job-tick-progress i {
+  display: block;
+  height: 100%;
+  background: var(--ink-3);
+}
+/* spec/14 § Artifacts — Artifact bar. Drawn through the shared StatusRow: the
+   artifacts are plain text links, 16px apart, each ellipsised past ~260px. */
+.artifact-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+.artifact-link {
+  flex: none;
+  max-width: 260px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.artifact-link:hover {
+  text-decoration-color: var(--ink-3);
+}
+.task-attachments {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+  max-width: 40%;
+  overflow: hidden;
+}
+.task-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.status-row {
+  display: grid;
+  /* The action column grows for a worded action ("Reset" beside the close
+     cross); a fixed 20px made it spill left over the time. */
+  grid-template-columns: 16px 72px minmax(0, 1fr) auto minmax(20px, auto);
+  column-gap: 12px;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 28px;
+}
+.status-row:hover {
+  background: var(--bg-soft);
+}
+.status-row-icon {
+  display: flex;
+  color: var(--ink-3);
+}
+.status-row-icon.run {
+  color: var(--accent);
+}
+.status-row-label,
+.status-row-meta {
+  color: var(--ink-3);
+}
+.status-row-meta {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+.status-row-content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.status-row-content > .status-grow {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-row-wrap .status-row-content {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  align-items: flex-start;
+}
+/* An opened row keeps its icon, time and actions on the first line instead of
+   floating halfway down a long wrapped goal. */
+.status-row-wrap {
+  align-items: start;
+  padding-top: 6px;
+}
+.status-row-wrap .status-row-icon {
+  padding-top: 2px;
+}
+.status-row-wrap .status-row-content > .status-grow {
+  white-space: normal;
+}
+.status-row-action {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  color: var(--ink-3);
+}
+.status-row-action button,
+.status-row-action [role='button'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  padding: 0;
+  cursor: pointer;
+}
+.status-row-action button:hover,
+.status-row-action [role='button']:hover {
+  color: var(--danger);
+}
+.status-row-action [aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+.status-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  padding: 0 8px 0 10px;
+  font: inherit;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.status-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.status-link-underline {
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+.status-row-sub {
+  grid-column: 3 / 5;
+  color: var(--ink-3);
+  padding: 0 0 8px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .status-row {
+    grid-template-columns: 16px minmax(0, 1fr) auto minmax(20px, auto);
+    padding: 0 16px;
+  }
+  .status-row-label,
+  .status-row-meta-quiet {
+    display: none;
+  }
+  .status-row-sub {
+    grid-column: 2 / 4;
+  }
+  /* Opened on a phone, the long text takes the full width beneath the time
+     and actions instead of a narrow column between them. */
+  .status-row-wrap .status-row-content {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    padding-bottom: 6px;
+  }
+  .status-row-wrap .status-row-sub {
+    grid-column: 2 / -1;
+  }
+  /* With the text moved down, pin the time and actions to their own columns,
+     or auto-placement slides them one column left. */
+  .status-row-wrap .status-row-meta {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .status-row-wrap .status-row-action {
+    grid-column: 4;
+    grid-row: 1;
+  }
+}
+.status-links .status-link {
+  flex: 0 1 auto;
+  max-width: 260px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Slim running-agent pill above the composer: matches the input's width and
+   corner radius, muted so it never competes with it. */
+/* The Needs you bar keeps to the composer's column, not the full panel width. */
+.needs-you-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0 20px;
+  margin: 8px 0 8px;
+  /* `.chat-stream` runs 14px under whatever follows it; paint above it, as the
+     composer does, so messages never show through the bar. */
+  position: relative;
+  z-index: 1;
+}
+.needs-you-bar {
+  width: 100%;
+  max-width: 780px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'body actions';
+  align-items: center;
+  gap: 8px 16px;
+  padding: 14px 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-soft);
+  border-radius: var(--radius);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+.needs-you-bar .ask-human-icon {
+  display: none;
+}
+.needs-you-bar .ask-human-body {
+  grid-area: body;
+  padding: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.needs-you-bar .ask-human-why {
+  color: var(--accent-strong);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.needs-you-bar .ask-human-task {
+  color: var(--ink);
+}
+.needs-you-bar .ask-human-actions {
+  grid-area: actions;
+  margin: 0;
+}
+.needs-you-bar .ask-human-done {
+  padding: 6px 14px;
+  background: transparent;
+  border-color: var(--line);
+  color: var(--ink-2);
+}
+.needs-you-bar .ask-human-done.needs-you-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-elevated);
+}
+@media (max-width: 640px) {
+  .needs-you-wrap {
+    padding: 0 12px;
+  }
+  .needs-you-bar {
+    grid-template-columns: 1fr;
+    grid-template-areas: 'body' 'actions';
+  }
+  .needs-you-bar .ask-human-actions {
+    justify-content: flex-end;
+  }
+}
+
+/* Tasks view (spec/14 § Tasks view). */
+
+/* A task: drawn on the chat row's own grid (badge · name · slot), so it sits on
+   the sidebar's one column. Its name is the semibold line; its chats follow,
+   their labels stepped in under the task name. */
+.task-row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  grid-template-rows: minmax(24px, auto);
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 14px;
+  margin: 2px var(--sb-inset-right) 0 var(--sb-inset);
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.task-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-row .row-tools { display: none; gap: 2px; }
+.task-row:hover, .task-row.is-hover { background: var(--bg-soft); }
+.task-row:hover .row-tools, .task-row.is-hover .row-tools { display: inline-flex; }
+.task-row:hover .task-count, .task-row.is-hover .task-count { display: none; }

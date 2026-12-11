@@ -1,0 +1,337 @@
+.folder-popup {
+  /* A centred sheet, not an anchored pop-up: the setup row sits low in a
+     window with a composer under it, and every anchored placement (down, up,
+     measured) ended up a sliver. A fixed sheet has the same room wherever the
+     row is. The Recent list is capped inside the body so the Browse list is
+     always on screen. */
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  width: min(560px, calc(100vw - 32px));
+  height: min(520px, calc(100vh - 32px));
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+.folder-popup > .folder-input {
+  flex: none;
+}
+.folder-popup-body > .folder-section:not(.folder-browser) {
+  flex: none;
+  max-height: 156px;
+  overflow-y: auto;
+}
+.folder-popup-body > .folder-browser {
+  flex: none;
+}
+/* The one scroll region: Recent + Browse lists. The scrollbar is styled so it
+   is always drawn — macOS hides overlay scrollbars until you scroll, which left
+   a fresh-Mac user with no hint that Desktop / Documents were below the fold. */
+.folder-popup-body {
+  flex: 1 1 auto;
+  /* A floor, never zero: with min-height 0 a short window gave the list 0px
+     and the Browse header clipped (round-7 fresh-Mac test). */
+  min-height: 220px;
+  overflow-y: scroll;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.folder-popup-body::-webkit-scrollbar {
+  width: 10px;
+}
+.folder-popup-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.folder-popup-body::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 5px;
+  border: 2px solid var(--bg-elevated);
+}
+/* Pinned action row: New folder / Use this folder are always visible. */
+.folder-popup-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  /* Stays in view even when a short window makes the pop-up itself scroll. */
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-elevated);
+}
+.folder-popup-footer .folder-browser-use {
+  margin-top: 0;
+}
+/* Which side the pop-up opens toward is decided by measurement, not by a fixed
+   guess — see lib/popupPlacement.ts. */
+.place-down {
+  top: calc(100% + 4px);
+}
+.place-up {
+  bottom: calc(100% + 4px);
+}
+/* A titled block within the picker (Recent / Browse / Or type a path). */
+.folder-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.folder-section + .folder-section {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.folder-section-head {
+  margin: 0;
+  padding: 0 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+/* No inner cap: the pop-up itself is the single scroll region (see
+   .folder-popup). Nesting a second scroller here meant the Recent list and the
+   Browse list each scrolled separately inside a pop-up that also scrolled —
+   the same three-scrollbar trap the Tools dialog had. */
+.folder-popup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* Recent-folder row — a SELECT shortcut (one tap starts here). Name + path
+   in a column on the left; a check marks the current selection on the right. */
+.folder-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.folder-option-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* Folder NAME is the primary label (bold ink); the full path is muted
+   secondary text — it must not compete with the name (spec/14 § Sidebar §8). */
+.folder-option-name {
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-option-path {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-option-check {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: var(--text-min);
+}
+.folder-option:hover {
+  background: var(--bg-soft);
+}
+.folder-option.selected {
+  background: var(--accent-tint);
+}
+.folder-option.selected .folder-option-name {
+  color: var(--ink);
+}
+.folder-popup-empty {
+  margin: 0;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  padding: 4px 8px;
+}
+.folder-browser-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.folder-browser-crumb {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 0 8px;
+}
+.folder-browser-crumb-name {
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-browser-up {
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-size: var(--text-min);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 8px;
+}
+.folder-browser-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* Browse row — a DRILL target (opens subfolders, never selects). The trailing
+   chevron signals "go deeper"; it reads distinctly from the SELECT actions. */
+.folder-browser-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.folder-browser-entry:hover {
+  background: var(--bg-soft);
+}
+.folder-browser-entry-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-browser-entry-chevron {
+  flex-shrink: 0;
+  color: var(--ink-3);
+  font-size: 16px;
+  line-height: 1;
+}
+.folder-browser-entry:hover .folder-browser-entry-chevron {
+  color: var(--accent);
+}
+/* SELECT the currently-browsed directory — a filled accent action, visually
+   distinct from the plain drill rows above it. */
+.folder-browser-use {
+  width: 100%;
+  text-align: center;
+  background: var(--accent-tint);
+  color: var(--accent);
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  font-size: var(--text-min);
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 4px;
+}
+.folder-browser-use:hover {
+  background: var(--accent-soft, var(--accent-tint));
+}
+
+.folder-create,
+.folder-browser-new {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  font-size: var(--text-min);
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  word-break: break-all;
+}
+.folder-create {
+  width: 100%;
+  margin-top: 6px;
+}
+.folder-browser-new {
+  width: 100%;
+  margin-top: 4px;
+  text-align: center;
+}
+.folder-create:hover,
+.folder-browser-new:hover {
+  background: var(--accent-tint);
+}
+.folder-create:disabled,
+.folder-browser-new:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.folder-browser-newform {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.folder-browser-newform .folder-input {
+  flex: 1;
+  min-width: 0;
+}
+.folder-browser-newform .folder-browser-new {
+  width: auto;
+  margin-top: 0;
+  padding: 8px 12px;
+}
+
+/* Shared input field — white with a green focus ring (spec/14 § Palette). */
+.folder-input {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font: inherit;
+  font-size: var(--text-min);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  width: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.folder-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* New-chat "no recent folders" empty state: a quiet line, like the picker's
+   other empty notes. Browse sits directly below it. */
+.folder-recent-empty {
+  padding: 10px 8px;
+  text-align: left;
+}
+.folder-recent-empty-title {
+  margin: 0;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}

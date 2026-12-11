@@ -1,0 +1,203 @@
+.editor-rail.fullscreen {
+  background: var(--bg-elevated);
+  border-left: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Diff panel */
+.diff-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.diff-panel-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.diff-panel-tool {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-weight: 500;
+}
+.diff-panel-path {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  color: var(--ink);
+  font-weight: 500;
+}
+.diff-panel > section,
+.diff-panel > .monaco-editor,
+.diff-panel > div:not(.diff-panel-header):not(.diff-panel-actions) {
+  flex: 1;
+  min-height: 0;
+}
+.diff-panel-actions {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.diff-panel-actions [data-testid='diff-deny'] {
+  color: var(--voice);
+  border-color: var(--voice);
+}
+.diff-panel-actions [data-testid='diff-approve'],
+.diff-panel-actions [data-testid='diff-approve-with-edits'] {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+
+/* Yellow per-line edit boxes (group 20 fix #6 — Monaco decorations API). */
+.diff-line-modified {
+  background: var(--diff-line-mod);
+}
+/* Between the meta strip and the footer: the editor and the overlays that
+   cover it while its content loads or fails. */
+.browse-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Redesign: the "Git diff" / "Agent's edits" inline view replaces the plain
+   editor's `<section>` with an extra wrapper div (so it can carry its own
+   testid) — give THAT the same fill treatment the bare `<section>` gets above,
+   since the `>` rule doesn't reach the now-nested Monaco wrapper. */
+.browse-diff-inline {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.browse-diff-inline > section {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Editor overhaul (binary preview): same fill treatment as the Monaco panes
+   above (fills the space between the meta strip and the pane's bottom edge —
+   there is no action footer here, nothing to Save). Centred so a small image
+   isn't stuck in the corner, and capped so a huge one never blows out the
+   rail; `.browse-preview-pdf` fills the space outright the way a viewer is
+   expected to. */
+.browse-binary-preview {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background: var(--bg-elevated);
+}
+.browse-preview-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.browse-preview-pdf {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* Meta strip: basename is the label, its directory is muted context. */
+.browse-meta-dir {
+  color: var(--ink-3);
+}
+/* Document editor (spec/14 § Document editor, step 3 of 3): the three export
+   format buttons read as one group (tight gap) rather than three separate
+   meta-strip controls (the usual 12px). */
+.browse-meta-export-group {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+.browse-content-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--bg-elevated);
+}
+/* Covers the editor the same way the loading skeleton does, so a file that
+   failed to load is never mistaken for an empty one and Monaco is not torn down
+   to say so. */
+.browse-content-error {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  font-size: var(--text-min);
+}
+.browse-content-error-path {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  color: var(--ink-3);
+  word-break: break-all;
+}
+.browse-content-error-msg {
+  color: var(--danger);
+}
+
+/* Job Prompt: Write/Preview tabs and a find bar over the textarea (PromptEditor). */
+.prompt-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.prompt-editor-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.prompt-editor-tabs {
+  display: flex;
+  gap: 4px;
+}
+.prompt-editor-bar button,
+.prompt-editor-find button {
+  font-size: 15px;
+  padding: 2px 10px;
+}
+.prompt-editor-tabs button[aria-selected='true'] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.prompt-editor-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.prompt-editor-find input {
+  flex: 1;
+  min-width: 0;
+}
+.prompt-editor-preview {
+  min-height: 240px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  overflow: auto;
+}

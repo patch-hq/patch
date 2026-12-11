@@ -1,0 +1,64 @@
+/* Toggle switch — the canonical boolean control (spec/14 § Controls). Replaces
+   the old native checkbox. The real <input> is visually hidden; the track+knob
+   render the switch and the label is a static noun. */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 15px;
+  color: var(--ink-2);
+  user-select: none;
+  /* Load-bearing, and not for the switch's own appearance: it makes this label
+     the containing block for the visually-hidden `.toggle-input` below. That
+     input is `position: absolute` with no offsets, so it renders at its static
+     position but is contained — and clipped — by its nearest POSITIONED
+     ancestor. Without this the nearest one was `.three-col`, i.e. OUTSIDE the
+     route's own `overflow: auto` panel, so the input escaped that panel's
+     clipping and added its offset down the page to the document's scrollable
+     height. That is dead scroll below content that has already ended
+     (spec/14 § Layout — the page itself never scrolls). Any future
+     visually-hidden control needs the same containment. */
+  position: relative;
+}
+.toggle-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.toggle-track {
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 0.15s ease;
+}
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s ease;
+}
+.toggle-input:checked + .toggle-track {
+  background: var(--accent);
+}
+.toggle-input:checked + .toggle-track .toggle-knob {
+  transform: translateX(14px);
+}
+.toggle-input:focus-visible + .toggle-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.toggle-input:disabled + .toggle-track {
+  opacity: 0.5;
+  cursor: default;
+}

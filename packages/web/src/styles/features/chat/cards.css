@@ -1,0 +1,771 @@
+/* spec/12 § How a turn ends — the one display of a turn that did not finish.
+   `.past` is the quiet line an earlier attempt or older turn keeps. */
+.turn-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  background: var(--danger-tint);
+}
+.turn-failure.past {
+  margin: 4px 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.turn-failure-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.turn-failure-head {
+  flex: 1;
+  color: var(--danger);
+  font-weight: 600;
+}
+.turn-failure.past .turn-failure-head {
+  flex: none;
+  font-weight: 500;
+}
+.turn-failure-note {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.turn-failure-details summary {
+  cursor: pointer;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.turn-failure-details pre {
+  margin: 6px 0 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+
+
+/* spec/14 § Message links — the Summarise icon next to a link, and the card
+   its summary opens in. */
+.link-preview-wrap {
+  /* Inline, not inline-block: the card inside is a block, and an inline-block
+     lines the link up with the card's last line, leaving the icons above it. */
+  display: inline;
+}
+.link-preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -2px;
+  margin-left: 2px;
+  padding: 1px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.link-preview-toggle:hover,
+.link-preview-toggle[aria-expanded='true'] {
+  color: var(--ink-2);
+  background: var(--accent-soft, #cad9be);
+}
+.link-preview-external {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -2px;
+  margin-left: 2px;
+  padding: 1px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.link-preview-external:hover {
+  color: var(--ink-2);
+  background: var(--accent-soft, #cad9be);
+}
+.link-preview-card {
+  display: block;
+  position: fixed;
+  z-index: 60;
+  width: max-content;
+  max-width: min(480px, calc(100vw - 16px));
+  overflow-y: auto;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  padding: 8px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-soft, #cad9be);
+  border-radius: var(--radius-sm);
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+}
+.link-preview-status {
+  color: var(--ink-3);
+}
+.link-summary-title {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.link-summary-text {
+  display: block;
+  white-space: pre-wrap;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+.link-preview-host {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink-3);
+}
+.permission-command {
+  margin: 6px 0;
+  padding: 8px 10px;
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, monospace);
+  /* spec/14 § Legibility — the floor token, not a hand-picked size: this is the
+     command Tom is being asked to approve, so it is the last thing that should
+     be set smaller than everything else. */
+  font-size: var(--text-min);
+  border: 1px solid var(--border, currentColor);
+  border-radius: 6px;
+}
+
+.permission-buttons {
+  display: flex;
+  gap: 8px;
+}
+.permission-reason {
+  display: flex;
+  gap: 8px;
+}
+.permission-reason input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+}
+.permission-reason button {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.permission-buttons button {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.permission-buttons button:hover {
+  background: var(--bg-soft);
+}
+.permission-buttons button:first-child {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+.permission-buttons button:first-child:hover {
+  background: var(--accent-strong);
+}
+/* spec/02 § Permission mode — the Plan Mode escape hatch sits apart from the
+   ordinary Approve/Deny/Approve-all cluster, on the right, since it isn't
+   answering THIS request the way the others do — it's also changing what
+   happens after. */
+.permission-buttons button.permission-bypass-escape {
+  margin-left: auto;
+}
+.permission-outcome {
+  margin: 6px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.permission-outcome[data-state='ok'] {
+  color: var(--accent-strong);
+}
+@media (max-width: 760px) {
+  .permission-buttons {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .permission-buttons button {
+    width: 100%;
+    min-height: 44px;
+    text-align: left;
+  }
+  .permission-buttons button.permission-bypass-escape {
+    margin-left: 0;
+  }
+}
+/* spec/14 § Main chat panel — Question prompts. The agent's question, not an
+   approval: the question leads and each option carries the trade-off the agent
+   wrote, so the choice is made against what it said rather than a bare label.
+
+   STRUCTURE, NOT FILL. The card used to declare no background at all, so it
+   took `.permission`'s and painted a solid amber slab the width of the
+   transcript — and everything nested in it (the option rows, the header chip,
+   the Other box) was already outlined, so all of it read as garish for sitting
+   ON the orange rather than for anything about the outlines themselves (Tom,
+   Patch Updates: "the ask a question background is garish. just structure it
+   with outlines instaed of horrible orange"). A question is a form to work
+   through, not a yes/no, so it gets the outlined treatment: a recessed panel
+   with the waiting hue reduced to its border and its header chips.
+
+   Elevation does the work of separating the card from its own controls, and it
+   inverts with the theme exactly as the palette does: the transcript is
+   `--bg-elevated`, the card sits BELOW it on `--bg-panel`, and the option rows
+   come back UP to `--bg-elevated`. A tint-vs-tint pairing would have read in
+   one theme and vanished in the other — `--waiting-tint` is a pale amber in
+   light and a near-black brown in dark. Locked by
+   `e2e/question-card-style.spec.ts` in both themes. */
+.question-card {
+  background: var(--bg-panel);
+  /* The countdown ring's anchor. Without it the ring escapes to the nearest
+     positioned ancestor, which is the scrolling transcript. */
+  position: relative;
+}
+/* The countdown ring (spec/14 § Main chat panel — Question prompts). Pinned to
+   the card's top corner rather than placed in the flow: it is a status, not a
+   step in the form, and a question's first line is the thing to read first.
+   The card's own `.permission` padding is what keeps the first header chip
+   clear of it — the ring is small enough to sit beside one. */
+.question-countdown {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+  /* Purely indicative: clicks belong to the options underneath it. */
+  pointer-events: none;
+}
+.question-countdown svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Start the depletion at 12 o'clock and run it clockwise — a ring that began
+     at 3 o'clock reads as an arbitrary arc rather than as time. */
+  transform: rotate(-90deg);
+}
+.question-countdown-track {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 3;
+}
+.question-countdown-fill {
+  fill: none;
+  /* The same amber the card's border and header chips carry: this is the
+     waiting state counting itself out, not a new colour in the transcript. */
+  stroke: var(--waiting);
+  stroke-width: 3;
+  stroke-linecap: round;
+  /* Long enough to glide between the 250ms ticks, short enough that the ring is
+     never showing a figure the clock has already passed. */
+  transition: stroke-dashoffset 250ms linear;
+}
+/* Run out. The ring keeps its shape — an empty circle in the rule colour reads
+   as "this had a timer and it is gone", where hiding it would read as a
+   question that never had one. */
+.question-countdown[data-expired='true'] .question-countdown-fill {
+  stroke: var(--line);
+}
+/* A question this app could not read is a dead end whose only way out is Cancel. */
+.question-card-broken [role='alert'] {
+  color: var(--danger);
+}
+.question-block + .question-block {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.question-header {
+  display: inline-block;
+  font-family:
+    'Figtree Variable',
+    'Inter Variable',
+    -apple-system,
+    system-ui,
+    sans-serif;
+  font-size: var(--text-min);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  /* The one place the amber is still a fill: a chip this small is the accent
+     detail the card's outline leaves room for, and it labels the question
+     rather than shouting over it. */
+  color: var(--waiting);
+  background: var(--waiting-tint);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+.question-text {
+  margin: 6px 0 10px;
+  font-weight: 600;
+}
+.question-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.question-option {
+  /* A ROW, not a column: the leading selection indicator sits beside a column
+     holding the label and the trade-off beneath it. Laid out properly rather
+     than by absolutely positioning a mark over the padding, so a long label
+     wraps against the text column's edge and never under its own indicator. */
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  /* Up off the card, and outlined in the plain rule rather than the waiting
+     tint: the tint is invisible against the dark card, and the row has to read
+     as a control you can press whichever theme is on. */
+  background: var(--bg-elevated);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  cursor: pointer;
+  /* A div, not a button, so the label and trade-off can be drag-selected. */
+  user-select: text;
+}
+.question-option[aria-disabled='true'] {
+  cursor: default;
+}
+/* Hover borrows the card's own hue, so the amber stays meaningful — it marks
+   the row you are about to answer with. Explicitly NOT the picked row: a
+   pseudo-class outranks a plain class, so without `:not(.selected)` hovering
+   your own answer repaints the accent ring amber and the selection appears to
+   come undone under the cursor. */
+.question-option:hover:not([aria-disabled='true']):not(.selected) {
+  border-color: var(--waiting);
+}
+.question-option.selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  /* Chosen is a state worth more than a border colour, now that the row is no
+     longer the only unfilled thing on an orange card. */
+  background: var(--accent-tint);
+}
+/* The card is answered by keyboard as much as by mouse (spec/14 § Main chat
+   panel — Question prompts): ↑/↓ walk a question's options without choosing
+   any of them, so where the cursor is has to be visible on its own, distinctly
+   from `.selected`'s inset accent ring. */
+.question-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.question-option-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  /* A flex item's min-width is auto, so without this a long unbroken word in a
+     description would push the row wider than the card instead of wrapping. */
+  min-width: 0;
+}
+/* How many answers this question takes, said without words (spec/14 § Main chat
+   panel — Question prompts; Tom, App Updates: "patch multi select for questions
+   is not clear"). A `multiSelect` question drew exactly like a single-select
+   one — the mode lived only in `role` and in the toggle logic, so the first
+   pick was the whole answer to a question that wanted several. A square with a
+   tick versus a circle with a dot is the universal signal for many versus one,
+   and it also makes the current selection legible at a glance instead of
+   resting on a border colour alone. Decoration: `aria-hidden`, with the real
+   state on the button's own `aria-checked`. */
+.question-indicator {
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  /* Optically centred on the label's cap height, not on the whole row — the row
+     is as tall as its description, and a vertically centred mark would float
+     beside the wrong line. */
+  margin-top: 2px;
+  border: 1px solid var(--ink-3);
+  background: transparent;
+}
+/* The whole distinction, in one pair of rules: round for one-of, square for
+   many-of. */
+.question-indicator-radio {
+  border-radius: 50%;
+}
+.question-indicator-check {
+  border-radius: calc(var(--radius-sm) / 2);
+}
+/* Picked takes the accent the row's own ring already wears — but each mode
+   keeps the form its control has everywhere else, because that form is the
+   whole message. A radio is a hollow circle with a FILLED dot; a checkbox is a
+   filled box with a tick knocked out of it. Inverting either (a filled circle
+   with a hollow centre) still reads as "on", but it stops reading as the
+   familiar control and takes the wordless "one of these / several of these"
+   with it. */
+.question-option.selected .question-indicator {
+  border-color: var(--accent);
+}
+.question-option.selected .question-indicator-radio::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.question-option.selected .question-indicator-check {
+  background: var(--accent);
+}
+/* A tick, drawn as two borders of an empty box rotated onto their corner. It is
+   painted in `--bg-elevated` — the option row's own surface — so it is
+   white-on-green in light and dark-on-green in dark, inverting with the theme
+   rather than being a hardcoded white that disappears one way round (spec/14
+   § Theming: no component hardcodes a colour). */
+.question-option.selected .question-indicator-check::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--bg-elevated);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.question-option-label {
+  font-weight: 600;
+}
+.question-option-desc {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.question-other-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  /* The option rows' surface, not a hardcoded `#fff` behind an undefined
+     token — that painted a white slab on the dark card (spec/14 § Theming: no
+     component hardcodes a colour). */
+  background: var(--bg-elevated);
+  color: inherit;
+  /* This is a <textarea> so `↵` can put a real newline in a longer free-text
+     answer (spec/14 § Main chat panel — Question prompts). A textarea does NOT
+     inherit the page font (its UA default is monospace), draws as a multi-row
+     box, and carries a drag handle — so it is pinned back to the single-line
+     field it replaced: `font: inherit` + `display: block` (kills the inline
+     baseline gap), `rows={1}` for the base height, and `field-sizing: content`
+     to grow with the typed lines instead of a manual resize handle — the same
+     auto-grow the composer uses (.composer-input). Capped so a long answer
+     scrolls internally rather than pushing the card's buttons off-screen. */
+  display: block;
+  font: inherit;
+  line-height: 1.4;
+  field-sizing: content;
+  resize: none;
+  max-height: 160px;
+}
+/* The read-only counterpart to `.question-other-input` — a resolved card's
+   free-text answer, drawn as plain text since there is no editable box left
+   to show it in (spec/14 § Main chat panel — Question prompts: an answered
+   card "already shows the questions, the options, the selections and the
+   outcome"). Same box treatment as the live textarea so the answer doesn't
+   visually jump when the card settles, minus the interactive affordances. */
+.question-other-answer {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  margin: 0 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: inherit;
+  white-space: pre-wrap;
+}
+.question-card .permission-buttons button[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* The send chord drawn on the Send answer button (spec/14 § Main chat panel —
+   Question prompts). The `Other` box is the one field in the app where `↵` does
+   not send, so the control that does names the keys that do. It is an
+   affordance ON the control, not a line of explanatory copy: it is set back
+   from the label by being smaller and monospace (as every chord in the app is
+   drawn — .kbd-hint), NOT by being faded. `--on-accent` on `--accent` clears
+   4.5:1 with nothing to spare, so any opacity under 1 composites the chord
+   straight through the AA floor — and a send key too pale to read is the same
+   bug as no send key at all. It takes the button's own ink, so it inverts with
+   the theme along with `--on-accent`. */
+.question-submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* In-app zoomable image viewer (spec/14 § Composer). Full-screen overlay; the
+   image zooms/pans in place — the app is never navigated away from. */
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.82);
+  overflow: hidden;
+  touch-action: none;
+}
+.lightbox-img {
+  max-width: 92vw;
+  max-height: 92vh;
+  object-fit: contain;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+  will-change: transform;
+}
+.lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1001;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  cursor: pointer;
+}
+.lightbox-copy {
+  right: 64px;
+}
+.lightbox-download {
+  right: 112px;
+}
+.lightbox-close:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+.kbd-hint {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 22px;
+  line-height: 20px;
+  padding: 0 5px;
+  margin-left: 10px;
+  text-align: center;
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.8;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+@media (max-width: 760px), (hover: none) {
+  .kbd-hint {
+    display: none;
+  }
+}
+/* Group 20 fix #4: design lifted from design/web-hi-fi-editor.html. */
+
+.editor-rail {
+  flex-shrink: 0;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--line);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The original code/message kept under a humanised sentence (`@patch/wire` error-copy),
+   wherever one is shown. Collapsed by default: the sentence is what is read. */
+.error-detail > summary {
+  cursor: pointer;
+  font-size: max(0.85em, var(--text-min));
+  color: var(--ink-2);
+  list-style: none;
+}
+.error-detail > summary::-webkit-details-marker {
+  display: none;
+}
+.error-detail > summary::before {
+  content: '▸ ';
+}
+.error-detail[open] > summary::before {
+  content: '▾ ';
+}
+.error-detail > code {
+  display: block;
+  margin-top: 4px;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: max(0.8em, var(--text-min));
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* spec/14 § Main chat panel — Action requests: a patch_ask_human call drawn as
+   a card, so the task's links and codes can be acted on without expanding. */
+.ask-human-card {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  background: var(--accent-tint);
+  border: 1px solid var(--accent-soft);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--ink);
+}
+.ask-human-icon {
+  flex: none;
+  margin-top: 5px;
+  color: var(--accent-strong);
+}
+.ask-human-body {
+  min-width: 0;
+  padding-bottom: 2px;
+}
+.ask-human-task,
+.ask-human-why {
+  margin: 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask-human-why {
+  color: var(--ink-3);
+}
+.ask-human-link {
+  color: var(--accent);
+}
+.ask-human-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.ask-human-done {
+  flex: none;
+  font: inherit;
+  color: var(--accent-strong);
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 2px 12px;
+  cursor: pointer;
+}
+.ask-human-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  color: var(--accent-strong);
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  cursor: pointer;
+}
+.ask-human-code code {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+}
+
+/* A message exchanged with another agent (AgentMessageCard): "Sent to <chat>"
+   or "From <chat>", the text, and the chat's name opening it. One neutral card
+   for both directions — the label says which way it went. */
+.agent-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  font-family:
+    'Figtree Variable',
+    'Inter Variable',
+    -apple-system,
+    system-ui,
+    sans-serif;
+  color: var(--ink);
+  min-width: 0;
+}
+.agent-msg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  font-size: var(--text-min);
+  min-width: 0;
+}
+.agent-msg-label {
+  color: var(--ink-3);
+  flex: none;
+}
+.agent-msg-name {
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-msg-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-strong);
+  cursor: pointer;
+}
+.agent-msg-link:hover {
+  text-decoration: underline;
+}
+.agent-msg-link svg {
+  flex: none;
+}
+.agent-msg-status {
+  margin-left: auto;
+  flex: none;
+  color: var(--ink-3);
+}
+.agent-msg-text {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.agent-msg-text > :first-child {
+  margin-top: 0;
+}
+.agent-msg-text > :last-child {
+  margin-bottom: 0;
+}

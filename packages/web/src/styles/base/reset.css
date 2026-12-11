@@ -1,0 +1,82 @@
+* {
+  box-sizing: border-box;
+}
+
+/* Global scrollbar (todo "swap the thick scroll bars for the more elegant one
+   without borders and its own width"): thin, borderless, theme-coloured thumb
+   on a transparent track everywhere a native scroll container exists — no
+   per-component override needed. `scrollbar-width`/`scrollbar-color` cover
+   Firefox; `::-webkit-scrollbar*` covers Chromium/Safari/Android WebView
+   (Electron desktop + the phone). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink-faint) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: var(--scrollbar-w);
+  height: var(--scrollbar-w);
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--ink-faint);
+  border: none;
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ink-3);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  /* DESKTOP-REVIEW B3: Figtree reads warmer/rounder than Inter for the
+     transcript body; Inter kept as the metrics-compatible fallback. */
+  font-family:
+    'Figtree Variable',
+    'Inter Variable',
+    -apple-system,
+    system-ui,
+    sans-serif;
+  background: var(--bg-app);
+  color: var(--ink);
+  /* todo "font too small": base bumped 16px → 17px — the transcript read small. Secondary/metadata text still floors at --text-min. */
+  font-size: 17px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The editor rail popped out into its own window (`/chats/:id/editor-window`,
+   spec/14 § Editor — popout window). A header naming the chat, then the rail
+   filling everything below it. The rail's own inline width (a docked-layout
+   fraction of a shared three-column window, driven by `editorWidth`) means
+   nothing here — there is no sidebar or chat column to leave room for — so it
+   is capped at 100% same as `.sidebar-window .sb` above. `!important` beats
+   the inline `style={{ width: editorWidth }}` EditorRail sets for its normal
+   docked home. */
+.editor-window {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-panel);
+}
+.editor-window .editor-rail {
+  border-left: 0;
+  flex: 1;
+  min-height: 0;
+}

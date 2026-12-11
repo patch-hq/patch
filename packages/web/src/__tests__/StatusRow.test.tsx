@@ -3,12 +3,11 @@
 // count is a pill button with a chevron that opens and closes it.
 
 import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss } from '../styles/readAppCss.js';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { StatusPill, StatusRow } from '../components/StatusRow.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCss();
 
 describe('StatusRow', () => {
   it('draws icon, label, content, meta and action in that order', () => {

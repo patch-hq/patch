@@ -69,7 +69,7 @@ describe('useTheme — follows the OS colour scheme', () => {
 // that names the same colour on both surfaces is locked, in BOTH schemes.
 describe('palette parity with web', () => {
   const css = readFileSync(
-    resolve(import.meta.dirname, '../../../packages/web/src/index.css'),
+    resolve(import.meta.dirname, '../../../packages/web/src/styles/tokens.css'),
     'utf8',
   );
 

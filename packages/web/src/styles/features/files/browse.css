@@ -1,0 +1,856 @@
+/* Every button in an editor-rail action footer. `.browse-actions` (the file
+   editor's Save) is in this selector because it was NOT: the two footers share
+   their layout rule below but only the diff one styled its buttons, so the
+   Save button fell through to the preflight reset — no background, no border,
+   no padding, a default cursor — and read as a run of body text that happened
+   to be clickable (Tom, App Updates: "patch save button is not a real button").
+   A button in this app is never left to the UA. */
+.browse-actions button,
+.diff-panel-actions button {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: var(--text-min);
+  font-weight: 500;
+}
+/* Hover is scoped to `.browse-actions` alone: the diff footer's Approve/Deny
+   below carry their own fills, and a shared hover would outrank them. */
+.browse-actions button:hover:not(:disabled) {
+  background: var(--bg-soft);
+}
+.browse-actions button:disabled,
+.diff-panel-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* The app's focus ring on every control that commits something (spec/14
+   § Controls). Each of these is a real `<button>` and so was already a tab
+   stop, but with no ring of its own the cursor was invisible on it — reachable
+   by keyboard and impossible to see. One rule rather than one per control, so a
+   new save control joins by name instead of re-deriving the treatment. */
+.browse-actions button:focus-visible,
+.diff-panel-actions button:focus-visible,
+.msg-edit-save:focus-visible,
+.primary-btn:focus-visible,
+.secondary-btn:focus-visible,
+.danger-btn:focus-visible,
+.set-btn:focus-visible,
+.set-nav button:focus-visible,
+.model-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Browse / file tree */
+.browse-panel {
+  display: grid;
+  /* spec/14 § File browser: tree ~280px. Two G2-d5 constraints on the columns:
+     1. The content column uses `minmax(0, 1fr)` (NOT bare `1fr`): a grid
+        track's implicit `min-width: auto` lets it grow to its content's
+        intrinsic width, and Monaco reports a wide intrinsic width — that pushed
+        the editor past the rail and off-screen. `minmax(0, …)` lets the track
+        shrink below content so the editor is clamped to the rail.
+     2. The tree column is `minmax(0, 280px)` (NOT a fixed `280px`) and the
+        editor column has a `minmax(220px, 1fr)` floor: a fixed 280px tree in a
+        380px-default rail left the editor only ~100px — too narrow for the file
+        content, which then clipped with no scrollbar. The editor's 220px
+        minimum forces the tree to shrink first when the rail is narrow, so the
+        editor stays usable (and Monaco shows its own horizontal scrollbar for
+        anything wider than that). */
+  grid-template-columns: minmax(0, 280px) minmax(220px, 1fr);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.browse-tree {
+  border-right: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  overflow-y: auto;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  padding: 8px 0;
+}
+.browse-tree .tree-row {
+  display: flex;
+  align-items: baseline;
+  width: calc(100% - 16px);
+  margin: 0 8px;
+  padding: 4px 8px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-min);
+}
+.browse-tree .tree-row:hover {
+  background: var(--bg-soft);
+}
+.browse-tree .tree-row.tree-up {
+  color: var(--ink-3);
+}
+.browse-tree .tree-row.tree-dir {
+  /* spec/14 § File browser: folders bold. */
+  font-weight: 700;
+}
+/* G3-9: green pending-changes dot rendered as an explicit element so it's
+   data-driven (only present when the file has a recent agent edit or unsaved
+   tweak), not a CSS pseudo on every dirty row. */
+.browse-tree .tree-row .pending-dot {
+  color: var(--git-pending);
+  margin-right: 4px;
+  font-size: var(--text-min);
+  line-height: 1;
+}
+.browse-editor {
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  /* "File browser: editor does not fill pane." In the flex-row `.browse-panel`
+     the editor column must GROW to take all width the tree doesn't (and reclaim
+     the freed width when the tree collapses) — without `flex: 1` it sat at its
+     intrinsic content width and left an empty gap. */
+  flex: 1;
+  /* G2-d5: allow the column to shrink below the editor's intrinsic width and
+     clip any overflow inside the rail rather than spilling past the viewport.
+     Monaco re-measures to this clamped width via its ResizeObserver. */
+  min-height: 0;
+  overflow: hidden;
+  /* The editor keeps a floor and the TREE yields first (todo — "Files opens an
+     editor too narrow to read the file"). The old grid `minmax(220px, 1fr)`
+     guarantee was silently lost when this panel became a flex row for the
+     drag-divider, leaving the tree's fixed `flex: 0 0 280px` to eat a narrow
+     rail whole. `min(…%)` keeps the floor meaningful at any rail width instead
+     of over-constraining a genuinely narrow one. */
+  min-width: min(260px, 55%);
+}
+/* Paired with the floor above: the tree must be ABLE to give up space. Its
+   width is state-driven (`flex-basis`), so without a shrink factor flex would
+   hold it at 280px and push the editor below its minimum. */
+.browse-tree {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.browse-panel > .browse-tree:not(.collapsed) {
+  padding-top: 0;
+}
+.browse-editor .monaco-editor,
+.browse-editor section,
+.browse-editor > div {
+  max-width: 100%;
+}
+/* The Monaco wrapper (`<section>`) must fill the vertical space left between the
+   meta strip and the action footer, not sit at its intrinsic height. */
+.browse-editor > section,
+.browse-body > section {
+  flex: 1;
+  min-height: 0;
+}
+/* The Files page's editor column before a file is picked. Centred and
+   muted like the other empty panes; unstyled, the sentence sat jammed into
+   the column's top-left corner against the tree divider. */
+.files-page-placeholder {
+  align-items: center;
+  justify-content: center;
+  padding: 24px 0;
+  text-align: center;
+  color: var(--ink-3);
+  /* Nothing to edit here, so in a narrow pane this gives way, not the tree. */
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* G3-12: file-browser meta strip with the Git diff / Agent's edits toggles. */
+.browse-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--text-min);
+  /* G2-d5: the Git diff / Agent's edits toggles must wrap within the (often
+     narrow) editor column instead of spilling past the rail and viewport. */
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.browse-meta-path {
+  color: var(--ink-3);
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  margin-right: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.browse-meta button {
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+.browse-actions,
+.diff-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line-soft);
+  justify-content: flex-end;
+  /* G2-d5: keep the action row inside the rail when it is narrow. */
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* Empty / loading placeholders */
+.editor-empty,
+.editor-loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-3);
+  padding: 24px;
+  font-size: var(--text-min);
+  text-align: center;
+}
+
+/* File search modal (⌘P) */
+.file-search-modal {
+  position: absolute;
+  top: 64px;
+  right: 24px;
+  width: 420px;
+  max-height: 60vh;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.file-search-modal input {
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  padding: 10px 14px;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  outline: none;
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+.file-search-modal ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+}
+.file-search-modal li button {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  padding: 6px 14px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.file-search-modal li button:hover {
+  background: var(--bg-soft);
+}
+.file-search-modal .fs-name {
+  color: var(--ink);
+  font-weight: 500;
+}
+.file-search-modal .fs-path {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.browse-panel {
+  /* Was a CSS grid; now a flex row so the tree width is driven by state and a
+     drag-resizable ColumnDivider can sit between the tree and the editor. */
+  display: flex;
+  flex-direction: row;
+}
+.browse-tree-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* Same height as the editor's meta strip beside it, so the two rules line up. */
+  min-height: 35px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  margin-bottom: 4px;
+}
+.browse-tree-toggle,
+.browse-tree-expand {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+  padding: 4px;
+}
+.browse-tree-toggle:hover,
+.browse-tree-expand:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+/* Collapsed: a thin rail holding just the expand affordance. */
+.browse-tree.collapsed {
+  flex: 0 0 34px;
+  width: 34px;
+  padding: 8px 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  border-right: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   File-browser redesign (todo: "browse is a mess") — spec/14 § File browser.
+   A hierarchical expand/collapse tree, an in-place filter, sorted rows with
+   lucide glyphs, an active row, and explicit empty states. Editor overhaul:
+   the breadcrumb (and the one-directory-at-a-time navigation it drove) is
+   gone — a directory expands inline instead of navigating away.
+   ========================================================================== */
+
+/* In-place filter (now narrows the WHOLE tree — ⌘P remains project-wide). */
+.browse-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 8px 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  color: var(--ink-3);
+}
+.browse-filter-row:focus-within {
+  border-color: var(--accent);
+}
+input.browse-filter {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-min);
+}
+
+.browse-tree-list {
+  display: flex;
+  flex-direction: column;
+}
+.browse-tree-empty {
+  padding: 12px 14px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+
+/* Rows: icon + name on one baseline; the pending dot trails the name so the
+   left edge of every row lines up (it used to shove the name sideways). */
+.browse-tree .tree-row {
+  align-items: center;
+  gap: 6px;
+}
+.browse-tree .tree-row .tree-icon {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+}
+.browse-tree .tree-row.tree-dir .tree-icon {
+  color: var(--accent);
+}
+.browse-tree .tree-row .tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Editor overhaul (hierarchical tree): the expand/collapse indicator. Files
+   get a same-size spacer instead (no chevron) so every row's icon+name lines
+   up regardless of type or depth — a directory row is not offset from a file
+   row beside it. */
+.browse-tree .tree-row .tree-chevron,
+.browse-tree .tree-row .tree-chevron-spacer {
+  flex: 0 0 12px;
+  width: 12px;
+  color: var(--ink-3);
+}
+/* Editor overhaul (inline create): the row's name swapped for an editable
+   field — same footprint as `.tree-name` so the row doesn't reflow. */
+.browse-tree .tree-row .tree-name-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font: inherit;
+  font-size: inherit;
+  padding: 0 4px;
+  outline: none;
+}
+.browse-tree .tree-row .pending-dot {
+  margin-right: 0;
+  margin-left: 4px;
+}
+/* Each row carries its own actions button, revealed on hover or keyboard
+   focus. It sits over the row's right edge rather than inside it: a button
+   nested in a button is invalid markup. Right-clicking the row opens the same
+   menu, so the visible control is the discoverable half of one affordance. */
+.browse-tree .tree-row-wrap {
+  position: relative;
+}
+.browse-tree .tree-row-wrap .tree-row {
+  padding-right: 26px;
+}
+.browse-tree .tree-row-actions {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  opacity: 0;
+}
+.browse-tree .tree-row-wrap:hover .tree-row-actions,
+.browse-tree .tree-row-wrap:focus-within .tree-row-actions {
+  opacity: 1;
+}
+.browse-tree .tree-row-actions:hover {
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+
+/* The file the editor is showing. */
+.browse-tree .tree-row.active {
+  background: var(--bg-soft);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.browse-meta-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+.browse-meta button.browse-meta-btn {
+  flex: 0 0 auto;
+  text-decoration: none;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.browse-meta button.browse-meta-btn:hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+/* Redesign: "Git diff" / "Agent's edits" are TOGGLES now, not links to a
+   separate screen — the pressed one reads like the app's other pressed
+   controls (`aria-pressed`, not a CSS-only convention). */
+.browse-meta button.browse-meta-btn[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-elevated);
+}
+/* Greyed out (not merely explained after a click) when there is nothing to
+   diff — Tom: "SKILL.md is unchanged since HEAD — instead just grey out that
+   button if there's no diff, instead of allowing to open it." */
+.browse-meta button.browse-meta-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  text-decoration: none;
+}
+/* Keep the meta strip on ONE line: the path truncates from its directory side
+   (the basename always stays, full path on hover) instead of pushing the diff
+   buttons onto a second row. No auto margin — in a wrapping flex row an auto
+   margin eats the free space and forces the buttons to wrap. */
+.browse-meta {
+  /* Supersedes the older G2-d5 `flex-wrap: wrap`: flex wraps BEFORE it shrinks,
+     so a long path bumped the diff buttons onto their own row even with room to
+     spare. Nothing can spill now — the path truncates instead. */
+  flex-wrap: nowrap;
+}
+.browse-meta .browse-meta-path {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.browse-meta .browse-meta-dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.browse-meta .browse-meta-name {
+  flex: 0 0 auto;
+}
+
+/* The editor's placeholder COVERS the pane instead of replacing the editor:
+   unmounting Monaco per file switch is the slow path, and the meta strip has to
+   stay legible so the file being loaded is still named. `.browse-editor` is the
+   positioning context; the meta strip sits above the cover. */
+.browse-editor {
+  position: relative;
+}
+.browse-tree-error {
+  padding: 12px 14px;
+  color: var(--danger);
+  font-size: var(--text-min);
+  word-break: break-word;
+}
+.browse-meta {
+  position: relative;
+  z-index: 2;
+}
+/* A file editor in a narrow tab: the meta strip holds up to nine controls that
+   cannot shrink, so on one line they were clipped off the right edge. Below a
+   column width of 520px the path takes its own row and the controls wrap under
+   it. Sized to the editor column, not the viewport, because the rail and tabs
+   are resizable. */
+.browse-editor {
+  container-type: inline-size;
+}
+@container (max-width: 520px) {
+  .browse-meta {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .browse-meta .browse-meta-path {
+    flex: 1 1 100%;
+  }
+}
+
+/* Host files tab (spec/14 § File browser — open anywhere, climb to /, Places,
+   host-wide ⌘P, ⌘⇧F): breadcrumb, Places menu, search panel. */
+.browse-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.browse-breadcrumb-crumb {
+  padding: 1px 4px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.browse-breadcrumb-crumb:hover {
+  background: var(--bg-soft);
+  color: var(--accent-strong);
+}
+.browse-breadcrumb-current {
+  padding: 1px 4px;
+  color: var(--ink);
+}
+/* A single long folder name wraps inside the tree column instead of widening it. */
+.browse-breadcrumb-crumb,
+.browse-breadcrumb-current {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.browse-hidden-toggle {
+  padding: 2px 8px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.browse-hidden-toggle:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.browse-places {
+  position: relative;
+  margin-left: auto;
+}
+.browse-places-toggle:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.browse-places-toggle {
+  padding: 2px 8px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.browse-places-menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.browse-places-item {
+  padding: 5px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: var(--text-min);
+  text-align: left;
+  cursor: pointer;
+}
+.browse-places-item:hover {
+  background: var(--bg-soft);
+}
+.browse-places-empty {
+  padding: 6px 8px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.browse-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 10px;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-min);
+  text-align: left;
+  cursor: pointer;
+}
+.browse-row:hover:not(:disabled) {
+  background: var(--bg-soft);
+}
+.browse-row:disabled {
+  color: var(--ink-faint);
+  cursor: default;
+}
+.browse-meta button.browse-meta-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 6px;
+}
+.host-search-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.host-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  color: var(--ink-3);
+}
+.host-search-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-min);
+  outline: none;
+}
+.host-search-bar input:focus {
+  border-color: var(--accent);
+}
+.host-search-btn {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.host-search-btn:hover {
+  background: var(--bg-soft);
+}
+.host-search-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.host-search-close:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.host-search-results {
+  max-height: 40%;
+  overflow: auto;
+}
+.host-search-file {
+  display: flex;
+  flex-direction: column;
+}
+.host-search-file-path {
+  padding: 4px 10px;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+}
+.host-search-match {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 10px 2px 20px;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font-size: var(--text-min);
+  text-align: left;
+  cursor: pointer;
+}
+.host-search-match:hover {
+  background: var(--bg-soft);
+}
+.host-search-line {
+  color: var(--ink-3);
+}
+.host-search-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.host-search-empty,
+.host-search-truncated,
+.file-search-empty,
+.file-search-hint {
+  padding: 6px 10px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.host-search-error {
+  padding: 6px 10px;
+  color: var(--danger);
+  font-size: var(--text-min);
+}
+.file-search-section {
+  padding: 4px 10px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+
+/* An artifact open as a tab */
+.artifact-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elevated);
+}
+.artifact-pane-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.artifact-pane-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.artifact-pane-btn:hover:not(:disabled) {
+  background: var(--bg-soft);
+}
+.artifact-pane-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.artifact-pane-address {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.artifact-pane-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artifact-pane-file {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artifact-pane-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  min-height: 0;
+  background: var(--bg-soft);
+}

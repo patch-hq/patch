@@ -1,0 +1,70 @@
+// Test-only: the app stylesheet as the browser receives it, for the tests that
+// scan CSS source. `index.css` is a manifest of `@import './styles/…'` lines;
+// this inlines them in order, so a scan sees every rule in cascade order.
+// Never imported by app code (it reads the disk).
+
+import { readFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const ENTRY = resolve(SRC, 'index.css');
+const LOCAL_IMPORT = /^@import '(\.\/[^']+\.css)';$/;
+
+interface Segment {
+  file: string;
+  firstLine: number;
+  lineCount: number;
+}
+
+function inline(file: string, out: string[], segments: Segment[]): void {
+  const lines = readFileSync(file, 'utf8').split('\n');
+  let run: string[] = [];
+  const flush = (): void => {
+    if (run.length === 0) return;
+    segments.push({ file, firstLine: out.length, lineCount: run.length });
+    out.push(...run);
+    run = [];
+  };
+  for (const line of lines) {
+    const m = LOCAL_IMPORT.exec(line.trim());
+    if (m === null) {
+      run.push(line);
+      continue;
+    }
+    flush();
+    inline(resolve(dirname(file), m[1] as string), out, segments);
+  }
+  flush();
+}
+
+function build(): { css: string; segments: Segment[] } {
+  const out: string[] = [];
+  const segments: Segment[] = [];
+  inline(ENTRY, out, segments);
+  return { css: out.join('\n'), segments };
+}
+
+let cached: ReturnType<typeof build> | null = null;
+
+/** Every rule of the app stylesheet, in cascade order. */
+export function readAppCss(): string {
+  cached ??= build();
+  return cached.css;
+}
+
+/** `styles/x.css:12` for a 0-based line index into `readAppCss()`. */
+export function sourceOf(lineIndex: number): string {
+  cached ??= build();
+  for (const s of cached.segments) {
+    if (lineIndex >= s.firstLine && lineIndex < s.firstLine + s.lineCount) {
+      return `${relative(SRC, s.file)}:${lineIndex - s.firstLine + 1}`;
+    }
+  }
+  return `<line ${lineIndex + 1}>`;
+}
+
+/** One stylesheet under `src/styles/`, e.g. `features/files/terminal.css`. */
+export function readStylesheet(path: string): string {
+  return readFileSync(resolve(SRC, 'styles', path), 'utf8');
+}

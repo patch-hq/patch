@@ -1,0 +1,169 @@
+.menubar-popover {
+  width: 360px;
+  height: 480px;
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-min);
+}
+/* Deliberately stripped: NO connection-state header, no section labels,
+ * no "Open patch" link (spec/14 ## Menu bar surface). The popover opens
+ * straight into the Manager row. */
+.menubar-popover {
+  padding-top: 6px;
+}
+/* .menubar-recent also carries the .menubar-row class; the later .menubar-row
+ * grid rule would otherwise win (equal specificity, defined further down) and
+ * squash the row-open button into the 18px badge column. Use a compound
+ * selector for higher specificity and force the flex layout — a recent row is
+ * row-open (flex:1) + a trailing mic-btn. */
+.menubar-row.menubar-recent {
+  display: flex;
+  grid-template-columns: none;
+  align-items: center;
+  gap: 0;
+  padding: 0 8px;
+}
+.menubar-recent:hover .menubar-mic-btn {
+  /* hover-revealed mic-btn (spec/14) */
+  opacity: 1;
+}
+.menubar-row-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  background: transparent;
+  border: 0;
+  padding: 9px 6px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.menubar-row-open:hover {
+  background: var(--bg-soft);
+}
+.menubar-mic-btn {
+  opacity: 0;
+  transition: opacity 0.12s;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-soft);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.menubar-row {
+  background: transparent;
+  border: 0;
+  display: grid;
+  grid-template-columns: 18px 1fr auto auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 9px 14px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  width: 100%;
+}
+.menubar-row.manager {
+  grid-template-columns: 1fr auto;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.menubar-row.manager .menubar-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+.menubar-row:hover {
+  background: var(--bg-soft);
+}
+.menubar-status.badge {
+  width: 8px;
+  height: 8px;
+}
+.menubar-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.menubar-name {
+  font-size: var(--text-min);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menubar-preview {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menubar-when {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.menubar-tools {
+  display: inline-flex;
+  gap: 4px;
+}
+.menubar-tool {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-soft);
+  color: var(--ink-3);
+}
+.menubar-divider {
+  height: 1px;
+  background: var(--line-soft);
+  margin: 8px 0;
+}
+.menubar-input-wrap {
+  margin-top: auto;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+}
+.menubar-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 10px 8px 12px;
+}
+.menubar-input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+.menubar-send {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--bg-elevated);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}

@@ -1,0 +1,712 @@
+/* spec/14 § Sidebar §8, § New windows — `.new-chat-fab` and its caret, one
+   segmented button with a hairline seam; the caret opens the dropdown. */
+.new-chat-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  flex-shrink: 0;
+  /* No bottom margin — one gap per seam (see `.sb`). */
+  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
+}
+.new-chat-row .new-chat-fab {
+  flex: 1;
+  margin: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.new-chat-split-toggle {
+  flex-shrink: 0;
+  width: 38px;
+  border: 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--ink);
+  color: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.new-chat-split-toggle:hover {
+  opacity: 0.85;
+}
+.new-chat-split-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 200px;
+  padding: 4px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.new-chat-split-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.new-chat-split-item:hover {
+  background: var(--hover, rgba(127, 127, 127, 0.15));
+}
+
+.new-chat-fab {
+  flex: 1;
+  margin: 0;
+}
+
+.new-chat-fab {
+  /* Leads the fixed top band, directly under the brand row (spec/14 § Sidebar
+     §8). Never shrinks — the chat list is the only band that yields. Its
+     shortcut is tooltip-only (spec/14 § Discoverability) — no chord tag. */
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 10px 8px 2px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--bg-elevated);
+  border: 0;
+  font-weight: 500;
+  cursor: pointer;
+}
+.chat-drop-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  opacity: 0.94;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  pointer-events: none;
+}
+/* Far-left zone: Back / Forward alone. The ZONE carries the `1 1 0` share
+   that keeps the title optically centred, so the nav controls sit inside it
+   rather than beside it — a fourth flex child would drag the title off
+   centre by its own half-width. */
+.chat-head-left {
+  flex: 1 1 0;
+  /* No explicit floor: this zone now holds only Back/Forward (the folder/host
+     crumb moved under the title), so the default flex-item floor — the nav
+     control's own min-content size, which `.nav-history`'s `flex-shrink: 0`
+     already protects — is the right one. A larger floor here would claim
+     width `.chat-head-actions` needs for its own equal `1 1 0` share, at
+     narrow viewports squeezing it to zero. */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* NOT `overflow: hidden`: this zone only ever holds `.nav-history` (the
+     crumb that once lived here, and needed the clip for its ellipsis, moved
+     under the title). With it, `.nav-history`'s own -12px pull-back (below)
+     poked 12px of the Back button out of this box's left edge and that
+     overflow got clipped off — Todoist, "patch left back arrow is clipped".
+     Nothing here still needs clipping, so the fix is to stop clipping it. */
+  overflow: visible;
+}
+/* New-chat setup row (spec/14 §8 § New-chat setup row): the project (folder)
+   picker + model selector sit INSIDE the chat window, under the "New chat"
+   empty state — not in the header. Overflow stays visible so the picker's
+   absolutely-positioned dropdown isn't clipped. */
+.new-chat-intro {
+  /* `0 0 auto` + a safe centre: when the setup and usage are taller than the
+     panel the block grows and the stream scrolls to its end, instead of the
+     foot (usage) being clipped behind the composer. */
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 12px;
+}
+/* On a window too short for the drawing AND the setup AND the usage cards, the
+   drawing goes: the usage block is the last thing on the screen and must not
+   end up under the message box. */
+@media (max-height: 900px) {
+  .new-chat-intro .empty-chat-art {
+    display: none;
+  }
+  .new-chat-intro {
+    gap: 8px;
+  }
+  .new-chat-setup {
+    gap: 12px;
+  }
+  .new-chat-usage {
+    padding-top: 10px;
+  }
+}
+.chat-stream-content:has(> .new-chat-intro) {
+  justify-content: flex-start;
+}
+.new-chat-intro .empty-chat {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 24px;
+}
+/* The drawing scales with the window's height so the setup rows and usage cards
+   below it fit the default 1200x800 window without scrolling. */
+.new-chat-intro .empty-chat-art {
+  width: auto;
+  height: clamp(56px, 11vh, 120px);
+  margin-bottom: 4px;
+}
+/* New-chat setup (spec/14 §8): one labelled row per decision — Host,
+   Project, Model, Account — as a two-column grid, labels in a quiet right-
+   aligned column so the rows scan as a form rather than a cloud of pills. The
+   usage block sits beneath, apart from the selections. */
+.new-chat-setup-reason {
+  margin: 0;
+  text-align: center;
+  color: var(--text-muted);
+}
+.new-chat-setup-reason a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.new-chat-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 20px;
+  width: 100%;
+  max-width: 1140px;
+  padding: 0 24px;
+  overflow: visible;
+}
+.new-chat-setup-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 20px;
+  row-gap: 14px;
+  align-items: center;
+}
+.new-chat-setup-label {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  text-align: right;
+  white-space: nowrap;
+}
+.new-chat-setup-label.top {
+  /* The project cell is taller than its chips (the path line sits under them),
+     so the label lines up with the chips, not the middle of the cell. Padding
+     matches a chip's border and padding. */
+  align-self: start;
+  padding-block: 5px;
+}
+.new-chat-setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* The chips of a row and the pill after them flow together in the row; the
+   chip group exists only to scope the roving Left/Right key handler. */
+.new-chat-quick {
+  display: contents;
+}
+.folder-quick.selected .quick-sub,
+.model-quick.selected .quick-sub {
+  color: var(--on-accent);
+  opacity: 0.75;
+}
+@media (max-width: 640px) {
+  .new-chat-setup-grid {
+    grid-template-columns: 1fr;
+    row-gap: 6px;
+  }
+  .new-chat-setup-label {
+    text-align: left;
+  }
+  .new-chat-setup-row {
+    margin-bottom: 8px;
+  }
+}
+
+/* The transcript scrolls; its content is capped to a comfortable reading
+   measure and centred in the panel (spec/14 ## Main chat panel — no edge-to-edge
+   lines on a wide window). `.chat-stream` is a flex column so a lone empty-state
+   (which sets `margin:auto`) centres vertically as well as horizontally. */
+.chat-stream {
+  flex: 1;
+  overflow-y: auto;
+  /* Edge gutters (spec/14 § Main chat panel — Breathing room): the first message
+     never touches the header rule and the last never presses on the composer,
+     which is what made the page read as cramped. Deeper at the foot than the
+     head because the composer sits right below it. */
+  padding: 32px 32px 40px;
+  /* The scroll box ends where the composer's own 14px top padding begins, so a
+     message scrolling past was cut off hard with a dead band between the cut
+     and the input. Run the box down under that transparent padding (the
+     composer paints above it) so text scrolls right up to the input, and
+     add the same 14px back to the padding so the resting gap is unchanged. */
+  margin-bottom: -14px;
+  padding-bottom: 54px;
+  display: flex;
+  flex-direction: column;
+  /* The reading measure, and the panel space left over either side of it
+     (spec/14 § Readable measure, § Wide tables). A query container so a table
+     deep in the transcript can measure the PANEL it is in — every intermediate
+     box is capped to the measure, so nothing below this point can otherwise
+     tell how much room the window is actually offering. `max()` clamps the
+     slack at zero: on a panel narrower than the measure there is none to lend,
+     and a negative value would push the table out through the panel edge. */
+  container-type: inline-size;
+  --measure: 780px;
+  --measure-slack: max(0px, calc((100cqw - var(--measure)) / 2));
+}
+@container (min-width: 600px) {
+  .chat-stream-content {
+    padding-right: max(0px, calc(32px - var(--measure-slack)));
+  }
+}
+.chat-stream-content {
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  /* Keep the scroll rail's lane clear on desktop-width panels too narrow to
+     leave a gutter beside the column (see .scroll-rail). Always applied, so
+     the text never shifts when the rail appears. */
+  box-sizing: border-box;
+  /* Grow to fill the stream so a lone empty-state child centres; content taller
+     than the panel overflows and `.chat-stream` scrolls as normal. */
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  /* A chat reads as a transcript that ends at the composer (spec/14 § Main
+     chat panel — "opening a chat lands on the latest message, scrolled to
+     the bottom"), so a short chat's slack space belongs ABOVE the oldest
+     message, not below the newest — todo: "gap is too big between last
+     message and ...". Without this, `flex: 1 0 auto` stretches this element
+     to fill the panel and the default `flex-start` packs messages against
+     the TOP, leaving a huge gap between the last message and the composer
+     that grows the emptier the chat is. `.empty-chat`'s own `margin: auto`
+     still centres it regardless of this, since auto margins win over
+     `justify-content` for that item. Content taller than the panel overflows
+     upward as normal — this only affects the under-full case. */
+  justify-content: flex-end;
+}
+.msg-user {
+  align-items: flex-end;
+}
+.msg-user .msg-voice-row {
+  align-items: flex-end;
+  width: max-content;
+  max-width: 100%;
+}
+.msg-user .msg-voice-row .content {
+  max-width: 100%;
+}
+/* The user's own voice sits on the right-hand side of their bubble. */
+.msg-user .msg-voice-mark {
+  right: auto;
+  margin-right: 0;
+  left: 100%;
+  margin-left: 8px;
+}
+.msg-user .content {
+  /* The full column: a cap below it wrapped lines that fitted with room to
+     spare. */
+  max-width: 100%;
+  background: var(--accent-tint);
+  border: 1px solid var(--accent-soft);
+  color: var(--ink);
+  /* Text must not press against the bubble edge (spec/14 § Breathing room). */
+  padding: 12px 16px;
+  /* Asymmetric radius (flat bottom-right corner) nods to the sender, iMessage-
+     style, without shouting. */
+  border-radius: 16px 16px 4px 16px;
+}
+/* A user types their message as plain text, so a single newline is a line
+   break — markdown would otherwise fold it into a space. Scoped to text blocks:
+   pre-wrap on the container would also render the newlines between blocks. */
+.msg-user .content p,
+.msg-user .content li {
+  white-space: pre-wrap;
+}
+/* Code blocks inside a user bubble sit on a translucent white so they read
+   against the green tint rather than clashing with the elevated-white default. */
+.msg-user .content .md-pre,
+.msg-user .content .md-inline-code {
+  background: var(--bg-code-on-accent);
+  border-color: var(--accent-soft);
+}
+.msg-user.queued .content {
+  border-style: dashed;
+}
+/* spec/04 ## Message queueing § Edit — a queued message's text is clicked to
+   edit it in place. */
+.msg-user.queued .content.queued-editable {
+  cursor: text;
+}
+/* A queued message: the bubble with its controls on the same line, to its left.
+   The controls are always there but quiet; no status text (spec/14 § Running-turn
+   controls). */
+.msg-user.queued:not(.queued-editing) {
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+.msg-user.queued:not(.queued-editing) .msg-content-row {
+  min-width: 0;
+  max-width: calc(100% - 150px);
+}
+/* Hovering or focusing ↑: the messages Send now would send are outlined, the ones
+   that would stay queued fade. */
+.msg-user.queued.scope-send .content {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.msg-user.queued.scope-stay {
+  opacity: 0.45;
+}
+/* The pencil belongs to the turn it edits and sits in a gutter to its LEFT
+   (spec/14 § Main chat panel), not on a line of its own beneath the bubble —
+   where, on touch (`hover: none` keeps it permanently visible), it read as an
+   icon floating in empty space. A zero-width first track lets the pencil hang
+   into the gutter without taking width from the bubble. Other parts of the
+   turn — attachments, track switcher, queue and delivery status — stay stacked
+   in the second track, in source order. */
+.msg-user.has-edit {
+  /* Paint containment must include the pencil even when the reading column
+     fills a narrow pane. Borrow the stream's left padding without shrinking
+     the bubble, as the wide-table gutter above does. */
+  --user-left-gutter: max(26px, var(--measure-slack, 0px));
+  margin-left: calc(-1 * var(--user-left-gutter));
+  padding-left: var(--user-left-gutter);
+  display: grid;
+  grid-template-columns: 0 minmax(0, max-content);
+  justify-content: end;
+  justify-items: end;
+  align-items: end;
+  column-gap: 0;
+}
+.msg-user.has-edit > .msg-copy {
+  left: calc(var(--user-left-gutter) - 26px);
+}
+.msg-user.has-edit > * {
+  grid-column: 2;
+}
+.msg-user.has-edit > .content {
+  max-width: 100%;
+}
+.msg-user.has-edit > .msg-collapse-toggle {
+  justify-self: center;
+}
+.msg-user.has-edit > .msg-edit {
+  grid-column: 1;
+  grid-row: 1;
+  transform: translateX(-4px);
+}
+.msg-user .msg-meta {
+  inset-inline-start: auto;
+  inset-inline-end: var(--measure-slack, 0px);
+}
+
+
+/* Live voice-note placeholder (the user, patch/todo.md — "Voice message should
+   appear live."): the user's message bubble is up the instant they finish
+   speaking, showing an animated mic + "Transcribing…" until the recognised text
+   replaces it in place. Sits in the same accent bubble as a normal user turn. */
+.msg-user .content.transcribing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-style: italic;
+  color: var(--ink-2, currentColor);
+}
+.msg-user .content.transcribing svg {
+  animation: transcribing-pulse 1.1s ease-in-out infinite;
+}
+@keyframes transcribing-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Flex children don't collapse margins the way block siblings do, so every
+   entry's own trailing margin (`.msg`'s 28px turn separation, `.tool-call`'s
+   10px row gap, `.sysline-group`'s 16px, etc.) used to ADD to
+   `.chat-stream`'s 40px bottom padding instead of being absorbed by it — the
+   last entry sat up to 68px+ above the composer, and the gap changed size
+   depending on which entry kind happened to end the chat (todo: "gap is too
+   big between last message and ..."). The 40px edge gutter (spec/14 §
+   Breathing room) is meant to be the WHOLE gap, so the last entry never
+   contributes its own trailing margin regardless of kind. Placed last in the
+   cascade (after every entry type's own margin rule, which this must beat on
+   equal specificity) rather than given `!important`. */
+.chat-stream-content > *:last-child {
+  margin-bottom: 0;
+}
+
+.new-chat-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-size: 14px;
+  color: var(--ink-2);
+  text-align: center;
+}
+.new-chat-failed p {
+  margin: 0;
+}
+.new-chat-failed-title {
+  color: var(--danger);
+}
+/* A short pane (the Manager with its Threads panel, a banner above, a small
+   window) has less room than the drawing wants. The transcript is pinned to
+   its foot, so an empty state taller than the pane had its top scrolled out of
+   sight, under the banner. Instead it shrinks to fit: the stream's content may
+   be no taller than the stream, the drawing
+   scales down. */
+.chat-stream-content:has(> .empty-chat:only-child) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.chat-stream-content > .empty-chat:only-child {
+  min-height: 0;
+  padding-block: 0;
+}
+.chat-stream-content > .empty-chat:only-child .empty-chat-art {
+  flex: 0 1 132px;
+  min-height: 48px;
+  width: auto;
+}
+
+/* New-chat: folder picker pop-up in the chat header (spec/14 § Sidebar §8).
+   No form/wizard — the chat composer is the entry surface. */
+.folder-picker {
+  /* The pop-up anchors to .new-chat-project-cell (full row width), not this
+     pill, whose x moves with the chips and pushed the pop-up off the edge. */
+  position: static;
+  align-self: flex-start;
+}
+.folder-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill, 999px);
+  padding: 4px 12px;
+  /* White field so it reads as editable against the panel (spec/14 § Palette). */
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.folder-pill-label {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-pill-caret {
+  color: var(--ink-3);
+}
+.folder-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Chips in the new-chat setup rows (spec/14 §8). Same pill shape, radius and
+   type scale as the folder/model pill they sit beside, so each row reads as
+   one control group rather than a pill plus some other app's buttons. Sized
+   to their label (no min-width). */
+.folder-quick,
+.model-quick {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill, 999px);
+  padding: 4px 12px;
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Hover keeps contrast: an unpressed chip takes the accent wash, and a PRESSED
+   one deepens its fill with its text staying white — it used to go to ink on
+   the accent fill, which was unreadable. */
+.folder-quick:hover:not(:disabled),
+.model-quick:hover:not(:disabled),
+.folder-pill:hover:not(:disabled),
+.model-pill:not(.as-crumb):hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--ink);
+}
+.folder-quick.selected:hover:not(:disabled),
+.model-quick.selected:hover:not(:disabled),
+.folder-pill.selected:hover:not(:disabled),
+.model-pill.is-active:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--on-accent);
+}
+/* Pressed state carries the accent fill — with no caret or ✓ to lean on, the
+   fill is the only thing saying which project (or model) this chat will start
+   on. */
+.folder-quick.selected,
+.model-quick.selected,
+.folder-pill.selected,
+.model-pill.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.folder-pill.selected .folder-pill-caret,
+.model-pill.is-active .model-pill-caret {
+  color: var(--on-accent);
+  opacity: 0.75;
+}
+.folder-quick:disabled,
+.model-quick:disabled,
+.folder-pill:disabled,
+.model-pill:disabled {
+  cursor: default;
+}
+/* A control that cannot act reads as one: faded, whatever its fill. */
+.folder-pill:disabled,
+.model-pill:disabled {
+  opacity: 0.5;
+}
+/* The 50% fade that marks an unavailable pill as unavailable washes out the
+   SELECTED fill instead: white-on-accent and the dimming both converge toward
+   the page's own background, so a selected-but-offline host (you can be
+   pointed at a host that then drops, spec/14 §8 "offline is listed so its
+   absence is visible") reads as a nearly blank blob instead of a legible one.
+   Unselected disabled pills still fade; the fill communicates state on its
+   own and doesn't need to. */
+.folder-quick:disabled:not(.selected),
+.model-quick:disabled:not(.selected) {
+  opacity: 0.5;
+}
+.folder-quick:focus-visible,
+.model-quick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* The Chat / Terminal switch, sitting under the chat header. Same control
+   idiom as the sidebar's `.batch-tabs`, sized for the content panel. */
+.terminal-tabs {
+  display: flex;
+  gap: 4px;
+  /* Sized to its two labels and left-aligned. `.batch-tabs` stretches because
+     it fills a narrow sidebar; stretched across the content panel it would be
+     an empty 1100px pill. */
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin: 8px 12px;
+  padding: 3px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.terminal-tab {
+  padding: 5px 14px;
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-2);
+  background: transparent;
+  border: none;
+  border-radius: calc(var(--radius) - 2px);
+  cursor: pointer;
+}
+.terminal-tab:hover {
+  color: var(--ink-2);
+}
+.terminal-tab.active {
+  background: var(--bg-elevated);
+  color: var(--accent-strong);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+
+.new-chat-project-cell {
+  position: relative;
+  min-width: 0;
+}
+/* Out of the grid flow, so an empty Project row takes no row and no gap. */
+.new-chat-project-cell.is-empty {
+  position: absolute;
+}
+
+/* First chat with no folder: ask for one instead of failing. */
+.folder-invite {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  margin: 0 auto;
+  max-width: 520px;
+  text-align: center;
+}
+.folder-invite h2 {
+  margin: 0;
+  font-family: 'Fraunces Variable', Georgia, serif;
+  font-variation-settings:
+    'opsz' 144,
+    'SOFT' 30,
+    'wght' 500;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 500;
+}
+.folder-invite-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.folder-invite-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.folder-invite-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.msg-user[data-waiting='true'] .content {
+  border-style: dashed;
+  opacity: 0.62;
+}
+
+/* New chat: the task chip, with an × to start it outside the task. */
+.task-chip { display: inline-flex; align-items: center; gap: 6px; }
+.task-chip-x {
+  border: 0; background: transparent; color: inherit; font: inherit;
+  font-size: 15px; line-height: 1; padding: 0; cursor: pointer; opacity: .8;
+}

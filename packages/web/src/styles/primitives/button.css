@@ -1,0 +1,86 @@
+.modal-btn {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  border: 1px solid var(--ink-3);
+  background: transparent;
+  color: var(--ink);
+}
+.modal-btn.primary-btn,
+.modal-btn.danger-btn {
+  border: 0;
+}
+.primary-btn {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-decoration: none;
+}
+.danger-btn {
+  background: var(--voice);
+  color: var(--on-accent);
+  border: 0;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.secondary-btn {
+  background: var(--bg-elevated);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+/* Controls. */
+.set-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+.set-btn:hover {
+  background: var(--bg-soft);
+}
+.set-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.set-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.set-btn.primary:hover {
+  background: var(--accent-strong);
+}
+.set-btn.danger {
+  border-color: transparent;
+  background: none;
+  color: var(--danger);
+}
+.set-btn.danger:hover {
+  background: var(--danger-tint);
+}
+.set-btn.ghost {
+  border-color: transparent;
+  background: none;
+  color: var(--ink-3);
+}
+.set-btn.ghost:hover {
+  background: var(--bg-soft);
+}

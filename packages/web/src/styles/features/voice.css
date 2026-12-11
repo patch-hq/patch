@@ -1,0 +1,787 @@
+/* spec/14 § Main chat panel — Hand-off rows: the one tool-call box. */
+.ho-msg {
+  margin-top: -2px;
+  margin-bottom: 6px;
+}
+.ho-msg .tool-call {
+  margin: 0;
+}
+.ho-dir {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.ho-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family:
+    'Figtree Variable',
+    'Inter Variable',
+    -apple-system,
+    system-ui,
+    sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+}
+.ho-dir {
+  font-size: var(--text-min);
+}
+.ho-part p {
+  margin: 3px 0 0;
+  line-height: 1.55;
+}
+/* Always one line (spec/14 § Composer): tools (call, meeting), the standing
+   settings (approval mode, model, account, effort) and the end group (context
+   ring, stop/send) pinned right. Each setting is an icon and a short word;
+   when the words don't fit, `is-compact` (measured in
+   lib/composerActionsLayout.ts) keeps only the icons. The model has no icon
+   and keeps its short name. */
+.composer-tools,
+.composer-settings,
+.composer-actions-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+/* Call and meeting read as quiet icons, not boxed buttons. */
+.composer-tools .call-btn:not(.live):not(.mm-live) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-3);
+}
+.composer-tools .call-btn:not(.live):not(.mm-live):hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+/* On a call on this chat (spec/07 § 2. Voice call): lit in the live colour,
+   pulsing gently, and pressing it ends the call. */
+.call-btn.live {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+  animation: call-btn-live 2s ease-in-out infinite;
+}
+@keyframes call-btn-live {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .call-btn.live {
+    animation: none;
+  }
+}
+.voice-overlay-route {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, #2a221a 0%, #1a1410 100%);
+  color: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 22px;
+  border-radius: 28px;
+}
+.voice-overlay-mic {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--voice);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--bg-elevated);
+  position: relative;
+  flex-shrink: 0;
+}
+.voice-overlay-mic.listening::before,
+.voice-overlay-mic.listening::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(166, 74, 58, 0.4);
+  animation: ripple 1.6s ease-out infinite;
+}
+.voice-overlay-mic.listening::after {
+  animation-delay: 0.8s;
+}
+.voice-overlay-body {
+  flex: 1;
+  min-width: 0;
+}
+.voice-overlay-label {
+  font-size: var(--text-min);
+  color: rgba(255, 255, 255, 0.55);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 3px;
+}
+.voice-overlay-text {
+  font-size: 14px;
+  color: var(--bg-elevated);
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.voice-overlay-hint {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  color: rgba(255, 255, 255, 0.55);
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  padding-left: 14px;
+  flex-shrink: 0;
+}
+
+.incoming-call {
+  position: fixed;
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-elevated);
+  border: 2px solid var(--voice);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 0;
+  min-width: 360px;
+  z-index: 1000;
+}
+.incoming-call-strip {
+  background: var(--voice);
+  color: var(--on-accent);
+  text-align: center;
+  padding: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.incoming-call-msg {
+  padding: 16px;
+  font-size: 14px;
+}
+.incoming-call-buttons {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  justify-content: flex-end;
+}
+.incoming-call-buttons .accept {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  padding: 10px 22px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.incoming-call-buttons .dismiss {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  padding: 10px 22px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+@keyframes ripple {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+/* The voice-NOTE overlay is transient and sits over the composer. A sustained
+   session is NOT a floating capsule at all — it is the top bar (VoiceBar). */
+.voice-note-overlay {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 60;
+  /* It must NOT steal focus from the underlying app (spec/07). */
+  pointer-events: none;
+}
+
+/* The pill is Natter's: dark glass, a mic glyph, the whole transcript wrapped
+   in a fixed column that grows upward from the bottom edge and scrolls once it
+   hits the cap. */
+.vn-pill {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: min(560px, 86vw);
+  padding: 14px 22px 14px 20px;
+  color: #fff;
+  background: rgba(30, 30, 32, 0.88);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 22px;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.35);
+}
+.vn-pill > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.vn-transcript {
+  flex: 1;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.voice-note-overlay[data-starting='true'] .vn-pill {
+  opacity: 0.55;
+}
+.vn-transcript[data-sending='true'] {
+  opacity: 0.5;
+}
+/* Live-mic feedback while there are no words yet: the `…` brightens with the
+   input level (spec/07). Without it a motionless `…` reads as a dead mic. */
+.vn-transcript[data-level='0'] {
+  opacity: 0.55;
+}
+.vn-transcript[data-level='2'] {
+  letter-spacing: 0.06em;
+}
+.vn-transcript[data-level='3'] {
+  letter-spacing: 0.14em;
+}
+.vn-transcript[data-level='4'] {
+  letter-spacing: 0.24em;
+}
+
+/* waveform visualiser, shared */
+.waveform {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  flex: 0 0 auto;
+}
+.wave-bar {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--voice);
+  transform-origin: center;
+  /* Base bar height derived from the live level + this bar's envelope; the
+     keyframe below multiplies it with a continuous scaleY swing so the row
+     keeps moving even at a steady level. Amplitude grows with --wave-level. */
+  height: calc(4px + (5px + var(--wave-level, 0) * 20px) * var(--wave-envelope, 1));
+  animation: wave-osc 1.15s ease-in-out infinite;
+  transition: height 80ms linear;
+  will-change: transform;
+}
+/* Continuous per-bar oscillation. The swing is small when quiet (idle breathing)
+   and opens up with the mic level, so the waveform reacts to the voice while
+   never sitting frozen. Each bar's negative animation-delay (set inline) offsets
+   its phase, making the pulse travel across the row. */
+@keyframes wave-osc {
+  0%,
+  100% {
+    transform: scaleY(calc(0.28 + var(--wave-level, 0) * 0.12));
+  }
+  50% {
+    transform: scaleY(calc(0.85 + var(--wave-level, 0) * 0.6));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave-bar {
+    animation: none;
+    transform: scaleY(calc(0.5 + var(--wave-level, 0) * 0.5));
+  }
+}
+
+.voice-permission {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 61;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--bg-elevated);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 12px 18px;
+  max-width: 640px;
+}
+.vp-summary {
+  font-size: var(--text-min);
+  flex: 1 1 auto;
+}
+.vp-voicehint {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.vp-buttons {
+  display: flex;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.vp-approve,
+.vp-deny {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius);
+  padding: 7px 14px;
+  cursor: pointer;
+  font-size: var(--text-min);
+}
+.vp-approve {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+}
+.vp-deny {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+}
+
+.incoming-call-avatar {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  margin: 16px auto 4px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 2px solid var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.incoming-call-avatar .ica-ring {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0.5;
+  animation: ripple 1.8s ease-out infinite;
+}
+.incoming-call-avatar .ica-initial {
+  font-family: 'Fraunces Variable', Georgia, serif;
+  font-style: italic;
+  font-size: 26px;
+  color: var(--accent-strong);
+}
+.incoming-call-name {
+  text-align: center;
+  font-size: 15px;
+  font-weight: 500;
+  padding: 0 16px;
+}
+
+/* chat-header voice-call button */
+.voice-call-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  border-radius: var(--radius);
+  padding: 5px 10px;
+  cursor: pointer;
+  font-size: var(--text-min);
+}
+/* In flow at the top of the shell, not floating: a sustained session — call or
+   hands-free — takes a strip of the window for as long as it runs and says what
+   the open line is doing. There is no floating call capsule. */
+.voice-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px;
+  background: #1f1c17;
+  color: #f4f0e4;
+  font-size: var(--text-min);
+  border-bottom: 1px solid #3a342a;
+}
+.vb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* The controls keep to the right; on a narrow window they wrap onto their own
+   row rather than squeezing the status out of sight. */
+.vb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.vb-note {
+  color: #cfc8b8;
+  font-size: var(--text-min);
+  overflow-wrap: anywhere;
+}
+.vb-note-error {
+  /* A direct call's failed engine, named — on the dark bar, a light red that stays readable. */
+  color: #f0a597;
+}
+.voice-bar[data-state='heard'] .vb-note {
+  opacity: 0.75;
+  font-style: italic;
+}
+.vb-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  /* The strip is the same dark in both themes, so its inks are fixed too —
+     a theme token here went dark-on-dark in the dark theme. */
+  color: #a9d391;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.vb-line {
+  flex: 1 1 120px;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+}
+.vb-follow-up {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  color: #a9d391;
+  font-variant-numeric: tabular-nums;
+}
+.vb-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Waiting is the resting state — it should read as an instruction, not noise. */
+.voice-bar[data-state='waiting'] .vb-text,
+.voice-bar[data-state='connecting'] .vb-text,
+.voice-bar[data-state='reconnecting'] .vb-text {
+  color: #cfc8b8;
+}
+/* Heard but not sent: the mic worked, the words were dropped for want of the
+   address word. Greyed and italic, and it clears itself back to waiting. */
+.voice-bar[data-state='heard'] .vb-line {
+  opacity: 0.75;
+}
+.voice-bar[data-state='heard'] .vb-text {
+  font-style: italic;
+}
+.voice-bar[data-state='speaking'] .vb-text,
+.voice-bar[data-state='hearing'] .vb-text {
+  color: #a9d391;
+}
+/* Desktop shell (spec/07 § 2. Voice call): the bar is the window's top row, so
+   it clears the traffic lights, is tall enough not to cut them, and drags the
+   window like the title bar it replaces — with its buttons punched back out. */
+.overlay-titlebar .voice-bar {
+  padding-left: var(--overlay-titlebar-inset);
+  /* The bar is as tall as the lights need and no taller: its one row is 22px and
+     centred on the lights' centre-line, so its top is 11px above that line, and
+     nothing is below the row. */
+  padding-top: calc(var(--overlay-titlebar-lights-centre) - 11px);
+  padding-bottom: 0;
+  gap: 0;
+  min-height: calc(var(--overlay-titlebar-lights-bottom) + 3px);
+  justify-content: flex-start;
+  -webkit-app-region: drag;
+}
+.overlay-titlebar .voice-bar > .vb-row:first-child {
+  min-height: 22px;
+}
+.overlay-titlebar .voice-bar .vb-action {
+  width: 22px;
+  height: 22px;
+}
+.overlay-titlebar .voice-bar .vb-wave {
+  height: 14px;
+}
+.overlay-titlebar .voice-bar .vb-line {
+  align-items: center;
+}
+/* A note under the row (a warning, the hands-free word) keeps its own breathing room. */
+.overlay-titlebar .voice-bar .vb-note {
+  padding: 2px 0 6px;
+}
+.overlay-titlebar .voice-bar button {
+  -webkit-app-region: no-drag;
+}
+.vb-wave {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+}
+.vb-wave i {
+  flex: 1 1 0;
+  max-width: 3px;
+  min-height: 2px;
+  border-radius: 1px;
+  background: #a9d391;
+  opacity: 0.85;
+}
+.vb-timer,
+.vb-cost {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: #cfc8b8;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Fixed slots: ticking digits and a growing cost never move what is to their right. */
+.vb-timer {
+  width: 7ch; /* h:mm:ss */
+}
+.vb-cost {
+  width: 10ch; /* ≈ $12.3456, or "cost unknown" clipped */
+}
+.vb-setup {
+  color: #cfc8b8;
+  font-size: var(--text-min);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vb-action {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid #3a342a;
+  background: #2c2820;
+  color: #f4f0e4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.vb-action.muted {
+  background: #555049;
+}
+.vb-action.live {
+  background: var(--voice);
+  border-color: var(--voice);
+  color: var(--on-accent);
+}
+.vb-action[aria-disabled='true'] {
+  opacity: 0.5;
+}
+.vb-note-warn {
+  color: #e8c77a;
+}
+.vb-video {
+  /* A small window over the page; its place is set inline. */
+  position: fixed;
+  z-index: 40;
+  touch-action: none;
+  cursor: grab;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.vb-video-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.vb-video-flip {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+.vb-video-chip {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--voice);
+  color: var(--on-accent);
+  font-size: var(--text-min);
+}
+.vb-action.end {
+  background: var(--voice);
+  border-color: var(--voice);
+  color: var(--on-accent);
+}
+.meeting-btn.mm-live {
+  background: var(--voice);
+  border-color: var(--voice);
+  color: var(--on-accent);
+}
+/* The waveform fills its 18px box and never shrinks or drifts inside the 40px button. */
+.meeting-btn svg {
+  display: block;
+  flex: none;
+  margin: 0;
+}
+/* Meeting permissions popover on the Meeting button (components/MeetingSetup.tsx). */
+.mm-setup-anchor {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.level-bar {
+  height: 4px;
+  margin: 0 0 6px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.level-bar-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 2px;
+  background: var(--voice);
+  transform-origin: left center;
+  /* --level is written per element by LevelBar.tsx; 0 (empty) is its resting value. */
+  transform: scaleX(var(--level, 0));
+  transition: transform 60ms linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .level-bar-fill {
+    transition: none;
+  }
+}
+
+/* Dictation pop-up (spec/07 § When the input is off screen). Natter's HUD: dark
+   glass pill, 22px corners, hairline rim, 17px transcript, newest words dimmer. */
+.dictation-popup {
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: 2000;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: max-content;
+  max-width: min(600px, calc(100vw - 16px));
+  padding: 14px 14px 14px 20px;
+  border-radius: 22px;
+  color: #fff;
+  background: rgba(28, 28, 30, 0.82);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 12px 40px rgba(0, 0, 0, 0.35);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.dictation-popup:active {
+  cursor: grabbing;
+}
+.dictation-popup .dp-icon {
+  flex: none;
+  margin-top: 3px;
+  color: #fff;
+}
+.dictation-popup[data-phase='starting'] .dp-icon {
+  opacity: 0.45;
+}
+.dictation-popup .dp-icon[data-live='true'] {
+  animation: dp-pulse 1.1s ease-in-out infinite;
+}
+@keyframes dp-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.dictation-popup .dp-body {
+  min-width: 140px;
+  width: 460px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.dictation-popup .dp-text {
+  font-size: 17px;
+  line-height: 1.45;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  min-height: 0;
+  user-select: text;
+  cursor: text;
+}
+.dictation-popup .dp-fresh,
+.dictation-popup .dp-quiet {
+  color: rgba(255, 255, 255, 0.55);
+}
+.dictation-popup .dp-error {
+  color: #ff9f9a;
+}
+.dictation-popup .dp-target {
+  font-size: var(--text-min);
+  color: rgba(255, 255, 255, 0.5);
+}
+.dictation-popup .dp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: none;
+  /* Room for two buttons in every phase, so the pill keeps its width when they come and go. */
+  min-width: 60px;
+}
+.dictation-popup .dp-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+.dictation-popup .dp-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+}

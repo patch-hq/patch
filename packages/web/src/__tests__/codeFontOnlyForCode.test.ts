@@ -4,10 +4,9 @@
 // Locked against the source of `index.css` (jsdom has no cascade).
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss } from '../styles/readAppCss.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCss();
 
 function body(selector: string): string {
   const at = css.indexOf(`\n${selector} {`);

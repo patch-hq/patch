@@ -1,0 +1,413 @@
+.welcome-drag {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 40px;
+  -webkit-app-region: drag;
+}
+.welcome-card {
+  width: min(540px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  box-sizing: border-box;
+  padding: 32px 36px 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+.welcome-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.welcome-logo {
+  width: 32px;
+  height: 32px;
+  display: block;
+}
+.welcome-dots {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.welcome-dots li {
+  width: 24px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.welcome-dots li.done {
+  background: var(--accent);
+}
+.welcome-step {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+}
+.welcome-step h1 {
+  margin: 0;
+  font-family: 'Fraunces Variable', Georgia, serif;
+  font-variation-settings:
+    'opsz' 144,
+    'SOFT' 30,
+    'wght' 500;
+  font-size: 30px;
+  line-height: 1.15;
+  color: var(--ink);
+}
+.welcome-provider {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+.welcome-provider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.welcome-provider-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+.welcome-ok {
+  font-size: 14px;
+  color: var(--accent-strong);
+}
+.welcome-ok::before {
+  content: '✓ ';
+}
+.welcome-warn {
+  margin: 0;
+  font-size: 14px;
+  color: var(--amber);
+}
+.welcome-note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.welcome-note p {
+  margin: 0;
+}
+.welcome-options {
+  display: grid;
+  gap: 8px;
+}
+/* The model list is never boxed in: a capped, scrolling list cut the expanded
+   "More models" off with no visible scrollbar. The page scrolls instead. */
+.welcome-options.scroll {
+  max-height: none;
+  overflow: visible;
+}
+.welcome-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+.welcome-option.checked {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.welcome-option input {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+.welcome-option-text {
+  display: grid;
+  gap: 2px;
+}
+.welcome-option-title {
+  font-size: 16px;
+  font-weight: 500;
+}
+.welcome-option-hint {
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.welcome-option-hint.warn {
+  color: var(--danger);
+}
+/* A hairline above the footer, running edge to edge of the card. */
+.welcome-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px -36px 0;
+  padding: 18px 36px 0;
+  border-top: 1px solid var(--line);
+}
+/* A card whose buttons wrap (the Claude sign-in waiting state) keeps the
+   sibling button on the first line rather than centring it against the card. */
+.welcome-provider .set-inline {
+  align-items: flex-start;
+}
+/* Every provider card the same shape: the card's own gap spaces its rows, so
+   Settings' add-bar margin would make one card taller than the others. */
+.welcome-provider .set-add-bar {
+  margin-top: 0;
+}
+.welcome-skip,
+.welcome-back {
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.welcome-step > .welcome-skip {
+  align-self: flex-start;
+}
+.welcome-skip:hover,
+.welcome-back:hover {
+  background: var(--bg-soft);
+}
+.welcome-footer > .welcome-back:first-child {
+  margin-left: -10px;
+}
+/* Back on the left, the way forward on the right, on every step. */
+.welcome-footer > .welcome-primary {
+  margin-left: auto;
+}
+/* Later: a real bordered button, the same size as the way forward beside it. */
+.welcome-secondary {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  padding: 10px 20px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+}
+.welcome-secondary:hover {
+  background: var(--bg-soft);
+}
+.welcome-footer > .welcome-secondary {
+  margin-left: auto;
+}
+.welcome-footer > .welcome-secondary + .welcome-primary {
+  margin-left: 0;
+}
+/* Switch rows (Keep Patch running). */
+.welcome-switches {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.welcome-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.welcome-switch + .welcome-switch {
+  border-top: 1px solid var(--line);
+}
+.welcome-switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.welcome-switch-track {
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--line);
+  position: relative;
+  flex: none;
+}
+.welcome-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.welcome-switch input:checked + .welcome-switch-track {
+  background: var(--accent);
+}
+.welcome-switch input:checked + .welcome-switch-track::after {
+  left: 18px;
+}
+.welcome-switch input:focus-visible + .welcome-switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* A step that is already done (notifications). */
+.welcome-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font-weight: 500;
+}
+/* The phone steps: the code beside what to do with it. */
+.welcome-phone {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 24px;
+  align-items: center;
+}
+.welcome-phone > * {
+  min-width: 0;
+}
+.welcome-phone-side {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.welcome-store {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--bg-app);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+}
+.welcome-waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.welcome-phone-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: s;
+  display: grid;
+  gap: 12px;
+  font-size: 15px;
+}
+.welcome-phone-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  counter-increment: s;
+}
+.welcome-phone-steps li::before {
+  content: counter(s);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.welcome-lead {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink);
+}
+.welcome-muted {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.welcome-phone-steps a {
+  color: var(--accent-strong);
+}
+.welcome-qr canvas {
+  display: block;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+/* Where should agents run? and Add a computer or server (spec/05 § Desktop first run). */
+.machine-list {
+  display: grid;
+  gap: 8px;
+}
+.machine-row {
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 12px 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.machine-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--bg-soft);
+  color: var(--accent-strong);
+}
+.machine-name {
+  font-weight: 600;
+}
+.machine-meta,
+.machine-muted {
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.machine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-min);
+  font-weight: 500;
+  color: var(--accent-strong);
+  background: var(--accent-tint);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.machine-add {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.machine-add:hover {
+  border-color: var(--accent);
+}

@@ -1,0 +1,95 @@
+/* Right-click menu on a sidebar chat row (spec/14 § Row context menu). Fixed,
+   not absolute: it is portalled to the body and positioned in the viewport
+   coordinates the pointer event carried, because every container it opens over
+   either scrolls or clips. Above the sidebar and the panels it overhangs. */
+.context-menu {
+  position: fixed;
+  z-index: 1100; /* above the 1000 image viewer it can open over */
+  /* Sized to the widest label so no item wraps and strands its icon (the same
+     trap `.head-menu` hit), with a floor so a one-item menu is still a menu. */
+  width: max-content;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+/* Keyboard focus reads exactly as hover: the menu is walked with the arrow
+   keys, so the focused item is the highlighted one. */
+.context-menu-item:hover,
+.context-menu-item:focus {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  outline: none;
+}
+/* A searchable menu can list every chat: it scrolls inside the window, the
+   search box staying put at the top. */
+.context-menu-searchable {
+  max-height: calc(100vh - 12px);
+  overflow-y: auto;
+}
+.context-menu-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 260px;
+  margin: 0 0 4px;
+  padding: 9px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+.context-menu-section {
+  padding: 8px 10px 3px;
+  font-size: var(--text-min);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.context-menu-chevron {
+  margin-left: auto;
+  display: inline-flex;
+  opacity: 0.6;
+}
+.context-menu-item.sub {
+  padding-left: 28px;
+}
+.context-menu-item.danger:hover,
+.context-menu-item.danger:focus {
+  color: var(--danger);
+  background: var(--danger-tint);
+}
+
+/* Move to task: the chat's current task carries a tick. */
+.context-menu-item.is-current { font-weight: 600; }
+.menu-tick { margin-left: auto; color: var(--accent); }
+
+
+.context-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line-soft);
+}

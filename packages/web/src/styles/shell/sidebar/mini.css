@@ -1,0 +1,78 @@
+/* The collapsed sidebar's only control, so it is also the only thing the user
+   can aim at to get the sidebar back. It used to be a 22x26 tab butted against
+   x=0 with its left border and left corners dropped, which put it under the
+   24px minimum hit target on its narrow axis and left it competing with the
+   window frame for the same pixels. Now a self-contained 28x28 control inset
+   from the edge: since it no longer touches the edge it needs its border and
+   its corners all the way round, or it reads as a fragment of something that
+   has been cut off. The inset matches `.sb`'s own `--sb-inset`, but can't read
+   that token — it is defined on `.sb`, which is unmounted whenever this button
+   exists. No shadow: the 1px border already separates it from `.chat-main`, and
+   a lifted chevron would be the loudest thing on a collapsed screen. */
+/* Mini sidebar (`components/MiniSidebar.tsx`, spec/14 § Mini sidebar): the
+   sidebar as a rail of status dots. Width is `SIDEBAR_MINI_WIDTH` in
+   `stores/uiStore.ts`. */
+.sb-mini {
+  flex: 0 0 52px;
+  width: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+}
+.mini-expand {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.mini-expand:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.mini-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.mini-group + .mini-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% - 12px);
+  height: 32px;
+  margin: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.mini-row:hover {
+  background: var(--bg-soft);
+}
+.mini-batch {
+  color: var(--accent);
+}
+.mini-row.active {
+  background: var(--accent-tint, var(--bg-soft));
+  box-shadow: inset 0 0 0 1px var(--accent);
+}

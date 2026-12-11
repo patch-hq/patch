@@ -1,0 +1,177 @@
+.route-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.recent-runs {
+  margin-top: 12px;
+}
+.recent-runs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.recent-runs h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+/* The time and the status are single tokens: wrapping them mid-word
+   ("dispatch-" / "error") made each run two ragged lines. The error text
+   beside them is what wraps. */
+.run-row-head > span:first-child,
+.run-row-head > .status {
+  white-space: nowrap;
+}
+/* On a narrow window the error drops under the time and status instead of
+   being squeezed into a sliver beside them. */
+.run-row-head {
+  flex-wrap: wrap;
+}
+.run-row-head > .run-error {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.recent-runs .empty {
+  margin: 0;
+  font-size: 15px;
+}
+.recent-runs ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-min);
+}
+.recent-runs li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* A run that has something to SAY stacks: the status line, then the verdict the
+   command printed, then its full output if asked for. A gate fires on a tight
+   cron and mostly holds, so the verdict is the only thing distinguishing one
+   row from the next — it gets its own line rather than being squeezed onto the
+   end of the status row. */
+.recent-runs li.run-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.run-row-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.run-verdict {
+  margin: 0 0 2px;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  color: var(--ink);
+  /* Long verdicts wrap rather than widening the panel. */
+  overflow-wrap: anywhere;
+}
+.run-exit {
+  font-size: var(--text-min);
+  color: var(--danger);
+  white-space: nowrap;
+}
+
+/* A gate's two outcomes must not look alike (spec/08 § Gate). `gate-held` is the
+   thing a watcher does all day and is deliberately quiet; `gate-error` is the
+   gate BROKEN, and has to be findable among the holds around it at a glance —
+   the whole point of giving them separate statuses. */
+.recent-runs .status-gate-held {
+  color: var(--ink-3);
+}
+.recent-runs .status-gate-error,
+.recent-runs .status-dispatch-error,
+.recent-runs .status-filter-error,
+.recent-runs .status-chat-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+.recent-runs .status-ok {
+  color: var(--accent-strong);
+}
+.run-output-toggle {
+  margin-left: auto;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.run-output-toggle:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.run-output {
+  margin: 2px 0 6px;
+  padding: 8px;
+  max-height: 240px;
+  overflow: auto;
+  background: var(--bg-soft, var(--bg-elevated));
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The rejected-runs toggle and the pager. Both read as quiet text controls —
+   they sit beside the panel's own heading and must not compete with it. */
+.recent-runs-toggle,
+.recent-runs-more {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.recent-runs-toggle:hover,
+.recent-runs-more:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.recent-runs-toggle {
+  /* The head is a space-between row: without this the toggle and the chat link
+     push apart and the heading strands in the middle. */
+  margin-left: auto;
+}
+.recent-runs-more {
+  margin-top: 8px;
+}
+/* Shares the runs panel's list styling; only the limit chip is its own. */
+
+.job-queue-limit {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.job-queue .status-running {
+  color: var(--ink);
+}
+.job-queue .status-queued {
+  color: var(--ink-3);
+}
+.run-row-linked {
+  background: rgba(127, 127, 127, 0.15);
+}

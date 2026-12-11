@@ -1,0 +1,115 @@
+.chat-search-wrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.chat-search {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 32px 8px 12px;
+  font-size: var(--text-base, 14px);
+  line-height: 1.3;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+/* The clear button below is the one x; hide the browser's hover-only one. */
+.chat-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+.chat-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.chat-search-clear:hover {
+  color: var(--ink);
+}
+.chat-search::placeholder {
+  color: var(--ink-3);
+}
+.chat-search:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-tint);
+}
+
+/* Search results (components/ChatSearch.tsx) replace the chat list inside
+   `.sb-scroll`. A hit is an `.sb-row` — same box, inset, hover and active
+   treatment — stacked as title / snippet / meta in one column. */
+.sb-search-results {
+  padding-top: 6px;
+}
+.sb-search-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 var(--sb-inset-right) 4px var(--sb-inset);
+  padding: 0 14px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.search-snippet {
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.search-role {
+  color: var(--ink-3);
+}
+.search-meta {
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A hit drawn as the list's own chat row (spec/14 § Chat search): the wrapper
+   adds no box, and the snippet sits under the name like a preview. */
+.search-hit-wrap {
+  display: contents;
+}
+.sb-search-more {
+  display: block;
+  width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
+  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--accent-strong);
+  font-size: var(--text-min);
+  text-align: left;
+  cursor: pointer;
+}
+.sb-search-more:hover {
+  background: var(--bg-soft);
+}
+.sb-search-more:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}

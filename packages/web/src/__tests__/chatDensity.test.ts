@@ -6,16 +6,12 @@
 // other visual rules.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss } from '../styles/readAppCss.js';
 
 // Vitest runs from the @patch/web package root, so index.css is at src/index.css.
 // Comments are stripped first: they sit between rules, so a comment's prose
 // would otherwise be captured as part of the following rule's selector.
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  '',
-);
+const css = readAppCss().replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Declaration blocks whose selector list contains `selector` verbatim. */
 function blocksFor(selector: string): string[] {

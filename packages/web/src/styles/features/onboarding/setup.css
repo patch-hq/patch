@@ -1,0 +1,357 @@
+.lifecycle-route-body {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 28px 28px;
+}
+
+.conn-diagnostics {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 55%);
+}
+.conn-diagnostics-card {
+  width: 100%;
+  max-width: 560px;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 28px;
+}
+.conn-diagnostics-card h1 {
+  margin: 0 0 16px;
+  font-size: 22px;
+  color: var(--ink);
+}
+.conn-diagnostics-running {
+  margin: 0 0 12px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.conn-diagnostics-checks {
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.conn-diagnostics-checks li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+}
+.conn-check-label {
+  font-size: var(--text-min);
+  color: var(--ink);
+}
+.conn-check-status {
+  font-size: var(--text-min);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--leaf);
+}
+.conn-diagnostics-checks li[data-status='fail'] .conn-check-status {
+  color: var(--danger);
+}
+.conn-check-detail {
+  grid-column: 1 / -1;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.conn-check-fix {
+  grid-column: 1 / -1;
+  font-size: var(--text-min);
+  color: var(--ink);
+}
+.conn-diagnostics-actions {
+  display: flex;
+  gap: 10px;
+}
+.conn-diagnostics-actions button {
+  background: var(--bg-soft);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 8px 16px;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.conn-diagnostics-actions button:first-child {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+}
+.conn-diagnostics-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.welcome-primary {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 10px 20px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+.welcome-primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+.welcome-primary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Getting started: the sidebar card and the panel it opens. */
+.gs-card {
+  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  display: grid;
+  gap: 8px;
+  cursor: pointer;
+}
+.gs-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+.gs-head {
+  gap: 8px;
+}
+.gs-count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* "2 of 5" never splits across lines in a narrow sidebar. */
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-weight: 400;
+  color: var(--ink-3);
+  font-size: 14px;
+}
+.gs-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.gs-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.gs-x {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  padding: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.gs-x:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.gs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+}
+.gs-panel {
+  position: fixed;
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+  z-index: 40;
+  overflow: hidden;
+}
+.gs-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.gs-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  font-size: 15px;
+}
+.gs-row + .gs-row {
+  border-top: 1px solid var(--line);
+}
+.gs-row[data-done='true'] {
+  color: var(--ink-3);
+}
+.gs-row-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.gs-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.gs-tick,
+.gs-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: none;
+  box-sizing: border-box;
+}
+.gs-tick {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.gs-dot {
+  border: 2px solid var(--line);
+}
+
+.tz-offer {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 14px 16px;
+  max-width: 320px;
+  z-index: 1050;
+}
+.tz-offer p {
+  margin: 0 0 10px;
+}
+.tz-offer-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+/* First-use setup window (components/FeatureSetupModal.tsx, spec/07 § First use). */
+.fs-modal {
+  position: relative;
+  width: min(480px, 92vw);
+  box-sizing: border-box;
+  display: grid;
+  gap: 20px;
+  padding: 28px 28px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+}
+.fs-modal h2 {
+  margin: 0;
+  font:
+    500 24px/1.2 'Fraunces Variable',
+    Georgia,
+    serif;
+  font-variation-settings:
+    'opsz' 144,
+    'SOFT' 30;
+}
+.fs-choices {
+  display: grid;
+  gap: 10px;
+}
+.fs-choice {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.fs-choice input[type='radio'] {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+.fs-choice.checked {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.fs-choice.off {
+  opacity: 0.55;
+  cursor: default;
+}
+.fs-choice-title {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+}
+.fs-hint {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.fs-key {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+.fs-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -28px;
+  padding: 16px 28px 0;
+  border-top: 1px solid var(--line);
+}
+.fs-later {
+  font: inherit;
+  font-size: 16px;
+  padding: 10px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.fs-later:hover {
+  background: var(--bg-soft);
+}

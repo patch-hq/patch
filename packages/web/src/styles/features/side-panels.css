@@ -1,0 +1,451 @@
+.pane-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  width: 200px;
+  min-width: 44px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  box-sizing: border-box;
+  font-size: 16px;
+  color: var(--ink-3);
+  background: var(--bg-panel);
+  border-radius: 10px 10px 0 0;
+  cursor: pointer;
+  user-select: none;
+}
+.pane-tab:not(.active):hover {
+  color: var(--ink-2);
+  background: color-mix(in srgb, var(--bg-panel) 70%, var(--line));
+}
+.pane-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.pane-tab.active {
+  color: var(--ink);
+  background: var(--bg-elevated);
+}
+.pane-tab .badge {
+  flex: 0 0 auto;
+}
+.pane-tab-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-tab-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.pane-tab:not(.active):not(:hover) .pane-tab-close {
+  display: none;
+}
+.pane-tab-close:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+/* A skill chip's preview card: full description, the rest of the frontmatter,
+   an Edit link. */
+.composer-skill-preview {
+  min-width: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  font-size: var(--text-min);
+}
+.composer-skill-preview-name {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-weight: 600;
+}
+.composer-skill-preview-desc {
+  margin: 0 0 8px;
+  color: var(--ink-2);
+}
+.composer-skill-preview-fields {
+  margin: 0 0 8px;
+}
+.composer-skill-preview-field {
+  display: flex;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.composer-skill-preview-field dt {
+  font-weight: 600;
+}
+.composer-skill-preview-field dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.composer-skill-preview-edit {
+  font-size: var(--text-min);
+}
+
+/* ---------- Tools panel (per-chat tool inventory + on/off) ----------
+   App Updates: "tools should show in its own sidebar on right hand side" —
+   this was a `.modal-card`, then a takeover of the LEFT sidebar's body. It is
+   now a column of its own in `.three-col`, sitting between the main chat panel
+   and the (optional) editor rail: its own fixed head + permission block, and
+   one scrolling inventory (`.tools-scroll`) below. Width is inline (the
+   drag-resized value, default 320px); the divider before it draws the edge. */
+
+.tools-sidebar {
+  flex: 0 0 auto;
+  width: 320px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 12px;
+  background: var(--bg-panel);
+}
+.tools-sidebar-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+}
+.tools-sidebar-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.tools-sidebar-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--ink-2);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.tools-sidebar-close:hover {
+  color: var(--ink);
+  background: var(--bg-soft);
+}
+
+/* spec/14 § Side threads panel — resizable column on the right of the chat,
+   like the Tools sidebar above, but drag-resizable (§ Layout — "All column
+   dividers are drag-resizable") since a side thread is read at length, not
+   glanced at. */
+.side-threads-panel {
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border-left: 1px solid var(--line);
+}
+/* Popped out: a window over the app, independent of which chat is on screen. */
+.side-threads-floating {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  max-width: calc(100vw - 32px);
+  height: min(70vh, 640px);
+  z-index: 60;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+}
+/* The panel's tab strip is the pane tab bar (same `.pane-tab` look); this
+   only adds the panel's own close at the trailing edge and the status dot. */
+.stp-tabs {
+  align-items: center;
+}
+.stp-tabs .pane-tab {
+  align-self: stretch;
+}
+.stp-panel-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0 8px 0 4px;
+  color: var(--ink-3);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.stp-panel-close:hover {
+  color: var(--ink);
+  background: var(--bg-soft);
+}
+.stp-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.stp-from {
+  margin: 12px 16px 0;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.stp-from q {
+  color: var(--ink-2);
+}
+.stp-stream {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 16px;
+}
+.stp-stream-empty {
+  flex: 1;
+}
+.stp-stream .msg {
+  position: relative;
+  margin: 0 0 12px;
+}
+.stp-stream .msg:hover .stp-branch-again {
+  opacity: 1;
+}
+.stp-branch-again {
+  position: absolute;
+  top: 2px;
+  right: -4px;
+  opacity: 0;
+  transition: opacity 0.15s;
+  background: none;
+  border: 0;
+  color: var(--ink-3);
+  padding: 2px;
+}
+.stp-permission {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--waiting-tint);
+}
+.stp-permission-tool {
+  font-size: var(--text-min);
+  font-weight: 600;
+  font-family: ui-monospace, monospace;
+}
+.stp-permission-desc {
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  margin-top: 2px;
+}
+.stp-permission-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.stp-permission-actions button {
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: var(--text-min);
+}
+.stp-permission-actions .stp-approve {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.stp-tfoot {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 0 16px 8px;
+}
+.stp-tfoot button {
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: var(--text-min);
+}
+.stp-send-back {
+  color: var(--accent-strong, var(--accent));
+}
+.stp-send-back:disabled {
+  color: var(--ink-faint);
+  cursor: default;
+}
+.stp-composer {
+  flex: 0 0 auto;
+  margin: 0 16px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.stp-composer textarea {
+  width: 100%;
+  min-height: 36px;
+  resize: vertical;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  outline: none;
+}
+.stp-composer-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.stp-composer-row button {
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: var(--text-min);
+}
+.stp-send {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  /* --on-accent, not #fff: dark mode's lighter accent left white at 2.7:1. */
+  color: var(--on-accent);
+}
+/* ONE scroll region for the whole inventory (the user, `patch/todo.md` — "tools
+   dialog scrolls in three places and only shows a few tools"). Each category
+   section used to scroll independently INSIDE a card that also scrolled, so of
+   15 tools roughly 5 were reachable at a time, which one moved depended on
+   where the pointer happened to be, and a row clipped at a section boundary
+   read as a rendering bug rather than "there is more below". The sections are
+   now plain content and this wrapper is the single scroller. */
+.tools-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.tools-group {
+  min-height: 0;
+}
+.tools-group + .tools-group {
+  margin-top: 8px;
+}
+.tools-group-title {
+  margin: 12px 0 6px;
+  font-size: var(--text-min);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.tools-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tool-row {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.tool-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tool-row-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.tool-row-desc {
+  margin: 4px 0 6px;
+  color: var(--ink-2);
+  line-height: 1.4;
+  font-size: var(--text-min);
+}
+.tool-prompt {
+  margin: 4px 0 6px;
+}
+.tool-prompt-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+.tool-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tool-prompt-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.tool-prompt-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.tool-prompt-state {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.tool-row-def {
+  display: block;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* The inline transcript a Delegate tool row expands to (spec/14 § Main chat
+   panel — Delegate tool row): read-only, no composer, no tool calls, no
+   permission cards. */
+.delegate-transcript-stream {
+  max-height: 50vh;
+  overflow: auto;
+  padding: 6px 10px 10px;
+  border-top: 1px solid var(--line);
+}
+.delegate-transcript-stream .msg {
+  margin: 0 0 12px;
+  /* The chat column's gutter slack (see `.msg`) belongs to the main column; in
+     this narrower box it squeezed the bubble to a sliver. */
+  padding-inline: 0;
+}
+.delegate-transcript-loading,
+.delegate-transcript-error {
+  color: var(--ink-3);
+  padding: 10px 0;
+}
+.delegate-transcript-error {
+  color: var(--danger);
+}

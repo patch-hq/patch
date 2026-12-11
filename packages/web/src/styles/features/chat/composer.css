@@ -1,0 +1,991 @@
+/* The message editor is the composer in edit mode (spec/14 § Editing a sent
+   message): it sits inside the turn, so it drops the composer's page padding and
+   reading-column centring and fills the turn's width. */
+.msg-editor,
+.composer.composer-editing {
+  width: 100%;
+  padding: 0;
+  align-items: stretch;
+}
+.composer-editing .msg-edit-cancel,
+.composer-editing .msg-edit-save {
+  padding: 5px 12px;
+  font-size: 14px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.msg-edit-cancel {
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.msg-edit-save {
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.msg-edit-save:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* One class for every chord drawn INSIDE a button (spec/14 § Discoverability —
+   "Buttons display their shortcut in a small monospace tag aligned right of the
+   label"). It inherits the button's ink rather than taking a colour of its own,
+   which is what lets the same tag sit on an accent fill and on a plain surface
+   without going illegible in one of them. `.kbd-hint` is the sibling case: a
+   chord next to a label on a coloured CARD, where the tag is not inside a
+   control of its own. */
+.btn-chord {
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  /* Smaller than the label, but never under the legibility floor (spec/14
+     § Legibility) — a bare 0.9em resolves to whatever the button happens to
+     be. */
+  font-size: max(0.9em, var(--text-min));
+  letter-spacing: 0.02em;
+}
+
+.composer {
+  position: relative;
+  padding: 14px 20px;
+  /* No filled panel and no top divider — the composer blends into the page; only
+     the input field itself defines the area. */
+  background: transparent;
+  display: flex;
+  /* Column so the attachment thumbnails strip sits ABOVE the input row
+     (spec/14 § Composer — "removable thumbnails/chips above the input"). */
+  flex-direction: column;
+  /* Divider + panel background span the full panel width, but the composer
+     CONTENT is capped to the same 780px reading column as the transcript
+     (`.chat-stream-content`) and centred, so the input lines up with the message
+     text rather than running the full page width (spec/14 § Composer). */
+  align-items: center;
+  gap: 8px;
+}
+/* Drag-and-drop (spec/14 § Composer — attach by dropping a file, folder, or
+   `.zip`). The dashed outline reads as a drop target without the layout shift
+   a border would cause; the hint overlay sits above everything else in the
+   composer so it's legible over attachment chips and the input alike. */
+.composer.composer-drag-active {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+.composer-drop-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  opacity: 0.94;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  pointer-events: none;
+}
+.composer-row,
+.composer-attachments {
+  width: 100%;
+  max-width: 780px;
+}
+.composer-row {
+  /* Stacked, not inline: the textarea spans the FULL chat width on its own row,
+     and the action buttons sit on a row BELOW it (spec/14 § Composer). This gives
+     the message field the whole width instead of sharing it with the icons. */
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+/* Skill autocomplete dropdown (spec/14 § Composer) — `/` at the start of the
+   composer lists the folder's skills, filtered as you type. Sits above the
+   input row inside the column-flow composer. */
+.composer-skill-popover {
+  /* Floats over the page, anchored to the composer's top edge. In flow it grew
+     the composer, which shoved the centred new-chat content (and the chat
+     transcript) up and down as the list opened and filtered. */
+  position: absolute;
+  bottom: 100%;
+  left: 20px;
+  right: 20px;
+  max-width: 780px;
+  margin: 0 auto;
+  z-index: 20;
+}
+.composer-skill-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+}
+.composer-skill-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  text-align: left;
+  cursor: pointer;
+}
+.composer-skill-option-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.composer-skill-option.blocked {
+  color: var(--danger);
+  background: var(--danger-tint);
+  cursor: not-allowed;
+}
+.composer-skill-option.blocked .composer-skill-slash {
+  color: var(--danger);
+}
+.composer-skill-option.active {
+  background: var(--bg-soft);
+}
+.composer-skill-slash {
+  color: var(--accent);
+}
+/* The row's second, muted line (spec/14 § Skill autocomplete). */
+.composer-skill-desc {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  font-family: inherit;
+  text-align: left;
+}
+.composer-skill-error {
+  padding: 6px 8px;
+  color: var(--danger, #b4462f);
+  font-size: var(--text-min);
+}
+/* "No skills in this project" / "No matching skill" — the menu says so rather
+   than not rendering (todo — "typing / in a folder with no skills shows nothing
+   at all"). Quieter than the error, which is a different thing entirely. */
+.composer-skill-empty {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+/* Attachment thumbnails/chips shown above the input before send. */
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.composer-attachment {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+.composer-attachment img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+.composer-attachment .att-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.composer-attachment .att-name {
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-attachment .att-status {
+  font-size: var(--text-min);
+  line-height: 1.3;
+  color: var(--danger);
+  white-space: nowrap;
+}
+.composer-attachment .att-retry {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-min);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.composer-attachment.failed {
+  flex: 0 1 280px;
+  min-width: 0;
+  max-width: 100%;
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .composer-attachment.failed {
+    flex-basis: 100%;
+  }
+}
+.composer-attachment.uploading {
+  opacity: 0.6;
+}
+.composer-attachment .att-remove,
+.composer-attachment .att-markup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.composer-input {
+  /* Full chat width; do NOT flex-grow vertically now that the row is a column
+     (spec/14 § Composer — stacked layout). It still grows with typed content and
+     manual resize. */
+  width: 100%;
+  flex: 0 0 auto;
+  /* Block, not inline-block: the inline baseline gap made the wrapper taller
+     than the field, so the mirror (inset 0) was shorter-scrolling than it. */
+  display: block;
+  /* Auto-grow with typed content (spec/14 § Composer — the field gets bigger as
+     you type): `field-sizing: content` sizes the textarea to its text natively,
+     bounded by min/max-height below; past the cap it scrolls internally so a
+     long paste can't push the chat off-screen. No manual drag handle. */
+  field-sizing: content;
+  resize: none;
+  /* Default HIDDEN so the field expands/contracts with no scrollbar; the JS
+     auto-grow effect flips this to `auto` only once content exceeds the cap
+     (spec/14 § Composer — the input never shows a scrollbar under the cap). */
+  overflow-y: hidden;
+  max-height: 25vh;
+  /* Was bg-elevated (#fdfaf2) — nearly identical to the cream page, so the
+     field vanished. Pure white + a defined border reads unambiguously as an
+     input against the warm panel. */
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  /* Single-row base height that MATCHES the 40px action buttons exactly, so the
+     icons read as the same height as the input rather than sitting short/low
+     (spec/14 § Composer — one uniform action size, aligned to the input). The
+     textarea is rows={1}; it still grows with `resize: vertical`. box-sizing
+     border-box so height includes padding+border and equals the buttons' 40px. */
+  box-sizing: border-box;
+  min-height: 40px;
+  line-height: 1.4;
+  padding: 9px 14px;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  box-shadow: var(--shadow-sm);
+}
+.composer-input::placeholder {
+  color: var(--ink-3);
+}
+/* Live-dictation mirror (spec/07 § Dictation into the composer). While the mic
+   is running, the host's interim transcript is drawn GREYED after the text
+   already in the field, in a box that mirrors the textarea exactly and sits
+   underneath it. The textarea itself goes text-transparent rather than being
+   hidden or replaced, so it keeps focus, the caret and every editing gesture
+   throughout the recording — the preview is something to look at, never
+   something the user is left holding. `caret-color` is restated because
+   `color: transparent` would take the caret with it. */
+.composer-input-wrap {
+  position: relative;
+  width: 100%;
+}
+/* Dictate lives inside the field, bottom-right (spec/14 § Composer), so the
+   action row keeps its width for the settings. Quiet at rest like the context
+   ring; it keeps the lit voice colour while listening. The field and both of
+   its mirrors leave room on the right so text never runs under it. */
+.composer-input-wrap .voice-note-btn {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-3);
+}
+.composer-input-wrap .voice-note-btn:hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.composer-input-wrap .voice-note-btn.active {
+  background: var(--voice);
+  color: var(--on-accent);
+}
+/* + (spec/14 § Composer): what goes into the message — a file or image, a
+   sketch — at the field's bottom-left, the mirror of dictate on the right. */
+.composer-add-btn {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.composer-add-btn:hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.composer-add-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.composer-input-wrap.has-add .composer-input,
+.composer-input-wrap.has-add .composer-live-preview,
+.composer-input-wrap.has-add .composer-chip-mirror {
+  padding-left: 40px;
+}
+.composer-input-wrap .composer-input,
+.composer-input-wrap .composer-live-preview,
+.composer-input-wrap .composer-chip-mirror {
+  padding-right: 42px;
+}
+.composer-live-preview {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  padding: 9px 14px;
+  line-height: 1.4;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.composer-input[data-preview='true'] {
+  color: transparent;
+  caret-color: var(--ink);
+}
+/* Chip mirror (spec/14 § Skill autocomplete) — the same transparent-textarea
+   trick as the live-dictation preview above, generalised: the real input
+   keeps the caret and every editing gesture, and this mirror draws the text
+   back over it with each completed `/<skill>` boxed instead of plain. */
+.composer-chip-mirror {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  padding: 9px 14px;
+  line-height: 1.4;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.composer-chip {
+  /* `pointer-events: auto` against the mirror's own `none` — only the boxed
+     token itself is hoverable/tappable, so a click elsewhere in the mirror
+     still reaches the real (transparent) textarea underneath and places the
+     caret there. */
+  pointer-events: auto;
+  border-radius: 4px;
+  padding: 0 3px;
+  margin: 0 -3px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  cursor: default;
+}
+.composer-chip.command {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.composer-input[data-chips='true'] {
+  color: transparent;
+  caret-color: var(--ink);
+}
+/* The chip's hover/tap preview, portalled and positioned near the chip;
+   `.composer-skill-preview` supplies its border/shadow/background. */
+.composer-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+.composer-schedule .dtf-popover {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 4px;
+}
+.composer-schedule [role='alert'] {
+  color: var(--danger, #d33);
+}
+
+.composer-chip-preview-popover {
+  z-index: 90;
+  max-width: 320px;
+}
+.composer-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+.composer-input:disabled {
+  opacity: 0.6;
+}
+.composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.composer-settings {
+  gap: 2px;
+  /* Lets the model's name ellipsise rather than push stop/send off a narrow row. */
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.composer-settings > * {
+  align-self: center;
+}
+.composer-actions-end {
+  margin-left: auto;
+}
+.composer-actions.is-compact .setting-word {
+  max-width: 0;
+  margin-left: 0;
+}
+.composer-actions.is-compact .composer-tools,
+.composer-actions.is-compact .composer-actions-end {
+  gap: 2px;
+}
+.composer-actions.is-compact .composer-tools .call-btn {
+  width: 32px;
+}
+/* The 32px call button's centre sits under the + in the field (left 4px, 32px);
+   the row gap tightens to pay for that 4px so the row still fits. */
+.composer-actions.is-compact {
+  gap: 4px;
+}
+.composer-actions.is-compact .composer-tools {
+  margin-left: 4px;
+}
+/* Icons alone carry no caret: the icon is the control. */
+.composer-actions.is-compact .permission-mode.has-icon,
+.composer-actions.is-compact .model-pill.as-crumb {
+  padding: 0 6px;
+}
+.composer-actions.is-compact .permission-mode.has-icon ~ .permission-mode-caret,
+.composer-actions.is-compact .model-pill.has-icon .model-pill-caret {
+  display: none;
+}
+.composer-actions.is-compact .permission-mode.has-icon,
+.composer-actions.is-compact .model-pill.as-crumb.has-icon {
+  padding: 0 4px;
+}
+/* The model keeps its name on a phone, so its icon yields the room instead. */
+.composer-actions.is-compact .model-pill.as-crumb:not(.has-icon) > svg {
+  display: none;
+}
+/* Same box the model pill next to it draws — flat at rest, `appearance: none`
+   so nothing native leaks through (no OS arrow, no reserved gutter), and a
+   custom caret standing in for it (`.permission-mode-caret`) so the two read
+   as the same kind of control (spec/14 § Composer — Approval mode). */
+.permission-mode {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  min-width: 0;
+  padding: 0 20px 0 8px;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-overflow: ellipsis;
+  /* Size to the CHOSEN mode, as the model pill sizes to its model. A select
+     otherwise takes its longest option's width ("Bypass permissions"), which
+     left the caret ~100px adrift from a short value like "Auto". */
+  field-sizing: content;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.permission-mode.has-icon {
+  display: inline-flex;
+  align-items: center;
+  field-sizing: initial;
+  width: auto;
+}
+.permission-mode.has-icon > svg {
+  flex: 0 0 auto;
+}
+.permission-mode.danger,
+.permission-mode.danger ~ .permission-mode-caret {
+  color: var(--danger);
+}
+.permission-mode:hover:not(:disabled) {
+  color: var(--ink-2);
+  background: var(--bg-soft);
+}
+.permission-mode:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.permission-mode:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.permission-mode:hover:not(:disabled) ~ .permission-mode-caret {
+  color: var(--ink-2);
+}
+.permission-mode:disabled ~ .permission-mode-caret {
+  opacity: 0.6;
+}
+/* Send sits at the far right of the actions row; the utility buttons (attach,
+   mic) stay grouped on the left (spec/14 § Composer). The editor + screenshot
+   buttons were removed from this row (C2/C3, desktop review 2026-07-14). */
+.composer-actions .send-btn {
+  margin-left: auto;
+}
+/* When a turn is running, Stop appears immediately LEFT of Send on the right
+   edge (todo — "Stop button should be on the right next to send, one left of
+   it."). The auto-margin gap moves to Stop so it + Send group to the right, and
+   Send drops back to the normal flex gap so the pair sits adjacent. */
+.composer-actions .stop-btn {
+  margin-left: auto;
+}
+.composer-actions .stop-btn + .send-btn {
+  margin-left: 0;
+}
+.send-btn,
+.voice-note-btn,
+.call-btn,
+.stop-btn {
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  /* One uniform size for EVERY action button, matching the composer input's
+     40px min-height so the icon row reads as the same height as the field
+     (spec/14 § Composer). flex-shrink:0 so a long input never squashes them. */
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.send-btn {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+/* Disabled Send is a pale grey chip with no border — an unpressable button must
+   not out-shout the live Stop beside it; only a message with text gets the green fill. */
+.send-btn:disabled {
+  background: var(--bg-soft);
+  color: var(--ink-faint);
+  border-color: transparent;
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+/* Stop/interrupt the running turn (parity with Claude Code's Esc). Reads as a
+   warm "halt" without being alarmist.
+
+   While a turn runs, Stop is the ACTIVE control on the row and Send is disabled
+   (it queues) — so Stop must carry the weight (Tom, `patch/todo.md` — "stop is
+   fainter than the greyed out send next to it while running"). It was a plain
+   ghost button sitting 6px from a filled accent-green Send: the one button you
+   could not press dominated the one you urgently might. Stop now gets the
+   solid danger fill (the same solid shape as an enabled Send, in the halt
+   colour, so the two read as one control in two states), and Send drops to a flat outline while it is
+   merely a queue target (see .send-btn:disabled below). */
+.stop-btn {
+  color: var(--on-accent);
+  background: var(--danger, #b4462f);
+  border-color: var(--danger, #b4462f);
+}
+.stop-btn:hover {
+  filter: brightness(0.92);
+}
+.voice-note-btn.active {
+  background: var(--voice);
+  color: var(--on-accent);
+  /* Flash while the mic is live so it's unmistakable the app is listening
+     (spec/07 § Voice-input). The recording still times out on its own. */
+  animation: voice-flash 1.1s ease-in-out infinite;
+}
+@keyframes voice-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--voice);
+    filter: brightness(1);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--voice) 35%, transparent);
+    filter: brightness(1.12);
+  }
+}
+/* Starting: the mic is opening and nothing is heard yet. Dim and steady, with
+   none of the live flash, so it reads as "not yet" until the first sound lands. */
+.voice-note-btn.starting {
+  opacity: 0.55;
+}
+/* Transcribing: steady, not flashing, so it reads as waiting rather than live. */
+.voice-note-btn.active.busy {
+  animation: none;
+  opacity: 0.7;
+}
+.dictation-status {
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  padding: 2px 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-note-btn.active {
+    animation: none;
+  }
+}
+.composer-actions .context-ring + .stop-btn,
+.composer-actions .context-ring + .send-btn {
+  margin-left: 0;
+}
+/* The model readout in the composer's action row, beside the approval mode:
+   quiet text at the row's 40px height, like the select next to it. */
+.composer-actions .model-picker.as-crumb {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  height: 40px;
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-actions .model-pill.as-crumb {
+  height: 40px;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  max-width: 100%;
+  overflow: hidden;
+}
+.composer-actions .model-pill.as-crumb:hover {
+  background: var(--bg-soft);
+}
+.composer-actions .model-pill.as-crumb .model-pill-label {
+  font-family: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* spec/20-hooks.md § On the user's message — the "Checking…" send-button
+   state. Same slot as .send-btn, no fill, so it reads as a pending version of
+   the same control rather than a new one. */
+.composer-checking-btn {
+  background: var(--bg-soft);
+  color: var(--text-muted);
+  cursor: default;
+  font-size: var(--text-min);
+  /* .send-btn is a fixed 40px square; the label needs to grow the button. */
+  width: auto;
+  min-width: 40px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+/* In the composer row it reads as the quiet crumb its neighbours are. */
+.composer-actions .chat-account {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 8px;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+button.permission-mode.is-pending,
+select.permission-mode.is-pending {
+  opacity: 0.55;
+  font-style: italic;
+}
+.composer-attachment .att-preview {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+/* Quotes and the replies under them, inside the prompt input (spec/14 §
+   Composer — quotes). With a thread the field carries the border and the inner
+   textarea goes borderless, so cards and typing read as one box. */
+.composer-field {
+  width: 100%;
+}
+.composer-field.has-thread {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+  padding: 6px;
+  gap: 6px;
+}
+.composer-field.has-thread .composer-input {
+  border-color: transparent;
+  box-shadow: none;
+  background: transparent;
+}
+.composer-field.has-thread .composer-input:focus-visible {
+  outline: none;
+}
+.composer-field.has-thread:focus-within {
+  border-color: var(--ink-3);
+}
+.composer-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  color: var(--ink-2);
+  font-size: var(--text-min);
+}
+.composer-quote-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.composer-quote-remove {
+  flex: none;
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.composer-reply {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  field-sizing: content;
+  resize: none;
+  min-height: 0;
+  max-height: 40vh;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.4;
+  padding: 2px 8px;
+}
+.composer-signed-out {
+  width: 100%;
+  max-width: 780px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 8px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+}
+.composer-signed-out a {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.composer-edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+}
+.composer-edit-banner .msg-edit-cancel {
+  padding: 2px 10px;
+  font-size: var(--text-min);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+/* Dictation: cancel (×) sits left of the mic; the grip above the box drags its
+   height. Both only render while recording. */
+.composer-dict-cancel {
+  position: absolute;
+  right: 40px;
+  bottom: 4px;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.composer-dict-cancel:hover {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.composer-dict-grip {
+  /* Takes no layout space: the hit area and the pill hang off a zero-height
+     line at the top of the box, so dictating does not push the input down. */
+  height: 0;
+  margin: 0;
+  width: 100%;
+  position: relative;
+  z-index: 2;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.composer-dict-grip::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -14px;
+  height: 28px;
+}
+.composer-dict-grip::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 20px);
+  width: 40px;
+  top: -2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+/* Phone: every composer control is a --tap-min hit target on both axes
+   (spec/14 § Legibility). Desktop keeps the denser 40px / 32px sizes. The
+   in-field dictate and + stay inset in the field, so the field's minimum
+   height rises with them. */
+@media (max-width: 640px) {
+  .composer .composer-input {
+    min-height: var(--tap-min);
+  }
+  .composer .composer-input-wrap .voice-note-btn {
+    right: 0;
+    bottom: 0;
+  }
+  .composer .composer-input-wrap .composer-add-btn {
+    left: 0;
+    bottom: 0;
+  }
+  .composer .composer-input-wrap.has-add .composer-input,
+  .composer .composer-input-wrap.has-add .composer-live-preview,
+  .composer .composer-input-wrap.has-add .composer-chip-mirror {
+    padding-left: 46px;
+  }
+  .composer .composer-input-wrap .composer-input,
+  .composer .composer-input-wrap .composer-live-preview,
+  .composer .composer-input-wrap .composer-chip-mirror {
+    padding-right: 46px;
+  }
+  .composer .composer-tools .call-btn,
+  .composer .composer-actions.is-compact .composer-tools .call-btn,
+  .composer .composer-input-wrap .voice-note-btn,
+  .composer .composer-input-wrap .composer-add-btn,
+  .composer .composer-actions .stop-btn,
+  .composer .composer-actions .send-btn {
+    width: var(--tap-min);
+    height: var(--tap-min);
+  }
+  .composer .composer-actions .model-picker.as-crumb {
+    display: flex;
+    height: var(--tap-min);
+  }
+  .composer .composer-actions .model-picker.as-crumb .model-pill {
+    align-self: center;
+  }
+  /* One line at 360px is a budget: the wider boxes are paid for by a slimmer
+     composer gutter and tighter gaps, not by dropping a control. */
+  .composer {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .composer-skill-popover {
+    left: 8px;
+    right: 8px;
+  }
+  .composer .composer-actions.is-compact .composer-tools {
+    margin-left: 0;
+  }
+  .composer .composer-actions,
+  .composer .composer-actions .composer-tools,
+  .composer .composer-actions .composer-settings,
+  .composer .composer-actions .composer-actions-end {
+    gap: 0;
+  }
+  .composer .composer-actions .context-ring {
+    width: 30px;
+  }
+  .composer .composer-actions .model-pill.as-crumb {
+    padding: 0 4px;
+  }
+  .composer .composer-actions .permission-mode,
+  .composer .composer-actions .permission-mode-wrap,
+  .composer .composer-actions .model-pill.as-crumb {
+    min-width: var(--tap-min);
+    height: var(--tap-min);
+  }
+}

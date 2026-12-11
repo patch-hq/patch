@@ -35,7 +35,7 @@ export const TRAFFIC_LIGHT_DIAMETER = 12;
  * row's centre-line — the wordmark sits immediately right of them, and lights
  * a few pixels above its optical centre read as a stagger rather than a row.
  *
- * MIRRORED by `--overlay-titlebar-lights-centre` in packages/web/src/index.css;
+ * MIRRORED by `--overlay-titlebar-lights-centre` in packages/web/src/styles/shell/window-chrome.css;
  * window-chrome.test.ts reads that file and holds the two together.
  */
 export const TRAFFIC_LIGHT_POSITION = { x: 18, y: 31 } as const;
@@ -45,7 +45,7 @@ export const TRAFFIC_LIGHT_POSITION = { x: 18, y: 31 } as const;
  * lights: three 12px buttons on a 20px pitch from `TRAFFIC_LIGHT_POSITION.x`
  * (18 + 52 = 70) plus breathing room.
  *
- * MIRRORED by `--overlay-titlebar-inset` in `packages/web/src/index.css`.
+ * MIRRORED by `--overlay-titlebar-inset` in `packages/web/src/styles/shell/window-chrome.css`.
  * The renderer is a separate bundle served over HTTP — it cannot import this
  * constant — so the two are kept in step by hand and asserted by
  * `window-chrome.test.ts`, which reads the stylesheet.

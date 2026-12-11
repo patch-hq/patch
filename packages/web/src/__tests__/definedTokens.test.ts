@@ -30,11 +30,9 @@
 // EVERY rule, including ones no route currently renders.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss, sourceOf } from '../styles/readAppCss.js';
 
-const CSS_PATH = resolve(process.cwd(), 'src/index.css');
-const css = readFileSync(CSS_PATH, 'utf8');
+const css = readAppCss();
 
 /**
  * The only tokens allowed a fallback: ones a rule can legitimately be rendered
@@ -127,22 +125,22 @@ const UNDEFINED_BASELINE: Record<string, number> = {
 };
 const SHADOWED_BASELINE: Record<string, number> = {
   '--accent-tint': 3,
-  '--accent-soft': 12,
+  '--accent-soft': 10,
   '--danger': 6,
   '--ink-1': 11,
   '--line': 1,
   '--text-base': 1,
   '--hover': 1,
-  '--radius-pill': 6,
+  '--radius-pill': 5,
   '--ink-2': 1,
   '--accent': 5,
   '--voice-tint': 2,
   '--voice': 3,
-  '--accent-strong': 3,
+  '--accent-strong': 2,
   '--font-mono': 3,
   '--border': 1,
   '--text-muted': 1,
-  '--running': 2,
+  '--running': 1,
   '--leaf': 5,
   '--waiting': 3,
   '--paper': 3,
@@ -173,7 +171,7 @@ function againstBaseline(
     if (have > allowed) {
       const lines = found
         .filter((r) => r.name === name)
-        .map((r) => `index.css:${r.line} ${r.text}`);
+        .map((r) => `${sourceOf(r.line - 1)} ${r.text}`);
       out.push(`${name}: ${have} uses, baseline ${allowed} — ${lines.join(' | ')}`);
     } else if (have < allowed) {
       out.push(`${name}: now ${have}, baseline still ${allowed} — lower the baseline`);

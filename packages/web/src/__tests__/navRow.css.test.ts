@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss } from '../styles/readAppCss.js';
 import { describe, expect, it } from 'vitest';
 
 // jsdom does not apply the stylesheet, so the rule is checked in the source:
@@ -7,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 // and made the Files button larger than the Pads/Jobs/Settings links.
 describe('sidebar nav row sizing', () => {
   it('button.nav-row does not reset font-size', () => {
-    const css = readFileSync(resolve(__dirname, '../index.css'), 'utf8');
+    const css = readAppCss();
     const rule = /(^|\n)button\.nav-row\s*\{([^}]*)\}/.exec(css);
     expect(rule).not.toBeNull();
     expect(rule![2]).not.toMatch(/(^|[\s;])font\s*:/);

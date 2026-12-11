@@ -1,0 +1,596 @@
+.msg-assistant,
+.msg-system {
+  align-items: flex-start;
+}
+.msg-assistant .msg-voice-mark {
+  top: calc((1.65em - 14px) / 2);
+}
+.msg-assistant .content,
+.msg-system .content {
+  align-self: stretch;
+  color: var(--ink);
+}
+/* Prose ↔ tool rhythm within a turn (spec/14 § Breathing room). A message
+   ends with the 28px turn gap, so a tool row sat 38px under the prose it
+   follows but only 10px above the prose after it — reading as belonging to
+   the next paragraph. The gap either side of a tool row that meets prose, or
+   the working dots, is the same 16px; tool rows among themselves keep 10px. */
+.msg-assistant:has(+ :is(.tool-group, .tool-call, .tool-result, .view-file)) {
+  margin-bottom: 0;
+}
+/* The message's own tail (16px) is the gap. */
+.msg-assistant + :is(.tool-group, .tool-call, .tool-result, .view-file) {
+  margin-top: 0;
+}
+/* Jobs list sections (spec/14 § Jobs view): recurring / one-off / expired.
+   Only drawn when more than one group exists, so an unsectioned list keeps
+   exactly the padding it always had. */
+.jobs-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 18px 28px 0;
+  color: var(--ink-3);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+/* The header already sets the group apart, so the list below it does not need
+   its own full top margin as well. */
+.jobs-section-head + .jobs-list {
+  padding-top: 10px;
+}
+
+/* Notifications bell (spec/09 § bell). */
+.notif-bell {
+  position: relative;
+  display: inline-flex;
+}
+.notif-bell-btn {
+  position: relative;
+}
+.notif-panel {
+  position: fixed;
+  z-index: 1000;
+  width: 320px;
+  max-height: 420px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  /* Portaled to <body> but opens over the desktop shell's drag row; drag is
+     native hit-testing by geometry, so without this "Mark all read" starts a
+     window drag instead of clicking. */
+  -webkit-app-region: no-drag;
+}
+.notif-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.notif-markall {
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.notif-markall:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.notif-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  font-size: var(--text-min);
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-3);
+}
+.notif-item:hover {
+  background: var(--bg-soft);
+}
+.notif-item.unread {
+  color: var(--ink);
+  font-weight: 600;
+}
+.notif-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: transparent;
+}
+.notif-item.unread .notif-dot {
+  background: var(--accent);
+}
+.notif-msg {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notif-time {
+  flex: none;
+  font-size: var(--text-min);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.notif-empty {
+  padding: 16px 12px;
+  color: var(--ink-3);
+}
+/* Background work: rows at the top of the bell panel, a ring on the bell while any runs. */
+.notif-spin {
+  position: absolute;
+  inset: 1px;
+  border: 2px solid transparent;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: notif-spin 0.9s linear infinite;
+}
+@keyframes notif-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.notif-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.notif-task {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  font-size: var(--text-min);
+}
+.notif-task-label {
+  color: var(--ink);
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notif-task.failed > .notif-task-error,
+.notif-task.failed > .error-detail {
+  grid-column: 1 / -1;
+}
+.notif-task.failed > .notif-task-x {
+  justify-self: end;
+}
+.notif-task-figure {
+  color: var(--ink-3);
+}
+.notif-task-error {
+  color: var(--danger);
+}
+.notif-task-x {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.notif-task-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+.notif-task-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+.notif-task-bar > span.indeterminate {
+  width: 35%;
+  animation: notif-slide 1.2s ease-in-out infinite;
+}
+@keyframes notif-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notif-spin,
+  .notif-task-bar > span.indeterminate {
+    animation: none;
+  }
+}
+.pads-count {
+  margin-left: 6px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  letter-spacing: 0;
+}
+
+.notif-links {
+  display: flex;
+  gap: 12px;
+  padding: 0 12px 6px 28px;
+  font-size: var(--text-min);
+}
+.notif-links a {
+  color: var(--accent-strong);
+}
+.status-muted {
+  color: var(--ink-3);
+}
+.status-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  cursor: pointer;
+  flex: none;
+}
+.status-toggle input {
+  margin: 0;
+}
+.status-row-ended .status-grow {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.status-spinner {
+  animation: background-task-spin 1.8s linear infinite;
+}
+@keyframes background-task-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-spinner {
+    animation: none;
+  }
+}
+.task-row-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.status-checkin {
+  cursor: pointer;
+}
+.status-checkin-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-3);
+}
+.status-checkin-form input {
+  width: 64px;
+}
+@media (max-width: 600px) {
+  .status-checkin {
+    display: none;
+  }
+}
+.status-killed {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* Folded Artifacts row: the links after the pill, clipped at the row's edge. */
+.status-links {
+  display: flex;
+  gap: 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Triage (spec/14 § Triage): every waiting chat as a card — its last agent
+   message, then the chat's own composer. The list scrolls; each card sits on
+   the same 780px reading column as a chat. */
+.triage-route {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.triage-count {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.triage-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 28px calc(28px + env(safe-area-inset-bottom));
+}
+.triage-card {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+.triage-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 0 16px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.triage-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.triage-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.triage-mark-read {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  cursor: pointer;
+}
+.triage-mark-read:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.triage-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.triage-open:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.triage-message {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 16px 0;
+}
+/* A long message shows its first dozen lines, faded, with the chat's own
+   expand chevron under it. */
+.triage-message .content.triage-clamped {
+  max-height: calc(12 * 1.65em);
+  overflow: hidden;
+}
+.triage-message .content.triage-faded {
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 1.65em), transparent 100%);
+  mask-image: linear-gradient(to bottom, black calc(100% - 1.65em), transparent 100%);
+}
+.triage-card .composer {
+  padding: 8px 12px 12px;
+}
+.triage-empty {
+  color: var(--ink-3);
+  text-align: center;
+  padding: 48px 16px;
+}
+/* Stands where the message will be, so it sits on the message's own line. */
+.triage-loading {
+  margin: 0;
+  color: var(--ink-3);
+}
+@media (max-width: 700px) {
+  .triage-list {
+    padding: 8px 8px calc(16px + env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+}
+
+/* Inbox (experimental): cards of agent questions and job reports. */
+.inbox-route {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.inbox-count {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.inbox-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px 28px calc(16px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.inbox-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+.inbox-card.is-done {
+  opacity: 0.6;
+  margin-top: 8px;
+}
+.inbox-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.inbox-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.inbox-card[data-kind='report'] .inbox-chip {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.inbox-from {
+  flex: 1;
+}
+.inbox-prompt,
+.inbox-title {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink);
+}
+.inbox-title {
+  font-weight: 600;
+}
+.inbox-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inbox-answered {
+  margin: 0;
+  color: var(--ink-3);
+}
+.inbox-list .jobs-section-head {
+  padding: 12px 0 0;
+}
+.inbox-tick {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.inbox-empty {
+  color: var(--ink-3);
+  text-align: center;
+  padding: 48px 16px;
+}
+@media (max-width: 700px) {
+  .inbox-list {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Waiting page (spec/14 § Waiting view) */
+.waiting-list {
+  list-style: none;
+  margin: 0;
+  padding: 12px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.waiting-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) 1fr auto auto;
+  gap: 16px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.waiting-row:hover {
+  background: var(--bg-elevated);
+}
+.waiting-chat {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.waiting-what {
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.waiting-chip {
+  font-size: var(--text-min);
+  color: var(--ink-faint);
+}
+.waiting-when {
+  font-variant-numeric: tabular-nums;
+  min-width: 90px;
+  text-align: right;
+}
+.waiting-empty {
+  padding: 28px;
+  color: var(--ink-faint);
+}
+@media (max-width: 640px) {
+  .waiting-row {
+    grid-template-columns: 1fr auto;
+  }
+  .waiting-what {
+    grid-column: 1 / -1;
+  }
+}

@@ -1,0 +1,200 @@
+/* Banners (reconnecting, server updating, agent offline, staged update) are
+ * in-flow strips at the top of the shell (§ Banners below). On an overlay
+ * title bar that top row belongs to the traffic lights: the native lights are
+ * pinned at a fixed spot and the brand row / chat header are lined up with
+ * them, so a banner stacked above the row shoved the whole row down and left
+ * the lights stranded on the banner (Tom, 5 Nov: banners push the desktop
+ * window buttons down). Here the banners are moved to the bottom of the shell
+ * instead — still in flow, so they cover nothing — and the top row stays put
+ * whichever banners are showing. */
+.overlay-titlebar :is(.offline-banner, .daemon-offline-banner, .desktop-update-banner) {
+  order: 2;
+}
+.overlay-titlebar .daemon-offline-banner {
+  border-bottom: 0;
+  border-top: 1px solid var(--line-soft);
+}
+.overlay-titlebar .desktop-update-restart,
+.overlay-titlebar .banner-diagnose {
+  -webkit-app-region: no-drag;
+}
+
+.offline-banner {
+  background: var(--waiting-tint);
+  color: var(--waiting);
+  padding: 6px 16px;
+  font-size: var(--text-min);
+  text-align: center;
+}
+
+/* DesktopUpdateBanner — a staged shell update waiting to be taken.
+ *
+ * Chrome's escalation, in our tokens: quiet accent while it is fresh, the
+ * waiting amber once it has sat for a working day, danger red after three. It
+ * lives in flow at the top of the shell like .offline-banner rather than
+ * floating, because it is standing chrome that may be on screen for days and
+ * must never cover anything. No dismiss control: see the component header. */
+.desktop-update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 16px;
+  font-size: var(--text-min);
+  /* Colour is the escalation, so it is the only thing the levels below change.
+   * Transitioned so a level change on a long-lived window is a shift you catch
+   * out of the corner of your eye, not a flash. */
+  transition:
+    background-color 600ms ease,
+    color 600ms ease;
+  /* Each level's ground is mixed from its OWN hue at a rising strength, rather
+   * than from the per-hue *-tint tokens. Those tokens are tuned for unrelated
+   * uses and are not comparable to each other: --waiting-tint is a solid pale
+   * amber while --danger-tint is an 8% wash, so reading them in order rendered
+   * "overdue" visibly FAINTER than "due" and the escalation ran backwards at
+   * the one step where it matters. Mixing against --bg keeps all three on one
+   * scale (12% → 22% → 38%) and keeps both themes honest. */
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-app));
+  color: var(--accent-strong);
+}
+.desktop-update-banner.due {
+  background: color-mix(in srgb, var(--waiting) 22%, var(--bg-app));
+  color: var(--waiting);
+}
+.desktop-update-banner.overdue {
+  background: color-mix(in srgb, var(--danger) 38%, var(--bg-app));
+  color: var(--danger);
+}
+/* An install that failed is an error, whatever the urgency: the error colour,
+ * without the overdue pulse. */
+.desktop-update-banner.failed {
+  background: color-mix(in srgb, var(--danger) 38%, var(--bg-app));
+  color: var(--danger);
+}
+.desktop-update-banner .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+/* Only the loudest level pulses, and only if the user has not asked for stiller
+ * interfaces. A banner that pulses from the first minute is the interruption
+ * this whole change exists to remove. */
+@media (prefers-reduced-motion: no-preference) {
+  .desktop-update-banner.overdue .dot {
+    animation: desktop-update-pulse 2.4s ease-in-out infinite;
+  }
+}
+@keyframes desktop-update-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.desktop-update-text b {
+  font-weight: 600;
+}
+.desktop-update-detail {
+  color: var(--ink-2);
+}
+.desktop-update-banner.failed .desktop-update-detail,
+.desktop-update-banner.due .desktop-update-detail,
+.desktop-update-banner.overdue .desktop-update-detail {
+  color: inherit;
+}
+.desktop-update-text {
+  min-width: 0;
+}
+.desktop-update-restart {
+  flex: none;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: var(--radius-sm);
+  padding: 2px 10px;
+  /* The floor, not a size of its own choosing — see minFontSize.test.ts. */
+  font-size: var(--text-min);
+  font-family: inherit;
+  cursor: pointer;
+}
+/* Lift onto the elevated surface, keeping the level's colour as the label.
+ *
+ * Deliberately a flat token rather than a mix of `currentColor`: anything
+ * involving currentColor here resolves against this element's own `color`, so a
+ * fill of it paints the label the exact colour it sits on — and the build's
+ * automatic pre-color-mix fallback (`background: currentcolor`) would ship that
+ * broken state to any browser without color-mix. A token cannot fail that way. */
+.desktop-update-restart:hover {
+  background: var(--bg-elevated);
+}
+
+.daemon-offline-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--waiting-tint);
+  color: var(--waiting);
+  padding: 8px 16px;
+  font-size: var(--text-min);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* Same shape as the daemon-offline banner but in the error colour, because it is a
+   different class of problem: daemon-offline queues and self-heals, a missing
+   credential blocks every turn until someone acts. */
+.claude-disconnected-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--voice-tint, var(--waiting-tint));
+  color: var(--voice);
+  padding: 8px 16px;
+  font-size: var(--text-min);
+  border-bottom: 1px solid var(--line-soft);
+}
+.host-stuck-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--waiting-tint);
+  color: var(--waiting);
+  padding: 8px 16px;
+  font-size: var(--text-min);
+  border-bottom: 1px solid var(--line-soft);
+}
+.host-stuck-banner .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.host-stuck-banner a {
+  color: inherit;
+  text-decoration: underline;
+  margin-left: auto;
+}
+.daemon-offline-banner .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--waiting);
+}
+/* spec/12 § Connection diagnostics screen. Blocking when the surface has never
+   connected; a dismissible overlay when opened from a banner's Diagnose. */
+
+.banner-diagnose {
+  margin-left: auto;
+  background: transparent;
+  border: 1px solid currentcolor;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-min);
+  padding: 2px 10px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}

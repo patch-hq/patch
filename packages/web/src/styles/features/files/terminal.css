@@ -1,0 +1,109 @@
+/* Tab form (spec/14 § Terminal): the shell FILLS the chat panel in place of the
+   transcript, so it is an ordinary flex child of `.chat-main` — no absolute
+   positioning, no shadow, no rounded floating card. That is the whole point:
+   the drawer floats over the transcript, this one replaces it. */
+.terminal-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--term-bg);
+}
+.terminal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--term-line);
+}
+.terminal-cwd {
+  overflow: hidden;
+  /* spec/14 § Legibility: --text-min is 13px and applies to every UI string,
+     however secondary. This header was 11px. */
+  font-size: var(--text-min);
+  color: var(--term-ink-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-scroll {
+  flex: 1;
+  padding: 10px 12px;
+  overflow-y: auto;
+  font-size: var(--text-min);
+  line-height: 1.45;
+  color: var(--term-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.term-stderr {
+  color: var(--term-stderr);
+}
+.term-meta {
+  color: var(--term-ink-dim);
+}
+.terminal-prompt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--term-line);
+}
+.terminal-caret {
+  color: var(--term-caret);
+}
+.terminal-input {
+  flex: 1;
+  border: none;
+  background: none;
+  color: var(--term-ink);
+  font-size: var(--text-min);
+  outline: none;
+}
+/* The prompt's running marker (spec/14 § Terminal). A pipe shell echoes
+   nothing and prints no prompt, so this row is the only place that can say a
+   command is still going — and name the key that gets out of it. */
+.terminal-running {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--term-ink-dim);
+  font-size: var(--text-min);
+  white-space: nowrap;
+}
+.terminal-running-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--term-caret);
+  animation: terminal-running-pulse 1.2s ease-in-out infinite;
+}
+@keyframes terminal-running-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .terminal-running-dot {
+    animation: none;
+    opacity: 1;
+  }
+}
+.terminal-restart {
+  margin: 10px 12px;
+  padding: 7px 12px;
+  border: 1px solid var(--term-line);
+  border-radius: 8px;
+  background: var(--term-btn-bg);
+  color: var(--term-ink);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.terminal-restart:hover {
+  border-color: var(--term-line-strong);
+}

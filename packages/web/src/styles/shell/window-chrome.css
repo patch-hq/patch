@@ -1,0 +1,37 @@
+/* Desktop shell — overlay title bar (spec/05 § Desktop packaging → Window
+   chrome; Tom, App Updates: "clean at top, no patch top bar. window extends
+   right to top of screen"). The Electron shell opens its document windows with
+   `titleBarStyle: 'hidden'`, so the SPA starts at the window's top edge. The
+   class is set on <html> at boot by `lib/windowChrome.ts` — only in the shell,
+   and never in the two frameless popover windows, which have no title bar and
+   no traffic lights to work around in the first place.
+
+   Two things the renderer now owns:
+
+   1. The macOS traffic lights float OVER the app's top-left with nothing
+      underneath them, so whatever normally sits there is pushed clear.
+   2. There is no title bar left to drag the window by. The top chrome rows
+      become drag regions instead — with their controls punched back out,
+      because an element inside a `drag` region stops receiving clicks
+      entirely, which would silently kill every button in that row. */
+.overlay-titlebar {
+  /* MIRRORS `TRAFFIC_LIGHT_INSET` and `TRAFFIC_LIGHT_POSITION` in
+     packages/desktop/src/window-chrome.ts — the renderer is a separate bundle
+     and cannot import them, so the two are kept in step by hand and asserted by
+     that package's window-chrome.test.ts, which reads this file. Change both
+     together. */
+  --overlay-titlebar-inset: 84px;
+  /* The centre-line the window controls are pinned to: the brand row's own, so
+     the wordmark sits in line with them rather than a few pixels under them.
+     Nothing in the stylesheet reads it — `.sb-brand`'s padding and the
+     wordmark's type set the row's height, and this records where that lands so
+     the shell can seat the lights on it. */
+  --overlay-titlebar-lights-centre: 37px;
+  /* The lights' own bottom edge (TRAFFIC_LIGHT_POSITION.y + TRAFFIC_LIGHT_DIAMETER
+     in window-chrome.ts): 31 + 12. Read by the banner min-height below — unlike
+     .sb-brand, a banner's height is its own text, not a tuned row, so nothing
+     stops it falling short of the lights and cutting them at the seam with
+     whatever renders next (Tom, App Updates: "window controls are overlapped by
+     the green banner"). */
+  --overlay-titlebar-lights-bottom: 43px;
+}

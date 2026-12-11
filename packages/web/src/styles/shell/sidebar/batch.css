@@ -1,0 +1,111 @@
+.batch-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.batch-panel > .toggle {
+  margin: 0 var(--sb-inset-right) 10px var(--sb-inset);
+  padding: 0 8px;
+}
+/* The empty batch names its way in by drawing the row's own batch toggle inside
+   the sentence (spec/14 § Batch mode). Horizontal inset comes from
+   `.sb .empty-hint`; this only has to make the sentence wrap readably, since it
+   is the one sidebar placeholder long enough to take two lines. */
+.batch-empty {
+  line-height: 1.5;
+}
+/* The empty panel's check-in choices and the live panel's check-in line.
+   These replaced the old interval stepper (.batch-interval) without styles of
+   their own, so the choices ran together as bare text ("15 min20 min…") and
+   the check-in line sat flush to the sidebar edge. Inset with the rows below
+   (--sb-inset + 8px) and drawn as the sidebar's own pills. */
+.batch-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px var(--sb-inset-right) 8px var(--sb-inset);
+  padding: 0 8px;
+}
+.batch-start-btn,
+.batch-checkin-now-btn {
+  padding: 5px 10px;
+  font-size: var(--text-min);
+  line-height: 1.2;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.batch-start-btn:hover,
+.batch-checkin-now-btn:hover {
+  background: var(--bg-soft);
+}
+.batch-checkin {
+  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 0 8px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+}
+.batch-running {
+  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 0 8px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px var(--sb-inset-right) 8px calc(var(--sb-inset) + 8px);
+}
+.batch-waiting {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.batch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 6px 8px;
+  border-radius: var(--radius);
+}
+.batch-row:hover {
+  background: var(--bg-soft);
+}
+.batch-row.active {
+  background: var(--accent-tint);
+}
+.batch-row-link {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.batch-row-link .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-remove-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: var(--ink-3);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.batch-remove-btn:hover {
+  color: var(--danger);
+  background: var(--bg-soft);
+}

@@ -1,0 +1,252 @@
+/* The chat header's `waiting on you` pill is the SAME state as the sidebar's
+   `permission` badge, so it carries the same hue — left on `--waiting` it would
+   give one state two different colours on two surfaces of the same screen. */
+.waiting-pill {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  background: var(--permission-tint);
+  color: var(--permission);
+  padding: 3px 10px 3px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-min);
+  font-weight: 500;
+}
+
+.turn-error-code {
+  flex: none;
+  opacity: 0.75;
+  font-size: var(--text-min);
+}
+/* GFM tables (remark-gfm), which an agent reaches for exactly when a reply has
+   many narrow columns — and those are the replies the reading measure cannot
+   hold (spec/14 § Wide tables).
+
+   The wrapper (Markdown.tsx) borrows the gutter on BOTH sides with negative
+   margins, so it spans the panel's content box and shares its centre with the
+   reading column. The table centres inside it with `margin: auto`: a small one
+   sits in the middle of the chat, and a wide one spills into both gutters
+   evenly instead of hanging off the right of the prose (Todoist: "patch tables
+   should expand evenly on both sides, not just awkwardly right").
+
+   `width: max-content` asks for the width at which nothing wraps, and
+   `max-width: 100%` hands back whatever the panel cannot give; past that the
+   table scrolls. On a panel narrower than the measure the slack is 0px, the
+   wrapper is just the column, and this is the old `max-width: 100%`. Landing on
+   the stream's content edge rather than past it is deliberate: `.chat-stream`
+   has `overflow-y: auto`, so its overflow-x computes to `auto` too, and one
+   pixel further would put a horizontal scrollbar under the whole transcript
+   instead of under the table. */
+.content.md .md-table-wrap {
+  margin: 8px calc(-1 * var(--measure-slack, 0px));
+}
+.content.md table {
+  border-collapse: collapse;
+  margin: 0 auto;
+  font-size: max(0.92em, var(--text-min));
+  display: block;
+  overflow-x: auto;
+  width: max-content;
+  max-width: 100%;
+}
+.content.md th,
+.content.md td {
+  border: 1px solid var(--table-border);
+  padding: 4px 10px;
+  text-align: left;
+  /* The message body sets `overflow-wrap: anywhere` so a bare URL cannot burst
+     the bubble. Inherited into a cell it also licenses a break mid-WORD, which
+     drops the table's min-content width to a couple of characters per column —
+     so the table always fitted, the scroll never engaged, and `Delivered` came
+     out as `Deli/vere/d`. Cells wrap between words like ordinary prose; a cell
+     with no space in it is what horizontal scrolling is for. */
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.content.md th {
+  background: var(--table-head);
+  font-weight: 600;
+}
+.content.md tbody tr:nth-child(even) {
+  background: var(--table-stripe);
+}
+/* On a phone a table fits the screen instead of scrolling sideways (Todoist:
+   "Patch mobile tables get off need to scroll"). Tighter cells, and a word may
+   break mid-word as the last resort — the desktop rule above keeps words whole
+   because there scrolling is available. */
+@media (max-width: 640px) {
+  /* The wrapper is the scroller here, because the table is `display: table`
+     and cannot scroll itself. Cells wrap to fit; anything that still cannot
+     shrink (an icon, an image) grows past the screen and scrolls under the
+     finger instead of being clipped at the edge
+     (Todoist: "Wide markdown tables don't scroll horizontally in chat"). */
+  .content.md .md-table-wrap {
+    overflow-x: auto;
+  }
+  .content.md table {
+    display: table;
+    width: max-content;
+    min-width: 100%;
+    max-width: none;
+    font-size: var(--text-min);
+  }
+  /* A column never gets narrower than this: a wide table scrolls sideways
+     (as in the native app) instead of squashing into unreadable slivers. */
+  .content.md th,
+  .content.md td {
+    padding: 3px 6px;
+    min-width: 104px;
+    overflow-wrap: normal;
+  }
+}
+.compaction-figures {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px 12px;
+  margin: 0;
+}
+.compaction-figures dt {
+  color: var(--ink-3);
+}
+.compaction-figures dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+/* The APPROVAL card (spec/14 § Main chat panel — Permission prompts). NOTE:
+   this bare `.permission` once also matched the sidebar STATUS DOT, which then
+   emitted `class="badge permission"`; the padding/margin below inflated an 8px
+   dot into a 32px blob. The badge is namespaced (`.badge.badge-permission`)
+   now, so this rule is the card's alone — do not un-namespace it. The
+   card is an outlined panel in the `--waiting` hue (it was a solid
+   `--waiting-tint` slab; Tom: "ugly"). Only Approve is a filled button. */
+.permission {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin: 12px 0;
+}
+/* Only a card waiting on you is orange; resolved and error cards are neutral. */
+.permission:not(.resolved):not(.question-card-broken) {
+  border-color: var(--waiting);
+}
+.permission:focus,
+.permission:focus-visible {
+  outline: none;
+}
+.permission.resolved {
+  background: var(--bg-panel);
+  opacity: 0.7;
+}
+.content.has-unspoken > :not(.msg-unspoken) {
+  display: inline;
+}
+.content.has-unspoken > :not(.msg-unspoken) > :last-child {
+  display: inline;
+}
+
+/* Transcript lines (spec/14 § System lines): what Patch or the agent layer says
+   in a chat, one quiet row each. Tone colours the icon and label only. */
+.sysline-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 16px 0;
+}
+.sysline {
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--ink-3);
+  padding: 1px 0;
+}
+.sysline .sl-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.sysline .sl-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.sysline button.sl-main {
+  cursor: pointer;
+}
+.sysline svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 3.5px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sysline .sl-label {
+  min-width: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.sysline .sl-detail {
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.sysline .sl-chev {
+  width: 13px;
+  height: 13px;
+  margin: 5.5px 0 0 -2px;
+  opacity: 0.6;
+  transition: transform 0.12s;
+}
+.sysline .sl-chev.open {
+  transform: rotate(90deg);
+}
+.sysline .sl-action {
+  margin-left: 4px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.sysline .sl-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.sysline .sl-body {
+  margin: 2px 0 6px 26px;
+  font-size: var(--text-min);
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sysline .sl-body code {
+  font-family: inherit;
+  font-size: inherit;
+}
+.sysline.ok svg:first-child,
+.sysline.ok .sl-label {
+  color: var(--goal-met);
+}
+.sysline.warn svg:first-child {
+  color: var(--waiting);
+}
+.sysline.bad svg:first-child,
+.sysline.bad .sl-label {
+  color: var(--danger);
+}

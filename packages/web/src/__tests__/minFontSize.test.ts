@@ -13,11 +13,11 @@
 // which a rendered page cannot do.
 
 import { describe, it, expect } from 'vitest';
+import { readAppCss, sourceOf } from '../styles/readAppCss.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const CSS_PATH = resolve(process.cwd(), 'src/index.css');
-const css = readFileSync(CSS_PATH, 'utf8');
+const css = readAppCss();
 
 /** The floor, read from the token itself so the two can never disagree. */
 function readFloorPx(): number {
@@ -126,7 +126,7 @@ describe('spec/14 § Legibility — minimum font size is enforced, not aspiratio
     const unlisted = offenders(floorPx).filter((o) => ALLOWED[o.selector] === undefined);
     // Named in the failure so the fix is obvious without opening the file.
     expect(
-      unlisted.map((o) => `index.css:${o.line} ${o.selector} { font-size: ${o.declaration} }`),
+      unlisted.map((o) => `${sourceOf(o.line - 1)} ${o.selector} { font-size: ${o.declaration} }`),
     ).toEqual([]);
   });
 

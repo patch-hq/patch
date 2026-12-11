@@ -1,0 +1,548 @@
+.sb-row {
+  display: grid;
+  /* badge · name · ONE top-right slot. The relative time and the row tools both
+     live in that third column (spec/14 § Row tools) — they are not two columns,
+     so revealing the tools on hover cannot reflow the row.
+     The third track is `auto`, so it is only ever as wide as whatever actually
+     OCCUPIES the slot: the relative time at rest, the tools while they are
+     shown. See `.row-tools` for why they are display-toggled rather than faded.
+     Because the tools are out of flow at rest, the row's FIRST line has to hold
+     its own height (one 24px action chip) or the row would grow taller the
+     moment it is hovered and the whole list would jitter vertically. Only the
+     first row is pinned — the preview and status lines land in implicit rows and
+     stay content-sized. */
+  grid-template-columns: 18px 1fr auto;
+  grid-template-rows: minmax(24px, auto);
+  align-items: center;
+  /* A second line (preview, project, status) reads as part of the title above
+     it, so the lines sit together. */
+  column-gap: 8px;
+  row-gap: 0;
+  padding: 8px 14px;
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 14px;
+}
+/* Relative time — top-right. It shares its grid cell with `.row-tools`, which
+   is painted after it (later in DOM order) and therefore goes OVER it on hover. */
+.row-when {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* The shared top-right slot: same cell, same top, same right edge. */
+.row-when,
+.row-tools {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  align-self: start;
+}
+/* When the tools own the slot (hover / Manager) they cover the time, so the
+   time steps out of sight rather than showing through the gaps between the
+   icon chips. Rows with NO `.row-tools` are exempt: nothing would cover the
+   slot, and the control they do have lives inside `.row-when` — a DELETED row's
+   inline Restore, and a DRAFT row's discard ×. Hiding the slot on those rows
+   hides that control at the exact moment the pointer arrives to click it.
+   The focus condition is the same one `.row-tools` uses below (see there for why
+   it is shaped that way) — the time has to step aside for a keyboard-revealed
+   cluster exactly as it does for a hovered one.
+   A PINNED row is NOT exempt and is not held open either: it reads its state
+   from `.when-pin` beside the time (spec/14 § Sidebar §3), so it keeps the
+   time at rest and yields the slot on hover like any ordinary row. */
+.sb-row:hover:not(.deleted):not(.draft-row) .row-when,
+.sb-row:focus-within:not(:focus:not(:focus-visible)):not(.deleted):not(.draft-row) .row-when {
+  visibility: hidden;
+}
+/* Deleted rows keep an inline Restore that reveals on hover. */
+.row-when .restore-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.row-when .restore-btn:hover {
+  color: var(--accent-strong);
+  background: var(--bg-soft);
+}
+/* Same reveal, same reason: a deleted/snoozed row's ONLY control is this one,
+   and `display: none` puts it out of reach of Tab entirely. */
+.sb-row:hover .row-when .restore-btn,
+.sb-row:focus-within:not(:focus:not(:focus-visible)) .row-when .restore-btn {
+  display: inline-flex;
+}
+.sb-row:hover {
+  background: var(--bg-soft);
+}
+.sb-row.active {
+  background: var(--accent-tint);
+  font-weight: 600;
+}
+/* Shift-click range selection (spec/14 § Sidebar → Selecting multiple rows) —
+   the same accent-tint treatment as the active row, with a left edge marking
+   the run so a multi-row selection reads as one block. */
+.sb-row.selected {
+  background: var(--accent-tint);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.sb-selection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 var(--sb-inset-right) 6px var(--sb-inset);
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: var(--accent-tint);
+  border: 1px solid var(--accent-soft);
+}
+.sb-selection .sel-count {
+  flex: 1;
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.sb-selection .pin-btn.danger {
+  color: var(--danger);
+}
+.sb-row.is-read .name,
+.sb-row.is-read .preview {
+  color: var(--ink-3);
+}
+/* spec/06 § Disabled — a turned-off special thread reads as "off" at a
+   glance, the same way an archived row reads as "done": dimmed, not hidden,
+   since it's still openable to re-enable. Covers the sidebar's Manager row. */
+.sb-row.is-thread-disabled {
+  opacity: 0.45;
+}
+.sb-row.special {
+  /* Glyph · name · the shared top-right slot — the same three tracks as a
+     regular row; a special row simply has no `when` to put in that slot. The
+     old `1fr auto` had no badge track, so the status glyph took the wide 1fr
+     column and pushed the name to the right; the preview (grid-column 2/-1)
+     then landed in the narrow tools column and truncated ("…Ma…"). */
+  grid-template-columns: 18px 1fr auto;
+  font-weight: 600;
+  /* No bottom margin: the search header below owns the gap above it. */
+  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
+  /* Distinct special-status treatment (todo: "Manager needs a more distinct
+     design"): reads as an accent-tinted card with an accent border so a new
+     user can tell the meta-operator apart from ordinary chats at a glance. */
+  border: 1px solid var(--accent-soft, var(--accent-strong));
+  background: var(--accent-tint);
+}
+.sb-row.special:hover {
+  background: var(--accent-soft, var(--accent-tint));
+}
+.sb-row.special.active {
+  border-color: var(--accent-strong);
+}
+.sb-row .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Row marks (spec/14 § Sidebar § Row marks). The goal marker is the ONE mark
+   that sits beside the title: the status column carries the turn's state and
+   the top-right slot carries the pin, so no row stacks glyphs before its name.
+   It nests inside `.name` rather than as a sibling: the row is a 3-column grid
+   (badge, name, top-right slot) with no column of its own for an extra marker,
+   so a sibling gets auto-placed into the name's cell and shoves `.name` into an
+   implicit next row. Only a goal row takes this shape: the glyph turns `.name`
+   into a flex container, and a bare text node in a flex container cannot be
+   ellipsised, so the title moves into `.name-text` and carries the clipping. */
+.sb-row .name.has-marks {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+/* The pin at rest: a small grey glyph beside the time in the top-right slot.
+   Grey, not accent: it is a property of the row, not a state that needs
+   attention. On hover the tools cover the slot and the accent pin button
+   (`.pin-btn.is-pinned`) stands in the same place. */
+.when-pin {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+}
+.goal-marker {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--goal-working);
+}
+.goal-marker.is-met {
+  color: var(--goal-met);
+}
+.name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-row .preview {
+  /* Use the full row width below the name and wrap to multiple lines rather
+     than clamping to one (spec/14 § Sidebar row preview). */
+  grid-column: 2 / -1;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* Bound very long snippets so a row can't grow unbounded. */
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Draft rows (spec/14 § New chat drafts) — the file glyph sits in the badge
+   column; the discard × reveals on hover like the other row tools. */
+.draft-glyph {
+  justify-self: center;
+  color: var(--ink-3);
+}
+.draft-row .draft-discard {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.draft-row:hover .draft-discard,
+.draft-row.active .draft-discard {
+  opacity: 1;
+}
+
+.sb-folder {
+  margin-top: 12px;
+}
+.folder-head {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-3);
+  padding: 8px 20px 4px;
+  /* The row's action buttons (22px) show only on hover; the header keeps their
+     height so the rows below do not jump when the pointer arrives. */
+  min-height: 34px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sb-folder:hover .folder-head-actions,
+.folder-head:focus-within .folder-head-actions {
+  display: inline-flex;
+}
+/* Faded rather than display-toggled, so unlike `.row-tools` these DO stay in the
+   tab order at rest — which meant "Archive all in this project" could be reached
+   and fired on a button the user could not see. Focus paints it, the same
+   `:focus-visible` reveal `.msg-edit` uses. */
+.sb-folder:hover .folder-archive-btn,
+.folder-archive-btn:focus-visible {
+  opacity: 1;
+}
+
+/* Row tools are display-toggled, NOT faded with `opacity: 0`. An
+   opacity-hidden cluster is still in flow, so the row's third track stayed as
+   wide as all four 24px chips (108px measured at a 279px sidebar) even at
+   rest — the chat name got 97px of the 157px actually free, and ellipsised
+   with an obvious ~60px gap before the timestamp (Todoist: "truncation is too
+   early in sidebar for chat names"). Taking them out of flow lets the `auto`
+   track collapse to the timestamp, and the name claims the difference. The
+   cost is the 120ms fade: `display` can't be transitioned, and any
+   still-in-flow way of hiding them (opacity/visibility) reinstates the wide
+   track. Names re-ellipsise while a row is hovered, which is the deliberate
+   trade — at rest, the state you actually read the list in, the title wins. */
+.row-tools {
+  display: none;
+  align-items: center;
+  gap: 4px;
+}
+/* Keyboard parity for the reveal (spec/14 § Row tools) — the tools are reachable
+   by focus as well as hover, the same rule `.msg-edit` follows. That selector is
+   fussier than it looks, and both halves are load-bearing.
+   `:focus-within` on the ROW, not `:focus-visible` on the tools: a `display:
+   none` subtree takes no focus at all, so nothing inside the cluster is tabbable
+   while it is hidden and it can never open itself. The row is a link, so Tab
+   reaches it first and opens the cluster for the Tab after it. The base must
+   also stay true ACROSS that second Tab — `.sb-row:focus-visible` + a
+   `.row-tools:focus-within` (or `.sb-row:has(:focus-visible)`) hand-off looks
+   equivalent and is not: Chrome fires `focusout` on the row, finds no next
+   focusable, and drops focus to `<body>`, skipping all four chips. Only the one
+   uninterrupted `:focus-within` survives the hand-off.
+   `:not(:focus:not(:focus-visible))` then subtracts the pointer case, which
+   plain `:focus-within` would wrongly include: clicking a row focuses it, and
+   the open chat's row would sit there showing its chips with its time hidden.
+   It excludes only the row HOLDING a non-keyboard focus, so focus on a chip
+   (where `:focus` is false) still counts. */
+.sb-row:hover .row-tools,
+.sb-row:focus-within:not(:focus:not(:focus-visible)) .row-tools,
+.sb-row.special .row-tools {
+  display: inline-flex;
+}
+.mic-btn,
+.pin-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-3);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-soft);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+/* A pinned row's pin control reads as active (accent-filled) once hover brings
+   the tools out. The state itself is carried at rest by `.when-pin`, not by
+   this button. */
+.pin-btn.is-pinned {
+  color: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+/* Clear hover feedback on every row-tool icon (spec/14 — buttons have a hover
+   state): accent glyph on a soft-tinted, accent-bordered chip. */
+.pin-btn:hover,
+.mic-btn:hover {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+}
+/* The Manager row's three voice controls (Voice note, Call, Hands-free —
+   spec/14 § Manager) are a side-by-side trio of plain icon buttons, each
+   bigger + accent-tinted (not the small grey hover-tool of ordinary rows).
+   `.sb-row.special .row-tools` already keeps them always-visible; none of the
+   three carries a text label — the tooltip is the only name they get. */
+.mic-btn--manager-ctl {
+  height: 34px;
+  width: 34px;
+  color: var(--accent-strong);
+  background: var(--accent-tint);
+  border-color: var(--accent-soft, var(--accent-strong));
+}
+.mic-btn--manager-ctl:hover {
+  color: var(--accent-strong);
+  background: var(--accent-soft, var(--accent-tint));
+}
+/* Engaged state — a sustained session (Hands-free) currently open. */
+.mic-btn--manager-ctl.active {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Recent folders (E6) — compact entry points to start a new chat in a folder,
+   each with a forget (×) affordance revealed on row hover. */
+.sb-recent-folders {
+  margin-top: 12px;
+}
+.recent-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* Same box as every other sidebar row (it highlights on hover like one); the
+     label keeps its deeper 20px start as padding rather than as a narrower box. */
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 2px 4px 2px 12px;
+  border-radius: var(--radius);
+}
+.recent-folder-row:hover {
+  background: var(--bg-soft);
+}
+.recent-folder-start {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  cursor: pointer;
+  text-align: left;
+}
+.recent-folder-start:hover {
+  color: var(--accent-strong);
+}
+.recent-folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-folder-forget {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.recent-folder-forget:hover {
+  color: var(--accent-strong);
+  background: var(--bg-elevated);
+}
+.recent-folder-row:hover .recent-folder-forget {
+  display: inline-flex;
+}
+.sb-row.search-hit {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
+  gap: 2px;
+}
+.sb-row.search-hit .name {
+  grid-column: 1;
+}
+.sb-row.search-hit mark {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.sb-row .search-snippet {
+  grid-column: 2 / -1;
+}
+.sb-row .search-snippet mark {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.sb-row .name mark {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+/* On the active (accent-tint) row the tint would vanish; step up one shade. */
+.sb-row.search-hit.active mark {
+  background: var(--accent-soft);
+}
+/* In the sidebar grid the badge track is 18px; centre every state in it so a
+   10px disc and a 16px glyph box share the same axis. */
+.sb-row > .badge {
+  justify-self: center;
+}
+.draft-row .draft-failed {
+  color: var(--danger);
+}
+.row-signin {
+  all: unset;
+  display: inline-flex;
+  cursor: pointer;
+}
+.claude-disconnected-banner a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* Back from a snooze (spec/04 § Snooze → Back) */
+.snooze-back-line {
+  grid-column: 2 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-min);
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+.snooze-back-line.is-ok {
+  color: var(--accent-strong);
+}
+.snooze-back-line.is-ask {
+  color: var(--ink);
+  font-weight: 600;
+}
+.snooze-back-line.is-error {
+  color: var(--danger);
+}
+
+/* Manual sort: the row a dragged chat will land above. */
+a.drop-target,
+.folder-head.drop-target {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.sb-row.is-state {
+  row-gap: 0;
+  padding-block: 6px;
+}
+.sb-row.is-state .preview {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.sb-row .preview.status-label.is-updating,
+.sb-row .preview.status-label.is-interrupted {
+  color: var(--waiting);
+}
+.sb-row .preview.status-label.is-failed,
+.sb-row .preview.status-label.is-not_sent {
+  color: var(--danger);
+}
+.task-count { font-weight: 400; }
+
+.task-tick {
+  width: 16px; height: 16px; padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-3);
+  background: transparent;
+  display: grid; place-items: center;
+  color: transparent;
+  cursor: pointer;
+}
+.task-tick:hover, .task-row.is-hover .task-tick { border-color: var(--accent); color: var(--accent); }
+.undo-chip {
+  font: inherit; font-size: var(--text-min); font-weight: 500;
+  border: 1px solid var(--line); background: var(--bg-elevated); color: var(--ink-2);
+  border-radius: 999px; padding: 1px 10px; cursor: pointer;
+}
+
+/* Chats under a task: the highlight keeps the column, the label steps in. */
+.task-chats .sb-row { padding-left: 40px; }
+.task-chats { margin-bottom: 4px; }
+.task-empty {
+  display: flex; align-items: center; gap: 8px;
+  width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 6px 14px 6px 40px;
+  border: 0; background: transparent; border-radius: var(--radius);
+  font: inherit; font-size: 14px; color: var(--ink-3); cursor: pointer; text-align: left;
+}
+.task-empty:hover { background: var(--bg-soft); color: var(--ink-2); }
+
+/* Typing a new task in place. */
+.task-new .task-tick { cursor: default; }
+.task-input {
+  font: inherit; font-weight: 400; color: var(--ink);
+  border: 1px solid var(--accent); border-radius: var(--radius-sm);
+  padding: 2px 6px; background: var(--bg-elevated); min-width: 0; grid-column: 2 / -1;
+  outline: none;
+}
+
+.add-area {
+  display: flex; align-items: center; gap: 6px;
+  margin: 6px 0 4px; padding: 6px 20px;
+  border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: var(--text-min); color: var(--ink-3);
+}
+.add-area:hover { color: var(--ink-2); }
+
+/* Three options now share the grouping switch. */
+[data-testid="sidebar-grouping"] button { flex: 1; }

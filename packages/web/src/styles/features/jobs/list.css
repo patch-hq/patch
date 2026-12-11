@@ -1,0 +1,313 @@
+/* Pages named by their tab carry no heading of their own: the head is a compact
+   toolbar (history arrows, search/filters, primary action) on the same 28px
+   edge as the content below. The arrows' -12px pull-back is for chat heads
+   and would leave them out of line here. */
+.jobs-route .route-head,
+.pads-route .route-head {
+  height: auto;
+  min-height: 52px;
+  padding-block: 10px;
+  /* The page is a flex column that scrolls, so a long list squeezed the head
+     back to its 52px minimum and a wrapped second row of filters spilled over
+     the list below. */
+  flex-shrink: 0;
+}
+.jobs-route {
+  /* Fill the whole content panel (white, full width) so it never floats in a
+     sea of empty space; the inner content is capped + centred for readability
+     by the shared `> *` rule below. */
+  flex: 1;
+  max-width: none;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+}
+/* Sits beside the primary action rather than under the title, so the head
+   stays one row. Same field language as the sidebar's archived search. */
+/* The jobs head carries search, three filters and + New job beside the
+   title — wider than a phone, where it ran off the right edge and left the
+   filters and New job unreachable. Let it wrap onto further rows instead. */
+.jobs-route .route-head {
+  flex-wrap: wrap;
+  row-gap: 10px;
+  /* Packed from the start, not spread: wrapped rows read as a run of fields
+     rather than scattering to both edges. On a wide window the search's
+     `margin-left: auto` still pushes the whole cluster to the right. */
+  justify-content: flex-start;
+}
+.jobs-list {
+  list-style: none;
+  margin: 0;
+  padding: 16px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* User-defined groups (spec/08 § Groups) sub-divide a status section's list.
+   Only drawn when a section holds more than one distinct `group` value, so a
+   section that is all one group or all ungrouped keeps the plain list. */
+.jobs-user-group {
+  list-style: none;
+}
+.jobs-user-group-head {
+  margin: 0 0 6px;
+  padding: 0;
+  color: var(--ink-3);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.jobs-user-group-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* The headers of the two folded-away sections, Expired and Archived. They
+   fold like Defaults for all jobs above, so they carry the same chevron. */
+.jobs-fold-toggle {
+  cursor: pointer;
+  font-family: inherit;
+}
+.jobs-fold-toggle::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-right: -2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+.jobs-fold-toggle[aria-expanded='true']::before {
+  transform: rotate(45deg);
+}
+/* A folded section is the last thing on the page; keep its header off the
+   panel's bottom edge. */
+.jobs-section:last-child {
+  padding-bottom: 28px;
+}
+.jobs-fold-toggle:hover {
+  color: var(--ink-2);
+}
+/* Count doubles as the collapsed section's entire content — it is the answer
+   to "anything in there?" without paying list height for it. */
+.jobs-fold-count {
+  color: var(--ink-3);
+  font-size: 15px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* An expired job is retired and an archived one is put away: both muted
+   throughout, and their dead switches read dead rather than merely off. */
+.job-row.expired,
+.job-row.archived {
+  opacity: 0.6;
+}
+.job-row.expired .toggle-input:disabled + .toggle-track,
+.job-row.archived .toggle-input:disabled + .toggle-track {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.job-row {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+}
+.job-row.disabled .job-name,
+.job-row.disabled .job-trigger,
+.job-row.disabled .job-action,
+.job-row.disabled .job-last-fired {
+  /* Muted, not faded as well: ink-3 at 55% opacity left a disabled job's
+     name at 2.3–2.4:1 — too faint to find the job you want to turn back on.
+     ink-3 alone still reads plainly as "off" beside the full-ink rows. */
+  color: var(--ink-3);
+}
+.job-row.disabled {
+  /* The whole row steps back, not just the name: no card fill, a dashed edge. */
+  background: transparent;
+  border-style: dashed;
+}
+.job-row.disabled .job-row-main > :not(.toggle) {
+  color: var(--ink-3);
+}
+.job-row-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.job-row .job-link {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-decoration: none;
+  color: var(--ink);
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.job-row .job-name {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+/* The job defaults card reuses the settings row classes, whose text sits at
+   the app-wide floor; the jobs page carries its own higher one. */
+.jobs-route :is(.set-row-title, .set-sub, .set-sub code, .set-btn) {
+  font-size: 15px;
+}
+.job-row .job-trigger {
+  font-size: 15px;
+  color: var(--ink-3);
+}
+.job-row .job-action {
+  font-size: 15px;
+  color: var(--ink-2);
+  /* One row: a long prompt or folder path truncates instead of wrapping
+     mid-path onto further lines. */
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The "if gated" marker on a jobs-list row. Tinted so a watcher reads as a
+   different kind of thing from a job that simply fires (spec/08 § Gate). */
+.job-row .job-action .verb.job-gated {
+  color: var(--accent-strong);
+}
+.job-row .job-action .verb {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 15px;
+  color: var(--ink-3);
+  margin-right: 6px;
+}
+/* Enabled and Disabled take the same width, so flipping a switch (or a
+   disabled row among enabled ones) doesn't shift the row's actions sideways. */
+.job-row .toggle-label {
+  display: inline-block;
+  min-width: 4.4em;
+}
+.job-row .job-last-fired {
+  font-size: 15px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.job-row .job-queued {
+  font-size: 15px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.job-row .runs-toggle,
+.job-row .job-run-now,
+.job-row .job-archive,
+.job-row .job-delete,
+.job-row .job-chat-link,
+.recent-runs .job-chat-link {
+  font-size: 15px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  cursor: pointer;
+  color: var(--ink-3);
+}
+/* Row actions are quiet text buttons; the border only appears on hover. Run
+   now keeps its outline as the one action worth reaching for. */
+.job-row .runs-toggle:hover,
+.job-row .job-archive:hover,
+.job-row .job-delete:hover {
+  background: var(--line-soft);
+  color: var(--ink-2);
+}
+.job-row .job-run-now {
+  border-color: var(--line);
+  color: var(--ink-2);
+}
+.job-row .job-run-now,
+.job-row .job-archive,
+.job-row .job-delete {
+  white-space: nowrap;
+}
+.job-row .job-delete:hover {
+  color: var(--danger);
+}
+/* The "open chat" link reads as the primary affordance — tint it green. */
+.job-row .job-chat-link,
+.recent-runs .job-chat-link {
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--accent-strong);
+  border-color: var(--line);
+}
+.job-row .job-chat-link:hover,
+.recent-runs .job-chat-link:hover {
+  border-color: var(--accent);
+}
+.job-row .run-chat-link,
+.recent-runs .run-chat-link {
+  font-size: 15px;
+  color: var(--accent-strong);
+  text-decoration: none;
+}
+.job-row .run-chat-link:hover,
+.recent-runs .run-chat-link:hover {
+  text-decoration: underline;
+}
+.job-row .inline-runs {
+  margin-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  padding-top: 8px;
+  font-size: 15px;
+}
+.job-row .inline-runs ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.job-row .run-entry {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.job-row .run-when {
+  color: var(--ink-3);
+}
+.job-row .run-status {
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.job-row .run-status.status-ok {
+  color: var(--running, #3a9);
+}
+.job-row .run-status.status-dispatch-error,
+.job-row .run-status.status-filter-error {
+  color: var(--voice, #d55);
+}
+.job-row .run-error {
+  color: var(--voice, #d55);
+}
+
+/* ==========================================================================
+   DESKTOP-REVIEW-2026-07-14 — appended block (G1 / H3 / H1). Keep together for
+   merge hygiene; do not scatter these rules into the sections above.
+   ========================================================================== */
+
+/* G1 — Jobs empty state. Make the route a flex column so the empty-state
+   graphic (which reuses the `.empty-chat` layout: flex:1 + margin:auto) can
+   centre vertically as well as horizontally, matching the empty-chat state.
+   The non-empty list is unaffected (it takes natural height and scrolls). */
+.jobs-route,
+.pads-route {
+  display: flex;
+  flex-direction: column;
+}

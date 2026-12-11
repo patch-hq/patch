@@ -1,0 +1,305 @@
+.pairing-window-drag {
+  display: none;
+}
+.overlay-titlebar .pairing-window-drag {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  -webkit-app-region: drag;
+}
+
+.pairing-screen {
+  /* A phone is narrower than the card: keep a margin either side rather than
+     letting its border and corners sit on the screen edge. */
+  box-sizing: border-box;
+  width: calc(100% - 32px);
+  max-width: 420px;
+  margin: 80px auto;
+  padding: 32px;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.pairing-error {
+  color: var(--danger, #ff6b6b);
+  font-size: max(0.9em, var(--text-min));
+  margin: 8px 0 0;
+}
+.pairing-screen h1 {
+  font-size: 32px;
+  color: var(--accent-strong);
+  margin: 0 0 12px;
+}
+.pairing-screen p {
+  margin: 0 0 12px;
+}
+@media (max-width: 600px) {
+  .pairing-screen {
+    margin-top: 48px;
+    padding: 24px;
+  }
+}
+.pairing-screen ol {
+  list-style: decimal outside;
+  padding-left: 1.4em;
+  margin: 12px 0 16px;
+}
+.pairing-screen ol li {
+  margin-bottom: 6px;
+}
+.pairing-input {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  margin: 8px 0;
+}
+.pairing-screen button {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  padding: 10px 18px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.set-qr {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.set-typed {
+  display: grid;
+  gap: 8px;
+}
+.set-bigcode {
+  font:
+    600 40px/1 'JetBrains Mono Variable',
+    ui-monospace,
+    monospace;
+  letter-spacing: 0.08em;
+  padding: 8px 0;
+}
+.set-qr canvas {
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+.pairing-code-input {
+  width: 100%;
+  text-align: center;
+  letter-spacing: 0.3em;
+  font-size: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px;
+  margin: 8px 0;
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+}
+.pairing-alt {
+  margin-top: 20px;
+}
+.pairing-alt summary {
+  cursor: pointer;
+}
+.machine-muted {
+  margin: 0;
+}
+.machine-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+  counter-reset: machine-step;
+}
+.machine-steps > li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
+  counter-increment: machine-step;
+}
+.machine-steps > li::before {
+  content: counter(machine-step);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--text-min);
+  font-weight: 600;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.machine-step-title {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 26px;
+}
+.machine-step-body {
+  grid-column: 2;
+  display: grid;
+  gap: 8px;
+  margin-top: -4px;
+  min-width: 0;
+}
+.machine-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  min-width: 0;
+}
+.machine-copy-wrap {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.machine-copy {
+  align-items: flex-start;
+}
+.machine-copy code {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  font:
+    14px/1.5 'JetBrains Mono Variable',
+    ui-monospace,
+    monospace;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.machine-copy-btn {
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 74px;
+  justify-content: center;
+}
+.machine-copy-btn.copied {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--accent-tint);
+}
+.machine-waiting,
+.machine-searching {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-3);
+  padding: 4px 2px;
+}
+.machine-spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: machine-spin 0.8s linear infinite;
+  flex: none;
+  box-sizing: border-box;
+}
+@keyframes machine-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.machine-stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.machine-stages li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  color: var(--ink-3);
+}
+.machine-stages li.active,
+.machine-stages li[data-state='done'] {
+  color: var(--ink);
+}
+.machine-stages .machine-stage-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.machine-tick {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+  flex: none;
+}
+.machine-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  box-sizing: border-box;
+  flex: none;
+}
+.machine-error {
+  font-size: 14px;
+  color: var(--ink);
+}
+.machine-ended,
+.machine-failed {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  font-size: 15px;
+  color: var(--ink);
+}
+.machine-ended .machine-secondary,
+.machine-failed .machine-secondary {
+  margin-left: 0;
+}
+.machine-error strong,
+.machine-failed strong {
+  color: var(--danger);
+  font-weight: 600;
+}
+.machine-secondary {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+  margin-left: auto;
+}
+.machine-secondary:hover {
+  background: var(--bg-soft);
+}
+.machine-stages .machine-spin {
+  width: 16px;
+  height: 16px;
+}
