@@ -60,6 +60,7 @@ function recordPeek(t: ReturnType<typeof setup>): RemoteHost['peekFromServer'] {
       chat_state: { lastMessages: lastMessages.slice(-4), lastMessage },
       events: [],
       truncated: false,
+      pending: [],
     };
   };
 }
@@ -390,6 +391,7 @@ describe('finished chats', () => {
           },
           events: [],
           truncated: true,
+          pending: [],
         };
       }
       throw new Error('host offline');
