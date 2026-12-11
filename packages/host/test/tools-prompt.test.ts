@@ -16,6 +16,12 @@ describe('getPatchToolsPrompt', () => {
   });
 });
 
+describe('restart guidance', () => {
+  it('tells the agent background work dies when patch restarts its session', () => {
+    expect(getPatchToolsPrompt()).toContain('every background process you started');
+  });
+});
+
 describe('toolsPromptOverride: what a Settings save stores', () => {
   it('null restores the built-in default', () => {
     expect(toolsPromptOverride(null)).toBeUndefined();
