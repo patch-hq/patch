@@ -672,6 +672,37 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     }),
   );
 
+  // How long a direct call's turns took on its device, written to the chat's host log
+  // so a slow call can be read afterwards (spec/07 § Direct calls).
+  const TimingBody = z
+    .object({
+      chatId: z.string().min(1),
+      callId: z.string().min(1).optional(),
+      lines: z
+        .array(z.object({ at: z.number().int().nonnegative(), line: z.string().min(1).max(500) }))
+        .min(1)
+        .max(200),
+    })
+    .strict();
+  app.post(
+    '/api/voice/direct/timing',
+    authed(deps.registry, async (req, reply, auth) => {
+      const body = TimingBody.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      if (!deps.chatRegistry.get(body.data.chatId)) {
+        return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
+      }
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'patch.voice.direct_call_timing',
+        chatId: body.data.chatId,
+        ...(body.data.callId === undefined ? {} : { callId: body.data.callId }),
+        surfaceKind: deps.registry.getSurface(auth.surfaceId)?.surfaceKind ?? 'unknown',
+        lines: body.data.lines,
+      });
+      return reply.code(200).send({ ok: true });
+    }),
+  );
+
   // A direct call has ended on its device (spec/07 § Call cost): the chat's host
   // prices what the device counted its cloud engines were sent and writes the
   // call's line into the chat. The surface kind is the authenticated surface's.

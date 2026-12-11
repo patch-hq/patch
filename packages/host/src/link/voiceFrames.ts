@@ -76,6 +76,14 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
         chatVoice.directCallStarted({ chatId: event.chatId });
       },
+      'patch.voice.direct_call_timing': (event) => {
+        for (const { at, line } of event.lines) {
+          logger.info(
+            { chatId: event.chatId, callId: event.callId, surfaceKind: event.surfaceKind, at },
+            `direct call timing: ${line}`,
+          );
+        }
+      },
       'patch.voice.direct_call_end': (event) => {
         // Prices what the call's cloud engines were sent and leaves its line in the chat.
         const open = (directCallChats.get(event.chatId) ?? 0) - 1;

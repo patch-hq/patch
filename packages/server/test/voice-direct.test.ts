@@ -427,6 +427,25 @@ describe('direct call routes', () => {
     }
   });
 
+  it('timing passes the device’s turn timings to the chat’s host, stamped with its kind', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      const lines = [{ at: 1, line: 'reply text 900ms after the turn was sent' }];
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/timing',
+        headers: auth,
+        payload: { chatId: 'c1', callId: 'call-1', lines },
+      });
+      expect(res.statusCode).toBe(200);
+      const sent = hostLink.sent.find((e) => e.type === 'patch.voice.direct_call_timing');
+      expect(sent).toMatchObject({ chatId: 'c1', callId: 'call-1', lines });
+      expect(typeof (sent as { surfaceKind?: unknown }).surfaceKind).toBe('string');
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('start refuses a chat that does not exist', async () => {
     const { built, hostLink, auth } = await makeApp();
     try {
