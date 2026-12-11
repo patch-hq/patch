@@ -21,7 +21,7 @@ import { api, type AccountPreferences } from '../../api/rest';
 import { space, useTheme } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
-import { NoticeRow } from './HostSwitcher';
+import { NoticeRow } from './hostText';
 import { patchShared } from './sharedWrite';
 import { SettingsPage } from './SettingsPage';
 import {
@@ -31,11 +31,11 @@ import {
   ErrorLine,
   Field,
   Muted,
-  Row,
   RowValue,
   SettingsButton,
   WithSettings,
 } from './ui';
+import { Row } from '../ui/Row';
 import { count } from '@patch/wire';
 
 const ACCESS: readonly VoiceProfileAccess[] = ['owner', 'household', 'guest'];

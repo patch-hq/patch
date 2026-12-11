@@ -6,8 +6,6 @@
 
 import { createContext, useContext, useState, type JSX, type ReactNode } from 'react';
 import type { SettingsPageId } from './pages.js';
-import type { HostPresence } from '../../stores/presenceStore.js';
-import { hostLabel, useSettingsHost } from './hostScope.js';
 
 /** Changing the Settings page is a navigation of the Settings tab; `SettingsRoute` provides it. `null` is the nav list. */
 type ShowSettings = (page: SettingsPageId | null, host?: string) => void;
@@ -26,13 +24,12 @@ const RequestedHostContext = createContext<string | undefined>(undefined);
 export const RequestedHostProvider = RequestedHostContext.Provider;
 export const useRequestedHost = (): string | undefined => useContext(RequestedHostContext);
 
-/** A page: back arrow (phone only), title, optional host switcher and actions. */
+/** A page: back arrow (phone only), title and actions. */
 export function SettingsPage({
   title,
   intro,
   experimental = false,
   testid,
-  hostSwitch = false,
   actions,
   fill = false,
   children,
@@ -43,8 +40,6 @@ export function SettingsPage({
   /** Marks a page that only exists while Experimental features is on. */
   experimental?: boolean;
   testid: string;
-  /** Show the host switcher when more than one host has reported. */
-  hostSwitch?: boolean;
   actions?: ReactNode;
   /** Take the whole panel — width and height — instead of a 720px column. */
   fill?: boolean;
@@ -70,7 +65,6 @@ export function SettingsPage({
             Experimental
           </span>
         ) : null}
-        {hostSwitch ? <HostSwitch /> : null}
         {actions}
       </div>
       {intro ? (
@@ -310,65 +304,8 @@ export function Pills<T extends string>({
   );
 }
 
-/**
- * The per-host switcher in a page header. Drawn only when more than one host
- * has reported: with one, there is nothing to choose and the page is simply
- * about that host.
- */
-export function HostSwitch(): JSX.Element | null {
-  const { options, hostId, select } = useSettingsHost();
-  if (options.length < 2) return null;
-  return (
-    <div className="set-seg" role="tablist" aria-label="Host" data-testid="settings-host-switch">
-      {options.map((h) => (
-        <button
-          key={h.hostId}
-          type="button"
-          role="tab"
-          aria-selected={h.hostId === hostId}
-          className={h.hostId === hostId ? 'on' : undefined}
-          data-testid={`settings-host-${h.hostId}`}
-          onClick={() => select(h.hostId)}
-        >
-          <OnlineDot online={h.online} />
-          {hostLabel(h)}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export function OnlineDot({ online }: { online: boolean }): JSX.Element {
   return (
     <span className={`set-dot${online ? '' : ' off'}`} aria-label={online ? 'online' : 'offline'} />
   );
-}
-
-/**
- * What a per-host page says instead of controls when it has nothing honest to
- * show: no host at all, or the chosen one has never reported.
- */
-export function useHostGate(): { host: HostPresence | null; gate: JSX.Element | null } {
-  const { host } = useSettingsHost();
-  if (!host) {
-    return {
-      host: null,
-      gate: (
-        <Group>
-          <Note testid="settings-no-hosts">No hosts yet</Note>
-        </Group>
-      ),
-    };
-  }
-  if (!host.host) {
-    return {
-      host,
-      gate: (
-        <Group>
-          <Note testid="settings-host-unreported">{hostLabel(host)} hasn’t reported yet</Note>
-        </Group>
-      ),
-    };
-  }
-  return { host, gate: null };
 }

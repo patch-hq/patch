@@ -9,7 +9,7 @@ import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { LIFECYCLE_KINDS, LIFECYCLE_SCREENS } from '../src/lib/lifecycleScreens';
+import { SECTION_VIEWS, VIEW_KINDS } from '@patch/wire';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -36,18 +36,12 @@ const open = (r: ReturnType<typeof renderRN>): void =>
 
 describe('lifecycle table', () => {
   it('is desktop’s order: Hidden, Archived, Snoozed, Deleted, Automations', () => {
-    expect(LIFECYCLE_KINDS.map((k) => LIFECYCLE_SCREENS[k].title)).toEqual([
+    expect(VIEW_KINDS.map((k) => SECTION_VIEWS[k].title)).toEqual([
       'Hidden',
       'Archived',
       'Snoozed',
       'Deleted',
       'Automations',
-    ]);
-  });
-
-  it('pages every screen but Snoozed, which the roster already holds', () => {
-    expect(LIFECYCLE_KINDS.filter((k) => LIFECYCLE_SCREENS[k].paged === undefined)).toEqual([
-      'snoozed',
     ]);
   });
 });
@@ -58,9 +52,9 @@ describe('the ⋯ menu', () => {
     expect(findAllHost(r.root, byTestId('lifecycle-menu'))).toHaveLength(0);
     open(r);
     const menu = findHost(r.root, byTestId('lifecycle-menu'));
-    for (const kind of LIFECYCLE_KINDS) {
+    for (const kind of VIEW_KINDS) {
       const tile = findHost(menu, byTestId(`lifecycle-tile-${kind}`));
-      expect(hasText(tile, LIFECYCLE_SCREENS[kind].title)).toBe(true);
+      expect(hasText(tile, SECTION_VIEWS[kind].title)).toBe(true);
       expect(/\d/.test(tile.children.map(String).join(''))).toBe(false);
     }
   });
@@ -72,7 +66,7 @@ describe('the ⋯ menu', () => {
     expect(findAllHost(r.root, byTestId('lifecycle-menu'))).toHaveLength(0);
   });
 
-  it.each(LIFECYCLE_KINDS)('the %s tile opens its screen and closes the menu', (kind) => {
+  it.each(VIEW_KINDS)('the %s tile opens its screen and closes the menu', (kind) => {
     const r = renderRN(<ChatsScreen />);
     open(r);
     actSync(() => findHost(r.root, byTestId(`lifecycle-tile-${kind}`)).props.onPress());

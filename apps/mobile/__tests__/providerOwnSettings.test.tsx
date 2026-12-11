@@ -1,4 +1,4 @@
-// Settings → Providers on mobile: a provider's own settings (spec/10 § Settings).
+// Settings → Provider settings on mobile: a provider's own settings (spec/10 § Settings).
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -11,38 +11,33 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ServicesPage } from '../src/components/settings/ServicesPage';
+import { ProviderSettingsPage } from '../src/components/settings/ProviderSettingsSection';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { api } from '../src/api/rest';
-import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => ({
   ApiError: class extends Error {},
-  api: { listSecrets: vi.fn() },
+  api: {},
 }));
 
 const ROW = 'provider-setting-claude-cleanupPeriodDays';
 const mounted: ReactTestRenderer[] = [];
 async function open(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ServicesPage />);
+  const r = renderRN(<ProviderSettingsPage />);
   mounted.push(r);
   await flush();
   return r;
 }
-function chose(days: number): void {
+function seed(preferences: Partial<ReturnType<typeof seedSettings>['preferences']>): void {
   const data = seedSettings();
   useSettingsStore.setState({
-    data: {
-      ...data,
-      preferences: {
-        ...data.preferences,
-        providerSettings: { claude: { cleanupPeriodDays: days } },
-      },
-    },
+    data: { ...data, preferences: { ...data.preferences, ...preferences } },
   });
 }
+const chose = (days: number): void =>
+  seed({ providerSettings: { claude: { cleanupPeriodDays: days } } });
 afterEach(() => {
   act(() => {
     for (const r of mounted.splice(0)) r.unmount();
@@ -51,36 +46,25 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   resetHosts();
-  vi.mocked(api.listSecrets).mockResolvedValue({ secrets: [] });
   usePresenceStore.setState({ connection: 'connected' });
 });
 
-describe('mobile Settings → Connected services → Claude settings', () => {
+describe('mobile Settings → Provider settings → provider settings', () => {
   it('shows Claude’s default when nothing is chosen', async () => {
     seedSettings();
     const r = await open();
     expect(findHost(r.root, byTestId(`${ROW}-input`)).props.value).toBe('30');
-    expect(textOf(findHost(r.root, byTestId(ROW)))).toContain('own default');
+    expect(textOf(findHost(r.root, byTestId(ROW)))).not.toContain('own default');
   });
 
-  it('shows what a host’s own settings.json holds, and the chosen value over it', async () => {
-    seedSettings();
-    reportHost('h1');
-    usePresenceStore.getState().setClaudeSettings('h1', '{"cleanupPeriodDays": 365}', []);
-    let r = await open();
+  it('shows what the account’s Claude Code settings hold, and the chosen value over it', async () => {
+    seed({ claudeSettingsJson: '{"cleanupPeriodDays": 365}' });
+    const r = await open();
     expect(findHost(r.root, byTestId(`${ROW}-input`)).props.value).toBe('365');
-    expect(textOf(findHost(r.root, byTestId(ROW)))).toContain('own settings.json');
+    expect(textOf(findHost(r.root, byTestId(ROW)))).toContain('Claude Code settings below');
     chose(14);
     await actAsync(() => {});
     expect(findHost(r.root, byTestId(`${ROW}-input`)).props.value).toBe('14');
-  });
-
-  it('says so when a host file cannot be read', async () => {
-    seedSettings();
-    reportHost('h1');
-    usePresenceStore.getState().setClaudeSettings('h1', '{broken', []);
-    const r = await open();
-    expect(textOf(findHost(r.root, byTestId(ROW)))).toContain('not valid JSON');
   });
 
   it('saves only a valid whole number in range that changes the value', async () => {
@@ -101,9 +85,7 @@ describe('mobile Settings → Connected services → Claude settings', () => {
     expect(update).toHaveBeenCalledWith({
       providerSettings: { claude: { cleanupPeriodDays: 90 } },
     });
-    // Codex has no session setting to offer: its group says so instead of
-    // drawing rows (spec/10 § Settings).
-    expect(queryHost(r.root, byTestId('provider-settings-note-codex'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('provider-settings-note-codex'))).toBeNull();
     expect(queryHost(r.root, byTestId('provider-settings-codex-cleanupPeriodDays'))).toBeNull();
   });
 

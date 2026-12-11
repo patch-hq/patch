@@ -73,10 +73,12 @@ import {
   bedrockMonth,
   BEDROCK_SPEND_IDS_KEPT,
   type McpOAuthCredential,
+  isJsonObjectText,
 } from '@patch/wire';
 import { generateWebBotAuthKey, parseWebBotAuthKey } from '@patch/wire/web-bot-auth';
 import { AccountStateTracker } from './account-states.js';
 import { checkProviderKey, type FetchLike } from './provider-key-check.js';
+import { mergeClaudeSettings, mergeMcpServers } from './handoff.js';
 import { validateClaudeOAuthToken, type ClaudeTokenValidation } from '@patch/auth';
 
 /**
@@ -441,8 +443,7 @@ export class SharedSettingsService {
     // default rather than failing the whole read. A key that is present but
     // wrong is a corrupt file, and that stops the server.
     const raw = JSON.parse(readFileSync(this.settingsPath, 'utf8')) as Record<string, unknown>;
-    // `claudeSettings` was a shared setting once; settings.json is now each
-    // host's own file (spec/02 § Claude Code settings), so the retired key is
+    // `claudeSettings` was an earlier shape of `claudeSettingsJson`; it is
     // dropped on read and gone from the file at the next write.
     delete raw['claudeSettings'];
     // The goal judge's prompt was a saved full copy of the default. Its
@@ -570,6 +571,14 @@ export class SharedSettingsService {
           .map((a) => [a.id, shared]),
       );
     }
+    // A remote MCP server named an entry of its host's Secrets for its token.
+    // Secrets are gone and a token belongs to the account (`mcpTokens`); the
+    // host hands its value over by URL, so the name is dropped.
+    if (Array.isArray(raw['harnessMcpServers'])) {
+      for (const server of raw['harnessMcpServers'] as Record<string, unknown>[]) {
+        delete server['tokenSecret'];
+      }
+    }
     const parsed = SharedSettings.partial().strict().safeParse(raw);
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);
@@ -673,6 +682,7 @@ export class SharedSettingsService {
             }),
           }
         : {}),
+      ...(this.secrets.mcpTokens ? { mcpTokens: Object.keys(this.secrets.mcpTokens) } : {}),
       ...(this.secrets.endpointKeys
         ? {
             endpointKeys: Object.entries(this.secrets.endpointKeys).map(([id, value]) => ({
@@ -832,6 +842,28 @@ export class SharedSettingsService {
   private renewalTimer: ReturnType<typeof setInterval> | undefined;
   private readonly renewalErrors = new Map<string, string>();
 
+  /** Save the bearer token of the MCP server at `url`, replacing one. */
+  setMcpToken(url: string, token: string): void {
+    this.requireSecrets();
+    const trimmed = token.trim();
+    if (trimmed === '' || /\s/.test(trimmed)) {
+      throw new SettingsError(400, 'invalid_value', 'A token has no whitespace and is not empty');
+    }
+    this.secrets.mcpTokens = { ...this.secrets.mcpTokens, [url]: trimmed };
+    this.commit({ secrets: true });
+  }
+
+  revokeMcpToken(url: string): void {
+    this.requireSecrets();
+    if (this.secrets.mcpTokens?.[url] === undefined) {
+      throw new SettingsError(404, 'not_set', 'That server has no token saved');
+    }
+    const { [url]: _gone, ...rest } = this.secrets.mcpTokens;
+    if (Object.keys(rest).length === 0) delete this.secrets.mcpTokens;
+    else this.secrets.mcpTokens = rest;
+    this.commit({ secrets: true });
+  }
+
   /** Latest live check of each saved key, in memory: rerun at start and hourly. */
   private readonly keyChecks = new Map<ProviderKeyId, ProviderKeyCheck>();
   private keyCheckTimer: ReturnType<typeof setInterval> | undefined;
@@ -880,10 +912,11 @@ export class SharedSettingsService {
       return before;
     }
     this.keyChecks.set(id, check);
-    if (before?.status !== check.status || before?.message !== check.message) {
-      if (check.status === 'rejected' || check.status === 'limited') {
-        this.opts.logger?.warn({ id, status: check.status }, 'Provider key check failed');
-      }
+    if (
+      before?.status !== check.status &&
+      (check.status === 'rejected' || check.status === 'limited')
+    ) {
+      this.opts.logger?.warn({ id, status: check.status }, 'Provider key check failed');
     }
     this.broadcastChanged();
     return check;
@@ -1081,6 +1114,9 @@ export class SharedSettingsService {
       case 'host.account_spend':
         this.addBedrockSpend(event);
         return;
+      case 'host.handoff':
+        this.takeHandoff(event);
+        return;
       case 'settings.secret_update':
         this.secretUpdate(event.hostId, event.update);
         return;
@@ -1090,6 +1126,40 @@ export class SharedSettingsService {
       default:
         return;
     }
+  }
+
+  /**
+   * What a host kept to itself before the account shared it: its MCP servers
+   * and the text of its Claude Code settings. The account's own win; the rest
+   * is added, so whichever host hands off first sets the shared value.
+   */
+  private takeHandoff(event: Extract<WireEvent, { type: 'host.handoff' }>): void {
+    const mcp = mergeMcpServers(
+      this.settings.harnessMcpServers,
+      event.harnessMcpServers ?? [],
+      this.opts.hostName(event.hostId),
+    );
+    const claude = mergeClaudeSettings(
+      this.settings.claudeSettingsJson,
+      event.claudeSettingsJson ?? '',
+    );
+    // A token the account already holds for a URL wins, as everything does.
+    const tokens = Object.entries(event.mcpTokens ?? {}).filter(
+      ([url]) => this.secrets.mcpTokens?.[url] === undefined,
+    );
+    if (tokens.length > 0) {
+      this.secrets.mcpTokens = { ...this.secrets.mcpTokens, ...Object.fromEntries(tokens) };
+    }
+    if (
+      mcp.length === this.settings.harnessMcpServers.length &&
+      claude === this.settings.claudeSettingsJson
+    ) {
+      if (tokens.length > 0) this.commit({ secrets: true });
+      return;
+    }
+    this.settings = { ...this.settings, harnessMcpServers: mcp, claudeSettingsJson: claude };
+    this.opts.logger?.info({ hostId: event.hostId }, 'shared settings: taken from a host');
+    this.commit({ secrets: tokens.length > 0 });
   }
 
   /**
@@ -1362,6 +1432,16 @@ export class SharedSettingsService {
 
   /** Takes the patch's input shape: it is parsed here, which fills in a field's default. */
   update(patch: z.input<typeof SharedSettingsPatch>): SharedSettings {
+    if (
+      typeof patch.claudeSettingsJson === 'string' &&
+      !isJsonObjectText(patch.claudeSettingsJson)
+    ) {
+      throw new SettingsError(
+        400,
+        'invalid_input',
+        'The Claude Code settings must be a JSON object',
+      );
+    }
     const parsed = SharedSettingsPatch.safeParse(patch);
     if (!parsed.success) throw new SettingsError(400, 'invalid_input', parsed.error.message);
     // spec/10 § Provider settings: only a setting a provider (or ACP agent)
@@ -1780,13 +1860,13 @@ export class SharedSettingsService {
       }
       const check = await checkProviderKey(agent.apiKeyCheck, key, this.opts.keyCheckFetch);
       if (check.status === 'rejected') {
-        throw new SettingsError(400, 'credential_rejected', check.message ?? 'The key was refused');
+        throw new SettingsError(400, 'credential_rejected', 'The provider refused this key');
       }
       if (check.status === 'unreachable') {
         throw new SettingsError(
           502,
           'credential_unreachable',
-          check.message ?? 'Could not reach the provider to check the key',
+          'Could not reach the provider to check the key',
         );
       }
     }

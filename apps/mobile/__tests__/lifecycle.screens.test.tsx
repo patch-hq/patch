@@ -1,7 +1,6 @@
-// The Hidden, Deleted and Automations screens (spec/15 ## Lifecycle screens, spec/04
-// § Hidden): chats the cold-start roster leaves out, paged from the server as the list
-// is scrolled and kept live from there by `chat.state`. One shell for all three: each
-// differs only by the query it pages and what keeps a row on it.
+// The Hidden, Archived, Snoozed, Deleted and Automations screens (spec/15 ##
+// Lifecycle screens): one screen over a chat query. The rows are the server's
+// answer, never the chat store's, and the screen asks again when chats moved.
 
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -16,56 +15,59 @@ import {
   touchRows,
 } from './testUtils/render';
 import LifecycleScreen from '../app/lifecycle/[kind]';
-import ChatsScreen from '../app/(tabs)/chats';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { __getLastAlert, __clearLastAlert, __pressBack } from './stubs/react-native';
 import { toastText } from './helpers/errorTitle';
+import { serveQuery, wireChat } from './helpers/chatQueryServer';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-const { listChatsPageSpy, hideChatSpy } = vi.hoisted(() => ({
-  listChatsPageSpy: vi.fn(),
+const { queryChatsSpy, bulkChatsSpy, hideChatSpy } = vi.hoisted(() => ({
+  queryChatsSpy: vi.fn(),
+  bulkChatsSpy: vi.fn(),
   hideChatSpy: vi.fn(),
 }));
-vi.mock('../src/api/rest', () => ({
+vi.mock('../src/api/rest', async (orig) => ({
+  ...(await orig<typeof import('../src/api/rest')>()),
   api: {
-    listChatsPage: listChatsPageSpy,
-    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
+    queryChats: queryChatsSpy,
+    bulkChats: bulkChatsSpy,
+    listChatFolders: vi.fn().mockResolvedValue({
+      folders: [{ folder: '/jobs', hostId: 'd1', lastUpdated: 1 }],
+    }),
     hideChat: hideChatSpy,
   },
 }));
 
-function entry(chatId: string, over: object = {}): object {
-  return {
-    chatId,
-    name: `Chat ${chatId}`,
-    hostId: 'd1',
-    folder: '/jobs',
-    chatStatus: { state: 'idle', since: 0 },
-    permissionMode: 'default',
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    lastUpdated: 5,
-    pendingWake: null,
-    snoozedUntil: null,
-    ...over,
-  };
-}
+let served: Record<string, unknown>[] = [];
+const serve = (chats: Record<string, unknown>[]): void => {
+  served = chats;
+};
 
 const screen = (kind: string): ReturnType<typeof renderRN> => {
   __setLocalSearchParams({ kind });
   return renderRN(<LifecycleScreen />);
 };
+const settle = (): Promise<void> => actAsync(async () => {});
+const press = (r: ReturnType<typeof renderRN>, id: string): void =>
+  actSync(() => findHost(r.root, byTestId(id)).props.onPress());
+const label = (r: ReturnType<typeof renderRN>, text: string): ReturnType<typeof findHost> =>
+  findHost(r.root, (i) => i.props.accessibilityLabel === text);
+const lastQuery = (): { query: Record<string, unknown>; limit: number; cursor?: string } =>
+  queryChatsSpy.mock.lastCall![0];
 
 beforeEach(() => {
   __clearAllMmkv();
-  listChatsPageSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
+  __clearLastAlert();
+  served = [];
+  queryChatsSpy.mockReset().mockImplementation((req) => serveQuery(() => served)(req));
+  bulkChatsSpy.mockReset().mockResolvedValue({ done: 1, skipped: [] });
   hideChatSpy.mockReset().mockResolvedValue({ ok: true });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
@@ -79,38 +81,44 @@ beforeEach(() => {
 });
 
 describe.each([
-  ['hidden', 'hidden=only', 'Hidden', { hidden: true }],
-  ['deleted', 'deleted=only', 'Deleted', { status: 'deleted' }],
-  ['automations', 'automations=only', 'Automations', { jobId: 'job-1' }],
-] as const)('%s screen', (kind, filter, title, belongs) => {
-  it('is titled, and fetches its query: one page, none before it opens', async () => {
-    expect(listChatsPageSpy).not.toHaveBeenCalled();
+  ['hidden', 'Hidden', 'updated'],
+  ['archived', 'Archived', 'archivedAt'],
+  ['snoozed', 'Snoozed', 'snoozedUntil'],
+  ['deleted', 'Deleted', 'deletedAt'],
+  ['automations', 'Automations', 'updated'],
+] as const)('%s screen', (kind, title, sortBy) => {
+  it("is titled, and asks for its section in the view's default order, one page", async () => {
+    expect(queryChatsSpy).not.toHaveBeenCalled();
     const r = screen(kind);
-    await actAsync(async () => {});
+    await settle();
     expect(hasText(r.root, title)).toBe(true);
-    expect(listChatsPageSpy).toHaveBeenCalledTimes(1);
-    expect(listChatsPageSpy).toHaveBeenCalledWith(filter, { limit: 30 });
+    expect(queryChatsSpy).toHaveBeenCalledTimes(1);
+    expect(lastQuery()).toMatchObject({
+      query: { section: kind, sort: { by: sortBy } },
+      limit: 50,
+    });
   });
 
-  it('lists what the server returns, drawn once', async () => {
-    listChatsPageSpy.mockResolvedValue({ chats: [entry('h1', belongs)], nextCursor: null });
+  it('lists what the server returns, drawn once, and writes none of it to the chat store', async () => {
+    serve([wireChat('h1')]);
     const r = screen(kind);
-    await actAsync(async () => {});
+    await settle();
     expect(
       findAllHost(r.root, (i) => i.props.accessibilityLabel === 'Open chat Chat h1'),
     ).toHaveLength(1);
+    expect(useChatStore.getState().chats['h1']).toBeUndefined();
   });
 
   it('says so when there is nothing on it', async () => {
     const r = screen(kind);
-    await actAsync(async () => {});
+    await settle();
     expect(findAllHost(r.root, byTestId('empty-state'))).toHaveLength(1);
   });
 
   it('a failed fetch raises a toast', async () => {
-    listChatsPageSpy.mockRejectedValue(new Error('boom'));
+    queryChatsSpy.mockRejectedValue(new Error('boom'));
     screen(kind);
-    await actAsync(async () => {});
+    await settle();
     expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
       'Couldn’t load chats: boom',
     );
@@ -119,145 +127,285 @@ describe.each([
   it('back returns to the Chats tab', async () => {
     const r = screen(kind);
     routerMock.canGoBack.mockReturnValue(false);
-    actSync(() => findHost(r.root, (i) => i.props.accessibilityLabel === 'Back').props.onPress());
+    actSync(() => label(r, 'Back').props.onPress());
     expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');
   });
 });
 
 describe('an unknown screen', () => {
   it('is an error, not an empty page', () => {
-    __setLocalSearchParams({ kind: 'nope' });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(() => renderRN(<LifecycleScreen />)).toThrow('unknown lifecycle screen: nope');
+    expect(() => screen('nope')).toThrow('unknown lifecycle screen: nope');
   });
 });
 
-describe('paging', () => {
-  it('asks for the next page, by its cursor, only when scrolled near the end', async () => {
-    listChatsPageSpy
-      .mockResolvedValueOnce({ chats: [entry('h1', { hidden: true })], nextCursor: 'c1' })
-      .mockResolvedValueOnce({ chats: [entry('h2', { hidden: true })], nextCursor: null });
+describe('the list', () => {
+  it('asks for the next page by its cursor only when scrolled near the end, and stops at the last', async () => {
+    serve(Array.from({ length: 120 }, (_, i) => wireChat(`h${i}`)));
     const r = screen('hidden');
-    await actAsync(async () => {});
-    expect(listChatsPageSpy).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(queryChatsSpy).toHaveBeenCalledTimes(1);
     const list = findHost(r.root, byTestId('lifecycle-list-hidden'));
     actSync(() => list.props.onEndReached());
-    await actAsync(async () => {});
-    expect(listChatsPageSpy).toHaveBeenLastCalledWith('hidden=only', { limit: 30, cursor: 'c1' });
-    expect(hasText(r.root, 'Chat h1')).toBe(true);
-    expect(hasText(r.root, 'Chat h2')).toBe(true);
-    actSync(() => list.props.onEndReached());
-    await actAsync(async () => {});
-    expect(listChatsPageSpy).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(lastQuery().cursor).toBe('50');
+    actSync(() => findHost(r.root, byTestId('lifecycle-list-hidden')).props.onEndReached());
+    await settle();
+    expect(lastQuery().cursor).toBe('100');
+    actSync(() => findHost(r.root, byTestId('lifecycle-list-hidden')).props.onEndReached());
+    await settle();
+    expect(queryChatsSpy).toHaveBeenCalledTimes(3);
+    expect(hasText(r.root, 'Chat h119')).toBe(true);
   });
 
-  it('a page that says nothing about a next one is an error, not the end', async () => {
-    listChatsPageSpy.mockResolvedValue({ chats: [entry('h1', { hidden: true })] });
-    screen('hidden');
-    await actAsync(async () => {});
-    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
-      'Couldn’t load chats: the server said nothing about a next page',
-    );
-  });
-});
-
-describe('hidden — rows stay live', () => {
-  const state = (hidden: boolean): void =>
-    actSync(() =>
-      useChatStore.getState().applyEvent({
-        type: 'chat.state',
-        chatId: 'h1',
-        chatStatus: { state: 'running', since: 0 },
-        permissionMode: 'default',
-        lastUpdated: 10,
-        hidden,
-      } as never),
-    );
-
-  it('a chat shown elsewhere drops off the screen and appears on the Chats tab', async () => {
-    listChatsPageSpy.mockResolvedValue({
-      chats: [entry('h1', { hidden: true })],
-      nextCursor: null,
-    });
-    const hiddenScreen = screen('hidden');
-    await actAsync(async () => {});
-    const tab = renderRN(<ChatsScreen />);
-    expect(hasText(tab.root, 'Chat h1')).toBe(false);
-    state(false);
-    expect(hasText(hiddenScreen.root, 'Chat h1')).toBe(false);
-    expect(hasText(tab.root, 'Chat h1')).toBe(true);
-  });
-
-  it('a hidden chat is on no list of the Chats tab', async () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'h1',
-        name: 'Quiet job',
-        folder: '/work',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: true,
-        pinnedAt: 1,
-        lastUpdated: 0,
-        snoozedUntil: Date.now() + 3_600_000,
-        hidden: true,
-      },
-    ] as never);
-    const tab = renderRN(<ChatsScreen />);
-    expect(hasText(tab.root, 'Quiet job')).toBe(false);
-    expect(hasText(tab.root, 'Pinned')).toBe(false);
-  });
-
-  it('a chat.state that omits `hidden` leaves it hidden', () => {
-    useChatStore.getState().mergeRows([entry('h1', { hidden: true }) as never]);
-    useChatStore.getState().applyEvent({
-      type: 'chat.state',
-      chatId: 'h1',
-      chatStatus: { state: 'idle', since: 0 },
-      permissionMode: 'default',
-      lastUpdated: 10,
-    } as never);
-    expect(useChatStore.getState().chats['h1']?.hidden).toBe(true);
-  });
-});
-
-describe('hidden — Show', () => {
-  async function hiddenWithRow(): Promise<ReturnType<typeof renderRN>> {
-    listChatsPageSpy.mockResolvedValue({
-      chats: [entry('h1', { hidden: true })],
-      nextCursor: null,
-    });
+  it('asks again for as many rows as it holds when chats moved, and swaps them in whole', async () => {
+    serve(Array.from({ length: 120 }, (_, i) => wireChat(`h${i}`)));
     const r = screen('hidden');
-    await actAsync(async () => {});
+    await settle();
+    actSync(() => findHost(r.root, byTestId('lifecycle-list-hidden')).props.onEndReached());
+    await settle();
+    queryChatsSpy.mockClear();
+    serve(served.slice(1));
+    actSync(() => useChatStore.getState().hydrate([]));
+    await settle();
+    expect(queryChatsSpy.mock.calls.map((c) => c[0].cursor)).toEqual([undefined, '50']);
+    expect(hasText(r.root, 'Chat h0')).toBe(false);
+    expect(hasText(r.root, 'Chat h1')).toBe(true);
+    expect(Object.keys(useChatStore.getState().chats)).toHaveLength(0);
+  });
+
+  it('drops the answer to a query that has been replaced', async () => {
+    let release: (v: unknown) => void = () => undefined;
+    queryChatsSpy.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    serve([wireChat('new')]);
+    const r = screen('hidden');
+    actSync(() => findHost(r.root, byTestId('lifecycle-search')).props.onChangeText('sync'));
+    actSync(() => findHost(r.root, byTestId('lifecycle-search')).props.onSubmitEditing());
+    await settle();
+    release({ chats: [wireChat('old')], total: 1, nextCursor: null });
+    await settle();
+    expect(hasText(r.root, 'Chat new')).toBe(true);
+    expect(hasText(r.root, 'Chat old')).toBe(false);
+  });
+
+  it('a Show from a row’s tray goes to the server, and the row leaves when the server says chats moved', async () => {
+    serve([wireChat('h1', { hidden: true })]);
+    const r = screen('hidden');
+    await settle();
     touchRows(r.root);
-    return r;
-  }
-  const press = (r: ReturnType<typeof renderRN>): void =>
     actSync(() =>
       findHost(
         findHost(r.root, byTestId('swipe-tray-left')),
-        (i) => i.props['accessibilityLabel'] === 'Show chat',
-      ).props['onPress'](),
+        (i) => i.props.accessibilityLabel === 'Show chat',
+      ).props.onPress(),
     );
-
-  it("is on the hidden row's tray in Pin's place, and takes the chat off the screen", async () => {
-    const r = await hiddenWithRow();
-    const tray = findHost(r.root, byTestId('swipe-tray-left'));
-    expect(findAllHost(tray, (i) => i.props['accessibilityLabel'] === 'Pin chat')).toHaveLength(0);
-    press(r);
-    await actAsync(async () => {});
+    await settle();
     expect(hideChatSpy).toHaveBeenCalledWith('h1', false);
+    serve([]);
+    actSync(() => useChatStore.getState().hydrate([]));
+    await settle();
     expect(hasText(r.root, 'Chat h1')).toBe(false);
   });
+});
 
-  it('a refused Show leaves the chat on the screen and raises a toast', async () => {
-    hideChatSpy.mockRejectedValue(new Error('no such chat'));
-    const r = await hiddenWithRow();
-    press(r);
-    await actAsync(async () => {});
-    expect(hasText(r.root, 'Chat h1')).toBe(true);
-    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
-      'Show failed: no such chat',
+describe('search, filter and sort', () => {
+  it('searches when submitted, and drops the text when cleared', async () => {
+    const r = screen('archived');
+    await settle();
+    actSync(() => findHost(r.root, byTestId('lifecycle-search')).props.onChangeText('sync'));
+    expect(queryChatsSpy).toHaveBeenCalledTimes(1);
+    actSync(() => findHost(r.root, byTestId('lifecycle-search')).props.onSubmitEditing());
+    await settle();
+    expect(lastQuery().query).toMatchObject({ section: 'archived', text: 'sync' });
+    actSync(() => findHost(r.root, byTestId('lifecycle-search')).props.onChangeText(''));
+    await settle();
+    expect(lastQuery().query).not.toHaveProperty('text');
+  });
+
+  it('the filter sheet offers the view’s filters, applies a choice at once, and the chip removes it', async () => {
+    const r = screen('archived');
+    await settle();
+    press(r, 'lifecycle-filter');
+    for (const key of ['folders', 'archivedAt', 'messages', 'pinned']) {
+      expect(findAllHost(r.root, byTestId(`filter-${key}`))).toHaveLength(1);
+    }
+    press(r, 'filter-folders');
+    await settle();
+    press(r, 'option-/jobs');
+    await settle();
+    expect(lastQuery().query).toMatchObject({ filters: { folders: ['/jobs'] } });
+    press(r, 'sheet-done');
+    press(r, 'sheet-done');
+    expect(hasText(findHost(r.root, byTestId('chip-folders')), 'Project: jobs')).toBe(true);
+    press(r, 'chip-folders');
+    await settle();
+    expect(lastQuery().query).not.toHaveProperty('filters');
+  });
+
+  it('a time filter takes a quick pick; a count filter takes typed bounds', async () => {
+    const r = screen('archived');
+    await settle();
+    press(r, 'lifecycle-filter');
+    press(r, 'filter-archivedAt');
+    press(r, 'pick-today');
+    await settle();
+    expect(lastQuery().query).toMatchObject({
+      filters: { archivedAt: { from: new Date().setHours(0, 0, 0, 0) } },
+    });
+    press(r, 'sheet-done');
+    press(r, 'filter-messages');
+    actSync(() => findHost(r.root, byTestId('count-min')).props.onChangeText('5'));
+    await settle();
+    expect(lastQuery().query).toMatchObject({ filters: { messages: { min: 5 } } });
+  });
+
+  it('the sort sheet picks a key and a direction, and the line names the order and the count', async () => {
+    serve([wireChat('a'), wireChat('b')]);
+    const r = screen('archived');
+    await settle();
+    expect(
+      hasText(findHost(r.root, byTestId('lifecycle-sort')), '2 chats · Archived, newest'),
+    ).toBe(true);
+    press(r, 'lifecycle-sort');
+    press(r, 'sort-name');
+    await settle();
+    expect(lastQuery().query).toMatchObject({ sort: { by: 'name', dir: 'asc' } });
+    press(r, 'sort-dir-desc');
+    await settle();
+    expect(lastQuery().query).toMatchObject({ sort: { by: 'name', dir: 'desc' } });
+  });
+
+  it('Snoozed lists by when each wakes, under its own headings', async () => {
+    const day = (n: number): number => new Date().setHours(12, 0, 0, 0) + n * 86_400_000;
+    serve([
+      wireChat('a', { snoozedUntil: day(0) + 3_600_000 }),
+      wireChat('b', { snoozedUntil: day(1) }),
+      wireChat('c', { snoozedUntil: day(9) }),
+      wireChat('d', { snoozedUntil: 8_640_000_000_000_000 }),
+    ]);
+    const r = screen('snoozed');
+    await settle();
+    for (const head of ['Today', 'Tomorrow', 'Later', 'Until done']) {
+      expect(
+        findAllHost(r.root, (i) => i.props.accessibilityRole === 'header' && hasText(i, head)),
+      ).toHaveLength(1);
+    }
+  });
+});
+
+describe('selecting', () => {
+  const longPress = (r: ReturnType<typeof renderRN>, chatId: string): void =>
+    actSync(() => label(r, `Open chat Chat ${chatId}`).props.onLongPress());
+  const alertPress = (text: string): void =>
+    actSync(() => __getLastAlert()!.buttons!.find((b) => b.text === text)!.onPress!());
+
+  it('a long press starts it, a tap toggles a row, and Clear or back ends it', async () => {
+    serve([wireChat('a'), wireChat('b')]);
+    const r = screen('archived');
+    await settle();
+    expect(findAllHost(r.root, byTestId('selection-bar'))).toHaveLength(0);
+    longPress(r, 'a');
+    expect(hasText(findHost(r.root, byTestId('selection-count')), '1 selected')).toBe(true);
+    expect(findAllHost(r.root, byTestId('bulk-unarchive'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('bulk-delete'))).toHaveLength(1);
+    actSync(() => label(r, 'Open chat Chat b').props.onPress());
+    expect(hasText(findHost(r.root, byTestId('selection-count')), '2 selected')).toBe(true);
+    expect(routerMock.push).not.toHaveBeenCalled();
+    press(r, 'selection-clear');
+    expect(findAllHost(r.root, byTestId('selection-bar'))).toHaveLength(0);
+    longPress(r, 'a');
+    actSync(() => void __pressBack());
+    expect(findAllHost(r.root, byTestId('selection-bar'))).toHaveLength(0);
+  });
+
+  it('picked rows go by id, with no confirmation', async () => {
+    serve([wireChat('a'), wireChat('b')]);
+    const r = screen('archived');
+    await settle();
+    longPress(r, 'b');
+    press(r, 'bulk-unarchive');
+    await settle();
+    expect(bulkChatsSpy).toHaveBeenCalledWith({ action: 'unarchive', target: { ids: ['b'] } });
+    expect(__getLastAlert()).toBeNull();
+    expect(findAllHost(r.root, byTestId('selection-bar'))).toHaveLength(0);
+  });
+
+  it('a new query clears it', async () => {
+    serve([wireChat('a')]);
+    const r = screen('archived');
+    await settle();
+    longPress(r, 'a');
+    press(r, 'lifecycle-sort');
+    press(r, 'sort-name');
+    expect(findAllHost(r.root, byTestId('selection-bar'))).toHaveLength(0);
+  });
+
+  it('Select all selects the query: its count is confirmed and the target carries what was taken back out', async () => {
+    serve(Array.from({ length: 120 }, (_, i) => wireChat(`h${i}`)));
+    const r = screen('hidden');
+    await settle();
+    longPress(r, 'h0');
+    press(r, 'select-all');
+    expect(hasText(findHost(r.root, byTestId('selection-count')), '120 selected')).toBe(true);
+    actSync(() => label(r, 'Open chat Chat h1').props.onPress());
+    expect(hasText(findHost(r.root, byTestId('selection-count')), '119 selected')).toBe(true);
+    press(r, 'bulk-archive');
+    expect(__getLastAlert()!.title).toBe('Archive 119 chats?');
+    expect(bulkChatsSpy).not.toHaveBeenCalled();
+    alertPress('Archive');
+    await settle();
+    expect(bulkChatsSpy).toHaveBeenCalledWith({
+      action: 'archive',
+      target: {
+        query: { section: 'hidden', sort: { by: 'updated', dir: 'desc' } },
+        except: ['h1'],
+        expectedTotal: 120,
+      },
+    });
+  });
+
+  it('cancelling the count does nothing; a changed list asks again with the new count', async () => {
+    serve(Array.from({ length: 120 }, (_, i) => wireChat(`h${i}`)));
+    const r = screen('hidden');
+    await settle();
+    longPress(r, 'h0');
+    press(r, 'select-all');
+    press(r, 'bulk-delete');
+    alertPress('Cancel');
+    await settle();
+    expect(bulkChatsSpy).not.toHaveBeenCalled();
+
+    const { ApiError } = await import('../src/api/rest');
+    bulkChatsSpy.mockRejectedValueOnce(new ApiError(409, 'total_changed', { total: 118 }));
+    press(r, 'bulk-delete');
+    alertPress('Delete');
+    await settle();
+    expect(__getLastAlert()!.title).toBe('The list changed. Delete 118 chats?');
+    alertPress('Delete');
+    await settle();
+    expect(bulkChatsSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ target: expect.objectContaining({ expectedTotal: 118 }) }),
     );
+  });
+
+  it('Snoozed and Automations have no bulk actions: a long press keeps the row’s own sheet', async () => {
+    serve([wireChat('a')]);
+    const r = screen('snoozed');
+    await settle();
+    longPress(r, 'a');
+    expect(findAllHost(r.root, byTestId('selection-bar'))).toHaveLength(0);
+  });
+});
+
+describe('an account of ten thousand hidden chats', () => {
+  it('fetches and draws one page, and selects every one without holding their ids', async () => {
+    serve(Array.from({ length: 10_000 }, (_, i) => wireChat(`x${i}`)));
+    const r = screen('hidden');
+    await settle();
+    expect(queryChatsSpy).toHaveBeenCalledTimes(1);
+    expect(findAllHost(r.root, byTestId('chat-row-surface'))).toHaveLength(50);
+    actSync(() => label(r, 'Open chat Chat x0').props.onLongPress());
+    press(r, 'select-all');
+    expect(hasText(findHost(r.root, byTestId('selection-count')), '10,000 selected')).toBe(true);
   });
 });

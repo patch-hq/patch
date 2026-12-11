@@ -66,7 +66,7 @@ export function ModelRow({
                     else quickModelRefs.current.delete(id);
                   }}
                   type="button"
-                  className={`model-quick ${id === m.effectiveModel ? 'selected' : ''} ${spent ? 'is-spent' : ''}`}
+                  className={`chip model-quick ${id === m.effectiveModel ? 'selected' : ''} ${spent ? 'is-spent' : ''}`}
                   data-testid={`model-quick-${id}`}
                   aria-pressed={id === m.effectiveModel}
                   title={spentReason ?? undefined}

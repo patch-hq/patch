@@ -47,7 +47,7 @@ function HostCard({
         </p>
         <button
           type="button"
-          className="set-btn primary"
+          className="btn btn-primary"
           data-testid="computer-use-stop"
           disabled={stopping}
           onClick={onStop}
@@ -74,7 +74,7 @@ function HostCard({
       {tabs > 0 ? (
         <button
           type="button"
-          className="set-btn danger"
+          className="btn btn-ghost btn-danger"
           data-testid="computer-use-stop"
           disabled={stopping}
           onClick={onStop}

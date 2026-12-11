@@ -19,7 +19,6 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
-import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
@@ -61,15 +60,11 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     useLayoutStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setArchivedOpen(false);
-    useUiStore.getState().setDeletedOpen(false);
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.setState({ forgottenFolders: [], errors: [] });
     useUiStore.getState().setSearchQuery('');
     useUiStore.getState().resolveConfirm(false);
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
   });
 
   afterEach(() => {

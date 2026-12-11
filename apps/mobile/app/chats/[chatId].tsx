@@ -83,6 +83,16 @@ function ChatDetailBody(): React.ReactElement {
     targetSeq: parseSeqParam(params.seq),
     justCreated: params.justCreated === '1',
   });
+  // Paging reshapes what sits below the turn: keep the turn the user is paging in view, not the newest end.
+  const { onAttemptAt: pageAttempt } = transcript;
+  const { jumpToSeq } = scroll;
+  const onAttemptAt = React.useCallback(
+    (seq: number, index: number, lastSeq: number): void => {
+      pageAttempt(seq, index, lastSeq);
+      jumpToSeq(seq, false);
+    },
+    [pageAttempt, jumpToSeq],
+  );
   const find = useChatFind(chatId, transcript.timeline, scroll.jumpToSeq);
 
   // The AI-generated name; until it lands, the folder basename, then "New chat" (spec/04 § Name).
@@ -108,6 +118,7 @@ function ChatDetailBody(): React.ReactElement {
           queuedEdit={transcript.queuedEdit}
           onQueuedDraft={transcript.onQueuedDraft}
           onEditQueued={transcript.onEditQueued}
+          onAttemptAt={onAttemptAt}
           scroll={scroll}
         />
         <ComposerArea chatId={chatId} folder={row?.folder} />

@@ -11,6 +11,7 @@ import { Command } from 'commander';
 import { healthz } from './healthz.js';
 import { registerChatsCommands } from './commands/chats.js';
 import { registerActivityCommands } from './commands/activity.js';
+import { registerMemoriesCommands } from './commands/memories.js';
 import { registerJobsCommands } from './commands/jobs.js';
 import { registerHooksCommands } from './commands/hooks.js';
 import { registerMessageHooksCommands } from './commands/message-hooks.js';
@@ -151,6 +152,7 @@ program
 // Resource-grouped agent primitives.
 registerChatsCommands(program);
 registerActivityCommands(program);
+registerMemoriesCommands(program);
 registerJobsCommands(program);
 registerHooksCommands(program);
 registerMessageHooksCommands(program);

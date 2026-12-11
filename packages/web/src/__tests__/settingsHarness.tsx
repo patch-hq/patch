@@ -19,7 +19,6 @@ import { setActiveWs, type PatchWs } from '../api/ws.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { DEFAULT_PREFERENCES, usePreferencesStore } from '../stores/preferencesStore.js';
-import { useSettingsHostStore } from '../routes/settings/hostScope.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { clearHosts } from './presenceHelpers.js';
 import { resetModelCatalog } from '../lib/models.js';
@@ -214,7 +213,6 @@ export function resetSettingsState(): void {
   // Clear any confirm/prompt left pending by a prior test (resolves its promise).
   useUiStore.getState().resolveConfirm(false);
   useUiStore.getState().resolvePrompt(null);
-  useSettingsHostStore.setState({ selected: null });
   // Settings tests start with the experimental features on, so Manager is in the nav.
   usePreferencesStore.setState({
     preferences: {

@@ -42,7 +42,6 @@ function setup(initial: McpServerConfig[], groupsOff: ToolGroup[] = []) {
     logger,
     servers: () => state.servers,
     groupsOff: () => state.groupsOff,
-    secrets: () => undefined,
     connect: async (_spec, changed) => {
       const [a, b] = InMemoryTransport.createLinkedPair();
       await state.server.connect(b);
@@ -97,7 +96,6 @@ describe('VoiceToolbox', () => {
       logger,
       servers: () => [config()],
       groupsOff: () => [],
-      secrets: () => undefined,
       connect: async () => {
         throw new Error('connection refused');
       },
@@ -115,7 +113,6 @@ describe('VoiceToolbox', () => {
       logger,
       servers: () => state.servers,
       groupsOff: () => [],
-      secrets: () => undefined,
       startWaitMs: 20,
       connect: async () => {
         await answered;
@@ -313,5 +310,28 @@ describe('a server changing its tools during a call', () => {
     }));
     await new Promise((r) => setTimeout(r, 50));
     expect(reloaded).toBe(0);
+  });
+});
+
+describe('mcpFailureText', () => {
+  it('says in plain words why a server could not be read', async () => {
+    const { mcpFailureText } = await import('../src/audio/voiceTools.js');
+    const cmd = {
+      name: 'p',
+      command: 'npx',
+      args: [],
+      env: {},
+      enabled: true,
+      voice: true,
+      voiceOff: [],
+    };
+    const enoent = Object.assign(new Error('spawn npx ENOENT'), { code: 'ENOENT' });
+    expect(mcpFailureText(cmd, enoent)).toBe("Can't start: npx isn't installed");
+    expect(
+      mcpFailureText(
+        { name: 'r', url: 'http://x', enabled: true, voice: true, voiceOff: [] } as McpServerConfig,
+        new Error('boom'),
+      ),
+    ).toBe("Can't connect to it");
   });
 });

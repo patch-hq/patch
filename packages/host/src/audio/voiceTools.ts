@@ -17,7 +17,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Logger } from 'pino';
 import type { McpServerConfig, McpServerTools, ToolGroup } from '@patch/wire';
-import { connectMcpClient, mcpConnectionKey, type SecretLookup } from '../mcpClient.js';
+import { connectMcpClient, mcpConnectionKey } from '../mcpClient.js';
 import { voiceMcpServers } from '../mcpServers.js';
 import type { VoiceToolSpec } from './voiceAgent.js';
 
@@ -54,7 +54,6 @@ export interface VoiceToolboxDeps {
   servers: () => McpServerConfig[];
   /** Patch's own tool groups turned off for the voice. */
   groupsOff: () => ToolGroup[];
-  secrets: SecretLookup;
   /** Told what each server offered whenever it is listed, for Settings. */
   onListed?: (tools: Record<string, McpServerTools>) => void;
   /** Connect to a server; real servers by default, a fake in tests. */
@@ -66,6 +65,23 @@ export interface VoiceToolboxDeps {
 /** The name a server's tool is declared under: namespaced, and within what providers accept. */
 export function declaredName(server: string, tool: string): string {
   return `${server}__${tool.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+}
+
+/** Why a server could not be read, in plain words for Settings; the raw error is for the log. */
+export function mcpFailureText(spec: McpServerConfig, err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const code = (err as { code?: unknown } | null)?.code;
+  if ('command' in spec) {
+    if (code === 'ENOENT' || /\bENOENT\b|not found/i.test(message)) {
+      return `Can't start: ${spec.command} isn't installed`;
+    }
+    if (code === 'EACCES') return `Can't start: ${spec.command} isn't allowed to run`;
+    if (/time(d)? ?out/i.test(message)) return "Can't start: it didn't answer in time";
+    return "Can't start: it stopped straight away";
+  }
+  if (/time(d)? ?out/i.test(message)) return "Can't connect: it didn't answer in time";
+  if (/\b(401|403)\b|unauthori[sz]ed|forbidden/i.test(message)) return 'Needs sign-in';
+  return "Can't connect to it";
 }
 
 export class VoiceToolbox {
@@ -91,7 +107,7 @@ export class VoiceToolbox {
       const connect =
         this.deps.connect ??
         ((s: McpServerConfig, changed: () => void) =>
-          connectMcpClient(s, this.deps.secrets, {
+          connectMcpClient(s, {
             timeoutMs: CONNECT_TIMEOUT_MS,
             onToolsChanged: changed,
           }));
@@ -152,7 +168,11 @@ export class VoiceToolbox {
       const tools = await this.list(spec);
       out = { tools: tools.map((t) => ({ name: t.name, description: t.description })) };
     } catch (err) {
-      out = { error: (err as Error).message || String(err) };
+      this.deps.logger.warn(
+        { server: spec.name, err: String(err) },
+        'voice: could not read server',
+      );
+      out = { error: mcpFailureText(spec, err) };
     }
     this.deps.onListed?.({ [spec.name]: out });
     return out;

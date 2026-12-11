@@ -119,7 +119,7 @@ test.describe('chat bar ⋯ menu at phone width', () => {
     expect(menuBox.x).toBeGreaterThanOrEqual(0);
     expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(PHONE.width);
 
-    const items = menu.locator('.context-menu-item');
+    const items = menu.locator('.menu-item');
     const count = await items.count();
     expect(count).toBeGreaterThan(5);
     const heights: number[] = [];

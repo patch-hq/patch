@@ -5,7 +5,6 @@ import {
   CLOSE_SERVER_RESTARTING,
   restartingReason,
   type AuthOkHost,
-  type ClaudeSettingsListEvent,
   type HostAccountEvent,
   type WireEvent,
 } from '@patch/wire';
@@ -209,11 +208,6 @@ export class WsHub {
   /** Does this host honour Clear (`chat.rotate_request.carry: false`)? */
   hostManagerClear(hostId: string): boolean {
     return this.parts.reports.hostManagerClear(hostId);
-  }
-
-  /** The last Claude Code settings + memory snapshot this host published. */
-  claudeSettingsFor(hostId: string): ClaudeSettingsListEvent | undefined {
-    return this.parts.reports.claudeSettingsFor(hostId);
   }
 
   /**

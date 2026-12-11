@@ -31,6 +31,7 @@ import type { LinkGreeting } from '../link/greeting.js';
 import type { FrameRouter } from '../link/router.js';
 import type { Logger } from 'pino';
 import type { assembleAccounts } from './accounts.js';
+import type { MemorySync } from '../memorySync.js';
 import type { ClaudeAccounts, HostSettings, Port } from './types.js';
 
 type Opt<
@@ -58,7 +59,6 @@ export interface LinkDeps {
   describeHost: Opt<Requests, 'describeHost'>;
   aiJobs: Opt<Requests, 'aiJobs'>;
   mcpApps: Opt<Requests, 'mcpApps'>;
-  secretsStore: Opt<Requests, 'secretsStore'>;
   specialThreads: ReturnType<typeof createSpecialThreadsHost>;
   harness: Opt<Admin, 'harness'>;
   sleepGuard: Opt<Admin, 'sleepGuard'>;
@@ -68,7 +68,6 @@ export interface LinkDeps {
   selfUpdate: Opt<Admin, 'selfUpdate'>;
   hostStateStore: Opt<Admin, 'hostState'>;
   oauth: Opt<LinkGreeting['attach'], 'oauth'>;
-  claudeSettingsSnapshot: Opt<LinkGreeting['attach'], 'claudeSettingsSnapshot'>;
   recordImports: ReturnType<typeof createRecordImports>;
   remote: ReturnType<typeof createRemoteHost>;
   serverAsk: ReturnType<typeof createServerAsk>;
@@ -80,6 +79,7 @@ export interface LinkDeps {
   meetings: MeetingManager;
   audioServerNow: () => AudioServerHandle | undefined;
   calls: CallRegistry;
+  memories: MemorySync;
 }
 
 export function assembleLink(d: LinkDeps) {
@@ -93,12 +93,12 @@ export function assembleLink(d: LinkDeps) {
     settings,
     claudeAccounts,
   } = d;
-  const { oauth, claudeSettingsSnapshot, recordImports, remote, serverAsk, sessions, meetings } = d;
-  const { audioRelayBridge, queuePull, serverApiClient, hostStateStore, secretsStore } = d;
+  const { oauth, recordImports, remote, serverAsk, sessions, meetings } = d;
+  const { audioRelayBridge, queuePull, serverApiClient, hostStateStore } = d;
   const { applySnapshot, warmModelCatalog } = d.snapshot;
   const audioServer = d.audioServerNow;
   const { sleepGuard, claude, components, hostOps, selfUpdate, providerKeys } = d;
-  const { aiJobs, mcpApps } = d;
+  const { aiJobs, mcpApps, memories } = d;
   const { daemon, folderRegistry, describeHost, specialThreads, harness, voice, chatVoice } = d;
   const { codexAccounts, acp, accountService, modelCatalog, modelEndpoints, routedBackend } =
     d.accounts;
@@ -146,11 +146,10 @@ export function assembleLink(d: LinkDeps) {
     announceChat: specialThreads.announceChat,
     folderRegistry,
     hostStateStore,
-    claudeSettingsSnapshot,
     calls: () => d.calls.snapshot(),
     warmModelCatalog,
-    secretsStore,
     recordImports,
+    memories,
     failPending: () => {
       serverEventsClient.endAll('host→server link dropped');
       remote.failReplies('the link to the Patch server dropped before the reply came');
@@ -201,7 +200,6 @@ export function assembleLink(d: LinkDeps) {
     aiJobs,
     folderRegistry,
     mcpApps,
-    secretsStore,
     routedBackend,
     describeHost,
   });
@@ -218,6 +216,7 @@ export function assembleLink(d: LinkDeps) {
       'patch.queue_pull.response': (event) => queuePull.handleResponse(event),
       'chat.queue_held': (event) =>
         daemon.pending.setQueueHeld(event.chats, event.complete === true),
+      'memory.changes': (event) => memories.apply(event),
       'patch.api.response': (event) => serverApiClient.handleResponse(event),
       'patch.events.event': (event) => serverEventsClient.handleEvent(event),
       'patch.accounts.response': (event) => accountsClient.handleResponse(event),

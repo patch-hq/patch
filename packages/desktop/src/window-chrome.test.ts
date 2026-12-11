@@ -17,7 +17,10 @@ import {
 
 /** The renderer's stylesheet — the far side of every mirrored constant here. */
 function readCss(): string {
-  return readFileSync(join(__dirname, '..', '..', 'web', 'src', 'index.css'), 'utf8');
+  return readFileSync(
+    join(__dirname, '..', '..', 'web', 'src', 'styles', 'shell', 'window-chrome.css'),
+    'utf8',
+  );
 }
 
 test('macOS hides the title bar so the window content starts at the top edge', () => {
@@ -81,7 +84,10 @@ test("the window controls sit on the brand row's centre-line, not above it", () 
   // is — the renderer cannot import this module.
   const css = readCss();
   const declared = /--overlay-titlebar-lights-centre:\s*(\d+)px/.exec(css);
-  assert.ok(declared, '--overlay-titlebar-lights-centre not found in packages/web/src/index.css');
+  assert.ok(
+    declared,
+    '--overlay-titlebar-lights-centre not found in packages/web/src/styles/shell/window-chrome.css',
+  );
   assert.equal(TRAFFIC_LIGHT_POSITION.y + TRAFFIC_LIGHT_DIAMETER / 2, Number(declared[1]));
 });
 
@@ -92,7 +98,10 @@ test('the stylesheet knows where the lights end, not just where they centre', ()
   // This is the number that guards against that regression.
   const css = readCss();
   const declared = /--overlay-titlebar-lights-bottom:\s*(\d+)px/.exec(css);
-  assert.ok(declared, '--overlay-titlebar-lights-bottom not found in packages/web/src/index.css');
+  assert.ok(
+    declared,
+    '--overlay-titlebar-lights-bottom not found in packages/web/src/styles/shell/window-chrome.css',
+  );
   assert.equal(TRAFFIC_LIGHT_POSITION.y + TRAFFIC_LIGHT_DIAMETER, Number(declared[1]));
 });
 
@@ -104,6 +113,9 @@ test('the renderer reserves exactly the strip this module claims', () => {
   // no test in packages/web could notice.
   const css = readCss();
   const declared = /--overlay-titlebar-inset:\s*(\d+)px/.exec(css);
-  assert.ok(declared, '--overlay-titlebar-inset not found in packages/web/src/index.css');
+  assert.ok(
+    declared,
+    '--overlay-titlebar-inset not found in packages/web/src/styles/shell/window-chrome.css',
+  );
   assert.equal(Number(declared[1]), TRAFFIC_LIGHT_INSET);
 });

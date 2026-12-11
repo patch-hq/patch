@@ -7,7 +7,8 @@ import { Alert } from 'react-native';
 import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
 import { patchShared } from './sharedWrite';
-import { Chips, Field, Muted, Row, ToggleRow, ToggleSwitch, WithSettings } from './ui';
+import { Chips, Field, Muted, ToggleRow, ToggleSwitch, WithSettings } from './ui';
+import { Row } from '../ui/Row';
 import {
   accountsForBackend,
   AUTO_JOB_LABEL,

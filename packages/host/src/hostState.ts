@@ -177,19 +177,24 @@ const HostStateFile = z
      * host defaults it to `false`.
      */
     harnessMemoryEnabled: z.boolean().optional(),
-    /**
-     * LEGACY — the retired Browser tools toggle. Read once, to seed
-     * `harnessMcpServers` on a host that has no list yet (its value becomes
-     * the `enabled` of the seeded `playwright` + `chrome-devtools` pair);
-     * never written since. Kept in the schema so an old file does not warn.
-     */
+    /** LEGACY — the retired Browser tools toggle; read by nothing. Kept so an old file does not warn. */
     harnessBrowserToolsEnabled: z.boolean().optional(),
     /**
-     * The MCP servers wired into every chat on this host, beside Patch's own
-     * (Settings → MCP; `mcpServers.ts`). Absent means the host predates the
-     * list and seeds it from `harnessBrowserToolsEnabled` on boot.
+     * The account's MCP servers (`mcpServers.ts`), as of the last snapshot. On a
+     * host from before they were shared this is the host's own list, handed to
+     * the account once (`handedOff`).
      */
     harnessMcpServers: McpServerList.optional(),
+    /** Whether what this host kept to itself has been handed to the account (`host.handoff`). */
+    handedOff: z.boolean().optional(),
+    /**
+     * Remote MCP servers, by URL, that named an entry of this host's retired
+     * `secrets.json` for their token. The token goes to the account once, then
+     * this is emptied (`handoff.ts`).
+     */
+    mcpTokenSecrets: z.record(z.string().url(), z.string().min(1)).optional(),
+    /** The top-level keys of `~/.claude/settings.json` the account's text last wrote, so it knows what it may remove. */
+    claudeSettingsManagedKeys: z.array(z.string()).optional(),
     /** Whether Patch's own tools server is wired into chats. Absent means on. */
     patchMcpEnabled: z.boolean().optional(),
     /** Whether the host holds system sleep off on AC power between turns. Absent means on. */
@@ -235,6 +240,25 @@ export type HostStateFile = z.infer<typeof HostStateFile>;
 const KNOWN_HOST_STATE_KEYS = new Set(Object.keys(HostStateFile.shape));
 
 /**
+ * A remote MCP server saved with a `tokenSecret` (an entry of this host's retired
+ * secrets.json) loses the name from the server and keeps it, by URL, in
+ * `mcpTokenSecrets` for the handoff to read.
+ */
+function migrateMcpTokenSecrets(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null) return raw;
+  const state = raw as { harnessMcpServers?: unknown; mcpTokenSecrets?: Record<string, string> };
+  if (!Array.isArray(state.harnessMcpServers)) return raw;
+  for (const s of state.harnessMcpServers as Record<string, unknown>[]) {
+    if (typeof s !== 'object' || s === null || !('tokenSecret' in s)) continue;
+    if (typeof s['tokenSecret'] === 'string' && typeof s['url'] === 'string') {
+      state.mcpTokenSecrets = { ...state.mcpTokenSecrets, [s['url']]: s['tokenSecret'] };
+    }
+    delete s['tokenSecret'];
+  }
+  return raw;
+}
+
+/**
  * An MCP server saved before its Voice switch was stored has no `voice`. It was
  * on for the voice then (the switch defaulted on), so it is written as on, and
  * said so — otherwise the host refuses to start after the update.
@@ -271,7 +295,9 @@ export class HostStateStore {
     this.path = join(patchHome, 'host.json');
     if (existsSync(this.path)) {
       const raw = HostStateFile.parse(
-        migrateMcpVoice(JSON.parse(readFileSync(this.path, 'utf8')), this.path, logger),
+        migrateMcpTokenSecrets(
+          migrateMcpVoice(JSON.parse(readFileSync(this.path, 'utf8')), this.path, logger),
+        ),
       );
       // Drop what this version does not know, and SAY which — a key silently
       // carried forward would be written back on the next update, and a key

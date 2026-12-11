@@ -7,6 +7,7 @@ import {
   runSnooze,
   snoozeChoices,
   snoozeStateLine,
+  snoozeUntilDone,
   snoozeWithGoal,
   type SnoozeDeps,
   type SnoozeGoalDeps,
@@ -292,5 +293,23 @@ describe('snoozeWithGoal', () => {
     expect(h.calls).toEqual([]);
     expect(h.local).toEqual({});
     expect(h.errors).toEqual(['no']);
+  });
+});
+
+describe('snoozeUntilDone', () => {
+  it('asks for a goal when the chat has none, and snoozes nothing', () => {
+    const h = harness();
+    const askGoal = vi.fn();
+    snoozeUntilDone(h.deps, row(), 'chat', askGoal);
+    expect(askGoal).toHaveBeenCalledOnce();
+    expect(h.calls).toEqual([]);
+  });
+
+  it('snoozes at once, until done, when the chat has a goal', () => {
+    const h = harness();
+    const askGoal = vi.fn();
+    snoozeUntilDone(h.deps, row({ goal: 'ship it' }), 'chat', askGoal);
+    expect(askGoal).not.toHaveBeenCalled();
+    expect(h.local).toEqual({ a: SNOOZE_UNTIL_COMPLETE });
   });
 });

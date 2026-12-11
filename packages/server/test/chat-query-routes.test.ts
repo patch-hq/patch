@@ -256,9 +256,11 @@ describe('POST /api/chats/bulk', () => {
 describe('bulk actions as the server runs them', () => {
   function rig() {
     const sent: WireEvent[] = [];
-    const broadcast: WireEvent[] = [];
+    const moved: number[] = [];
     const chatRegistry = new ChatRegistry({ logger: { warn: () => undefined } });
     for (const id of ['r1', 'r2', 'r3']) seedChat(chatRegistry, id);
+    seedChat(chatRegistry, 'thread_manager');
+    chatRegistry.onSectionsMoved((n) => void moved.push(n));
     const deps = {
       chatRegistry,
       hostLink: { send: (_s: string, e: WireEvent) => void sent.push(e) },
@@ -266,25 +268,48 @@ describe('bulk actions as the server runs them', () => {
       composerAttachments: { get: () => [], set: () => undefined },
       attachmentsDir: '/nonexistent',
       chatLogStore: { searchMessages: () => null },
-      broadcast: (e: WireEvent) => void broadcast.push(e),
     } as unknown as BulkDeps;
-    return { deps, sent, broadcast, chatRegistry };
+    return { deps, sent, moved, chatRegistry };
   }
   const bulk = (action: BulkRequest['action'], ids: string[]): BulkRequest => ({
     action,
     target: { ids },
   });
 
-  it('says once how many it changed, not once per chat', async () => {
-    const { deps, broadcast } = rig();
+  it('hints once how many moved, not once per chat', async () => {
+    const { deps, moved } = rig();
     await runBulk(deps, 's1', bulk('delete', ['r1', 'r2', 'r3']));
-    expect(broadcast).toEqual([{ type: 'chats.changed', action: 'delete', count: 3 }]);
+    await Promise.resolve();
+    expect(moved).toEqual([3]);
   });
 
-  it('says nothing when nothing changed', async () => {
-    const { deps, broadcast } = rig();
+  it('hints nothing when nothing changed', async () => {
+    const { deps, moved } = rig();
     await runBulk(deps, 's1', bulk('restore', ['r1', 'ghost']));
-    expect(broadcast).toEqual([]);
+    await Promise.resolve();
+    expect(moved).toEqual([]);
+  });
+
+  it('asks the host to hide and show, refusing a special thread and an archived chat as the route does', async () => {
+    const { deps, sent, chatRegistry } = rig();
+    seedChat(chatRegistry, 'old', { status: 'archived' });
+    const hide = await runBulk(deps, 's1', bulk('hide', ['r1', 'old', 'thread_manager', 'ghost']));
+    expect(hide.body).toMatchObject({ done: 1 });
+    expect((hide.body as { skipped: unknown[] }).skipped).toEqual([
+      { chatId: 'old', reason: 'not_applicable' },
+      { chatId: 'thread_manager', reason: 'reserved_special_thread' },
+      { chatId: 'ghost', reason: 'unknown_chat' },
+    ]);
+    expect(sent.filter((e) => e.type === 'chat.hide_request')).toEqual([
+      { type: 'chat.hide_request', chatId: 'r1', hidden: true },
+    ]);
+    seedChat(chatRegistry, 'h', { hidden: true });
+    await runBulk(deps, 's1', bulk('show', ['h', 'r2']));
+    expect(sent.filter((e) => e.type === 'chat.hide_request').at(-1)).toEqual({
+      type: 'chat.hide_request',
+      chatId: 'h',
+      hidden: false,
+    });
   });
 
   it('stops a running chat it archives, and leaves an idle one alone', async () => {
@@ -294,5 +319,32 @@ describe('bulk actions as the server runs them', () => {
     await runBulk(deps, 's1', bulk('archive', ['r1', 'r2']));
     expect(sent.filter((e) => e.type === 'chat.stop_request')).toMatchObject([{ chatId: 'r1' }]);
     expect(sent.filter((e) => e.type === 'chat.archive_request')).toHaveLength(2);
+  });
+});
+
+describe('hide route and bulk hide', () => {
+  it('refuse the same chats', async () => {
+    const a = await seeded();
+    for (const id of ['x1', 'thread_manager', 'nope']) {
+      const single = await a.post(`/api/chats/${id}/hide`, { hidden: true });
+      const bulk = await a.post('/api/chats/bulk', { action: 'hide', target: { ids: [id] } });
+      expect(single.statusCode).not.toBe(200);
+      expect((bulk.json() as { done: number }).done).toBe(0);
+    }
+    expect((await a.post('/api/chats/a1/hide', { hidden: true })).statusCode).toBe(200);
+  });
+});
+
+describe('chats.moved hints', () => {
+  it('fires for a move the host reports, once per tick, and not for a plain active chat', async () => {
+    const a = await seeded();
+    const moved: number[] = [];
+    a.chatRegistry.onSectionsMoved((n) => void moved.push(n));
+    seedChat(a.chatRegistry, 'fresh');
+    seedChat(a.chatRegistry, 'a1', { status: 'archived' });
+    seedChat(a.chatRegistry, 'a2', { status: 'archived' });
+    seedChat(a.chatRegistry, 'a2', { status: 'archived', name: 'renamed' });
+    await Promise.resolve();
+    expect(moved).toEqual([2]);
   });
 });

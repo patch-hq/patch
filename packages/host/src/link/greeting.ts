@@ -3,8 +3,8 @@ import type { Logger } from 'pino';
 import type { Daemon } from '../chatRunner.js';
 import type { FolderRegistry } from '../folders.js';
 import type { HostStateStore } from '../hostState.js';
+import type { MemorySync } from '../memorySync.js';
 import type { RecordImport } from '../recordImport.js';
-import type { SecretsStore } from '../secrets.js';
 import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { Sender } from './router.js';
 
@@ -18,11 +18,11 @@ export interface GreetingServices {
   announceChat: (state: ReturnType<Daemon['chatState']['list']>[number]) => void;
   folderRegistry: Pick<FolderRegistry, 'snapshot'>;
   hostStateStore: Pick<HostStateStore, 'update'>;
-  claudeSettingsSnapshot: () => { settingsJson: string; memories: unknown[] };
   calls: () => CallRecord[];
   warmModelCatalog: (when: string) => void;
-  secretsStore: Pick<SecretsStore, 'list'>;
   recordImports: RecordImport[];
+  /** Reads the memory folders and asks the server for what changed. */
+  memories: Pick<MemorySync, 'connected'>;
   /** Everything waiting on the server for an answer, told the link dropped. */
   failPending: () => void;
 }
@@ -88,13 +88,14 @@ export class LinkGreeting {
     const folders = s.folderRegistry.snapshot();
     s.hostStateStore.update({ recentFolders: folders.recent.slice(0, 50) });
     send({ type: 'folders.list', hostId, ...folders, chatIds: s.daemon.allChatIds() });
-    send({ type: 'claude_settings.list', hostId, ...s.claudeSettingsSnapshot() } as WireEvent);
     // Replaces the server's view of calls held here.
     send({ type: 'call.set', hostId, records: s.calls() });
     // A host that has not yet had its first account sync has nothing to read the catalogue with.
     if (this.#snapshotApplied) s.warmModelCatalog('connect');
-    send({ type: 'secrets.list', secrets: s.secretsStore.list() });
     for (const imp of s.recordImports) imp.start();
+    void s.memories.connected().catch((err: unknown) => {
+      this.logger.error({ err }, 'memory sync: could not start');
+    });
   };
 
   readonly onDisconnected = (): void => {

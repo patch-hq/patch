@@ -12,7 +12,8 @@ import { ActionMenu, moveItems, Rank, TextEntry } from './accountRows';
 import { AutoCheckbox, BedrockForm, BedrockLines, BedrockTag } from './bedrock';
 import type { ProviderEntry, SharedRow } from './providers';
 import { UsageBars } from './UsageBars';
-import { ErrorLine, Muted, Row } from './ui';
+import { ErrorLine, Muted } from './ui';
+import { Row } from '../ui/Row';
 
 type Panel = 'rename' | 'key' | 'signIn' | 'edit';
 

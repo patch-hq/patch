@@ -5,7 +5,8 @@
 // NO FALLBACK: any upload or write failure throws; the caller surfaces it and
 // keeps the input.
 
-import type { AttachmentRef, TodoItem } from '@patch/wire';
+import type { AttachmentRef } from '@patch/wire';
+import { todoItemFrom } from '@patch/wire/todo-item';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { downscaleImageFile } from './imageResize.js';
@@ -33,13 +34,7 @@ export async function addToTodoList(
     const { ref } = await api.uploadAttachment(chatId, a.file, model);
     refs.push({ id: ref.id, name: ref.name, mimeType: ref.mimeType, kind: ref.kind });
   }
-  // A files-only input still needs text: the item's text is what the list shows.
-  const itemText = text !== '' ? text : refs.map((r) => r.name).join(', ');
-  const item: TodoItem = {
-    text: itemText,
-    status: 'pending',
-    ...(refs.length > 0 ? { attachments: refs } : {}),
-  };
+  const item = todoItemFrom(text, refs);
   const store = useChatStore.getState();
   const prev = store.chats[chatId]?.todos ?? [];
   const next = [...prev, item];

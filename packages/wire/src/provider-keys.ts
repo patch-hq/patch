@@ -34,65 +34,20 @@ export interface ProviderKeyInfo {
   id: ProviderKeyId;
   /** How the key is named on every screen. */
   label: string;
-  /** What this host uses it for, in a few words. */
-  usedFor: string;
 }
 
 /** Every provider key, in the order Settings lists them. */
 export const PROVIDER_KEYS: readonly ProviderKeyInfo[] = [
-  {
-    id: 'gemini',
-    label: 'Gemini',
-    usedFor: 'Voice on the gemini backend, and Gemini CLI chats',
-  },
-  {
-    id: 'openai',
-    label: 'OpenAI Realtime',
-    usedFor: 'Voice on the openai backend',
-  },
-  {
-    id: 'elevenlabs',
-    label: 'ElevenLabs',
-    usedFor:
-      'Voice on the elevenlabs backend, speech out when ElevenLabs is the chosen voice, and Scribe transcription (elevenlabs dictation engine, or the speech setting elevenlabs)',
-  },
-  {
-    id: 'groq',
-    label: 'Groq',
-    usedFor:
-      'Whisper transcription (dictation on the groq engine, calls and notes), and fast hosted models for the Local voice agent',
-  },
-  {
-    id: 'deepgram',
-    label: 'Deepgram',
-    usedFor: 'Live dictation and meetings on the deepgram engine, and Aura-2 speech',
-  },
-  {
-    id: 'deepinfra',
-    label: 'DeepInfra',
-    usedFor: 'Speech out on the DeepInfra engines (Kokoro, Chatterbox Turbo, Orpheus, Inworld)',
-  },
-  {
-    id: 'cartesia',
-    label: 'Cartesia',
-    usedFor: 'Speech out on the Cartesia Sonic engine',
-  },
-  {
-    id: 'googlecloud',
-    label: 'Google Cloud Speech',
-    usedFor:
-      'Speech out on the Google Cloud engines (Neural2, Chirp 3 HD); an API key whose project has the Text-to-Speech API enabled',
-  },
-  {
-    id: 'assemblyai',
-    label: 'AssemblyAI',
-    usedFor: 'Meeting transcription on the assemblyai engine',
-  },
-  {
-    id: 'anthropic',
-    label: 'Anthropic',
-    usedFor: 'Claude models for the Local voice agent',
-  },
+  { id: 'gemini', label: 'Gemini' },
+  { id: 'openai', label: 'OpenAI Realtime' },
+  { id: 'elevenlabs', label: 'ElevenLabs' },
+  { id: 'groq', label: 'Groq' },
+  { id: 'deepgram', label: 'Deepgram' },
+  { id: 'deepinfra', label: 'DeepInfra' },
+  { id: 'cartesia', label: 'Cartesia' },
+  { id: 'googlecloud', label: 'Google Cloud Speech' },
+  { id: 'assemblyai', label: 'AssemblyAI' },
+  { id: 'anthropic', label: 'Anthropic' },
 ];
 
 export function providerKeyInfo(id: ProviderKeyId): ProviderKeyInfo {
@@ -155,43 +110,60 @@ export function knownProviderKeys<E extends { id: Open<ProviderKeyId> }>(
 /**
  * What a live check of a saved key found (spec/01 § Settings). `ok`: every
  * probe passed. `limited`: the key works but is scoped away from some of what
- * Patch uses it for (`missing`). `rejected`: the provider refused it — wrong,
- * revoked or expired. `unreachable`: the provider could not be asked, which
- * says nothing about the key.
+ * Patch uses it for. `rejected`: the provider refused it — wrong, revoked or
+ * expired. `unreachable`: the provider could not be asked, which says nothing
+ * about the key. The words are the surface's (`providerKeyLine`), not the server's.
  */
 export const ProviderKeyCheck = z
   .object({
     status: z.enum(['ok', 'limited', 'rejected', 'unreachable']),
-    /** What the key was shown to power. */
-    features: z.array(z.string().min(1)),
-    /** What a working key could not do. */
-    missing: z.array(z.string().min(1)).optional(),
-    message: z.string().min(1).optional(),
     /**
      * The key is real but belongs to a whole Anthropic organisation, so it
      * works only once a workspace id is set for it.
      */
     needsWorkspace: z.literal(true).optional(),
-    /** Anthropic, organisation-level key: the organisation's workspaces, to choose one from. */
-    workspaces: z
-      .array(z.object({ id: z.string().min(1), name: z.string().min(1) }).strict())
-      .optional(),
-    /** Why the organisation's workspaces could not be listed, in the provider's words. */
-    workspacesError: z.string().min(1).optional(),
     checkedAt: z.string().min(1),
   })
   .strict();
 export type ProviderKeyCheck = z.infer<typeof ProviderKeyCheck>;
 
-/** The one line Settings shows for a check. One copy for web and mobile. */
-export function providerKeyCheckText(check: ProviderKeyCheck): string {
+/**
+ * The one status Settings shows for a key: the line and how it reads. `ok` is Working,
+ * `problem` is anything wrong with a set key, `neutral` is Not set or Checking…. The single
+ * copy for web and mobile; the dot beside the line follows `tone`, not its own conditions.
+ */
+export function providerKeyStatus(entry: { set: boolean; check?: ProviderKeyCheck | undefined }): {
+  line: string;
+  tone: 'ok' | 'problem' | 'neutral';
+} {
+  const { check } = entry;
+  if (!entry.set) return { line: 'Not set', tone: 'neutral' };
+  if (check === undefined) return { line: 'Checking…', tone: 'neutral' };
   switch (check.status) {
     case 'ok':
-      return `Working · ${check.features.join(', ')}`;
+      return { line: 'Working', tone: 'ok' };
     case 'limited':
-      return `Works for ${check.features.join(', ')}; not ${(check.missing ?? []).join(', ')}`;
+      return {
+        line: 'Missing permissions. Make a new key with all permissions on.',
+        tone: 'problem',
+      };
     case 'rejected':
+      return {
+        line:
+          check.needsWorkspace === true
+            ? 'This key needs a workspace. Add its ID.'
+            : 'Key refused. Replace it.',
+        tone: 'problem',
+      };
     case 'unreachable':
-      return check.message ?? check.status;
+      return { line: "Couldn't check the key. Try again later.", tone: 'problem' };
   }
+}
+
+/** Just the words of `providerKeyStatus`. */
+export function providerKeyLine(entry: {
+  set: boolean;
+  check?: ProviderKeyCheck | undefined;
+}): string {
+  return providerKeyStatus(entry).line;
 }

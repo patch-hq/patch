@@ -1,12 +1,11 @@
 import React, { type ReactElement } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { ChevronDown } from 'lucide-react-native';
-import { space, useTheme } from '../../../lib/theme';
+import { Pressable, Text, View } from 'react-native';
+import { ChevronRight } from 'lucide-react-native';
+import { radii, space, typography, useTheme } from '../../../lib/theme';
+import { Spinner } from '../../ui/Spinner';
 import type { StatusItem } from './types';
 
-const SMALL = 13;
-
-/** The one slim line: Running under one spinner and count, then an icon per thing about the chat. */
+/** One card row: Running under one spinner and count, then an icon per thing about the chat. */
 export function StatusLine({
   runningCount,
   about,
@@ -32,29 +31,23 @@ export function StatusLine({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: space.lg,
-        height: 34,
-        paddingHorizontal: space.lg,
+        gap: space.md,
+        minHeight: 44,
+        marginHorizontal: space.md,
+        marginBottom: space.sm,
+        paddingHorizontal: space.md,
         backgroundColor: colors.paperRaised,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.lineSoft,
+        borderRadius: radii.lg,
       }}
     >
       {runningCount > 0 ? (
         <View
           testID="status-running"
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}
         >
-          {/* The indicator keeps its full layout box when scaled, so it sits in a box its drawn size. */}
-          <View style={{ width: 14, height: 14, alignItems: 'center', justifyContent: 'center' }}>
-            <ActivityIndicator
-              size="small"
-              color={colors.leaf}
-              style={{ transform: [{ scale: 0.65 }] }}
-            />
-          </View>
-          <Text style={{ color: colors.leaf, fontSize: SMALL, fontVariant: ['tabular-nums'] }}>
-            {runningCount}
+          <Spinner color={colors.leaf} />
+          <Text style={{ ...typography.meta, color: colors.leaf, fontVariant: ['tabular-nums'] }}>
+            {runningCount} running
           </Text>
         </View>
       ) : null}
@@ -64,11 +57,13 @@ export function StatusLine({
           <View
             key={item.id}
             testID={`status-icon-${item.id}`}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}
           >
             <Icon size={16} color={item.warn ? colors.amber : colors.ink3} />
             {item.count !== undefined ? (
-              <Text style={{ color: colors.ink3, fontSize: SMALL, fontVariant: ['tabular-nums'] }}>
+              <Text
+                style={{ ...typography.meta, color: colors.ink3, fontVariant: ['tabular-nums'] }}
+              >
                 {item.count}
               </Text>
             ) : null}
@@ -76,7 +71,7 @@ export function StatusLine({
         );
       })}
       <View style={{ flex: 1 }} />
-      <ChevronDown size={16} color={colors.ink3} />
+      <ChevronRight size={16} color={colors.ink3} />
     </Pressable>
   );
 }

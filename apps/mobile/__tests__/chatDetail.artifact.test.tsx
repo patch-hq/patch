@@ -90,21 +90,13 @@ describe('Artifact card', () => {
     expect(hasText(card, 'out/a1.html')).toBe(true);
   });
 
-  it('lays out as content-sized: no flex:1 in the card, a plain stretch cell around it, a non-pill radius', () => {
+  it('lays out as content-sized: a rounded group around one row, no fixed height, a non-pill radius', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     const r = renderRN(<ChatDetailScreen />);
     const flat = (s: unknown): Record<string, unknown> => Object.assign({}, ...[s].flat(9));
     const cell = flat(findHost(r.root, byTestId('artifact-card-cell')).props.style);
-    const card = flat(findHost(r.root, byTestId('artifact-card')).props.style);
-    expect(cell.alignSelf).toBe('stretch');
-    expect(card.alignSelf).toBe('flex-start');
-    expect(card.borderRadius).toBeLessThan(999);
-    expect(
-      findAllHost(
-        findHost(r.root, byTestId('artifact-card')),
-        (n) => flat(n.props.style).flex === 1,
-      ),
-    ).toHaveLength(0);
+    expect(cell.height).toBeUndefined();
+    expect(cell.borderRadius).toBeLessThan(999);
   });
 
   it('tapping the card opens the artifact full-screen with an Open in browser action', () => {

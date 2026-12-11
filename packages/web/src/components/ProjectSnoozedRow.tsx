@@ -4,7 +4,7 @@
 import type { JSX } from 'react';
 import { Clock } from 'lucide-react';
 import { projectSnoozeLine } from '@patch/wire';
-import { useUiStore } from '../stores/uiStore.js';
+import { openRef } from '../lib/open.js';
 import type { ChatRow } from '../stores/types.js';
 
 export function ProjectSnoozedRow({
@@ -21,7 +21,7 @@ export function ProjectSnoozedRow({
       type="button"
       className="sb-snoozed-row"
       data-testid={`folder-snoozed-${folder}`}
-      onClick={() => useUiStore.getState().setSnoozedOpen(true)}
+      onClick={() => openRef({ kind: 'lifecycle', section: 'snoozed' })}
     >
       <Clock size={14} aria-hidden />
       <span>{line.count}</span>

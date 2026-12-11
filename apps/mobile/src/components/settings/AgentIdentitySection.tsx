@@ -4,7 +4,8 @@ import * as Clipboard from 'expo-clipboard';
 import { api, type AccountPreferences, type WebBotAuthStatus } from '../../api/rest';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
-import { Field, Muted, Row, RowValue, SettingsButton, ToggleRow, WithSettings } from './ui';
+import { Field, Muted, RowValue, SettingsButton, ToggleRow, WithSettings } from './ui';
+import { Row } from '../ui/Row';
 import { SettingsPage } from './SettingsPage';
 
 const CLOUDFLARE_BOTBASE = 'https://dash.cloudflare.com/?to=/:account/application-security/botbase';

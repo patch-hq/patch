@@ -50,7 +50,7 @@ import { usePresenceStore } from '../../stores/presenceStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';
-import { NoticeRow } from './HostSwitcher';
+import { NoticeRow } from './hostText';
 import { ModelChoice } from './ModelChoice';
 import { writePreferences } from './PreferenceSections';
 import { CheckInInterval, TextPromptLink } from './PromptRows';
@@ -62,11 +62,11 @@ import {
   ErrorLine,
   Field,
   Muted,
-  Row,
   SettingsButton,
   ToggleRow,
   WithSettings,
 } from './ui';
+import { Row } from '../ui/Row';
 
 /** The modes spec/02 § Permission mode offers, in the order they are shown. */
 const PERMISSION_MODES: readonly PermissionMode[] = [
@@ -230,7 +230,6 @@ export function AgentPage(): React.ReactElement {
               <TextPromptLink layer="job-autonomy" preferences={data.preferences} />
             </SettingsSection>
             <LinkSummary preferences={data.preferences} />
-            <Layers preferences={data.preferences} />
           </>
         )}
       </WithSettings>
@@ -340,7 +339,7 @@ export function toolsPromptSummary(value: string | null, fallback: string): stri
 }
 
 /** The built-in tools guidance: the host's own text, from any host that has reported it. */
-function useToolsDefault(): string {
+export function useToolsDefault(): string {
   return usePresenceStore(
     (s) =>
       Object.values(s.hosts).find((h) => h.host?.harnessToolsPromptDefault !== undefined)?.host
@@ -372,36 +371,6 @@ function LinkSummary({ preferences }: { preferences: AccountPreferences }): Reac
           />
         }
       />
-    </SettingsSection>
-  );
-}
-
-/** The layers Patch adds on top of Claude Code, each with Edit. */
-function Layers({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
-  const router = useRouter();
-  const toolsDefault = useToolsDefault();
-  const edit = (layer: Layer): void =>
-    router.push({ pathname: '/settings/layer', params: { layer } });
-  const row = (layer: Layer, subtitle: string): React.ReactElement => (
-    <Row
-      key={layer}
-      title={LAYER_TITLE[layer]}
-      subtitle={subtitle}
-      subtitleTestID={`${layer}-summary`}
-      right={
-        <SettingsButton
-          testID={`${layer}-edit`}
-          label="Edit"
-          variant="quiet"
-          onPress={() => edit(layer)}
-        />
-      }
-    />
-  );
-  return (
-    <SettingsSection title="Added to Claude Code" testID="harness-config">
-      {row('tools', toolsPromptSummary(preferences.harnessToolsPrompt, toolsDefault))}
-      {row('system', promptSummary(preferences.harnessSystemPrompt))}
     </SettingsSection>
   );
 }

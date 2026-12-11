@@ -873,7 +873,7 @@ export function SaveConflictModal({
         <div className="modal-actions">
           <button
             type="button"
-            className="modal-btn"
+            className="btn btn-lg"
             data-testid="save-conflict-cancel"
             onClick={onCancel}
           >
@@ -881,7 +881,7 @@ export function SaveConflictModal({
           </button>
           <button
             type="button"
-            className="modal-btn"
+            className="btn btn-lg"
             data-testid="save-conflict-reload"
             autoFocus={onOverwrite === undefined}
             onClick={onReload}
@@ -891,7 +891,7 @@ export function SaveConflictModal({
           {onOverwrite ? (
             <button
               type="button"
-              className="modal-btn danger-btn"
+              className="btn btn-lg btn-danger"
               data-testid="save-conflict-overwrite"
               autoFocus
               onClick={onOverwrite}

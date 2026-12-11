@@ -66,10 +66,12 @@ const wsMock = {
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 import { useComposerDraftStore } from '../src/lib/composerDraft';
-import { Composer, MODEL_CONFIRM_TIMEOUT_MS } from '../src/components/Composer';
+import { CONFIRM_TIMEOUT_MS, SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
+import { useModelSwitchStore } from '../src/stores/modelSwitchStore';
+import { Composer } from '../src/components/Composer';
 import { toastText } from './helpers/errorTitle';
 
-let submitSpy: ReturnType<typeof vi.spyOn>;
+let submitSpy: ReturnType<typeof captureSends>;
 
 beforeEach(() => {
   // The upload path these tests drive is the phone's Whisper engine.
@@ -215,15 +217,15 @@ describe('Composer action row — order', () => {
     }
   });
 
-  it('draws one icon system: shield, gauge circle and user circle, 20px at stroke 1.75 in the quiet ink', () => {
+  it('draws one icon system, as desktop: lock, brain and user, 20px at stroke 1.75 in the quiet ink', () => {
     seed();
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     const icon = (id: string): ReactTestInstance =>
       findHost(r.root, byTestId(id)).findAll((i) => i.type === ('Icon' as unknown as string))[0]!;
     for (const [id, name] of [
-      ['permission-mode-padlock', 'ShieldCheck'],
-      ['composer-effort', 'CircleGauge'],
-      ['chat-account', 'CircleUserRound'],
+      ['permission-mode-padlock', 'Lock'],
+      ['composer-effort', 'Brain'],
+      ['chat-account', 'UserRound'],
     ] as const) {
       expect(icon(id).props).toMatchObject({
         name,
@@ -445,6 +447,7 @@ describe('Composer model pill', () => {
       chatId: 'c1',
       model: 'claude-sonnet-5',
     });
+    expect(useModelSwitchStore.getState().marks['c1']?.to).toBe('claude-sonnet-5');
     // Pending until the host confirms: the pill reads the pick, dimmed.
     const pill = findHost(r.root, byTestId('composer-model-pill'));
     expect(textOf(pill)).toContain('Sonnet 5');
@@ -514,7 +517,7 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );
     actSync(() => {
-      vi.advanceTimersByTime(MODEL_CONFIRM_TIMEOUT_MS + 1);
+      vi.advanceTimersByTime(CONFIRM_TIMEOUT_MS + 1);
     });
     expect(textOf(findHost(r.root, byTestId('composer-model-pill')))).toContain('Opus 5.5');
     expect(useUiStore.getState().errors.some((e) => /model not switched/i.test(toastText(e)))).toBe(
@@ -589,7 +592,9 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
       undefined,
       undefined,
       undefined,
-      // An ordinary send is not a retry, so it carries no retryOfSeq.
+      // An ordinary send is not a retry, so it carries no retryOfSeq,
+      undefined,
+      // and does not wait for the running turn to end.
       undefined,
     );
     expect(wsMock.send).not.toHaveBeenCalledWith(
@@ -632,7 +637,109 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
   });
 });
 
-describe('Composer — Send while a turn is already running', () => {
+// A plain send (no attachment) clears the draft synchronously, but the host
+// confirming the turn as `running` — what lets Stop take over — arrives a
+// moment later over the socket. Without holding the busy styling across that
+// gap, empty draft + not-yet-running reads identically to nothing-to-send:
+// the send button flashes dead grey right when a turn is about to start
+// (Todoist 6hf2JM6695c7rhJ6).
+describe('Composer — Send stays active across the send→running gap', () => {
+  /** The send Pressable, whichever of its labels it is currently wearing. */
+  function sendButton(r: ReturnType<typeof renderRN>) {
+    return findHost(
+      r.root,
+      (i) =>
+        i.type === 'Pressable' &&
+        /^(Send message|Sending)/.test(String(i.props['accessibilityLabel'] ?? '')),
+    );
+  }
+
+  it('keeps the active colour and a spinner until the host confirms running, then Stop takes over', async () => {
+    seed();
+    const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
+    const input = findHost(r.root, (i) => i.type === ('TextInput' as unknown as string));
+    actSync(() => input.props['onChangeText']('hello'));
+    actSync(() => sendButton(r).props['onPress']());
+    await flushMicrotasks();
+
+    // The draft is gone and the host has not said the turn is running yet —
+    // Stop is already offered, so the send can be cancelled while it is in
+    // flight (Todoist 6hhjmc4fghR3qVw6), and it sends chat.stop_request.
+    const stop = findHost(r.root, byTestId('composer-stop'));
+    expect(queryHost(r.root, byLabel('Send message'))).toBeNull();
+    expect(findAllHost(r.root, byType('ActivityIndicator'))).toHaveLength(0);
+    actSync(() => stop.props['onPress']());
+    expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' });
+    // Stopping ends the pending gap: Send is back, dead grey (empty draft).
+    expect(queryHost(r.root, byTestId('composer-stop'))).toBeNull();
+    expect(sendButton(r).props['style'].backgroundColor).toBe(lightColors.divider);
+  });
+
+  it('Stop takes over from the pending send once the host confirms running', async () => {
+    seed();
+    const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
+    const input = findHost(r.root, (i) => i.type === ('TextInput' as unknown as string));
+    actSync(() => input.props['onChangeText']('hello'));
+    actSync(() => sendButton(r).props['onPress']());
+    await flushMicrotasks();
+    expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
+
+    // The host's chat.state lands — Stop takes over, exactly as it does for
+    // any other running-and-empty composer.
+    actSync(() => {
+      const row = useChatStore.getState().chats['c1']!;
+      useChatStore.setState({
+        chats: {
+          ...useChatStore.getState().chats,
+          c1: { ...row, chatStatus: { state: 'running', since: 0 } },
+        },
+      });
+    });
+    expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
+    expect(queryHost(r.root, byLabel('Send message'))).toBeNull();
+  });
+
+  it('settles as soon as the host queues the message, without waiting for the timer', async () => {
+    seed();
+    const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
+    const input = findHost(r.root, (i) => i.type === ('TextInput' as unknown as string));
+    actSync(() => input.props['onChangeText']('hello'));
+    actSync(() => sendButton(r).props['onPress']());
+    await flushMicrotasks();
+    expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
+
+    actSync(() => {
+      const timelines = useChatStore.getState().timelines;
+      useChatStore.setState({
+        timelines: {
+          ...timelines,
+          c1: (timelines['c1'] ?? []).map((e) =>
+            e.kind === 'message' ? { ...e, queued: true } : e,
+          ),
+        },
+      });
+    });
+
+    expect(queryHost(r.root, byTestId('composer-stop'))).toBeNull();
+  });
+
+  it('settles instead of spinning forever if running never comes back (e.g. queued offline)', async () => {
+    vi.useFakeTimers();
+    seed();
+    const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
+    const input = findHost(r.root, (i) => i.type === ('TextInput' as unknown as string));
+    actSync(() => input.props['onChangeText']('hello'));
+    actSync(() => sendButton(r).props['onPress']());
+    await flushMicrotasks();
+    expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
+
+    actSync(() => vi.advanceTimersByTime(SEND_CONFIRM_TIMEOUT_MS + 1));
+
+    const settled = sendButton(r);
+    expect(queryHost(r.root, byTestId('composer-stop'))).toBeNull();
+    expect(settled.props['style'].backgroundColor).toBe(lightColors.divider);
+  });
+
   it('a queued send mid-turn (already running) goes straight to Stop, no gap', async () => {
     seed({ chatStatus: { state: 'running', since: 0 } });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
@@ -652,15 +759,12 @@ describe('Composer — Send while a turn is already running', () => {
   // 6hf2JM6695c7rhJ6 — "looks big even if it isn't"). The drawn circle is
   // smaller; hit slop makes up the difference so the touch target still
   // matches every other action-row control.
-  it('paints Send/Stop smaller than the shared touch target, with hit slop making up the difference', () => {
+  it('draws Send and Stop as the same 40px circle', () => {
     seed({ chatStatus: { state: 'running', since: 0 } });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     const stop = findHost(r.root, byTestId('composer-stop'));
-    const stopWidth = stop.props['style'].width as number;
-    const stopHitSlop = stop.props['hitSlop'] as number;
-    expect(stopWidth).toBeLessThan(36);
-    expect(stopWidth).toBe(stop.props['style'].height);
-    expect(stopHitSlop).toBe((36 - stopWidth) / 2);
+    expect(stop.props['style'].width).toBe(40);
+    expect(stop.props['style'].height).toBe(40);
 
     actSync(() => {
       const row = useChatStore.getState().chats['c1']!;
@@ -672,8 +776,7 @@ describe('Composer — Send while a turn is already running', () => {
       });
     });
     const send = findHost(r.root, byLabel('Send message'));
-    expect(send.props['style'].width).toBe(stopWidth);
-    expect(send.props['hitSlop']).toBe(stopHitSlop);
+    expect(send.props['style'].width).toBe(40);
   });
 });
 

@@ -179,7 +179,7 @@ export function UpdatesPage(): JSX.Element {
       actions={
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           data-testid="version-check-now"
           disabled={isFetching}
           onClick={checkAll}
@@ -194,7 +194,7 @@ export function UpdatesPage(): JSX.Element {
             title={<span data-testid="version-error">Could not check for updates</span>}
             sub={(error as Error).message}
           >
-            <button type="button" className="set-btn" onClick={() => void refetch()}>
+            <button type="button" className="btn" onClick={() => void refetch()}>
               Retry
             </button>
           </Row>
@@ -252,7 +252,7 @@ export function UpdatesPage(): JSX.Element {
                 title={
                   <button
                     type="button"
-                    className="set-btn primary"
+                    className="btn btn-primary"
                     data-testid="update-all"
                     disabled={updating}
                     onClick={updateEverything}

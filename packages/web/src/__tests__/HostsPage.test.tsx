@@ -17,11 +17,8 @@ import { useState, type JSX } from 'react';
 import { RequestedHostProvider, SettingsNavProvider } from '../routes/settings/ui.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { NewChatTab } from './helpers/newChatTab.js';
-import type { ClaudeMemoryEntry } from '@patch/wire';
 import { HostsPage } from '../routes/settings/HostsPage.js';
 import { AgentPage } from '../routes/settings/AgentPage.js';
-import { MemoriesPage } from '../routes/settings/MemoriesPage.js';
-import { useSettingsHostStore } from '../routes/settings/hostScope.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { PromptModal } from '../components/PromptModal.js';
@@ -29,17 +26,12 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
-import {
-  reportHost,
-  reportClaudeSettings,
-  clearHosts,
-  setSharedAccounts,
-} from './presenceHelpers.js';
+import { reportHost, clearHosts, setSharedAccounts } from './presenceHelpers.js';
 import { resetShared } from './sharedHelpers.js';
 import { errorCopy } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 
-type Page = 'hosts' | 'agent' | 'memories';
+type Page = 'hosts' | 'agent';
 
 /** A Settings page as Settings hosts it: pages it hands off to show as markers. */
 function PageHost({ first }: { first: Page }): JSX.Element {
@@ -52,7 +44,6 @@ function PageHost({ first }: { first: Page }): JSX.Element {
         </RequestedHostProvider>
       )}
       {shown === 'agent' && <AgentPage />}
-      {shown === 'memories' && <MemoriesPage />}
       {shown === 'providers' && <div data-testid="usage-page" />}
       {shown === 'manager' && <div data-testid="manager-page" />}
     </SettingsNavProvider>
@@ -104,7 +95,6 @@ beforeEach(() => {
   clearHosts();
   resetShared();
   vi.restoreAllMocks();
-  useSettingsHostStore.setState({ selected: null });
   usePresenceStore.getState().setConnection('connected');
   send = vi.fn();
   setActiveWs({ send } as unknown as PatchWs);
@@ -151,7 +141,6 @@ describe('Settings → Hosts', () => {
           lastSeenAt: null,
           host: null,
           accounts: {},
-          claudeSettings: null,
           folders: null,
         },
       },
@@ -290,7 +279,6 @@ describe('Settings → Hosts', () => {
 
   it('does not show the Claude Code advanced settings (they live on their own page)', () => {
     reportHost('host-a', { hostName: 'laptop' });
-    reportClaudeSettings('host-a', [], '{"model":"sonnet"}');
     renderPage('hosts');
     expect(screen.queryByText('Claude Code advanced settings')).toBeNull();
   });
@@ -637,85 +625,6 @@ describe('Settings → Hosts → remove', () => {
   });
 });
 
-const FEEDBACK_MEMORY: ClaudeMemoryEntry = {
-  project: 'portfolio',
-  file: 'feedback_tests.md',
-  name: 'feedback_tests',
-  description: 'write real tests',
-  memoryType: 'feedback',
-};
-
-describe('Settings → Memories → Claude Code memory entries', () => {
-  it('says a host has not sent its memories yet rather than showing none', () => {
-    reportHost('host-a', { hostName: 'laptop' });
-    renderPage('memories');
-    expect(screen.getByTestId('host-host-a-memory-unreported')).toHaveTextContent('laptop');
-    expect(screen.queryByTestId('host-host-a-memory-empty')).toBeNull();
-  });
-
-  it('shows every memory entry once reported', () => {
-    reportHost('host-a', { hostName: 'laptop' });
-    reportClaudeSettings('host-a', [FEEDBACK_MEMORY]);
-    renderPage('memories');
-    const item = screen.getByTestId('host-host-a-memory-portfolio-feedback_tests.md');
-    expect(item).toHaveTextContent('feedback_tests');
-    expect(item).toHaveTextContent('write real tests');
-  });
-
-  it('says there are no memory entries rather than showing an empty list', () => {
-    reportHost('host-a', { hostName: 'laptop' });
-    reportClaudeSettings('host-a', []);
-    renderPage('memories');
-    expect(screen.getByTestId('host-host-a-memory-empty')).toBeInTheDocument();
-  });
-
-  it('deleting an entry asks first, and a cancelled confirm sends nothing', async () => {
-    reportHost('host-a', { hostName: 'laptop' });
-    usePresenceStore.getState().setHostOnline('host-a', true);
-    reportClaudeSettings('host-a', [FEEDBACK_MEMORY]);
-    renderPage('memories');
-    fireEvent.click(screen.getByTestId('host-host-a-memory-portfolio-feedback_tests.md-remove'));
-    expect(await screen.findByTestId('confirm-modal')).toHaveTextContent('feedback_tests');
-    fireEvent.click(screen.getByTestId('confirm-cancel'));
-    await waitFor(() => expect(screen.queryByTestId('confirm-modal')).toBeNull());
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('a confirmed delete sends host.claude_memory_delete naming the entry', async () => {
-    reportHost('host-a', { hostName: 'laptop' });
-    usePresenceStore.getState().setHostOnline('host-a', true);
-    reportClaudeSettings('host-a', [FEEDBACK_MEMORY]);
-    renderPage('memories');
-    fireEvent.click(screen.getByTestId('host-host-a-memory-portfolio-feedback_tests.md-remove'));
-    fireEvent.click(await screen.findByTestId('confirm-ok'));
-    await waitFor(() =>
-      expect(send).toHaveBeenCalledWith({
-        type: 'host.claude_memory_delete',
-        hostId: 'host-a',
-        project: 'portfolio',
-        file: 'feedback_tests.md',
-      }),
-    );
-    // Not patched locally: the list settles on the host's own report.
-    expect(
-      screen.getByTestId('host-host-a-memory-portfolio-feedback_tests.md'),
-    ).toBeInTheDocument();
-  });
-
-  it('refuses to delete on an offline host, naming it, rather than sending a doomed frame', async () => {
-    reportHost('host-a', { hostName: 'laptop' });
-    usePresenceStore.getState().setHostOnline('host-a', false);
-    reportClaudeSettings('host-a', [{ ...FEEDBACK_MEMORY, description: '' }]);
-    renderPage('memories');
-    fireEvent.click(screen.getByTestId('host-host-a-memory-portfolio-feedback_tests.md-remove'));
-    fireEvent.click(await screen.findByTestId('confirm-ok'));
-    await waitFor(() =>
-      expect(errors().some((m) => m.includes('laptop') && /offline/.test(m))).toBe(true),
-    );
-    expect(send).not.toHaveBeenCalled();
-  });
-});
-
 // Settings → Hosts → Project folders used to add and remove a host's
 // designated project roots (`host.folder_add` / `host.folder_remove`). The
 // reorganised Settings dropped the feature: folders are chosen where a chat is
@@ -726,7 +635,6 @@ describe('Settings no longer manages project folders', () => {
     reportHost('host-a', { hostName: 'laptop' });
     usePresenceStore.getState().setHostOnline('host-a', true);
     usePresenceStore.getState().setHostFolders('host-a', ['/srv/patch'], ['/tmp/elsewhere']);
-    reportClaudeSettings('host-a');
   });
 
   function expectNoFolderControls(): void {

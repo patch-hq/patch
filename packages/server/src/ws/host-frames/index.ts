@@ -29,7 +29,7 @@ export interface HostFramesDeps extends FanOutDeps {
   ingest?: Pick<HostIngest, 'record'>;
   presence: Pick<HostPresence, 'heardFrom' | 'recordReturn' | 'restarting'>;
   calls: Pick<CallRelay, 'fromHost'>;
-  reports: Pick<HostReports, 'noteHost' | 'noteFolders' | 'noteClaudeSettings' | 'noteAccount'>;
+  reports: Pick<HostReports, 'noteHost' | 'noteFolders' | 'noteAccount'>;
   terminals: Pick<TerminalRoutes, 'closeSession' | 'takeSearch'>;
   history: Pick<ChatHistory, 'noteRunning'>;
 }
@@ -45,7 +45,8 @@ export class HostFrames {
       event: Extract<WireEvent, { type: 'call.record' | 'call.set' }>,
       from: string | null,
     ): 'consumed' => {
-      if (from === null) logger.error({ type: event.type }, 'a call event arrived without a sending host; dropped');
+      if (from === null)
+        logger.error({ type: event.type }, 'a call event arrived without a sending host; dropped');
       else calls.fromHost(from, event);
       return 'consumed';
     };
@@ -90,14 +91,6 @@ export class HostFrames {
       },
       'folders.updated': (event) => {
         reports.noteFolders(event);
-        return event;
-      },
-      'claude_settings.list': (event) => {
-        reports.noteClaudeSettings(event);
-        return event;
-      },
-      'claude_settings.updated': (event) => {
-        reports.noteClaudeSettings(event);
         return event;
       },
       // The status is the server's (spec/12 § Chat status): the mirror already derived it from this frame.

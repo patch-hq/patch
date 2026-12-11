@@ -119,15 +119,13 @@ describe('request() helper', () => {
 });
 
 describe('api.* methods — URL/method/body contracts', () => {
-  it('healthz / me / listChats / listChatsArchived / folders — simple GETs', async () => {
+  it('healthz / me / listChats / folders — simple GETs', async () => {
     await api.healthz();
     expect(lastCall()[0]).toBe('/api/healthz');
     await api.me();
     expect(lastCall()[0]).toBe('/api/auth/me');
     await api.listChats();
     expect(lastCall()[0]).toBe('/api/chats');
-    await api.listChatsArchived();
-    expect(lastCall()[0]).toBe('/api/chats?archived=only');
     await api.folders();
     expect(lastCall()[0]).toBe('/api/folders');
   });
@@ -146,37 +144,11 @@ describe('api.* methods — URL/method/body contracts', () => {
     expect(init.method).toBe('DELETE');
   });
 
-  it('restoreChat POSTs /api/chats/:id/restore and listChatsDeleted GETs the deleted filter (E5)', async () => {
+  it('restoreChat POSTs /api/chats/:id/restore', async () => {
     await api.restoreChat('c1');
     const [url, init] = lastCall();
     expect(url).toBe('/api/chats/c1/restore');
     expect(init.method).toBe('POST');
-    await api.listChatsDeleted();
-    expect(lastCall()[0]).toBe('/api/chats?deleted=only');
-  });
-
-  // spec/14 § Sidebar item 6: every lifecycle list pages ("load a limited
-  // number... then load more on scroll"); Automations additionally
-  // pages oldest-first, matching its FIFO display order.
-  it('the five lifecycle lists carry limit/cursor, and Automations carries order=asc', async () => {
-    await api.listChatsArchived();
-    expect(lastCall()[0]).toBe('/api/chats?archived=only');
-    await api.listChatsArchived({ limit: 30, cursor: 'eyJ2Ijox' });
-    expect(lastCall()[0]).toBe('/api/chats?archived=only&limit=30&cursor=eyJ2Ijox');
-
-    await api.listChatsDeleted({ limit: 20 });
-    expect(lastCall()[0]).toBe('/api/chats?deleted=only&limit=20');
-
-    await api.listChatsSnoozed({ cursor: 'abc' });
-    expect(lastCall()[0]).toBe('/api/chats?snoozed=only&cursor=abc');
-
-    await api.listChatsHidden();
-    expect(lastCall()[0]).toBe('/api/chats?hidden=only');
-    await api.listChatsHidden({ limit: 30 });
-    expect(lastCall()[0]).toBe('/api/chats?hidden=only&limit=30');
-
-    await api.listChatsAutomations();
-    expect(lastCall()[0]).toBe('/api/chats?automations=only&order=asc');
   });
 
   it('job CRUD + lifecycle endpoints', async () => {

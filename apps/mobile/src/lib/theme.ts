@@ -1,7 +1,7 @@
 // Visual system mirrors the desktop app (spec/14 § Visual system, spec/15 §
 // Visual language). Warm paper ground, white cards and the leaf-green accent in
 // LIGHT; a warm dark translation of the same brand in DARK. Both palettes are
-// paired token-for-token with packages/web/src/index.css (theme.test.ts).
+// paired token-for-token with packages/web/src/styles/tokens/color.css (theme.test.ts).
 // Components read the ACTIVE palette via useTheme() (which follows the OS
 // colour scheme) rather than importing a static object — so the same screen
 // renders correctly in either scheme. Fonts / type / radii / space are
@@ -67,7 +67,7 @@ export type ThemeColors = { [K in keyof typeof lightColors]: string };
 // roughly two-thirds of the light palette's chroma, so a solid accent fill reads
 // as considered colour rather than neon. Accent tints stay deep greens so
 // selected rows / bubbles remain on-brand. Kept in sync with the web palette in
-// packages/web/src/index.css.
+// packages/web/src/styles/tokens/color.css.
 export const darkColors: ThemeColors = {
   paper: '#191817',
   paperRaised: '#242220',
@@ -214,6 +214,8 @@ export const typography = {
   title: { fontFamily: fonts.display, fontSize: 20, lineHeight: 26 },
   /** A group label over a list or card: sentence case, body face. */
   sectionHeader: { fontFamily: fonts.bodyBold, fontSize: 14, lineHeight: 20 },
+  /** The quiet header over a group of rows. */
+  groupHeader: { fontFamily: fonts.bodyBold, fontSize: 15, lineHeight: 21 },
   /** Running text. */
   body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 24 },
   /** A row's or card's name. */

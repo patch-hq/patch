@@ -1,9 +1,8 @@
-// Settings → Providers on mobile (design/settings-redesign; spec/02 § Provider keys,
+// Settings → Connected services on mobile (design/settings-redesign; spec/02 § Provider keys,
 // spec/15 § Settings tab). The account's provider keys, shared by every
-// host — where each value comes from and its last four characters, never the
-// value. Add/Replace takes a write-only value, Revoke asks first, an
-// env-only key says why it can't be revoked here, and the row settles on the
-// reporting host's next report. Then Secrets.
+// host — one status line each, never the value. Add/Replace takes a
+// write-only value, Revoke asks first, and an organisation-level Anthropic key
+// takes a workspace ID.
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -42,8 +41,7 @@ vi.mock('../src/api/rest', () => {
     api: {
       setProviderKey: vi.fn(),
       revokeProviderKey: vi.fn(),
-      listSecrets: vi.fn(),
-      setSecret: vi.fn(),
+      setAnthropicWorkspace: vi.fn(),
     },
   };
 });
@@ -68,7 +66,6 @@ const mounted: ReactTestRenderer[] = [];
 async function openKeys(): Promise<ReactTestRenderer> {
   const r = renderRN(<ServicesPage />);
   mounted.push(r);
-  await flush(); // SecretsSection's load
   return r;
 }
 afterEach(() => {
@@ -87,19 +84,16 @@ beforeEach(() => {
   vi.clearAllMocks();
   __clearLastAlert();
   resetHosts();
-  vi.mocked(api.listSecrets).mockResolvedValue({ secrets: [] });
   seedSettings({
     shared: { version: 1, secrets: { claude: [], codex: [], providerKeys: KEYS }, hosts: [] },
   });
 });
 
 describe('mobile Settings → Connected services → provider keys (shared, spec/01 § Settings)', () => {
-  it('lists every key: set with its last four, or not set — never the value', async () => {
+  it('lists every key with one status line — never the value', async () => {
     const r = await openKeys();
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Connected services');
-    expect(textOf(findHost(r.root, byTestId('provider-key-gemini-status')))).toBe(
-      'Set · ends WXYZ',
-    );
+    expect(textOf(findHost(r.root, byTestId('provider-key-gemini-status')))).toBe('Checking…');
     expect(textOf(findHost(r.root, byTestId('provider-key-openai-status')))).toBe('Not set');
     expect(queryHost(r.root, byTestId('provider-key-gemini-revoke'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('provider-key-openai-revoke'))).toBeNull();
@@ -133,9 +127,7 @@ describe('mobile Settings → Connected services → provider keys (shared, spec
     });
     expect(api.setProviderKey).toHaveBeenCalledWith('openai', 'sk-fake-000000000000');
     expect(queryHost(r.root, byTestId('provider-key-openai-input'))).toBeNull();
-    expect(textOf(findHost(r.root, byTestId('provider-key-openai-status')))).toBe(
-      'Set · ends 0000',
-    );
+    expect(textOf(findHost(r.root, byTestId('provider-key-openai-status')))).toBe('Checking…');
   });
 
   it('a refusal says the server’s own sentence, and keeps the form open', async () => {
@@ -167,6 +159,56 @@ describe('mobile Settings → Connected services → provider keys (shared, spec
     await pressAlertButton('Revoke');
     await flush();
     expect(api.revokeProviderKey).toHaveBeenCalledWith('gemini');
+  });
+
+  it('says what the check found, and takes a workspace ID for a key that needs one', async () => {
+    const at = '2026-12-04T10:00:00Z';
+    seedSettings({
+      shared: {
+        version: 1,
+        secrets: {
+          claude: [],
+          codex: [],
+          providerKeys: [
+            { id: 'groq', set: true, check: { status: 'ok', checkedAt: at } },
+            {
+              id: 'anthropic',
+              set: true,
+              check: { status: 'rejected', needsWorkspace: true, checkedAt: at },
+            },
+          ],
+        },
+        hosts: [],
+      },
+    });
+    vi.mocked(api.setAnthropicWorkspace).mockResolvedValue(
+      state([
+        {
+          id: 'anthropic',
+          set: true,
+          workspaceId: 'wrkspc_01ab',
+          check: { status: 'ok', checkedAt: at },
+        },
+      ]),
+    );
+    const r = await openKeys();
+    expect(textOf(findHost(r.root, byTestId('provider-key-groq-status')))).toBe('Working');
+    expect(textOf(findHost(r.root, byTestId('provider-key-anthropic-status')))).toBe(
+      'This key needs a workspace. Add its ID.',
+    );
+    expect(queryHost(r.root, byTestId('provider-key-groq-workspace-edit'))).toBeNull();
+    await actAsync(() =>
+      findHost(r.root, byTestId('provider-key-anthropic-workspace-edit')).props.onPress(),
+    );
+    const input = findHost(r.root, byTestId('provider-key-anthropic-workspace-input'));
+    expect(input.props.placeholder).toBe('wrkspc_…');
+    await actAsync(() => input.props.onChangeText(' wrkspc_01ab '));
+    await actAsync(async () => {
+      findHost(r.root, byTestId('provider-key-anthropic-workspace-save')).props.onPress();
+      await flush();
+    });
+    expect(api.setAnthropicWorkspace).toHaveBeenCalledWith('wrkspc_01ab');
+    expect(textOf(findHost(r.root, byTestId('provider-key-anthropic-status')))).toBe('Working');
   });
 
   it('Cancel closes the form and sends nothing', async () => {

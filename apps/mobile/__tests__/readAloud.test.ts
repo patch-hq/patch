@@ -3,7 +3,11 @@ import * as VideoStub from '../__tests__/stubs/expo-video';
 import { api } from '../src/api/rest';
 import { chatIdOfKey, plainSpeech, useReadAloud } from '../src/lib/readAloud';
 import { freshReply, latestAssistantSeq } from '../src/lib/readEverything';
-import { chatKebabItems } from '../src/lib/chatActions';
+import { chatKebabItems as kebabItems } from '../src/lib/chatActions';
+
+type KebabState = Parameters<typeof kebabItems>[1];
+const chatKebabItems = (chatId: string, state: KebabState): string[] =>
+  kebabItems(chatId, state).map((i) => i.label);
 import { useUiStore } from '../src/stores/uiStore';
 import type { ChatEventEntry } from '../src/stores/chatStore';
 

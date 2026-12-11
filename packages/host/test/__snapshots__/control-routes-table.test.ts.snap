@@ -40,13 +40,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     },
     "status": 200,
   },
-  "GET /claude-settings": {
-    "body": {
-      "memories": [],
-      "settingsJson": "{}",
-    },
-    "status": 200,
-  },
   "GET /folders": {
     "body": {
       "recent": [],
@@ -289,72 +282,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
-    },
-    "status": 400,
-  },
-  "POST /claude-settings empty": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "text": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /claude-settings junk": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "text": [
-            "Required",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /claude-settings/memory/delete empty": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "file": [
-            "Required",
-          ],
-          "project": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /claude-settings/memory/delete junk": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "file": [
-            "Required",
-          ],
-          "project": [
-            "Required",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
     },
     "status": 400,
   },

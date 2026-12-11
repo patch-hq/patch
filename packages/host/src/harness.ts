@@ -7,13 +7,11 @@ import { VoiceToolbox } from './audio/voiceTools.js';
 import type { Daemon } from './chatRunner.js';
 import type { HostSettings } from './hostSettings.js';
 import { enabledMcpServers } from './mcpServers.js';
-import type { SecretsStore } from './secrets.js';
 import { getPatchToolsPrompt } from './toolsPrompt.js';
 
 export interface HarnessDeps {
   logger: Logger;
   settings: HostSettings;
-  secrets: Pick<SecretsStore, 'get'>;
   daemon: () => Pick<Daemon, 'setHarnessConfig'>;
   /** The host's description changed. */
   announce: () => void;
@@ -28,7 +26,6 @@ export function createHarness(deps: HarnessDeps) {
     logger,
     servers: () => settings.harnessMcpServers,
     groupsOff: () => settings.voiceToolGroupsOff,
-    secrets: (key) => deps.secrets.get(key),
     onListed: (listed) => {
       const next = { ...mcpTools, ...listed };
       if (JSON.stringify(next) === JSON.stringify(mcpTools)) return;

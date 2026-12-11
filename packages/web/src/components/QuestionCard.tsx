@@ -28,12 +28,12 @@ import {
   parseAskUserQuestion,
   parseStoredAnswer,
   type AskQuestion,
-} from '../lib/askUserQuestion.js';
+  count,
+} from '@patch/wire';
 import { sendChordSpoken } from '../lib/sendChord.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
 import { useQuestionDraftStore } from '../stores/questionDraftStore.js';
-import { count } from '@patch/wire';
 
 /** The label of the free-text escape hatch Claude Code always offers. */
 const OTHER = 'Other';

@@ -9,14 +9,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { SidebarWindowRoute } from '../routes/SidebarWindowRoute.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { api } from '../api/rest.js';
 
 describe('SidebarWindowRoute', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
   });
 
   afterEach(() => {

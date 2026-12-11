@@ -129,7 +129,7 @@ export function SpeakersRows(): JSX.Element {
             />
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid="voice-profile-add"
               disabled={name.trim() === ''}
               onClick={add}
@@ -141,7 +141,7 @@ export function SpeakersRows(): JSX.Element {
           <Row title="">
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid="voice-profile-add-open"
               onClick={() => setAdding(true)}
             >
@@ -320,7 +320,7 @@ function ProfileCard({
         />
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid={`${tid}-remove`}
           onClick={() =>
             void patchShared('voice profiles', {
@@ -343,7 +343,7 @@ function ProfileCard({
         <div className="set-actions">
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid={`${tid}-record`}
             disabled={recording !== null || busy}
             onClick={() => void record()}
@@ -356,7 +356,7 @@ function ProfileCard({
           </button>
           <button
             type="button"
-            className="set-btn ghost"
+            className="btn btn-ghost"
             data-testid={`${tid}-pick`}
             onClick={() => setPicking((v) => !v)}
           >
@@ -436,7 +436,7 @@ function RecentVoices({
         >
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             disabled={used.has(v.id)}
             data-testid={`voice-recent-${v.id}-use`}
             onClick={() => void onPick(v).then(() => setUsed((s) => new Set(s).add(v.id)))}

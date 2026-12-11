@@ -17,7 +17,7 @@ export function AddHost({ onClose }: { onClose: () => void }): JSX.Element {
       <div className="set-row set-form-actions">
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="add-host-close"
           onClick={onClose}
         >

@@ -14,10 +14,15 @@
 // height however many accounts are connected.
 
 import { Fragment, useState, type JSX, type KeyboardEvent } from 'react';
-import { bedrockAtCap, rateLimitWindowState, type ProviderId } from '@patch/wire';
+import {
+  accountRows,
+  bedrockAtCap,
+  rateLimitWindowState,
+  type AccountUsageRow,
+  type ProviderId,
+} from '@patch/wire';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { accountRows, type AccountUsageRow } from './UsagePopover.js';
 import { formatReset } from '../lib/usage.js';
 import { bedrockSpendText } from '../routes/settings/bedrockAccounts.js';
 

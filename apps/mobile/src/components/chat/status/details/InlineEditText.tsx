@@ -16,6 +16,7 @@ export function InlineEditText({
   editLabel,
   testID,
   textStyle,
+  placeholder,
 }: {
   value: string;
   /** Called with the new text. Only fires when it actually changed. */
@@ -24,6 +25,8 @@ export function InlineEditText({
   editLabel: string;
   testID: string;
   textStyle: TextStyle;
+  /** Shown in read mode while the value is empty. */
+  placeholder?: string;
 }): ReactElement {
   const colors = useTheme();
   const [editing, setEditing] = useState(false);
@@ -70,7 +73,7 @@ export function InlineEditText({
       onPress={start}
       style={{ flex: 1 }}
     >
-      <Text style={textStyle}>{value}</Text>
+      <Text style={textStyle}>{value === '' ? placeholder : value}</Text>
     </Pressable>
   );
 }

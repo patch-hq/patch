@@ -5,7 +5,7 @@
 import { useRef, useState, type JSX } from 'react';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
-import type { LimitControl } from '../lib/limitControls.js';
+import type { LimitControl } from '@patch/wire';
 
 export function LimitMenu({
   kind,
@@ -50,7 +50,7 @@ export function LimitMenu({
       </button>
       {open ? (
         <div
-          className={`limit-menu place-${placement.direction}`}
+          className={`menu limit-menu place-${placement.direction}`}
           role="menu"
           data-testid={`rate-limit-${kind}-menu`}
           style={{ maxHeight: placement.maxHeight }}
@@ -59,6 +59,7 @@ export function LimitMenu({
             <button
               key={o.id}
               type="button"
+              className="menu-item"
               role="menuitem"
               data-testid={`rate-limit-${kind}-option`}
               onClick={() => {

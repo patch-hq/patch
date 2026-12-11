@@ -90,7 +90,7 @@ export function PopupSelect({
     open && rect !== null ? (
       <div
         ref={popupRef}
-        className={`model-popup place-${placement.direction} is-portalled popup-select-list`}
+        className={`menu model-popup place-${placement.direction} is-portalled popup-select-list`}
         role="listbox"
         data-testid={`${testId}-list`}
         data-direction={placement.direction}
@@ -120,7 +120,7 @@ export function PopupSelect({
               key={o.value}
               type="button"
               role="option"
-              className={`model-option${o.value === value ? ' selected' : ''}${o.danger ? ' danger' : ''}`}
+              className={`menu-item model-option${o.value === value ? ' selected' : ''}${o.danger ? ' danger' : ''}`}
               aria-selected={o.value === value}
               data-value={o.value}
               disabled={o.disabled}

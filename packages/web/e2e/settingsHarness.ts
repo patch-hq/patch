@@ -18,7 +18,14 @@ export const PREFERENCES: Record<string, unknown> = { ...DEFAULT_SHARED_SETTINGS
 type Secrets = {
   claude: Array<Record<string, unknown>>;
   codex: Array<Record<string, unknown>>;
-  providerKeys: Array<{ id: string; set: boolean; last4?: string }>;
+  providerKeys: Array<{
+    id: string;
+    set: boolean;
+    last4?: string;
+    workspaceId?: string;
+    check?: { status: string; needsWorkspace?: true; checkedAt: string };
+  }>;
+  mcpTokens?: string[];
 };
 
 export const NO_SECRETS: Secrets = {
@@ -168,6 +175,7 @@ export async function stubSettingsApi(
   await page.route('**/api/accounts/**', write);
   await page.route('**/api/providers/keys/**', write);
   await page.route('**/api/providers/endpoints/**', write);
+  await page.route('**/api/mcp-token', write);
   await page.route('**/api/healthz', (r) =>
     r.fulfill(json({ ok: true, version: '0.0.0', gitSha: 'abc1234' })),
   );
@@ -186,7 +194,6 @@ export async function stubSettingsApi(
     ),
   );
   await page.route('**/api/version', (r) => r.fulfill(json(VERSION_REPORT)));
-  await page.route('**/api/secrets', (r) => r.fulfill(json({ secrets: [] })));
   return server;
 }
 
@@ -196,7 +203,6 @@ type Store = {
     setHostReport(r: Record<string, unknown>): void;
     setHostOnline(hostId: string, online: boolean): void;
     setHostAccount(r: Record<string, unknown>): void;
-    setClaudeSettings(hostId: string, settingsJson: string, memories: unknown[]): void;
   };
 };
 
@@ -216,32 +222,99 @@ export async function reportHost(
   );
 }
 
-/** A second host, `d2` "mac", online and reported. */
+/** A second host (`d2` "mac" unless told otherwise), online and reported. */
 export async function addSecondHost(
   page: Page,
   patch: Record<string, unknown> = {},
+  hostId = 'd2',
 ): Promise<void> {
-  await reportHost(page, { hostName: 'mac', runsManager: false, ...patch }, 'd2');
-  await page.evaluate(() =>
-    (window as unknown as { __presenceStore: Store }).__presenceStore
-      .getState()
-      .setHostOnline('d2', true),
+  await reportHost(page, { hostName: 'mac', runsManager: false, ...patch }, hostId);
+  await page.evaluate(
+    (id) =>
+      (window as unknown as { __presenceStore: Store }).__presenceStore
+        .getState()
+        .setHostOnline(id, true),
+    hostId,
   );
 }
 
-/** Play a host's `claude_settings.list`: its memories, and its settings.json text. */
-export async function setClaudeSettings(
+/** A memory as `/api/memories` lists it (the text is read per memory). */
+export interface StubMemory {
+  id: string;
+  scope: string;
+  file: string;
+  name: string;
+  description: string;
+  memoryType: string;
+  updatedAt: number;
+  body: string;
+}
+
+/** What the fake memories API recorded: edits (id, text) and removals (id). */
+export interface MemoriesServer {
+  edits: Array<{ id: string; body: string }>;
+  removed: string[];
+  memories: StubMemory[];
+}
+
+/** Serve `/api/memories` from `memories`: list with filters and paging, one memory, its edit and its removal. */
+export async function stubMemories(
   page: Page,
-  memories: unknown[] = [],
-  opts: { settingsJson?: string; hostId?: string } = {},
-): Promise<void> {
-  await page.evaluate(
-    ({ mems, json, id }) =>
-      (window as unknown as { __presenceStore: Store }).__presenceStore
-        .getState()
-        .setClaudeSettings(id, json, mems),
-    { mems: memories, json: opts.settingsJson ?? '', id: opts.hostId ?? 'd1' },
-  );
+  memories: StubMemory[] = [],
+): Promise<MemoriesServer> {
+  const server: MemoriesServer = { edits: [], removed: [], memories: [...memories] };
+  const json = (body: unknown) => ({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(body),
+  });
+  const summary = ({ body: _body, ...rest }: StubMemory) => {
+    void _body;
+    return rest;
+  };
+  await page.route('**/api/memories**', (r) => {
+    const req = r.request();
+    const url = new URL(req.url());
+    const id = url.pathname.split('/api/memories/')[1];
+    if (id !== undefined) {
+      const found = server.memories.find((m) => m.id === decodeURIComponent(id));
+      if (!found) return r.fulfill({ status: 404, ...json({ message: 'no such memory' }) });
+      if (req.method() === 'PUT') {
+        const { body } = req.postDataJSON() as { body: string };
+        server.edits.push({ id: found.id, body });
+        found.body = body;
+        return r.fulfill(json({ ok: true }));
+      }
+      if (req.method() === 'DELETE') {
+        server.removed.push(found.id);
+        server.memories = server.memories.filter((m) => m !== found);
+        return r.fulfill(json({ ok: true }));
+      }
+      return r.fulfill(json(found));
+    }
+    const q = url.searchParams;
+    const text = (q.get('q') ?? '').toLowerCase();
+    const match = server.memories.filter(
+      (m) =>
+        (!q.get('scope') || m.scope === q.get('scope')) &&
+        (!q.get('type') || m.memoryType === q.get('type')) &&
+        (text === '' || `${m.name} ${m.description} ${m.body}`.toLowerCase().includes(text)),
+    );
+    const offset = Number(q.get('offset') ?? 0);
+    const limit = Number(q.get('limit') ?? 200);
+    const scopes = [...new Set(server.memories.map((m) => m.scope))].map((scope) => ({
+      scope,
+      count: server.memories.filter((m) => m.scope === scope).length,
+    }));
+    return r.fulfill(
+      json({
+        entries: match.slice(offset, offset + limit).map(summary),
+        total: match.length,
+        scopes,
+      }),
+    );
+  });
+  return server;
 }
 
 export async function setHostAccount(page: Page, report: Record<string, unknown>): Promise<void> {

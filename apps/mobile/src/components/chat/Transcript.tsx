@@ -1,21 +1,25 @@
 import React from 'react';
 import type { ChatRow } from '../../stores/types';
-import { CHAT_LOADING_TITLE, EMPTY_STATES } from '../../lib/emptyStates';
 import { type ChatEventEntry, useChatStore } from '../../stores/chatStore';
-import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { ContinuationDivider } from '../ContinuationDivider';
-import { EmptyChatArt } from '../EmptyChatArt';
 import { HandoffSignInCard } from './timeline/HandoffSignInCard';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import { SnoozeDivider } from '../SnoozeDivider';
 import { SystemLines } from './timeline/SystemLine';
+import { AttemptPager } from './timeline/AttemptPager';
+import { ModelSwitchRule } from './timeline/ModelSwitchRule';
+import { useModelSwitchStore } from '../../stores/modelSwitchStore';
+import { RateLimitCard } from './timeline/RateLimitCard';
 import { TimelineItem } from './timeline/TimelineItem';
+import { TrackSwitcher } from './timeline/TrackSwitcher';
 import type { TimelineRow } from '../../lib/transcriptRows';
 import { ToolGroupItem } from './timeline/ToolGroupItem';
 import { TranscriptScroll } from './useTranscriptScroll';
 import { LIST_PADDING } from './rowGeometry';
+import { EmptyTranscript, ScrollButtons, TurnEndDivider } from './TranscriptParts';
+import { WakeHoldBubble } from './timeline/WakeHoldBubble';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
-import { fixed, fonts, radii, space, textMin, useTheme } from '../../lib/theme';
+import { radii, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
 import { useBrowserHandoffStore } from '../../stores/browserHandoffStore';
 import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
@@ -44,6 +48,7 @@ export function Transcript({
   queuedEdit,
   onQueuedDraft,
   onEditQueued,
+  onAttemptAt,
   scroll,
 }: {
   chatId: string;
@@ -55,6 +60,7 @@ export function Transcript({
   queuedEdit: { localId: string; text: string } | null;
   onQueuedDraft: (localId: string, text: string | null) => void;
   onEditQueued: (entry: ChatEventEntry, text: string) => void;
+  onAttemptAt: (seq: number, index: number, lastSeq: number) => void;
   scroll: TranscriptScroll;
 }): React.ReactElement {
   const colors = useTheme();
@@ -72,6 +78,7 @@ export function Transcript({
   } = scroll;
   // Continue sits on the newest end only, and not while a turn is running (as on web).
   const lastEndId = row?.chatStatus?.lastEnd?.turnId;
+  const switching = useModelSwitchStore((s) => s.marks[chatId] !== undefined);
   const handoffOpen = useBrowserHandoffStore((s) => s.handoffs[chatId] !== undefined);
   const onContinue = React.useCallback(() => {
     void sendMessage(chatId, CONTINUE_TEXT, []);
@@ -82,39 +89,12 @@ export function Transcript({
     ({ item }: { item: TimelineRow }): React.ReactElement => {
       if (item.kind === 'snooze') return <SnoozeDivider record={item.record} />;
       if (item.kind === 'turnEnd') {
-        const canContinue = !working && item.turnId === lastEndId && turnEndOffersContinue(item);
         return (
-          <View
-            testID="turn-end-divider"
-            accessibilityRole="none"
-            style={{
-              flexDirection: 'row',
-              gap: space.md,
-              alignItems: 'center',
-              marginVertical: space.sm,
-              paddingHorizontal: space.lg,
-            }}
-          >
-            <Text
-              testID="turn-end"
-              style={{ color: colors.ink2, fontFamily: fonts.bodyMedium, fontSize: 14 }}
-            >
-              {item.text}
-            </Text>
-            <View style={{ flex: 1, height: 1, backgroundColor: colors.divider }} />
-            {canContinue ? (
-              <Pressable
-                testID="turn-end-continue"
-                accessibilityRole="button"
-                onPress={onContinue}
-                hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
-              >
-                <Text style={{ color: colors.leaf, fontFamily: fonts.bodyMedium, fontSize: 14 }}>
-                  Continue
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
+          <TurnEndDivider
+            text={item.text}
+            canContinue={!working && item.turnId === lastEndId && turnEndOffersContinue(item)}
+            onContinue={onContinue}
+          />
         );
       }
       const cell =
@@ -123,12 +103,18 @@ export function Transcript({
         ) : item.kind === 'lines' ? (
           <SystemLines entries={item.entries} chatId={chatId} />
         ) : item.kind === 'entry' ? (
-          <TimelineItem
-            entry={item.entry}
-            chatId={chatId}
-            {...(item.handoff ? { handoff: item.handoff } : {})}
-            {...(item.branchPoint ? { branchPoint: item.branchPoint } : {})}
-          />
+          <>
+            <TimelineItem
+              entry={item.entry}
+              chatId={chatId}
+              {...(item.handoff ? { handoff: item.handoff } : {})}
+              {...(item.branchPoint ? { branchPoint: item.branchPoint } : {})}
+            />
+            {item.tracks ? <TrackSwitcher chatId={chatId} tracks={item.tracks} /> : null}
+            {item.pager ? (
+              <AttemptPager seq={item.entry.seq} pager={item.pager} onAttemptAt={onAttemptAt} />
+            ) : null}
+          </>
         ) : (
           <TimelineItem
             entry={item.call}
@@ -147,17 +133,7 @@ export function Transcript({
         </View>
       );
     },
-    [
-      chatId,
-      highlightKey,
-      colors.accentTint,
-      working,
-      lastEndId,
-      onContinue,
-      colors.ink2,
-      colors.divider,
-      colors.leaf,
-    ],
+    [chatId, highlightKey, colors.accentTint, working, lastEndId, onContinue, onAttemptAt],
   );
   return (
     <>
@@ -165,12 +141,11 @@ export function Transcript({
         ref={listRef}
         style={{ flex: 1, opacity: settled ? 1 : 0 }}
         pointerEvents={settled ? 'auto' : 'none'}
-        // 'handled' lets a question card's own Pressables take the first tap while the keyboard is up (the
-        // default only dismisses the keyboard).
+        // 'handled' lets a question card's own Pressables take the first tap while the keyboard is up.
         keyboardShouldPersistTaps="handled"
         data={rows}
         inverted
-        // Inverted, the list's end is the top of the transcript: reaching it asks for the earlier page (spec/05 § Loading).
+        // Inverted, the list's end is the top of the transcript: reaching it asks for the earlier page.
         onEndReached={onReachedTop}
         onEndReachedThreshold={PREFETCH_SCREENS}
         maintainVisibleContentPosition={showScrollToBottom ? KEEP_READING_POSITION : undefined}
@@ -188,37 +163,22 @@ export function Transcript({
         // windowSize covers a handful of screens either side of view; the default (21) pre-mounts the rest of a
         // long chat in the background and visibly slows Android.
         windowSize={5}
-        ListEmptyComponent={
-          working ? undefined : (
-            // spec/15 § Empty states — the illustration and title only.
-            <View
-              style={{
-                alignItems: 'center',
-                paddingHorizontal: space.xl,
-                paddingVertical: space.xxl,
-              }}
-            >
-              <EmptyChatArt />
-              <Text
-                style={{
-                  fontFamily: fonts.brand,
-                  fontSize: 20,
-                  color: colors.ink,
-                  marginTop: space.md,
-                  textAlign: 'center',
-                }}
-              >
-                {replaying ? CHAT_LOADING_TITLE : EMPTY_STATES.chat.title}
-              </Text>
-            </View>
-          )
-        }
+        ListEmptyComponent={working ? undefined : <EmptyTranscript replaying={replaying} />}
         // On an inverted list the header slot is the bottom of the screen: the typing indicator follows the NEWEST message.
         ListHeaderComponent={
-          working || handoffOpen || queuedEntries.length > 0 || row?.continuedIn !== undefined ? (
+          working ||
+          handoffOpen ||
+          queuedEntries.length > 0 ||
+          row?.continuedIn !== undefined ||
+          row?.chatStatus?.limit ||
+          switching ||
+          row?.waitingForWakeSince != null ? (
             <View>
               <ContinuationDivider chatId={chatId} edge="end" />
               <HandoffSignInCard chatId={chatId} />
+              {row ? <RateLimitCard row={row} /> : null}
+              <ModelSwitchRule chatId={chatId} />
+              {row ? <WakeHoldBubble row={row} /> : null}
               {working ? <WorkingIndicator /> : null}
               {queuedEntries.map((entry, i) => (
                 <TimelineItem
@@ -237,65 +197,13 @@ export function Transcript({
           ) : undefined
         }
       />
-      {/* Shown only once the user has scrolled away from the newest message. */}
-      {showScrollToBottom ? (
-        <Pressable
-          testID="scroll-to-bottom"
-          accessibilityRole="button"
-          accessibilityLabel="Scroll to latest message"
-          onPress={goToNewest}
-          style={{
-            position: 'absolute',
-            right: space.md,
-            bottom: space.xl * 2,
-            minWidth: 40,
-            height: 40,
-            borderRadius: 20,
-            paddingHorizontal: callOn ? 10 : 0,
-            flexDirection: 'row',
-            gap: 4,
-            backgroundColor: colors.paperRaised,
-            borderWidth: 1,
-            borderColor: colors.divider,
-            alignItems: 'center',
-            justifyContent: 'center',
-            elevation: 4,
-            shadowColor: fixed.shadow,
-            shadowOpacity: 0.15,
-            shadowRadius: 4,
-          }}
-        >
-          <ChevronDown size={20} color={colors.ink} />
-          {callOn ? <Text style={{ color: colors.ink, fontSize: textMin }}>new</Text> : null}
-        </Pressable>
-      ) : null}
-      {showToBeginning ? (
-        <Pressable
-          testID="scroll-to-beginning"
-          accessibilityRole="button"
-          accessibilityLabel="Go to beginning of chat"
-          onPress={goToBeginning}
-          style={{
-            position: 'absolute',
-            right: space.md,
-            bottom: space.xl * 2 + 48,
-            width: 40,
-            height: 40,
-            borderRadius: 20,
-            backgroundColor: colors.paperRaised,
-            borderWidth: 1,
-            borderColor: colors.divider,
-            alignItems: 'center',
-            justifyContent: 'center',
-            elevation: 4,
-            shadowColor: fixed.shadow,
-            shadowOpacity: 0.15,
-            shadowRadius: 4,
-          }}
-        >
-          <ChevronUp size={20} color={colors.ink} />
-        </Pressable>
-      ) : null}
+      <ScrollButtons
+        showDown={showScrollToBottom}
+        showUp={showToBeginning}
+        callOn={callOn}
+        onDown={goToNewest}
+        onUp={goToBeginning}
+      />
     </>
   );
 }

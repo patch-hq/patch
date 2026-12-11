@@ -14,7 +14,9 @@
 // - The Manager's menu also holds its settings and the account-wide reach.
 // - Tools pushes the full-screen per-chat tools page (app/chats/[chatId]/tools).
 // - Documents pushes the chat-folder document browser (app/chats/[chatId]/docs).
-// - Add tasks (only while the chat has no list) summons the task bar, open.
+// - Add tasks (only while the chat has no list) summons the task bar, open;
+//   Set goal… does the same for the goal row.
+// - Threads opens the side threads screen; Copy chat ID copies the id.
 // - Move to… pushes the Move page (app/chats/[chatId]/move): another host,
 //   and the folder the chat will run in there.
 // - Show / Pin / Snooze / Archive call the very functions the Chats-tab row
@@ -38,15 +40,19 @@ import {
   Video,
   Volume2,
 } from 'lucide-react-native';
-import { SPECIAL_THREAD_IDS, isReservedSpecialThread, errorCopy } from '@patch/wire';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
 import {
+  hideChat,
   showChatSnoozeSheet,
+  snoozeUntilDone,
   unsnoozeChat,
   showHiddenChat,
   toggleArchive,
 } from './ChatLongPressSheet';
-import { chatKebabItems, READ_SPEED_PREFIX } from '../lib/chatActions';
+import { CHAT_MENU_ICONS } from './chatMenuIcons';
+import { copyMessageText } from './MessageActions';
+import { chatKebabItems, openNewChatHere } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
 import { startCall, startVoiceCall } from '../lib/voiceCall';
@@ -62,6 +68,7 @@ import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
 import { space, useTheme } from '../lib/theme';
 import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
+import { navigateAfterSnooze } from '../lib/snoozeNav';
 
 /** The route of a chat's full-screen Tools page. */
 function chatToolsRoute(chatId: string): `/chats/${string}/tools` {
@@ -88,6 +95,9 @@ export function ChatActionsMenu({
   const prev = useRoster(() => roster.neighbours(chatId).prev);
   const next = useRoster(() => roster.neighbours(chatId).next);
   const neighbours = { prev, next };
+  const hasThreads = useChatStore((s) =>
+    (s.branchGraphs[chatId]?.branches ?? []).some((b) => b.sideThread),
+  );
 
   const kebab = chatKebabItems(chatId, {
     pinned: row?.pinned ?? false,
@@ -96,13 +106,14 @@ export function ChatActionsMenu({
     hidden: row !== undefined && isHidden(row),
     disabled: row?.disabled ?? false,
     noTasks: row !== undefined && row.todos.length === 0,
+    hasThreads,
     readAll,
     readRate,
   });
-  const hasCall = kebab.includes('Call');
+  const hasCall = kebab.some((i) => i.id === 'call');
   const rest = kebab
-    .filter((label) => label !== 'Call')
-    .map((label) => ({ id: label, label, destructive: label === 'Delete chat' }));
+    .filter((i) => i.id !== 'call')
+    .map((i) => ({ ...i, icon: CHAT_MENU_ICONS[i.id], destructive: i.id === 'delete' }));
   const items: AnchoredMenuEntry[] = [
     {
       row: [
@@ -126,7 +137,7 @@ export function ChatActionsMenu({
     { divider: true },
   ];
   if (hasCall) {
-    items.push({ id: 'Call', label: 'Call', icon: Phone, testID: 'call-menu-call' });
+    items.push({ id: 'call', label: 'Call', icon: Phone, testID: 'call-menu-call' });
     if (experimental) {
       items.push(
         { id: 'Video call', label: 'Video call', icon: Video, testID: 'chat-video-call' },
@@ -161,35 +172,16 @@ export function ChatActionsMenu({
   }
   items.push(...rest);
 
-  const newChatHere = (): void => {
-    if (isReservedSpecialThread(chatId)) {
-      router.push('/new-chat');
-      return;
-    }
-    // No fallback to the picker: a chat whose host is not known yet (not yet
-    // spawned) has no "here" to start another in, and saying so is honest.
-    if (!row || row.hostId === '' || row.folder === '') {
-      useUiStore.getState().pushError(errorCopy.title('hostNotFound'));
-      return;
-    }
-    router.push({
-      pathname: '/new-chat',
-      params: { hostId: row.hostId, folder: row.folder },
-    });
-  };
-
   // AnchoredMenu dismisses itself before calling this.
   const onSelect = (id: string): void => {
-    if (id.startsWith(READ_SPEED_PREFIX)) {
-      useReadAloud.getState().cycleRate();
-      return;
-    }
     switch (id) {
-      case 'New chat':
-        newChatHere();
+      case 'read-speed':
+        useReadAloud.getState().cycleRate();
         return;
-      case 'Read everything aloud':
-      case 'Stop reading everything':
+      case 'new-chat':
+        openNewChatHere(router, chatId, row);
+        return;
+      case 'read-all':
         useReadAloud.getState().setReadAll(!readAll);
         return;
       case 'Previous chat':
@@ -198,7 +190,7 @@ export function ChatActionsMenu({
         if (target) router.replace(`/chats/${target}` as Href);
         return;
       }
-      case 'Call':
+      case 'call':
         void startCall(chatId);
         return;
       case 'Video call':
@@ -216,54 +208,70 @@ export function ChatActionsMenu({
       case 'Auto-notify':
         void toggleReach();
         return;
-      case 'Tools':
+      case 'tools':
         router.push(chatToolsRoute(chatId));
         return;
-      case 'Documents':
+      case 'documents':
         router.push(docsRoute(chatId));
         return;
-      case 'Add tasks':
+      case 'tasks':
         useUiStore.getState().setTaskAddChatId(chatId);
         return;
-      case 'Loop or wake…':
+      case 'goal':
+        useUiStore.getState().setGoalEditChatId(chatId);
+        return;
+      case 'threads':
+        router.push(`/chats/${chatId}/threads`);
+        return;
+      case 'copy-id':
+        void copyMessageText(chatId);
+        return;
+      case 'hide':
+        // Hiding takes the chat off the active list, so move on as Archive does.
+        navigateAfterSnooze([chatId], router);
+        hideChat(chatId);
+        return;
+      case 'snooze-until-done':
+        if (row) snoozeUntilDone(row);
+        return;
+      case 'wake':
         setWakeOpen(true);
         return;
-      case 'Move to…':
+      case 'move':
         router.push(`/chats/${chatId}/move`);
         return;
-      case 'Disable':
-      case 'Enable':
+      case 'disable':
         void toggleDisabled(chatId);
         return;
-      case 'Clear context':
+      case 'clear-context':
         void clearContext(chatId);
         return;
-      case 'Delete chat':
+      case 'delete':
         void api.deleteChat(chatId);
         useChatStore.getState().removeChat(chatId);
         router.back();
         return;
-      case 'Archive chat':
-      case 'Unarchive chat':
+      case 'archive':
         // Archiving takes the chat off the active list, so go back to it, as
         // Delete does; unarchiving keeps the user in the chat just restored.
         if (!row) return;
-        if (id === 'Archive chat') markLeavingForArchive(chatId);
-        toggleArchive(row);
-        if (id === 'Archive chat') router.back();
+        {
+          const archiving = row.status !== 'archived';
+          if (archiving) markLeavingForArchive(chatId);
+          toggleArchive(row);
+          if (archiving) router.back();
+        }
         return;
-      case 'Show chat':
+      case 'show':
         // Showing moves the chat into the active list; the user stays in it.
         showHiddenChat(chatId);
         return;
-      case 'Snooze chat':
-        if (row) showChatSnoozeSheet(row);
+      case 'snooze':
+        if (!row) return;
+        if (isSnoozed(row)) unsnoozeChat(chatId);
+        else showChatSnoozeSheet(row);
         return;
-      case 'Unsnooze chat':
-        unsnoozeChat(chatId);
-        return;
-      case 'Pin chat':
-      case 'Unpin chat': {
+      case 'pin': {
         const pinned = !(row?.pinned ?? false);
         useChatStore.getState().setPinned(chatId, pinned);
         void api.pinChat(chatId, pinned);

@@ -7,7 +7,6 @@ import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { buildTrackNav, placeTrackNav } from '../chat/timeline/trackNav.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { api } from '../api/rest.js';
@@ -657,37 +656,5 @@ describe('Retry on the message hover button and context menu', () => {
     fireEvent.contextMenu(screen.getAllByTestId('msg')[1]!);
     fireEvent.click(screen.getByText('Retry'));
     expect(send).toHaveBeenCalledWith(forkOf(send, 4, 'ask one'));
-  });
-});
-
-describe('placeTrackNav — which turn carries a fork point switcher', () => {
-  const branches = [
-    { branchId: 'b0', parentBranchId: null, forkFromSeq: null, label: 'main', createdAt: 0 },
-    { branchId: 'b1', parentBranchId: 'b0', forkFromSeq: 4, label: 'edit 1', createdAt: 1 },
-    { branchId: 'b2', parentBranchId: 'b1', forkFromSeq: 9, label: 'edit 2', createdAt: 2 },
-  ];
-  const user = (seq: number): ChatEventEntry => ({
-    seq,
-    kind: 'message',
-    role: 'user',
-    content: `u${seq}`,
-  });
-
-  it('a fork of a fork: only the turn that replaced the other edit carries the switcher', () => {
-    // On b2 the first edit's replacement (seq 9) is itself replaced (seq 12).
-    const nav = buildTrackNav(branches, 'b2');
-    const placed = placeTrackNav(nav, branches, 'b2', [user(2), user(12)]);
-    expect(placed.get(12)).toMatchObject({ index: 1, total: 2, prevBranchId: 'b1' });
-    expect(placed.has(2)).toBe(false);
-    expect(placed.get(12)).not.toBe(placed.get(4));
-  });
-
-  it('an edit kept under a later fork keeps its own switcher', () => {
-    // b2 forked at seq 11, after b1's replacement at seq 9, so seq 9 stays.
-    const kept = [branches[0]!, branches[1]!, { ...branches[2]!, forkFromSeq: 11 }];
-    const nav = buildTrackNav(kept, 'b2');
-    const placed = placeTrackNav(nav, kept, 'b2', [user(2), user(9), user(14)]);
-    expect(placed.get(9)).toMatchObject({ index: 1, total: 2, prevBranchId: 'b0' });
-    expect(placed.get(14)).toMatchObject({ index: 1, total: 2, prevBranchId: 'b1' });
   });
 });

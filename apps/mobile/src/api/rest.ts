@@ -4,6 +4,8 @@
 import {
   assertVersionReport,
   type ManagerFinishedStatus,
+  type MemoryDetail,
+  type MemoryList,
   type RecentVoice,
   type SignInContext,
   type TimerRequest,
@@ -31,6 +33,10 @@ import type {
   StatusKind,
   TodoItem,
   BedrockRegionPrefix,
+  BulkRequest,
+  BulkResponse,
+  ChatQueryRequest,
+  ChatQueryResponse,
 } from '@patch/wire';
 import type { Hook, HookCreateBody, HookPatchBody } from '@patch/wire/hooks';
 import { loadCredential } from '../lib/credential';
@@ -184,9 +190,6 @@ async function uploadMultipart(
   return parsed as { ok: true; ref: UploadedAttachment };
 }
 
-/** The query a paged lifecycle list asks the server for. */
-export type PagedChatFilter = 'archived=only' | 'hidden=only' | 'deleted=only' | 'automations=only';
-
 export interface ChatListEntry {
   chatId: string;
   name: string | null;
@@ -208,6 +211,10 @@ export interface ChatListEntry {
    * to `lastUpdated`.
    */
   lastUserActivity?: number;
+  /** Times and counts a lifecycle view groups and sorts by; only a chat query's rows carry them. */
+  createdAt?: number;
+  archivedAt?: number;
+  deletedAt?: number;
   /** The chat's pending self-wake (spec/02 § Self-wake), for cold-start (§ chatStore). */
   pendingWake: PendingWake | null;
   /**
@@ -503,6 +510,21 @@ export const api = {
   // `/settings` details).
   settings: (signal?: AbortSignal) =>
     request<SettingsResponse>('/api/settings', signal ? { signal } : {}),
+  // spec/02 § Memories — the account's Claude Code memories, a page at a time.
+  memories: (query: { scope?: string; type?: string; q?: string; offset?: number }) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query))
+      if (v !== undefined && v !== '') params.set(k, String(v));
+    return request<MemoryList>(`/api/memories?${params}`);
+  },
+  memory: (id: string) => request<MemoryDetail>(`/api/memories/${encodeURIComponent(id)}`),
+  editMemory: (id: string, body: string) =>
+    request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { body },
+    }),
+  deleteMemory: (id: string) =>
+    request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   // GET /api/healthz — the server this surface is actually talking to and its
   // commit, for Settings → Connection (spec/14 § Account & connection).
   healthz: () => request<{ ok: boolean; version: string; gitSha: string }>('/api/healthz'),
@@ -527,15 +549,18 @@ export const api = {
   // opened from a push or a link is found this way; a 404 means the server has
   // no record of it.
   getChat: (chatId: string) => request<ChatListEntry>(`/api/chats/${encodeURIComponent(chatId)}`),
-  // GET /api/chats?<filter>=only — one lifecycle screen's own list (spec/15 ##
-  // Lifecycle screens). The cold-start roster above excludes all four and each is
-  // unbounded, so each is paged by position (spec/01 § GET /api/chats): `cursor`
-  // is the previous page's `nextCursor`, opaque here.
-  listChatsPage: (filter: PagedChatFilter, opts: { limit: number; cursor?: string }) =>
-    request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
-      `/api/chats?${filter}&limit=${opts.limit}` +
-        (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
-    ),
+  // POST /api/chats/query — one page of the chats a query selects (spec/04 § Chat query);
+  // `limit: 0` is the count alone.
+  queryChats: (req: ChatQueryRequest, signal?: AbortSignal) =>
+    request<ChatQueryResponse<ChatListEntry>>('/api/chats/query', {
+      method: 'POST',
+      body: req,
+      ...(signal !== undefined ? { signal } : {}),
+    }),
+  // POST /api/chats/bulk (spec/04 § Bulk actions) — a stale `expectedTotal` is an ApiError 409
+  // whose body carries the current `total`.
+  bulkChats: (req: BulkRequest) =>
+    request<BulkResponse>('/api/chats/bulk', { method: 'POST', body: req }),
   // GET /api/chats/folders — every folder holding a non-deleted chat, archived
   // included (spec/04 § Folder roster): O(folders), so the Recent folders list
   // survives archiving a project's last chat.
@@ -991,18 +1016,11 @@ export const api = {
     request<{ os: string; version: string; targets: string[]; command: string }>(
       `/api/daemon/install-command?os=${encodeURIComponent(os)}`,
     ),
-  // Editable secrets key-value store (spec/15 § Settings tab — Secrets). The
-  // host owns the store (it injects them into chats); the server serves the
-  // published mirror here and round-trips writes to the host. Editable from
-  // any surface: add/set a value (PUT upsert) or delete (DELETE).
-  listSecrets: () => request<{ secrets: Array<{ key: string; value: string }> }>('/api/secrets'),
-  setSecret: (key: string, value: string) =>
-    request<{ ok: true }>(`/api/secrets/${encodeURIComponent(key)}`, {
-      method: 'PUT',
-      body: { value },
-    }),
-  deleteSecret: (key: string) =>
-    request<{ ok: true }>(`/api/secrets/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+  /** Save the bearer token of a remote MCP server; write-only, shared by every host. */
+  setMcpToken: (url: string, value: string) =>
+    request<SharedState>('/api/mcp-token', { method: 'PUT', body: { url, value } }),
+  clearMcpToken: (url: string) =>
+    request<SharedState>(`/api/mcp-token?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
   listJobs: () => request<{ jobs: unknown[] }>('/api/jobs'),
   getJob: (id: string) => request<unknown>(`/api/jobs/${id}`),
   // The enabled scheduled jobs that re-prompt a chat, with their next fire.

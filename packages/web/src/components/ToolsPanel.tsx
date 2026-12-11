@@ -24,7 +24,6 @@ import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { agentToolGroupOf } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 import { TOOL_CATALOG, type ToolCategory } from '../lib/toolsCatalog.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -146,11 +145,8 @@ export function ToolsPanel(): JSX.Element | null {
   // Subscribe to the OFF set so a toggle re-renders the switches live.
   const disabledByChat = useToolsStore((s) => s.disabledByChat);
   const toggle = useToolsStore((s) => s.toggle);
-  // Groups of Patch's tools switched off for every chat on this chat's host (Settings → Tools).
-  const groupsOff = usePresenceStore((s) => {
-    const hostId = chatId === null ? undefined : useChatStore.getState().chats[chatId]?.hostId;
-    return hostId ? s.hosts[hostId]?.host?.agentToolGroupsOff : undefined;
-  });
+  // Groups of Patch's tools switched off for every chat (Settings → Tools).
+  const groupsOff = usePreferencesStore((s) => s.preferences.agentToolGroupsOff);
   const focusedChat = useLayoutStore((s) => focusedChatId(s));
 
   useEffect(() => {

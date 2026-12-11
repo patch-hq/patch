@@ -1,17 +1,38 @@
-// /lifecycle/:kind — the main-window view of a cold-storage section (App
-// Updates: "can also open in main window"). Reuses the exact section
-// components the sidebar renders inline, so this file only pins the route's
-// own concerns: which kind renders which heading/section, and the unknown-kind
-// fallback. The section bodies themselves (fetch-on-mount, row rendering,
-// Show/Unsnooze/Restore) are Sidebar.test.tsx's job.
+// /lifecycle/:kind — a lifecycle view of the chat query (spec/14 § Lifecycle
+// views): what it asks the server, how it groups, filters and sorts, and how it
+// selects for a bulk action. The server's answers are stubbed.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LifecycleRoute } from '../routes/LifecycleRoute.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { api } from '../api/rest.js';
+import { api, ApiError } from '../api/rest.js';
+
+const at = (y: number, m: number, d: number): number => new Date(y, m, d).getTime();
+
+function chat(id: string, over: Record<string, unknown> = {}) {
+  return {
+    chatId: id,
+    name: id,
+    preview: null,
+    hostId: 'd1',
+    permissionMode: 'auto',
+    folder: '/p/patch',
+    status: 'archived',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 5,
+    jobId: null,
+    ...over,
+  };
+}
+
+function answer(chats: unknown[], total = chats.length, nextCursor: string | null = null) {
+  return { chats, total, nextCursor } as never;
+}
 
 function renderAt(kind: string): void {
   render(
@@ -21,30 +42,18 @@ function renderAt(kind: string): void {
   );
 }
 
+const lastQuery = () => vi.mocked(api.queryChats).mock.calls.at(-1)![0];
+
 describe('LifecycleRoute', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
+    useUiStore.setState({ errors: [] });
+    vi.spyOn(api, 'queryChats').mockResolvedValue(answer([]));
+    vi.spyOn(api, 'bulkChats').mockResolvedValue({ done: 1, skipped: [] });
   });
-
   afterEach(() => {
     vi.restoreAllMocks();
     cleanup();
-  });
-
-  it('renders the Archived heading and section for /lifecycle/archived', () => {
-    renderAt('archived');
-    expect(screen.getByRole('heading', { name: 'Archived' })).toBeInTheDocument();
-    expect(screen.getByTestId('lifecycle-route-archived')).toBeInTheDocument();
-    expect(screen.getByTestId('archived-section')).toBeInTheDocument();
-  });
-
-  it('renders the Hidden heading and section for /lifecycle/hidden', () => {
-    renderAt('hidden');
-    expect(screen.getByRole('heading', { name: 'Hidden' })).toBeInTheDocument();
-    expect(screen.getByTestId('lifecycle-route-hidden')).toBeInTheDocument();
-    expect(screen.getByTestId('hidden-section')).toBeInTheDocument();
   });
 
   it('reports an unknown kind rather than rendering a blank page', () => {
@@ -52,151 +61,149 @@ describe('LifecycleRoute', () => {
     expect(screen.getByTestId('lifecycle-route-error')).toHaveTextContent('bogus');
   });
 
-  it('shows the rows already in the store for the section it renders', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'a1',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions',
-        name: 'an archived chat',
-        folder: '~/proj',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'archived',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 1,
-      },
-    ]);
+  it('asks for its section in the view’s own order and says when it is empty', async () => {
     renderAt('archived');
-    expect(screen.getByTestId('chat-row-a1')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Archived' })).toBeInTheDocument();
+    await screen.findByTestId('lifecycle-route-empty');
+    expect(lastQuery()).toEqual({
+      query: { section: 'archived', sort: { by: 'archivedAt', dir: 'desc' } },
+      limit: 100,
+    });
   });
 
-  // spec/14 § Sidebar item 6: "load a limited number... then load more on
-  // scroll" holds in this main-window view too, not just the sidebar's own
-  // capped band — same section component, same pagination hook.
-  it('loads the next page when its own scroll region nears the bottom', async () => {
-    useUiStore.setState({ lifecycleScrollTick: 0 });
-    const listChatsHidden = vi
-      .spyOn(api, 'listChatsHidden')
-      .mockResolvedValueOnce({
-        chats: [
-          {
-            chatId: 'h1',
-            name: 'h1',
-            preview: null,
-            folder: '~/proj',
-            chatStatus: { state: 'running', since: 0 },
-            status: 'active',
-            pinned: false,
-            pinnedAt: null,
-            snoozedUntil: null,
-            hidden: true,
-            lastUpdated: 1,
-            hostId: 'd1',
-            permissionMode: 'auto',
-            jobId: 'j1',
-            statusSummary: null,
-            statusKind: null,
-          },
-        ],
-        nextCursor: 'cur-1',
-      })
-      .mockResolvedValueOnce({
-        chats: [
-          {
-            chatId: 'h2',
-            name: 'h2',
-            preview: null,
-            folder: '~/proj',
-            chatStatus: { state: 'running', since: 0 },
-            status: 'active',
-            pinned: false,
-            pinnedAt: null,
-            snoozedUntil: null,
-            hidden: true,
-            lastUpdated: 2,
-            hostId: 'd1',
-            permissionMode: 'auto',
-            jobId: 'j1',
-            statusSummary: null,
-            statusKind: null,
-          },
-        ],
-        nextCursor: null,
-      });
+  it('draws the rows under a heading per month of the sort', async () => {
+    vi.mocked(api.queryChats).mockResolvedValue(
+      answer([
+        chat('a1', { archivedAt: at(2020, 11, 4) }),
+        chat('a2', { archivedAt: at(2020, 11, 2) }),
+        chat('a3', { archivedAt: at(2020, 10, 21) }),
+      ]),
+    );
+    renderAt('archived');
+    await screen.findByTestId('chat-row-a1');
+    expect(screen.getAllByTestId('cq-group').map((g) => g.textContent)).toEqual([
+      'December 2020',
+      'November 2020',
+    ]);
+    expect(screen.getByTestId('cq-total')).toHaveTextContent('3 chats');
+  });
+
+  it('Snoozed opens in wake order, under Today, Tomorrow, Later and Until done', async () => {
+    const day = (n: number): number => new Date().setHours(12, 0, 0, 0) + n * 86_400_000;
+    vi.mocked(api.queryChats).mockResolvedValue(
+      answer([
+        chat('s1', { status: 'active', snoozedUntil: day(0) + 3_600_000 }),
+        chat('s2', { status: 'active', snoozedUntil: day(1) }),
+        chat('s3', { status: 'active', snoozedUntil: day(9) }),
+        chat('s4', { status: 'active', snoozedUntil: 8_640_000_000_000_000 }),
+      ]),
+    );
+    renderAt('snoozed');
+    await screen.findByTestId('chat-row-s1');
+    expect(lastQuery().query.sort).toEqual({ by: 'snoozedUntil', dir: 'asc' });
+    expect(screen.getAllByTestId('cq-group').map((g) => g.textContent)).toEqual([
+      'Today',
+      'Tomorrow',
+      'Later',
+      'Until done',
+    ]);
+    expect(screen.getByTestId('cq-sort-trigger')).toHaveTextContent('Wakes, soonest');
+  });
+
+  it('a filter becomes a chip in the query and removing the chip removes it', async () => {
+    renderAt('archived');
+    await screen.findByTestId('lifecycle-route-empty');
+    fireEvent.click(screen.getByTestId('cq-filter-trigger'));
+    fireEvent.click(screen.getByTestId('cq-filter-pinned'));
+    fireEvent.click(screen.getByLabelText('Pinned'));
+    await waitFor(() => expect(lastQuery().query.filters).toEqual({ pinned: true }));
+    const chip = screen.getByTestId('cq-chip-pinned');
+    expect(chip).toHaveTextContent('Pinned: Yes');
+    fireEvent.click(chip);
+    await waitFor(() => expect(lastQuery().query.filters).toBeUndefined());
+  });
+
+  it('sorting by another key asks for it, and its direction flips it', async () => {
+    renderAt('archived');
+    await screen.findByTestId('lifecycle-route-empty');
+    fireEvent.click(screen.getByTestId('cq-sort-trigger'));
+    fireEvent.click(screen.getByTestId('cq-sort-name'));
+    await waitFor(() => expect(lastQuery().query.sort).toEqual({ by: 'name', dir: 'asc' }));
+    fireEvent.click(screen.getByTestId('cq-dir-desc'));
+    await waitFor(() => expect(lastQuery().query.sort).toEqual({ by: 'name', dir: 'desc' }));
+  });
+
+  it('Select all selects the query, deselecting two leaves the rest, and the bulk names the count', async () => {
+    vi.mocked(api.queryChats).mockResolvedValue(
+      answer([chat('a1'), chat('a2'), chat('a3')], 214, 'next'),
+    );
+    renderAt('archived');
+    await screen.findByTestId('chat-row-a1');
+    fireEvent.click(screen.getAllByTestId('cq-check')[0]!);
+    fireEvent.click(screen.getByTestId('cq-select-all'));
+    expect(screen.getByTestId('cq-bulk-count')).toHaveTextContent('214 selected');
+    fireEvent.click(screen.getAllByTestId('cq-check')[0]!);
+    fireEvent.click(screen.getAllByTestId('cq-check')[1]!);
+    expect(screen.getByTestId('cq-bulk-count')).toHaveTextContent('212 selected');
+    fireEvent.click(screen.getByTestId('cq-bulk-unarchive'));
+    await waitFor(() => expect(api.bulkChats).toHaveBeenCalledTimes(1));
+    expect(api.bulkChats).toHaveBeenCalledWith({
+      action: 'unarchive',
+      target: {
+        query: { section: 'archived', sort: { by: 'archivedAt', dir: 'desc' } },
+        except: ['a1', 'a2'],
+        expectedTotal: 214,
+      },
+    });
+  });
+
+  it('when the list changed under it, says the new count and acts only once asked again', async () => {
+    vi.mocked(api.queryChats).mockResolvedValue(answer([chat('a1'), chat('a2')], 2, 'next'));
+    vi.mocked(api.bulkChats)
+      .mockRejectedValueOnce(
+        new ApiError(409, 'total_changed', { error: 'total_changed', total: 5 }),
+      )
+      .mockResolvedValueOnce({ done: 5, skipped: [] });
+    renderAt('archived');
+    await screen.findByTestId('chat-row-a1');
+    fireEvent.click(screen.getAllByTestId('cq-check')[0]!);
+    fireEvent.click(screen.getByTestId('cq-select-all'));
+    fireEvent.click(screen.getByTestId('cq-bulk-delete'));
+    await waitFor(() =>
+      expect(screen.getByTestId('cq-bulk-count')).toHaveTextContent(
+        'The list changed: 5 now selected',
+      ),
+    );
+    expect(api.bulkChats).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('cq-bulk-delete'));
+    await waitFor(() => expect(api.bulkChats).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.bulkChats).mock.calls[1]![0].target).toMatchObject({ expectedTotal: 5 });
+  });
+
+  it('Show from Hidden goes through the bulk route by id', async () => {
+    vi.mocked(api.queryChats).mockResolvedValue(
+      answer([chat('h1', { status: 'active', hidden: true })]),
+    );
     renderAt('hidden');
     await screen.findByTestId('chat-row-h1');
-    expect(listChatsHidden).toHaveBeenCalledTimes(1);
-
-    const route = screen.getByTestId('lifecycle-route');
-    Object.defineProperty(route, 'scrollHeight', { value: 1000, configurable: true });
-    Object.defineProperty(route, 'clientHeight', { value: 300, configurable: true });
-    Object.defineProperty(route, 'scrollTop', { value: 650, configurable: true });
-    fireEvent.scroll(route);
-
-    await waitFor(() => expect(listChatsHidden).toHaveBeenCalledTimes(2));
-    expect(listChatsHidden).toHaveBeenLastCalledWith({ limit: 30, cursor: 'cur-1' });
-    await screen.findByTestId('chat-row-h2');
+    fireEvent.click(screen.getByTestId('show-btn-h1'));
+    await waitFor(() =>
+      expect(api.bulkChats).toHaveBeenCalledWith({ action: 'show', target: { ids: ['h1'] } }),
+    );
   });
-  describe('search', () => {
-    const hit = (chatId: string, section: 'archived' | 'hidden', name: string) => ({
-      chatId,
-      hostId: 'd1',
-      name,
-      preview: null,
-      folder: '/x',
-      status: 'active' as const,
-      section,
-      pinned: false,
-      snoozedUntil: null,
-      lastUpdated: 1,
-      jobId: null,
-      nameMatch: true,
-      nameHighlights: [],
-      messageMatches: 0,
-      snippet: null,
-    });
 
-    it('searches full text, scoped to the section being viewed', async () => {
-      const search = vi.spyOn(api, 'searchChats').mockResolvedValue({
-        query: 'bus',
-        hits: [hit('a1', 'archived', 'bus archived'), hit('h1', 'hidden', 'bus hidden')],
-        total: 2,
-        nextOffset: null,
-        hosts: [],
-      });
-      renderAt('archived');
-      fireEvent.change(screen.getByTestId('lifecycle-search'), { target: { value: 'bus' } });
-      await screen.findByTestId('chat-search-hit');
-      expect(screen.getAllByTestId('chat-search-hit')).toHaveLength(1);
-      expect(screen.getByText(/bus archived/)).toBeInTheDocument();
-      expect(screen.queryByText(/bus hidden/)).toBeNull();
+  it('Snoozed and Automations have the toolbar but no selection', async () => {
+    vi.mocked(api.queryChats).mockResolvedValue(answer([chat('s1', { status: 'active' })]));
+    renderAt('snoozed');
+    await screen.findByTestId('chat-row-s1');
+    expect(screen.getByTestId('cq-toolbar')).toBeInTheDocument();
+    expect(screen.queryByTestId('cq-check')).toBeNull();
+    expect(within(screen.getByTestId('cq-toolbar')).getByTestId('lifecycle-search')).toBeVisible();
+  });
 
-      fireEvent.click(screen.getByTestId('chat-search-fulltext'));
-      await waitFor(() =>
-        expect(search).toHaveBeenLastCalledWith('bus', expect.objectContaining({ fullText: true })),
-      );
-    });
-
-    it('returns to the section list when the query is cleared', async () => {
-      vi.spyOn(api, 'searchChats').mockResolvedValue({
-        query: 'bus',
-        hits: [],
-        total: 0,
-        nextOffset: null,
-        hosts: [],
-      });
-      renderAt('hidden');
-      fireEvent.change(screen.getByTestId('lifecycle-search'), { target: { value: 'bus' } });
-      await screen.findByTestId('chat-search-empty');
-      fireEvent.change(screen.getByTestId('lifecycle-search'), { target: { value: '' } });
-      expect(screen.getByTestId('lifecycle-route-hidden')).toBeInTheDocument();
-    });
-
-    it('has no search on Deleted, which chat search cannot reach', () => {
-      renderAt('deleted');
-      expect(screen.queryByTestId('lifecycle-search')).toBeNull();
-    });
+  it('a failed load says so', async () => {
+    vi.mocked(api.queryChats).mockRejectedValue(new Error('offline'));
+    renderAt('archived');
+    expect(await screen.findByTestId('lifecycle-load-error')).toHaveTextContent('offline');
   });
 });

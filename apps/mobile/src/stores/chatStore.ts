@@ -359,7 +359,7 @@ function emptyRow(chatId: string, folder: string): ChatRow {
  * keeps the known value rather than being wiped — the same "omitted is
  * unchanged" rule `chat.state` follows.
  */
-function mergeListRow(prior: ChatRow | undefined, rosterRow: ChatListRow): ChatRow {
+export function mergeListRow(prior: ChatRow | undefined, rosterRow: ChatListRow): ChatRow {
   const { lastMessagePreview, lastSeq: rosterSeq, ...r } = rosterRow;
   const base = prior ?? emptyRow(r.chatId, r.folder);
   return {
@@ -803,6 +803,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 : (row.backgroundTasks ?? null),
             runningAgents:
               event.runningAgents !== undefined ? event.runningAgents : (row.runningAgents ?? null),
+            // An explicit `null` is the host awake again and must land; omitted is unchanged.
+            waitingForWakeSince:
+              event.waitingForWakeSince !== undefined
+                ? event.waitingForWakeSince
+                : (row.waitingForWakeSince ?? null),
             ...((event.chatStatus ?? row.chatStatus)
               ? { chatStatus: event.chatStatus ?? row.chatStatus }
               : {}),

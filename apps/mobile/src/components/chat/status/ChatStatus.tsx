@@ -27,11 +27,12 @@ export function ChatStatus({
   const { aware, running, about } = useChatStatus(chatId, row, onReviewPending);
   const [open, setOpen] = React.useState(false);
   const browserOpen = useBrowserHandoffStore((s) => s.views[chatId] === 'open');
-  // "Add tasks" in the ⋯ menu opens the sheet on the task list's add row.
-  const summoned = useUiStore((s) => s.taskAddChatId === chatId);
-  const setTaskAddChatId = useUiStore((s) => s.setTaskAddChatId);
+  // "Add tasks" and "Set goal…" in the ⋯ menu open the sheet on that row.
+  const summoned = useUiStore((s) =>
+    s.taskAddChatId === chatId ? 'tasks' : s.goalEditChatId === chatId ? 'goal' : null,
+  );
   React.useEffect(() => {
-    if (summoned) setOpen(true);
+    if (summoned !== null) setOpen(true);
   }, [summoned]);
   const runningCount = running.filter((i) => i.ended !== true).length;
   const empty = runningCount + about.length === 0;
@@ -41,7 +42,8 @@ export function ChatStatus({
 
   const close = (): void => {
     setOpen(false);
-    if (summoned) setTaskAddChatId(null);
+    useUiStore.getState().setTaskAddChatId(null);
+    useUiStore.getState().setGoalEditChatId(null);
   };
 
   return (
@@ -53,12 +55,7 @@ export function ChatStatus({
         <StatusLine runningCount={runningCount} about={about} onPress={() => setOpen(true)} />
       )}
       {open && !empty ? (
-        <StatusSheet
-          running={running}
-          about={about}
-          initialExpanded={summoned ? 'tasks' : null}
-          onClose={close}
-        />
+        <StatusSheet running={running} about={about} initialExpanded={summoned} onClose={close} />
       ) : null}
       {browserOpen ? <BrowserLiveCard chatId={chatId} /> : null}
     </View>

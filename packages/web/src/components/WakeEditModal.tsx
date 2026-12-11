@@ -136,7 +136,7 @@ export function WakeEditModal({
         <div className="modal-actions">
           <button
             type="button"
-            className="modal-btn"
+            className="btn btn-lg"
             data-testid="wake-edit-cancel"
             onClick={onClose}
           >
@@ -144,7 +144,7 @@ export function WakeEditModal({
           </button>
           <button
             type="button"
-            className="modal-btn primary-btn"
+            className="btn btn-lg btn-primary"
             data-testid="wake-edit-save"
             disabled={!valid || saving}
             onClick={() => void save()}

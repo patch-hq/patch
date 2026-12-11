@@ -6,6 +6,8 @@ import {
   SharedSecrets,
   accountKeyIds,
   providerKeyInfo,
+  providerKeyLine,
+  providerKeyStatus,
 } from '../src/index.js';
 
 describe('provider key catalogue', () => {
@@ -14,9 +16,8 @@ describe('provider key catalogue', () => {
     for (const k of PROVIDER_KEYS) expect(Object.keys(k)).not.toContain('envVar');
   });
 
-  it('includes Anthropic and Groq, which Local voice models run on', () => {
+  it('includes Anthropic', () => {
     expect(providerKeyInfo('anthropic').label).toBe('Anthropic');
-    expect(providerKeyInfo('groq').usedFor).toContain('Local voice agent');
   });
 
   it('is carried by the shared secrets the server sends to every host', () => {
@@ -66,5 +67,39 @@ describe('host.host', () => {
         .success,
     ).toBe(false);
     expect(HostInfoEvent.safeParse({ ...host, providerKeys: [] }).success).toBe(false);
+  });
+});
+
+describe('the status line of a key', () => {
+  const at = '2026-12-01T00:00:00Z';
+  it.each([
+    [{ set: false }, 'Not set'],
+    [{ set: true }, 'Checking…'],
+    [{ set: true, check: { status: 'ok', checkedAt: at } }, 'Working'],
+    [
+      { set: true, check: { status: 'limited', checkedAt: at } },
+      'Missing permissions. Make a new key with all permissions on.',
+    ],
+    [{ set: true, check: { status: 'rejected', checkedAt: at } }, 'Key refused. Replace it.'],
+    [
+      { set: true, check: { status: 'rejected', needsWorkspace: true, checkedAt: at } },
+      'This key needs a workspace. Add its ID.',
+    ],
+    [
+      { set: true, check: { status: 'unreachable', checkedAt: at } },
+      "Couldn't check the key. Try again later.",
+    ],
+  ] as const)('%j reads %s', (entry, line) => {
+    expect(providerKeyLine(entry)).toBe(line);
+  });
+
+  it('gives the tone with the line: green only when working, a problem for any fault', () => {
+    const tone = (entry: Parameters<typeof providerKeyStatus>[0]) => providerKeyStatus(entry).tone;
+    expect(tone({ set: false })).toBe('neutral');
+    expect(tone({ set: true })).toBe('neutral');
+    expect(tone({ set: true, check: { status: 'ok', checkedAt: at } })).toBe('ok');
+    for (const status of ['limited', 'rejected', 'unreachable'] as const) {
+      expect(tone({ set: true, check: { status, checkedAt: at } })).toBe('problem');
+    }
   });
 });

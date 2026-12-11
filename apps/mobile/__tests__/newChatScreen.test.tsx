@@ -336,6 +336,17 @@ describe('NewChat — setup quick picks', () => {
     expect(loadLastNewChat()).toBeNull();
   });
 
+  it('opens on the model it was handed, and sends it with the first message', async () => {
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/here', model: 'claude-sonnet-5' });
+    const r = await renderReady();
+    expect(modelPillText(r)).toContain('Sonnet 5');
+    typeText(r, 'go');
+    await send(r);
+    expect((api.createChat.mock.calls[0]![0] as Record<string, unknown>)['model']).toBe(
+      'claude-sonnet-5',
+    );
+  });
+
   it('opens on the host + folder it was handed (chat detail ⋯ → New chat), creating nothing', async () => {
     useChatStore.setState({
       chats: { b: chat({ chatId: 'b', folder: '/p/latest', lastUpdated: 5 }) },
@@ -1224,13 +1235,12 @@ describe('NewChat — header call buttons', () => {
     );
   });
 
-  it('Send, Send and Call while the chat is still being created share one chat', async () => {
+  it('Send and Call while the chat is still being created share one chat', async () => {
     let resolveCreate!: (v: { chatId: string; folder: string; status: string }) => void;
     api.createChat.mockReturnValue(new Promise((res) => (resolveCreate = res)));
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     const r = await renderReady();
     typeText(r, 'first');
-    await send(r);
     await send(r);
     await press(r, 'new-chat-call');
     await actAsync(async () => {

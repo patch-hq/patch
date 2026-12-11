@@ -5,7 +5,7 @@
 import { useMemo } from 'react';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { accountRows, type AccountUsageRow } from '../components/UsagePopover.js';
+import { accountRows, type AccountUsageRow } from '@patch/wire';
 import { blockingScope, formatReset, isBlocked } from './usage.js';
 
 export interface AccountsLimit {

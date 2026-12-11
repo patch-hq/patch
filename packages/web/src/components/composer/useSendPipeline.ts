@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
+import { usePendingConfirm } from '../../lib/usePendingConfirm.js';
 import { outgoingFiles, type OutgoingFile } from '../../lib/outgoingAttachments.js';
 import type { ComposerAttachments } from './useComposerAttachments.js';
 
@@ -38,15 +40,11 @@ export function useSendPipeline({
   onScheduleSend,
   onAddToTodo,
 }: Options) {
-  const [pendingSend, setPendingSend] = useState(false);
-  useEffect(() => {
-    if (running) setPendingSend(false);
-  }, [running]);
-  useEffect(() => {
-    if (!pendingSend) return;
-    const t = setTimeout(() => setPendingSend(false), 10_000);
-    return () => clearTimeout(t);
-  }, [pendingSend]);
+  // A sent turn shows Stop until the host is seen running it.
+  const pendingSend = usePendingConfirm<true>({
+    settled: () => running,
+    timeoutMs: SEND_CONFIRM_TIMEOUT_MS,
+  });
 
   function finishSend(
     trimmed: string,
@@ -60,7 +58,7 @@ export function useSendPipeline({
       ...(flags.interrupt ? { interrupt: true } : {}),
       ...(flags.dictated ? { dictated: true } : {}),
     };
-    if (!running && canStop) setPendingSend(true);
+    if (!running && canStop) pendingSend.request(true);
     const sentKeys = pending.map((a) => a.key);
     const unhide = (): void => {
       if (sentKeys.length > 0) att.hide(sentKeys, false);
@@ -73,7 +71,7 @@ export function useSendPipeline({
     };
     const restore = (): void => {
       unhide();
-      setPendingSend(false);
+      pendingSend.clear();
       setValue((cur) => (cur.length === 0 ? trimmed : cur));
     };
     let result: ReturnType<Options['onSend']>;
@@ -147,7 +145,7 @@ export function useSendPipeline({
 
   return {
     submit,
-    pendingSend,
+    pendingSend: pendingSend.pending,
     scheduling,
     setScheduling,
     openSchedule,

@@ -37,7 +37,6 @@ const docErrorStatus = (code: string): number =>
 
 export function registerDocs(app: FastifyInstance, kit: RouteKit, deps: DocsDeps): void {
   const { daemon } = deps;
-  const { logged } = kit;
   // Each host method answers `{ok, value}` or `{ok:false, code, message}` rather than throwing.
   const docRoute = <S extends z.ZodType<{ chatId: string }>, V>(
     name: string,
@@ -47,15 +46,9 @@ export function registerDocs(app: FastifyInstance, kit: RouteKit, deps: DocsDeps
   ): void => {
     app.post(`/internal/doc/${name}`, async (req) => {
       const input = parse(schema, req.body);
-      const { chatId } = input;
-      return logged(
-        { tool: `patch_doc_${name}`, callerChatId: chatId, targetChatId: chatId },
-        async () => {
-          const result = await run(input);
-          if (!result.ok) throw refuse(docErrorStatus(result.code), result.code, result.message);
-          return present(result.value);
-        },
-      );
+      const result = await run(input);
+      if (!result.ok) throw refuse(docErrorStatus(result.code), result.code, result.message);
+      return present(result.value);
     });
   };
   docRoute('suggest', DocSuggestBody, (i) =>
@@ -88,12 +81,10 @@ export function registerDocs(app: FastifyInstance, kit: RouteKit, deps: DocsDeps
       );
     }
     const { callerChatId } = body;
-    return logged({ tool: 'patch_meeting_notes', callerChatId }, () => {
-      try {
-        return { ok: true, changed: deps.meetingAgentEdit(callerChatId, parsed.data) };
-      } catch (err) {
-        throw refuse(409, 'meeting_edit_failed', err);
-      }
-    });
+    try {
+      return { ok: true, changed: deps.meetingAgentEdit(callerChatId, parsed.data) };
+    } catch (err) {
+      throw refuse(409, 'meeting_edit_failed', err);
+    }
   });
 }

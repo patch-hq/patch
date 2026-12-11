@@ -317,7 +317,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'host.settings': {
     type: 'host.settings',
     hostId: 'host-a',
-    harnessMcpServers: [],
+    refreshMcpTools: true,
   },
   'host.backend_install': {
     type: 'host.backend_install',
@@ -355,18 +355,32 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'host.stage': { type: 'host.stage', hostId: 'host-a', version: '0.1.5' },
   'host.folder_add': { type: 'host.folder_add', hostId: 'host-a', path: '/work/new' },
   'host.folder_remove': { type: 'host.folder_remove', hostId: 'host-a', path: '/work/old' },
-  'host.claude_memory_delete': {
-    type: 'host.claude_memory_delete',
-    hostId: 'host-a',
-    project: '/work/proj',
-    file: 'notes.md',
+  'server.move.start': { type: 'server.move.start', hostId: 'h1', moveId: 'm1' },
+  'server.endpoint': {
+    type: 'server.endpoint',
+    hostId: 'h1',
+    relay: { url: 'wss://relay.example', channel: 'c'.repeat(22), serverKey: 'k'.repeat(43) },
   },
-  'host.claude_memory_set': {
-    type: 'host.claude_memory_set',
-    hostId: 'host-a',
-    project: '-work-proj',
-    file: 'notes.md',
-    body: 'Remember this.\n',
+  'server.move.progress': {
+    type: 'server.move.progress',
+    move: {
+      moveId: 'm1',
+      state: 'running',
+      targetHostId: 'h1',
+      targetName: 'Studio',
+      steps: [
+        { step: 'install', status: 'done' },
+        { step: 'stop', status: 'done' },
+        { step: 'copy', status: 'active' },
+        { step: 'start', status: 'pending' },
+        { step: 'reconnect', status: 'pending' },
+      ],
+      cancellable: true,
+      copy: { files: 10, filesDone: 4, bytes: 1000, bytesDone: 400 },
+      hosts: { expected: 2, reconnected: 0 },
+      startedAt: 1,
+      updatedAt: 2,
+    },
   },
   'host.backend_add_account': {
     type: 'host.backend_add_account',
@@ -420,6 +434,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'notifications.changed': { type: 'notifications.changed', unread: 2 },
   'chats.changed': { type: 'chats.changed', action: 'archive', count: 3 },
+  'chats.moved': { type: 'chats.moved', count: 3 },
   'timers.changed': {
     type: 'timers.changed',
     timers: [
@@ -477,11 +492,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     hostId: 'host-a',
     requestId: 'signin-1',
     account: { id: 'c2', label: 'me@example.com', kind: 'chatgpt', authJson: '{"tokens":{}}' },
-  },
-  'host.claude_settings_set': {
-    type: 'host.claude_settings_set',
-    hostId: 'host-a',
-    text: '{"model":"opus"}',
   },
   'device.session': { type: 'device.session', deviceId: 'dev-1', name: 'kitchen', active: true },
   'voice.call': {
@@ -542,18 +552,27 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     roots: ['/work/proj'],
     recent: [],
   },
-  'claude_settings.list': {
-    type: 'claude_settings.list',
+  'host.handoff': {
+    type: 'host.handoff',
     hostId: 'host-a',
-    settingsJson: '{"model":"opus"}',
-    memories: [],
+    harnessMcpServers: [],
+    claudeSettingsJson: '{"model":"opus"}',
   },
-  'claude_settings.updated': {
-    type: 'claude_settings.updated',
+  'host.memory_sync': { type: 'host.memory_sync', hostId: 'host-a', since: 0, scope: 'account' },
+  'host.memory_up': {
+    type: 'host.memory_up',
     hostId: 'host-a',
-    settingsJson: '',
-    memories: [],
+    project: 'proj',
+    put: [{ file: 'a.md', text: 'x' }],
+    del: ['m1'],
   },
+  'memory.changes': {
+    type: 'memory.changes',
+    seq: 3,
+    entries: [{ id: 'm1', scope: 'proj', file: 'a.md', text: 'x', rev: 1 }],
+    done: true,
+  },
+  'memories.changed': { type: 'memories.changed' },
   'new_chat_draft.set': {
     type: 'new_chat_draft.set',
     draft: { id: 'draft-1', folder: '/p', text: 'hi' },
@@ -1028,17 +1047,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     actionLabel: 'Clicking',
     since: 1_000,
     tabs: 1,
-  },
-  'patch.tool_log.entry': {
-    type: 'patch.tool_log.entry',
-    entry: {
-      ts: 2_000,
-      tool: 'patch_send_to',
-      callerChatId: 'c1',
-      targetChatId: 'c2',
-      durationMs: 5,
-      ok: true,
-    },
   },
   'patch.stop': { type: 'patch.stop', sourceChatId: 'c1', targetChatId: 'c2' },
   'patch.stop.response': {
@@ -1918,34 +1926,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'patch.events.event',
     subscriptionId: 's1',
     event: { type: 'host.online', hostId: 'h1' },
-  },
-  'secrets.list': {
-    type: 'secrets.list',
-    secrets: [
-      { key: 'OPENAI_API_KEY', value: 'sk-123' },
-      { key: 'TODOIST_TOKEN', value: 'td-456' },
-    ],
-  },
-  'secrets.updated': {
-    type: 'secrets.updated',
-    secrets: [{ key: 'OPENAI_API_KEY', value: 'sk-789' }],
-  },
-  'patch.secrets.set_request': {
-    type: 'patch.secrets.set_request',
-    requestId: 'se1',
-    key: 'OPENAI_API_KEY',
-    value: 'sk-123',
-  },
-  'patch.secrets.delete_request': {
-    type: 'patch.secrets.delete_request',
-    requestId: 'se2',
-    key: 'OPENAI_API_KEY',
-  },
-  'patch.secrets.response': {
-    type: 'patch.secrets.response',
-    requestId: 'se1',
-    ok: false,
-    error: { code: 'invalid_key', message: 'invalid key' },
   },
   notify: {
     type: 'notify',

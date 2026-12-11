@@ -60,7 +60,9 @@ describe('Composer — sendTarget', () => {
     const r = renderRN(el);
     typeAndRender(r, el, 'first');
     act(() => findHost(r.root, byLabel('Send message')).props['onPress']());
-    act(() => findHost(r.root, byLabel('Send message')).props['onPress']());
+    expect(
+      findHost(r.root, byLabel('Sending — creating the chat')).props['onPress'],
+    ).toBeUndefined();
     expect(sendTarget).toHaveBeenCalledTimes(1);
     await act(async () => {
       resolve('chat_x');

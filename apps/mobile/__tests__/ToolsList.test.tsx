@@ -9,6 +9,8 @@ import { ToolsList } from '../src/components/ToolsList';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
+import { useSettingsStore } from '../src/stores/settingsStore';
+import { seedSettings } from './testUtils/settingsFixtures';
 import { useToolsStore } from '../src/stores/toolsStore';
 import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 
@@ -56,8 +58,9 @@ describe('ToolsList', () => {
 describe('ToolsList — a tool group off for every agent (Settings → Tools)', () => {
   it('shows a tool of an off group as off and not switchable', () => {
     useChatStore.setState({ chats: { c1: { chatId: 'c1', hostId: 'h1' } as never } });
-    usePresenceStore.setState({
-      hosts: { h1: { host: { agentToolGroupsOff: ['timers'] } } as never },
+    const data = seedSettings();
+    useSettingsStore.setState({
+      data: { ...data, preferences: { ...data.preferences, agentToolGroupsOff: ['timers'] } },
     });
     const r = renderRN(<ToolsList chatId="c1" />);
     const wake = findHost(r.root, byTestId('tool-toggle-patch_wake_me'));

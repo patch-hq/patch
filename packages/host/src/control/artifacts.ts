@@ -79,7 +79,6 @@ const fileFailure = (notFoundCode: string, err: unknown): Refusal =>
 
 export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: ArtifactsDeps): void {
   const { daemon, publishArtifact } = deps;
-  const { logged } = kit;
 
   const callerChat = (chatId: string) => {
     const state = daemon.chatState.get(chatId);
@@ -116,73 +115,68 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   app.post('/internal/artifact', async (req) => {
     const { path, title, callerChatId } = parse(ArtifactBody, req.body);
     const state = callerChat(callerChatId);
-    return logged({ tool: 'patch_artifact', callerChatId }, async () => {
-      let source: ReturnType<typeof readArtifactSource>;
-      try {
-        source = readArtifactSource(state.folder, path);
-      } catch (err) {
-        throw fileFailure('artifact_not_found', err);
-      }
-      const { relPath, html } = source;
-      const resolvedTitle = title ?? basename(relPath);
-      const artifactId = artifactIdFor(callerChatId, relPath);
-      let url: string;
-      try {
-        url = (
-          await publishArtifact({
-            chatId: callerChatId,
-            artifactId,
-            title: resolvedTitle,
-            path: relPath,
-            html: toDocument(html, resolvedTitle),
-          })
-        ).url;
-      } catch (err) {
-        throw refuse(502, 'artifact_publish_failed', err);
-      }
-      daemon.chatEvents.artifact(callerChatId, {
-        artifactId,
-        title: resolvedTitle,
-        url,
-        path: relPath,
-      });
-      return { ok: true, artifactId, url, title: resolvedTitle, path: relPath };
+    let source: ReturnType<typeof readArtifactSource>;
+    try {
+      source = readArtifactSource(state.folder, path);
+    } catch (err) {
+      throw fileFailure('artifact_not_found', err);
+    }
+    const { relPath, html } = source;
+    const resolvedTitle = title ?? basename(relPath);
+    const artifactId = artifactIdFor(callerChatId, relPath);
+    let url: string;
+    try {
+      url = (
+        await publishArtifact({
+          chatId: callerChatId,
+          artifactId,
+          title: resolvedTitle,
+          path: relPath,
+          html: toDocument(html, resolvedTitle),
+        })
+      ).url;
+    } catch (err) {
+      throw refuse(502, 'artifact_publish_failed', err);
+    }
+    daemon.chatEvents.artifact(callerChatId, {
+      artifactId,
+      title: resolvedTitle,
+      url,
+      path: relPath,
     });
+    return { ok: true, artifactId, url, title: resolvedTitle, path: relPath };
   });
 
   // The server owns the list and the archived state; these relay its REST routes for the caller's own chat.
-  const serverArtifacts = (
-    tool: string,
+  const serverArtifacts = async (
     callerChatId: string,
     call: Parameters<ServerApiRpc>[0],
   ): Promise<unknown> => {
     callerChat(callerChatId);
-    return logged({ tool, callerChatId }, async () => {
-      let ans;
-      try {
-        ans = await deps.serverApi(call);
-      } catch (err) {
-        throw linkFailure(err, 502);
-      }
-      if (ans.status >= 400) {
-        throw new Refusal(ans.status, {
-          error: 'artifact_request_failed',
-          message: typeof ans.body === 'string' ? ans.body : JSON.stringify(ans.body),
-        });
-      }
-      return ans.body;
-    });
+    let ans;
+    try {
+      ans = await deps.serverApi(call);
+    } catch (err) {
+      throw linkFailure(err, 502);
+    }
+    if (ans.status >= 400) {
+      throw new Refusal(ans.status, {
+        error: 'artifact_request_failed',
+        message: typeof ans.body === 'string' ? ans.body : JSON.stringify(ans.body),
+      });
+    }
+    return ans.body;
   };
   app.post('/internal/artifact-list', async (req) => {
     const { archived, callerChatId } = parse(ArtifactListBody, req.body);
-    return serverArtifacts('patch_artifact_list', callerChatId, {
+    return serverArtifacts(callerChatId, {
       method: 'GET',
       path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts${archived ? '?archived=true' : ''}`,
     });
   });
   app.post('/internal/artifact-archive', async (req) => {
     const { artifactIds, restore, callerChatId } = parse(ArtifactArchiveBody, req.body);
-    return serverArtifacts('patch_artifact_archive', callerChatId, {
+    return serverArtifacts(callerChatId, {
       method: 'POST',
       path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts/archive`,
       body: { artifactIds, archived: restore !== true },
@@ -195,26 +189,24 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   app.post('/internal/pad', async (req) => {
     const { callerChatId, ...input } = parse(PadBody, req.body);
     const state = callerChat(callerChatId);
-    return logged({ tool: `patch_pad_${input.op}`, callerChatId }, async () => {
-      let result: unknown;
-      try {
-        result = await runPadOp(deps.padRequest, state.folder, { ...input, chatId: callerChatId });
-      } catch (err) {
-        throw err instanceof PadInputError
-          ? refuse(400, 'invalid_input', err)
-          : refuse(502, 'pad_failed', err);
-      }
-      if (input.op === 'create' || input.op === 'update' || input.op === 'reply') {
-        const pad = result as { id: string; name: string };
-        daemon.chatEvents.artifact(callerChatId, {
-          artifactId: `pad-${pad.id}`,
-          title: pad.name,
-          url: `/pads/${pad.id}`,
-          path: `pad:${pad.id}`,
-        });
-      }
-      return result;
-    });
+    let result: unknown;
+    try {
+      result = await runPadOp(deps.padRequest, state.folder, { ...input, chatId: callerChatId });
+    } catch (err) {
+      throw err instanceof PadInputError
+        ? refuse(400, 'invalid_input', err)
+        : refuse(502, 'pad_failed', err);
+    }
+    if (input.op === 'create' || input.op === 'update' || input.op === 'reply') {
+      const pad = result as { id: string; name: string };
+      daemon.chatEvents.artifact(callerChatId, {
+        artifactId: `pad-${pad.id}`,
+        title: pad.name,
+        url: `/pads/${pad.id}`,
+        path: `pad:${pad.id}`,
+      });
+    }
+    return result;
   });
 
   // view_file puts a file on the USER's screen: the bytes are published to the server and the
@@ -223,50 +215,48 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   app.post('/internal/view_file', async (req) => {
     const { file_path: filePath, callerChatId } = parse(FileBody, req.body);
     const state = callerChat(callerChatId);
-    return logged({ tool: 'view_file', callerChatId }, async () => {
-      let file: ReturnType<typeof readViewFile>;
-      try {
-        const configDir = daemon.chatConfigDir(callerChatId);
-        file = readViewFile(state.folder, filePath, configDir ? [configDir] : []);
-      } catch (err) {
-        throw fileFailure('view_file_not_found', err);
-      }
-      const { relPath, absPath, kind, html, raw } = file;
-      const name = basename(relPath);
-      let url: string;
-      try {
-        // Namespaced away from `patch_artifact`'s id for the same path, so viewing a page
-        // never overwrites the artifact card published from it.
-        url = (
-          await publishArtifact({
-            chatId: callerChatId,
-            artifactId: artifactIdFor(callerChatId, `view_file\u0000${relPath}`),
-            title: name,
-            path: relPath,
-            ...(html !== undefined ? { html } : {}),
-            ...(raw !== undefined ? { raw } : {}),
-          })
-        ).url;
-      } catch (err) {
-        throw refuse(502, 'view_file_publish_failed', err);
-      }
-      const preview =
-        kind === 'file'
-          ? await publishPreview(callerChatId, absPath, name, relPath, 'view_file_preview', relPath)
-          : {};
-      return {
-        ok: true,
-        shown: true,
-        kind,
-        url,
-        name,
-        path: relPath,
-        absPath,
-        ...preview,
-        ...(file.imageSize ?? {}),
-        ...(file.fileBytes !== undefined ? { size: file.fileBytes } : {}),
-      };
-    });
+    let file: ReturnType<typeof readViewFile>;
+    try {
+      const configDir = daemon.chatConfigDir(callerChatId);
+      file = readViewFile(state.folder, filePath, configDir ? [configDir] : []);
+    } catch (err) {
+      throw fileFailure('view_file_not_found', err);
+    }
+    const { relPath, absPath, kind, html, raw } = file;
+    const name = basename(relPath);
+    let url: string;
+    try {
+      // Namespaced away from `patch_artifact`'s id for the same path, so viewing a page
+      // never overwrites the artifact card published from it.
+      url = (
+        await publishArtifact({
+          chatId: callerChatId,
+          artifactId: artifactIdFor(callerChatId, `view_file\u0000${relPath}`),
+          title: name,
+          path: relPath,
+          ...(html !== undefined ? { html } : {}),
+          ...(raw !== undefined ? { raw } : {}),
+        })
+      ).url;
+    } catch (err) {
+      throw refuse(502, 'view_file_publish_failed', err);
+    }
+    const preview =
+      kind === 'file'
+        ? await publishPreview(callerChatId, absPath, name, relPath, 'view_file_preview', relPath)
+        : {};
+    return {
+      ok: true,
+      shown: true,
+      kind,
+      url,
+      name,
+      path: relPath,
+      absPath,
+      ...preview,
+      ...(file.imageSize ?? {}),
+      ...(file.fileBytes !== undefined ? { size: file.fileBytes } : {}),
+    };
   });
 
   // link_file points the USER at a file on this host's disk: nothing is read, copied or
@@ -274,42 +264,38 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   app.post('/internal/link_file', async (req) => {
     const { file_path: filePath, callerChatId } = parse(FileBody, req.body);
     callerChat(callerChatId);
-    return logged({ tool: 'link_file', callerChatId }, async () => {
-      const expanded =
-        filePath === '~' || filePath.startsWith('~/')
-          ? join(homedir(), filePath.slice(1))
-          : filePath;
-      if (!isAbsolute(expanded)) {
-        throw refuse(
-          400,
-          'invalid_input',
-          `link_file needs an absolute path (or one starting with ~/): ${filePath}`,
-        );
-      }
-      const absPath = resolve(expanded);
-      let stat: Stats;
-      try {
-        stat = statSync(absPath);
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        throw code === 'ENOENT' || code === 'ENOTDIR'
-          ? refuse(404, 'link_file_not_found', `nothing at ${absPath}`)
-          : refuse(400, 'invalid_input', `cannot read ${absPath}: ${errorMessage(err)}`);
-      }
-      const name = basename(absPath);
-      const preview = stat.isFile()
-        ? await publishPreview(callerChatId, absPath, name, name, 'link_file_preview', absPath)
-        : {};
-      return {
-        ok: true,
-        linked: true,
-        kind: 'link',
-        name,
-        absPath,
-        isDirectory: stat.isDirectory(),
-        ...(stat.isFile() ? { size: stat.size } : {}),
-        ...preview,
-      };
-    });
+    const expanded =
+      filePath === '~' || filePath.startsWith('~/') ? join(homedir(), filePath.slice(1)) : filePath;
+    if (!isAbsolute(expanded)) {
+      throw refuse(
+        400,
+        'invalid_input',
+        `link_file needs an absolute path (or one starting with ~/): ${filePath}`,
+      );
+    }
+    const absPath = resolve(expanded);
+    let stat: Stats;
+    try {
+      stat = statSync(absPath);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      throw code === 'ENOENT' || code === 'ENOTDIR'
+        ? refuse(404, 'link_file_not_found', `nothing at ${absPath}`)
+        : refuse(400, 'invalid_input', `cannot read ${absPath}: ${errorMessage(err)}`);
+    }
+    const name = basename(absPath);
+    const preview = stat.isFile()
+      ? await publishPreview(callerChatId, absPath, name, name, 'link_file_preview', absPath)
+      : {};
+    return {
+      ok: true,
+      linked: true,
+      kind: 'link',
+      name,
+      absPath,
+      isDirectory: stat.isDirectory(),
+      ...(stat.isFile() ? { size: stat.size } : {}),
+      ...preview,
+    };
   });
 }

@@ -1,0 +1,159 @@
+import React from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import { fixed, fonts, space, textMin, useTheme } from '../../lib/theme';
+import { CHAT_LOADING_TITLE, EMPTY_STATES } from '../../lib/emptyStates';
+import { EmptyChatArt } from '../EmptyChatArt';
+
+/** The line that closes a turn, with Continue when the turn can be carried on. */
+export function TurnEndDivider({
+  text,
+  canContinue,
+  onContinue,
+}: {
+  text: string;
+  canContinue: boolean;
+  onContinue: () => void;
+}): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <View
+      testID="turn-end-divider"
+      accessibilityRole="none"
+      style={{
+        flexDirection: 'row',
+        gap: space.md,
+        alignItems: 'center',
+        marginVertical: space.sm,
+        paddingHorizontal: space.lg,
+      }}
+    >
+      <Text
+        testID="turn-end"
+        style={{ color: colors.ink2, fontFamily: fonts.bodyMedium, fontSize: 14 }}
+      >
+        {text}
+      </Text>
+      <View style={{ flex: 1, height: 1, backgroundColor: colors.lineSoft }} />
+      {canContinue ? (
+        <Pressable
+          testID="turn-end-continue"
+          accessibilityRole="button"
+          onPress={onContinue}
+          hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+        >
+          <Text style={{ color: colors.leaf, fontFamily: fonts.bodyMedium, fontSize: 14 }}>
+            Continue
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** The illustration and title of a chat with nothing in it yet. */
+export function EmptyTranscript({ replaying }: { replaying: boolean }): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <View style={{ alignItems: 'center', paddingHorizontal: space.xl, paddingVertical: space.xxl }}>
+      <EmptyChatArt />
+      <Text
+        style={{
+          fontFamily: fonts.display,
+          fontSize: 20,
+          color: colors.ink,
+          marginTop: space.md,
+          textAlign: 'center',
+        }}
+      >
+        {replaying ? CHAT_LOADING_TITLE : EMPTY_STATES.chat.title}
+      </Text>
+    </View>
+  );
+}
+
+function FloatingButton({
+  testID,
+  label,
+  bottom,
+  onPress,
+  children,
+}: {
+  testID: string;
+  label: string;
+  bottom: number;
+  onPress: () => void;
+  children: React.ReactNode;
+}): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={{
+        position: 'absolute',
+        right: space.md,
+        bottom,
+        minWidth: 40,
+        height: 40,
+        borderRadius: 20,
+        paddingHorizontal: space.sm,
+        flexDirection: 'row',
+        gap: space.xs,
+        backgroundColor: colors.paperRaised,
+        alignItems: 'center',
+        justifyContent: 'center',
+        elevation: 4,
+        shadowColor: fixed.shadow,
+        shadowOpacity: 0.15,
+        shadowRadius: 4,
+      }}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/** Shown only once the reader has scrolled away from the newest message (down) or the start (up). */
+export function ScrollButtons({
+  showDown,
+  showUp,
+  callOn,
+  onDown,
+  onUp,
+}: {
+  showDown: boolean;
+  showUp: boolean;
+  callOn: boolean;
+  onDown: () => void;
+  onUp: () => void;
+}): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <>
+      {showDown ? (
+        <FloatingButton
+          testID="scroll-to-bottom"
+          label="Scroll to latest message"
+          bottom={space.xl * 2}
+          onPress={onDown}
+        >
+          <ChevronDown size={20} color={colors.ink} />
+          {callOn ? <Text style={{ color: colors.ink, fontSize: textMin }}>new</Text> : null}
+        </FloatingButton>
+      ) : null}
+      {showUp ? (
+        <FloatingButton
+          testID="scroll-to-beginning"
+          label="Go to beginning of chat"
+          bottom={space.xl * 2 + 48}
+          onPress={onUp}
+        >
+          <ChevronUp size={20} color={colors.ink} />
+        </FloatingButton>
+      ) : null}
+    </>
+  );
+}

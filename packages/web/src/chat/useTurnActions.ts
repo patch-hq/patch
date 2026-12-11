@@ -1,15 +1,22 @@
 import { useCallback, useMemo, useState } from 'react';
-import { errorCopy, modelHasCapability, type AttachmentRef } from '@patch/wire';
+import {
+  buildTrackNav,
+  errorCopy,
+  modelHasCapability,
+  placeTrackNav,
+  switchTrack,
+  type AttachmentRef,
+  type TrackNav,
+} from '@patch/wire';
 import { api } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
-import { branchPointsOf } from '../lib/branchPoints.js';
+import { branchPointsOf } from '@patch/wire';
 import { sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { awaitForkAck } from '../stores/forkAck.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { buildTrackNav, placeTrackNav, type TrackNav } from './timeline/trackNav.js';
 
 /** What the user does to settled turns: fork, edit, retry, switch track (spec/04 § Branching). */
 export function useTurnActions(
@@ -161,11 +168,8 @@ export function useTurnActions(
         pushError(errorCopy.title('notConnected'));
         return;
       }
-      // A different track is a different conversation: drop this one and let
-      // the host's replay of the new track repopulate it, in order on the socket.
       try {
-        ws.send({ type: 'chat.branch_switch_request', chatId, branchId });
-        ws.restartHistory(chatId);
+        switchTrack(ws, chatId, branchId);
       } catch (err) {
         pushError(errorCopy.failed('switch track'), { detail: (err as Error).message });
       }

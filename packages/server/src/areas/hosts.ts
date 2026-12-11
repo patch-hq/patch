@@ -11,8 +11,6 @@ import { registerMcpAppRoutes } from '../mcp-app-routes.js';
 import { ManagerHomeError } from '../manager-home.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { UNREPORTED_HOST_TTL_MS } from '../registry.js';
-import { SecretsRegistry } from '../secrets-registry.js';
-import { registerSecretsRoutes } from '../secrets-routes.js';
 import type { ServerQueue } from '../server-queue.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
@@ -28,7 +26,7 @@ export interface HostsArea {
 /**
  * The hosts registered to the account and what the server relays to them or
  * mirrors from them: the roster and its removal, rename, update and replacement,
- * liveness, the install command, and their folders, files, secrets and MCP apps.
+ * liveness, the install command, and their folders, files and MCP apps.
  */
 export function buildHostsArea(
   app: FastifyInstance,
@@ -183,7 +181,6 @@ export function buildHostsArea(
     logger: log.child({ component: 'host-control-routes' }),
     registry,
     hostLink,
-    claudeSettings: (hostId) => hub.claudeSettingsFor(hostId),
     offeredComponents: (hostId) => hub.offeredComponents(hostId),
   });
   // Relays the `host.update` frame a surface's "Update now" sends; the host installs the newest published build.
@@ -257,16 +254,6 @@ export function buildHostsArea(
   registerMcpAppRoutes(app, {
     logger: log.child({ component: 'mcp-app-routes' }),
     registry,
-    hostLink,
-    idGenerator,
-  });
-  // The server-side mirror of the host-owned secret store.
-  const secretsRegistry = new SecretsRegistry();
-  hostLink.onEvent((event) => secretsRegistry.observe(event));
-  registerSecretsRoutes(app, {
-    logger: log.child({ component: 'secrets-routes' }),
-    registry,
-    secretsRegistry,
     hostLink,
     idGenerator,
   });

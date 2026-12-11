@@ -119,8 +119,6 @@ describe('sidebar chat search', () => {
     useUiStore.getState().setSearchQuery('');
     useUiStore.getState().setSearchFullText(false);
     useUiStore.getState().setAttentionOnly(false);
-    useUiStore.getState().setArchivedOpen(false);
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
     search = vi.spyOn(api, 'searchChats');
   });
 
@@ -146,16 +144,6 @@ describe('sidebar chat search', () => {
     // Not inside the scrolling band, so it never scrolls away.
     expect(screen.getByTestId('sb-scroll')).not.toContainElement(field);
     expect(document.querySelectorAll('[data-search-input]')).toHaveLength(1);
-  });
-
-  it('the archived section no longer carries a search field of its own', () => {
-    useChatStore.getState().hydrate([chat({ chatId: 'arc', status: 'archived', name: 'old one' })]);
-    renderSidebar();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    expect(screen.queryByTestId('archived-search')).toBeNull();
-    expect(screen.queryByTestId('archived-no-results')).toBeNull();
-    expect(screen.getByTestId('archived-section').querySelector('input')).toBeNull();
-    expect(screen.getByTestId('chat-row-arc')).toBeInTheDocument();
   });
 
   it('a one-character query leaves the normal list alone and sends nothing', async () => {
@@ -330,7 +318,6 @@ describe('sidebar chat search', () => {
           lastSeenAt: null,
           host: { hostName: 'Mac' } as never,
           accounts: {},
-          claudeSettings: null,
           folders: null,
         },
       },

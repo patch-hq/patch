@@ -1,0 +1,207 @@
+.chat-main {
+  flex: 1;
+  /* Anchors the terminal drawer + its toggle to the panel's bottom-right. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* `.pane-content` (spec/14 § Panes and tabs) is a COLUMN flex container, so
+     this `flex: 1` now sizes along a VERTICAL main axis there — without an
+     explicit `min-height`, a flex item defaults to `min-height: auto`
+     (its content's own height) on its main axis, so `.chat-stream`'s 40
+     messages grew this box to fit all of them instead of being clipped to
+     the available height, and the internal `overflow-y: auto` had nothing
+     left to scroll. Harmless where this sits directly in `.three-col` (a ROW
+     container, where height instead comes from cross-axis `align-items:
+     stretch`), so one rule covers both parents. */
+  min-height: 0;
+  /* Right/content panel is white (spec/14 § Palette — the user's UX pass). */
+  background: var(--bg-elevated);
+  /* Contain internal layout so the message list doesn't re-lay-out the sidebar
+     (and vice-versa) on every window-resize frame. */
+  contain: layout;
+}
+/* Whole-chat drag-and-drop (spec/14 § Composer — dropping a file anywhere over
+   the panel attaches it, not just onto the composer strip; Todoist
+   6hfg48wcWx2j7vxc). Same treatment as `.composer.composer-drag-active` /
+   `.composer-drop-hint` below, scaled to the whole panel — the composer's own
+   overlay still takes over once the pointer is directly over it (its handlers
+   stop this one from firing, see Composer.tsx). */
+.chat-main.chat-drag-active {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  /* The web panel is a native view above the page: stop at its edge so the
+     modal is centred in what is visible, not half hidden under the panel. */
+  right: var(--panel-inset, 0px);
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+}
+.modal-card {
+  position: relative;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  width: 90%;
+  max-width: 420px;
+  box-shadow: var(--shadow-lg);
+}
+.modal-title {
+  margin: 0 0 10px;
+  font-size: var(--text-lg);
+  color: var(--ink);
+}
+.modal-message {
+  margin: 0 0 20px;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.cheat-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cheat-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+}
+.cheat-sheet-card {
+  position: relative;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  max-width: 720px;
+  width: 90%;
+  max-height: 80vh;
+  overflow: auto;
+  box-shadow: var(--shadow-lg);
+}
+.cheat-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.cheat-sheet-head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.cheat-sheet-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: var(--ink-3);
+  line-height: 1;
+}
+.cheat-sheet-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-min);
+}
+.cheat-sheet-table th,
+.cheat-sheet-table td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--table-border);
+}
+.cheat-sheet-table .kbd {
+  font-family: var(--font-mono);
+  color: var(--accent-strong);
+  white-space: nowrap;
+}
+.cheat-sheet-trouble {
+  margin-top: 20px;
+  font-size: var(--text-min);
+}
+.cheat-sheet-trouble h3 {
+  margin: 0 0 8px;
+  font-size: var(--text-md);
+}
+.cheat-sheet-trouble h4 {
+  margin: 0 0 6px;
+  font-size: var(--text-min);
+}
+.cheat-sheet-trouble ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-3);
+}
+.cheat-sheet-trouble code {
+  font-family: var(--font-mono);
+}
+.cheat-sheet-table .scope {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+
+/* Matches the confirm modal's card; the input is the only extra affordance. */
+/* Move chat (spec/04 § Moving a chat to another host) */
+.move-chat-from {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.move-chat-hosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.move-chat-host {
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.move-chat-host.is-selected {
+  border-color: var(--accent);
+  background: transparent;
+}
+.move-chat-host:disabled {
+  cursor: default;
+  color: var(--ink-3);
+}
+.move-chat-error {
+  margin: 0 0 12px;
+  color: var(--danger);
+  font-size: var(--text-min);
+}
+
+.prompt-modal-input {
+  width: 100%;
+  margin: 4px 0 12px;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}

@@ -77,6 +77,20 @@ export function GoalDetail({ row, goal }: { row: ChatRow; goal: string }): React
       merged.then.length === 0 && merged.remindEvery === null && merged.checkInEvery === null;
     void writeGoal(row.chatId, next, empty ? {} : merged);
   };
+  const editor = (
+    <View style={{ flexDirection: 'row' }}>
+      <InlineEditText
+        testID="goal-bar-text"
+        editLabel="Edit goal"
+        placeholder="Tap to write a goal"
+        value={goal}
+        onCommit={(next) => write(next, {})}
+        textStyle={textStyle}
+      />
+    </View>
+  );
+  // The plan hangs off a goal; with none yet there is only the text to write.
+  if (goal === '') return editor;
   return (
     <View style={{ gap: space.sm }}>
       {goalPausedByStop(row.chatStatus) ? (
@@ -84,15 +98,7 @@ export function GoalDetail({ row, goal }: { row: ChatRow; goal: string }): React
           {GOAL_PAUSED_BY_STOP_TEXT}
         </Text>
       ) : null}
-      <View style={{ flexDirection: 'row' }}>
-        <InlineEditText
-          testID="goal-bar-text"
-          editLabel="Edit goal"
-          value={goal}
-          onCommit={(next) => write(next, {})}
-          textStyle={textStyle}
-        />
-      </View>
+      {editor}
       {plan.then.map((g, i) => (
         <View
           key={`${i}-${g}`}

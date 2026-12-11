@@ -24,9 +24,10 @@ import { updateSourceProblem } from '../../lib/updateSource';
 import { usePresenceStore, type HostPresence, hostNameOf } from '../../stores/presenceStore';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
-import { sortedHosts } from './HostSwitcher';
+import { sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { ErrorLine, Row, RowValue, SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
+import { ErrorLine, RowValue, SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
+import { Row } from '../ui/Row';
 import { patchShared } from './sharedWrite';
 import * as Clipboard from 'expo-clipboard';
 import {

@@ -1,0 +1,130 @@
+/* Settings → Server → Move (spec/14 § Server). */
+.srv-pick {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  cursor: pointer;
+  border-top: 1px solid var(--line);
+}
+.srv-pick:first-child {
+  border-top: 0;
+}
+.srv-pick input {
+  margin: 4px 0 0;
+  accent-color: var(--accent);
+}
+.srv-pick.on {
+  background: var(--accent-tint);
+}
+.srv-pick.off {
+  opacity: 0.55;
+  cursor: default;
+}
+.srv-pick .t {
+  display: block;
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+.srv-pick .s {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.srv-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.srv-steps {
+  list-style: none;
+  margin: 0;
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+.srv-steps li {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+.srv-steps li.done,
+.srv-steps li.active {
+  color: var(--ink);
+}
+.srv-steps li.failed {
+  color: var(--danger);
+}
+.srv-steps .n {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.srv-tick,
+.srv-pend,
+.srv-spin {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.srv-tick {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.srv-tick.failed {
+  background: var(--danger);
+}
+.srv-pend {
+  border: 2px solid var(--line);
+}
+.srv-spin {
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: srv-spin 0.8s linear infinite;
+}
+@keyframes srv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.srv-bar {
+  height: 6px;
+  margin: 0 16px 16px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.srv-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.srv-block {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+.srv-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.srv-state {
+  padding: 14px 16px;
+  font-size: var(--text-sm);
+}
+@media (max-width: 760px) {
+  .srv-actions .btn {
+    flex: 1;
+  }
+}

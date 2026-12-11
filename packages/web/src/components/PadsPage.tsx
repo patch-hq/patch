@@ -82,7 +82,7 @@ export function PadsPage(): JSX.Element {
         Failed to load pads: {error}
         <button
           type="button"
-          className="secondary-btn"
+          className="btn btn-lg"
           onClick={() => void usePadsStore.getState().refresh()}
         >
           Retry
@@ -96,7 +96,7 @@ export function PadsPage(): JSX.Element {
       <header className="route-head">
         <button
           type="button"
-          className="primary-btn pads-new"
+          className="btn btn-lg btn-primary pads-new"
           data-testid="pads-new"
           onClick={() => openRef({ kind: 'newPad' })}
         >

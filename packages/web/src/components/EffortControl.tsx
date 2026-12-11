@@ -11,6 +11,8 @@
 // `Default` row that clears the override.
 
 import { useEffect, useRef, useState, type JSX } from 'react';
+import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
+import { usePendingConfirm } from '../lib/usePendingConfirm.js';
 import { createPortal } from 'react-dom';
 import { Brain } from 'lucide-react';
 import type { EffortLevel } from '@patch/wire';
@@ -33,9 +35,6 @@ const EFFORT_LABELS: Record<EffortLevel, string> = {
   max: 'Max',
 };
 
-/** Same reasoning as `ChatModelControl`'s own timeout. */
-const EFFORT_CONFIRM_TIMEOUT_MS = 8000;
-
 export function EffortControl({ chatId }: { chatId: string }): JSX.Element | null {
   const row = useChatStore((s) => s.chats[chatId]);
   if (!row?.model || !modelSupportsEffort(row.model)) return null;
@@ -49,30 +48,18 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
     (s.hosts[row.hostId]?.host?.hostName ?? row.hostId).trim(),
   );
   const [open, setOpen] = useState(false);
-  // spec/04 § Effort — held as PENDING until the host confirms it on
-  // `chat.state`, the same reasoning as the model control's own pending state.
-  // `false` means "no pending change"; the chosen value is read off
-  // `pendingEffort.value` so a pending `null` (clearing to Default) is
-  // distinguishable from no pending change at all.
-  const [pending, setPending] = useState<{ value: EffortLevel | null } | false>(false);
+  // spec/04 § Effort — held as pending until the host confirms it on `chat.state`.
+  const pending = usePendingConfirm<EffortLevel | null>({
+    settled: (value) => row.effort === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => pushError(errorCopy.title('effortNotSwitched'), { detail: hostLabel }),
+  });
   const anchorRef = useRef<HTMLDivElement | null>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const placement = usePopupPlacement(anchorRef, open);
   useDismissOnClickOff(open, [anchorRef, popupRef], () => setOpen(false));
 
-  useEffect(() => {
-    if (pending !== false && row.effort === pending.value) setPending(false);
-  }, [pending, row.effort]);
-  useEffect(() => {
-    if (pending === false) return;
-    const t = setTimeout(() => {
-      setPending(false);
-      pushError(errorCopy.title('effortNotSwitched'), { detail: hostLabel });
-    }, EFFORT_CONFIRM_TIMEOUT_MS);
-    return () => clearTimeout(t);
-  }, [pending, hostLabel, pushError]);
-
-  const current = pending !== false ? pending.value : row.effort;
+  const current = pending.shown(row.effort);
 
   function choose(effort: EffortLevel | null): void {
     setOpen(false);
@@ -81,7 +68,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
     // host has acknowledged the first must still send, even though the store
     // has not moved off the original value yet.
     if (effort === current) return;
-    setPending({ value: effort });
+    pending.request(effort);
     getActiveWs()?.send({ type: 'chat.effort_request', chatId: row.chatId, effort });
   }
 
@@ -119,7 +106,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
     <div className="model-picker as-crumb" ref={anchorRef}>
       <button
         type="button"
-        className={`model-pill as-crumb has-icon ${pending !== false ? 'is-pending' : ''}`}
+        className={`model-pill as-crumb has-icon ${pending.pending ? 'is-pending' : ''}`}
         data-testid="chat-effort"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -146,7 +133,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
         createPortal(
           <div
             ref={popupRef}
-            className={`model-popup place-${placement.direction} is-portalled`}
+            className={`menu model-popup place-${placement.direction} is-portalled`}
             style={
               placement.direction === 'down'
                 ? {
@@ -182,7 +169,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
               <li>
                 <button
                   type="button"
-                  className={`model-option ${current === null ? 'selected' : ''}`}
+                  className={`menu-item model-option ${current === null ? 'selected' : ''}`}
                   data-testid="effort-option-default"
                   role="option"
                   aria-selected={current === null}
@@ -203,7 +190,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
                 <li key={level}>
                   <button
                     type="button"
-                    className={`model-option ${level === current ? 'selected' : ''}`}
+                    className={`menu-item model-option ${level === current ? 'selected' : ''}`}
                     data-testid={`effort-option-${level}`}
                     role="option"
                     aria-selected={level === current}

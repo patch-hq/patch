@@ -11,10 +11,9 @@
 // part of the next selector, silently merging blocks together.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss } from '../styles/readAppCss.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCss();
 
 describe('global scrollbar styling', () => {
   it('sets a thin, theme-coloured scrollbar for Firefox', () => {
@@ -38,7 +37,7 @@ describe('global scrollbar styling', () => {
 
   it('the WebKit thumb has no border and a themed, rounded fill', () => {
     expect(css).toMatch(
-      /\*::-webkit-scrollbar-thumb\s*\{\s*\n\s*background-color:\s*var\(--ink-faint\);\s*\n\s*border:\s*none;\s*\n\s*border-radius:\s*999px;/,
+      /\*::-webkit-scrollbar-thumb\s*\{\s*\n\s*background-color:\s*var\(--ink-faint\);\s*\n\s*border:\s*none;\s*\n\s*border-radius:\s*var\(--radius-pill\);/,
     );
   });
 

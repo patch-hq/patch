@@ -109,11 +109,11 @@ describe('chat-detail — permission mode padlock', () => {
   });
 
   it.each([
-    ['default', 'ShieldCheck'],
-    ['acceptEdits', 'ShieldEllipsis'],
-    ['plan', 'ShieldQuestion'],
-    ['auto', 'ShieldAlert'],
-    ['bypassPermissions', 'ShieldOff'],
+    ['default', 'Lock'],
+    ['acceptEdits', 'FilePen'],
+    ['plan', 'ClipboardList'],
+    ['auto', 'Sparkles'],
+    ['bypassPermissions', 'LockOpen'],
   ] as const)('mode %s draws the %s icon', (mode, icon) => {
     const r = render(mode);
     expect(padlockIcon(r.root).props['name']).toBe(icon);

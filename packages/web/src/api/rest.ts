@@ -22,10 +22,12 @@ import type {
   SharedSettings,
   BedrockRegionPrefix,
   TodoItem,
-  ToolLogEntry,
   ManagerFinishedStatus,
   ServerInfo,
+  ServerMovePreflight,
+  ServerMoveRecord,
 } from '@patch/wire';
+import type { MemoryDetail, MemoryList } from '@patch/wire';
 import type { GoalPlan } from '../stores/types.js';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
@@ -78,7 +80,7 @@ export interface ChatSummaryRow {
   hostId: string;
   folder: string;
   permissionMode: PermissionMode;
-  status: 'active' | 'archived' | 'errored';
+  status: 'active' | 'archived' | 'errored' | 'deleted';
   pinned: boolean;
   pinnedAt: number | null;
   /** A special thread turned off (spec/06 § Disabled). `false` for ordinary chats. */
@@ -93,6 +95,11 @@ export interface ChatSummaryRow {
   lastUserActivity?: number;
   /** ms epoch the chat was created; an older server omits it. */
   createdAt?: number;
+  /** ms epoch the server saw the chat become archived or deleted (spec/04 § Chat query). */
+  archivedAt?: number;
+  deletedAt?: number;
+  /** User and assistant messages in the server's record; absent when it holds none. */
+  messageCount?: number;
   /** The job whose `spawn` action created this chat, or null (spec/08 § Action). */
   jobId: string | null;
   /**
@@ -148,32 +155,6 @@ export class ApiError extends Error {
 
 interface RequestInit2 extends Omit<RequestInit, 'body'> {
   body?: unknown;
-}
-
-/**
- * Page size + cursor for a sidebar lifecycle list (spec/14 § Sidebar item 6:
- * "load a limited number... then load more on scroll"; spec/04 § Chat index
- * paging). Omitted `limit` fetches the whole list in one call, as every caller
- * did before pagination — only the Sidebar/LifecycleRoute sections pass one.
- * `cursor` is the previous page's `nextCursor`, opaque to the client.
- */
-export interface LifecyclePageOpts {
-  limit?: number;
-  cursor?: string;
-}
-
-/** A lifecycle list response: the page's rows, plus the next page's cursor (`null` once nothing is left). */
-export interface LifecycleListResponse {
-  chats: Array<unknown>;
-  nextCursor: string | null;
-}
-
-function pageParams(opts: LifecyclePageOpts): string {
-  const params = new URLSearchParams();
-  if (opts.limit !== undefined) params.set('limit', String(opts.limit));
-  if (opts.cursor !== undefined) params.set('cursor', opts.cursor);
-  const s = params.toString();
-  return s === '' ? '' : `&${s}`;
 }
 
 const HOOK_CHECK_TIMEOUT_MS = 20_000;
@@ -510,6 +491,15 @@ export const api = {
   // Validated at the boundary: a partial report must reach the panel's error state,
   // not render as "all layers agree".
   server: () => request<ServerInfo>('/api/server'),
+  serverMovePreflight: () => request<ServerMovePreflight>('/api/server-move/preflight'),
+  serverMoveStart: (targetHostId: string, confirmLargeCopy: boolean) =>
+    request<{ move: ServerMoveRecord }>('/api/server-move', {
+      method: 'POST',
+      body: { targetHostId, ...(confirmLargeCopy ? { confirmLargeCopy } : {}) },
+    }),
+  serverMoveCancel: () =>
+    request<{ move: ServerMoveRecord }>('/api/server-move/cancel', { method: 'POST' }),
+  serverMoveConfirm: () => request<{ ok: true }>('/api/server-move/confirm', { method: 'POST' }),
   version: async () => assertVersionReport(await request<unknown>('/api/version')),
   setReleaseChannel: (channel: 'stable' | 'dev') =>
     request<{ channel: 'stable' | 'dev' }>('/api/release-channel', {
@@ -562,28 +552,7 @@ export const api = {
     request<{ ok: true }>(`/api/chats/${chatId}`, { method: 'DELETE' }),
   restoreChat: (chatId: string) =>
     request<{ ok: true }>(`/api/chats/${chatId}/restore`, { method: 'POST' }),
-  listChatsDeleted: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?deleted=only${pageParams(opts)}`),
-  // spec/04 § Snooze — the sidebar's Snoozed section. Snoozed chats are absent
-  // from the default active snapshot, so the section loads them on expand.
-  listChatsSnoozed: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?snoozed=only${pageParams(opts)}`),
-  // spec/04 § Hidden — the sidebar's Hidden section. Hidden chats are absent
-  // from the default active snapshot, so the section loads them on expand.
-  // Paged most-recent-first (the server default): the section draws working
-  // chats first, then settled ones newest-first, so page one must hold the
-  // chats drawn at the top — oldest-first paging filled it with the stalest
-  // runs and left the recent ones unloaded until scrolled to.
-  listChatsHidden: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?hidden=only${pageParams(opts)}`),
   listChats: () => request<{ chats: ChatSummaryRow[] }>('/api/chats'),
-  // `archived=only`, not `archived=include`: the section only ever draws the
-  // `status === 'archived'` rows (`web/src/lib/chatGroups.ts`), and the
-  // cold-start `GET /api/chats` already holds every active chat — paging a
-  // merged active+archived list by recency would mean a page of mostly-active
-  // rows could show no archived chats at all until several scroll-loads in.
-  listChatsArchived: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?archived=only${pageParams(opts)}`),
   // Global chat search (spec/03 § Chat search): names and full transcript text
   // across every chat on every host. The caller trims and enforces
   // CHAT_SEARCH_MIN_QUERY first — the server answers a shorter query with 400.
@@ -630,11 +599,6 @@ export const api = {
     request<{ folders: Array<{ folder: string; hostId: string; lastUpdated: number }> }>(
       '/api/chats/folders',
     ),
-  // spec/14 § Sidebar — Automations: every spawn-fired chat, wherever else it
-  // also sits (active/archived/snoozed) — an additional view, not a mover.
-  // `order=asc`: same FIFO-oldest-first pagination rationale as Hidden above.
-  listChatsAutomations: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?automations=only&order=asc${pageParams(opts)}`),
   // Section counts (spec/04 § Section counts) — the size of each collapsed
   // lifecycle section, carrying no rows. Deliberately not derived from the
   // list calls above: those are exactly the unbounded fetches a collapsed
@@ -665,19 +629,6 @@ export const api = {
     request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/stop`, {
       method: 'POST',
     }),
-  /** Settings → Activity — "things agents did" (spec/06 § Cross-chat toolset). */
-  toolLog: (params: { since: number; until: number; cursor?: number; limit?: number }) => {
-    const qs = new URLSearchParams();
-    qs.set('since', String(params.since));
-    qs.set('until', String(params.until));
-    if (params.cursor !== undefined) qs.set('cursor', String(params.cursor));
-    if (params.limit !== undefined) qs.set('limit', String(params.limit));
-    return request<{
-      entries: (ToolLogEntry & { hostId: string })[];
-      truncated: boolean;
-      nextCursor?: number;
-    }>(`/api/tool-log?${qs.toString()}`);
-  },
   /** Settings → Providers: the `limit` chats that used the most tokens this calendar month. */
   listHooks: () => request<{ hooks: Hook[] }>('/api/hooks'),
   getHook: (id: string) => request<Hook>(`/api/hooks/${id}`),
@@ -841,8 +792,12 @@ export const api = {
       body: { hostId, folder },
     }),
   // spec/04 § Chat query — one page of the chats a query selects; `limit: 0` is the count.
-  queryChats: (req: ChatQueryRequest) =>
-    request<ChatQueryResponse<ChatSummaryRow>>('/api/chats/query', { method: 'POST', body: req }),
+  queryChats: (req: ChatQueryRequest, signal?: AbortSignal) =>
+    request<ChatQueryResponse<ChatSummaryRow>>('/api/chats/query', {
+      method: 'POST',
+      body: req,
+      ...(signal !== undefined ? { signal } : {}),
+    }),
   // spec/04 § Bulk actions — a refused `expectedTotal` is an ApiError 409 whose body carries the current `total`.
   bulkChats: (req: BulkRequest) =>
     request<BulkResponse>('/api/chats/bulk', { method: 'POST', body: req }),
@@ -1284,6 +1239,25 @@ export const api = {
     ),
   mcpOAuthSignOut: (url: string) =>
     request<SharedState>(`/api/mcp-oauth?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
+  /** Save the bearer token of a remote MCP server; write-only, shared by every host. */
+  setMcpToken: (url: string, value: string) =>
+    request<SharedState>('/api/mcp-token', { method: 'PUT', body: { url, value } }),
+  clearMcpToken: (url: string) =>
+    request<SharedState>(`/api/mcp-token?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
+  memories: (query: { scope?: string; type?: string; q?: string; offset?: number }) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query))
+      if (v !== undefined && v !== '') params.set(k, String(v));
+    return request<MemoryList>(`/api/memories?${params}`);
+  },
+  memory: (id: string) => request<MemoryDetail>(`/api/memories/${encodeURIComponent(id)}`),
+  editMemory: (id: string, body: string) =>
+    request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { body },
+    }),
+  deleteMemory: (id: string) =>
+    request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   chatgptSignInCancel: (signInId: string) =>
     request<{ ok: true }>(`/api/accounts/codex/signin/${encodeURIComponent(signInId)}`, {
       method: 'DELETE',
@@ -1335,18 +1309,6 @@ export const api = {
     request<{ ok: true; hosts: AuthOkHost[] }>(`/api/hosts/${encodeURIComponent(hostId)}`, {
       method: 'DELETE',
     }),
-  // The account's secrets (spec/15 § Settings tab — Secrets). The host owns
-  // the store and injects the values into chats; the server serves its
-  // published mirror and round-trips writes to the host (PUT upserts one,
-  // DELETE removes one; 504 `daemon_timeout` when the host does not answer).
-  listSecrets: () => request<{ secrets: Array<{ key: string; value: string }> }>('/api/secrets'),
-  setSecret: (key: string, value: string) =>
-    request<{ ok: true }>(`/api/secrets/${encodeURIComponent(key)}`, {
-      method: 'PUT',
-      body: { value },
-    }),
-  deleteSecret: (key: string) =>
-    request<{ ok: true }>(`/api/secrets/${encodeURIComponent(key)}`, { method: 'DELETE' }),
   // PUT /api/auth/folders — replace the account's configured launch-folder list.
   setProjectFolders: (folders: string[]) =>
     request<{ folders: string[] }>('/api/auth/folders', {

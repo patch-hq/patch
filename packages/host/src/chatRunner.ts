@@ -230,7 +230,6 @@ export class Daemon implements ChatContext {
       now: options.now ?? (() => Date.now()),
       generateChatId: options.generateChatId ?? (() => ulid()),
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
-      secrets: options.secrets ?? (() => undefined),
       sharedMcp:
         options.sharedMcp ?? (options.sdkBackendKind === 'real' ? new SharedMcpPool() : undefined),
     };
@@ -456,8 +455,8 @@ export class Daemon implements ChatContext {
     if (pool) await pool.listen();
     return servers.map((s): ExtraMcpServer => {
       if ('url' in s) {
-        // A remote server is reached directly, with its token read from Secrets now.
-        const headers = mcpHttpHeaders(s, this.opts.secrets);
+        // A remote server is reached directly, with its account token read now.
+        const headers = mcpHttpHeaders(s);
         return {
           name: s.name,
           url: s.url,
@@ -818,8 +817,8 @@ export class Daemon implements ChatContext {
 
   /**
    * Run one turn. Starting a turn takes several steps after the chat has been
-   * marked as running (the session is made ready, remote MCP tokens are read
-   * from Secrets, the shared MCP pool is listened on) and any of them can
+   * marked as running (the session is made ready, remote MCP tokens are read,
+   * the shared MCP pool is listened on) and any of them can
    * throw. A throw there must fail the turn in the chat and give the chat
    * back: left alone it keeps the abort handle registered and the turn open,
    * and every later message is refused as "already running" until the host

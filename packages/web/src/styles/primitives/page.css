@@ -1,0 +1,79 @@
+.route-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: var(--page-head-height);
+  box-sizing: border-box;
+  /* `space-between` alone leaves NO minimum separation: a long title (e.g.
+     "Edit · Patch Updates (Todoist adds + moves…)") grows until it butts
+     straight into the back button. The gap is the floor between them. */
+  gap: 16px;
+  /* Fixed-height row with no block padding: a taller control (search box,
+     selects) must not push the centre-line, and with it Back / Forward, down. */
+  padding: 0 28px;
+  height: var(--page-head-height);
+  border-bottom: 1px solid var(--line);
+}
+.route-head h1 {
+  margin: 0;
+  font-size: 24px;
+}
+/* Groups the Back/Forward history controls with the page title as one zone,
+   so `.route-head`'s own `space-between` treats them as a single flex-start
+   item instead of spreading the arrows away from the title they sit next to. */
+.route-head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+/* Desktop shell: a window opened onto one of these pages has no title bar, so
+   the head is its top row — it drags the window, clears the traffic lights, and
+   punches its controls back out (the title and the gaps stay draggable). */
+.overlay-titlebar .route-head,
+.overlay-titlebar .job-editor .route-head {
+  padding-left: var(--overlay-titlebar-inset);
+  -webkit-app-region: drag;
+}
+/* A window with its sidebar hidden (how every new window boots) floats the
+   expand chevron over the head's top-left, just right of the lights — on these
+   pages that is exactly where Back / Forward sit. Step the head past it, as
+   `.chat-head` does. */
+.overlay-titlebar .three-col.sidebar-collapsed .route-head,
+.overlay-titlebar .three-col.sidebar-collapsed .job-editor .route-head {
+  padding-left: calc(var(--overlay-titlebar-inset) + 36px);
+}
+.overlay-titlebar .route-head button,
+.overlay-titlebar .route-head a,
+.overlay-titlebar .route-head input,
+.overlay-titlebar .route-head select {
+  -webkit-app-region: no-drag;
+}
+
+/* Inline empty/placeholder text (list "No jobs yet", "No folders configured")
+   — small, flush-left padding so it aligns with surrounding content instead of
+   floating in from a 16px indent. The full-page `main.empty-state` below sets
+   its own centred layout. */
+.empty,
+.empty-hint {
+  padding: 8px 2px;
+  color: var(--ink-3);
+}
+
+.route-error {
+  padding: 28px;
+  color: var(--voice);
+}
+/* The Retry beside a route's load error — set apart from the message rather
+   than running straight on from it ("HTTP 500Retry"). */
+.route-error .btn {
+  margin-left: 12px;
+}
+
+@media (max-width: 640px) {
+  .route-head {
+    height: auto;
+    min-height: var(--page-head-height);
+    padding-block: 12px;
+  }
+}

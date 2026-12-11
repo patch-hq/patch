@@ -11,12 +11,13 @@
 import { useMemo } from 'react';
 import {
   ACCOUNT_PROVIDERS,
+  accountRows,
   bedrockAtCap,
   providerForModel,
   rateLimitWindowBlocks,
+  type AccountUsageRow,
   type ProviderId,
 } from '@patch/wire';
-import { accountRows, type AccountUsageRow } from '../components/UsagePopover.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { formatResetLocal, isBlocked } from './usage.js';

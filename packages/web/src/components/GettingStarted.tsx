@@ -122,7 +122,7 @@ function GettingStartedBody(): JSX.Element | null {
                   <span>Getting started</span>
                   <button
                     type="button"
-                    className="set-btn ghost"
+                    className="btn btn-ghost"
                     data-testid="getting-started-hide-for-good"
                     onClick={hide}
                   >
@@ -194,7 +194,7 @@ function GuideStepRow({
       </span>
       {done ? null : (
         <span className="gs-row-actions">
-          <button type="button" className="set-btn" data-testid={`guide-go-${id}`} onClick={go}>
+          <button type="button" className="btn" data-testid={`guide-go-${id}`} onClick={go}>
             {action}
           </button>
           <button

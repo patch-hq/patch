@@ -171,3 +171,14 @@ export async function snoozeWithGoal(
   }
   await runSnooze(deps, { targets: [row], until: SNOOZE_UNTIL_COMPLETE, name, scope: 'chat' });
 }
+
+/** "Snooze until done" from a menu: at once, or on the sheet's goal step for a chat with nothing to wait on. */
+export function snoozeUntilDone(
+  deps: SnoozeDeps,
+  row: SnoozeRow,
+  name: string,
+  askGoal: () => void,
+): void {
+  if (needsGoal(row)) askGoal();
+  else void runSnooze(deps, { targets: [row], until: SNOOZE_UNTIL_COMPLETE, name, scope: 'chat' });
+}

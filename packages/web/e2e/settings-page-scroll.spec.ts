@@ -25,7 +25,7 @@ test.describe('Settings page scrolling — desktop', () => {
 
   test.beforeEach(async ({ page }) => {
     await stubSettingsApi(page);
-    await page.goto(settingsUrl('agent'));
+    await page.goto(settingsUrl('provider-settings'));
     await expect(page.getByTestId('harness-config')).toBeVisible();
   });
 
@@ -93,7 +93,7 @@ test.describe('Settings page scrolling — desktop', () => {
     expect(gap.over).toBeLessThanOrEqual(gap.pad + 30);
   });
 
-  for (const p of ['providers', 'agent', 'mcp', 'memories', 'manager']) {
+  for (const p of ['providers', 'agent', 'mcp', 'memories', 'manager', 'provider-settings']) {
     test(`${p}: a switch's hidden input is contained by the switch, not by the shell`, async ({
       page,
     }) => {
@@ -131,7 +131,7 @@ test.describe('Settings page scrolling — phone', () => {
 
   test('the window never scrolls; the settings route is the one scroller', async ({ page }) => {
     await stubSettingsApi(page);
-    await page.goto(settingsUrl('agent'));
+    await page.goto(settingsUrl('provider-settings'));
     await expect(page.getByTestId('harness-config')).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 5000));
     await page.waitForTimeout(150);

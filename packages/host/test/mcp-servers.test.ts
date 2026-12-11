@@ -1,54 +1,12 @@
-// Settings → MCP (mcpServers.ts): the per-host MCP server list, the seed a host
-// that predates it gets, and the legacy Browser tools toggle's reading of it.
+// Settings → Tools (mcpServers.ts): the account's MCP server list as a chat receives it.
 
 import { describe, expect, it } from 'vitest';
-import { McpServerList } from '@patch/wire';
-import {
-  browserToolsEnabledOf,
-  enabledMcpServers,
-  mcpAppServers,
-  seedMcpServers,
-  withBrowserToolsEnabled,
-} from '../src/mcpServers.js';
+import { enabledMcpServers, mcpAppServers } from '../src/mcpServers.js';
 import { codexDisabledMcpTools, codexMcpServers } from '../src/codexBackend.js';
 import { buildSdkEnv } from '../src/sdkBackend.js';
 
-describe('seedMcpServers', () => {
-  it('is the pair the retired toggle wired, enabled as the toggle was, and a valid list', () => {
-    for (const enabled of [true, false]) {
-      const seed = seedMcpServers(enabled);
-      expect(seed.map((s) => [s.name, s.command, s.args, s.enabled])).toEqual([
-        ['playwright', 'npx', ['@playwright/mcp@0.0.83', '--headless'], enabled],
-        ['chrome-devtools', 'npx', ['-y', 'chrome-devtools-mcp@1.10.1', '--headless'], enabled],
-      ]);
-      expect(McpServerList.safeParse(seed).success).toBe(true);
-    }
-  });
-});
-
-describe('the legacy Browser tools toggle over the list', () => {
+describe('enabledMcpServers', () => {
   const other = { name: 'mine', command: 'x', args: [], env: {}, enabled: true };
-
-  it('reads true only when both browser servers are present and enabled', () => {
-    expect(browserToolsEnabledOf(seedMcpServers(true))).toBe(true);
-    expect(browserToolsEnabledOf(seedMcpServers(false))).toBe(false);
-    const [playwright] = seedMcpServers(true);
-    expect(browserToolsEnabledOf([playwright!, other])).toBe(false);
-    expect(browserToolsEnabledOf([])).toBe(false);
-  });
-
-  it('flips only the browser servers still in the list, and brings back none the user removed', () => {
-    const [playwright] = seedMcpServers(false);
-    const flipped = withBrowserToolsEnabled([other, playwright!], true);
-    expect(flipped.map((s) => [s.name, s.enabled])).toEqual([
-      ['mine', true],
-      ['playwright', true],
-    ]);
-    expect(withBrowserToolsEnabled(flipped, false).map((s) => [s.name, s.enabled])).toEqual([
-      ['mine', true],
-      ['playwright', false],
-    ]);
-  });
 
   it('a chat gets only the enabled entries, in list order', () => {
     const list = [

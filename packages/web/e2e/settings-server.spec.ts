@@ -2,20 +2,20 @@ import { test, expect } from '@playwright/test';
 import { SERVER_INFO, settingsUrl, stubSettingsApi } from './settingsHarness.js';
 
 // spec/14 § Server: Settings → Server names the machine holding the chats, the
-// server's version and the size of its records; Move is not yet available.
+// server's version and the size of its records;.
 
 test.describe('Settings → Server', () => {
   test.beforeEach(async ({ page }) => {
     await stubSettingsApi(page);
   });
 
-  test('shows the machine, version, chat records and a disabled Move', async ({ page }) => {
+  test('shows the machine, version, chat records and a Move button', async ({ page }) => {
     await page.goto(settingsUrl('server'));
     await expect(page.getByTestId('server-machine')).toContainText('Mac mini');
     await expect(page.getByTestId('server-version')).toContainText(SERVER_INFO.version);
     await expect(page.getByTestId('server-data')).toContainText('1.2 GB');
     await expect(page.getByTestId('server-data')).toContainText(SERVER_INFO.dataDir);
-    await expect(page.getByRole('button', { name: 'Move' })).toBeDisabled();
+    await expect(page.getByTestId('server-move-open')).toBeEnabled();
   });
 
   test('states the version, the same at phone width', async ({ page }) => {

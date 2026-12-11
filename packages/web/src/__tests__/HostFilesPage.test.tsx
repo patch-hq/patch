@@ -76,7 +76,6 @@ function seedHost(
         lastSeenAt: Date.now(),
         host: { hostName: opts.hostName ?? hostId, platform: 'linux' } as HostPresence['host'],
         accounts: {},
-        claudeSettings: null,
         folders: { roots: opts.roots ?? [], recent: [] },
       },
     },

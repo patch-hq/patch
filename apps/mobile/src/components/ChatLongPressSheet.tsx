@@ -36,12 +36,18 @@ import {
 } from 'lucide-react-native';
 import { create } from 'zustand';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isReservedSpecialThread, errorCopy } from '@patch/wire';
+import {
+  isReservedSpecialThread,
+  errorCopy,
+  snoozeUntilDone as snoozeUntilDoneWith,
+} from '@patch/wire';
 import type { ChatRow as ChatRowT } from '../stores/types';
 import { isHidden, isSnoozed } from '../stores/types';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import { startVoiceNote } from '../lib/voiceNote';
+import { deriveChatTitle } from '../lib/labels';
+import { snoozeDeps } from '../lib/snoozeApply';
 import { showSnoozeSheet } from './SnoozeSheet';
 import { showTaskSheet } from './TaskSheets';
 import { useExperimental } from '../stores/settingsStore';
@@ -83,6 +89,13 @@ export function showChatLongPressSheet(row: ChatRowT): void {
 /** Open the Snooze sheet for a chat (spec/15 § Snooze sheet) — the row sheet's and the chat-detail kebab's "Snooze chat". */
 export function showChatSnoozeSheet(row: ChatRowT): void {
   showSnoozeSheet({ kind: 'chat', chatId: row.chatId });
+}
+
+/** "Snooze until done" from a menu: at once, or on the sheet's goal step for a chat with nothing to wait on. */
+export function snoozeUntilDone(row: ChatRowT): void {
+  snoozeUntilDoneWith(snoozeDeps(), row, deriveChatTitle(row), () =>
+    showSnoozeSheet({ kind: 'chat', chatId: row.chatId, step: 'goal' }),
+  );
 }
 
 /**
@@ -241,7 +254,7 @@ export function showHiddenChat(chatId: string): void {
  * list, and the host tells the agent it is now in hidden mode. Optimistic,
  * with an honest revert and a toast when the host refuses.
  */
-function hideChat(chatId: string): void {
+export function hideChat(chatId: string): void {
   useChatStore.getState().setHidden(chatId, true);
   void api.hideChat(chatId, true).catch((e: Error) => {
     useChatStore.getState().setHidden(chatId, false);

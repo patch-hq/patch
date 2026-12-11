@@ -142,7 +142,7 @@ export function PlacesMenu({
         Places
       </button>
       {open ? (
-        <div className="browse-places-menu" data-testid="browse-places-menu" role="menu">
+        <div className="menu browse-places-menu" data-testid="browse-places-menu" role="menu">
           {places.length === 0 ? (
             <div className="browse-places-empty" data-testid="browse-places-empty">
               Loading…
@@ -153,7 +153,7 @@ export function PlacesMenu({
                 key={p.path}
                 type="button"
                 role="menuitem"
-                className="browse-places-item"
+                className="menu-item browse-places-item"
                 data-testid={`browse-place-${p.label}`}
                 onClick={() => {
                   setOpen(false);

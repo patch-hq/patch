@@ -1,7 +1,7 @@
 // Composer — attachments (spec/15 § Composer — "Attachments (images + files)").
 // Attach buttons (camera, image picker, any-file picker), removable thumbnails,
 // and upload-on-send. Sending with attachments reacts at once: the composer
-// clears and stays usable while lib/sendQueue.ts uploads (the pending message,
+// clears and stays usable while lib/outbox.ts uploads (the pending message,
 // its `Uploading n/m` count and `Not uploaded` Retry/× are pinned end-to-end in
 // pendingUpload.integration.test.tsx).
 //

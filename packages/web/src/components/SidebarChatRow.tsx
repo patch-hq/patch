@@ -220,6 +220,12 @@ export const ChatRowView = memo(function ChatRowView({
   // The row's management actions. Each is a plain no-argument function so the
   // hover tool and the right-click menu item run exactly the same code — the
   // two affordances can never drift apart into two behaviours.
+  function runLifecycle(verb: 'restore' | 'unsnooze' | 'show', run: () => Promise<unknown>): void {
+    void run().catch((err) => {
+      useUiStore.getState().pushError(errorCopy.failed(verb), { detail: (err as Error).message });
+    });
+  }
+
   function applyArchive(): void {
     const next = !archived; // archived rows un-archive; active rows archive.
     if (next) leaveChats([row.chatId]);
@@ -265,15 +271,12 @@ export const ChatRowView = memo(function ChatRowView({
     applyPin();
   }
 
-  // E5: restore a soft-deleted chat back to the active list.
+  // The cold-storage actions below act through the server and let its answer
+  // move the row: the view the row is in asks again when chats move.
   function applyRestore(): void {
-    useChatStore.getState().patchRow(row.chatId, { status: 'active' });
-    void api.restoreChat(row.chatId).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { status: 'deleted' });
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('restore'), { detail: (err as Error).message });
-    });
+    runLifecycle('restore', () =>
+      api.bulkChats({ action: 'restore', target: { ids: [row.chatId] } }),
+    );
   }
 
   function handleRestore(e: ReactMouseEvent): void {
@@ -282,17 +285,9 @@ export const ChatRowView = memo(function ChatRowView({
     applyRestore();
   }
 
-  // spec/04 § Snooze: bring a snoozed chat back now. Optimistic clear + POST,
-  // reverting on failure (NO FALLBACK) — same shape as archive/pin/restore.
+  // spec/04 § Snooze: bring a snoozed chat back now.
   function applyUnsnooze(): void {
-    const was = row.snoozedUntil;
-    useChatStore.getState().patchRow(row.chatId, { snoozedUntil: null });
-    void api.snoozeChat(row.chatId, null).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { snoozedUntil: was });
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
-    });
+    runLifecycle('unsnooze', () => api.snoozeChat(row.chatId, null));
   }
 
   function handleUnsnooze(e: ReactMouseEvent): void {
@@ -302,14 +297,9 @@ export const ChatRowView = memo(function ChatRowView({
   }
 
   // spec/04 § Hidden: Unhide — move a hidden chat into the active list without
-  // sending anything. Optimistic clear + POST, reverting on failure (NO
-  // FALLBACK) — same shape as unsnooze.
+  // sending anything.
   function applyShow(): void {
-    useChatStore.getState().patchRow(row.chatId, { hidden: false });
-    void api.hideChat(row.chatId, false).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { hidden: true });
-      useUiStore.getState().pushError(errorCopy.failed('show'), { detail: (err as Error).message });
-    });
+    runLifecycle('show', () => api.bulkChats({ action: 'show', target: { ids: [row.chatId] } }));
   }
 
   function handleShow(e: ReactMouseEvent): void {

@@ -128,7 +128,7 @@ export function AccountPage(): JSX.Element {
         <Row title="Deactivate this device">
           <button
             type="button"
-            className="set-btn danger"
+            className="btn btn-ghost btn-danger"
             data-testid="deactivate-surface"
             onClick={() => void handleDeactivateSurface()}
           >

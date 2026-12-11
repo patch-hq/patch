@@ -22,7 +22,6 @@ import {
   ChatSpawnRequestEvent,
   ChatSettingsEvent,
   ChatStateEvent,
-  ClaudeMemoryEntry,
   HostAccountEvent,
   HostInfoEvent,
   HostUnauthenticatedEvent,
@@ -31,8 +30,6 @@ import {
   HOST_ADDRESSED_SURFACE_EVENTS,
   isHostAddressedSurfaceEvent,
   HostBackendUsageRefreshEvent,
-  HostClaudeMemoryDeleteEvent,
-  HostClaudeSettingsSetEvent,
   HostComponentInstallEvent,
   HostFolderAddEvent,
   HostRenameEvent,
@@ -104,11 +101,6 @@ describe('a frame that names no host is rejected, not defaulted', () => {
         { type: 'host.component_install', componentId: 'kokoro' },
       ],
       ['host.folder_add', HostFolderAddEvent, { type: 'host.folder_add', path: '/work' }],
-      [
-        'host.claude_settings_set',
-        HostClaudeSettingsSetEvent,
-        { type: 'host.claude_settings_set', text: '{}' },
-      ],
       [
         'host.backend_usage_refresh',
         HostBackendUsageRefreshEvent,
@@ -614,9 +606,6 @@ describe('the host-addressed surface set is enumerable, so the gate can be compl
         'host.backend_add_account',
         'host.backend_install',
         'host.backend_usage_refresh',
-        'host.claude_memory_delete',
-        'host.claude_memory_set',
-        'host.claude_settings_set',
         'host.component_install',
         'host.component_remove',
         'host.folder_add',
@@ -669,88 +658,5 @@ describe('the host-addressed surface set is enumerable, so the gate can be compl
     // session failure, because the fix is different (add the host, not the
     // folder).
     expect(ChatErrorCode.safeParse('host_not_registered').success).toBe(true);
-  });
-});
-
-describe("a host's Claude Code settings + memory (spec/02 § Claude Code settings)", () => {
-  const memory = {
-    project: '-home-tom-projects-example',
-    file: 'feedback_tests.md',
-    name: 'feedback_tests',
-    description: 'do not mock the database in integration tests',
-    memoryType: 'feedback',
-  };
-
-  it('round-trips a memory entry', () => {
-    expect(ClaudeMemoryEntry.parse(memory)).toEqual(memory);
-  });
-
-  it('rejects a memory entry missing project or file', () => {
-    expect(ClaudeMemoryEntry.safeParse({ ...memory, project: '' }).success).toBe(false);
-    expect(ClaudeMemoryEntry.safeParse({ ...memory, file: '' }).success).toBe(false);
-  });
-
-  it('allows blank name/description/memoryType — an unparsable frontmatter still lists the file', () => {
-    const res = ClaudeMemoryEntry.safeParse({
-      ...memory,
-      name: '',
-      description: '',
-      memoryType: '',
-    });
-    expect(res.success).toBe(true);
-  });
-
-  it('claude_settings.list / .updated carry the settings.json text and the full memory list, hostId required', () => {
-    for (const type of ['claude_settings.list', 'claude_settings.updated'] as const) {
-      const schema = EVENT_SCHEMAS[type];
-      const ok = schema.safeParse({
-        type,
-        hostId: 'd1',
-        settingsJson: '{"model":"opus"}',
-        memories: [memory],
-      });
-      expect(ok.success, JSON.stringify(ok.success ? {} : ok.error?.issues)).toBe(true);
-      expect(schema.safeParse({ type, hostId: 'd1', settingsJson: '', memories: [] }).success).toBe(
-        true,
-      );
-      expect(schema.safeParse({ type, hostId: 'd1', memories: [] }).success).toBe(false);
-      expect(schema.safeParse({ type, settingsJson: '', memories: [] }).success).toBe(false);
-    }
-  });
-
-  it('round-trips claude_settings.updated through the codec unchanged', () => {
-    const ev: WireEvent = {
-      type: 'claude_settings.updated',
-      hostId: 'd1',
-      settingsJson: '{}',
-      memories: [memory],
-    };
-    expect(decode(encode(ev))).toEqual(ev);
-  });
-
-  it('host.claude_settings_set requires hostId and text, and takes nothing else', () => {
-    const base = { type: 'host.claude_settings_set' as const, hostId: 'd1', text: '{}' };
-    expect(HostClaudeSettingsSetEvent.safeParse(base).success).toBe(true);
-    expect(HostClaudeSettingsSetEvent.safeParse({ ...base, text: '' }).success).toBe(true);
-    expect(HostClaudeSettingsSetEvent.safeParse({ ...base, hostId: '' }).success).toBe(false);
-    expect(HostClaudeSettingsSetEvent.safeParse({ type: base.type, hostId: 'd1' }).success).toBe(
-      false,
-    );
-    expect(HostClaudeSettingsSetEvent.safeParse({ ...base, target: 'shared' }).success).toBe(false);
-  });
-
-  it('host.claude_memory_delete requires hostId, project and file — none may be empty', () => {
-    const base = {
-      type: 'host.claude_memory_delete' as const,
-      hostId: 'd1',
-      project: 'p',
-      file: 'f.md',
-    };
-    expect(HostClaudeMemoryDeleteEvent.safeParse(base).success).toBe(true);
-    expect(HostClaudeMemoryDeleteEvent.safeParse({ ...base, hostId: undefined }).success).toBe(
-      false,
-    );
-    expect(HostClaudeMemoryDeleteEvent.safeParse({ ...base, project: '' }).success).toBe(false);
-    expect(HostClaudeMemoryDeleteEvent.safeParse({ ...base, file: '' }).success).toBe(false);
   });
 });

@@ -4,8 +4,9 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { AlarmClock } from 'lucide-react-native';
+import { AlarmClock, Archive } from 'lucide-react-native';
 import { folderName } from '@patch/wire';
+import { archiveAllInProject } from '../../lib/bulkChats';
 import type { CardPos } from '../../lib/chatList';
 import { space, typography, useTheme } from '../../lib/theme';
 import { showSnoozeSheet } from '../SnoozeSheet';
@@ -39,6 +40,18 @@ export function ProjectHeader({
         {label}
       </Text>
       <View style={{ flex: 1 }} />
+      {folder === undefined ? null : (
+        <Pressable
+          testID={`folder-archive-${folder}`}
+          accessibilityRole="button"
+          accessibilityLabel={`Archive all in project ${folderName(folder)}`}
+          hitSlop={10}
+          onPress={() => void archiveAllInProject(folder)}
+          style={{ paddingLeft: space.sm }}
+        >
+          <Archive size={16} color={colors.ink3} />
+        </Pressable>
+      )}
       {folder === undefined ? null : (
         <Pressable
           testID={`folder-snooze-${folder}`}

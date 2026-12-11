@@ -1,8 +1,8 @@
 // Settings → Providers: each provider's own settings (spec/10 § Provider
 // settings; decision 9), the same groups the web Settings shows: every
 // provider's from the table, then each ACP agent's that declares some. The
-// value shown is the user's choice, else what a host's own configuration holds
-// (where hosts report it), else the provider's default, and the row says which.
+// value shown is the user's choice, else what the account's Claude Code
+// settings hold (where the provider has them), else the provider's default, and the row says which.
 // Saving writes the choice to the server; hosts write it into the provider's
 // own configuration.
 
@@ -19,9 +19,9 @@ import { space } from '../../lib/theme';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
-import { hostName, sortedHosts } from './HostSwitcher';
 import { patchShared } from './sharedWrite';
-import { ButtonRow, Field, Muted, Row, SettingsButton, ToggleRow } from './ui';
+import { ButtonRow, Field, Muted, SettingsButton, ToggleRow } from './ui';
+import { Row } from '../ui/Row';
 
 export function ProviderOwnSettings(): React.ReactElement {
   const acpAgents = useSettingsStore((s) => s.data?.preferences.acpAgents);
@@ -65,33 +65,25 @@ function ProviderSettingRow({
   setting: ProviderSettingDescriptor;
 }): React.ReactElement {
   const conn = usePresenceStore((s) => s.connection);
-  const hosts = usePresenceStore((s) => s.hosts);
   const preferences = useSettingsStore((s) => s.data?.preferences ?? null);
   const chosen = preferences?.providerSettings[group.id]?.[setting.key];
   const reportedByHost = (WIRE_PROVIDERS as readonly ProviderDescriptor[]).some(
     (p) => p.id === group.id && p.ownSettingsReportedByHost,
   );
   let value: number | null = setting.providerDefault;
-  let source = `${group.label}’s own default`;
-  let problem: string | null = null;
+  let source = '';
   if (chosen !== undefined) {
     value = chosen;
-    source = 'Chosen here';
-  } else if (reportedByHost) {
-    // The provider's own configuration file, as the hosts report it.
-    for (const h of sortedHosts(hosts)) {
-      const text = h.claudeSettings?.settingsJson ?? '';
-      if (text.trim() === '') continue;
-      try {
-        const own = numberAt(JSON.parse(text), setting.key);
-        if (own !== undefined) {
-          value = own;
-          source = `Set in ${hostName(h)}’s own settings.json`;
-          break;
-        }
-      } catch {
-        problem = `${hostName(h)}’s settings.json is not valid JSON, so its value cannot be shown.`;
-      }
+    source = '';
+  } else if (
+    reportedByHost &&
+    preferences !== null &&
+    preferences.claudeSettingsJson.trim() !== ''
+  ) {
+    const own = numberAt(JSON.parse(preferences.claudeSettingsJson), setting.key);
+    if (own !== undefined) {
+      value = own;
+      source = 'Set in the Claude Code settings below. ';
     }
   }
   const save = (n: number): void => {
@@ -104,7 +96,7 @@ function ProviderSettingRow({
     });
   };
   const id = `provider-setting-${group.id}-${setting.key}`;
-  const subtitle = problem ?? `${source}. ${setting.description}`;
+  const subtitle = `${source}${setting.description}`;
   const [draft, setDraft] = React.useState(value === null ? '' : String(value));
   React.useEffect(() => setDraft(value === null ? '' : String(value)), [value]);
   if (setting.kind === 'toggle') {

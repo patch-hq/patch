@@ -1,10 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import {
-  setHostAccount,
-  settingsUrl,
-  stubSettingsApi,
-  wsSent,
-} from './settingsHarness.js';
+import { setHostAccount, settingsUrl, stubSettingsApi, wsSent } from './settingsHarness.js';
 
 // Settings → Providers → ChatGPT: the shared ChatGPT accounts (spec/01 § Settings),
 // their usage as a host reads it, and the ChatGPT sign-in, a device code the

@@ -36,8 +36,6 @@ test('every hosts subcommand the spec names is registered', () => {
     'install',
     'uninstall',
     'update',
-    'claude-settings',
-    'memory',
     'remove',
   ]) {
     assert.ok(
@@ -79,33 +77,6 @@ test('folders has add and remove under it', () => {
   const subs = folders.commands.map((c) => c.name());
   assert.ok(subs.includes('add'));
   assert.ok(subs.includes('remove'));
-});
-
-test('claude-settings has get (default) and set under it, both taking --host', () => {
-  const claudeSettings = hostsCmd(build()).commands.find((c) => c.name() === 'claude-settings');
-  assert.ok(claudeSettings);
-  const subs = claudeSettings.commands.map((c) => c.name());
-  assert.ok(subs.includes('get'));
-  assert.ok(subs.includes('set'));
-  for (const name of ['get', 'set']) {
-    const cmd = claudeSettings.commands.find((c) => c.name() === name);
-    assert.ok(cmd);
-    assert.ok(
-      cmd.options.some((o) => o.long === '--host'),
-      `claude-settings ${name} accepts --host`,
-    );
-  }
-});
-
-test('memory has remove under it, taking --host', () => {
-  const memory = hostsCmd(build()).commands.find((c) => c.name() === 'memory');
-  assert.ok(memory);
-  const remove = memory.commands.find((c) => c.name() === 'remove');
-  assert.ok(remove);
-  assert.ok(
-    remove.options.some((o) => o.long === '--host'),
-    'memory remove accepts --host',
-  );
 });
 
 // spec/01 § Settings: shared settings are not a host's to change.

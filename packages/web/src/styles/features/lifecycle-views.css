@@ -1,0 +1,231 @@
+/* Lifecycle views (spec/14 § Lifecycle views): the toolbar, menus, chips, group
+   headings and bulk bar of /lifecycle/:kind. */
+.cq-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 8px 0;
+  background: var(--bg-elevated);
+}
+.cq-row-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cq-search {
+  flex: 1 1 200px;
+  max-width: none;
+  margin: 0;
+}
+.cq-total {
+  margin-left: auto;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.cq-menu {
+  position: relative;
+}
+.cq-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cq-trigger:hover {
+  background: var(--bg-soft);
+}
+.cq-trigger.active {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+.cq-popup {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: var(--z-dropdown);
+  min-width: 240px;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.cq-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 8px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  background: transparent;
+  border: none;
+  border-radius: calc(var(--radius) - 3px);
+  text-align: left;
+  cursor: pointer;
+}
+.cq-item:hover {
+  background: var(--bg-soft);
+}
+.cq-item.selected {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.cq-item-value {
+  color: var(--ink-3);
+}
+.cq-back {
+  justify-content: flex-start;
+  font-weight: 600;
+}
+.cq-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 2px;
+}
+.cq-link {
+  padding: 2px 4px;
+  font-size: var(--text-min);
+  color: var(--accent-strong);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.cq-link:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+.cq-link.selected {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.cq-options,
+.cq-range {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px 8px;
+}
+.cq-option,
+.cq-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+}
+.cq-field input {
+  margin-left: auto;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 3px 6px;
+}
+.cq-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.cq-pick {
+  padding: 4px 10px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.cq-pick:hover {
+  background: var(--bg-soft);
+}
+.cq-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+}
+.cq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  font-size: var(--text-min);
+  color: var(--accent-strong);
+  background: var(--accent-tint);
+  border: 1px solid var(--accent-soft);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.cq-group {
+  margin: 0;
+  padding: 14px 8px 4px;
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.cq-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cq-row > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.cq-check {
+  flex: none;
+  margin-left: 4px;
+}
+.cq-bulk {
+  position: sticky;
+  top: 52px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  border-radius: var(--radius);
+  background: var(--accent-tint);
+  border: 1px solid var(--accent-soft);
+}
+.cq-bulk-count {
+  flex: 1;
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.cq-bulk-action {
+  padding: 4px 10px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.cq-bulk-action.danger {
+  color: var(--danger);
+}
+.cq-bulk-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

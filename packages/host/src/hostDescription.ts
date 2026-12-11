@@ -27,7 +27,6 @@ import type { UpdateService } from './update/service.js';
 import type { createServerLink } from './serverLink.js';
 import type { Speech } from './speech/index.js';
 import { getPatchToolsPrompt } from './toolsPrompt.js';
-import { browserToolsEnabledOf } from './mcpServers.js';
 import { BUILT_AT, GIT_SHA, VERSION } from './version.js';
 
 /** The live parts a description reads; looked up at each call, so they may be built after this. */
@@ -142,13 +141,8 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       toolPromptDefaults: patchToolDescriptions(),
       ...(settings.harnessSkills !== undefined ? { harnessSkills: settings.harnessSkills } : {}),
       harnessMemoryEnabled: settings.harnessMemoryEnabled,
-      harnessBrowserToolsEnabled: browserToolsEnabledOf(settings.harnessMcpServers),
-      harnessMcpServers: settings.harnessMcpServers,
       unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
-      patchMcpEnabled: settings.patchMcpEnabled,
       keepAwakeOnAc: settings.keepAwakeOnAc,
-      voiceToolGroupsOff: settings.voiceToolGroupsOff,
-      agentToolGroupsOff: settings.agentToolGroupsOff,
       mcpTools: p.harness.mcpTools(),
       harnessClaudeMdEnabled: true,
     });

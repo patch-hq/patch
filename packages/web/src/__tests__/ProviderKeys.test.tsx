@@ -1,9 +1,8 @@
-// Settings → Providers → Provider keys (spec/02 § Provider keys, spec/01 § Settings).
+// Settings → Connected services (spec/02 § Provider keys, spec/01 § Settings).
 //
 // The keys are shared settings: held on the server, sent to every host. A row
-// states whether a key is set, with its last four characters — never the value
-// — a host's own environment never shows. Every change is a server write and settles on
-// its answer.
+// has one status line and never shows the value. Every change is a server
+// write and settles on its answer.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -41,24 +40,13 @@ const KEYS = {
   ],
 };
 
-describe('Settings → Providers → Provider keys', () => {
+describe('Settings → Connected services', () => {
   beforeEach(() => {
     clearHosts();
     resetShared();
     useUiStore.getState().clearToasts();
     useUiStore.getState().resolveConfirm(false);
     usePresenceStore.getState().setConnection('connected');
-    // The Secrets group on the same page reads /api/secrets; keep it quiet.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ secrets: [] }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          }),
-      ),
-    );
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -70,10 +58,11 @@ describe('Settings → Providers → Provider keys', () => {
     expect(screen.getByTestId('providers-keys-loading')).toBeInTheDocument();
   });
 
-  it('lists every key with whether it is set and its last four, never the value', () => {
+  it('lists every key with one status line and no part of the value', () => {
     loadShared({ secrets: KEYS });
     renderSection();
-    expect(screen.getByTestId('provider-key-gemini-status')).toHaveTextContent('Set · ends WXYZ');
+    expect(screen.getByTestId('provider-key-gemini-status')).toHaveTextContent('Checking…');
+    expect(screen.getByTestId('provider-key-gemini')).not.toHaveTextContent('WXYZ');
     expect(screen.getByTestId('provider-key-openai-status')).toHaveTextContent('Not set');
     expect(screen.getByTestId('provider-key-gemini-revoke')).toBeInTheDocument();
     expect(screen.queryByTestId('provider-key-openai-revoke')).toBeNull();
@@ -85,10 +74,10 @@ describe('Settings → Providers → Provider keys', () => {
     loadShared({ secrets: KEYS });
     renderSection();
     const gemini = screen.getByTestId('provider-key-gemini');
-    expect(gemini.querySelector('.set-dot:not(.off)')).not.toBeNull();
+    expect(gemini.querySelector('.set-dot.neutral')).not.toBeNull(); // set, not yet checked
     expect(gemini).not.toHaveTextContent('GEMINI_API_KEY');
     const openai = screen.getByTestId('provider-key-openai');
-    expect(openai.querySelector('.set-dot.off')).not.toBeNull();
+    expect(openai.querySelector('.set-dot.neutral')).not.toBeNull();
     expect(screen.getByTestId('provider-key-openai-edit').className).toContain('primary');
     expect(screen.getByTestId('provider-key-gemini-edit').className).not.toContain('primary');
   });
@@ -125,57 +114,38 @@ describe('Settings → Providers → Provider keys', () => {
       expect(set).toHaveBeenCalledWith('openai', 'sk-fake-test-key-000000000000'),
     );
     await waitFor(() => expect(screen.queryByTestId('provider-key-openai-input')).toBeNull());
-    expect(screen.getByTestId('provider-key-openai-status')).toHaveTextContent('Set · ends 0000');
+    expect(screen.getByTestId('provider-key-openai-status')).toHaveTextContent('Checking…');
     expect(usePreferencesStore.getState().shared?.version).toBe(2);
   });
 
-  it('shows what a checked key can power, and flags a key the provider refused', () => {
+  it('says in one line what the check found, and flags a key that needs attention', () => {
+    const at = '2026-11-07T10:00:00Z';
     loadShared({
       secrets: {
         providerKeys: [
-          {
-            id: 'gemini',
-            set: true,
-            last4: 'WXYZ',
-            check: { status: 'ok', features: ['Gemini voice'], checkedAt: '2026-11-07T10:00:00Z' },
-          },
-          {
-            id: 'elevenlabs',
-            set: true,
-            last4: '1111',
-            check: {
-              status: 'limited',
-              features: ['Voice and speech'],
-              missing: ['Account details'],
-              checkedAt: '2026-11-07T10:00:00Z',
-            },
-          },
-          {
-            id: 'groq',
-            set: true,
-            last4: '2222',
-            check: {
-              status: 'rejected',
-              features: [],
-              message: 'The provider refused this key (HTTP 401)',
-              checkedAt: '2026-11-07T10:00:00Z',
-            },
-          },
-          { id: 'openai', set: true, last4: '3333' },
+          { id: 'gemini', set: true, last4: 'WXYZ', check: { status: 'ok', checkedAt: at } },
+          { id: 'elevenlabs', set: true, check: { status: 'limited', checkedAt: at } },
+          { id: 'groq', set: true, check: { status: 'rejected', checkedAt: at } },
+          { id: 'deepgram', set: true, check: { status: 'unreachable', checkedAt: at } },
+          { id: 'openai', set: true },
         ],
       },
     });
     renderSection();
-    expect(screen.getByTestId('provider-key-gemini-check')).toHaveTextContent(
-      'Working · Gemini voice',
+    const line = (id: string) => screen.getByTestId(`provider-key-${id}-status`);
+    expect(line('gemini')).toHaveTextContent('Working');
+    expect(line('gemini')).not.toHaveClass('set-sub-error');
+    expect(line('elevenlabs')).toHaveTextContent(
+      'Missing permissions. Make a new key with all permissions on.',
     );
-    expect(screen.getByTestId('provider-key-elevenlabs-check')).toHaveTextContent(
-      'Works for Voice and speech; not Account details',
-    );
-    const refused = screen.getByTestId('provider-key-groq-check');
-    expect(refused).toHaveTextContent('refused this key');
-    expect(refused).toHaveClass('set-sub-error');
-    expect(screen.queryByTestId('provider-key-openai-check')).toBeNull();
+    expect(line('groq')).toHaveTextContent('Key refused. Replace it.');
+    expect(line('groq')).toHaveClass('set-sub-error');
+    expect(line('deepgram')).toHaveTextContent("Couldn't check the key. Try again later.");
+    expect(line('openai')).toHaveTextContent('Checking…');
+    const dot = (id: string) => screen.getByTestId(`provider-key-${id}`).querySelector('.set-dot');
+    expect(dot('gemini')).toHaveClass('ok');
+    for (const id of ['elevenlabs', 'groq', 'deepgram']) expect(dot(id)).toHaveClass('problem');
+    expect(dot('openai')).toHaveClass('neutral');
   });
 
   it('asks for a workspace when an organisation-level Anthropic key needs one, and saves it', async () => {
@@ -185,9 +155,7 @@ describe('Settings → Providers → Provider keys', () => {
       last4: '4QAA',
       check: {
         status: 'rejected' as const,
-        features: [],
         needsWorkspace: true as const,
-        message: 'This key belongs to your whole Anthropic organisation',
         checkedAt: '2026-12-04T10:00:00Z',
       },
     };
@@ -201,68 +169,31 @@ describe('Settings → Providers → Provider keys', () => {
             set: true,
             last4: '4QAA',
             workspaceId: 'wrkspc_01ab',
-            check: {
-              status: 'ok',
-              features: ['Claude voice models'],
-              checkedAt: '2026-12-04T10:01:00Z',
-            },
+            check: { status: 'ok', checkedAt: '2026-12-04T10:01:00Z' },
           },
         ],
       },
     });
     const save = vi.spyOn(api, 'setAnthropicWorkspace').mockResolvedValue(next);
     renderSection();
+    expect(screen.getByTestId('provider-key-anthropic-status')).toHaveTextContent(
+      'This key needs a workspace. Add its ID.',
+    );
     expect(screen.getByTestId('provider-key-anthropic-workspace-edit')).toHaveTextContent(
       'Set workspace',
     );
     fireEvent.click(screen.getByTestId('provider-key-anthropic-workspace-edit'));
-    fireEvent.change(screen.getByTestId('provider-key-anthropic-workspace-input'), {
-      target: { value: ' wrkspc_01ab ' },
-    });
+    const input = screen.getByTestId('provider-key-anthropic-workspace-input');
+    expect(input).toHaveAttribute('placeholder', 'wrkspc_…');
+    fireEvent.change(input, { target: { value: ' wrkspc_01ab ' } });
     fireEvent.click(screen.getByTestId('provider-key-anthropic-workspace-save'));
     await waitFor(() => expect(save).toHaveBeenCalledWith('wrkspc_01ab'));
     await waitFor(() =>
-      expect(screen.getByTestId('provider-key-anthropic-status')).toHaveTextContent(
-        'Set · ends 4QAA · workspace wrkspc_01ab',
-      ),
+      expect(screen.getByTestId('provider-key-anthropic-status')).toHaveTextContent('Working'),
     );
     expect(screen.getByTestId('provider-key-anthropic-workspace-edit')).toHaveTextContent(
       'Change workspace',
     );
-  });
-
-  it("offers the organisation's workspaces to choose from when Anthropic lists them", async () => {
-    loadShared({
-      secrets: {
-        providerKeys: [
-          {
-            id: 'anthropic',
-            set: true,
-            last4: '4QAA',
-            check: {
-              status: 'rejected',
-              features: [],
-              needsWorkspace: true,
-              message: 'This key belongs to your whole Anthropic organisation',
-              workspaces: [
-                { id: 'wrkspc_01a', name: 'Default' },
-                { id: 'wrkspc_01b', name: 'Voice' },
-              ],
-              checkedAt: '2026-12-04T10:00:00Z',
-            },
-          },
-        ],
-      },
-    });
-    const save = vi.spyOn(api, 'setAnthropicWorkspace').mockResolvedValue(sharedState());
-    renderSection();
-    fireEvent.click(screen.getByTestId('provider-key-anthropic-workspace-edit'));
-    expect(screen.queryByTestId('provider-key-anthropic-workspace-input')).toBeNull();
-    fireEvent.change(screen.getByTestId('provider-key-anthropic-workspace-select'), {
-      target: { value: 'wrkspc_01b' },
-    });
-    fireEvent.click(screen.getByTestId('provider-key-anthropic-workspace-save'));
-    await waitFor(() => expect(save).toHaveBeenCalledWith('wrkspc_01b'));
   });
 
   it('offers no workspace for a key that works without one', () => {

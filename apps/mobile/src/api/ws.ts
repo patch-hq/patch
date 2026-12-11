@@ -48,7 +48,7 @@ import {
 } from '../lib/transcriptCache';
 import { growChatWindow } from '../lib/chatWindow';
 import { useFolderStore } from '../stores/folderStore';
-import { useHostRefusalStore } from '../stores/hostRefusalStore';
+import { useMemoriesStore } from '../stores/memoriesStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { usePresenceStore } from '../stores/presenceStore';
 import { useSignInStore } from '../stores/signInStore';
@@ -930,13 +930,8 @@ export class PatchWs {
       usePresenceStore.getState().removeHost(event.hostId);
       return;
     }
-    if (event.type === 'claude_settings.list' || event.type === 'claude_settings.updated') {
-      // spec/02 § Claude Code settings — that host's settings.json + memory
-      // entries, sent whole on connect and after every edit, so Settings →
-      // Hosts settles on what the host actually holds.
-      usePresenceStore
-        .getState()
-        .setClaudeSettings(event.hostId, event.settingsJson, event.memories);
+    if (event.type === 'memories.changed') {
+      useMemoriesStore.getState().changed();
       return;
     }
     // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.
@@ -1102,12 +1097,6 @@ export class PatchWs {
     // spec/12 § Guaranteed input delivery — retire the pending mark on any event
     // that confirms an outgoing input was received (ack / queued / running /
     // reply / error). Runs for chat.input_ack too, which applyEvent ignores.
-    if (event.type === 'chat.error' && event.chatId === 'pending-spawn') {
-      // A host refusing a Settings edit (invalid settings.json, a memory it
-      // does not hold) — addressed to no chat. Recorded for the editor that
-      // sent it; still flows on to the store as before.
-      useHostRefusalStore.getState().note(event.error.code, event.error.message);
-    }
     observeDelivery(event);
     // Delivered, whatever the outcome — including a request the host
     // itself denied as expired. See permissionDeliveryTracker.ts.
@@ -1148,6 +1137,12 @@ export class PatchWs {
       if (event.turnEnds?.length) store.noteHistoryTurnEnds(chatId, event.turnEnds);
       if (shown) this.askHistory(followUp);
       else if (followUp) this.history.abandon(chatId);
+      return;
+    }
+    // Chats moved between sections: the roster refresh bumps `rosterGeneration`, which
+    // every open lifecycle screen refetches on.
+    if (event.type === 'chats.moved') {
+      void refreshRoster();
       return;
     }
     if (event.type === 'feed.reset') {

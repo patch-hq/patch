@@ -8,6 +8,7 @@
 //   - exposes `send(event)` for outbound (chat.input, chat.permission_response,
 //     chat.archive_request, chat.pin_request, call.command, etc.)
 
+import { announceChatsMoved } from '../lib/chatsMoved.js';
 import { deviceIdentity } from '../lib/deviceIdentity.js';
 import { reloadForCurrentBundle, __resetReloadGuardForTests } from '../lib/clientTooOld.js';
 import {
@@ -32,6 +33,7 @@ import { focusedChatId, visibleChatIds } from '../model/select.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { saveEvents } from '../lib/transcriptCache.js';
+import { useServerMoveStore } from '../stores/serverMoveStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { speakInterrupt } from '../lib/speakInterrupt.js';
@@ -900,6 +902,7 @@ export class PatchWs {
       // frame — including hosts that are asleep and will never announce
       // themselves.
       usePresenceStore.getState().setHosts(event.hosts);
+      useServerMoveStore.getState().set(event.serverMove ?? null);
       // Live update (spec/14 § Live updates): the server reports the bundle it
       // serves on every auth.ok. A deploy restarts the server, so this
       // reconnect delivers the new hash — reload if it changed.
@@ -948,6 +951,10 @@ export class PatchWs {
       // Transient — the credential aged out rather than being revoked. Show a
       // non-destructive notice; do NOT clear the credential or force re-pair.
       useUiStore.getState().pushError(errorCopy.title('sessionExpired'), { detail: event.reason });
+      return;
+    }
+    if (event.type === 'server.move.progress') {
+      useServerMoveStore.getState().set(event.move);
       return;
     }
     if (event.type === 'host.online') {
@@ -1002,6 +1009,10 @@ export class PatchWs {
       void import('../stores/preferencesStore.js').then((m) =>
         m.usePreferencesStore.getState().apply(state),
       );
+      return;
+    }
+    if (event.type === 'chats.moved') {
+      announceChatsMoved();
       return;
     }
     // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.
@@ -1072,10 +1083,6 @@ export class PatchWs {
       usePresenceStore.getState().removeHost(event.hostId);
       return;
     }
-    // A host refused a Claude Code settings.json / memory edit (invalid JSON, an
-    // entry it does not have). The host says so as an out-of-band chat.error
-    // with no real chat behind it, so say it where the edit was made — as an
-    // error — rather than filing it under a phantom chat nobody opens.
     // A meeting was refused because the host has no speech set up: not a failed
     // turn, so no transcript entry. Offer the two routes instead.
     if (event.type === 'chat.error' && event.error.code === 'speech_not_set_up') {
@@ -1083,16 +1090,8 @@ export class PatchWs {
       useSpeechSetupStore.getState().open({ chatId: event.chatId, hostId });
       return;
     }
-    if (event.type === 'chat.error' && event.error.code === 'claude_settings_invalid') {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.title('claudeSettingsInvalid'), { detail: event.error.message });
-      return;
-    }
-    if (event.type === 'claude_settings.list' || event.type === 'claude_settings.updated') {
-      usePresenceStore
-        .getState()
-        .setClaudeSettings(event.hostId, event.settingsJson, event.memories);
+    if (event.type === 'memories.changed') {
+      window.dispatchEvent(new Event(MEMORIES_CHANGED_EVENT));
       return;
     }
     // Agent browser live view and hand-off: live-only, never a timeline entry.
@@ -1547,6 +1546,9 @@ export function getActiveWs(): PatchWs | null {
 const FEED_POS_KEY = 'patch.feedPos';
 /** Raised when the chat index must be reloaded from the server (a `feed.reset`). */
 export const CHAT_INDEX_STALE_EVENT = 'patch:chat-index-stale';
+
+/** The account's memories changed: a Memories page on screen reloads. */
+export const MEMORIES_CHANGED_EVENT = 'patch:memories-changed';
 
 /** The last account-feed position this device holds, or null when it holds none. */
 function loadFeedPos(): number | null {

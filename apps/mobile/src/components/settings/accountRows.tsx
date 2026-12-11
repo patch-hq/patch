@@ -9,13 +9,6 @@ import { fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 import { AnchoredMenu, type AnchoredMenuItem } from '../AnchoredMenu';
 import { ButtonRow, Field, SettingsButton } from './ui';
 
-/**
- * How long a connect/disconnect/add/reorder may wait for that host's
- * `host.account` report. The host's work is one local file write, so this
- * is a ceiling.
- */
-export const CLAUDE_ACK_TIMEOUT_MS = 5_000;
-
 /** `ids` with the one at `index` moved one place up (-1) or down (+1). */
 export function moveAccount(ids: readonly string[], index: number, dir: -1 | 1): string[] {
   const next = [...ids];

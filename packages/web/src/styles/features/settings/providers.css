@@ -1,0 +1,189 @@
+.set-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.set-models-addkey {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+
+/* Ranked accounts: handle, rank, body, ⋯. */
+.set-ranked-item.dragging {
+  opacity: 0.45;
+}
+.set-ranked[data-pending] .set-rank {
+  opacity: 0.6;
+}
+.set-acct {
+  display: grid;
+  grid-template-columns: 18px 24px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  background: var(--bg-elevated);
+}
+/* Claude accounts lead with their Auto box: ticked, the account is in the
+   order "Order to use accounts" walks; unticked, it runs only when a chat picks
+   it, so it has no handle or rank (spec/10 § Choosing an account). */
+.set-acct.with-auto {
+  grid-template-columns: 16px 18px 24px minmax(0, 1fr) auto;
+}
+/* A provider with one account has no order to take part in: name and menu only. */
+.set-acct.solo {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.acct-auto {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.acct-head {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 12px;
+  padding: 8px 16px 6px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.acct-head span:nth-child(2) {
+  padding-left: 66px;
+}
+.acct-kind {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-soft);
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  font-weight: 500;
+}
+/* A Bedrock row's labelled lines: the value spans the bar columns. */
+.acct-val {
+  grid-column: 2 / -1;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acct-val.set-error {
+  color: var(--danger);
+}
+.acct-auto-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: var(--text-min);
+  font-weight: 500;
+}
+.bedrock-cap {
+  max-width: 160px;
+}
+.bedrock-form-title {
+  font-weight: 600;
+}
+.set-acct-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.set-handle {
+  all: unset;
+  cursor: grab;
+  color: var(--ink-faint);
+  font-size: var(--text-md);
+  line-height: 1;
+  user-select: none;
+  text-align: center;
+}
+.set-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: var(--radius-xs);
+}
+.set-rank {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg-soft);
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  font-weight: 600;
+}
+.set-acct.active .set-rank {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.set-more {
+  font-size: var(--text-lg);
+  line-height: 1;
+  padding: 4px 10px;
+}
+.set-bars-empty,
+.set-bars-read-at,
+.set-bars > .set-sub {
+  grid-column: 1 / -1;
+}
+.set-bars-read-at {
+  white-space: nowrap;
+}
+/* PopupSelect lists: the options are plain rows, so the list shrink-wraps them. */
+/* Settings → Voice calls: the Thinking model dropdown (spec/14 § Voice). */
+.thinking-model {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.thinking-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.thinking-model-owner,
+.thinking-model-caret {
+  color: var(--ink-3);
+}
+.thinking-model-list.model-popup {
+  left: auto;
+  width: 340px;
+  overflow-y: auto;
+}
+.thinking-model-search {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 16px);
+  margin: 4px 8px 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-min);
+}
+.thinking-model-empty {
+  padding: 6px 10px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+
+.set-details > summary {
+  cursor: pointer;
+  padding: 12px 16px;
+  color: var(--ink-3);
+  list-style-position: inside;
+}

@@ -1,15 +1,19 @@
-// Settings → Memories (design/settings-redesign): the picked host's Memory
-// switch; its entries searchable, filtered by type and grouped by project with
-// counts; and one entry's page — type · project · date, its text saved with
-// `host.claude_memory_set`, Delete (asked first) with `host.claude_memory_delete`,
-// each settled by the host's fresh snapshot or its refusal.
+// Settings → Memories (design/settings-redesign): the Memory switch; the
+// account's memories read from the server a page at a time — searchable,
+// filtered by type and project, grouped by project — and one memory's page:
+// its text saved or deleted through the server, read again when it says
+// memories changed (spec/02 § Memories).
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
-import { DEFAULT_SHARED_SETTINGS, type ClaudeMemoryEntry } from '@patch/wire';
+import {
+  ACCOUNT_MEMORY_SCOPE,
+  DEFAULT_SHARED_SETTINGS,
+  type MemoryDetail as MemoryText,
+  type MemorySummary,
+} from '@patch/wire';
 import { MemoriesPage, MemoryDetail } from '../src/components/settings/MemoriesSection';
-import { CLAUDE_ACK_TIMEOUT_MS } from '../src/components/settings/accountRows';
 import {
   renderRN,
   findHost,
@@ -21,73 +25,92 @@ import {
 } from './testUtils/render';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useHostRefusalStore } from '../src/stores/hostRefusalStore';
-import { pickHost, reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
 import { useSettingsStore } from '../src/stores/settingsStore';
+import { useMemoriesStore } from '../src/stores/memoriesStore';
 import { api } from '../src/api/rest';
 
-const send = vi.fn();
-vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
 vi.mock('../src/api/rest', () => ({
   api: {
     setPreferences: vi.fn(async (patch: Record<string, unknown>) => ({
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
     })),
+    memories: vi.fn(),
+    memory: vi.fn(),
+    editMemory: vi.fn(),
+    deleteMemory: vi.fn(),
   },
 }));
 
-const nav: ClaudeMemoryEntry = {
-  project: '-home-tom-portfolio',
-  projectDir: '/home/tom/portfolio',
-  file: 'nav.md',
+const PORTFOLIO = 'github.com/tom/portfolio';
+const PATCH = 'github.com/tom/patch';
+const summary = (p: Partial<MemorySummary> & { id: string }): MemorySummary => ({
+  scope: PORTFOLIO,
+  file: `${p.id}.md`,
+  name: '',
+  description: '',
+  memoryType: 'user',
+  updatedAt: new Date(2026, 8, 13).getTime(),
+  ...p,
+});
+const nav = summary({
+  id: 'nav',
   name: 'Android nav bar',
   description: 'never hide the system bar',
   memoryType: 'feedback',
-  body: 'Leave the system navigation bar alone.',
-  updatedAt: new Date(2026, 8, 13).getTime(),
-};
-const phone: ClaudeMemoryEntry = {
-  project: '-home-tom-portfolio',
-  projectDir: '/home/tom/portfolio',
-  file: 'phone.md',
-  name: 'Tom’s phone',
-  description: 'Android, ntfy for links',
-  memoryType: 'user',
-  body: 'Android.',
-};
-const deploy: ClaudeMemoryEntry = {
-  project: '-home-tom-portfolio-projects-patch',
-  file: 'deploy.md',
+});
+const phone = summary({ id: 'phone', name: 'Tom’s phone', description: 'Android, ntfy for links' });
+const deploy = summary({
+  id: 'deploy',
   name: 'Deploy order',
-  description: 'wire changes ship together',
+  scope: PATCH,
   memoryType: 'project',
-};
+});
+
+const everything = [nav, phone, deploy];
+function serve(all: MemorySummary[] = everything): void {
+  vi.mocked(api.memories).mockImplementation(async (q) => {
+    const match = all.filter(
+      (m) =>
+        (q.scope === undefined || m.scope === q.scope) &&
+        (q.type === undefined || m.memoryType === q.type) &&
+        (q.q === undefined || q.q === '' || `${m.name} ${m.description}`.includes(q.q)),
+    );
+    const scopes = [...new Set(all.map((m) => m.scope))].map((scope) => ({
+      scope,
+      count: all.filter((m) => m.scope === scope).length,
+    }));
+    return {
+      entries: match.slice(q.offset ?? 0, (q.offset ?? 0) + 2),
+      total: match.length,
+      scopes,
+    };
+  });
+}
 
 let mounted: ReactTestRenderer[] = [];
-function render(el: React.ReactElement): ReactTestRenderer {
-  const r = renderRN(el);
+async function render(el: React.ReactElement): Promise<ReactTestRenderer> {
+  let r!: ReactTestRenderer;
+  await actAsync(() => {
+    r = renderRN(el);
+  });
   mounted.push(r);
   return r;
 }
 
-function seed(memories: ClaudeMemoryEntry[], hostId = 'd1'): void {
-  usePresenceStore.getState().setClaudeSettings(hostId, '{}', memories);
-}
-
 beforeEach(() => {
-  send.mockReset();
   __clearLastAlert();
   __resetRouterMock();
-  useHostRefusalStore.getState()._reset();
   resetHosts();
-  reportHost('d1', { hostName: 'laptop', runsManager: true, harnessMemoryEnabled: true });
-  seed([nav, phone, deploy]);
+  seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, harnessMemoryEnabled: true } });
+  for (const f of [api.memories, api.memory, api.editMemory, api.deleteMemory]) {
+    vi.mocked(f).mockReset();
+  }
+  serve();
 });
 afterEach(() => {
   for (const r of mounted) r.unmount();
   mounted = [];
-  vi.useRealTimers();
 });
 
 function pressAlert(text: string): void {
@@ -96,189 +119,146 @@ function pressAlert(text: string): void {
     .onPress?.();
 }
 
-function visibleEntries(r: ReactTestRenderer): string[] {
-  return findAllHost(r.root, (i) => /^memory-/.test(String(i.props.testID))).map((i) =>
+const shown = (r: ReactTestRenderer): string[] =>
+  findAllHost(r.root, (i) => /^memory-[a-z]+$/.test(String(i.props.testID))).map((i) =>
     String(i.props.accessibilityLabel),
   );
-}
 
 describe('Memories page', () => {
   it('the Memory switch writes the shared harnessMemoryEnabled (spec/01 § Settings)', async () => {
-    seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, harnessMemoryEnabled: true } });
-    const r = render(<MemoriesPage />);
+    const r = await render(<MemoriesPage />);
     const toggle = findHost(r.root, byTestId('harness-memory-enabled'));
     expect(toggle.props.value).toBe(true);
     await actAsync(() => toggle.props.onValueChange(false));
     expect(api.setPreferences).toHaveBeenCalledWith({ harnessMemoryEnabled: false });
-    expect(send).not.toHaveBeenCalled();
   });
 
-  it('says so while settings have not loaded', () => {
+  it('says so while settings have not loaded', async () => {
     useSettingsStore.getState()._reset();
-    const r = render(<MemoriesPage />);
+    const r = await render(<MemoriesPage />);
     expect(queryHost(r.root, byTestId('harness-memory-enabled'))).toBeNull();
     expect(textOf(r.root)).toContain('Settings haven’t loaded yet');
   });
 
-  it('groups entries by project, biggest first, with counts', () => {
-    const r = render(<MemoriesPage />);
-    const groups = findAllHost(r.root, (i) =>
-      /^memories-group-[^]*[^t]$/.test(String(i.props.testID)),
-    )
-      .map((i) => String(i.props.testID))
-      .filter((id) => !id.endsWith('-count'));
-    expect(groups).toEqual([
-      'memories-group-portfolio',
-      'memories-group--home-tom-portfolio-projects-patch',
-    ]);
-    expect(textOf(findHost(r.root, byTestId('memories-group-portfolio-count')))).toBe('2');
-    expect(visibleEntries(r)).toEqual(['Android nav bar', 'Tom’s phone', 'Deploy order']);
+  it('groups a page by project with counts, and shows the rest on request', async () => {
+    const r = await render(<MemoriesPage />);
+    expect(shown(r)).toEqual(['Android nav bar', 'Tom’s phone']);
+    expect(textOf(findHost(r.root, byTestId(`memories-group-${PORTFOLIO}-count`)))).toBe('2');
+    expect(textOf(findHost(r.root, byTestId('memories-more')))).toBe('Show more (1 left)');
+    await actAsync(() => findHost(r.root, byTestId('memories-more')).props.onPress());
+    expect(shown(r)).toEqual(['Android nav bar', 'Tom’s phone', 'Deploy order']);
+    expect(queryHost(r.root, byTestId('memories-more'))).toBeNull();
   });
 
-  it('search says how many there are, and narrows the list', async () => {
-    const r = render(<MemoriesPage />);
-    const search = findHost(r.root, byTestId('memories-search'));
-    expect(search.props.placeholder).toBe('Search 3 memories');
-    await actAsync(() => search.props.onChangeText('ntfy'));
-    expect(visibleEntries(r)).toEqual(['Tom’s phone']);
+  it('search and the type chips ask the server, and say when nothing matches', async () => {
+    const r = await render(<MemoriesPage />);
+    await actAsync(() => findHost(r.root, byTestId('memories-type-feedback')).props.onPress());
+    expect(shown(r)).toEqual(['Android nav bar']);
     await actAsync(() => findHost(r.root, byTestId('memories-search')).props.onChangeText('zz'));
     expect(textOf(findHost(r.root, byTestId('memories-empty')))).toBe('No matches');
   });
 
-  it('the type chips filter, All first', async () => {
-    const r = render(<MemoriesPage />);
-    expect(findHost(r.root, byTestId('memories-type-all')).props.accessibilityState.selected).toBe(
-      true,
-    );
-    await actAsync(() => findHost(r.root, byTestId('memories-type-feedback')).props.onPress());
-    expect(visibleEntries(r)).toEqual(['Android nav bar']);
-    await actAsync(() => findHost(r.root, byTestId('memories-type-reference')).props.onPress());
-    expect(visibleEntries(r)).toEqual([]);
+  it('a project chip narrows to that project', async () => {
+    const r = await render(<MemoriesPage />);
+    await actAsync(() => findHost(r.root, byTestId(`memories-project-${PATCH}`)).props.onPress());
+    expect(shown(r)).toEqual(['Deploy order']);
   });
 
-  it('tapping an entry opens it', () => {
-    const r = render(<MemoriesPage />);
-    findHost(r.root, byTestId('memory--home-tom-portfolio-nav.md')).props.onPress();
+  it('reads again when the server says memories changed', async () => {
+    const r = await render(<MemoriesPage />);
+    expect(shown(r)).toHaveLength(2);
+    serve([deploy]);
+    await actAsync(() => useMemoriesStore.getState().changed());
+    expect(shown(r)).toEqual(['Deploy order']);
+  });
+
+  it('says there are none, and says when the read fails', async () => {
+    serve([]);
+    let r = await render(<MemoriesPage />);
+    expect(textOf(findHost(r.root, byTestId('memories-empty')))).toBe('No memories yet');
+    vi.mocked(api.memories).mockRejectedValue(new Error('offline'));
+    r = await render(<MemoriesPage />);
+    expect(textOf(findHost(r.root, byTestId('memories-error')))).toContain('offline');
+  });
+
+  it('tapping a memory opens it by id', async () => {
+    const r = await render(<MemoriesPage />);
+    findHost(r.root, byTestId('memory-nav')).props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith({
       pathname: '/settings/memory',
-      params: { hostId: 'd1', project: '-home-tom-portfolio', file: 'nav.md' },
+      params: { id: 'nav' },
     });
-  });
-
-  it('says when the host has none, or has not sent them yet', () => {
-    seed([]);
-    let r = render(<MemoriesPage />);
-    expect(textOf(findHost(r.root, byTestId('memories-empty')))).toBe('No memories');
-    reportHost('d2', { hostName: 'mac', harnessMemoryEnabled: false });
-    pickHost('d2');
-    r = render(<MemoriesPage />);
-    expect(textOf(findHost(r.root, byTestId('memories-unreported')))).toBe(
-      'mac hasn’t sent its memories yet',
-    );
   });
 });
 
 describe('a memory’s page', () => {
-  it('shows type · project · date and the text to edit', () => {
-    const r = render(<MemoryDetail hostId="d1" project={nav.project} file="nav.md" />);
+  const detail: MemoryText = { ...nav, body: 'Leave the system navigation bar alone.' };
+  beforeEach(() => {
+    vi.mocked(api.memory).mockResolvedValue(detail);
+    vi.mocked(api.editMemory).mockResolvedValue({ ok: true });
+    vi.mocked(api.deleteMemory).mockResolvedValue({ ok: true });
+  });
+
+  it('shows type · project · date and the text to edit', async () => {
+    const r = await render(<MemoryDetail id="nav" />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Android nav bar');
     expect(textOf(findHost(r.root, byTestId('memory-meta')))).toBe('feedback · portfolio · 13 Sep');
-    expect(findHost(r.root, byTestId('memory-body')).props.value).toBe(nav.body);
+    expect(findHost(r.root, byTestId('memory-body')).props.value).toBe(detail.body);
     expect(findHost(r.root, byTestId('memory-save')).props.disabled).toBe(true);
   });
 
-  it('Save sends the new text and settles on the host’s fresh snapshot', async () => {
-    const r = render(<MemoryDetail hostId="d1" project={nav.project} file="nav.md" />);
+  it('Save sends the new text to the server and stays', async () => {
+    const r = await render(<MemoryDetail id="nav" />);
     await actAsync(() => findHost(r.root, byTestId('memory-body')).props.onChangeText('New.'));
     await actAsync(() => findHost(r.root, byTestId('memory-save')).props.onPress());
-    expect(send).toHaveBeenCalledWith({
-      type: 'host.claude_memory_set',
-      hostId: 'd1',
-      project: nav.project,
-      file: 'nav.md',
-      body: 'New.',
-    });
-    expect(textOf(findHost(r.root, byTestId('memory-save')))).toBe('Saving…');
-    await actAsync(() => seed([{ ...nav, body: 'New.' }, phone, deploy]));
-    expect(textOf(findHost(r.root, byTestId('memory-save')))).toBe('Save');
-    expect(findHost(r.root, byTestId('memory-save')).props.disabled).toBe(true);
+    expect(api.editMemory).toHaveBeenCalledWith('nav', 'New.');
     expect(routerMock.back).not.toHaveBeenCalled();
     expect(queryHost(r.root, byTestId('memory-error'))).toBeNull();
   });
 
-  it('a refusal is shown in the host’s own words', async () => {
-    const r = render(<MemoryDetail hostId="d1" project={nav.project} file="nav.md" />);
+  it('a refusal is shown in the server’s own words', async () => {
+    vi.mocked(api.editMemory).mockRejectedValue(
+      Object.assign(new Error('409'), { body: { message: 'memory is read-only' } }),
+    );
+    const r = await render(<MemoryDetail id="nav" />);
     await actAsync(() => findHost(r.root, byTestId('memory-body')).props.onChangeText('New.'));
     await actAsync(() => findHost(r.root, byTestId('memory-save')).props.onPress());
-    await actAsync(() =>
-      useHostRefusalStore
-        .getState()
-        .note('claude_settings_invalid', 'host.claude_memory_set: d1 — no such memory'),
-    );
-    expect(textOf(findHost(r.root, byTestId('memory-error')))).toBe(
-      'host.claude_memory_set: d1 — no such memory',
-    );
+    expect(textOf(findHost(r.root, byTestId('memory-error')))).toBe('memory is read-only');
   });
 
-  it('no answer in the window is said as unknown, and heartbeats do not extend it', async () => {
-    vi.useFakeTimers();
-    const r = render(<MemoryDetail hostId="d1" project={nav.project} file="nav.md" />);
-    await actAsync(() => findHost(r.root, byTestId('memory-body')).props.onChangeText('New.'));
-    await actAsync(() => findHost(r.root, byTestId('memory-save')).props.onPress());
-    await actAsync(() => vi.advanceTimersByTime(CLAUDE_ACK_TIMEOUT_MS - 1000));
-    await actAsync(() => usePresenceStore.getState().setHostOnline('d1', true));
-    await actAsync(() => vi.advanceTimersByTime(1000));
-    expect(textOf(findHost(r.root, byTestId('memory-error')))).toMatch(
-      /^laptop sent no answer in 5s/,
-    );
-  });
-
-  it('Delete asks first, then goes back once the host has dropped it', async () => {
-    const r = render(<MemoryDetail hostId="d1" project={nav.project} file="nav.md" />);
+  it('Delete asks first, then goes back once the server has removed it', async () => {
+    const r = await render(<MemoryDetail id="nav" />);
     await actAsync(() => findHost(r.root, byTestId('memory-delete')).props.onPress());
     expect(__getLastAlert()?.title).toBe('Delete Android nav bar?');
+    expect(__getLastAlert()?.message).toContain('every host');
     pressAlert('Cancel');
-    expect(send).not.toHaveBeenCalled();
+    expect(api.deleteMemory).not.toHaveBeenCalled();
     await actAsync(() => findHost(r.root, byTestId('memory-delete')).props.onPress());
     await actAsync(() => pressAlert('Delete'));
-    expect(send).toHaveBeenCalledWith({
-      type: 'host.claude_memory_delete',
-      hostId: 'd1',
-      project: nav.project,
-      file: 'nav.md',
-    });
-    expect(routerMock.back).not.toHaveBeenCalled();
-    await actAsync(() => seed([phone, deploy]));
+    expect(api.deleteMemory).toHaveBeenCalledWith('nav');
     expect(routerMock.back).toHaveBeenCalledTimes(1);
   });
 
-  it('an offline host is refused up front, naming it', async () => {
-    usePresenceStore.getState().setHostOnline('d1', false);
-    const r = render(<MemoryDetail hostId="d1" project={nav.project} file="nav.md" />);
-    await actAsync(() => findHost(r.root, byTestId('memory-body')).props.onChangeText('New.'));
-    await actAsync(() => findHost(r.root, byTestId('memory-save')).props.onPress());
-    expect(send).not.toHaveBeenCalled();
-    expect(__getLastAlert()?.title).toBe('Save memory failed');
-    expect(__getLastAlert()?.message).toMatch(/^laptop is offline/);
+  it('keeps what is being typed when the memory is read again, else takes the new text', async () => {
+    const r = await render(<MemoryDetail id="nav" />);
+    vi.mocked(api.memory).mockResolvedValue({ ...detail, body: 'Elsewhere.' });
+    await actAsync(() => useMemoriesStore.getState().changed());
+    expect(findHost(r.root, byTestId('memory-body')).props.value).toBe('Elsewhere.');
+    await actAsync(() => findHost(r.root, byTestId('memory-body')).props.onChangeText('Mine.'));
+    vi.mocked(api.memory).mockResolvedValue({ ...detail, body: 'Again.' });
+    await actAsync(() => useMemoriesStore.getState().changed());
+    expect(findHost(r.root, byTestId('memory-body')).props.value).toBe('Mine.');
   });
 
-  it('an entry from a host that predates sending text: its description, and update the host', () => {
-    const r = render(<MemoryDetail hostId="d1" project={deploy.project} file="deploy.md" />);
-    expect(queryHost(r.root, byTestId('memory-body'))).toBeNull();
-    expect(queryHost(r.root, byTestId('memory-save'))).toBeNull();
-    expect(textOf(r.root)).toContain('wire changes ship together');
-    expect(textOf(findHost(r.root, byTestId('memory-update')))).toBe(
-      'Update laptop to read this memory',
-    );
-    expect(textOf(findHost(r.root, byTestId('memory-meta')))).toBe(
-      'project · -home-tom-portfolio-projects-patch',
-    );
+  it('a memory the server no longer holds says so', async () => {
+    vi.mocked(api.memory).mockRejectedValue(new Error('no such memory'));
+    const r = await render(<MemoryDetail id="gone" />);
+    expect(textOf(findHost(r.root, byTestId('memory-gone')))).toBe('no such memory');
   });
 
-  it('an entry the host no longer holds says so', () => {
-    const r = render(<MemoryDetail hostId="d1" project="p" file="gone.md" />);
-    expect(textOf(findHost(r.root, byTestId('memory-gone')))).toBe(
-      'This memory is no longer on laptop',
-    );
+  it('labels the account’s own memories About you', async () => {
+    vi.mocked(api.memory).mockResolvedValue({ ...detail, scope: ACCOUNT_MEMORY_SCOPE });
+    const r = await render(<MemoryDetail id="nav" />);
+    expect(textOf(findHost(r.root, byTestId('memory-meta')))).toContain('About you');
   });
 });

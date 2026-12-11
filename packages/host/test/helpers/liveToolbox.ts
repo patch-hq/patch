@@ -28,7 +28,6 @@ export function liveToolbox(): { toolbox: VoiceToolbox; addTool: () => void } {
     logger: pino({ level: 'silent' }),
     servers: () => [config],
     groupsOff: () => [],
-    secrets: () => undefined,
     connect: async (_spec, changed) => {
       const [a, b] = InMemoryTransport.createLinkedPair();
       await server.connect(b);
