@@ -8,7 +8,11 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
-import { DEFAULT_LINK_SUMMARY_PROMPT, DEFAULT_MANAGER_PROMPT } from '@patch/wire';
+import {
+  DEFAULT_LINK_SUMMARY_PROMPT,
+  DEFAULT_MANAGER_PROMPT,
+  DEFAULT_VOICE_INSTRUCTIONS,
+} from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -1015,9 +1019,10 @@ describe('Settings → Dictation and Voice', () => {
     fireEvent.click(await screen.findByTestId('voice-instructions-section-toggle'));
     const row = await screen.findByTestId('prompt-voice-instructions');
     expect(row).toHaveTextContent('Voice instructions');
-    // Default until the user writes their own.
-    expect(screen.getByTestId('prompt-voice-instructions-mode')).toHaveTextContent('Default');
-    expect(screen.queryByTestId('prompt-voice-instructions-edit')).toBeNull();
+    fireEvent.click(screen.getByTestId('prompt-voice-instructions-edit'));
+    expect(
+      (screen.getByTestId('prompt-voice-instructions-text') as HTMLTextAreaElement).value,
+    ).toBe(DEFAULT_VOICE_INSTRUCTIONS);
   });
 
   it('Dictation mode: shows the pause and writes the chosen one', async () => {
@@ -1483,21 +1488,13 @@ describe('Settings → Agent', () => {
       );
     });
 
-    it('sets a default for Codex among only the modes it can run', async () => {
-      const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
-      vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    it('says which providers start a new chat on Ask first instead', async () => {
+      vi.stubGlobal('fetch', makeFetch());
       loadShared({ settings: { permissionModeDefault: 'auto' } });
       renderSettings('/settings/agent');
-      const select = (await screen.findByTestId('permission-default-codex')) as HTMLSelectElement;
-      // Codex cannot run `auto`, so it shows what a new Codex chat gets.
-      expect(select.value).toBe('default');
-      expect(Array.from(select.options).map((o) => o.value)).not.toContain('auto');
-      fireEvent.change(select, { target: { value: 'bypassPermissions' } });
-      await waitFor(() =>
-        expect(server.writes).toContainEqual({
-          providerPermissionDefaults: { codex: 'bypassPermissions' },
-        }),
-      );
+      const row = await screen.findByTestId('permission-default-row');
+      expect(row).toHaveTextContent('ChatGPT and ACP agent chats start on Ask first.');
+      expect(screen.queryByTestId('permission-default-codex')).toBeNull();
     });
 
     it('does not depend on any host being online', async () => {
@@ -1513,23 +1510,19 @@ describe('Settings → Agent', () => {
   describe('Added to Claude Code (shared)', () => {
     // principles.md § No system-prompt injection — the built-in tools
     // guidance is shown, not hidden, while it is in force.
-    it('shows the built-in tools guidance when there is no override, marked Default', async () => {
+    it('shows the built-in tools guidance when there is no override', async () => {
       vi.stubGlobal('fetch', makeFetch());
       loadShared();
       reportHost('d1', {
-        harnessToolsPromptDefault: '# Patch tools\n\nUse view_file to show a file.',
+        harnessToolsPromptDefault: 'Use view_file to show a file.',
       });
       renderSettings('/settings/agent');
       await waitFor(() =>
         expect(screen.getByTestId('prompt-tools-shown')).toHaveTextContent('Use view_file'),
       );
-      expect(screen.getByTestId('prompt-tools-mode-default')).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
     });
 
-    it('an edited tools guidance shows the edit, and Default restores the built-in one', async () => {
+    it('an edited tools guidance shows the edit, and Reset restores the built-in one', async () => {
       const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { harnessToolsPrompt: 'my own guidance' } });
@@ -1538,7 +1531,8 @@ describe('Settings → Agent', () => {
       await waitFor(() =>
         expect(screen.getByTestId('prompt-tools-shown')).toHaveTextContent('my own guidance'),
       );
-      fireEvent.click(screen.getByTestId('prompt-tools-mode-default'));
+      fireEvent.click(screen.getByTestId('prompt-tools-edit'));
+      fireEvent.click(screen.getByTestId('prompt-tools-reset'));
       await waitFor(() => expect(server.writes).toContainEqual({ harnessToolsPrompt: null }));
     });
 
@@ -1721,11 +1715,11 @@ describe('Settings → Agent', () => {
 });
 
 describe('Settings → Goals (account-wide)', () => {
-  it('starts with no extra guidance, saves some, edits it again, and Default clears it', async () => {
+  it('starts with no extra guidance, saves some, edits it again, and Reset clears it', async () => {
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/goals');
-    fireEvent.click(await screen.findByTestId('prompt-goal-judge-mode-custom'));
+    fireEvent.click(await screen.findByTestId('prompt-goal-judge-edit'));
     const box = screen.getByTestId('prompt-goal-judge-text') as HTMLTextAreaElement;
     expect(box.value).toBe('');
     fireEvent.change(box, { target: { value: 'Judge harshly.' } });
@@ -1736,8 +1730,7 @@ describe('Settings → Goals (account-wide)', () => {
     expect((screen.getByTestId('prompt-goal-judge-text') as HTMLTextAreaElement).value).toBe(
       'Judge harshly.',
     );
-    fireEvent.click(screen.getByTestId('prompt-goal-judge-cancel'));
-    fireEvent.click(screen.getByTestId('prompt-goal-judge-mode-default'));
+    fireEvent.click(screen.getByTestId('prompt-goal-judge-reset'));
     await waitFor(() => expect(server.writes[1]).toEqual({ goalGuidance: '' }));
   });
 
@@ -1821,17 +1814,18 @@ describe('Settings → Manager (account-wide)', () => {
     await waitFor(() => expect(server.writes).toEqual([{ handsFreeFollowUpSeconds: 60 }]));
   });
 
-  it('Manager prompt: edits it, and Default restores the built-in one', async () => {
+  it('Manager prompt: edits it, and Reset restores the built-in one', async () => {
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/manager');
-    fireEvent.click(await screen.findByTestId('prompt-manager-mode-custom'));
+    fireEvent.click(await screen.findByTestId('prompt-manager-edit'));
     const box = screen.getByTestId('prompt-manager-text') as HTMLTextAreaElement;
     expect(box.value).toBe(DEFAULT_MANAGER_PROMPT);
     fireEvent.change(box, { target: { value: 'Be extra terse.' } });
     fireEvent.click(screen.getByTestId('prompt-manager-save'));
     await waitFor(() => expect(server.writes).toEqual([{ managerPrompt: 'Be extra terse.' }]));
-    fireEvent.click(await screen.findByTestId('prompt-manager-mode-default'));
+    fireEvent.click(await screen.findByTestId('prompt-manager-edit'));
+    fireEvent.click(screen.getByTestId('prompt-manager-reset'));
     await waitFor(() =>
       expect(server.writes[1]).toEqual({ managerPrompt: DEFAULT_MANAGER_PROMPT }),
     );
@@ -1882,17 +1876,18 @@ describe('Settings → Manager (account-wide)', () => {
     );
   });
 
-  it('link summary prompt: edits it on the Agent page, and Default restores the built-in one', async () => {
+  it('link summary prompt: edits it on the Agent page, and Reset restores the built-in one', async () => {
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/agent');
-    fireEvent.click(await screen.findByTestId('prompt-link-summary-mode-custom'));
+    fireEvent.click(await screen.findByTestId('prompt-link-summary-edit'));
     const box = screen.getByTestId('prompt-link-summary-text') as HTMLTextAreaElement;
     expect(box.value).toBe(DEFAULT_LINK_SUMMARY_PROMPT);
     fireEvent.change(box, { target: { value: 'One line only.' } });
     fireEvent.click(screen.getByTestId('prompt-link-summary-save'));
     await waitFor(() => expect(server.writes).toEqual([{ linkSummaryPrompt: 'One line only.' }]));
-    fireEvent.click(await screen.findByTestId('prompt-link-summary-mode-default'));
+    fireEvent.click(await screen.findByTestId('prompt-link-summary-edit'));
+    fireEvent.click(screen.getByTestId('prompt-link-summary-reset'));
     await waitFor(() =>
       expect(server.writes[1]).toEqual({ linkSummaryPrompt: DEFAULT_LINK_SUMMARY_PROMPT }),
     );

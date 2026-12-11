@@ -2,7 +2,7 @@
 //
 //   Defaults — Model for new chats and the Permission mode new chats start in.
 //   Questions — whether an unanswered question expires, and when.
-//   Chats — Warn before switching provider, Provider-level context.
+//   Chats — what a turn does at a usage limit, Context notes.
 //   Layers added to Claude Code — the Patch tools prompt and the System prompt
 //              override, each opened in a full-screen editor (LayerEditor,
 //              app/settings/layer.tsx).
@@ -34,11 +34,12 @@ import { useRouter } from 'expo-router';
 import {
   QUESTION_EXPIRY_SECONDS_MAX,
   QUESTION_EXPIRY_SECONDS_MIN,
-  DEFAULT_PROVIDER_ID,
-  HARNESS_PERMISSION_MODES,
+  CONTEXT_NOTES_LABELS,
+  ContextNotesVerbosity,
   LIMIT_BEHAVIOUR_LABELS,
   LimitBehaviour,
   permissionModeOptionLabel,
+  permissionModeStartNote,
   PROVIDERS,
   type PermissionMode,
 } from '@patch/wire';
@@ -76,13 +77,6 @@ export const PERMISSION_MODES: readonly PermissionMode[] = [
   'plan',
 ];
 
-const VERBOSITY = ['off', 'summary', 'full'] as const;
-const VERBOSITY_LABEL: Record<(typeof VERBOSITY)[number], string> = {
-  off: 'Off',
-  summary: 'Summary',
-  full: 'Full',
-};
-
 export type Layer =
   | 'tools'
   | 'system'
@@ -111,7 +105,7 @@ export const LAYER_TITLE: Record<Layer, string> = {
   'link-summary': 'Summarise prompt',
   'watch-check-in': 'Check-in message',
   manager: 'Prompt',
-  'manager-voice': 'Voice',
+  'manager-voice': 'Call prompt',
   'job-autonomy': 'How jobs work on their own',
   'voice-guest': 'Guests',
   'voice-instructions': 'Voice instructions',
@@ -202,14 +196,6 @@ export function AgentPage(): React.ReactElement {
                 onSelect={(id) => writePreferences({ defaultModel: id })}
               />
               <PermissionDefaultRow value={data.preferences.permissionModeDefault} />
-              {PROVIDERS.filter((p) => p.id !== DEFAULT_PROVIDER_ID).map((p) => (
-                <ProviderPermissionDefaultRow
-                  key={p.id}
-                  id={p.id}
-                  label={p.label}
-                  preferences={data.preferences}
-                />
-              ))}
             </SettingsSection>
             <QuestionExpiry preferences={data.preferences} />
             <SettingsSection title="Chats" testID="settings-agent-chats">
@@ -225,16 +211,16 @@ export function AgentPage(): React.ReactElement {
                   onSelect={(b) => writePreferences({ limitBehaviour: b })}
                 />
               </Row>
-              {/* Default expand state of a chat's provider-level context bar
-                  (spec/02 § Provider-level context). The per-turn
-                  <system-reminder> rows stay collapsed regardless. */}
-              <Row testID="provider-context-verbosity" title="Provider-level context" stack>
+              {/* How open a chat's provider context notes start (spec/02 §
+                  Provider-level context). The per-turn <system-reminder> rows
+                  stay collapsed regardless. */}
+              <Row testID="provider-context-verbosity" title="Context notes" stack>
                 <Chips
-                  options={VERBOSITY}
+                  options={ContextNotesVerbosity.options}
                   selected={data.preferences.providerContextVerbosity}
-                  labelOf={(v) => VERBOSITY_LABEL[v]}
+                  labelOf={(v) => CONTEXT_NOTES_LABELS[v]}
                   testIDPrefix="provider-context-verbosity"
-                  labelPrefix="Provider-level context"
+                  labelPrefix="Context notes"
                   onSelect={(v) => writePreferences({ providerContextVerbosity: v })}
                 />
               </Row>
@@ -263,6 +249,7 @@ function PermissionDefaultRow({ value }: { value: PermissionMode }): React.React
     <Row
       testID="permission-row"
       title="Permission mode"
+      subtitle={permissionModeStartNote(value) ?? undefined}
       right={
         <OptionPicker
           testID="permission-default"
@@ -277,52 +264,6 @@ function PermissionDefaultRow({ value }: { value: PermissionMode }): React.React
           }))}
           onSelect={(m) =>
             void patchShared('Permission mode', { permissionModeDefault: m as PermissionMode })
-          }
-          emptyText="No modes"
-        />
-      }
-    />
-  );
-}
-
-/**
- * A provider's own default mode (spec/02 § Permission mode). Until one is
- * chosen it shows what a new chat on the provider is stamped with: the account
- * default where the provider can run it, else `default`.
- */
-function ProviderPermissionDefaultRow({
-  id,
-  label,
-  preferences,
-}: {
-  id: string;
-  label: string;
-  preferences: AccountPreferences;
-}): React.ReactElement {
-  const modes = (HARNESS_PERMISSION_MODES as Record<string, readonly PermissionMode[]>)[id] ?? [];
-  const account = preferences.permissionModeDefault;
-  const value =
-    preferences.providerPermissionDefaults[id] ?? (modes.includes(account) ? account : 'default');
-  return (
-    <Row
-      testID={`permission-row-${id}`}
-      title={`Permission mode (${label})`}
-      right={
-        <OptionPicker
-          testID={`permission-default-${id}`}
-          selectedId={value}
-          selectedLabel={permissionModeLabel(value)}
-          options={PERMISSION_MODES.filter((m) => modes.includes(m)).map((m) => ({
-            id: m,
-            label: permissionModeLabel(m),
-          }))}
-          onSelect={(m) =>
-            void patchShared('Permission mode', {
-              providerPermissionDefaults: {
-                ...preferences.providerPermissionDefaults,
-                [id]: m as PermissionMode,
-              },
-            })
           }
           emptyText="No modes"
         />

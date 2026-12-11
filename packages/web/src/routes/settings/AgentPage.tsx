@@ -1,24 +1,24 @@
 // Settings → Agent: what a new chat starts with, how questions expire, and the
-// layers Patch adds on top of bare Claude Code.
+// prompts Patch adds on top of bare Claude Code.
 //
 // Every row is a shared setting (spec/01 § Settings): written to the server,
 // which sends it to every host. A row settles on the server's answer.
 
 import type { JSX } from 'react';
-import { useState } from 'react';
 import {
   QUESTION_EXPIRY_SECONDS_MAX,
   QUESTION_EXPIRY_SECONDS_MIN,
-  DEFAULT_PROVIDER_ID,
   DEFAULT_LINK_SUMMARY_PROMPT,
   DEFAULT_QUESTION_EXPIRED_PROMPT,
   DEFAULT_WATCH_CHECK_IN_PROMPT,
-  HARNESS_PERMISSION_MODES,
+  CONTEXT_NOTES_LABELS,
+  ContextNotesVerbosity,
   LIMIT_BEHAVIOUR_LABELS,
   LimitBehaviour,
   PROVIDERS,
   type PermissionMode,
   permissionModeOptionLabel,
+  permissionModeStartNote,
   errorCopy,
 } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -26,9 +26,6 @@ import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../lib/approvalModes.js';
-import { permissionModeLabel } from '../../lib/permissionModeLabel.js';
-import { isSubmitChord } from '../../lib/submitChord.js';
-import { shortcutLabel } from '../../lib/shortcuts.js';
 import { patchShared } from './sharedWrite.js';
 import { useModelOptions } from './modelOptions.js';
 import { Group, Pills, Row, SettingsPage } from './ui.js';
@@ -36,22 +33,12 @@ import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
 import { PromptRow } from './PromptRow.js';
 import { PositiveNumberInput } from './PositiveNumberInput.js';
 
-type Verbosity = 'off' | 'summary' | 'full';
-const VERBOSITY: readonly Verbosity[] = ['off', 'summary', 'full'];
-
 export function AgentPage(): JSX.Element {
   return (
-    <SettingsPage
-      title="Agent"
-      intro="What every new chat starts with, and how agents ask, wait and carry on."
-      testid="settings-agent"
-    >
+    <SettingsPage title="Agent" intro="Defaults for new chats and agents." testid="settings-agent">
       <Group label="Defaults" testid="settings-default-model">
         <DefaultModelRow />
         <PermissionModeRow />
-        {PROVIDERS.filter((p) => p.id !== DEFAULT_PROVIDER_ID).map((p) => (
-          <ProviderPermissionModeRow key={p.id} id={p.id} label={p.label} />
-        ))}
       </Group>
       <QuestionsGroup />
       <ChatsGroup />
@@ -122,13 +109,18 @@ function DefaultModelRow(): JSX.Element {
  * here never reaches back into a chat already running.
  *
  * Each option is named by what it does, not by one provider's vocabulary, and
- * says which providers can run it where that is not all of them.
+ * says which providers can run it where that is not all of them; the line
+ * under the row says where a chat starts on Ask first instead.
  */
 function PermissionModeRow(): JSX.Element {
   const value = usePreferencesStore((s) => s.preferences.permissionModeDefault);
   const loaded = usePreferencesStore((s) => s.loaded);
   return (
-    <Row title="Permission mode" testid="permission-default-row">
+    <Row
+      title="Permission mode"
+      sub={permissionModeStartNote(value) ?? undefined}
+      testid="permission-default-row"
+    >
       <select
         aria-label="Permission mode"
         data-testid="permission-default"
@@ -146,44 +138,6 @@ function PermissionModeRow(): JSX.Element {
               m,
               PROVIDERS.map((p) => p.id),
             )}
-          </option>
-        ))}
-      </select>
-    </Row>
-  );
-}
-
-/**
- * A provider's own default mode (spec/02 § Permission mode), for a provider
- * that cannot run the account default. Until one is chosen it shows what a new
- * chat on it is stamped with: the account default where the provider can run
- * it, else `default`.
- */
-function ProviderPermissionModeRow({ id, label }: { id: string; label: string }): JSX.Element {
-  const account = usePreferencesStore((s) => s.preferences.permissionModeDefault);
-  const own = usePreferencesStore((s) => s.preferences.providerPermissionDefaults[id]);
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const modes = (HARNESS_PERMISSION_MODES as Record<string, readonly PermissionMode[]>)[id] ?? [];
-  const value = own ?? (modes.includes(account) ? account : 'default');
-  return (
-    <Row title={`Permission mode (${label})`} testid={`permission-default-${id}-row`}>
-      <select
-        aria-label={`Permission mode (${label})`}
-        data-testid={`permission-default-${id}`}
-        value={value}
-        disabled={!loaded}
-        onChange={(e) =>
-          void patchShared('permission mode', {
-            providerPermissionDefaults: {
-              ...usePreferencesStore.getState().preferences.providerPermissionDefaults,
-              [id]: e.target.value as PermissionMode,
-            },
-          })
-        }
-      >
-        {PERMISSION_MODES.filter((m) => modes.includes(m)).map((m) => (
-          <option key={m} value={m}>
-            {permissionModeLabel(m)}
           </option>
         ))}
       </select>
@@ -290,7 +244,7 @@ function BackgroundTasksGroup(): JSX.Element {
       <PromptRow
         id="watch-check-in"
         title="Check-in message"
-        sub="Sent to the agent while its task runs. {description}, {running}, {lastOutput} and {taskId} are filled in."
+        sub="{description}, {running}, {lastOutput} and {taskId} are filled in."
         defaultText={DEFAULT_WATCH_CHECK_IN_PROMPT}
         current={p.watchCheckInPrompt}
         onSave={(text) => patchShared('check-in prompt', { watchCheckInPrompt: text })}
@@ -310,7 +264,6 @@ function JobsGroup(): JSX.Element {
       <PromptRow
         id="job-autonomy"
         title="How jobs work on their own"
-        sub="Starts every job's first message, unless the job has its own."
         defaultText={DEFAULT_JOB_AUTONOMY_PROMPT}
         current={current}
         onSave={(text) => patchShared('autonomy prompt', { jobAutonomyPrompt: text })}
@@ -330,7 +283,6 @@ function LinkSummaryGroup(): JSX.Element {
       <PromptRow
         id="link-summary"
         title="Summarise prompt"
-        sub="What the Summarise button beside a link in a message runs with."
         defaultText={DEFAULT_LINK_SUMMARY_PROMPT}
         current={prompt}
         onSave={(text) => patchShared('link summary prompt', { linkSummaryPrompt: text })}
@@ -372,13 +324,14 @@ function ChatsGroup(): JSX.Element {
           ))}
         </select>
       </Row>
-      {/* Default expand state a chat's provider-level context panel opens with
-          (spec/02-host.md § Provider-level context). Does not touch Patch's
-          own `<system-reminder>` disclosures, which stay collapsed regardless. */}
-      <Row title="Provider-level context">
+      {/* How open a chat's provider context notes start (spec/02-host.md §
+          Provider-level context). Patch's own `<system-reminder>` disclosures
+          stay collapsed regardless. */}
+      <Row title="Context notes">
         <Pills
-          label="Provider-level context"
-          options={VERBOSITY}
+          label="Context notes"
+          options={ContextNotesVerbosity.options}
+          labels={CONTEXT_NOTES_LABELS}
           value={preferences.providerContextVerbosity}
           disabled={!loaded}
           testid="provider-context-verbosity"
@@ -427,106 +380,5 @@ function LayersGroup(): JSX.Element {
         emptyLabel="Claude Code's own system prompt."
       />
     </Group>
-  );
-}
-
-/** A row whose Edit button opens a text editor under it: Save, Cancel, ⌘↵. */
-export function LayerEditor({
-  title,
-  sub,
-  initial,
-  testid,
-  placeholder,
-  onSave,
-  onReset,
-}: {
-  title: string;
-  sub: string;
-  initial: string;
-  testid: string;
-  placeholder: string;
-  onSave: (text: string) => Promise<boolean>;
-  onReset?: () => Promise<boolean>;
-}): JSX.Element {
-  const [draft, setDraft] = useState<string | null>(null);
-  const save = (): void => {
-    if (draft === null) return;
-    void onSave(draft).then((ok) => {
-      if (ok) setDraft(null);
-    });
-  };
-  return (
-    <div className={`set-row${draft === null ? '' : ' stack'}`} data-testid={`${testid}-row`}>
-      <div className="set-row-head">
-        <div className="set-row-text">
-          <span className="set-row-title">{title}</span>
-          <span className="set-sub" data-testid={`${testid}-state`}>
-            {sub}
-          </span>
-        </div>
-        {draft === null ? (
-          <button
-            type="button"
-            className="set-btn"
-            data-testid={`${testid}-edit`}
-            onClick={() => setDraft(initial)}
-          >
-            Edit
-          </button>
-        ) : null}
-      </div>
-      {draft !== null ? (
-        <>
-          <textarea
-            aria-label={title}
-            data-testid={testid}
-            value={draft}
-            rows={10}
-            placeholder={placeholder}
-            autoFocus
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              // spec/14 § Keyboard shortcuts — `⌘↵` commits the field.
-              if (!isSubmitChord(e)) return;
-              e.preventDefault();
-              save();
-            }}
-          />
-          <div className="set-actions">
-            {onReset ? (
-              <button
-                type="button"
-                className="set-btn ghost"
-                data-testid={`${testid}-reset`}
-                onClick={() => {
-                  void onReset().then((ok) => {
-                    if (ok) setDraft(null);
-                  });
-                }}
-              >
-                Reset to default
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="set-btn ghost"
-              onClick={() => setDraft(null)}
-              data-testid={`${testid}-cancel`}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="set-btn primary"
-              data-testid={`${testid}-save`}
-              title={shortcutLabel('⌘↵')}
-              onClick={save}
-            >
-              Save
-            </button>
-          </div>
-        </>
-      ) : null}
-    </div>
   );
 }
