@@ -10,7 +10,8 @@ import React from 'react';
 import { useModelCatalog } from '../../lib/models';
 import { catalogueHostId, usePresenceStore } from '../../stores/presenceStore';
 import { OptionPicker } from '../OptionPicker';
-import { ErrorLine, Row } from './ui';
+import { ErrorLine } from './ui';
+import { Row } from '../ui/Row';
 
 export function ModelChoice({
   label,

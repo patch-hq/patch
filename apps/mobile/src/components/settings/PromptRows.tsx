@@ -7,7 +7,8 @@ import { useRouter } from 'expo-router';
 import { LAYER_TITLE, promptSummary, TEXT_PROMPTS, type Layer } from './AgentBehaviorSection';
 import { ModelChoice } from './ModelChoice';
 import { writePreferences } from './PreferenceSections';
-import { Field, Muted, Row, SettingsButton } from './ui';
+import { Field, Muted, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 import type { AccountPreferences } from '../../api/rest';
 
 export function CheckInInterval({

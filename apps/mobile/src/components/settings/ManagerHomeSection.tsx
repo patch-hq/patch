@@ -13,7 +13,8 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';
 import { hostName, sortedHosts } from './HostSwitcher';
-import { ButtonRow, ErrorLine, Field, Row, SettingsButton } from './ui';
+import { ButtonRow, ErrorLine, Field, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 interface Pending {
   hostId: string;

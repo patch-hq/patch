@@ -30,16 +30,8 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { NoticeRow, hostName, unreportedText, useSettingsHost } from './HostSwitcher';
 import { SettingsPage } from './SettingsPage';
 import { useSettledEdit } from './useSettledEdit';
-import {
-  ButtonRow,
-  Chips,
-  ErrorLine,
-  Field,
-  GroupLabel,
-  Row,
-  SettingsButton,
-  ToggleRow,
-} from './ui';
+import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, SettingsButton, ToggleRow } from './ui';
+import { Row } from '../ui/Row';
 
 export function MemoriesPage(): React.ReactElement {
   const host = useSettingsHost();

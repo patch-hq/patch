@@ -13,7 +13,8 @@ import { Pressable, Text, View } from 'react-native';
 import { create } from 'zustand';
 import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
 import { usePresenceStore, type HostPresence, hostNameOf } from '../../stores/presenceStore';
-import { Dot, Row } from './ui';
+import { Dot } from './ui';
+import { Row } from '../ui/Row';
 
 interface HostChoice {
   hostId: string | null;

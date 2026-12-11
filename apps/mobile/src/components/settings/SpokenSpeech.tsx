@@ -17,7 +17,8 @@ import { usePresenceStore } from '../../stores/presenceStore';
 import { OptionPicker } from '../OptionPicker';
 import { ElevenLabsModelRow } from './VoiceAgentSection';
 import { patchShared } from './sharedWrite';
-import { Chips, Disclosure, Row, WithSettings } from './ui';
+import { Chips, Disclosure, WithSettings } from './ui';
+import { Row } from '../ui/Row';
 
 /** The voices an engine offers, as the first online host that read them reports (`host.host.ttsVoices`). */
 function useTtsVoices(engine: TtsBackendId): TtsVoiceList | undefined {

@@ -46,7 +46,8 @@ import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { SecretsSection } from './SecretsSection';
 import { SettingsPage } from './SettingsPage';
 import { OptionPicker } from '../OptionPicker';
-import { ButtonRow, Chevron, Dot, ErrorLine, Field, Muted, Row, SettingsButton } from './ui';
+import { ButtonRow, Chevron, Dot, ErrorLine, Field, Muted, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 import { count } from '@patch/wire';
 
 /** How a host's `platform` reads: macOS, Linux, Windows, else as reported. */

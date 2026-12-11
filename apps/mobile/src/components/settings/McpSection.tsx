@@ -34,7 +34,8 @@ import {
   useSettingsHost,
 } from './HostSwitcher';
 import { SettingsPage } from './SettingsPage';
-import { ButtonRow, ErrorLine, Field, FieldLabel, Row, RowValue, SettingsButton } from './ui';
+import { ButtonRow, ErrorLine, Field, FieldLabel, RowValue, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 export function McpPage(): React.ReactElement {
   const router = useRouter();

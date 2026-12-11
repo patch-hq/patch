@@ -10,7 +10,8 @@ import { removeSecret, upsertSecret, validateSecret } from '../../lib/secretsEdi
 import { radii, space, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './HostSwitcher';
-import { ButtonRow, ErrorLine, Field, Row, SettingsButton } from './ui';
+import { ButtonRow, ErrorLine, Field, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 type Secret = { key: string; value: string };
 

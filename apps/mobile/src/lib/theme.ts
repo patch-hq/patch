@@ -210,6 +210,8 @@ export const typography = {
   title: { fontFamily: fonts.display, fontSize: 20, lineHeight: 26 },
   /** A group label over a list or card: sentence case, body face. */
   sectionHeader: { fontFamily: fonts.bodyBold, fontSize: 14, lineHeight: 20 },
+  /** The quiet header over a group of rows. */
+  groupHeader: { fontFamily: fonts.bodyBold, fontSize: 15, lineHeight: 21 },
   /** Running text. */
   body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 24 },
   /** A row's or card's name. */

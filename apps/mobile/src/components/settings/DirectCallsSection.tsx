@@ -47,7 +47,8 @@ import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
 import { useChatStore } from '../../stores/chatStore';
 import { patchShared } from './sharedWrite';
-import { Chips, Disclosure, Muted, PickerLine, Row, SettingsButton } from './ui';
+import { Chips, Disclosure, Muted, PickerLine, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 import {
   catalogText,
   refreshVoiceCatalog,

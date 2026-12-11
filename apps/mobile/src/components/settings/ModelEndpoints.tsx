@@ -12,7 +12,8 @@ import { usePresenceStore } from '../../stores/presenceStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { patchShared, writeShared } from './sharedWrite';
-import { ButtonRow, Field, Row, SettingsButton } from './ui';
+import { ButtonRow, Field, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 const ENDPOINT_API_LABEL: Record<ModelEndpointApi, string> = {
   openai: 'OpenAI-compatible · runs in Codex',

@@ -14,7 +14,8 @@ import { NoticeRow, hostName } from './HostSwitcher';
 import { sendToHost } from './hostSend';
 import { SettingsPage } from './SettingsPage';
 import { useSettledEdit } from './useSettledEdit';
-import { ErrorLine, Field, Row, SettingsButton } from './ui';
+import { ErrorLine, Field, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 export function ClaudeSettingsRow({ host }: { host: HostPresence }): React.ReactElement {
   const router = useRouter();

@@ -62,11 +62,11 @@ import {
   ErrorLine,
   Field,
   Muted,
-  Row,
   SettingsButton,
   ToggleRow,
   WithSettings,
 } from './ui';
+import { Row } from '../ui/Row';
 
 /** The modes spec/02 § Permission mode offers, in the order they are shown. */
 const PERMISSION_MODES: readonly PermissionMode[] = [
