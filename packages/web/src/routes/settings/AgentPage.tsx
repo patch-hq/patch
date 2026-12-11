@@ -213,7 +213,7 @@ function QuestionExpiredPromptRow(): JSX.Element {
     <PromptRow
       id="question-expired"
       title="When a question times out"
-      sub="What the agent is told when nobody answers. {seconds} is the wait."
+      sub="{seconds} is the wait."
       defaultText={DEFAULT_QUESTION_EXPIRED_PROMPT}
       current={current}
       onSave={(text) => patchShared('question timeout prompt', { questionExpiredPrompt: text })}
