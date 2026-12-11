@@ -118,6 +118,7 @@ function observer(into: {
     settle: () => into.settles++,
     cutOff: (es) => into.cutOff.push(es.map((e) => e.localId)),
     failed: (f) => into.failed.push(f),
+    gaveUp: () => undefined,
     requiresAction: () => undefined,
   };
 }
