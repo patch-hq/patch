@@ -100,6 +100,22 @@ export const DEFAULT_NO_SPEECH_THRESHOLD = 0.6;
 /** What Settings → Voice calls → Direct calls offers; the CLI may set any value in the preference's range. */
 export const NO_SPEECH_CHOICES = ['0.3', '0.4', '0.5', '0.6', '0.7', '0.8'] as const;
 
+const SPEECH_TUNING_KEYS = [
+  'directCallVadThreshold',
+  'directCallMinSpeechMs',
+  'directCallInterruptMinSpeechMs',
+  'directCallTurnEndQuietMs',
+  'directCallTurnComplete',
+  'sttNoSpeechThreshold',
+] as const;
+
+/** Whether any speech-detection threshold or timing has been set away from its default. */
+export function speechTuningIsCustom(
+  prefs: Partial<Record<(typeof SPEECH_TUNING_KEYS)[number], number | undefined>>,
+): boolean {
+  return SPEECH_TUNING_KEYS.some((k) => prefs[k] !== undefined);
+}
+
 /** The speech-to-text "no speech" threshold, an absent one at Whisper's default. */
 export function sttNoSpeechThreshold(prefs: { sttNoSpeechThreshold?: number | undefined }): number {
   return prefs.sttNoSpeechThreshold ?? DEFAULT_NO_SPEECH_THRESHOLD;

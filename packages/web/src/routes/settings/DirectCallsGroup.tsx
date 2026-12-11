@@ -25,6 +25,7 @@ import {
   INTERRUPT_MIN_SPEECH_MS_CHOICES,
   MIN_SPEECH_MS_CHOICES,
   NO_SPEECH_CHOICES,
+  speechTuningIsCustom,
   sttNoSpeechThreshold,
   TURN_END_QUIET_MS_CHOICES,
 } from '@patch/wire/silero-vad';
@@ -474,6 +475,21 @@ export function SpeechDetectionRows(): JSX.Element {
         />
       </Row>
     </>
+  );
+}
+
+/** The thresholds and timings behind speech detection, folded away: the defaults suit most people. */
+export function FineTuning(): JSX.Element {
+  const prefs = usePreferencesStore((s) => s.preferences);
+  return (
+    <Disclosure
+      title="Fine tuning"
+      summary={speechTuningIsCustom(prefs) ? 'Custom' : 'Default'}
+      testid="speech-fine-tuning"
+    >
+      <SpeechDetectionRows />
+      {prefs.callMode === 'direct' ? <DirectCallSpeechRows /> : null}
+    </Disclosure>
   );
 }
 

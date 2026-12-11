@@ -1400,6 +1400,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     expect(queryHost(r.root, byTestId('voice-provider'))).toBeNull();
     expect(findHost(r.root, byTestId('direct-stt-row'))).toBeTruthy();
     expect(findHost(r.root, byTestId('direct-agent-row'))).toBeTruthy();
@@ -1440,6 +1441,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-vad-min-speech-400')).props.onPress();
     });
@@ -1464,6 +1466,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-interrupt-600')).props.onPress();
     });
@@ -1488,6 +1491,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-turn-end-5000')).props.onPress();
     });
@@ -1512,6 +1516,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     expect(
       findHost(r.root, byTestId('direct-turn-complete-0.5')).props.accessibilityState,
     ).toMatchObject({ selected: true });
@@ -1539,6 +1544,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     expect(findHost(r.root, byTestId('stt-no-speech-0.6')).props.accessibilityState).toMatchObject({
       selected: true,
     });
