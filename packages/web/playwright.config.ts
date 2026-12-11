@@ -56,6 +56,11 @@ export default defineConfig({
     url: `http://localhost:${PORT}/app/dev-harness.html`,
     reuseExistingServer: OWN_PORT ? false : !process.env.CI,
     timeout: 60_000,
+    // Vite says when it re-optimizes dependencies and reloads every open page
+    // ("new dependencies optimized ... reloading"); a test that sees its page
+    // reset after load needs that line in the log.
+    stdout: 'pipe',
+    stderr: 'pipe',
   },
   projects: [
     { name: 'chromium', testIgnore: /load-targets\.spec\.ts/, use: { browserName: 'chromium' } },
