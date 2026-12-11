@@ -47,11 +47,8 @@ function open(mode: AudioSessionMode, over: Partial<ReturnType<typeof base>> = {
   useVoiceStore.setState({ call: { ...base(mode), ...over } });
 }
 
-const icon = (): string =>
-  screen
-    .getByTestId('voice-bar')
-    .querySelector('.cb-lead [role="img"]')
-    ?.getAttribute('aria-label') ?? '';
+const icon = (): string => screen.getByTestId('voice-bar-status').getAttribute('aria-label') ?? '';
+const meterFlat = (): boolean => screen.getByTestId('voice-bar-line').hasAttribute('data-flat');
 const state = (): string | undefined => screen.getByTestId('voice-bar').dataset.state;
 
 describe('call bar', () => {
@@ -126,29 +123,70 @@ describe('call bar', () => {
     expect(screen.getByTestId('voice-bar-end')).toBeTruthy();
   });
 
-  it('listening, working, speaking and a muted line each show their own icon', () => {
+  it('listening, working, speaking and a muted line each say their word, and the meter is live only when someone talks', () => {
     open('call');
     const { rerender } = render(<VoiceBar />);
     expect(state()).toBe('live');
     expect(icon()).toBe('Listening');
-    expect(screen.getByTestId('voice-bar').querySelector('.cb-wave.idle')).toBeNull();
+    expect(meterFlat()).toBe(false);
     open('call', { phase: 'thinking' });
     rerender(<VoiceBar />);
-    expect(icon()).toBe('Agent working');
+    expect(icon()).toBe('Thinking…');
+    expect(meterFlat()).toBe(true);
     open('call', { phase: 'speaking' });
     rerender(<VoiceBar />);
     expect(icon()).toBe('Speaking');
+    expect(meterFlat()).toBe(false);
     open('call', { muted: true });
     rerender(<VoiceBar />);
-    expect(screen.getByTestId('voice-bar').querySelector('.cb-wave.idle')).not.toBeNull();
+    expect(icon()).toBe('Muted');
+    expect(meterFlat()).toBe(true);
   });
 
-  it('the agent icon is hidden on the call’s own chat, which already shows it working', () => {
+  it('the status slot still says Thinking… on the call’s own chat, which already shows the agent working', () => {
     open('call', { phase: 'thinking' });
     act(() => openRef({ kind: 'chat', chatId: 'thread_manager' }));
     render(<VoiceBar />);
-    expect(screen.getByTestId('voice-bar').querySelector('.cb-wave.idle')).not.toBeNull();
-    expect(screen.queryByLabelText('Agent working')).toBeNull();
+    expect(icon()).toBe('Thinking…');
+    expect(screen.getByTestId('voice-bar-status')).toHaveTextContent('Thinking…');
+  });
+
+  it('keeps one slot per fact, in order: mode, status, timer, cost, chat, meter, controls', () => {
+    open('call', { cost: { usd: 0.0031, estimate: false } });
+    render(<VoiceBar />);
+    const ids = Array.from(screen.getByTestId('voice-bar').children).map(
+      (el) => el.getAttribute('data-testid') ?? el.className,
+    );
+    expect(ids).toEqual([
+      'voice-bar-head',
+      'voice-bar-status',
+      'voice-bar-timer',
+      'voice-bar-cost',
+      'voice-bar-chat',
+      'voice-bar-line',
+      'cb-acts',
+    ]);
+    expect(screen.getByTestId('voice-bar-head')).toHaveTextContent('On call');
+    expect(screen.getByTestId('voice-bar-cost')).toHaveTextContent('$0.0031');
+  });
+
+  it('the cost slot is empty until the host sends a price, and says — when it has none', () => {
+    open('call');
+    const { rerender } = render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-cost')).toBeEmptyDOMElement();
+    open('call', { cost: { usd: null, estimate: false } });
+    rerender(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-cost')).toHaveTextContent('—');
+  });
+
+  it('every control is an 18px glyph in a 32px button', () => {
+    open('call');
+    render(<VoiceBar />);
+    const buttons = screen.getByTestId('voice-bar').querySelectorAll('.cb-acts .cb-btn');
+    expect(buttons.length).toBeGreaterThanOrEqual(4);
+    for (const b of buttons) {
+      expect(b.querySelector('svg')?.getAttribute('width')).toBe('18');
+    }
   });
 
   it('a direct call shows what its own line is doing', () => {
@@ -160,7 +198,7 @@ describe('call bar', () => {
     });
     open('call', { direct: { engines: { hearing: 'a', voice: 'b' }, status: status('sending') } });
     const { rerender } = render(<VoiceBar />);
-    expect(icon()).toBe('Agent working');
+    expect(icon()).toBe('Thinking…');
     open('call', { direct: { engines: { hearing: 'a', voice: 'b' }, status: status('speaking') } });
     rerender(<VoiceBar />);
     expect(icon()).toBe('Speaking');
@@ -194,8 +232,9 @@ describe('call bar', () => {
     open('call', { phase: 'speaking', reconnecting: true, agentSpeaking: true });
     render(<VoiceBar />);
     expect(state()).toBe('reconnecting');
-    expect(icon()).toBe('Reconnecting');
-    expect(screen.getByTestId('voice-bar-word')).toHaveTextContent('Reconnecting…');
+    expect(icon()).toBe('Reconnecting…');
+    expect(screen.getByTestId('voice-bar-status')).toHaveTextContent('Reconnecting…');
+    expect(meterFlat()).toBe(true);
     expect(screen.queryByTestId('voice-bar-mute')).toBeNull();
     expect(screen.queryByTestId('voice-bar-pause')).toBeNull();
     expect(screen.getByTestId('voice-bar-end')).toBeTruthy();

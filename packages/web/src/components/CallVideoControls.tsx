@@ -66,7 +66,7 @@ export function CallVideoButtons(): JSX.Element | null {
         title={support.supported ? 'Camera' : support.reason}
         onClick={() => press('camera')}
       >
-        <Video size={16} aria-hidden />
+        <Video size={18} aria-hidden />
       </button>
       {video?.source === 'camera' ? (
         <button
@@ -91,7 +91,7 @@ export function CallVideoButtons(): JSX.Element | null {
           title={support.supported ? 'Share screen' : support.reason}
           onClick={() => press('screen')}
         >
-          <MonitorUp size={16} aria-hidden />
+          <MonitorUp size={18} aria-hidden />
         </button>
       ) : null}
     </>
