@@ -448,7 +448,9 @@ test.describe('new chat header', () => {
       }),
     );
     await page.goto(NEW);
-    // Folder is MRU-seeded by the harness, so the send goes straight to spawn.
+    // Folder is MRU-seeded by the harness, so the send goes straight to spawn —
+    // once the seeded folder has landed (the pill shows it).
+    await expect(page.getByTestId('new-chat-folder-pill')).toBeVisible();
     const composer = page.getByTestId('composer-input');
     await composer.fill('my first message');
     await composer.press('Enter');
@@ -626,6 +628,8 @@ test.describe('new chat header', () => {
       }),
     );
     await page.goto(NEW);
+    // Send only once the seeded folder has landed, or the send has nowhere to go.
+    await expect(page.getByTestId('new-chat-folder-pill')).toBeVisible();
     const composer = page.getByTestId('composer-input');
     await composer.fill('hello from a brand new chat');
     await page.evaluate(() => {
