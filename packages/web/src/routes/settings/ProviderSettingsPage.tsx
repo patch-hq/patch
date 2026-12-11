@@ -11,6 +11,7 @@ import {
   type ProviderDescriptor,
   type ProviderSettingDescriptor,
 } from '@patch/wire';
+import { Toggle } from '../../components/Toggle.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -113,14 +114,12 @@ function ProviderSettingRow({
   return (
     <Row title={setting.label} sub={`${source}${setting.description}`} testid={id}>
       {setting.kind === 'toggle' ? (
-        <input
-          type="checkbox"
-          className="set-check"
-          aria-label={label}
-          data-testid={`${id}-input`}
+        <Toggle
+          ariaLabel={label}
+          testid={`${id}-input`}
           checked={value === 1}
           disabled={!loaded}
-          onChange={(e) => commit(e.target.checked ? 1 : 0)}
+          onChange={(next) => commit(next ? 1 : 0)}
         />
       ) : (
         <>
