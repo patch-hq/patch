@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.3',
+  version: '0.3.4',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -200,7 +200,10 @@ const config: ExpoConfig = {
   // Bumped to 0.3.3 for PatchHomeWidgets (the Unread home-screen widget): the ready
   // surfaces call setUnread on every change (src/lib/ready/readyWidget.ts, NO
   // FALLBACK), so this JS must not reach a 0.3.2 APK.
-  runtimeVersion: '0.3.3',
+  // 0.3.4: a call holds a headless JS task for its life
+  // (PatchVoiceAudioServiceModule.kt holdJsAwake), so JS timers keep firing with
+  // the phone locked; index.ts registers the task, so this JS needs that APK.
+  runtimeVersion: '0.3.4',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
