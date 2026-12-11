@@ -40,6 +40,7 @@ export function ManagerBar({
           testID="manager-options-toggle"
           title="Options"
           right={<Chevron size={16} color={colors.ink3} />}
+          accessibilityState={{ expanded: open }}
           onPress={() => setOpen((o) => !o)}
         />
       </Group>
