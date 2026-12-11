@@ -5,7 +5,6 @@ import { describe, it, expect } from 'vitest';
 import {
   filterJobs,
   hasUnsetModelJob,
-  isJobFilterActive,
   jobModels,
   UNSET_MODEL,
   JOB_STATUS_FILTERS,
@@ -58,9 +57,6 @@ describe('model filter', () => {
     expect(hasUnsetModelJob(MODELS)).toBe(true);
     expect(hasUnsetModelJob([MODELS[0]!])).toBe(false);
   });
-  it('counts as an active filter', () => {
-    expect(isJobFilterActive(filter({ model: 'claude-opus-5' }))).toBe(true);
-  });
 });
 
 describe('filterJobs', () => {
@@ -111,15 +107,6 @@ describe('filterJobs', () => {
     const before = names(ALL);
     filterJobs(ALL, filter({ status: 'enabled' }));
     expect(names(ALL)).toEqual(before);
-  });
-});
-
-describe('isJobFilterActive', () => {
-  it('is false only when neither axis narrows', () => {
-    expect(isJobFilterActive(NO_JOB_FILTER)).toBe(false);
-    expect(isJobFilterActive(filter({ status: 'enabled' }))).toBe(true);
-    expect(isJobFilterActive(filter({ trigger: 'cron' }))).toBe(true);
-    expect(isJobFilterActive({ status: 'disabled', trigger: 'webhook', model: 'all' })).toBe(true);
   });
 });
 

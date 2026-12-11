@@ -8358,11 +8358,6 @@ button.view-file-download {
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.field-hint {
-  margin: 2px 0 6px;
-  font-size: max(0.85em, var(--text-min));
-  color: var(--ink-2);
-}
 
 /* ---------- Custom confirm modal (replaces native window.confirm) ---------- */
 .modal-overlay {
@@ -9080,10 +9075,6 @@ button.view-file-download {
 .toggle-input:disabled + .toggle-track {
   opacity: 0.5;
   cursor: default;
-}
-.form-actions {
-  display: flex;
-  gap: 8px;
 }
 .secondary-btn {
   background: var(--bg-elevated);
@@ -12482,16 +12473,6 @@ main.empty-state p {
   gap: 8px;
 }
 
-/* ---------- Cards in route forms ---------- */
-
-.route-card {
-  background: var(--bg-elevated);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  padding: 16px;
-  margin-bottom: 16px;
-}
-
 /* ---------- The `script` action's command, as a code editor ---------- */
 /* `command` carries a whole gate (see `ScriptAction`), so it gets Monaco with
    shell highlighting and an Edit button that grows it to working height. */
@@ -13818,36 +13799,6 @@ input.browse-filter {
   background: var(--waiting-tint);
   border-radius: var(--radius-sm);
   padding: 2px 6px;
-}
-
-/* The job editor's end-condition chips (spec/08 § One-off jobs) — same shape
-   as `.unsaved-chip`, different tints so the three never read as the same
-   thing: One-off is a live condition (the permission tint, same as nothing
-   urgent), Expired is the condition having already fired (the danger tint,
-   since the job's Toggle is now dead and the row needs a human to re-arm it). */
-.job-lifecycle-chip {
-  display: inline-block;
-  flex: 0 0 auto;
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
-  font-size: var(--text-min);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-  border-radius: var(--radius-sm);
-  padding: 2px 6px;
-}
-.job-lifecycle-chip-oneoff {
-  color: var(--permission);
-  background: var(--permission-tint);
-}
-.job-lifecycle-chip-expired {
-  color: var(--danger);
-  background: var(--danger-tint);
 }
 
 /* --- Usage popover, context ring, New chat header usage bar (spec/14 § Usage popover) */

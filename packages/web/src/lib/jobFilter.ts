@@ -66,11 +66,6 @@ export function hasUnsetModelJob(jobs: readonly FilterableJob[]): boolean {
   return jobs.some((j) => carriesModel(j) && !j.action?.model);
 }
 
-/** True when the filter is narrowing on at least one axis. */
-export function isJobFilterActive(filter: JobFilter): boolean {
-  return filter.status !== 'all' || filter.trigger !== 'all' || filter.model !== ALL_MODELS;
-}
-
 /** Keep the jobs that satisfy every axis of the filter. */
 export function filterJobs<T extends FilterableJob>(jobs: readonly T[], filter: JobFilter): T[] {
   return jobs.filter(
