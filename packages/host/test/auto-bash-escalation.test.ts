@@ -56,7 +56,7 @@ async function setup(mode: 'auto' | 'default') {
         chatId: id,
         message: '',
         origin: 'machine',
-        goalTrigger: { reason: 'goal' },
+        goalTrigger: { kind: 'continue', reason: 'goal' },
       }),
   };
   const chatStates = state as unknown as Map<string, { hidden?: boolean }>;

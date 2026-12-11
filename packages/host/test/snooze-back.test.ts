@@ -189,7 +189,7 @@ describe('snooze records and outcome', () => {
   it('an agent’s patch_send_to does not end a snooze while the chat has a goal', async () => {
     const { daemon, folder } = setup();
     const id = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setGoal(id, 'ship it');
+    await daemon.goals.setProse(id, 'ship it');
     await daemon.snooze.set(id, T0 + 60_000);
     await daemon.admission.submitInput({
       chatId: id,

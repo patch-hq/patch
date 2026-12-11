@@ -30,6 +30,8 @@ import { imageSize } from './imageSize.js';
 import {
   BACKEND_IDS,
   MeetingAgentNotesEdit,
+  GoalMark,
+  GoalStrictness,
   PhoneCommand,
   ReminderEvery,
   isReservedSpecialThread,
@@ -54,6 +56,7 @@ import type { Daemon } from './chatRunner.js';
 import { type SpawnChatOptions } from './sendOptions.js';
 import { ChatNotFoundError, NoModelCatalogueError } from './chat/errors.js';
 import { ChatStateMap } from './chatState.js';
+import { goalOpen, goalSetOf } from './chat/goalSet.js';
 import { createChatCommands } from './link/chatCommands.js';
 import {
   JobNotFoundError,
@@ -563,6 +566,7 @@ const WakeBody = z
     every: z.union([z.string(), z.number()]).optional(),
     /** Optional validity cutoff (ISO 8601) — drop the wake if it fires past this. */
     notAfter: z.string().optional(),
+    ownedByGoal: z.boolean(),
   })
   .strict();
 
@@ -590,34 +594,35 @@ const WebhookWatchCancelBody = z
   .object({ chatId: z.string().min(1), id: z.string().min(1) })
   .strict();
 
-// patch_goal_set / patch_goal_clear (spec/04 § Goals, spec/06 § Tools). The
-// MCP child bakes `chatId` from PATCH_CHAT_ID, same as wake/watch — a tool
-// call only ever sets its OWN chat's goal. `goal: null` clears it, mirroring
-// `/goal`'s own bare-command-clears convention.
+// patch_goal_set (spec/04 § Goals, spec/06 § Tools). The MCP child bakes `chatId` from
+// PATCH_CHAT_ID, same as wake/watch — a tool call only ever sets its OWN chat's goals. A goal is
+// prose, or a checklist when it has `items`; the host gives every goal and item its id.
 const GoalSetBody = z
   .object({
     chatId: z.string().min(1),
-    goal: z.string().min(1).nullable(),
-    then: z.array(z.string().min(1)).max(50).optional(),
+    goals: z
+      .array(
+        z
+          .object({
+            text: z.string().min(1),
+            items: z.array(z.string().min(1)).max(200).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(50),
+    strictness: GoalStrictness.optional(),
     remindEvery: ReminderEvery.nullable().optional(),
     checkInEvery: ReminderEvery.nullable().optional(),
   })
   .strict();
 
-// patch_goal_clear: the agent's claim for the goal judge to test, never a bare clear.
-const GoalFinishBody = z
-  .object({
-    chatId: z.string().min(1),
-    verdict: z.enum(['met', 'impossible']),
-    reason: z.string().min(1),
-  })
-  .strict();
-
-// patch_goal_appeal: the agent disputes the latest goal ruling; the judge checks the evidence and answers.
+// patch_goal_appeal: the agent disputes the mark on one item; the judge checks the evidence and answers.
 const GoalAppealBody = z
   .object({
     chatId: z.string().min(1),
-    verdict: z.enum(['met', 'blocked', 'waiting', 'impossible']),
+    itemId: z.string().min(1),
+    mark: GoalMark,
     argument: z.string().min(1),
     evidence: z
       .array(
@@ -645,6 +650,7 @@ const WatchStartBody = z
     wakeOnMatch: z.string().min(1).optional(),
     rerunOnReboot: z.boolean().optional(),
     cwd: z.string().min(1).optional(),
+    ownedByGoal: z.boolean(),
   })
   .strict();
 
@@ -1056,6 +1062,7 @@ const AskHumanBody = z
     task: z.string().min(1),
     why: z.string().min(1).optional(),
     resumeAt: z.number().int().positive().optional(),
+    items: z.array(z.string().min(1)).max(20).optional(),
     callerChatId: z.string().min(1),
   })
   .strict();
@@ -1944,7 +1951,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
         // A goal is set on a chat here only; elsewhere it is refused below.
         if (goal !== undefined) {
           if (isForeignSpecialThread(chatId)) throw new ChatNotFoundError(chatId);
-          await daemon.goals.setGoal(chatId, goal);
+          await daemon.goals.setProse(chatId, goal);
         }
         // Read before the send: delivering un-archives the target, and the sender
         // is told it was archived (spec/04 § Lifecycle).
@@ -2089,7 +2096,15 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
 
   // patch_wake_me — schedule a durable self-wake (spec/02 § Self-wake).
   app.post('/internal/wake', needsDaemon, async (req) => {
-    const { chatId, message, in: inDelay, at, every, notAfter } = parse(WakeBody, req.body);
+    const {
+      chatId,
+      message,
+      in: inDelay,
+      at,
+      every,
+      notAfter,
+      ownedByGoal,
+    } = parse(WakeBody, req.body);
     // patch_loop reuses this same route (`every` set, `in`/`at` omitted), so
     // the tool-log name reflects which tool actually called it.
     const tool = every !== undefined ? 'patch_loop' : 'patch_wake_me';
@@ -2099,6 +2114,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       try {
         res = daemon.wakes.schedule(chatId, {
           message,
+          ownedByGoal,
           ...(inDelay !== undefined ? { in: inDelay } : {}),
           ...(at !== undefined ? { at } : {}),
           ...(every !== undefined ? { every } : {}),
@@ -2144,45 +2160,33 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     return { ok: true, cancelled: daemon.wakes.cancel(chatId) };
   });
 
-  // patch_goal_set / patch_goal_clear — set (or clear, with `goal: null`)
-  // this chat's goal (spec/04 § Goals, spec/06 § Tools).
+  // patch_goal_set — replace this chat's goals (spec/04 § Goals, spec/06 § Tools).
   app.post('/internal/goal', needsDaemon, async (req) => {
-    const { chatId, goal, then, remindEvery, checkInEvery } = parse(GoalSetBody, req.body);
-    return logged({ tool: 'patch_goal_set', callerChatId: chatId }, async () => {
+    const body = parse(GoalSetBody, req.body);
+    return logged({ tool: 'patch_goal_set', callerChatId: body.chatId }, async () => {
       try {
-        await daemon.goals.setGoal(chatId, goal, {
-          ...(then !== undefined ? { then } : {}),
-          ...(remindEvery !== undefined ? { remindEvery } : {}),
-          ...(checkInEvery !== undefined ? { checkInEvery } : {}),
-        });
+        await daemon.goals.set(
+          body.chatId,
+          goalSetOf(body.goals, {
+            strictness: body.strictness ?? daemon.goals.defaultStrictness(),
+            remindEvery: body.remindEvery,
+            checkInEvery: body.checkInEvery,
+          }),
+        );
       } catch (err) {
         throw chatFailure(err);
       }
-      return { ok: true, goal };
+      return { ok: true };
     });
   });
 
-  // patch_goal_clear — the agent asks to end its goal as met/impossible; the
-  // goal judge must agree (spec/04 § Goals). A bare clear is not available here.
-  app.post('/internal/goal/finish', needsDaemon, async (req) => {
-    const { chatId, verdict, reason } = parse(GoalFinishBody, req.body);
-    return logged({ tool: 'patch_goal_clear', callerChatId: chatId }, async () => {
-      try {
-        const out = await daemon.goals.claimOutcome(chatId, verdict, reason);
-        return { ok: out.accepted, ...out };
-      } catch (err) {
-        throw chatFailure(err);
-      }
-    });
-  });
-
-  // patch_goal_appeal — the agent disputes the latest ruling on its goal; the
-  // judge checks the evidence itself and accepts or rejects with a reason.
+  // patch_goal_appeal — the agent disputes the mark on one item; the judge checks the evidence
+  // itself and accepts or rejects with a reason.
   app.post('/internal/goal/appeal', needsDaemon, async (req) => {
-    const { chatId, verdict, argument, evidence } = parse(GoalAppealBody, req.body);
+    const { chatId, ...appeal } = parse(GoalAppealBody, req.body);
     return logged({ tool: 'patch_goal_appeal', callerChatId: chatId }, async () => {
       try {
-        const out = await daemon.goals.appealRuling(chatId, { verdict, argument, evidence });
+        const out = await daemon.goalAppeals.appeal(chatId, appeal);
         return { ok: out.accepted, ...out };
       } catch (err) {
         throw chatFailure(err);
@@ -2190,8 +2194,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     });
   });
 
-  // patch_goal_get — read this chat's goal + live progress, or its most
-  // recently finished one (spec/04 § Goals, spec/06 § Tools).
+  // patch_goal_get — read this chat's goals and the judge's marks (spec/04 § Goals, spec/06 § Tools).
   app.get<{ Querystring: { chatId?: string } }>('/internal/goal', needsDaemon, async (req) => {
     const chatId = req.query.chatId;
     if (chatId === undefined || chatId.length === 0) {
@@ -2199,15 +2202,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     }
     const state = daemon.chatState.get(chatId);
     if (!state) throw refuse(404, 'chat_not_found', `no chat ${chatId}`);
-    return {
-      ok: true,
-      goal: state.goal,
-      goalQueue: state.goalQueue,
-      goalReminderEvery: state.goalReminderEvery,
-      goalCheckInEvery: state.goalCheckInEvery,
-      goalProgress: state.goalProgress,
-      lastGoal: state.lastGoal,
-    };
+    return { ok: true, goalSet: daemon.stateEvent.build(chatId)?.goalSet ?? null };
   });
 
   // patch_watch — start a durable, host-owned background task.
@@ -2221,6 +2216,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       wakeOnMatch,
       rerunOnReboot,
       cwd,
+      ownedByGoal,
     } = parse(WatchStartBody, req.body);
     return logged({ tool: 'patch_watch', callerChatId: chatId }, () => {
       limit(`watch:${chatId}`);
@@ -2229,6 +2225,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
           command,
           description,
           timeoutSec,
+          ownedByGoal,
           ...(checkInSec !== undefined ? { checkInSec } : {}),
           ...(wakeOnMatch !== undefined ? { wakeOnMatch } : {}),
           ...(rerunOnReboot !== undefined ? { rerunOnReboot } : {}),
@@ -2615,7 +2612,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
       entry.targetChatId = chatId;
       if (goal !== undefined) {
         try {
-          await daemon.goals.setGoal(chatId, goal);
+          await daemon.goals.setProse(chatId, goal);
         } catch (err) {
           throw refuse(
             500,
@@ -3277,7 +3274,7 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
   app.post('/internal/ask_human', needsDaemon, async (req) => {
     const start = Date.now();
     const input = parse(AskHumanBody, req.body);
-    const { task, why, resumeAt, callerChatId } = input;
+    const { task, why, resumeAt, items, callerChatId } = input;
     limit(`ask_human:${callerChatId}`, { tool: 'patch_ask_human', callerChatId });
     const state = daemon.chatState.get(callerChatId);
     if (!state) {
@@ -3293,9 +3290,15 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     // a notification that had already gone. Miss the push and the chat read as
     // idle like every other — the one chat in a month that genuinely needed a
     // person, indistinguishable from the ones that merely finished.
-    await daemon.lifecycle.declareStatus(callerChatId, 'question', task);
-    // An armed goal waits too, rather than being judged impossible meanwhile.
-    daemon.goals.holdForUser(callerChatId, resumeAt);
+    await daemon.lifecycle.declareStatus(callerChatId, 'question', task, items);
+    // An open goal waits for the time the blocker clears by itself, rather than being judged meanwhile.
+    if (resumeAt !== undefined && goalOpen(state.goalSet)) {
+      daemon.wakes.schedule(callerChatId, {
+        message: 'The time you were waiting for has passed. Carry on.',
+        at: new Date(resumeAt).toISOString(),
+        ownedByGoal: true,
+      });
+    }
     if (opts.emitWire) {
       const event: WireEvent = {
         type: 'notify',

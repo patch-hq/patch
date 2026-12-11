@@ -49,12 +49,14 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
-    await daemon.goals.setGoal(chatId, 'Ship the release by Friday');
+    await daemon.goals.setProse(chatId, 'Ship the release by Friday');
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv).toBeDefined();
-    expect(stateEv && 'goal' in stateEv && stateEv.goal).toBe('Ship the release by Friday');
-    expect(metaStore.read(chatId)?.goal).toBe('Ship the release by Friday');
+    expect(stateEv && 'goalSet' in stateEv && stateEv.goalSet?.goals[0]?.text).toBe(
+      'Ship the release by Friday',
+    );
+    expect(metaStore.read(chatId)?.goalSet?.goals[0]?.text).toBe('Ship the release by Friday');
   });
 
   it('sendInput takes a leading /goal for Patch and never forwards the command to the agent', async () => {
@@ -63,10 +65,10 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
     events.length = 0;
 
     await daemon.pump.sendInput({ chatId, message: '/goal', localId: 'G0' });
-    expect(metaStore.read(chatId)?.goal ?? null).toBe(null);
+    expect(metaStore.read(chatId)?.goalSet ?? null).toBe(null);
 
     await daemon.pump.sendInput({ chatId, message: '/goal wipe the device', localId: 'G1' });
-    expect(metaStore.read(chatId)?.goal).toBe('wipe the device');
+    expect(metaStore.read(chatId)?.goalSet?.goals[0]?.text).toBe('wipe the device');
     const sent = events
       .filter((e) => e.type === 'chat.message')
       .map((e) => (e as { content?: string }).content ?? '');
@@ -76,20 +78,20 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
   it('clears the goal when set to null', async () => {
     const { daemon, folder, events, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setGoal(chatId, 'do the thing');
+    await daemon.goals.setProse(chatId, 'do the thing');
     events.length = 0;
 
-    await daemon.goals.setGoal(chatId, null);
+    await daemon.goals.setProse(chatId, null);
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
-    expect(stateEv && 'goal' in stateEv && stateEv.goal).toBe(null);
-    expect(metaStore.read(chatId)?.goal ?? null).toBe(null);
+    expect(stateEv && 'goalSet' in stateEv && stateEv.goalSet).toBe(null);
+    expect(metaStore.read(chatId)?.goalSet ?? null).toBe(null);
   });
 
   it('survives a fresh state hydrate from disk (persisted, not in-memory only)', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setGoal(chatId, 'persisted goal');
+    await daemon.goals.setProse(chatId, 'persisted goal');
 
     // A brand-new Host reading the same meta store hydrates the goal.
     const events: WireEvent[] = [];
@@ -107,11 +109,13 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
     });
     await host2.resumeChat(chatId);
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
-    expect(stateEv && 'goal' in stateEv && stateEv.goal).toBe('persisted goal');
+    expect(stateEv && 'goalSet' in stateEv && stateEv.goalSet?.goals[0]?.text).toBe(
+      'persisted goal',
+    );
   });
 
   it('throws ChatNotFoundError for an unknown chat', async () => {
     const { daemon } = setup();
-    await expect(daemon.goals.setGoal('nope', 'x')).rejects.toThrow(ChatNotFoundError);
+    await expect(daemon.goals.setProse('nope', 'x')).rejects.toThrow(ChatNotFoundError);
   });
 });

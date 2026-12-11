@@ -5,7 +5,7 @@
 // archived chats are included, grouped after the active ones and labelled.
 
 import { stripVoiceTag } from '../chat/voiceBridge.js';
-import { folderName, spokenTime } from '@patch/wire';
+import { GoalSetView, folderName, goalSetOpen, goalTitle, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 
 /** The voice tool that lists every open chat, paged. */
@@ -223,6 +223,14 @@ interface ChatDetail {
   messages: Array<{ role: 'user' | 'assistant'; text: string; at: number | null }>;
 }
 
+/** The title of the goal a chat is on, from its `goalSet`; null once the set has ended or when there is none. */
+function goalSetLine(value: unknown): string | null {
+  const parsed = GoalSetView.safeParse(value);
+  if (!parsed.success || !goalSetOpen(parsed.data)) return null;
+  const goal = parsed.data.goals[parsed.data.current];
+  return goal ? goalTitle(goal) : null;
+}
+
 function chatDetail(chatState: unknown): ChatDetail {
   if (chatState === null || typeof chatState !== 'object') {
     throw new Error('The Patch server sent no state for the chat.');
@@ -235,7 +243,7 @@ function chatDetail(chatState: unknown): ChatDetail {
     : [];
   return {
     status: text(st['statusSummary']),
-    goal: text(st['goal']),
+    goal: goalSetLine(st['goalSet']),
     openTodos: todos.flatMap((t) =>
       t['status'] !== 'completed' && typeof t['text'] === 'string' ? [t['text']] : [],
     ),

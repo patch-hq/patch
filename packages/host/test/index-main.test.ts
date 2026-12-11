@@ -14,6 +14,7 @@
 // control-IPC `/stop` path, and (b) inspect the live daemon/folderRegistry/
 // secretsStore/app graph `main()` builds.
 
+import { goalSetOf } from '../src/chat/goalSet.js';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import {
   mkdtempSync,
@@ -37,7 +38,13 @@ import { WebSocketServer, WebSocket as WSClient } from 'ws';
 import pino from 'pino';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
 import { generateUserKeypair, mintDaemonKey } from '@patch/auth';
-import { DEFAULT_SHARED_SETTINGS, decode, encode, type WireEvent } from '@patch/wire';
+import {
+  DEFAULT_SHARED_SETTINGS,
+  WIRE_PROTOCOL_VERSION,
+  decode,
+  encode,
+  type WireEvent,
+} from '@patch/wire';
 import type { HostManifest } from '../src/selfUpdate.js';
 import { main } from '../src/index.js';
 import { handleSkillsRequest, handleFoldersBrowseRequest } from '../src/link/surfaceRequests.js';
@@ -363,7 +370,7 @@ async function startFakeServer(): Promise<FakeServer> {
           hosts: [],
           accountId: 'acct-1',
           surfaceId: 'daemon-1',
-          protocol: 5,
+          protocol: WIRE_PROTOCOL_VERSION,
         }),
       );
       current?.send(JSON.stringify({ type: 'host.online', hostId: 'd1' }));
@@ -2289,17 +2296,15 @@ describe('src/index.ts main() — full host boot', () => {
           ...DEFAULT_SHARED_SETTINGS,
           goalGuidance: 'Judge harshly.',
           goalModel: 'claude-sonnet-5',
-          goalRefusalLimit: 5,
         },
         secrets: { claude: [], codex: [], providerKeys: {} },
       } as WireEvent);
       const hostJson = (): Record<string, unknown> =>
         JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
-      await waitFor(() => hostJson()['goalRefusalLimit'] === 5);
+      await waitFor(() => hostJson()['goalModel'] === 'claude-sonnet-5');
       expect(hostJson()).toMatchObject({
         goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
-        goalRefusalLimit: 5,
       });
     } finally {
       await boot.cleanup();
@@ -5634,7 +5639,11 @@ describe('handleServerEvent', () => {
       sender,
       silent,
     );
-    expect(spy).toHaveBeenCalledWith(chatId, { message: 'check on the build', every: '5m' });
+    expect(spy).toHaveBeenCalledWith(chatId, {
+      message: 'check on the build',
+      every: '5m',
+      ownedByGoal: false,
+    });
     expect(daemon.wake.peek(chatId)?.every).toBe(5 * 60_000);
     expect(sent).toHaveLength(0);
   });
@@ -5702,14 +5711,14 @@ describe('handleServerEvent', () => {
         hostId: 'd1',
         folder,
         chatId: 'chat-goal-1',
-        goal: 'Clear the backlog',
+        goals: goalSetOf([{ text: 'Clear the backlog' }], { strictness: 'review' }),
       },
       daemon,
       sender,
       silent,
     );
     expect(sent).toHaveLength(0);
-    expect(daemon.chatState.get('chat-goal-1')?.goal).toBe('Clear the backlog');
+    expect(daemon.chatState.get('chat-goal-1')?.goalSet?.goals[0]?.text).toBe('Clear the backlog');
   });
 
   it('chat.spawn_request with no goal leaves the new chat without one', async () => {
@@ -5722,7 +5731,7 @@ describe('handleServerEvent', () => {
       sender,
       silent,
     );
-    expect(daemon.chatState.get('chat-nogoal-1')?.goal).toBeNull();
+    expect(daemon.chatState.get('chat-nogoal-1')?.goalSet).toBeNull();
   });
 
   it('a non-Error thrown value falls back to String(err) in the catch mapping', async () => {

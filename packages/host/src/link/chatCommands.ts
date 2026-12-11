@@ -1,4 +1,9 @@
-import { OUT_OF_BAND_SEQ, type ChatErrorCode, type WireEvent } from '@patch/wire';
+import {
+  OUT_OF_BAND_SEQ,
+  type ChatErrorCode,
+  type GoalSetInput,
+  type WireEvent,
+} from '@patch/wire';
 import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import type { StopActor } from '../turnControl.js';
@@ -68,8 +73,7 @@ export function createChatCommands(
       daemon.snooze.set(target(id), until, opts),
     clearSnoozeBack: (id: string) => daemon.snooze.clearBack(target(id)),
 
-    goal: (id: string, goal: string | null, opts?: Parameters<Daemon['goals']['setGoal']>[2]) =>
-      daemon.goals.setGoal(target(id), goal, opts),
+    goal: (id: string, goals: GoalSetInput | null) => daemon.goals.set(target(id), goals),
     todos: (id: string, todos: Parameters<Daemon['todos']['set']>[1]) =>
       daemon.todos.set(target(id), todos),
     /** `null` cancels the chat's pending wake. */
@@ -120,12 +124,7 @@ export const chatFrames = {
       ...(e.waitForSet === true ? { waitForSet: true } : {}),
     }),
   'chat.snooze_back_clear_request': (c, e) => c.clearSnoozeBack(e.chatId),
-  'chat.goal_request': (c, e) =>
-    c.goal(e.chatId, e.goal, {
-      ...(e.then !== undefined ? { then: e.then } : {}),
-      ...(e.remindEvery !== undefined ? { remindEvery: e.remindEvery } : {}),
-      ...(e.checkInEvery !== undefined ? { checkInEvery: e.checkInEvery } : {}),
-    }),
+  'chat.goal_request': (c, e) => c.goal(e.chatId, e.goals),
   'chat.todos_request': (c, e) => c.todos(e.chatId, e.todos),
   'chat.loop_request': (c, e) =>
     c.loop(
@@ -134,6 +133,7 @@ export const chatFrames = {
         ? null
         : {
             message: e.loop.message,
+            ownedByGoal: false,
             ...(e.loop.every !== undefined ? { every: e.loop.every } : {}),
             ...(e.loop.at !== undefined ? { at: e.loop.at } : {}),
             ...(e.loop.in !== undefined ? { in: e.loop.in } : {}),

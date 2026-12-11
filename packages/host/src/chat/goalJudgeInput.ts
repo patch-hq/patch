@@ -3,69 +3,40 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
-import {
-  clip,
-  renderAgentStatement,
-  renderGoalTranscript,
-  renderToolActivity,
-  renderUserScope,
-  textOf,
-  type GoalEvalInput,
-  type ToolActivityEntry,
-} from '../goalEval.js';
+import type { GoalAppeal, GoalEvalInput } from '../goalEvalTypes.js';
+import { clip, renderAgentStatement, textOf } from '../goalRender.js';
 import { readTrack } from '../readTrack.js';
 import type { ChatPart } from './context.js';
+import { MAX_ASKS_PER_GOAL, type StoredGoalSet } from './goalSet.js';
 
-/** What the judge is told about a chat, whichever question it is asked. */
-export type JudgeBase = Omit<GoalEvalInput, 'chatId' | 'checkIn' | 'reviewImpossible' | 'appeal'>;
+export type GoalJudgeInputHost = ChatPart<'chatLog' | 'delegates' | 'watch' | 'wake'>;
 
-export type GoalJudgeInputHost = ChatPart<'chatLog' | 'watch' | 'wake'>;
-
-const RECENT_TOOLS = 15;
-
-/** Assembles the one input every goal judgement is built on, and keeps the recent tool activity it shows. */
+/** Assembles the input every goal judgement is built on. */
 export class GoalJudgeInput {
-  private readonly toolArgs = new Map<string, unknown>();
-  private readonly toolActivity = new Map<string, ToolActivityEntry[]>();
-
   constructor(private readonly host: GoalJudgeInputHost) {}
 
-  noteToolCall(chatId: string, callId: string, args: unknown): void {
-    this.toolArgs.set(`${chatId}:${callId}`, clip(textOf(args), 160));
-  }
-
-  noteToolResult(
+  build(
     chatId: string,
-    r: { name: string; callId: string; result: unknown; isError?: boolean },
-  ): void {
-    const key = `${chatId}:${r.callId}`;
-    const args = this.toolArgs.get(key);
-    this.toolArgs.delete(key);
-    const list = this.toolActivity.get(chatId) ?? [];
-    list.push({
-      name: r.name,
-      args: args ?? '',
-      result: clip(textOf(r.result), 400),
-      isError: r.isError === true,
-    });
-    if (list.length > RECENT_TOOLS) list.splice(0, list.length - RECENT_TOOLS);
-    this.toolActivity.set(chatId, list);
-  }
-
-  /** `turnsEvaluated` counts this judgement. */
-  build(chatId: string, condition: string): JudgeBase {
+    set: StoredGoalSet,
+    extra: { checkIn?: boolean; appeal?: GoalAppeal } = {},
+  ): GoalEvalInput {
     const state = this.host.chatState.get(chatId)!;
+    const { strictness } = set;
+    const historyFile = strictness === 'trust' ? undefined : this.writeHistory(chatId);
     return {
-      condition,
-      transcript: renderGoalTranscript(state.lastMessages),
-      turnsEvaluated: (state.goalProgress?.turnsEvaluated ?? 0) + 1,
+      chatId,
       folder: state.folder,
-      ...(state.model ? { chatModel: state.model } : {}),
+      strictness,
+      goals: set.goals,
+      current: set.current,
       background: this.describeBackground(chatId),
-      recentTools: renderToolActivity(this.toolActivity.get(chatId) ?? []),
-      historyFile: this.writeHistory(chatId),
-      userScope: renderUserScope(state.lastMessages),
       agentStatement: renderAgentStatement(state.lastMessages),
+      mayAsk: strictness !== 'trust' && set.asks < MAX_ASKS_PER_GOAL && !extra.appeal,
+      ...(state.model ? { chatModel: state.model } : {}),
+      ...(historyFile !== undefined ? { historyFile } : {}),
+      ...(set.ask !== null ? { ask: set.ask } : {}),
+      ...(extra.checkIn ? { checkIn: true } : {}),
+      ...(extra.appeal ? { appeal: extra.appeal } : {}),
     };
   }
 
@@ -79,10 +50,8 @@ export class GoalJudgeInput {
     for (const r of recs.filter((r) => r.status === 'running')) {
       lines.push(`- RUNNING watch: ${r.description}`);
     }
-    for (const d of this.host.chatState.list()) {
-      if (d.subagent?.parentChatId === chatId && d.subagent.outcome === undefined) {
-        lines.push(`- RUNNING delegated agent: ${d.subagent.label ?? d.chatId}`);
-      }
+    for (const d of this.host.delegates.running(chatId)) {
+      lines.push(`- RUNNING delegated agent: ${d.label}`);
     }
     const wake = this.host.wake.peek(chatId);
     if (wake !== null) {

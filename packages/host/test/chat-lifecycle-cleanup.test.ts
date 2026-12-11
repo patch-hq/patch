@@ -6,6 +6,8 @@
 //   - a fresh user turn after the retry ladder ran out gets a fresh ladder, and
 //     archiving forgets the overload backoff so the next overload starts at 5s.
 
+import { item, ruling } from './support/goalHarness.js';
+import type { Ruling } from '../src/chat/goalRuling.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { existsSync, mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -54,8 +56,8 @@ describe('a goal verdict that arrives after archiving', () => {
         yield { type: 'result', sessionId: 'sess' };
       },
     };
-    let release!: (v: { verdict: 'not_met'; reason: string }) => void;
-    const verdict = new Promise<{ verdict: 'not_met'; reason: string }>((r) => (release = r));
+    let release!: (v: Ruling) => void;
+    const verdict = new Promise<Ruling>((r) => (release = r));
     let evaluations = 0;
     // Only the first judgment is the held one; any later one ends the loop (null).
     const { daemon, folder } = setup(backend, {
@@ -63,7 +65,7 @@ describe('a goal verdict that arrives after archiving', () => {
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.goals.setGoal(chatId, 'goal x');
+    await daemon.goals.setProse(chatId, 'goal x');
     void daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1', fromUser: true });
     await tick(80); // the turn has settled; the evaluator is in flight
     expect(turns).toBe(1);
@@ -71,7 +73,7 @@ describe('a goal verdict that arrives after archiving', () => {
     // Archiving waits for the pump, which is waiting on the evaluator.
     const archiving = daemon.lifecycle.setArchived(chatId, true);
     await tick(20);
-    release({ verdict: 'not_met', reason: 'nope' });
+    release(ruling([item('open', 'build')], { reason: 'nope' }));
     await archiving;
     await tick(80);
 

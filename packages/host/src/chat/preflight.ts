@@ -311,7 +311,6 @@ export class Preflight {
 
     host.recovery.clearInterrupted(chatId);
     host.chatState.setActivity(chatId, 'running');
-    host.goals.turnStarted(chatId);
     host.emitState(chatId);
   }
 

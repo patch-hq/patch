@@ -37,7 +37,6 @@ export type EnvelopeHost = ChatPart<
   | 'chatLog'
   | 'failures'
   | 'files'
-  | 'goalJudge'
   | 'hostFacts'
   | 'parks'
   | 'permissionMode'
@@ -123,13 +122,6 @@ export class EnvelopeHandler {
     if (!reading) return;
     // One message fans out into several envelopes carrying the same reading.
     if (s.context?.usedTokens === reading.tokens) return;
-    // While a goal is active the readings sum to its running spend (the evaluator's own calls never reach here).
-    if (s.goal !== null && s.goalProgress) {
-      s.goalProgress = {
-        ...s.goalProgress,
-        tokensSpent: s.goalProgress.tokensSpent + reading.tokens,
-      };
-    }
     const previousModel = this.contextModel.get(chatId);
     // Unknown on either side (a restart forgets the model) keeps the persisted window.
     const sameModel =
@@ -216,10 +208,9 @@ export class EnvelopeHandler {
     }
   }
 
-  /** What a tool call sets off in the chat around it: the goal's evidence, the repeat guard, todos, plan mode and the file browser. */
+  /** What a tool call sets off in the chat around it: the repeat guard, todos, plan mode and the file browser. */
   private watchToolUse(chatId: string, tool: NonNullable<SdkEnvelope['tool']>): void {
     const { host } = this;
-    host.goalJudge.noteToolCall(chatId, tool.callId, tool.args);
     host.repeatFailures.onToolUse(chatId, tool.callId, tool.name, tool.args);
     host.hostFacts.emit(chatId);
     host.todos.mirrorWrite(chatId, tool.name, tool.args);
@@ -362,7 +353,6 @@ export class EnvelopeHandler {
         const ownTurn = run.policy.settlesChat;
         if (ownTurn) {
           host.hostFacts.emit(chatId);
-          host.goalJudge.noteToolResult(chatId, r);
           host.files.noteEditToolResult(chatId, r.name, r.callId, isError);
         }
         run.events.emit({

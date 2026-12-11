@@ -104,9 +104,9 @@ export async function handleSpawnRequest(
       : {}),
   });
   // A job's spawn/continue action can set the goal and arm a loop at creation, before the first turn.
-  if (event.goal !== undefined) {
-    await daemon.goals.setGoal(spawnedChatId, event.goal).catch((err: unknown) => {
-      logger.warn({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: setGoal failed');
+  if (event.goals !== undefined) {
+    await daemon.goals.set(spawnedChatId, event.goals).catch((err: unknown) => {
+      logger.warn({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: setting goals failed');
     });
   }
   if (event.loop !== undefined) {
@@ -114,6 +114,7 @@ export async function handleSpawnRequest(
       daemon.wakes.schedule(spawnedChatId, {
         message: event.loop.message,
         every: event.loop.every,
+        ownedByGoal: false,
       });
     } catch (err) {
       logger.error({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: loop failed');

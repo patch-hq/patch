@@ -23,6 +23,7 @@ import { harnessOfModel } from './harnesses.js';
 import type { ChatMeta } from './meta.js';
 import { ChatNotFoundError } from './chat/errors.js';
 import type { TodoRef } from './todos.js';
+import type { StoredGoalSet } from './chat/goalSet.js';
 
 export const DEFAULT_LAST_MESSAGES = 20;
 
@@ -64,39 +65,6 @@ export interface HookAdviceNote {
   failed?: boolean;
 }
 
-/** {@link ChatState.goalProgress} (spec/04 § Goals). */
-export interface GoalProgress {
-  /** ms epoch the current goal was set. */
-  startedAt: number;
-  /** How many settled turns the evaluator has judged this goal against. */
-  turnsEvaluated: number;
-  /** Running total of input tokens the evaluator + resubmitted turns have spent. */
-  tokensSpent: number;
-  /** The evaluator's most recent verdict, or `null` before the first one lands. */
-  lastVerdict: 'not_met' | null;
-  /** The evaluator's most recent reason, or `null` before the first one lands. */
-  lastReason: string | null;
-  /** The user stopped the chat's turn: the goal is on hold until the next turn starts. */
-  pausedByStop?: boolean;
-  /** The judge said the agent is blocked on the user: held until the user's next turn starts. */
-  waitingOnUser?: boolean;
-  /** The judge said the agent is waiting on an outside party: stays snoozed, not reported as waiting on the user. */
-  waitingOnOthers?: boolean;
-  /** The evaluator's latest on-track read (spec/04 § Goals — check-in). */
-  lastCheckIn?: { at: number; status: 'on_track' | 'off_track'; reason: string } | null;
-}
-
-/** {@link ChatState.lastGoal} (spec/04 § Goals). */
-export interface FinishedGoal {
-  condition: string;
-  startedAt: number;
-  endedAt: number;
-  turns: number;
-  tokens: number;
-  outcome: 'met' | 'impossible';
-  reason: string;
-}
-
 export interface ChatState {
   chatId: string;
   name: string | null;
@@ -105,47 +73,10 @@ export interface ChatState {
    * mirrored to meta.json so the sidebar can label unnamed/archived rows.
    */
   preview: string | null;
-  /**
-   * The chat's goal (patch/todo.md — `/goal`). Shown at the top of the chat.
-   * `null` when no goal is set. Mirrored to meta.json so it survives a restart.
-   */
-  goal: string | null;
-  /** Goals that start in order once `goal` is met (spec/04 § Goals — sequence). */
-  goalQueue: string[];
-  /** Restate the active goal on this cadence (spec/04 § Goals — reminders); `null` = never. */
-  goalReminderEvery: ReminderEvery | null;
-  /** Ask the evaluator whether the goal is on track on this cadence; `null` = never. */
-  goalCheckInEvery: ReminderEvery | null;
+  /** The chat's goals (spec/04 § Goals): the ordered set, the judge's marks and where it has got to. Mirrored to meta.json. */
+  goalSet: StoredGoalSet | null;
   /** Agent turns since the goal was last restated (in-memory). */
   goalReminderTurnsSince: number;
-  /** When the goal was last restated or set, ms (in-memory). */
-  goalReminderLastAt: number;
-  /** Judged turns since the last check-in (in-memory). */
-  goalCheckInTurnsSince: number;
-  /** When the last check-in ran or the goal was set, ms (in-memory). */
-  goalCheckInLastAt: number;
-  /**
-   * Live progress on the chat's ACTIVE goal (spec/04 § Goals) — `null` exactly
-   * when `goal` is `null`. In-memory, rebuilt from `goal`/`lastGoal` on
-   * rehydrate rather than mirrored itself: `turnsEvaluated`/`tokensSpent` are
-   * cheap running counters that are fine to lose across a restart (the goal
-   * keeps running, just starts counting from zero again), unlike the goal
-   * text itself.
-   */
-  goalProgress: GoalProgress | null;
-  /**
-   * The most recently FINISHED goal (met or impossible), kept after `goal`
-   * clears so the chat header can still show what it was working toward, for
-   * how long, and how it ended (spec/04 § Goals — "A finished goal stays
-   * viewable from the chat header"). Replaced by the next goal to finish;
-   * `null` until the first one does. Mirrored to meta.json.
-   */
-  lastGoal: FinishedGoal | null;
-  /**
-   * Consecutive `refused` verdicts on the active goal (spec/04 § Goals —
-   * deadlock guard). Reset to 0 by any other verdict, or when a new goal is set.
-   */
-  goalRefusalStreak: number;
   /**
    * The chat's reminder (patch/todo.md — Reminders). A configurable reminder to
    * do / not do something, shown at the top of the chat as a banner. `null` when
@@ -198,7 +129,12 @@ export interface ChatState {
    * blocked on you" is a fact, and a model's reading of the transcript is not
    * allowed to overwrite it on the next tick.
    */
-  declaredStatus: { kind: 'question' | 'report'; text: string; at: number } | null;
+  declaredStatus: {
+    kind: 'question' | 'report';
+    text: string;
+    items?: string[];
+    at: number;
+  } | null;
   /**
    * The chat's todo list (patch/todo.md § Features to add — "todo list"),
    * mirrored from the agent's native TodoWrite tool calls. Drives the "keep the
@@ -419,27 +355,8 @@ export function chatStateFromMeta(meta: ChatMeta, now: number = Date.now()): Cha
     chatId: meta.chatId,
     name: meta.name,
     preview: meta.preview ?? null,
-    goal: meta.goal ?? null,
-    goalQueue: meta.goalQueue ?? [],
-    goalReminderEvery: meta.goalReminderEvery ?? null,
-    goalCheckInEvery: meta.goalCheckInEvery ?? null,
+    goalSet: meta.goalSet ?? null,
     goalReminderTurnsSince: 0,
-    goalReminderLastAt: meta.goalReminderLastAt ?? meta.updatedAt,
-    goalCheckInTurnsSince: 0,
-    goalCheckInLastAt: meta.goalCheckInLastAt ?? meta.updatedAt,
-    // Progress counters are in-memory only (see field doc) — a rehydrated
-    // active goal starts counting from zero again rather than guessing.
-    goalProgress: meta.goal
-      ? {
-          startedAt: meta.updatedAt,
-          turnsEvaluated: 0,
-          tokensSpent: 0,
-          lastVerdict: null,
-          lastReason: null,
-        }
-      : null,
-    lastGoal: meta.lastGoal ?? null,
-    goalRefusalStreak: 0,
     reminder: meta.reminder ?? null,
     reminderEvery: meta.reminderEvery ?? null,
     reminderTurnsSince: 0,

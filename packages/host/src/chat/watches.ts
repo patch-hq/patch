@@ -37,6 +37,7 @@ export class ChatWatches {
       wakeOnMatch?: string;
       rerunOnReboot?: boolean;
       cwd?: string;
+      ownedByGoal?: boolean;
     },
   ): WatchRecord {
     const { host } = this;

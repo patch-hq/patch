@@ -55,6 +55,7 @@ export interface OwedTurnInput {
   origin?: PendingTurn['origin'];
   fork?: PendingTurn['fork'];
   jobTrigger?: PendingTurn['jobTrigger'];
+  goalTrigger?: PendingTurn['goalTrigger'];
   /** The provider's records show it took the message (`providerAck.ts`): the turn is carried on, not sent again. */
   taken?: boolean;
   /** The turn is a retry going round again: the chat reads retrying until it runs. */
@@ -72,6 +73,7 @@ export interface SendRequest {
   origin?: PendingTurn['origin'];
   fork?: PendingTurn['fork'];
   jobTrigger?: PendingTurn['jobTrigger'];
+  goalTrigger?: PendingTurn['goalTrigger'];
   retryOfSeq?: number;
   deliverDrawn?: number;
 }
@@ -339,6 +341,7 @@ export class RecoveryOwner {
       ...(turn.origin ? { origin: turn.origin } : {}),
       ...(turn.fork ? { fork: turn.fork } : {}),
       ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
+      ...(turn.goalTrigger ? { goalTrigger: turn.goalTrigger } : {}),
       ...extra,
     });
   }
@@ -389,6 +392,7 @@ export class RecoveryOwner {
       ...(turn.origin ? { origin: turn.origin } : {}),
       ...(turn.fork ? { fork: turn.fork } : {}),
       ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
+      ...(turn.goalTrigger ? { goalTrigger: turn.goalTrigger } : {}),
     };
 
     // Never drawn: this is the turn's first delivery, not a re-send.

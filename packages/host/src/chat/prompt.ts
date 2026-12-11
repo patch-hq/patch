@@ -1,4 +1,5 @@
 import { cutAt } from '../textClean.js';
+import { currentGoal, goalOpen, renderGoal } from './goalSet.js';
 import type { AttachmentRef } from '@patch/wire';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
@@ -78,7 +79,7 @@ export interface PromptHost {
   now(): number;
   /** The host's own rewrite of the input, when it has one. */
   rewrite(): string | undefined;
-  recordGoalReminder(chatId: string, at: number): void;
+  recordGoalReminder(chatId: string): void;
   /** A side branch's conclusion owed to this turn (spec/04 § Send back). */
   consumeSendBacks(chatId: string): string;
   /** What the fast voice said on this chat that the agent never saw (spec/07). */
@@ -150,20 +151,15 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
     out.push(buildGoalNote(state.goalNotice.goal));
     state.goalNotice = null;
   }
-  if (state.goal !== null && state.goalReminderEvery !== null && !goalNoticed) {
+  const set = state.goalSet;
+  const current = set && goalOpen(set) ? currentGoal(set) : undefined;
+  if (set && current && set.remindEvery !== null && !goalNoticed) {
     state.goalReminderTurnsSince += 1;
-    if (
-      cadenceDue(
-        state.goalReminderEvery,
-        state.goalReminderTurnsSince,
-        state.goalReminderLastAt,
-        now,
-      )
-    ) {
+    if (cadenceDue(set.remindEvery, state.goalReminderTurnsSince, set.remindLastAt, now)) {
       state.goalReminderTurnsSince = 0;
-      state.goalReminderLastAt = now;
-      host.recordGoalReminder(state.chatId, now);
-      out.push(buildGoalReminder(state.goal));
+      set.remindLastAt = now;
+      host.recordGoalReminder(state.chatId);
+      out.push(buildGoalReminder(renderGoal(current)));
     }
   }
   // spec/04 § Reminders — a standing principle is re-injected so it does not scroll out of attention.

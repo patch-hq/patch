@@ -105,7 +105,7 @@ const HostStateFile = z
     managerFolder: z.string().optional(),
     /**
      * The goal judge's settings (`shared` → `goalGuidance`, `goalModel`,
-     * `goalRefusalLimit`, spec/04 § Goals), kept so a host that restarts before the
+     * `goalStringency`, spec/04 § Goals), kept so a host that restarts before the
      * server's first push still judges goals the way Settings says. Absent means
      * the built-in defaults stand.
      */
@@ -113,7 +113,6 @@ const HostStateFile = z
     watchCheckInPrompt: z.string().min(1).optional(),
     watchCheckInMinutes: z.number().int().positive().optional(),
     goalModel: z.string().min(1).optional(),
-    goalRefusalLimit: z.number().int().positive().optional(),
     goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
     /**
      * Whether this host automatically retries a turn blocked by a Claude API

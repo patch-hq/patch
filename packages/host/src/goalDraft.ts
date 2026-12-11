@@ -9,7 +9,7 @@ import { oneShotText } from './oneShotText.js';
 import { makeChatSmallJob, type ChatSmallJobOptions } from './chatSmallJob.js';
 import { cutAt, stripWrappingQuotes } from './textClean.js';
 import type { ChatState } from './chatState.js';
-import { renderGoalTranscript } from './goalEval.js';
+import { renderGoalTranscript } from './goalRender.js';
 
 const DRAFT_TIMEOUT_MS = 60_000;
 const MAX_GOAL_LEN = 400;
