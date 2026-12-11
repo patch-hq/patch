@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.4',
+  version: '0.3.5',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -203,7 +203,12 @@ const config: ExpoConfig = {
   // 0.3.4: a call holds a headless JS task for its life
   // (PatchVoiceAudioServiceModule.kt holdJsAwake), so JS timers keep firing with
   // the phone locked; index.ts registers the task, so this JS needs that APK.
-  runtimeVersion: '0.3.4',
+  //
+  // 0.3.5: PatchCrash's takeLastCrash becomes takeLastExit and also reports a
+  // deliberate stop (force stop, install), which the JS logs instead of filing
+  // as an unexpected exit; the JS calls the new name, so it must not reach a
+  // 0.3.4 APK.
+  runtimeVersion: '0.3.5',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

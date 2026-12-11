@@ -44,6 +44,14 @@ describe('beginSession', () => {
     expect(readExitLog().map((e) => e.kind)).toEqual(['unexpected-exit']);
   });
 
+  it('logs, but does not flag, a run Android says was stopped on purpose', () => {
+    beginSession(1_000, false, 'active');
+    const found = beginSession(61_000, false, 'active', 'force stop');
+    expect(found.unexplained).toBe(false);
+    expect(readExitLog().map((e) => e.kind)).toEqual(['stopped']);
+    expect(readExitLog()[0]?.detail).toContain('by force stop');
+  });
+
   it('does not flag a run that was started in the background and then reclaimed', () => {
     beginSession(1_000, false, 'background');
     expect(beginSession(61_000).unexplained).toBe(false);
