@@ -450,7 +450,7 @@ with `ANTHROPIC_BASE_URL`, with no Claude account: the turn carries the endpoint
 key (or a placeholder for a keyless endpoint) and never a Claude credential, so a
 Claude login stored on the host is never sent to the endpoint. The list is a shared setting;
 a key is a shared secret, written once, sent to hosts in the snapshot and never
-shown again. The models an endpoint names, or else lists at `/models`, appear
+shown again. The models an endpoint names, or else lists at `/models` (`/v1/models` for an Anthropic-compatible one, whose base URL has no version), appear
 under its harness in the catalogue, and an unreachable endpoint is reported
 against that harness, naming it. Titles and goal checks for a chat on an
 endpoint run on the chat's own model, so nothing calls a paid API the user did
