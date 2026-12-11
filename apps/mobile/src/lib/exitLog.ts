@@ -24,7 +24,14 @@ const SHARE_KEY = 'patch.shareCrashReports.v1';
 const MAX_ENTRIES = 100;
 const HEARTBEAT_MS = 30_000;
 
-type ExitKind = 'crash' | 'unexpected-exit' | 'restart' | 'updated' | 'closed' | 'stall';
+type ExitKind =
+  | 'crash'
+  | 'unexpected-exit'
+  | 'stopped'
+  | 'restart'
+  | 'updated'
+  | 'closed'
+  | 'stall';
 
 interface ExitEntry {
   at: number;
@@ -161,6 +168,8 @@ export function beginSession(
   now = Date.now(),
   previousCrashedNatively = false,
   appState: string | null | undefined = AppState.currentState,
+  /** Why Android says the previous process ended, when it was deliberate (a force stop, an install). */
+  stoppedBy: string | null = null,
 ): LaunchFinding {
   const previous = readSession();
   const build = currentBuild();
@@ -179,14 +188,25 @@ export function beginSession(
     // so a changed build is an explained exit, not an unexpected one.
     if (!previous.endedBy && !previousCrashedNatively && !changed && previous.state === 'active') {
       const since = Math.round((now - previous.lastSeenAt) / 1000);
-      finding = {
-        entry: logExit(
-          'unexpected-exit',
-          `stopped while open, no crash recorded; last seen ${since}s before relaunch${previous.context ? `; last context: ${previous.context}` : ''}`,
-          now,
-        ),
-        unexplained: true,
-      };
+      // Android recorded a deliberate stop: logged here, but not a crash to report.
+      finding =
+        stoppedBy !== null
+          ? {
+              entry: logExit(
+                'stopped',
+                `stopped while open by ${stoppedBy}; last seen ${since}s before relaunch`,
+                now,
+              ),
+              unexplained: false,
+            }
+          : {
+              entry: logExit(
+                'unexpected-exit',
+                `stopped while open, no crash recorded; last seen ${since}s before relaunch${previous.context ? `; last context: ${previous.context}` : ''}`,
+                now,
+              ),
+              unexplained: true,
+            };
     }
   }
 

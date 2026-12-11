@@ -21,10 +21,13 @@ import java.io.StringWriter
  * writes the throwable's stack to a file before handing the crash on to the
  * previous handler (so the process still dies as it did). Crashes that skip the
  * JVM handler — native signals, ANRs — leave no file, so on the next launch
- * {@link takeLastCrash} also asks Android's ApplicationExitInfo (API 30+) for
+ * {@link takeLastExit} also asks Android's ApplicationExitInfo (API 30+) for
  * the previous process's exit and, for a native crash or ANR, returns its trace.
+ * For an exit Android records as deliberate — a force stop, an app update, the
+ * app being disabled or ending itself — it returns `stoppedBy` instead, so the
+ * JS does not take a run that was stopped on purpose for a crash.
  *
- * JS reads it once via takeLastCrash() (src/lib/crashReport.ts), which returns
+ * JS reads it once via takeLastExit() (src/lib/crashReport.ts), which returns
  * and clears it.
  */
 class PatchCrashModule(private val ctx: ReactApplicationContext) :
@@ -56,7 +59,7 @@ class PatchCrashModule(private val ctx: ReactApplicationContext) :
   override fun getName(): String = "PatchCrash"
 
   @ReactMethod
-  fun takeLastCrash(promise: Promise) {
+  fun takeLastExit(promise: Promise) {
     try {
       val file = File(ctx.filesDir, FILE)
       if (file.exists()) {
@@ -85,13 +88,28 @@ class PatchCrashModule(private val ctx: ReactApplicationContext) :
       prefs.edit().putLong(PREF_LAST_EXIT, exit.timestamp).apply()
       val reportable = exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
         exit.reason == ApplicationExitInfo.REASON_ANR
-      if (!reportable) null else {
+      val stoppedBy = when (exit.reason) {
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "force stop"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "user stopped"
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "app update"
+        ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE -> "app disabled"
+        ApplicationExitInfo.REASON_EXIT_SELF -> "app exited itself"
+        else -> null
+      }
+      if (reportable) {
         val trace = exit.traceInputStream?.bufferedReader()?.use { it.readText() } ?: ""
         val map = Arguments.createMap()
         map.putDouble("occurredAt", exit.timestamp.toDouble())
         map.putString("message", "previous process exit: ${exit.description ?: exit.reason}")
         map.putString("stack", trace.take(30000))
         map
+      } else if (stoppedBy != null) {
+        val map = Arguments.createMap()
+        map.putDouble("occurredAt", exit.timestamp.toDouble())
+        map.putString("stoppedBy", stoppedBy)
+        map
+      } else {
+        null
       }
     }
   }

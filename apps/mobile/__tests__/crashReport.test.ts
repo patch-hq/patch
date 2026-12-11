@@ -133,7 +133,7 @@ describe('collectNativeCrash', () => {
     reportCrash.mockResolvedValue({ ok: true });
     Platform.OS = 'android';
     (NativeModules as Record<string, unknown>)['PatchCrash'] = {
-      takeLastCrash: async () => ({ message: 'NPE', stack: 'at Foo', occurredAt: 5 }),
+      takeLastExit: async () => ({ message: 'NPE', stack: 'at Foo', occurredAt: 5 }),
     };
     await collectNativeCrash();
     expect(reportCrash).toHaveBeenCalledWith(
@@ -143,7 +143,7 @@ describe('collectNativeCrash', () => {
 
   it('does nothing when there was no crash, and throws if the module is missing', async () => {
     Platform.OS = 'android';
-    (NativeModules as Record<string, unknown>)['PatchCrash'] = { takeLastCrash: async () => null };
+    (NativeModules as Record<string, unknown>)['PatchCrash'] = { takeLastExit: async () => null };
     await collectNativeCrash();
     expect(reportCrash).not.toHaveBeenCalled();
     delete (NativeModules as Record<string, unknown>)['PatchCrash'];
@@ -156,7 +156,7 @@ describe('startCrashCapture', () => {
     reportCrash.mockResolvedValue({ ok: true });
     Platform.OS = 'android';
     (NativeModules as Record<string, unknown>)['PatchCrash'] = {
-      takeLastCrash: async () => ({ message: 'NPE', stack: 'at Foo', occurredAt: 5 }),
+      takeLastExit: async () => ({ message: 'NPE', stack: 'at Foo', occurredAt: 5 }),
     };
     // previous run left an open session marker
     const { beginSession } = await import('../src/lib/exitLog');
@@ -169,6 +169,25 @@ describe('startCrashCapture', () => {
     expect(readExitLog().map((e) => e.kind)).toEqual(['crash']);
     // and the new session is not marked as crashed
     expect(JSON.parse(store().getString('patch.exitSession.v1') ?? '{}').endedBy).toBeUndefined();
+  });
+});
+
+describe('startCrashCapture after a deliberate stop', () => {
+  // `adb shell am force-stop` (a test script) or Settings → Force stop ends the
+  // process with no crash; Android records it as user-requested.
+  it('logs a force stop on the phone and does not report it as a crash', async () => {
+    reportCrash.mockResolvedValue({ ok: true });
+    Platform.OS = 'android';
+    (NativeModules as Record<string, unknown>)['PatchCrash'] = {
+      takeLastExit: async () => ({ stoppedBy: 'force stop', occurredAt: 5 }),
+    };
+    const { beginSession } = await import('../src/lib/exitLog');
+    beginSession(1_000);
+    startCrashCapture();
+    await vi.waitFor(() => expect(readExitLog().map((e) => e.kind)).toEqual(['stopped']));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(readExitLog()[0]?.detail).toContain('by force stop');
+    expect(reportCrash).not.toHaveBeenCalled();
   });
 });
 
