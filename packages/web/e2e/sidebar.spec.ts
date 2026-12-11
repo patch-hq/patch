@@ -522,6 +522,11 @@ test.describe('sidebar', () => {
     await page.getByTestId('archived-toggle').click();
     await expect(page.getByTestId('archived-section')).toBeVisible();
 
+    // The archived rows arrive after the section opens: wait for them to overflow.
+    await expect
+      .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight))
+      .toBeGreaterThan(0);
+
     const sbBox = (await sidebar.boundingBox())!;
     const metrics = await scroller.evaluate((el) => ({
       scrollHeight: el.scrollHeight,
