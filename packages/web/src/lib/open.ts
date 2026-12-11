@@ -7,11 +7,16 @@ import { refKey } from '../model/tab.js';
 import type { Ref } from '../model/types.js';
 import { homeOf } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { MIN_GROUP_WIDTH_PX } from '../components/PaneTree.js';
+import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from './responsiveShell.js';
 import { openRefInNewWindow } from './newWindow.js';
+
+/** Beside needs room for two groups; without it the ref takes over as a sidebar click would. */
+const room = (): boolean => window.innerWidth >= SIDEBAR_AUTO_COLLAPSE_WIDTH + MIN_GROUP_WIDTH_PX;
 
 export function openRef(ref: Ref, intent: Intent = 'open', seq?: number): void {
   if (intent === 'window') openRefInNewWindow(ref, seq);
-  else useLayoutStore.getState().place(ref, intent, seq);
+  else useLayoutStore.getState().place(ref, intent === 'beside' && !room() ? 'open' : intent, seq);
 }
 
 /** Open what a URL names (a deep link or notification). Its `?seq=` is the chat's jump target. */

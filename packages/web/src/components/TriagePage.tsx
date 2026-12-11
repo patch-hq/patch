@@ -107,7 +107,7 @@ function TriageCard({
           data-testid="triage-open"
           aria-label="Open chat"
           title="Open chat"
-          onClick={() => openRef({ kind: 'chat', chatId })}
+          onClick={() => openRef({ kind: 'chat', chatId }, 'beside')}
         >
           <ArrowUpRight size={16} aria-hidden="true" />
         </button>
