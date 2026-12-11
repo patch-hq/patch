@@ -97,6 +97,13 @@ export interface VoiceSessionLike {
    * has to say waits for the line, so no answer is said to nobody.
    */
   setLine(up: boolean): void;
+  /**
+   * spec/07 § A call can move between devices — the words of the voice
+   * agent's reply the device has not yet said, so the device the call moves to
+   * can carry on from there. Empty when nothing is mid-reply, and for a session
+   * with no voice agent.
+   */
+  unspoken(): string;
 }
 
 /**

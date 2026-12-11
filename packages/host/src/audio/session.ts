@@ -320,6 +320,10 @@ export class VoiceSession implements VoiceSessionLike {
   }
 
   /** No voice agent on `local`: every utterance already is the agent's turn, and its reply is spoken. */
+  unspoken(): string {
+    return '';
+  }
+
   pushMessage(): boolean {
     return false;
   }

@@ -222,6 +222,10 @@ export class ElevenLabsDictationSession implements VoiceSessionLike {
       stt: { requests: 1, audioSeconds: seconds, billedSeconds: seconds },
     };
   }
+  unspoken(): string {
+    return '';
+  }
+
   pushMessage(): boolean {
     return false;
   }

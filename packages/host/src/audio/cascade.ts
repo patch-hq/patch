@@ -39,7 +39,7 @@ import { TURN_COMPLETE } from '@patch/wire/smart-turn';
 import type { SessionInit, SessionState } from './session.js';
 import { DEFAULT_ADDRESS_WORD, isAddressed } from '@patch/wire/audio';
 import type { VoiceSessionLike, VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
-import { SpokenReply } from './spokenReply.js';
+import { SpokenReply, unspokenOf } from './spokenReply.js';
 import {
   addTokens,
   GROQ_MIN_BILLED_SECONDS,
@@ -256,6 +256,10 @@ export class CascadeSession implements VoiceSessionLike {
   async finalizeNote(): Promise<boolean> {
     return false;
   }
+  unspoken(): string {
+    return this.call.unspoken();
+  }
+
   pushMessage(
     text: string,
     opts: { handoffSettled?: boolean; afterHangup?: string } = {},
@@ -350,6 +354,7 @@ export class CascadeSession implements VoiceSessionLike {
       },
       isIdle: () => this.isIdle(),
       playbackLeftMs: () => Math.max(this.reply?.leftMs() ?? 0, this.lastReply?.leftMs() ?? 0),
+      unspoken: () => unspokenOf(this.lastReply, this.reply),
       reloadTools: () => {
         this.declareTools();
         return null;

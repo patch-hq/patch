@@ -632,6 +632,7 @@ async function startHost(
     emit,
     lines: {
       close: (sessionId, reason) => audioServer?.closeLine(sessionId, reason),
+      unspoken: (sessionId) => audioServer?.sessionById(sessionId)?.unspoken() ?? '',
       has: (sessionId) => audioServer?.sessionById(sessionId) !== undefined,
     },
   });

@@ -163,6 +163,30 @@ describe('SpokenReply', () => {
     }
   });
 
+  test('unspoken is what the surface has still to say, and nothing once the reply is cut or played out', () => {
+    vi.useFakeTimers();
+    try {
+      const reply = new SpokenReply(writer().begin);
+      reply.append('one two three four');
+      expect(reply.unspoken()).toBe('one two three four');
+      reply.audio(48_000);
+      reply.end();
+      vi.advanceTimersByTime(1_000);
+      expect(reply.unspoken()).toBe('three four');
+      reply.cut();
+      expect(reply.unspoken()).toBe('');
+
+      const played = new SpokenReply(writer().begin);
+      played.append('one two');
+      played.audio(24_000);
+      played.end();
+      vi.advanceTimersByTime(2_000);
+      expect(played.unspoken()).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('what was said never un-says itself while it plays', () => {
     vi.useFakeTimers();
     try {
@@ -263,6 +287,7 @@ describe('VoiceAgentCall', () => {
       speakAbout: (t) => spoken.push(t),
       isIdle: () => idle,
       playbackLeftMs: () => 0,
+      unspoken: () => '',
       reloadTools: () => null,
     };
     return { call, events, engine, spoken, setIdle: (v: boolean) => (idle = v) };
@@ -508,6 +533,7 @@ describe('VoiceAgentCall', () => {
       speakAbout: (t) => spoken.push(t),
       isIdle: () => true,
       playbackLeftMs: () => 0,
+      unspoken: () => '',
     });
     expect(next.chatId).toBe('chat-2');
     expect(spoken).toEqual(['an answer waiting for a quiet line']);

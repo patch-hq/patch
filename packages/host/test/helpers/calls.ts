@@ -21,6 +21,7 @@ export function makeCalls(opts: { resumeWindowMs?: number; saved?: CallRecord[] 
     lines: {
       close: (id, reason) => server?.closeLine(id, reason),
       has: (id) => server?.sessionById(id) !== undefined,
+      unspoken: (id) => server?.sessionById(id)?.unspoken() ?? '',
     },
     ...(opts.resumeWindowMs !== undefined ? { resumeWindowMs: opts.resumeWindowMs } : {}),
   });

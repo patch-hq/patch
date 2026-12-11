@@ -299,7 +299,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       store: new CallStore(join(hostHome, 'calls.json'), silent),
       logger: silent,
       emit,
-      lines: { close: () => undefined, has: () => false },
+      lines: { close: () => undefined, has: () => false, unspoken: () => '' },
       ...(opts.calls?.resumeWindowMs !== undefined
         ? { resumeWindowMs: opts.calls.resumeWindowMs }
         : {}),

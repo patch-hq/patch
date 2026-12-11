@@ -177,6 +177,10 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     this.call.setLine(up);
   }
 
+  unspoken(): string {
+    return this.call.unspoken();
+  }
+
   pushMessage(
     text: string,
     opts: { handoffSettled?: boolean; afterHangup?: string } = {},
@@ -346,6 +350,7 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
         isIdle: () => this.state === 'listening',
         // The provider's own audio buffer reports when the voice stops speaking.
         playbackLeftMs: () => 0,
+        unspoken: () => '',
         reloadTools: () =>
           'the voice keeps the tools it started the call with; the next call has the new ones',
       });

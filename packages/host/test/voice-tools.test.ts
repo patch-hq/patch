@@ -261,6 +261,7 @@ describe('a server changing its tools during a call', () => {
       speakAbout: () => undefined,
       isIdle: () => true,
       playbackLeftMs: () => 0,
+      unspoken: () => '',
       reloadTools,
     });
 

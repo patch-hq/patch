@@ -50,6 +50,14 @@ export function unspokenAfter(words: string, heard: string): string {
   return words.slice(i);
 }
 
+/** What the surface has still to say of these replies, oldest first. */
+export function unspokenOf(...replies: (SpokenReply | undefined)[]): string {
+  return replies
+    .map((r) => r?.unspoken() ?? '')
+    .filter((words) => words !== '')
+    .join(' ');
+}
+
 export class SpokenReply {
   private readonly begin: () => VoiceTurnWriter;
   /** Begun on the reply's first words: audio alone writes nothing into the chat. */
@@ -125,6 +133,11 @@ export class SpokenReply {
   /** The surface is still playing it. */
   playing(): boolean {
     return !this.stopped && this.firstAudioAt !== 0 && this.heardMs() < this.audioMs();
+  }
+
+  /** The words the surface has not yet said, while it is still playing the reply; none once it was cut or has played out. */
+  unspoken(): string {
+    return this.closed || this.stopped ? '' : this.split().rest.trim();
   }
 
   /** Nothing more of the reply is coming from the provider. */

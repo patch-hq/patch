@@ -78,7 +78,7 @@ import type {
   VoiceTimeline,
   VoiceTurnWriter,
 } from './voice-session-like.js';
-import { SpokenReply } from './spokenReply.js';
+import { SpokenReply, unspokenOf } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
 import {
   PASS_TO_AGENT_TOOL_NAME,
@@ -563,6 +563,7 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
       },
       isIdle: () => this.isIdleForResult(),
       playbackLeftMs: () => Math.max(this.reply?.leftMs() ?? 0, this.lastReply?.leftMs() ?? 0),
+      unspoken: () => unspokenOf(this.lastReply, this.reply),
       // Gemini Live fixes a session's tools in its setup message and has no frame to change them.
       reloadTools: () => 'Gemini cannot change tools during a call; the next call has them',
     });
@@ -959,6 +960,10 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
   engineCosting(): EngineCosting {
     const tokens = this.turnUsage ? addTokens(this.tokens, this.turnUsage) : this.tokens;
     return { backend: 'gemini', model: this.getEngineModel(), tokens, stt: null };
+  }
+
+  unspoken(): string {
+    return this.call.unspoken();
   }
 
   pushMessage(
