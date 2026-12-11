@@ -42,7 +42,7 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
 
 /** The full row a list draws from a server row, standing apart from the chat store. */
 export function drawnRow(c: ChatSummaryRow): ChatRow {
-  return mergeSnapshotRow(undefined, rowFromServer(c), undefined);
+  return mergeSnapshotRow(undefined, rowFromServer(c));
 }
 
 /** Fold every snoozed chat into the store, a page at a time: the sidebar draws a snoozed project's chats inside the project. */
