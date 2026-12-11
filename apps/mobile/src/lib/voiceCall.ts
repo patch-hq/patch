@@ -665,7 +665,7 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
             ask: () => ensurePermission('microphone'),
           })
             .then((t) =>
-              useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: t }),
+              useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: t }),
             )
             .catch((e: unknown) =>
               useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: String(e) }),
