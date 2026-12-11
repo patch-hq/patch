@@ -145,6 +145,15 @@ describe('CallStrip', () => {
     expect(queryHost(r.root, byTestId('call-wave'))).toBeNull();
   });
 
+  it('keeps its labels to one line so the strip height does not change', () => {
+    call({ callPhase: 'thinking', callMode: 'hands-free', callConnectedAt: Date.now() });
+    const r = renderRN(<CallStrip />);
+    for (const id of ['call-working', 'call-phase', 'call-timer', 'call-hint']) {
+      expect(findHost(r.root, byTestId(id)).props.numberOfLines, id).toBeGreaterThan(0);
+    }
+    expect(findHost(r.root, byTestId('call-working')).props.numberOfLines).toBe(1);
+  });
+
   it('shows the follow-up window with the seconds left, counting down', () => {
     call({ callMode: 'hands-free', callFollowUpUntil: T0 + 24_000 });
     const r = renderRN(<CallStrip />);

@@ -36,7 +36,11 @@ export function ConnectingLabel({
     return () => clearInterval(t);
   }, []);
   return (
-    <Text testID="call-connecting" style={{ color, fontFamily: fonts.bodyMedium, fontSize: 15 }}>
+    <Text
+      testID="call-connecting"
+      numberOfLines={1}
+      style={{ flexShrink: 0, color, fontFamily: fonts.bodyMedium, fontSize: 15 }}
+    >
       {word}
       {word === 'Connecting' ? '.'.repeat(dots) : ''}
     </Text>
