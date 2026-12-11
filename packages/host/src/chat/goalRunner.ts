@@ -179,6 +179,8 @@ export class GoalRunner {
     if ('error' in ruled) throw new Error(ruled.error);
     const statement = renderAgentStatement(state.lastMessages);
     if (ruled.outcome.kind !== 'ask') this.log.ruled(chatId, ruled, statement);
+    const next = ruled.outcome.kind === 'met' ? currentGoal(ruled.set) : undefined;
+    if (next !== undefined) this.log.started(chatId, ruled.set.current, next, renderGoal(next));
     const saved: StoredGoalSet = {
       ...ruled.set,
       judgedThroughSeq: atStop ? host.chatLog.recordedHighWater(chatId) : set.judgedThroughSeq,

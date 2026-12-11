@@ -175,7 +175,7 @@ describe('what a ruling does', () => {
     expect(view(events, chatId)).toMatchObject({ phase: 'met', checks: 2 });
   });
 
-  it('starts the next goal when one is met: the nudge is the row, and there is no started record', async () => {
+  it('starts the next goal when one is met: a started line says what the agent was sent, and its nudge turn is quiet', async () => {
     const { daemon, folder, prompts, events } = goalHarness(finishing);
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'first' }, { text: 'second goal' }));
@@ -187,8 +187,10 @@ describe('what a ruling does', () => {
     );
     expect(started).toHaveLength(1);
     const kinds = goalLines(events).map((l) => l.kind);
-    expect(kinds.slice(0, 2)).toEqual(['started', 'met']);
-    expect(kinds.filter((k) => k === 'started')).toHaveLength(1);
+    expect(kinds.slice(0, 3)).toEqual(['started', 'met', 'started']);
+    const second = goalLines(events).filter((l) => l.kind === 'started')[1];
+    expect(second?.index).toBe(1);
+    expect(second?.told).toBe(started[0]!.content);
   });
 
   it('asks the user, with one line per thing, and sends the agent nothing', async () => {

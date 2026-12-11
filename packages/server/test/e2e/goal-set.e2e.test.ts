@@ -5,16 +5,8 @@
 // needs-you mark holds the chat for the user with no nudge.
 
 import { describe, it, expect, afterEach } from 'vitest';
-import {
-  applyEvents,
-  emptyRows,
-  isQuietLine,
-  lineOf,
-  rowsOf,
-  type GoalSetInput,
-  type SystemLine,
-  type WireEvent,
-} from '@patch/wire';
+import type { GoalSetInput, SystemLine, WireEvent } from '@patch/wire';
+import { applyEvents, emptyRows, isQuietLine, lineOf, rowsOf } from '@patch/wire/rows';
 import type { GoalEvalInput } from '../../../host/src/goalEvalTypes.js';
 import type { Ruling } from '../../../host/src/chat/goalRuling.js';
 import { startHarness, record, until, type E2EHarness } from './harness.js';
@@ -99,6 +91,7 @@ describe('e2e goal set over the real server↔host path', () => {
       payload: { hostId: h.hostId, folder: h.folder },
     });
     const chatId = (spawned.json() as { chatId: string }).chatId;
+    client.send({ type: 'chat.focus_change', chatId });
     await until(() => h!.daemon.chatState.get(chatId) !== undefined, 5000, 'chat created');
 
     const set = await h.built.app.inject({
@@ -138,6 +131,7 @@ describe('e2e goal set over the real server↔host path', () => {
       'started:0',
       'checked:0',
       'met:0',
+      'started:1',
       'checked:1',
     ]);
     // `started` carries what the agent was told, and nothing else says it again.
@@ -211,6 +205,7 @@ describe('e2e goal set over the real server↔host path', () => {
       payload: { hostId: h.hostId, folder: h.folder },
     });
     const chatId = (spawned.json() as { chatId: string }).chatId;
+    client.send({ type: 'chat.focus_change', chatId });
     await until(() => h!.daemon.chatState.get(chatId) !== undefined, 5000, 'chat created');
     await h.built.app.inject({
       method: 'POST',
@@ -240,6 +235,12 @@ describe('e2e goal set over the real server↔host path', () => {
         judged.push(input);
         throw new Error('the judge must not run after a failed turn');
       },
+      wrapSdk: () => ({
+        run: () =>
+          (async function* (): AsyncGenerator<never> {
+            throw new Error('the provider fell over');
+          })(),
+      }),
     });
     const jwt = await h.mintSurface('goal-3');
     const client = await h.connectSurface('goal-3b');
@@ -251,6 +252,7 @@ describe('e2e goal set over the real server↔host path', () => {
       payload: { hostId: h.hostId, folder: h.folder },
     });
     const chatId = (spawned.json() as { chatId: string }).chatId;
+    client.send({ type: 'chat.focus_change', chatId });
     await until(() => h!.daemon.chatState.get(chatId) !== undefined, 5000, 'chat created');
     await h.built.app.inject({
       method: 'POST',
@@ -258,15 +260,11 @@ describe('e2e goal set over the real server↔host path', () => {
       headers: { authorization: `Bearer ${jwt}` },
       payload: { goals: GOALS },
     });
-    h.sdk.enqueue([{ type: 'error', errorMessage: 'model not found' }]);
     client.send({ type: 'chat.input', chatId, message: 'go', localId: 'L1' });
     await until(
-      () =>
-        events.some(
-          (e) => e.type === 'chat.state' && e.chatId === chatId && e.chatStatus?.state === 'idle',
-        ),
+      () => h!.daemon.chatState.get(chatId)?.activity === 'errored',
       10000,
-      'the failed turn settles',
+      'the turn fails',
     );
     await new Promise((r) => setTimeout(r, 1500));
     expect(judged).toHaveLength(0);
