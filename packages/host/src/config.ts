@@ -1,29 +1,9 @@
 // Host env config. NO FALLBACKS for required keys.
 
-import { execFileSync } from 'node:child_process';
-import { homedir, hostname } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-
-/**
- * What a new host is called until someone renames it (spec/02 § Host
- * identity). A Mac's network hostname is a mangled, numbered copy of its name
- * (`Toms-MacBook-Pro-7.local`), so a Mac reports the name its owner gave it in
- * Sharing settings ("the user's MacBook Pro"). Anywhere else it is the hostname
- * without a domain.
- */
-export function defaultHostName(
-  platform: NodeJS.Platform = process.platform,
-  computerName: () => string = () =>
-    execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8' }),
-  host: string = hostname(),
-): string {
-  if (platform === 'darwin') {
-    const name = computerName().trim();
-    if (name.length > 0) return name;
-  }
-  return host.replace(/\.local$/, '').split('.')[0] || host;
-}
+import { machineName } from '@patch/wire/machine-name';
 
 /** True for the handful of hostnames that only ever mean "this host" to itself. */
 function isLoopbackHost(hostname: string): boolean {
@@ -38,7 +18,7 @@ function isLoopbackHost(hostname: string): boolean {
 export interface HostConfig {
   /**
    * This host's user-editable label (spec/02 § Host identity). Defaults to
-   * the name a person recognises the box by (`defaultHostName`);
+   * the name a person recognises the box by (`machineName`);
    * `PATCH_HOST_NAME` overrides it, and a rename from a surface persists
    * through the server registry.
    */
@@ -275,7 +255,7 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
     hostName:
       env['PATCH_HOST_NAME'] !== undefined && env['PATCH_HOST_NAME'] !== ''
         ? env['PATCH_HOST_NAME']
-        : defaultHostName(),
+        : machineName(),
     patchHome,
     socketPath,
     healthzPort,

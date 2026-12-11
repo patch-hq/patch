@@ -94,7 +94,6 @@ import {
 import { readHostLink, serverLostText, watchServerLink } from './server-watch';
 import {
   ensureHostAnswering,
-  friendlyComputerName,
   hostProcess,
   installLocalHost,
   localHostStatus,
@@ -136,6 +135,8 @@ import {
   decideDesktopIntent,
   type NotifyActionsPayload,
 } from './notificationActions';
+
+const machineName = (): string => loadFirstRun().machineName();
 
 // NO server address is built into the app (spec/05 § Desktop first run). A
 // packaged app learns which server it uses from the first run and remembers it;
@@ -2114,18 +2115,6 @@ function registerSystemIpc(): void {
       (patch ?? {}) as { openAtLogin?: boolean; keepAwake?: boolean },
     );
   });
-  // spec/11 § Server on a Mac — Settings → Hosts turns the server off. The agent
-  // stops and stays off until the app is opened again; quitting never does this.
-  ipcMain.handle('patch:local-server:turn-off', async () => {
-    if (!keepRunning || process.platform !== 'darwin')
-      throw new Error('This computer does not run the Patch server as a service');
-    await loadFirstRun().turnOffLocalServer(app.getPath('home'), app.getPath('userData'));
-    // The host on this Mac goes with it, for real: a host left running with no
-    // server only looks like a working Patch that has stopped answering.
-    if (localHostStatus(app.getPath('home')).installed) {
-      await localHostProcess().stop({ keepOff: true });
-    }
-  });
   ipcMain.handle('patch:host-responding:get', () => hostResponding);
   ipcMain.handle('patch:local-host:status', () => localHostStatus(app.getPath('home')));
   // Restart host: kill the host process on this computer and start a fresh one.
@@ -2136,12 +2125,12 @@ function registerSystemIpc(): void {
     }
     await localHostProcess().restart();
   });
-  ipcMain.handle('patch:local-host:default-name', () => friendlyComputerName());
+  ipcMain.handle('patch:local-host:default-name', () => machineName());
   // The page states this computer's identity on every connect (spec/10 § Surface
   // linking). Synchronous: the preload needs it before the page's first frame.
   ipcMain.on('patch:device-identity', (e) => {
     try {
-      e.returnValue = { deviceId: machineId(), deviceName: friendlyComputerName() };
+      e.returnValue = { deviceId: machineId(), deviceName: machineName() };
     } catch (err) {
       e.returnValue = { error: (err as Error).message };
     }
@@ -2233,7 +2222,7 @@ function showSetupWindow(offerMove = false): {
   };
   ipcMain.on('patch:setup:choose', onChoose as never);
   ipcMain.handle('patch:setup:default-name', (event) =>
-    event.sender === window.webContents ? friendlyComputerName() : '',
+    event.sender === window.webContents ? machineName() : '',
   );
   ipcMain.on('patch:setup:move', onMove as never);
   window.once('closed', () => {
@@ -2299,7 +2288,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       resources: process.resourcesPath,
       execPath: process.execPath,
       relayUrl: process.env['PATCH_RELAY_URL'] ?? DEFAULT_RELAY_URL,
-      label: friendlyComputerName(),
+      label: machineName(),
       deviceId: machineId(),
       ui,
       installHost: (origin, code, name) =>

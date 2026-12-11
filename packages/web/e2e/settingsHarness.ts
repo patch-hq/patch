@@ -95,6 +95,13 @@ export interface SettingsServer {
   secrets: Secrets;
 }
 
+export const SERVER_INFO = {
+  version: '0.9.412',
+  machine: 'Mac mini',
+  dataDir: '/Users/tom/Library/Application Support/Patch/server/data',
+  dataBytes: 1.2 * 1024 ** 3,
+};
+
 /**
  * Stub what every Settings page reads, and the shared-settings writes (spec/03
  * § Settings) as the server answers them: `/api/settings` PATCH merges and
@@ -129,6 +136,7 @@ export async function stubSettingsApi(
   });
   const state = () => ({ version, settings: preferences, secrets: server.secrets, hosts: [] });
   await page.route('**/api/auth/me', (r) => r.fulfill(json(ME)));
+  await page.route('**/api/server', (r) => r.fulfill(json(SERVER_INFO)));
   await page.route('**/api/settings', (r) => {
     if (r.request().method() === 'PATCH') {
       const patch = r.request().postDataJSON() as Record<string, unknown>;

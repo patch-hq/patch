@@ -155,8 +155,6 @@ export interface ServiceControl {
    * from the install home for this session only.
    */
   setAtLogin(on: boolean): void;
-  /** Stops the agent and keeps it from starting at login until `install` runs again. */
-  turnOff(): Promise<void>;
   /** Whether launchd has the agent loaded. */
   loaded(): Promise<boolean>;
 }
@@ -194,7 +192,7 @@ export function serviceControl(opts: {
       const changed = !existsSync(path) || readFileSync(path, 'utf8') !== plist;
       if (changed) writeFileSync(path, plist);
       syncLogin(opts.atLogin());
-      // A turn-off disabled the label; opening the app turns it back on.
+      // An older turn-off disabled the label; opening the app turns it back on.
       await must(['enable', target]);
       const isLoaded = await loaded();
       if (isLoaded && !changed && !restart) return;
@@ -213,9 +211,5 @@ export function serviceControl(opts: {
       await must(['bootstrap', domain, path]);
     },
     setAtLogin: syncLogin,
-    async turnOff() {
-      await must(['disable', target]);
-      if (await loaded()) await must(['bootout', target]);
-    },
   };
 }

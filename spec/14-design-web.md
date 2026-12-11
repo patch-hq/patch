@@ -1124,7 +1124,7 @@ Voice features are checked when the user engages with them (`07-voice-app.md` §
 
 ### `/settings` details
 
-Settings is a nav of pages in five groups, in this order: **Setup** (AI accounts, Hosts, Linked devices, Connected services, Notifications), **Agents** (Agent, Chats, Goals, Memories, Manager), **Voice** (Voice calls, Dictation, Meetings), **Advanced**, folded until opened (Tools (MCP), Hooks, Computer use, Agent identity, Activity log), and **App** (Shortcuts, Updates, Experimental features, Bug reports, Account). Each page opens with one line saying what it is for, and nothing more: below it, every row shows only its title, live value and control(s). The user reads the state, not paragraphs about it. A page that only exists while its experimental switch is on carries an `Experimental` tag on the page and a dot beside it in the nav.
+Settings is a nav of pages in five groups, in this order: **Setup** (AI accounts, Server, Hosts, Linked devices, Connected services, Notifications), **Agents** (Agent, Chats, Goals, Memories, Manager), **Voice** (Voice calls, Dictation, Meetings), **Advanced**, folded until opened (Tools (MCP), Hooks, Computer use, Agent identity, Activity log), and **App** (Shortcuts, Updates, Experimental features, Bug reports, Account). Each page opens with one line saying what it is for, and nothing more: below it, every row shows only its title, live value and control(s). The user reads the state, not paragraphs about it. A page that only exists while its experimental switch is on carries an `Experimental` tag on the page and a dot beside it in the nav.
 
 Every prompt Patch sends lives once, on the page for the feature it drives: the agent's (question timeout, background-task check-in and its interval, job autonomy, link summary, Patch tools guidance, system prompt) on Agent; the goal judge on Goals; the Manager prompt and the Manager voice on Manager; voice instructions and speaking aloud on Voice calls; the three meeting prompts on Meetings. Each shows the text in force, folded to a few lines with Show all, and says whether it is the Default or a Custom version. Custom opens an editor seeded with the text in force; a custom prompt has Edit to open it again; Save writes the shared setting; Default writes the built-in text back (`null` for tools guidance, `''` for the system prompt). The old `/settings/prompts` address opens Agent.
 
@@ -1330,6 +1330,10 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
 
 - Send to my phone after — a picker: 1 minute, 5 minutes, Only when I lock. Account-wide (`01-server.md` § Settings).
 - Idle detection — beside it, a button that asks the browser for idle detection so a tab can report the whole host (`09-notifications.md` § Presence heuristic). A button, because the browser asks permission only on a user gesture. Shown only in a browser that supports idle detection, and never in the desktop app; once granted it reads as granted.
+
+#### Server
+
+Settings → Server answers where the chats live. Four rows from `GET /api/server` (`03-wire-protocol.md` § Server info): Running on (the machine's name), Version, Chat records (the size, with the folder it is in underneath) and Move server with a Move button. A size that could not be measured reads `—`. A server too old to answer says "This server is too old to show this." Move is disabled until moving is built.
 
 #### Hosts & devices
 

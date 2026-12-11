@@ -27,6 +27,7 @@ import type {
   PermissionMode,
   ReminderEvery,
   VersionReport,
+  ServerInfo,
   StatusKind,
   TodoItem,
   BedrockRegionPrefix,
@@ -509,6 +510,7 @@ export const api = {
   // (spec/11 § Version reporting), for Settings → Version & updates details.
   // Validated at the boundary, as on web: a partial report must reach the
   // panel's error state, not render as "all layers agree".
+  server: () => request<ServerInfo>('/api/server'),
   version: async (): Promise<VersionReport> =>
     assertVersionReport(await request<unknown>('/api/version')),
   // PATCH /api/settings — write account preferences (partial body), the same

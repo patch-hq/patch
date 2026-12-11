@@ -43,6 +43,7 @@ vi.mock('../src/api/rest', () => ({
     me: vi.fn(),
     healthz: vi.fn(),
     version: vi.fn(),
+    server: vi.fn().mockResolvedValue({ version: '0.1.1', machine: 'Mac mini', dataDir: '/data' }),
     settings: vi.fn(),
     tv: vi.fn().mockResolvedValue({
       bedtimeStart: '22:00',
@@ -133,6 +134,7 @@ describe('Settings tab — the list', () => {
     expect(headers).toEqual(['Settings', 'Setup', 'Agents', 'Voice', 'Advanced', 'App']);
     expect(rowTitles(r)).toEqual([
       'Providers',
+      'Server',
       'Hosts',
       'Linked devices',
       'Connected services',
@@ -156,6 +158,7 @@ describe('Settings tab — the list', () => {
       ).map((i) => String(i.props.accessibilityLabel));
     expect(inGroup('Setup')).toEqual([
       'Providers',
+      'Server',
       'Hosts',
       'Linked devices',
       'Connected services',

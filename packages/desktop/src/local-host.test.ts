@@ -10,7 +10,6 @@ import {
   HOST_SERVICE_LABEL,
   HOST_SYSTEMD_UNITS,
   ensureHostAnswering,
-  friendlyComputerName,
   hostProcess,
   installLocalHost,
   isPairingCode,
@@ -150,33 +149,6 @@ test('the name the person chose travels to the installer as environment', async 
   assert.equal(calls[0]!.env['PATCH_HOST_NAME'], "Tom's MacBook Pro");
 });
 
-test('a serial-number computer name is replaced by the Mac model', () => {
-  const run = (cmd: string): string =>
-    cmd.endsWith('scutil')
-      ? 'WC-M-K0X7P0RV6C\n'
-      : 'Hardware:\n\n    Hardware Overview:\n\n      Model Name: MacBook Pro\n';
-  assert.equal(friendlyComputerName(run, 'darwin', 'WC-M-K0X7P0RV6C'), 'MacBook Pro');
-});
-
-test('the suggested name is the computer name, not the network hostname', () => {
-  const run = (cmd: string): string => (cmd.endsWith('scutil') ? "Tom's MacBook Pro\n" : '');
-  assert.equal(friendlyComputerName(run, 'darwin', 'WC-M-K0X7P0RV6C'), "Tom's MacBook Pro");
-  assert.equal(
-    friendlyComputerName(() => 'Study Box\n', 'linux', 'ubuntu-1'),
-    'Study Box',
-  );
-  assert.equal(
-    friendlyComputerName(
-      () => {
-        throw new Error('no hostnamectl');
-      },
-      'linux',
-      'box.example.com',
-    ),
-    'box',
-  );
-});
-
 function recorder(loadedAfter: (calls: string[][]) => boolean) {
   const calls: string[][] = [];
   const run = async (cmd: string, args: string[]) => {
@@ -200,14 +172,6 @@ test('stopping a loaded host boots it out of launchd and waits for it to be gone
   await h.stop();
   assert.ok(r.calls.some((c) => c.join(' ').endsWith(`bootout gui/501/${HOST_SERVICE_LABEL}`)));
   assert.ok(!r.calls.some((c) => c[1] === 'disable'));
-});
-
-test('turn off also disables the job so it stays off', async () => {
-  const r = recorder((c) => !c.some((x) => x[1] === 'bootout'));
-  await hostProcess({ home: macHome(), uid: 501, platform: 'darwin', run: r.run }).stop({
-    keepOff: true,
-  });
-  assert.ok(r.calls.some((c) => c[1] === 'disable'));
 });
 
 test('stopping a host that is not loaded does nothing', async () => {
@@ -252,10 +216,9 @@ test('on Linux the host is controlled through its systemd user unit', async () =
     return { ok: true, output: '' };
   };
   const h = hostProcess({ home: '/h', uid: 1000, platform: 'linux', run });
-  await h.stop({ keepOff: true });
+  await h.stop();
   await h.restart();
   assert.deepEqual(calls, [
-    ['systemctl', '--user', 'disable', 'patch-host.service'],
     ['systemctl', '--user', 'stop', 'patch-host.service'],
     ['systemctl', '--user', 'restart', 'patch-host.service'],
   ]);

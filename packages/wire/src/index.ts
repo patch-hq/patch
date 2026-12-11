@@ -5,6 +5,7 @@
 
 import type { LoopLagSummary } from './loop-lag.js';
 export type { LoopLagSummary } from './loop-lag.js';
+export { formatBytes } from './format-bytes.js';
 
 /**
  * The protocol hosts and the server speak to each other. Version 7: a snoozed chat that needs the user is shown (`chat.state.snoozeShown`) and the server tells the host what its queue holds (`chat.queue_held`), so a host that ends a snooze on its own reading would go quiet against an older server. Version 6: ChatGPT and ACP accounts carry `auto`; the ACP strategy is one per agent. Version 5: a turn failure is stated by the provider (`chat.error` carries `provider`, `turn_stopped` says the process ended without a result), and there is no `interrupted` chat state, `interrupted` fact or `autoContinueInterrupted` setting. Version 4: a chat's running work is one list (`chat.running`, stopped by `chat.running_stop`), replacing `chat.delegate_update` and the watch and stray-process list requests. Version 3: hosts send each chat's status facts whole (`host.chat_facts`). Version 2: a numbered,
@@ -131,6 +132,14 @@ export function assertVersionReport(body: unknown): VersionReport {
   // "all layers agree" — an absent host roster would read as "no hosts".
   if (!Array.isArray(r.hosts)) return bad('missing hosts');
   return r as VersionReport;
+}
+
+/** `GET /api/server`: the machine the server runs on and the folder holding its data. `dataBytes` is absent when the folder could not be measured. */
+export interface ServerInfo {
+  version: string;
+  machine: string;
+  dataDir: string;
+  dataBytes?: number;
 }
 
 export interface VersionReport {
