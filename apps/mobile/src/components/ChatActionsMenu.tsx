@@ -14,7 +14,9 @@
 // - The Manager's menu also holds its settings and the account-wide reach.
 // - Tools pushes the full-screen per-chat tools page (app/chats/[chatId]/tools).
 // - Documents pushes the chat-folder document browser (app/chats/[chatId]/docs).
-// - Add tasks (only while the chat has no list) summons the task bar, open.
+// - Add tasks (only while the chat has no list) summons the task bar, open;
+//   Set goal… does the same for the goal row.
+// - Threads opens the side threads screen; Copy chat ID copies the id.
 // - Move to… pushes the Move page (app/chats/[chatId]/move): another host,
 //   and the folder the chat will run in there.
 // - Show / Pin / Snooze / Archive call the very functions the Chats-tab row
@@ -41,11 +43,15 @@ import {
 import { SPECIAL_THREAD_IDS, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
 import {
+  hideChat,
   showChatSnoozeSheet,
+  snoozeUntilDone,
   unsnoozeChat,
   showHiddenChat,
   toggleArchive,
 } from './ChatLongPressSheet';
+import { CHAT_MENU_ICONS } from './chatMenuIcons';
+import { copyMessageText } from './MessageActions';
 import { chatKebabItems } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
@@ -62,6 +68,7 @@ import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
 import { space, useTheme } from '../lib/theme';
 import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
+import { navigateAfterSnooze } from '../lib/snoozeNav';
 
 /** The route of a chat's full-screen Tools page. */
 function chatToolsRoute(chatId: string): `/chats/${string}/tools` {
@@ -88,6 +95,9 @@ export function ChatActionsMenu({
   const prev = useRoster(() => roster.neighbours(chatId).prev);
   const next = useRoster(() => roster.neighbours(chatId).next);
   const neighbours = { prev, next };
+  const hasThreads = useChatStore((s) =>
+    (s.branchGraphs[chatId]?.branches ?? []).some((b) => b.sideThread),
+  );
 
   const kebab = chatKebabItems(chatId, {
     pinned: row?.pinned ?? false,
@@ -96,13 +106,14 @@ export function ChatActionsMenu({
     hidden: row !== undefined && isHidden(row),
     disabled: row?.disabled ?? false,
     noTasks: row !== undefined && row.todos.length === 0,
+    hasThreads,
     readAll,
     readRate,
   });
   const hasCall = kebab.some((i) => i.id === 'call');
   const rest = kebab
     .filter((i) => i.id !== 'call')
-    .map((i) => ({ ...i, destructive: i.id === 'delete' }));
+    .map((i) => ({ ...i, icon: CHAT_MENU_ICONS[i.id], destructive: i.id === 'delete' }));
   const items: AnchoredMenuEntry[] = [
     {
       row: [
@@ -222,6 +233,23 @@ export function ChatActionsMenu({
         return;
       case 'tasks':
         useUiStore.getState().setTaskAddChatId(chatId);
+        return;
+      case 'goal':
+        useUiStore.getState().setGoalEditChatId(chatId);
+        return;
+      case 'threads':
+        router.push(`/chats/${chatId}/threads`);
+        return;
+      case 'copy-id':
+        void copyMessageText(chatId);
+        return;
+      case 'hide':
+        // Hiding takes the chat off the active list, so move on as Archive does.
+        navigateAfterSnooze([chatId], router);
+        hideChat(chatId);
+        return;
+      case 'snooze-until-done':
+        if (row) snoozeUntilDone(row);
         return;
       case 'wake':
         setWakeOpen(true);

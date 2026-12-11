@@ -46,6 +46,8 @@ export interface AboutContext {
   queuedTasks: number;
   hasTaskDraft: boolean;
   tasksSummoned: boolean;
+  /** "Set goal…" has summoned the goal row, shown empty when there is no goal. */
+  goalSummoned: boolean;
   artifacts: ArtifactRow[];
   openArtifact: (a: ArtifactRow) => void;
   parentName: string | null;
@@ -57,25 +59,28 @@ export interface AboutContext {
 
 type Builder = (ctx: AboutContext) => StatusItem | null;
 
-const goal: Builder = ({ row }) => {
-  const text = row.goal;
-  if (text == null || text.trim() === '') return null;
+const goal: Builder = ({ row, goalSummoned }) => {
+  const text = row.goal?.trim() ?? '';
+  if (text === '' && !goalSummoned) return null;
   const follow = planOf(row).then.length;
   return {
     id: 'goal',
     tier: 'about',
     icon: Target,
-    summary: follow > 0 ? `${text} · ${follow} to follow` : text,
+    summary: text === '' ? 'Set goal…' : follow > 0 ? `${text} · ${follow} to follow` : text,
     ...(goalPausedByStop(row.chatStatus) ? { warn: true } : {}),
     detail: React.createElement(GoalDetail, { row, goal: text }),
-    actions: [
-      {
-        id: 'clear',
-        label: 'Clear goal',
-        danger: true,
-        onPress: () => void writeGoal(row.chatId, null),
-      },
-    ],
+    actions:
+      text === ''
+        ? []
+        : [
+            {
+              id: 'clear',
+              label: 'Clear goal',
+              danger: true,
+              onPress: () => void writeGoal(row.chatId, null),
+            },
+          ],
     testID: 'status-goal',
   };
 };

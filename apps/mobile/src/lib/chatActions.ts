@@ -22,6 +22,8 @@ interface ChatMenuState {
   disabled: boolean;
   /** The chat has no task list, so there is no task bar and "Add tasks" starts one. */
   noTasks?: boolean;
+  /** The chat has side threads to open. */
+  hasThreads?: boolean;
   /** Read-everything mode is on for this device. */
   readAll?: boolean;
   /** Read-aloud speed; when given, the menu offers a control to change it. */
@@ -31,12 +33,17 @@ interface ChatMenuState {
 /** The shared menu items the mobile header can carry out; the rest wait on their handlers. */
 const HANDLED: ReadonlySet<ChatMenuItemId> = new Set([
   'tools',
+  'goal',
   'wake',
   'tasks',
+  'threads',
+  'copy-id',
   'disable',
   'clear-context',
   'pin',
   'snooze',
+  'snooze-until-done',
+  'hide',
   'show',
   'archive',
   'move',
@@ -71,7 +78,7 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
     active: !state.archived,
     disabled: state.disabled,
     noTasks: state.noTasks ?? false,
-    hasThreads: false,
+    hasThreads: state.hasThreads ?? false,
   })) {
     if (!HANDLED.has(item.id)) continue;
     items.push(item);

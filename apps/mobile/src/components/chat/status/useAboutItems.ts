@@ -60,6 +60,7 @@ export function useAboutItems(chatId: string, row: ChatRow | undefined): Array<S
   const router = useRouter();
   const draft = useTaskDraftStore((s) => s.drafts[chatId]);
   const tasksSummoned = useUiStore((s) => s.taskAddChatId === chatId);
+  const goalSummoned = useUiStore((s) => s.goalEditChatId === chatId);
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const providerContext = useChatStore((s) => s.providerContext[chatId]);
   const parentId = row?.parentChatId ?? null;
@@ -76,6 +77,7 @@ export function useAboutItems(chatId: string, row: ChatRow | undefined): Array<S
     queuedTasks: draft?.queued.length ?? 0,
     hasTaskDraft: draft !== undefined,
     tasksSummoned,
+    goalSummoned,
     artifacts: mergeArtifacts(live, served),
     openArtifact: (a) =>
       openArtifactTarget(

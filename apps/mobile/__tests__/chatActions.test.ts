@@ -27,9 +27,13 @@ describe('chatKebabItems', () => {
       'Call',
       'Tools',
       'Documents',
+      'Set goal…',
       'Loop or wake…',
+      'Copy chat ID',
       'Pin chat',
       'Snooze…',
+      'Snooze until done',
+      'Hide',
       'Archive chat',
       'Move to…',
       'Delete',
@@ -51,7 +55,9 @@ describe('chatKebabItems', () => {
       'Call',
       'Tools',
       'Documents',
+      'Set goal…',
       'Loop or wake…',
+      'Copy chat ID',
       'Unpin chat',
       'Unsnooze',
       'Unarchive chat',
@@ -67,14 +73,31 @@ describe('chatKebabItems', () => {
       'Call',
       'Tools',
       'Documents',
+      'Set goal…',
       'Loop or wake…',
+      'Copy chat ID',
       'Show chat',
       'Pin chat',
       'Snooze…',
+      'Snooze until done',
       'Archive chat',
       'Move to…',
       'Delete',
     ]);
+  });
+
+  it('offers Threads only while the chat has side threads', () => {
+    expect(chatKebabItems('01HXREGULARCHATID', { ...PLAIN, hasThreads: true })).toContain(
+      'Threads',
+    );
+    expect(chatKebabItems('01HXREGULARCHATID', PLAIN)).not.toContain('Threads');
+  });
+
+  it('a snoozed chat offers no Snooze until done, an archived one no Hide', () => {
+    const snoozed = chatKebabItems('01HXREGULARCHATID', { ...PLAIN, snoozed: true });
+    expect(snoozed).not.toContain('Snooze until done');
+    const archived = chatKebabItems('01HXREGULARCHATID', { ...PLAIN, archived: true });
+    expect(archived).not.toContain('Hide');
   });
 
   it('Manager: New chat, Call, Tools, Documents, Clear context — never Pin/Snooze/Archive/Delete', () => {
@@ -84,7 +107,9 @@ describe('chatKebabItems', () => {
       'Call',
       'Tools',
       'Documents',
+      'Set goal…',
       'Loop or wake…',
+      'Copy chat ID',
       'Clear context',
     ]);
   });
