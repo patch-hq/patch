@@ -121,9 +121,13 @@ export function isAlive(pid: number): boolean {
 /** Runners started by the host build before `out.jsonl` was the source of truth; they only ever finish the turns they are in. */
 export const ATTACH_RUNNER_PROTOCOL = 1;
 
+/** Runners that serve one turn: claude's stdin closes at its result, which a host sees as an ordinary exit. */
+export const ONE_TURN_RUNNER_PROTOCOL = 2;
+
 /** The runner protocols this host can talk to. */
 export const SUPPORTED_RUNNER_PROTOCOLS: readonly number[] = [
   ATTACH_RUNNER_PROTOCOL,
+  ONE_TURN_RUNNER_PROTOCOL,
   RUNNER_PROTOCOL,
 ];
 

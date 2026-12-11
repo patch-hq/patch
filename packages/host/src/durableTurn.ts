@@ -27,7 +27,7 @@
 // happen at any moment.
 
 import { EventEmitter } from 'node:events';
-import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
@@ -134,6 +134,21 @@ export class DurableTurn {
   /** Log a warning about this turn to the host log. */
   warn(fields: Record<string, unknown>, msg: string): void {
     this.req.log.warn({ chatId: this.chatId, ...fields }, msg);
+  }
+
+  /** Bytes of agent output on disk for this process. */
+  outputBytes(): number {
+    return statSync(join(this.dir, RUNNER_OUT)).size;
+  }
+
+  /** What the runner recorded of claude's exit, once it has exited. */
+  exitOf(): RunnerExit | undefined {
+    return readJson<RunnerExit>(join(this.dir, RUNNER_EXIT));
+  }
+
+  /** The host has settled everything read so far. */
+  noteSettled(): void {
+    this.link.noteSettled(this.link.readOffset);
   }
 
   /** claude's pid, once the runner has started it. */

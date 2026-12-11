@@ -1,0 +1,296 @@
+// A chat's agent process under a real runner, driven through the real Agent SDK,
+// with a scripted fake `claude` on the far side (fixtures/fake-claude-session.mjs).
+
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  detachDurableTurns,
+  isAlive,
+  resetDurableTurnsForTest,
+  type DurableTurnConfig,
+} from '../src/durableTurn.js';
+import { ClaudeSession } from '../src/providers/claude/ClaudeSession.js';
+import { ChatSession, type SessionObserver } from '../src/session/ChatSession.js';
+import { Ledger, messageUuid } from '../src/session/ledger.js';
+import type { SdkRunOptions } from '../src/sdkBackend.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
+const log = { info: () => undefined, warn: () => undefined, error: () => undefined };
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const FAKE = resolve(here, 'fixtures/fake-claude-session.mjs');
+
+let root: string;
+let cwd: string;
+let config: DurableTurnConfig;
+let priorPath: string | undefined;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'patch-session-'));
+  cwd = join(root, 'cwd');
+  mkdirSync(cwd);
+  config = {
+    turnsDir: join(root, 'turns'),
+    runner: {
+      command: process.execPath,
+      args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
+    },
+  };
+  priorPath = process.env['CLAUDE_CODE_PATH'];
+  process.env['CLAUDE_CODE_PATH'] = FAKE;
+});
+
+afterEach(() => {
+  resetDurableTurnsForTest();
+  if (priorPath === undefined) delete process.env['CLAUDE_CODE_PATH'];
+  else process.env['CLAUDE_CODE_PATH'] = priorPath;
+  rmSync(root, { recursive: true, force: true });
+});
+
+async function until(pred: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 600; i++) {
+    if (pred()) return;
+    await sleep(25);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+function runOptions(attach?: {
+  consumed: null | { offset: number; envelopes: number; settledOffset?: number };
+}): SdkRunOptions {
+  return {
+    prompt: '',
+    cwd,
+    chatId: 'chat1',
+    abortController: new AbortController(),
+    oauthAccessToken: 'test-token',
+    durableTurn: {
+      config,
+      chatId: 'chat1',
+      localId: 'session',
+      log,
+      ...(attach ? { attach } : {}),
+    },
+  };
+}
+
+const release = (word: string): void => writeFileSync(join(cwd, `release-${word}`), '');
+const received = (): Array<{ uuid: string; message: { content: unknown } }> =>
+  existsSync(join(cwd, 'received.jsonl'))
+    ? readFileSync(join(cwd, 'received.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l))
+    : [];
+const runnerPid = (): number =>
+  (
+    JSON.parse(readFileSync(join(config.turnsDir, 'chat1', 'runner.json'), 'utf8')) as {
+      claudePid: number;
+    }
+  ).claudePid;
+
+function observer(into: {
+  settles: number;
+  texts: string[];
+  failed: unknown[];
+  cutOff: string[][];
+}): SessionObserver {
+  return {
+    started: () => undefined,
+    output: (o) => {
+      for (const e of (o as { envelopes: { type: string; content?: string }[] }).envelopes)
+        if (e.type === 'assistant' && e.content !== undefined) into.texts.push(e.content);
+    },
+    settle: () => into.settles++,
+    cutOff: (es) => into.cutOff.push(es.map((e) => e.localId)),
+    failed: (f) => into.failed.push(f),
+    requiresAction: () => undefined,
+  };
+}
+
+function chat(
+  ledger: Ledger,
+  seen: ReturnType<typeof newSeen>,
+  attach?: Parameters<typeof runOptions>[0],
+) {
+  const session = new ChatSession({
+    chatId: 'chat1',
+    ledger,
+    start: async () => ({ provider: await ClaudeSession.start(runOptions(attach)) }),
+    inLog: () => false,
+    observer: observer(seen),
+    now: () => Date.now(),
+  });
+  return session;
+}
+const newSeen = () => ({
+  settles: 0,
+  texts: [] as string[],
+  failed: [] as unknown[],
+  cutOff: [] as string[][],
+});
+
+describe('a chat session over a real runner', () => {
+  it('runs three messages sent milliseconds apart in one process and settles once', async () => {
+    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const seen = newSeen();
+    const session = chat(ledger, seen);
+    await Promise.all([
+      session.send({ localId: 'a', content: 'one please' }),
+      session.send({ localId: 'b', content: 'two please' }),
+      session.send({ localId: 'c', content: 'three please' }),
+    ]);
+    await until(() => received().length === 3, 'three messages at claude');
+    const pid = runnerPid();
+    expect(received().map((m) => m.uuid)).toEqual(['a', 'b', 'c'].map(messageUuid));
+    release('one');
+    release('two');
+    release('three');
+    await until(() => ledger.in('completed').length === 3, 'all three completed');
+    await until(() => seen.settles === 1, 'one settle');
+    expect(runnerPid()).toBe(pid);
+    expect(session.state).toBe('idle');
+    await session.close('shutdown');
+    expect(session.state).toBe('closed');
+  }, 30000);
+
+  it('reattaches mid-turn after the host goes away, without repeating anything', async () => {
+    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const first = newSeen();
+    const s1 = chat(ledger, first);
+    await s1.send({ localId: 'a', content: 'alpha please' });
+    await until(() => ledger.in('started').length === 1, 'alpha started');
+    const pid = runnerPid();
+    detachDurableTurns();
+    resetDurableTurnsForTest();
+    const consumed = JSON.parse(
+      readFileSync(join(config.turnsDir, 'chat1', 'consumed.json'), 'utf8'),
+    ) as { offset: number; envelopes: number };
+
+    const second = newSeen();
+    const s2 = new ChatSession({
+      chatId: 'chat1',
+      ledger: new Ledger(join(root, 'session.json'), () => Date.now()),
+      start: async () => ({ provider: await ClaudeSession.start(runOptions({ consumed })) }),
+      inLog: () => false,
+      observer: observer(second),
+      now: () => Date.now(),
+    });
+    await s2.resume({ provider: await ClaudeSession.start(runOptions({ consumed })) });
+    expect(s2.state).toBe('busy');
+    release('alpha');
+    await until(() => second.settles === 1, 'settle after reattach');
+    expect(runnerPid()).toBe(pid);
+    expect(second.texts).toEqual(['done alpha']);
+    expect(received()).toHaveLength(1);
+    await s2.close('shutdown');
+  }, 30000);
+
+  it('adopts a protocol-2 runner, which ends with its result, as an ordinary exit', async () => {
+    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const first = newSeen();
+    const s1 = chat(ledger, first);
+    await s1.send({ localId: 'a', content: 'alpha please' });
+    await until(() => ledger.in('started').length === 1, 'alpha started');
+    const infoPath = join(config.turnsDir, 'chat1', 'runner.json');
+    const info = JSON.parse(readFileSync(infoPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(infoPath, JSON.stringify({ ...info, protocol: 2 }));
+    writeFileSync(join(cwd, 'exit-after-result'), '');
+    detachDurableTurns();
+    resetDurableTurnsForTest();
+    const consumed = JSON.parse(
+      readFileSync(join(config.turnsDir, 'chat1', 'consumed.json'), 'utf8'),
+    ) as { offset: number; envelopes: number };
+
+    const second = newSeen();
+    const ledger2 = new Ledger(join(root, 'session.json'), () => Date.now());
+    const s2 = chat(ledger2, second, { consumed });
+    await s2.resume({ provider: await ClaudeSession.start(runOptions({ consumed })) });
+    release('alpha');
+    await until(() => s2.state === 'closed', 'the protocol-2 process to exit');
+    expect(second.texts).toEqual(['done alpha']);
+    expect(second.cutOff).toEqual([]);
+    expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['a']);
+  }, 30000);
+
+  it('after the process is killed, re-sends what it had not started under the same uuid and reports the one it had', async () => {
+    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const first = newSeen();
+    const s1 = chat(ledger, first);
+    await s1.send({ localId: 'a', content: 'alpha please' });
+    await s1.send({ localId: 'b', content: 'beta please' });
+    await until(
+      () => ledger.in('started').length === 1 && received().length === 2,
+      'alpha started, beta queued',
+    );
+    const info = JSON.parse(
+      readFileSync(join(config.turnsDir, 'chat1', 'runner.json'), 'utf8'),
+    ) as { pid: number; claudePid: number };
+    detachDurableTurns();
+    process.kill(-info.claudePid, 'SIGKILL');
+    process.kill(info.pid, 'SIGKILL');
+    resetDurableTurnsForTest();
+    await until(() => !isAlive(info.pid), 'the killed runner to be gone');
+    rmSync(join(cwd, 'received.jsonl'));
+
+    const second = newSeen();
+    const ledger2 = new Ledger(join(root, 'session.json'), () => Date.now());
+    const s2 = chat(ledger2, second);
+    await s2.resume(undefined);
+    expect(second.cutOff).toEqual([['a']]);
+    await until(() => received().length === 1, 'beta at the new claude');
+    expect(received()[0]?.uuid).toBe(messageUuid('b'));
+    expect(runnerPid()).not.toBe(info.claudePid);
+    release('beta');
+    await until(() => second.settles === 1, 'settle');
+    expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['b']);
+    await s2.close('shutdown');
+  }, 30000);
+
+  it('hands a message written but not yet delivered to the next process under the same uuid', async () => {
+    const ledgerPath = join(root, 'session.json');
+    const ledger = new Ledger(ledgerPath, () => Date.now());
+    ledger.accept({
+      localId: 'late',
+      uuid: messageUuid('late'),
+      mode: 'normal',
+      content: 'late please',
+    });
+    const seen = newSeen();
+    const session = chat(new Ledger(ledgerPath, () => Date.now()), seen);
+    await session.deliverOwed();
+    await until(() => received().length === 1, 'the owed message at claude');
+    expect(received()[0]?.uuid).toBe(messageUuid('late'));
+    release('late');
+    await until(() => seen.settles === 1, 'settle');
+    await session.close('shutdown');
+  }, 30000);
+
+  it('withdraws a queued message with cancel, and stop leaves nothing queued', async () => {
+    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const seen = newSeen();
+    const session = chat(ledger, seen);
+    await session.send({ localId: 'a', content: 'first please' });
+    await until(() => ledger.in('started').length === 1, 'first started');
+    await session.send({ localId: 'b', content: 'second please' });
+    await session.send({ localId: 'c', content: 'third please' });
+    await until(() => received().length === 3, 'all at claude');
+    expect(await session.cancel('b')).toBe(true);
+    expect(await session.cancel('a')).toBe(false);
+    release('first');
+    release('third');
+    await until(() => seen.settles === 1, 'settle');
+    expect(ledger.in('cancelled').map((e) => e.localId)).toEqual(['b']);
+    expect(
+      ledger
+        .in('completed')
+        .map((e) => e.localId)
+        .sort(),
+    ).toEqual(['a', 'c']);
+    await session.close('shutdown');
+  }, 30000);
+});

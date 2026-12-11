@@ -144,11 +144,22 @@ export class ChatSession {
     else await this.close(reason);
   }
 
-  /** Take over a process a previous host left running. */
-  adopt(started: StartedProcess): void {
-    this.attach(started);
-    const busy = this.deps.ledger.in('handed', 'started').length > 0;
-    this.setState(busy ? 'busy' : 'idle');
+  /**
+   * Pick up after a host restart. With the previous host's process still running it is taken over, and
+   * anything written down but never handed to it is handed over now. Without one, what it had not
+   * started is sent to a new process and what it had started is reported cut off.
+   */
+  async resume(survivor: StartedProcess | undefined): Promise<void> {
+    if (survivor !== undefined) {
+      this.attach(survivor);
+      const busy = this.deps.ledger.in('handed', 'started', 'accepted').length > 0;
+      this.setState(busy ? 'busy' : 'idle');
+      this.flush();
+      return;
+    }
+    this.cutOffStarted();
+    this.deps.ledger.requeueHanded();
+    if (this.deps.ledger.in('accepted').length > 0) await this.deliverOwed();
   }
 
   /** Give the agent every message written down for it that it does not yet have. */
@@ -252,25 +263,29 @@ export class ChatSession {
   }
 
   private onExit(): void {
-    const { ledger, observer } = this.deps;
+    const { ledger } = this.deps;
     const requested = this.closing !== undefined;
     this.current = undefined;
     this.closing = undefined;
     this.pendingClose = undefined;
     this.clearIdleTimer();
-    const cutOff = ledger.in('started');
     ledger.requeueHanded();
     this.setState('closed');
     for (const w of this.exitWaiters.splice(0)) w();
     if (requested) return;
-    if (cutOff.length > 0) {
-      for (const e of cutOff) ledger.advance(e.uuid, 'cancelled');
-      observer.cutOff(cutOff);
-    }
+    this.cutOffStarted();
     if (!this.startedSinceLaunch) this.futileExits++;
     if (ledger.in('accepted').length > 0 && this.futileExits < MAX_FUTILE_RESTARTS) {
       void this.deliverOwed();
     }
+  }
+
+  /** Messages the agent had started that its process did not finish: withdrawn, and the owner told. */
+  private cutOffStarted(): void {
+    const cutOff = this.deps.ledger.in('started');
+    if (cutOff.length === 0) return;
+    for (const e of cutOff) this.deps.ledger.advance(e.uuid, 'cancelled');
+    this.deps.observer.cutOff(cutOff);
   }
 
   private untilExited(): Promise<void> {

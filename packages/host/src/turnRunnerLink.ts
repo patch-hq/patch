@@ -83,6 +83,11 @@ export class RunnerLink {
     this.reader = new OutReader(this.dir, this.consumed?.settledOffset ?? 0);
   }
 
+  /** How far into `out.jsonl` the host has read. */
+  get readOffset(): number {
+    return this.reader.offset;
+  }
+
   get localId(): string {
     return this.req.localId;
   }

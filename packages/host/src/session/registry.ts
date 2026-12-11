@@ -28,9 +28,9 @@ export class SessionRegistry {
     return session;
   }
 
-  /** Take over a process a previous host left running. */
-  adopt(chatId: string, started: StartedProcess): void {
-    this.open(chatId).adopt(started);
+  /** Pick up a chat after a host restart: take over its surviving process, or recover without one. */
+  async resume(chatId: string, survivor: StartedProcess | undefined): Promise<void> {
+    await this.open(chatId).resume(survivor);
   }
 
   async close(chatId: string, reason: CloseReason): Promise<void> {

@@ -345,15 +345,48 @@ describe('ChatSession', () => {
     expect(h.ledger.in('accepted')).toHaveLength(1);
   });
 
-  it('adopts a surviving process as busy while the ledger holds started work, idle otherwise', () => {
+  it('adopts a surviving process as busy while the ledger holds started work, idle otherwise', async () => {
     const busy = harness();
     busy.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });
     busy.ledger.advance(uuidOf('a'), 'started');
-    busy.session.adopt({ provider: new FakeProvider() });
+    await busy.session.resume({ provider: new FakeProvider() });
     expect(busy.session.state).toBe('busy');
     const idle = harness();
-    idle.session.adopt({ provider: new FakeProvider() });
+    await idle.session.resume({ provider: new FakeProvider() });
     expect(idle.session.state).toBe('idle');
+  });
+});
+
+describe('resuming after a restart', () => {
+  it('writes into a surviving process what was accepted but never handed to it', async () => {
+    const h = harness();
+    h.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });
+    const survivor = new FakeProvider();
+    await h.session.resume({ provider: survivor });
+    expect(survivor.sent.map((m) => m.uuid)).toEqual([uuidOf('a')]);
+    expect(h.session.state).toBe('busy');
+  });
+
+  it('without a survivor re-sends what was not started, verbatim, and reports what was cut off', async () => {
+    const h = harness();
+    for (const id of ['a', 'b', 'c'])
+      h.ledger.accept({ localId: id, uuid: uuidOf(id), mode: 'normal', content: id });
+    h.ledger.advance(uuidOf('a'), 'handed');
+    h.ledger.advance(uuidOf('a'), 'started');
+    h.ledger.advance(uuidOf('b'), 'handed');
+    await h.session.resume(undefined);
+    expect(h.calls.cutOff).toEqual([['a']]);
+    expect(h.procs).toHaveLength(1);
+    expect(h.procs[0]!.sent.map((m) => [m.localId, m.uuid, m.content])).toEqual([
+      ['b', uuidOf('b'), 'b'],
+      ['c', uuidOf('c'), 'c'],
+    ]);
+  });
+
+  it('starts nothing when nothing is owed', async () => {
+    const h = harness();
+    await h.session.resume(undefined);
+    expect(h.procs).toHaveLength(0);
   });
 });
 
