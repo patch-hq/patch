@@ -93,7 +93,8 @@ test.describe('webhook', () => {
       ],
     });
     await page.goto(editJob('s'));
-    await expect(page.getByTestId('job-follows')).toHaveText('Step 1 of Deploy · always');
+    await expect(page.getByTestId('job-follows')).toContainText('Step 1 of Deploy');
+    await expect(page.getByTestId('job-follows')).toContainText('Always');
     await expect(page.getByTestId('job-when-schedule')).toHaveCount(0);
   });
 });

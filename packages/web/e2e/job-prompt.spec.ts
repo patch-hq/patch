@@ -75,7 +75,7 @@ test.describe('the prompt tab', () => {
 
     const tab = page.getByTestId('job-prompt-tab');
     await expect(tab).toBeVisible();
-    await expect(tab.getByRole('heading')).toHaveText('Prompt · Culture week');
+    await expect(tab.getByRole('heading')).toHaveText('Culture week prompt');
     const big = page.getByTestId('job-prompt');
     await expect(big).toHaveValue('A rewritten prompt.');
     const box = (await big.boundingBox())!;

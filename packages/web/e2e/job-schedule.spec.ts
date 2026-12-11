@@ -77,10 +77,10 @@ test.describe('schedule', () => {
     const next = Date.UTC(2031, 0, 6, 7);
     await stubEditor(page, { jobs: [cronJob({ nextFireAt: next }), cronJob({ id: 'j_two' })] });
     await page.goto(editJob('j_cron'));
-    await expect(page.getByTestId('job-schedule-preview')).toContainText('next');
+    await expect(page.getByTestId('job-schedule-preview')).toContainText('Next');
     await page.goto(editJob('j_two'));
     await expect(page.getByTestId('job-schedule-nl')).toBeVisible();
-    await expect(page.getByTestId('job-schedule-preview')).not.toContainText('next');
+    await expect(page.getByTestId('job-schedule-preview')).not.toContainText('Next');
   });
 
   test('words it cannot read are refused, and the AI translate turns them into a rule', async ({

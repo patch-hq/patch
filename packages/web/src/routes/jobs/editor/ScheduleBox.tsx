@@ -41,8 +41,10 @@ export function ScheduleBox({
   const [translateError, setTranslateError] = useState<string | null>(null);
   const text = draft.schedule.text;
   const nextFireAt = (draft.base as { nextFireAt?: number } | null)?.nextFireAt;
-  const showNext =
-    typeof nextFireAt === 'number' && deepEqual(trigger, draft.base?.trigger) && text === '';
+  const next =
+    typeof nextFireAt === 'number' && deepEqual(trigger, draft.base?.trigger) && text === ''
+      ? nextFireAt
+      : null;
 
   const type = (value: string): void => {
     setTranslateError(null);
@@ -114,23 +116,25 @@ export function ScheduleBox({
           {translateError ? <span className="je-error">{translateError}</span> : null}
         </div>
       ) : (
-        <p className="je-hint" data-testid="job-schedule-preview">
-          {summary(trigger)}
-          {showNext ? ` · next ${nextLabel(nextFireAt)}` : ''}
-          {' · '}
-          <button type="button" className="link-btn" onClick={() => setZoneOpen((v) => !v)}>
-            Time zone
-          </button>
-          {' · '}
-          <button
-            type="button"
-            className="link-btn"
-            data-testid="job-schedule-raw-toggle"
-            onClick={() => setRawOpen((v) => !v)}
-          >
-            {trigger.type === 'cron' ? 'Cron' : 'RRULE'}
-          </button>
-        </p>
+        <>
+          <div className="je-hint je-preview" data-testid="job-schedule-preview">
+            <span>{summary(trigger)}</span>
+            {next !== null ? <span>Next {nextLabel(next)}</span> : null}
+          </div>
+          <div className="je-hint je-links">
+            <button type="button" className="link-btn" onClick={() => setZoneOpen((v) => !v)}>
+              Time zone
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              data-testid="job-schedule-raw-toggle"
+              onClick={() => setRawOpen((v) => !v)}
+            >
+              {trigger.type === 'cron' ? 'Cron' : 'RRULE'}
+            </button>
+          </div>
+        </>
       )}
       {zoneOpen ? (
         <Field label="Time zone">

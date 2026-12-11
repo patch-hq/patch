@@ -254,7 +254,7 @@ describe('the runs card', () => {
     const titles = Array.from(document.querySelectorAll('.runs-card .dot')).map((d) =>
       d.getAttribute('title'),
     );
-    expect(titles).toEqual(['Succeeded', 'Failed (gate-error)', 'Held by its check command']);
+    expect(titles).toEqual(['Succeeded', 'Check command error', 'Held by its check command']);
   });
 
   it('shows a gate fault as its verdict with the reason beneath', async () => {

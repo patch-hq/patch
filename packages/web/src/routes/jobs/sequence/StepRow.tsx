@@ -57,7 +57,7 @@ export function StepRow({
           disabled={!canUp}
           onClick={() => onMove(-1)}
         >
-          <ChevronUp size={16} aria-hidden />
+          <ChevronUp size={20} aria-hidden />
         </button>
         <button
           type="button"
@@ -67,7 +67,7 @@ export function StepRow({
           disabled={!canDown}
           onClick={() => onMove(1)}
         >
-          <ChevronDown size={16} aria-hidden />
+          <ChevronDown size={20} aria-hidden />
         </button>
         <button
           type="button"
@@ -76,7 +76,7 @@ export function StepRow({
           data-testid={`step-remove-${job.id}`}
           onClick={onRemove}
         >
-          <X size={16} aria-hidden />
+          <X size={20} aria-hidden />
         </button>
       </div>
     </li>

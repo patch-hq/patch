@@ -23,18 +23,20 @@ export function WhenSection(props: SectionProps & { jobs: readonly Job[] }): JSX
         <div className="je-readonly" data-testid="job-follows">
           {step ? (
             <>
-              Step {step.number} of{' '}
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => openRef({ kind: 'jobSequence', head: step.head.id })}
-              >
-                {step.head.name}
-              </button>
-              {trigger.on === 'any' ? ' · always' : ' · on success'}
+              <div>
+                Step {step.number} of{' '}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => openRef({ kind: 'jobSequence', head: step.head.id })}
+                >
+                  {step.head.name}
+                </button>
+              </div>
+              <div>{trigger.on === 'any' ? 'Always' : 'On success'}</div>
             </>
           ) : (
-            'Follows a job that no longer exists'
+            'Parent job missing'
           )}
         </div>
       </section>

@@ -32,7 +32,7 @@ function Prompt({ jobId }: { jobId: string }): JSX.Element {
   return (
     <>
       <header className="je-prompt-head">
-        <h1>Prompt · {draft.name || 'New job'}</h1>
+        <h1>{draft.name || 'New job'} prompt</h1>
         <button type="button" className="primary-btn" data-testid="job-prompt-done" onClick={done}>
           Done
         </button>

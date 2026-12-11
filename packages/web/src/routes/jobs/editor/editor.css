@@ -22,9 +22,11 @@
   overflow-y: auto;
   padding: 20px 28px 8px;
 }
-.je-body > *,
-.je-bar {
+.je-body > * {
   max-width: 680px;
+}
+.je-bar {
+  max-width: 736px;
 }
 .je-note {
   padding: 28px;
@@ -73,6 +75,14 @@
   gap: 0 4px;
   align-items: baseline;
 }
+.je-preview {
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+.je-links {
+  gap: 0 16px;
+}
 .je .link-btn {
   background: none;
   border: 0;
@@ -109,14 +119,10 @@
   margin-bottom: 8px;
 }
 .je-title {
-  display: flex;
-  align-items: flex-end;
-  gap: 16px;
   margin-bottom: 26px;
 }
 .je-title-name {
-  flex: 1 1 auto;
-  min-width: 0;
+  margin-bottom: 10px;
 }
 .je .je-name {
   font-family: 'Fraunces Variable', serif;
@@ -137,8 +143,6 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  width: 200px;
-  flex: none;
 }
 .je-group > span {
   color: var(--text-muted);
@@ -330,6 +334,7 @@
   box-sizing: border-box;
 }
 .je-prompt-head {
+  max-width: 860px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -365,14 +370,6 @@
   }
   .je-bar {
     padding: 10px 14px 14px;
-  }
-  .je-title {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-  .je-group {
-    width: auto;
   }
   .je-row {
     grid-template-columns: 1fr;

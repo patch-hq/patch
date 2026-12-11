@@ -1,26 +1,15 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { ChevronRight } from 'lucide-react';
 import { scriptVerdictLine } from '@patch/wire/jobs';
 import { OpenableLink } from '../../../components/OpenableLink.js';
 import { useChatStore } from '../../../stores/chatStore.js';
 import { formatWhen } from '../../../lib/formatDateTime.js';
-import { runDot } from '../model/status.js';
+import { STATUS_LABEL, runDot } from '../model/status.js';
 import type { JobRun } from '../model/runs.js';
-
-const OUTCOME: Partial<Record<JobRun['status'], string>> = {
-  'gate-held': 'Held by its check command',
-  'filter-rejected': 'Rejected by its filter',
-  queued: 'Queued',
-  buffered: 'Waiting for its chat',
-};
 
 /** The row's main line: what a script printed, else the error, else the outcome, else the chat's name. */
 function headline(run: JobRun, verdict: string | null, chatName: string | undefined): string {
   return (
-    verdict ??
-    run.error ??
-    OUTCOME[run.status] ??
-    (run.status === 'ok' ? (chatName ?? '') : run.status)
+    verdict ?? run.error ?? (run.status === 'ok' ? (chatName ?? '') : STATUS_LABEL[run.status])
   );
 }
 
@@ -61,7 +50,6 @@ export function RunLine({
           {chip}
         </span>
       ) : null}
-      {chatId ? <ChevronRight className="run-go" size={16} aria-hidden="true" /> : null}
     </>
   );
   return chatId ? (

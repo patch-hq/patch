@@ -38,7 +38,7 @@ describe('runDot', () => {
   it('names each past fire by outcome', () => {
     expect(runDot('ok')).toEqual({ state: 'ok', tooltip: 'Succeeded' });
     expect(runDot('gate-error').state).toBe('failed');
-    expect(runDot('dispatch-error').tooltip).toBe('Failed (dispatch-error)');
+    expect(runDot('dispatch-error').tooltip).toBe('Dispatch error');
     expect(runDot('gate-held').state).toBe('held');
     expect(runDot('filter-rejected').tooltip).toBe('Rejected by its filter');
   });

@@ -76,15 +76,18 @@ describe('filterJobs', () => {
   });
 
   it('narrows to each trigger type', () => {
-    expect(names(filterJobs(ALL, filter({ trigger: 'cron' })))).toEqual(['cron-on', 'cron-off']);
+    expect(names(filterJobs(ALL, filter({ trigger: 'schedule' })))).toEqual([
+      'cron-on',
+      'cron-off',
+    ]);
     expect(names(filterJobs(ALL, filter({ trigger: 'webhook' })))).toEqual(['hook-on']);
     expect(names(filterJobs(ALL, filter({ trigger: 'follows' })))).toEqual(['follows-off']);
   });
 
   it('composes the two axes by AND', () => {
-    expect(names(filterJobs(ALL, { status: 'disabled', trigger: 'cron', model: 'all' }))).toEqual([
-      'cron-off',
-    ]);
+    expect(
+      names(filterJobs(ALL, { status: 'disabled', trigger: 'schedule', model: 'all' })),
+    ).toEqual(['cron-off']);
     expect(filterJobs(ALL, { status: 'enabled', trigger: 'follows', model: 'all' })).toEqual([]);
   });
 
@@ -116,8 +119,7 @@ describe('filter options', () => {
     expect(JOB_STATUS_FILTERS[0]?.label).toBe('All');
     expect(JOB_TRIGGER_FILTERS.map((o) => o.value)).toEqual([
       'all',
-      'cron',
-      'recurrence',
+      'schedule',
       'follows',
       'webhook',
     ]);

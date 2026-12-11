@@ -45,7 +45,7 @@ export function WhatSection({
   const others = chats.filter((c) => !c.pinned);
   const option = (c: (typeof chats)[number]): JSX.Element => (
     <option key={c.chatId} value={c.chatId}>
-      {`${c.name ?? c.chatId} · ${c.folder}`}
+      {`${c.name ?? c.chatId} (${c.folder})`}
     </option>
   );
 

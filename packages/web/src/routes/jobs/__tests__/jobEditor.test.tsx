@@ -178,7 +178,6 @@ describe('a saved job', () => {
 
     type(name, 'Renamed');
     expect(await screen.findByTestId('job-editor-unsaved')).toBeInTheDocument();
-    expect(screen.getByTestId('job-run-now')).toHaveTextContent('Test run');
     fireEvent.click(screen.getByTestId('job-save'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toBeDefined());
     expect(sent(calls, 'PATCH')?.body).toEqual({ name: 'Renamed' });
@@ -255,7 +254,7 @@ describe('When', () => {
     ]);
     mount('j2');
     expect(((await input('job-schedule-nl')) as HTMLInputElement).value).toBe('Mondays at 7am');
-    expect(screen.getByTestId('job-schedule-preview')).toHaveTextContent('Mon 07:00 London · next');
+    expect(screen.getByTestId('job-schedule-preview')).toHaveTextContent('Mon 07:00 London');
   });
 
   it('refuses a phrase it cannot read, and offers the AI translate', async () => {
@@ -313,9 +312,8 @@ describe('When', () => {
     const head = makeJob({ id: 'h', name: 'Deploy' });
     serve([head, follows('s', 'h', { name: 'Smoke', createdAt: 2 })]);
     mount('s');
-    expect(await screen.findByTestId('job-follows')).toHaveTextContent(
-      'Step 1 of Deploy · on success',
-    );
+    expect(await screen.findByTestId('job-follows')).toHaveTextContent('Step 1 of Deploy');
+    expect(screen.getByTestId('job-follows')).toHaveTextContent('On success');
     expect(screen.queryByTestId('job-schedule-nl')).toBeNull();
   });
 });

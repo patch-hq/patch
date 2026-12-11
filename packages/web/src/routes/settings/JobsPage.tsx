@@ -15,7 +15,7 @@ import { useModelOptions } from './modelOptions.js';
 export function JobsPage(): JSX.Element {
   const prompt = usePreferencesStore((s) => s.preferences.jobAutonomyPrompt);
   return (
-    <SettingsPage title="Jobs" intro="Defaults every job starts from." testid="settings-jobs-page">
+    <SettingsPage title="Jobs" testid="settings-jobs-page">
       <Group label="Defaults for all jobs" testid="job-defaults-group">
         <JobDefaultModelRow />
         <AgentDefaultModelRow />

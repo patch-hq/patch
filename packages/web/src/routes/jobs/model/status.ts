@@ -19,6 +19,19 @@ const FAILED: ReadonlySet<JobRunStatus> = new Set([
   'gate-error',
 ]);
 
+export const STATUS_LABEL: Record<JobRunStatus, string> = {
+  ok: 'Succeeded',
+  'filter-rejected': 'Rejected by its filter',
+  'filter-error': 'Filter error',
+  'dispatch-error': 'Dispatch error',
+  buffered: 'Waiting for its chat',
+  queued: 'Queued',
+  'slot-timeout': 'Timed out waiting for a slot',
+  'chat-error': 'Chat error',
+  'gate-held': 'Held by its check command',
+  'gate-error': 'Check command error',
+};
+
 const WAITING: Partial<Record<JobRunStatus, string>> = {
   'gate-held': 'Held by its check command',
   queued: 'Queued behind its concurrency limit',
@@ -37,7 +50,7 @@ export function jobDot(
   if (!job.enabled) return { state: 'held', tooltip: 'Off' };
   if (!latest) return { state: 'held', tooltip: 'No runs yet' };
   if (FAILED.has(latest.status))
-    return { state: 'failed', tooltip: `Last run failed (${latest.status})` };
+    return { state: 'failed', tooltip: `Last run: ${STATUS_LABEL[latest.status]}` };
   const waiting = WAITING[latest.status];
   if (waiting !== undefined) return { state: 'held', tooltip: waiting };
   return {
@@ -49,7 +62,7 @@ export function jobDot(
 /** The dot for one past fire in a job's history, as opposed to the job as a whole. */
 export function runDot(status: JobRunStatus): JobDot {
   if (status === 'ok') return { state: 'ok', tooltip: 'Succeeded' };
-  if (FAILED.has(status)) return { state: 'failed', tooltip: `Failed (${status})` };
+  if (FAILED.has(status)) return { state: 'failed', tooltip: STATUS_LABEL[status] };
   if (status === 'filter-rejected') return { state: 'held', tooltip: 'Rejected by its filter' };
-  return { state: 'held', tooltip: WAITING[status] ?? status };
+  return { state: 'held', tooltip: WAITING[status] ?? STATUS_LABEL[status] };
 }

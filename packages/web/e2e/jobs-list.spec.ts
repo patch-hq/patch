@@ -53,6 +53,15 @@ interface Write {
 
 async function stub(page: Page, jobs: unknown[] = JOBS): Promise<Write[]> {
   const writes: Write[] = [];
+  // Newest first: the broad list route goes first so the runs and queue routes win their own URLs.
+  await page.route('**/api/jobs**', (r) => {
+    const req = r.request();
+    if (req.method() !== 'GET') {
+      writes.push({ method: req.method(), url: req.url(), body: req.postDataJSON() ?? null });
+      return r.fulfill({ contentType: 'application/json', body: '{}' });
+    }
+    return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ jobs }) });
+  });
   await page.route('**/api/jobs/*/runs**', (r) =>
     r.fulfill({ contentType: 'application/json', body: '{"runs":[]}' }),
   );
@@ -62,14 +71,6 @@ async function stub(page: Page, jobs: unknown[] = JOBS): Promise<Write[]> {
       body: '{"concurrency":null,"inFlight":[],"queued":[]}',
     }),
   );
-  await page.route('**/api/jobs**', (r) => {
-    const req = r.request();
-    if (req.method() !== 'GET') {
-      writes.push({ method: req.method(), url: req.url(), body: req.postDataJSON() ?? null });
-      return r.fulfill({ contentType: 'application/json', body: '{}' });
-    }
-    return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ jobs }) });
-  });
   return writes;
 }
 

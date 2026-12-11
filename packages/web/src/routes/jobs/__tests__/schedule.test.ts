@@ -28,7 +28,7 @@ describe('shortSchedule', () => {
   it('adds the zone only when it is not the viewer’s', () => {
     const t = { type: 'cron' as const, expression: '0 7 * * 1', timezone: 'Europe/London' };
     expect(shortSchedule(t, 'Europe/London')).toBe('Mon 07:00');
-    expect(shortSchedule(t, 'America/New_York')).toMatch(/^Mon 07:00 · /);
+    expect(shortSchedule(t, 'America/New_York')).toMatch(/^Mon 07:00 /);
   });
   it('falls back to the long description for shapes it cannot shorten', () => {
     expect(shortSchedule({ type: 'cron', expression: '0 7 1 * *' }, 'UTC')).not.toBe('');

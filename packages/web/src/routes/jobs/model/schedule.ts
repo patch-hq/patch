@@ -48,7 +48,7 @@ export function shortSchedule(trigger: JobTrigger, viewerTimeZone?: string): str
       const short = shortCron(trigger.expression);
       if (short === null) return describeTrigger(trigger, viewerTimeZone);
       const zone = cronZoneLabel(trigger.timezone, viewerTimeZone ?? runtimeTimeZone());
-      return zone === null ? short : `${short} · ${zone}`;
+      return zone === null ? short : `${short} ${zone}`;
     }
     case 'webhook':
       return SOURCE[trigger.scheme] ?? 'Webhook';
