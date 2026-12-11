@@ -20,7 +20,7 @@ import { TURN_CHECK_PAUSE_MS, TURN_COMPLETE } from '@patch/wire/smart-turn';
 
 const SAMPLE_RATE = 16000;
 
-export interface DictationModeCallbacks {
+interface DictationModeCallbacks {
   /** A finished utterance's text, non-empty and trimmed. */
   onText(text: string): void;
   /** Utterances waiting on a transcript. */
@@ -110,7 +110,8 @@ export function startDictationMode(
             mine.stop();
             cb.onPartial?.('');
           }
-          cb.onError(`live transcript unavailable (still recording): ${m}`);
+          // Optional: each utterance is uploaded whole (spec/07 § Dictation mode).
+          console.error(`[patch-voice] no live words: ${m}`);
         },
       );
       preview = mine;

@@ -51,7 +51,7 @@ export interface StatusItem {
 }
 
 /** Order of the compact icons after Running; the only place it is decided. */
-export const ABOUT_ORDER = [
+const ABOUT_ORDER = [
   'goal',
   'tasks',
   'artifacts',
@@ -66,7 +66,7 @@ export const ABOUT_ORDER = [
 ] as const;
 
 /** Order of the full-width lines, most urgent first. */
-export const AWARE_ORDER = [
+const AWARE_ORDER = [
   'permission',
   'offline',
   'host-offline',

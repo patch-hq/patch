@@ -18,9 +18,9 @@ import { sectionOf } from '../stores/rosterIndex';
 import { api } from '../api/rest';
 
 /** How long typing has to pause before the query is sent. */
-export const CHAT_SEARCH_DEBOUNCE_MS = 300;
+const CHAT_SEARCH_DEBOUNCE_MS = 300;
 /** Results per page. */
-export const CHAT_SEARCH_PAGE = 20;
+const CHAT_SEARCH_PAGE = 20;
 
 /** The trimmed query, or null when it is too short to send. */
 export function searchableQuery(raw: string): string | null {
@@ -28,7 +28,7 @@ export function searchableQuery(raw: string): string | null {
   return q.length >= CHAT_SEARCH_MIN_QUERY ? q : null;
 }
 
-export interface HighlightSegment {
+interface HighlightSegment {
   text: string;
   marked: boolean;
 }

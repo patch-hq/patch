@@ -29,7 +29,7 @@ export function buildGroupOptions(jobs: readonly { group?: string }[]): string[]
  * guessed, and a link that would fail is never rendered — the caller shows
  * `reason` instead.
  */
-export type SkillEditTarget = { hostId: string; path: string } | { reason: string } | null;
+type SkillEditTarget = { hostId: string; path: string } | { reason: string } | null;
 
 export function resolveSkillEditTarget(input: {
   /** The selected skill's name — empty when none is chosen. */

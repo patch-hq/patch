@@ -10,7 +10,7 @@ import * as Updates from 'expo-updates';
 import { describeError, recordCrash } from '../lib/crashReport';
 import { mobileBuildInfo } from '../lib/buildInfo';
 
-export interface AppErrorScreenProps {
+interface AppErrorScreenProps {
   error: Error;
   retry: () => void | Promise<void>;
 }

@@ -1,0 +1,59 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "1 \u00b7 First run: where should your server live?",
+   "path": "index.html"
+  },
+  {
+   "id": "always-on",
+   "name": "2 \u00b7 Always-on path: install there, wait for it",
+   "path": "always-on.html"
+  },
+  {
+   "id": "always-on-installing",
+   "name": "2b \u00b7 Always-on path: it connected, installing",
+   "path": "always-on-installing.html"
+  },
+  {
+   "id": "server",
+   "name": "3 \u00b7 Settings \u2192 Server",
+   "path": "server.html"
+  },
+  {
+   "id": "phone-server",
+   "name": "3p \u00b7 Phone app: Settings \u2192 Server",
+   "path": "phone-server.html"
+  },
+  {
+   "id": "move",
+   "name": "4 \u00b7 Move server: choose where",
+   "path": "move.html"
+  },
+  {
+   "id": "move-new",
+   "name": "4a \u00b7 Move server: another device",
+   "path": "move-new.html"
+  },
+  {
+   "id": "move-progress",
+   "name": "4b \u00b7 Move server: progress",
+   "path": "move-progress.html"
+  },
+  {
+   "id": "move-done",
+   "name": "4c \u00b7 Move server: done",
+   "path": "move-done.html"
+  },
+  {
+   "id": "phone-server-asleep",
+   "name": "5p \u00b7 Phone app: server on a laptop that is asleep",
+   "path": "phone-server-asleep.html"
+  },
+  {
+   "id": "server-asleep",
+   "name": "5 \u00b7 Server on a laptop that is asleep (web width)",
+   "path": "server-asleep.html"
+  }
+ ]
+}

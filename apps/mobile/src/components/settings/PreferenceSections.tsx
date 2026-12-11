@@ -271,7 +271,7 @@ const WAKE_LABELS: Record<ManagerWake, string> = {
 };
 
 /** A batch interval as Settings names it: 30 min, 2 h, a day. */
-export function intervalLabel(minutes: number): string {
+function intervalLabel(minutes: number): string {
   if (minutes < 60 || minutes % 60 !== 0) return `${minutes} min`;
   return minutes === 1440 ? 'a day' : `${minutes / 60} h`;
 }

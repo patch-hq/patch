@@ -30,7 +30,7 @@ function argOf(name: string, message: string): string | null | undefined {
 
 export const parseClear = (message: string): boolean => /^\/clear$/i.test(message.trim());
 
-export type ModelMatch =
+type ModelMatch =
   | { status: 'found'; modelId: string }
   | { status: 'not_found' }
   | { status: 'ambiguous'; candidates: string[] };
@@ -71,7 +71,7 @@ export interface SlashDeps {
   };
 }
 
-export type SlashResult = { handled: true } | { handled: false; text: string };
+type SlashResult = { handled: true } | { handled: false; text: string };
 
 export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
   if (parseClear(text)) {

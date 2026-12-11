@@ -8,7 +8,7 @@ import type { AudioSessionStateName, AudioSessionMode, LiveCallCost } from '@pat
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 
 /** A direct call's own half of the strip (spec/07 § Direct calls). */
-export interface DirectCallBarState {
+interface DirectCallBarState {
   /** The phone's setup in one line (`Android → ElevenLabs`). */
   setup: string;
   status: DirectCallStatus;
@@ -20,7 +20,7 @@ export interface DirectCallBarState {
  * is live. Drives the call overlay's LISTENING → TRANSCRIBING → THINKING →
  * SPEAKING indicator so the user can SEE where the call is.
  */
-export type CallPhase = AudioSessionStateName;
+type CallPhase = AudioSessionStateName;
 
 export interface IncomingCall {
   callId: string;
@@ -41,7 +41,7 @@ export type CallRoute = 'earpiece' | 'speaker' | 'headset';
 export type PauseReason = 'button' | 'headphones' | 'quiet' | 'held';
 
 /** A call live on ANOTHER surface (`voice.call` wire event), keyed by session id. */
-export interface RemoteCall {
+interface RemoteCall {
   sessionId: string;
   surfaceId: string;
   surfaceKind: string;
@@ -49,7 +49,7 @@ export interface RemoteCall {
   startedAt: number;
 }
 
-export interface ActiveVoiceSession {
+interface ActiveVoiceSession {
   sessionId: string;
   chatId: string;
   audioUrl: string;
@@ -61,7 +61,7 @@ export interface ActiveVoiceSession {
  * transcribed, `done` while the overlay shows the finished transcript (it
  * clears itself after a reading pause, or on its close control).
  */
-export type VoiceNoteState = 'idle' | 'recording' | 'sending' | 'done';
+type VoiceNoteState = 'idle' | 'recording' | 'sending' | 'done';
 
 /**
  * How the current voice note was started (spec/15 § Voice states):

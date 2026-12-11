@@ -20,7 +20,7 @@ import { findNodeHandle, NativeEventEmitter, NativeModules, Platform } from 'rea
 const MODULE_NAME = 'PatchPaste';
 const EVENT = 'PatchPasteReceived';
 
-export interface PastedImage {
+interface PastedImage {
   /** file:// copy in the app's cache. */
   uri: string;
   name: string;
@@ -29,7 +29,7 @@ export interface PastedImage {
   height?: number;
 }
 
-export interface NativePastePayload {
+interface NativePastePayload {
   /** React tag of the input the image was pasted into. */
   tag: number;
   files: PastedImage[];
@@ -55,7 +55,7 @@ function getModule(): PatchPasteNativeModule | null {
   return mod as PatchPasteNativeModule;
 }
 
-export interface ImagePasteHandlers {
+interface ImagePasteHandlers {
   onImages: (files: PastedImage[]) => void;
   onError: (message: string) => void;
 }

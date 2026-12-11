@@ -27,7 +27,7 @@ import { usePresenceStore } from '../stores/presenceStore';
 import { getWs } from '../api/ws';
 
 /** How often an unacked response is resent while the link looks up. */
-export const PERMISSION_DELIVERY_RETRY_MS = 5_000;
+const PERMISSION_DELIVERY_RETRY_MS = 5_000;
 
 interface PendingResponse {
   requestId: string;
@@ -35,7 +35,7 @@ interface PendingResponse {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-export interface PermissionDeliveryTrackerDeps {
+interface PermissionDeliveryTrackerDeps {
   /** Send an event. Defaults to the module-level WS singleton. */
   send?: (event: WireEvent) => void;
   retryMs?: number;

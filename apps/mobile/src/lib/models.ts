@@ -25,9 +25,9 @@ export interface ModelOption {
   label: string;
 }
 
-export type ModelCatalogStatus = 'idle' | 'loading' | 'ready' | 'error';
+type ModelCatalogStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-export interface ModelCatalog {
+interface ModelCatalog {
   models: ModelOption[];
   status: ModelCatalogStatus;
   /** The failure, verbatim, when `status === 'error'`. Null otherwise. */

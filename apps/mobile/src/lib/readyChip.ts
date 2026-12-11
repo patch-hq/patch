@@ -20,7 +20,7 @@ import { useUiStore } from '../stores/uiStore';
 import { deriveBadge } from '../stores/types';
 import type { ChatRow } from '../stores/types';
 
-export interface ReadyChipContent {
+interface ReadyChipContent {
   /** The chip's own words, e.g. `2 ready`. */
   chip: string;
   title: string;

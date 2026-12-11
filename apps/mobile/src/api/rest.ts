@@ -58,7 +58,7 @@ export interface HostFileEntry {
 }
 
 /** An uploaded attachment: the wire ref plus the relative URL to render it inline. */
-export type UploadedAttachment = AttachmentRef & { url: string };
+type UploadedAttachment = AttachmentRef & { url: string };
 
 export class ApiError extends Error {
   override readonly name = 'ApiError';
@@ -80,7 +80,7 @@ interface RequestInit2 extends Omit<RequestInit, 'body'> {
  * come back as `{error: <code>, message: <detail>}`; a bare code ("internal")
  * tells the user nothing, so the detail is carried through when present.
  */
-export function errorMessageFrom(parsed: unknown, status: number): string {
+function errorMessageFrom(parsed: unknown, status: number): string {
   const obj = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   const code = obj && 'error' in obj ? String(obj.error) : `HTTP ${status}`;
   const detail = obj && typeof obj.message === 'string' ? obj.message : null;
@@ -391,7 +391,7 @@ export interface NotificationEntry {
   sentAt: number;
   readAt: number | null;
 }
-export interface NotificationsResponse {
+interface NotificationsResponse {
   items: NotificationEntry[];
   unread: number;
 }
@@ -403,7 +403,7 @@ export interface ChatGPTSignInStarted {
   intervalSeconds: number;
   expiresAt: number;
 }
-export type ChatGPTSignInStatus =
+type ChatGPTSignInStatus =
   | { status: 'pending'; warning?: string }
   | { status: 'complete'; state: SharedState }
   | { status: 'failed'; error: string; code: string };

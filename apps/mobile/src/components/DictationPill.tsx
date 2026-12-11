@@ -17,7 +17,7 @@ import { openDictationTarget } from '../lib/dictationTarget';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
 
 /** How many of the newest words are shown dimmer: they may still change. */
-export const DIM_WORDS = 3;
+const DIM_WORDS = 3;
 
 /** Split a transcript into the settled words and the newest (dimmer) ones. */
 export function splitLiveWords(text: string): { settled: string; fresh: string } {

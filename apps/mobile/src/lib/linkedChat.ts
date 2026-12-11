@@ -7,7 +7,7 @@
 import { api, ApiError, type LinkedChatDraft } from '../api/rest';
 import { useNewChatDraftStore } from '../stores/newChatDraftStore';
 
-export function linkedDraftRoute(draftId: string): string {
+function linkedDraftRoute(draftId: string): string {
   return `/new-chat?draftId=${encodeURIComponent(draftId)}`;
 }
 

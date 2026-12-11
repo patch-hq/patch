@@ -55,7 +55,7 @@ export function sendToHost(hostId: string, event: WireEvent, what: string): bool
 }
 
 /** The body of a `host.settings` frame, minus its envelope. */
-export type HostSettingsPatch = Omit<HostSettingsEvent, 'type' | 'hostId'>;
+type HostSettingsPatch = Omit<HostSettingsEvent, 'type' | 'hostId'>;
 
 /** Write one or more per-host settings (`host.settings`), as web does. */
 export function sendHostSettings(

@@ -52,16 +52,15 @@ function startNotePreview(chatId: string, gen: number): void {
         useVoiceStore.getState().setVoiceNotePartial(text);
       }
     },
-    (m) => useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: m }),
+    // Optional beside the note's clip (spec/07 § Dictation into the composer): logged, not shown.
+    (m) => console.error(`[patch-voice] no live words: ${m}`),
   );
   _preview = preview;
   startMicCapture(
     (pcm) => preview.push(pcm),
-    (m) => useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: m }),
+    (m) => console.error(`[patch-voice] no live words: ${m}`),
   ).catch((e: unknown) => {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('liveTranscriptOff'), { detail: (e as Error).message });
+    console.error(`[patch-voice] no live words: ${(e as Error).message}`);
   });
 }
 

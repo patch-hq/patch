@@ -127,12 +127,9 @@ export class TurnPump {
       await this.host.lifecycle.setHidden(req.chatId, false);
     }
     // A person writing to a chat that came back is the first interaction with
-    // its set; an agent's patch_send_to into a snoozed chat ends the snooze —
-    // unless the chat has a goal: it stays away until the goal is done.
+    // its set. Another agent's message is not the user's business: a snoozed
+    // chat runs it in the background and keeps its snooze.
     if (req.fromUser === true) this.host.snooze.clearBack(req.chatId);
-    if (req.fromAgent === true && state.snoozedUntil !== null && (state.goal ?? null) === null) {
-      await this.host.snooze.set(req.chatId, null, { byAgent: true });
-    }
 
     // spec/04 § Branching — a branch other than the active one has its own pump; the active one
     // (or none) runs through the single pump below.

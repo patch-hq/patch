@@ -16,7 +16,7 @@ export const MAX_IMAGE_EDGE = 1568;
 /** JPEG quality (0..1) for the re-encode of a downscaled image. */
 const JPEG_QUALITY = 0.85;
 
-export interface ResizedImage {
+interface ResizedImage {
   uri: string;
   /** The mime type to upload with (jpeg after a re-encode). */
   mimeType: string;

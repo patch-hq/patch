@@ -3217,10 +3217,11 @@ export async function buildControl(opts: BuildOptions = {}): Promise<FastifyInst
     // A notification takes its chat out of Archived only (spec/04 § Current
     // status). It never unhides: Hidden is the user's call.
     daemon.lifecycle.unarchiveForNotify(callerChatId);
-    // An urgent notification is the agent saying the user must see this now, so
-    // it ends the snooze (spec/04 § Snooze); every other level leaves it be.
+    // An urgent notification is the agent saying the user must see this now: a
+    // snoozed chat shows like any chat that needs the user and keeps its snooze
+    // (spec/04 § Snooze); every other level leaves it be.
     if (priority === 'urgent' && isSnoozedNow(daemon.chatState.get(callerChatId))) {
-      await daemon.snooze.set(callerChatId, null, { byAgent: true });
+      await daemon.lifecycle.declareStatus(callerChatId, 'report', message);
     }
     if (opts.emitWire) {
       const event: WireEvent = {

@@ -50,7 +50,7 @@ export function CheckInInterval({
 }
 
 /** One prompt: its title, a one-line preview of the text in force, and Edit (full screen). */
-export function PromptLink({ layer, text }: { layer: Layer; text: string }): React.ReactElement {
+function PromptLink({ layer, text }: { layer: Layer; text: string }): React.ReactElement {
   const router = useRouter();
   return (
     <Row

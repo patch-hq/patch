@@ -20,7 +20,7 @@ import { resolveSkillEditTarget } from '../lib/jobEditor';
  *  the "rest of the frontmatter" list so nothing repeats. */
 const SHOWN_ELSEWHERE = new Set(['name', 'description']);
 
-export interface SkillPreviewSheetProps {
+interface SkillPreviewSheetProps {
   /** `null` closes the sheet. */
   skill: { name: string; description: string | undefined } | null;
   frontmatter: Record<string, Record<string, string>> | undefined;

@@ -20,13 +20,13 @@ import {
 import { deriveBadge, isHidden, type ChatRow, type DisplayBadge } from './types';
 import { deriveChatTitle } from '../lib/labels';
 
-export type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archived';
+type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archived';
 /**
  * What a subscriber can wait on: `structure` (which chats are listed where, and in what order), `status` (badge
  * and attention), `titles` (names and hosts), `lifecycle` (what the section counts depend on), `recent` (the
  * chats the feed follows) and `ready` (what the status-bar chip says).
  */
-export type Channel = 'structure' | 'status' | 'titles' | 'lifecycle' | 'recent' | 'ready';
+type Channel = 'structure' | 'status' | 'titles' | 'lifecycle' | 'recent' | 'ready';
 const CHANNELS: readonly Channel[] = [
   'structure',
   'status',

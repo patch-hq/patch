@@ -27,7 +27,7 @@ export interface NativeSharePayload {
   errors?: string[];
 }
 
-export interface ResolvedShare {
+interface ResolvedShare {
   /** Null when there is nothing to offer a destination for. */
   payload: SharedPayload | null;
   /** Streams the native side could not copy — each must be reported. */

@@ -10,7 +10,7 @@ import { mobileBuildInfo } from './buildInfo';
 const LOG_KEY = 'patch.updaterLog.v1';
 const MAX_ENTRIES = 300;
 
-export type UpdaterLogEvent =
+type UpdaterLogEvent =
   | 'launch'
   | 'check'
   | 'fetched'
@@ -20,7 +20,7 @@ export type UpdaterLogEvent =
   | 'banner'
   | 'error';
 
-export interface UpdaterLogEntry {
+interface UpdaterLogEntry {
   at: number;
   version: string;
   /** expo-updates id of the bundle running when this was written. */
@@ -32,7 +32,7 @@ export interface UpdaterLogEntry {
 }
 
 /** Wording that must never describe a planned update. */
-export const FORBIDDEN_UPDATE_WORDING = /lost connection|reconnecting|offline/i;
+const FORBIDDEN_UPDATE_WORDING = /lost connection|reconnecting|offline/i;
 
 export function readUpdaterLog(): UpdaterLogEntry[] {
   const raw = store().getString(LOG_KEY);

@@ -10,7 +10,7 @@ import { store } from './credential';
 
 const KEY = 'patch.newChat.last.v1';
 
-export interface LastNewChat {
+interface LastNewChat {
   hostId: string;
   folder: string;
   model: string | null;

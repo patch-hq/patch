@@ -15,7 +15,7 @@ import type { SettingsResponse } from '../../api/rest';
  * `quiet` the ordinary bordered button; `danger` red text with no border;
  * `ghost` a borderless muted one (the ⋯ on a row).
  */
-export type ButtonVariant = 'primary' | 'danger' | 'quiet' | 'ghost';
+type ButtonVariant = 'primary' | 'danger' | 'quiet' | 'ghost';
 
 export function SettingsButton({
   label,

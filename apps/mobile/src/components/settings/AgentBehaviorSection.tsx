@@ -69,7 +69,7 @@ import {
 } from './ui';
 
 /** The modes spec/02 § Permission mode offers, in the order they are shown. */
-export const PERMISSION_MODES: readonly PermissionMode[] = [
+const PERMISSION_MODES: readonly PermissionMode[] = [
   'auto',
   'default',
   'acceptEdits',
@@ -178,9 +178,6 @@ export const TEXT_PROMPTS = {
   'meeting-notes': { key: 'meetingNotesPrompt', fallback: DEFAULT_MEETING_NOTES_PROMPT },
   'meeting-actions': { key: 'meetingActionsPrompt', fallback: DEFAULT_MEETING_ACTIONS_PROMPT },
 } as const;
-
-/** The meeting prompts, listed under their own heading on the Prompts page. */
-export const MEETING_PROMPTS = ['meeting-now', 'meeting-notes', 'meeting-actions'] as const;
 
 export function AgentPage(): React.ReactElement {
   return (

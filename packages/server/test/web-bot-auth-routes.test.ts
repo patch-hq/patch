@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +15,10 @@ describe('Web Bot Auth public routes', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-wba-'));
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   const mk = () =>
     build({
@@ -222,38 +225,36 @@ describe('Web Bot Auth public routes', () => {
     try {
       const unauthenticated = await app.inject({ method: 'GET', url: '/api/web-bot-auth' });
       expect(unauthenticated.statusCode).toBe(401);
-      const response = await app.inject({
-        method: 'GET',
-        url: '/api/web-bot-auth',
-        headers: {
-          authorization: `Bearer ${credential}`,
-          host: 'internal:3000',
-          'x-forwarded-host': 'patch.example',
-          'x-forwarded-proto': 'https',
-        },
-      });
+      const status = async (url: string) => {
+        vi.stubEnv('PATCH_PUBLIC_URL', url);
+        vi.stubEnv('PATCH_SERVER_URL', '');
+        return app.inject({
+          method: 'GET',
+          url: '/api/web-bot-auth',
+          headers: { authorization: `Bearer ${credential}`, host: 'internal:3000' },
+        });
+      };
+      const response = await status('https://patch.example/');
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({
         ready: true,
+        issue: null,
         origin: 'https://patch.example',
         agentUrl: 'https://patch.example/agent',
         directoryUrl: 'https://patch.example/.well-known/http-message-signatures-directory',
       });
       expect((response.json() as { keyId: string }).keyId).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
-      const localOnly = await app.inject({
-        method: 'GET',
-        url: '/api/web-bot-auth',
-        headers: {
-          authorization: `Bearer ${credential}`,
-          host: 'localhost:3000',
-          'x-forwarded-proto': 'https',
-        },
-      });
-      expect(localOnly.json()).toMatchObject({
+      expect((await status('')).json()).toMatchObject({
         ready: false,
-        issue: 'Web Bot Auth requires a publicly accessible HTTPS server',
+        issue: 'No public address is configured (set PATCH_PUBLIC_URL)',
       });
+      for (const url of ['http://patch.example', 'https://localhost:3000']) {
+        expect((await status(url)).json()).toMatchObject({
+          ready: false,
+          issue: `The configured public address ${url} is not a public https URL`,
+        });
+      }
     } finally {
       await app.close();
     }

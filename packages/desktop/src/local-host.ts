@@ -15,12 +15,6 @@ import { join } from 'node:path';
 /** The launchd label the installer registers (`installer/service/`). */
 export const HOST_SERVICE_LABEL = 'io.github.patch-hq.host';
 
-/** Labels an older install carries until its next update (`installer/service/`). */
-export const LEGACY_HOST_SERVICE_LABELS = [
-  'me.tomchambers.patch-host',
-  'me.tomchambers.patch-daemon',
-] as const;
-
 export interface LocalHostStatus {
   /** Whether a host service is installed for this user on this Mac. */
   installed: boolean;
@@ -38,7 +32,7 @@ export interface LocalHostInstallResult {
 }
 
 /** The systemd user units the installer writes on Linux (`installer/service/`). */
-export const HOST_SYSTEMD_UNITS = ['patch-host.service', 'patch-daemon.service'] as const;
+export const HOST_SYSTEMD_UNITS = ['patch-host.service'] as const;
 
 /** Where the installer leaves its service definition on this platform. */
 function serviceFiles(home: string, platform: NodeJS.Platform): string[] {
@@ -47,7 +41,7 @@ function serviceFiles(home: string, platform: NodeJS.Platform): string[] {
     return HOST_SYSTEMD_UNITS.map((u) => join(units, u));
   }
   const agents = join(home, 'Library', 'LaunchAgents');
-  return [HOST_SERVICE_LABEL, ...LEGACY_HOST_SERVICE_LABELS].map((l) => join(agents, `${l}.plist`));
+  return [join(agents, `${HOST_SERVICE_LABEL}.plist`)];
 }
 
 export function localHostStatus(
@@ -62,11 +56,8 @@ export function localHostStatus(
     // A damaged file is reported, not thrown: thrown, it failed every "is a
     // host installed" check and the quit handler with them.
     try {
-      const parsed = JSON.parse(readFileSync(identityFile, 'utf8')) as {
-        hostId?: unknown;
-        daemonId?: unknown; // written by a host that predates the rename; phase 3b drops it
-      };
-      const id = parsed.hostId ?? parsed.daemonId;
+      const parsed = JSON.parse(readFileSync(identityFile, 'utf8')) as { hostId?: unknown };
+      const id = parsed.hostId;
       if (typeof id === 'string') hostId = id;
     } catch (err) {
       identityError = `${identityFile} could not be read: ${(err as Error).message}`;

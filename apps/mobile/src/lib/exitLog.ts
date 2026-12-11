@@ -24,9 +24,9 @@ const SHARE_KEY = 'patch.shareCrashReports.v1';
 const MAX_ENTRIES = 100;
 const HEARTBEAT_MS = 30_000;
 
-export type ExitKind = 'crash' | 'unexpected-exit' | 'restart' | 'updated' | 'closed' | 'stall';
+type ExitKind = 'crash' | 'unexpected-exit' | 'restart' | 'updated' | 'closed' | 'stall';
 
-export interface ExitEntry {
+interface ExitEntry {
   at: number;
   kind: ExitKind;
   /** One plain sentence, free of chat content. */
@@ -141,7 +141,7 @@ export function noteCrashed(): void {
   if (readSession()) writeSession({ endedBy: 'crash' });
 }
 
-export interface LaunchFinding {
+interface LaunchFinding {
   entry: ExitEntry | null;
   /** True when the previous run stopped in use for a reason we did not see. */
   unexplained: boolean;

@@ -1,0 +1,25 @@
+/* Composer while dictating, from apps/mobile/src/components/Composer.tsx */
+.c-wave { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 2px 6px 8px; }
+.c-wave .tm { color: var(--ink3); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 30px; }
+.c-wave .wv { flex: 1; display: flex; align-items: center; gap: 3px; height: 22px; overflow: hidden; }
+.c-wave .wv i { flex: none; width: 3px; border-radius: 2px; background: var(--red); animation: pw 1.1s ease-in-out infinite; }
+.c-wave .x { width: 32px; height: 32px; display: grid; place-items: center; color: var(--ink2); border-radius: 50%; }
+.c-wave .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
+.c-wave .busy { flex: 1; color: var(--ink3); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.c-strip { display: flex; align-items: center; gap: 8px; padding: 0 4px; height: 36px; }
+.c-strip .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); opacity: .6; }
+.c-strip .lbl { flex: 1; font-weight: 500; }
+.c-grip { height: 20px; display: grid; place-items: center; }
+.c-grip::before { content: ''; width: 40px; height: 4px; border-radius: 2px; background: var(--line-soft); }
+.c-field { position: relative; display: flex; align-items: flex-start; gap: 10px; min-height: 46px; border: 1px solid var(--divider);
+  border-radius: 24px; padding: 11px 44px 11px 14px; background: var(--paper); font-size: 16px; }
+.c-field .plus { color: var(--ink3); margin-top: 1px; }
+.c-field .txt { flex: 1; max-height: 25vh; overflow: hidden; color: var(--ink); }
+.c-field .txt .live { color: var(--ink3); }
+.c-field .mic { position: absolute; right: 7px; bottom: 7px; width: 32px; height: 32px; display: grid; place-items: center;
+  border-radius: 50%; color: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 25%, transparent); }
+.c-field .mic.idle { color: var(--ink3); box-shadow: none; }
+.c-tools { display: flex; align-items: center; gap: 16px; padding: 12px 6px 2px; color: var(--ink2); }
+.c-tools .p-model { display: inline-flex; align-items: center; gap: 4px; }
+.c-tools .end { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.c-send { width: 36px; height: 36px; border-radius: 50%; background: var(--leaf); color: var(--on-accent); display: grid; place-items: center; }

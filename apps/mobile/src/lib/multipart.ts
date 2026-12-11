@@ -8,7 +8,7 @@
 
 import { readFileBytes } from './fileBytes';
 
-export interface MultipartFile {
+interface MultipartFile {
   field: string;
   uri: string;
   name: string;

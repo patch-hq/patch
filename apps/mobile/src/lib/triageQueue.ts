@@ -7,7 +7,7 @@ import type { ChatRow } from '../stores/types';
 import type { ChatEventEntry } from '../stores/chatStore';
 
 /** A chat the user can answer with a line of text: finished-unread, or left on a question / report. */
-export function awaitsReply(row: ChatRow): boolean {
+function awaitsReply(row: ChatRow): boolean {
   if (row.status !== 'active' || row.hidden === true) return false;
   // Waiting on the user with no approval pending is the agent's own question,
   // as the server says (spec/05 § Chat status); a reply answers it.

@@ -10,7 +10,7 @@ export function formatTokens(n: number): string {
   return `${m < 10 ? m.toFixed(1).replace(/\.0$/, '') : Math.round(m)}M`;
 }
 
-export interface ContextSummary {
+interface ContextSummary {
   fraction: number;
   percent: string;
   tokens: string;

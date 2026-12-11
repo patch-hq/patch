@@ -1,0 +1,104 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Desktop \u00b7 snooze a chat, now",
+   "path": "index.html"
+  },
+  {
+   "id": "sheet",
+   "name": "Desktop \u00b7 snooze a chat, proposed",
+   "path": "sheet.html"
+  },
+  {
+   "id": "sheet-list",
+   "name": "Desktop \u00b7 snooze a chat, alternative: one list",
+   "path": "sheet-list.html"
+  },
+  {
+   "id": "goal-now",
+   "name": "Desktop \u00b7 until done, goal step now",
+   "path": "goal-now.html"
+  },
+  {
+   "id": "goal",
+   "name": "Desktop \u00b7 until done, goal step proposed",
+   "path": "goal.html"
+  },
+  {
+   "id": "custom",
+   "name": "Desktop \u00b7 pick a time, proposed",
+   "path": "custom.html"
+  },
+  {
+   "id": "project-sheet",
+   "name": "Desktop \u00b7 snooze a project, proposed",
+   "path": "project-sheet.html"
+  },
+  {
+   "id": "needs",
+   "name": "Desktop \u00b7 snoozed chat needs you (new)",
+   "path": "needs.html"
+  },
+  {
+   "id": "back-now",
+   "name": "Desktop \u00b7 back from a snooze, now",
+   "path": "back-now.html"
+  },
+  {
+   "id": "back",
+   "name": "Desktop \u00b7 back from a snooze, proposed",
+   "path": "back.html"
+  },
+  {
+   "id": "project-now",
+   "name": "Desktop \u00b7 whole project snoozed, now",
+   "path": "project-now.html"
+  },
+  {
+   "id": "project",
+   "name": "Desktop \u00b7 whole project snoozed, proposed",
+   "path": "project.html"
+  },
+  {
+   "id": "phone-sheet-now",
+   "name": "Phone \u00b7 snooze sheet, now (real capture)",
+   "path": "phone-sheet-now.html"
+  },
+  {
+   "id": "phone-sheet",
+   "name": "Phone \u00b7 snooze sheet, proposed",
+   "path": "phone-sheet.html"
+  },
+  {
+   "id": "phone-sheet-list",
+   "name": "Phone \u00b7 snooze sheet, alternative: one list",
+   "path": "phone-sheet-list.html"
+  },
+  {
+   "id": "phone-goal",
+   "name": "Phone \u00b7 until done, goal step proposed",
+   "path": "phone-goal.html"
+  },
+  {
+   "id": "phone-needs",
+   "name": "Phone \u00b7 snoozed chat needs you (new)",
+   "path": "phone-needs.html"
+  },
+  {
+   "id": "phone-needs-open",
+   "name": "Phone \u00b7 snoozed chat needs you, opened (new)",
+   "path": "phone-needs-open.html"
+  },
+  {
+   "id": "phone-back",
+   "name": "Phone \u00b7 back from a snooze (unchanged, for reference)",
+   "path": "phone-back.html"
+  },
+  {
+   "id": "phone-project",
+   "name": "Phone \u00b7 whole project snoozed, proposed",
+   "path": "phone-project.html"
+  }
+ ]
+}

@@ -34,7 +34,7 @@ type FetchPage = (opts: { limit: number; cursor?: string }) => Promise<Page>;
  * left. A page that says nothing about a next one is an error, never "start
  * again from the top".
  */
-export function nextPageCursor(r: { nextCursor?: string | null }): string | null {
+function nextPageCursor(r: { nextCursor?: string | null }): string | null {
   if (typeof r.nextCursor === 'string') return r.nextCursor;
   if (r.nextCursor === null) return null;
   throw new Error('the server said nothing about a next page');
