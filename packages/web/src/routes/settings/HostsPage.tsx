@@ -20,6 +20,11 @@ export function HostsPage(): JSX.Element {
   const hosts = usePresenceStore((s) => s.hosts);
   const requested = useRequestedHost();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set(requested ? [requested] : []));
+  const [asked, setAsked] = useState(requested);
+  if (requested !== asked) {
+    setAsked(requested);
+    if (requested) setOpen((was) => new Set(was).add(requested));
+  }
   const [adding, setAdding] = useState(false);
   const rows = sortHosts(Object.values(hosts));
 

@@ -589,7 +589,7 @@ test.describe('Settings — behaviour', () => {
     await expect(page.getByTestId('host-d1')).toBeVisible();
     await expect(page.getByTestId('host-d2')).toBeVisible();
 
-    await page.getByTestId('host-d2').locator('.set-row-open').click();
+    await page.getByTestId('host-d2-toggle').click();
     const detail = page.getByTestId('host-detail-d2');
     await expect(detail).toBeVisible();
     await expect(page.getByTestId('host-d2-name-input')).toHaveValue('mac');
