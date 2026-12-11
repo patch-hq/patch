@@ -177,24 +177,24 @@ describe('api.* — every method call shape', () => {
     await api.listChats();
     expect(lastCall()[0]).toBe(`${SERVER_URL}/api/chats?snoozed=include`);
   });
-  // spec/03 § Chat search — the query is encoded; limit/offset only when given;
-  // the caller's AbortSignal reaches fetch so a superseded query is cancelled.
-  it('searchChats() with just a query', async () => {
-    await api.searchChats('pan cakes & syrup');
-    const [url, init] = lastCall();
-    expect(url).toBe(
-      `${SERVER_URL}/api/chats/search?q=pan+cakes+%26+syrup&includeArchived=true&includeHidden=true`,
-    );
-    expect(init.signal ?? undefined).toBeUndefined();
-  });
-  it('searchChats() with a page and a signal', async () => {
+  // spec/03 § Chat search — the query is encoded; one page at the maximum depth;
+  // `exclude` only when a group is left out; the AbortSignal reaches fetch so a
+  // superseded query is cancelled.
+  it('searchChats() asks for every group', async () => {
     const ctrl = new AbortController();
-    await api.searchChats('pan', { limit: 20, offset: 40, signal: ctrl.signal });
+    await api.searchChats('pan cakes & syrup', { exclude: [], signal: ctrl.signal });
     const [url, init] = lastCall();
-    expect(url).toBe(
-      `${SERVER_URL}/api/chats/search?q=pan&limit=20&offset=40&includeArchived=true&includeHidden=true`,
-    );
+    expect(url).toBe(`${SERVER_URL}/api/chats/search?q=pan+cakes+%26+syrup&limit=200`);
     expect(init.signal).toBe(ctrl.signal);
+  });
+  it('searchChats() names the groups left out', async () => {
+    await api.searchChats('pan', {
+      exclude: ['archived', 'hidden'],
+      signal: new AbortController().signal,
+    });
+    expect(lastCall()[0]).toBe(
+      `${SERVER_URL}/api/chats/search?q=pan&limit=200&exclude=archived%2Chidden`,
+    );
   });
   it('snoozeChat() posts the ABSOLUTE wake time', async () => {
     await api.snoozeChat('c1', 1_800_000_000_000);

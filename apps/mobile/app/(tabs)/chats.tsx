@@ -1,12 +1,13 @@
 // Chats tab — a slim header, the view row, then one flat list: Manager, Drafts,
 // Pinned, a card per project, Recent projects. Hidden, Archived, Snoozed, Deleted and
 // Automations are screens of their own, reached from the header's ⋯ menu. Search asks the
-// server (spec/03 § Chat search) once the query is long enough to send, and filters the
-// loaded rows locally until it answers. Mirrors the web sidebar's shape (spec/15 ##
+// server (spec/03 § Chat search) once the query is long enough to send; a shorter one
+// filters the loaded rows locally. Mirrors the web sidebar's shape (spec/15 ##
 // Chats tab); the layout itself is lib/chatList.ts.
 
 import React from 'react';
 import { FlatList, View } from 'react-native';
+import type { ChatSearchFilter } from '@patch/wire';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AppUpdateBanner } from '../../src/components/AppUpdateBanner';
 import { BatchView } from '../../src/components/BatchView';
@@ -53,6 +54,12 @@ export default function ChatsScreen(): React.ReactElement {
   // filter over the list rather than doing nothing while the user is mid-word.
   const [searching, setSearching] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  const [exclude, setExclude] = React.useState<ChatSearchFilter[]>([]);
+  const toggleGroup = React.useCallback(
+    (g: ChatSearchFilter) =>
+      setExclude((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g])),
+    [],
+  );
   const [menuOpen, setMenuOpen] = React.useState(false);
   const serverQuery = searching ? searchableQuery(query) : null;
 
@@ -102,6 +109,7 @@ export default function ChatsScreen(): React.ReactElement {
 
   const closeSearch = (): void => {
     setQuery('');
+    setExclude([]);
     setSearching(false);
   };
   const renderItem = React.useCallback(
@@ -120,14 +128,14 @@ export default function ChatsScreen(): React.ReactElement {
         menuOpen={menuOpen}
         onToggleMenu={() => setMenuOpen((open) => !open)}
       />
-      {batchRunning ? null : <SidebarViewRow />}
+      {batchRunning || serverQuery !== null ? null : <SidebarViewRow />}
       <OfflineBanner />
       <AppUpdateBanner />
       <HostUpdateStuckBanner />
       {batchMode ? (
         <BatchView />
       ) : serverQuery !== null ? (
-        <SearchResults query={serverQuery} />
+        <SearchResults query={serverQuery} exclude={exclude} onToggle={toggleGroup} />
       ) : (
         <FlatList
           data={entries}

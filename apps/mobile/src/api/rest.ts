@@ -3,6 +3,7 @@
 
 import {
   assertVersionReport,
+  CHAT_SEARCH_MAX_LIMIT,
   type ManagerFinishedStatus,
   type MemoryDetail,
   type MemoryList,
@@ -23,6 +24,7 @@ import type {
   SettingsChangedEvent,
   SharedSettings,
   AttachmentRef,
+  ChatSearchFilter,
   ChatSearchResponse,
   GoalSetInput,
   GoalSetView,
@@ -570,24 +572,15 @@ export const api = {
     request<{ folders: { folder: string; hostId: string; lastUpdated: number }[] }>(
       '/api/chats/folders',
     ),
-  // Global chat search (spec/03 § Chat search): names and full transcript text
-  // across every chat on every host. The caller trims and enforces
+  // Global chat search (spec/03 § Chat search): one page of ranked hits across every
+  // chat, minus the groups named in `exclude`. The caller trims and enforces
   // CHAT_SEARCH_MIN_QUERY first — the server answers a shorter query with 400.
-  searchChats: (
-    q: string,
-    opts: { limit?: number; offset?: number; signal?: AbortSignal } = {},
-  ) => {
-    const params = new URLSearchParams({ q });
-    if (opts.limit !== undefined) params.set('limit', String(opts.limit));
-    if (opts.offset !== undefined) params.set('offset', String(opts.offset));
-    // The Chats tab lists Archived as its own section and searches it too.
-    params.set('includeArchived', 'true');
-    // …and Hidden, which it also lists as its own section.
-    params.set('includeHidden', 'true');
-    return request<ChatSearchResponse>(
-      `/api/chats/search?${params.toString()}`,
-      opts.signal === undefined ? {} : { signal: opts.signal },
-    );
+  searchChats: (q: string, opts: { exclude: readonly ChatSearchFilter[]; signal: AbortSignal }) => {
+    const params = new URLSearchParams({ q, limit: String(CHAT_SEARCH_MAX_LIMIT) });
+    if (opts.exclude.length > 0) params.set('exclude', opts.exclude.join(','));
+    return request<ChatSearchResponse>(`/api/chats/search?${params.toString()}`, {
+      signal: opts.signal,
+    });
   },
   createChat: (body: {
     /** The host to run on. Required (spec/04 § Spawn). */

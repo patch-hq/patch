@@ -2,7 +2,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  CHATS_SEARCH_MORE,
+  CHATS_SEARCH_INDEXING,
   CHATS_SEARCH_PLACEHOLDER,
   CHATS_SEARCHING,
   chatSearchFailed,
@@ -34,9 +34,9 @@ describe('chats search label (item 4)', () => {
 });
 
 describe('chats server search copy (spec/03 § Chat search)', () => {
-  it("uses web's words for the pending line and the next-page row", () => {
+  it("uses web's words for the pending and indexing lines", () => {
     expect(CHATS_SEARCHING).toBe('Searching…');
-    expect(CHATS_SEARCH_MORE).toBe('More results');
+    expect(CHATS_SEARCH_INDEXING).toBe('Still indexing: some messages not searched yet');
   });
   it('names a failed search and carries its message', () => {
     expect(chatSearchFailed('internal: boom')).toBe('Search failed: internal: boom');
