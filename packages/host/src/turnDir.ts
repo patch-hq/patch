@@ -38,6 +38,8 @@ export interface DurableTurnConfig {
 export interface Consumed {
   offset: number;
   envelopes: number;
+  /** Everything before this was settled by the host; a reattaching host reads on from here. */
+  settledOffset?: number;
 }
 
 export interface DurableTurnLog {

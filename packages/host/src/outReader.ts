@@ -21,11 +21,16 @@ export interface OutRead {
  */
 export class OutReader {
   private fd: number | undefined;
-  offset = 0;
+  offset: number;
   private pending = Buffer.alloc(0);
   private readonly chunk = Buffer.allocUnsafe(READ_BYTES);
 
-  constructor(private readonly dir: string) {}
+  constructor(
+    private readonly dir: string,
+    from = 0,
+  ) {
+    this.offset = from;
+  }
 
   /** Hand each complete line written since the last read to `onLine`, with the offset just past it. */
   read(onLine: (line: string, end: number) => void): OutRead {

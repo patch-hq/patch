@@ -30,23 +30,14 @@ import {
   ProcessExit,
 } from './providers/claude/limits.js';
 import {
-  answerToolOptions,
-  boundaryHooks,
   claudeEnsure,
   claudeInstallGate,
+  claudeQueryOptions,
   forgetClaudeExecutable,
-  forkOptsFor,
-  hostOpts,
-  inferenceProfileOptions,
   oneShotPrompt,
-  SHARED_OPTS,
   skillsMissingFromInit,
-  systemPromptOption,
-  withMcpSupervisor,
 } from './providers/claude/options.js';
 import {
-  buildCanUseTool,
-  disallowedToolsFor,
   LiveRun,
   liveRuns,
   permissionModeMismatch,
@@ -451,7 +442,8 @@ export async function loadSdk(): Promise<SdkModule> {
 
 async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   const { query } = await loadSdk();
-  const { env, mcpServers } = buildSdkEnv(opts);
+  const built = buildSdkEnv(opts);
+  const { mcpServers } = built;
   // Before anything starts: a settings file that would override the account refuses the run.
   const settings = sdkFlagSettings(opts);
   const durable = opts.durableTurn ? new DurableTurn(opts.durableTurn) : undefined;
@@ -478,35 +470,17 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   };
   const q: Query = query({
     prompt: oneShotPrompt(opts),
-    options: {
-      cwd: opts.cwd,
-      abortController: opts.abortController,
-      resume: opts.resumeSessionId,
-      ...forkOptsFor(opts),
-      ...(opts.model !== undefined ? { model: opts.model } : {}),
-      ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
-      ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
-      permissionMode: live.mode,
-      ...(opts.onPermissionRequest
-        ? {
-            canUseTool: buildCanUseTool(opts.onPermissionRequest, opts.cwd, () => live.mode),
-          }
-        : {}),
-      ...SHARED_OPTS,
-      ...hostOpts(opts, durable, undefined, (e) => {
-        claudeExit = e;
-      }),
-      ...withMcpSupervisor(boundaryHooks(boundaryOpts), sup),
-      disallowedTools: disallowedToolsFor(opts),
-      env,
-      mcpServers,
-      ...systemPromptOption(opts),
-      ...(opts.skills !== undefined ? { skills: opts.skills } : {}),
+    options: await claudeQueryOptions(opts, {
+      built,
       settings,
-      ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
-      ...inferenceProfileOptions(opts),
-      ...(await answerToolOptions(opts.answerTool)),
-    },
+      live,
+      durable,
+      sup,
+      onExit: (e) => {
+        claudeExit = e;
+      },
+      onToolBoundary: boundaryOpts.onToolBoundary,
+    }),
   });
   live.query = q;
   sup?.bind(q);

@@ -17,6 +17,8 @@ import type {
 import { AnswerTool, SdkRunOptions } from '../../sdkBackend.js';
 
 import { ProcessExit } from './limits.js';
+import { buildSdkEnv, sdkFlagSettings } from './env.js';
+import { buildCanUseTool, disallowedToolsFor, type LiveRun } from './permissions.js';
 
 // Patch's only system-prompt content is the tools guidance it appends (`toolsPrompt.ts`,
 // visible and editable in Settings: principles.md § No hidden prompt content).
@@ -324,4 +326,49 @@ export function systemPromptOption(opts: SdkRunOptions): { systemPrompt?: SdkSys
   if (!toolsPrompt) return systemPrompt ? { systemPrompt } : {};
   if (systemPrompt) return { systemPrompt: `${systemPrompt}\n\n${toolsPrompt}` };
   return { systemPrompt: { type: 'preset', preset: 'claude_code', append: toolsPrompt } };
+}
+
+/** What a process's query options need beyond the run's own settings. */
+export interface QueryOptionsContext {
+  /** `buildSdkEnv(opts)` and `sdkFlagSettings(opts)`, taken before anything starts so a refused run never spawns. */
+  built: ReturnType<typeof buildSdkEnv>;
+  settings: ReturnType<typeof sdkFlagSettings>;
+  live: LiveRun;
+  durable: DurableTurn | undefined;
+  sup: McpSupervisor | undefined;
+  onExit: (exit: ProcessExit) => void;
+  onToolBoundary: () => Promise<string | undefined>;
+}
+
+/** The SDK options for one agent process: shared by a one-shot run and a chat's long-lived session. */
+export async function claudeQueryOptions(
+  opts: SdkRunOptions,
+  ctx: QueryOptionsContext,
+): Promise<Options> {
+  const { env, mcpServers } = ctx.built;
+  return {
+    cwd: opts.cwd,
+    abortController: opts.abortController,
+    resume: opts.resumeSessionId,
+    ...forkOptsFor(opts),
+    ...(opts.model !== undefined ? { model: opts.model } : {}),
+    ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
+    ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
+    permissionMode: ctx.live.mode,
+    ...(opts.onPermissionRequest
+      ? { canUseTool: buildCanUseTool(opts.onPermissionRequest, opts.cwd, () => ctx.live.mode) }
+      : {}),
+    ...SHARED_OPTS,
+    ...hostOpts(opts, ctx.durable, undefined, ctx.onExit),
+    ...withMcpSupervisor(boundaryHooks({ onToolBoundary: ctx.onToolBoundary }), ctx.sup),
+    disallowedTools: disallowedToolsFor(opts),
+    env,
+    mcpServers,
+    ...systemPromptOption(opts),
+    ...(opts.skills !== undefined ? { skills: opts.skills } : {}),
+    settings: ctx.settings,
+    ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
+    ...inferenceProfileOptions(opts),
+    ...(await answerToolOptions(opts.answerTool)),
+  };
 }

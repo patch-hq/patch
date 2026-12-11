@@ -80,7 +80,7 @@ export class RunnerLink {
     this.chatId = req.chatId;
     this.dir = turnDirFor(req.config, req.chatId);
     this.consumed = req.attach?.consumed ?? null;
-    this.reader = new OutReader(this.dir);
+    this.reader = new OutReader(this.dir, this.consumed?.settledOffset ?? 0);
   }
 
   get localId(): string {
@@ -277,9 +277,16 @@ export class RunnerLink {
 
   /** The host has handled the runner's output up to `offset` (and `envelopes` of the message ending there). */
   noteConsumed(offset: number, envelopes: number, persist = true): void {
-    this.consumed = { offset, envelopes };
+    this.consumed = { ...this.consumed, offset, envelopes };
     this.consumedDirty = true;
     if (persist) this.persistConsumed();
+  }
+
+  /** The host has settled everything the agent said up to `offset`: a reattach reads on from there. */
+  noteSettled(offset: number): void {
+    this.consumed = { offset, envelopes: -1, settledOffset: offset };
+    this.consumedDirty = true;
+    this.persistConsumed();
   }
 
   persistConsumed(): void {

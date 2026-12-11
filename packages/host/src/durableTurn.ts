@@ -27,7 +27,7 @@
 // happen at any moment.
 
 import { EventEmitter } from 'node:events';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
@@ -39,7 +39,7 @@ import {
   unregisterLiveTurn,
 } from './liveTurns.js';
 import { RunnerLink } from './turnRunnerLink.js';
-import { RUNNER_EXIT, RUNNER_IN, RUNNER_INFO, type RunnerExit } from './turnRunner.js';
+import { RUNNER_EXIT, RUNNER_IN, RUNNER_INFO, RUNNER_OUT, type RunnerExit } from './turnRunner.js';
 import {
   inspectTurn,
   inspectTurnDir,
@@ -294,11 +294,6 @@ export interface AttachState {
   initHooks: HookConfig;
   /** Control requests from claude that a host has already answered. */
   answered: Set<string>;
-  /**
-   * The first host got the turn's prompt to claude (a host killed before that left claude
-   * waiting for it). `unknown` when the runner kept no record: nothing then proves it was not.
-   */
-  promptSent: boolean | 'unknown';
 }
 
 function parseLine(line: string): Record<string, unknown> | undefined {
@@ -317,10 +312,8 @@ export function readAttachState(dir: string): AttachState {
     initRequestId: undefined,
     initHooks: null,
     answered: new Set(),
-    promptSent: 'unknown',
   };
   if (!existsSync(path)) return state;
-  state.promptSent = false;
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (line.length === 0) continue;
     const m = parseLine(line);
@@ -334,11 +327,33 @@ export function readAttachState(dir: string): AttachState {
     } else if (m['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
       if (typeof id === 'string') state.answered.add(id);
-    } else if (m['type'] === 'user') {
-      state.promptSent = true;
     }
   }
   return state;
+}
+
+/** claude answers `initialize` before anything else, so it is within this much of the start of its output. */
+const INIT_RESPONSE_SEARCH_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The answer claude gave to `initialize`: the first control response it wrote,
+ * within the head of its output; undefined when it never answered.
+ */
+export function readInitializeResponse(dir: string): ControlResponseLine | undefined {
+  const fd = openSync(join(dir, RUNNER_OUT), 'r');
+  let head: string;
+  try {
+    const buf = Buffer.allocUnsafe(INIT_RESPONSE_SEARCH_BYTES);
+    head = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
+  } finally {
+    closeSync(fd);
+  }
+  for (const line of head.split('\n')) {
+    if (!line.includes('"control_response"')) continue;
+    const m = parseLine(line) as unknown as ControlResponseLine | undefined;
+    if (m?.type === 'control_response') return m;
+  }
+  return undefined;
 }
 
 /**
@@ -380,10 +395,9 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   exited = false;
   private inBuf = '';
   // Reattach only.
-  private newInitRequestId: string | undefined;
-  private promptDropped = false;
   private hookMap = new Map<string, string>();
   private readonly issued = new Set<string>();
+  private initialised = false;
 
   constructor(
     private readonly turn: DurableTurn,
@@ -441,18 +455,23 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
     const m = parseLine(line);
     if (m?.['type'] === 'control_request') {
       const r = m as unknown as ControlRequestLine;
-      if (r.request?.subtype === 'initialize' && this.newInitRequestId === undefined) {
-        // claude is already initialised; its first answer is replayed instead.
-        this.newInitRequestId = r.request_id;
+      if (r.request?.subtype === 'initialize' && !this.initialised) {
+        this.initialised = true;
+        // claude is already initialised; its first answer is replayed instead, and
+        // the rest is read from where the previous host last settled.
         this.hookMap = mapHookIds(this.attach?.initHooks ?? null, r.request.hooks ?? null);
+        const stored = readInitializeResponse(this.turn.dir);
+        if (stored === undefined)
+          throw new Error(
+            `durable turn: ${this.turn.dir} holds no answer to its initialize request`,
+          );
+        this.stdout.push(
+          `${JSON.stringify({ ...stored, response: { ...stored.response, request_id: r.request_id } })}\n`,
+        );
         this.follow(inspectTurnDir(this.turn.dir)?.state !== 'live');
         return;
       }
       this.issued.add(r.request_id);
-    } else if (m?.['type'] === 'user' && !this.promptDropped && this.attach?.promptSent === true) {
-      // claude has had this prompt since the first host sent it.
-      this.promptDropped = true;
-      return;
     } else if (m?.['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
       if (typeof id === 'string') this.attach?.answered.add(id);
@@ -467,12 +486,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
       const m = parseLine(line);
       if (m?.['type'] === 'control_response') {
         const resp = (m as unknown as ControlResponseLine).response;
-        if (resp?.request_id === this.attach?.initRequestId && this.newInitRequestId) {
-          this.push(
-            JSON.stringify({ ...m, response: { ...resp, request_id: this.newInitRequestId } }),
-            end,
-          );
-        } else if (resp && this.issued.has(resp.request_id)) {
+        if (resp && this.issued.has(resp.request_id)) {
           this.push(line, end);
         }
         // Any other answer was to a request the previous host made; nothing
