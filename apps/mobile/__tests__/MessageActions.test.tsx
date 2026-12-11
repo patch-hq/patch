@@ -270,7 +270,7 @@ describe('MessageLongPress with retry', () => {
 describe('retryTurn', () => {
   it('on an assistant reply re-sends the preceding user message; none to resend is an error', async () => {
     const { useChatStore } = await import('../src/stores/chatStore');
-    const { retrySource } = await import('../src/lib/sendQueue');
+    const { retrySource } = await import('../src/lib/turnForks');
     useChatStore.setState({
       timelines: {
         c1: [
@@ -340,7 +340,7 @@ describe('MessageLongPress with edit', () => {
 describe('editSource', () => {
   it('only a settled text-only user message is editable', async () => {
     const { useChatStore } = await import('../src/stores/chatStore');
-    const { editSource } = await import('../src/lib/sendQueue');
+    const { editSource } = await import('../src/lib/turnForks');
     useChatStore.setState({
       timelines: {
         c1: [

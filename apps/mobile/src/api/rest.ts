@@ -576,6 +576,8 @@ export const api = {
     preferredAccountId?: string;
     /** The chat this one continues — set when the draft was a linked chat's (spec/04 § Provider switches). */
     continuedFrom?: string;
+    /** Makes the spawn idempotent: a repeat names the chat the first one made. */
+    localId?: string;
   }) =>
     retryOnNetworkFailure(() =>
       request<{ chatId: string; folder: string; status: 'pending' }>('/api/chats', {

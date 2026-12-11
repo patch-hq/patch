@@ -36,8 +36,8 @@ import { useFolderStore } from '../src/stores/folderStore';
 import { usePresenceStore, type HostPresence } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
-import { _resetSendQueue } from '../src/lib/sendQueue';
+import { captureSends } from './testUtils/outbox';
+import { resetOutbox } from './testUtils/outbox';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
@@ -81,15 +81,14 @@ const { api, ApiErrorClass } = vi.hoisted(() => {
 });
 vi.mock('../src/api/rest', () => ({ api, ApiError: ApiErrorClass }));
 const wsSend = vi.fn();
-vi.mock('../src/api/ws', () => ({
-  getWs: () => ({
-    send: wsSend,
-    safeSend: vi.fn(),
-    requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
-  }),
-}));
+const socket = {
+  send: wsSend,
+  safeSend: vi.fn(),
+  requestHistory: vi.fn(),
+  reportFocus: vi.fn(),
+  restoreFromCache: vi.fn(),
+};
+vi.mock('../src/api/ws', () => ({ getWs: () => socket }));
 
 import NewChat from '../app/new-chat';
 import { toastText } from './helpers/errorTitle';
@@ -135,7 +134,7 @@ beforeEach(() => {
   __setLocalSearchParams({});
   useNewChatDraftStore.getState()._reset();
   useChatStore.getState()._reset();
-  _resetSendQueue();
+  resetOutbox();
   useFolderStore.getState()._reset();
   useComposerAttachmentStore.getState()._reset();
   useUiStore.setState({ errors: [] });
@@ -158,7 +157,7 @@ beforeEach(() => {
   api.deleteChat.mockResolvedValue({ ok: true });
   api.skills.mockResolvedValue({ skills: [] });
   wsSend.mockReset();
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {
@@ -469,7 +468,11 @@ describe('NewChat — setup quick picks', () => {
     expect(wsSend.mock.calls.filter((c) => c[0]?.type === 'chat.effort_request')).toHaveLength(0);
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: HOST, folder: '/p/one' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: HOST,
+      folder: '/p/one',
+      localId: expect.any(String),
+    });
     expect(wsSend).toHaveBeenCalledWith({
       type: 'chat.effort_request',
       chatId: 'chat_new',
@@ -538,7 +541,11 @@ describe('NewChat — folder picker sheet', () => {
     expect(pillText(r)).toBe('two · d1-box');
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: HOST, folder: '/p/two' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: HOST,
+      folder: '/p/two',
+      localId: expect.any(String),
+    });
   });
 
   it('the backdrop dismisses without changing the choice', async () => {
@@ -723,7 +730,11 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     expect(pillText(r)).toBe('other · d2-box');
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: OTHER, folder: '/p/other' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: OTHER,
+      folder: '/p/other',
+      localId: expect.any(String),
+    });
   });
 
   it('a folder on an offline host is refused, loudly', async () => {
@@ -763,9 +774,13 @@ describe('NewChat — the first send creates the chat', () => {
     expect(api.createChat).not.toHaveBeenCalled();
     typeText(r, '  fix the build  ');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: HOST, folder: '/p/one' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: HOST,
+      folder: '/p/one',
+      localId: expect.any(String),
+    });
     expect(useChatStore.getState().chats['chat_new']).toBeDefined();
-    expect(submitSpy).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
     expect(submitSpy.mock.calls[0]?.[0]).toBe('chat_new');
     expect(submitSpy.mock.calls[0]?.[1]).toBe('fix the build');
     expect(useChatStore.getState().timelines['chat_new']?.[0]?.content).toBe('fix the build');
@@ -787,6 +802,7 @@ describe('NewChat — the first send creates the chat', () => {
     expect(api.createChat).toHaveBeenCalledWith({
       hostId: HOST,
       folder: '/p/one',
+      localId: expect.any(String),
       model: 'claude-sonnet-5',
       permissionMode: 'plan',
     });
@@ -872,7 +888,7 @@ describe('NewChat — the first send creates the chat', () => {
     api.uploadNewChatDraftAttachment.mockResolvedValue({
       ok: true,
       ref: {
-        id: 'draft-att1',
+        id: 'att1',
         name: 'doc.pdf',
         mimeType: 'application/pdf',
         kind: 'file',
@@ -1100,6 +1116,7 @@ describe('NewChat — account menu', () => {
     expect(api.createChat).toHaveBeenCalledWith({
       hostId: HOST,
       folder: '/p/one',
+      localId: expect.any(String),
       preferredAccountId: 'c1',
     });
   });
@@ -1157,6 +1174,7 @@ describe('NewChat — account menu', () => {
     expect(api.createChat).toHaveBeenCalledWith({
       hostId: HOST,
       folder: '/p/one',
+      localId: expect.any(String),
       preferredAccountId: 'b1',
     });
   });
@@ -1194,12 +1212,36 @@ describe('NewChat — header call buttons', () => {
     const r = await renderReady();
     typeText(r, 'half a thought');
     await press(r, 'new-chat-call');
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: HOST, folder: '/p/one' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: HOST,
+      folder: '/p/one',
+      localId: expect.any(String),
+    });
     expect(startCall).toHaveBeenCalledWith('chat_new');
     expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
     expect(Object.values(useNewChatDraftStore.getState().drafts).map((d) => d.text)).toContain(
       'half a thought',
     );
+  });
+
+  it('Send, Send and Call while the chat is still being created share one chat', async () => {
+    let resolveCreate!: (v: { chatId: string; folder: string; status: string }) => void;
+    api.createChat.mockReturnValue(new Promise((res) => (resolveCreate = res)));
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
+    const r = await renderReady();
+    typeText(r, 'first');
+    await send(r);
+    await send(r);
+    await press(r, 'new-chat-call');
+    await actAsync(async () => {
+      resolveCreate({ chatId: 'chat_new', folder: '/p/one', status: 'pending' });
+      await flush();
+    });
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(startCall).toHaveBeenCalledWith('chat_new');
+    await vi.waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
+    expect(submitSpy.mock.calls[0]?.[0]).toBe('chat_new');
+    expect(submitSpy.mock.calls[0]?.[1]).toBe('first');
   });
 
   it('Hands-free opens the same call in hands-free mode', async () => {

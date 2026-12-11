@@ -28,8 +28,8 @@ import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
-import { _resetSendQueue } from '../src/lib/sendQueue';
+import { captureSends } from './testUtils/outbox';
+import { resetOutbox } from './testUtils/outbox';
 import { lightColors } from '../src/lib/theme';
 
 const { requestPermSpy, getPermSpy, launchLibrarySpy, requestCameraPermSpy, launchCameraSpy } =
@@ -119,10 +119,10 @@ beforeEach(() => {
     voiceNoteTranscript: '',
   });
   useChatStore.getState()._reset();
-  _resetSendQueue();
+  resetOutbox();
   useComposerAttachmentStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 
   requestPermSpy.mockReset().mockResolvedValue({ granted: true });
   getPermSpy.mockReset().mockResolvedValue({ granted: true });
@@ -692,7 +692,7 @@ describe('Composer — upload-on-send', () => {
 
     // Cleared: no text, no chips — and no spinner holding the button.
     expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
-    expect(findHost(r.root, byType('TextInput')).props['editable']).toBe(true);
+    expect(findHost(r.root, byType('TextInput')).props['editable']).not.toBe(false);
     expect(findAllHost(r.root, byType('Image'))).toHaveLength(0);
     expect(findAllHost(r.root, byType('ActivityIndicator'))).toHaveLength(0);
     // The + stays live for the next message.

@@ -242,7 +242,7 @@ export async function endVoiceNote(send: boolean): Promise<void> {
         dedupeAgainstPersisted: true,
       });
       // The upload already returned 200 — the turn IS delivered (the host
-      // injected it). This is not a deliveryTracker-managed typed input and no
+      // injected it). This is not an outbox typed input and no
       // live user `chat.message` will arrive to reconcile it, so clear the
       // optimistic "Sending…" mark now rather than leaving a perpetual spinner.
       chat.clearDelivery(chatId, localId);

@@ -66,7 +66,6 @@ interface Harness {
 async function startServer(opts: {
   dir: string;
   push?: { backend: PushBackend; sent?: unknown[] };
-  callTimeoutMs?: number;
 }): Promise<Harness> {
   const registry = Registry.load(opts.dir);
   registry.bootstrapAccount({ keypair: ACCOUNT_KP });
@@ -77,7 +76,6 @@ async function startServer(opts: {
     registry,
     hostLink,
     pushBackend: push.backend,
-    ...(opts.callTimeoutMs !== undefined ? { callTimeoutMs: opts.callTimeoutMs } : {}),
   });
   await built.app.listen({ port: 0, host: '127.0.0.1' });
   const addr = built.app.server.address() as AddressInfo;
@@ -94,7 +92,6 @@ async function startServer(opts: {
     },
     app: built,
     close: async () => {
-      built.callOrchestrator.shutdown();
       built.wsHub.shutdown();
       await built.app.close();
     },
@@ -313,59 +310,85 @@ describe('TC3 [test-runner] speakers channel server fanout — undelivered on no
   });
 });
 
-describe('TC3 [test-runner] patch_call — concurrent ring, first-accept-wins, 30s push fallback', () => {
-  it('B7 patch.call rings ringer surfaces + fires urgent push concurrently', async () => {
-    const h = await startServer({ dir, callTimeoutMs: 60_000 });
+describe('TC3 [test-runner] patch_call — the host rings, the first accept wins, a miss falls back to push', () => {
+  const ringing = (over: object = {}) => ({
+    type: 'call.record' as const,
+    record: {
+      callId: 'call-1',
+      kind: 'agent' as const,
+      chatId: 'c',
+      state: 'ringing' as const,
+      message: 'pick up',
+      surfaceId: null,
+      surfaceKind: null,
+      sessionId: null,
+      startedAt: 1,
+      rev: 1,
+      ...over,
+    },
+  });
+
+  it('B7 patch.call asks the chat host to ring and fires the urgent push at once', async () => {
+    const h = await startServer({ dir });
     h.registry.registerPushToken({
       surfaceId: 'phone',
       accountId: ACCOUNT_PUBKEY,
       token: 'expo-token-aaa',
       registeredAt: Date.now(),
     });
-    const mobile = await connectSurface(h.url, h.registry, 'phone-srf', 'mobile');
+    h.app.chatRegistry.observe({
+      type: 'chat.spawned',
+      chatId: 'project-chat',
+      hostId: 'd1',
+      folder: '/x',
+    } as never);
     try {
-      const ring = mobile.waitFor('chat.call_request', undefined, 3000);
       const call: PatchCallEvent = {
         type: 'patch.call',
         chatId: 'project-chat',
         message: 'I need a decision',
       };
       h.hostLink.emit(call);
-      const ringEv = await ring;
-      expect(ringEv).toMatchObject({ type: 'chat.call_request', chatId: 'project-chat' });
-      // Concurrent urgent push also fired.
+      await waitUntil(() => h.hostLink.sent.some((f) => f.event.type === 'chat.call_request'));
+      expect(
+        h.hostLink.sent.find((f) => f.event.type === 'chat.call_request')?.event,
+      ).toMatchObject({
+        chatId: 'project-chat',
+        message: 'I need a decision',
+      });
       await waitUntil(() => h.push.sent.some((p) => p.payload.urgent === true));
     } finally {
-      await mobile.close();
       await h.close();
     }
   });
 
-  it('B8 first accept wins: winner broadcast, call resolves', async () => {
-    const h = await startServer({ dir, callTimeoutMs: 60_000 });
+  it('B8 an accept from the phone reaches the host as a command, and older builds are told who won', async () => {
+    const h = await startServer({ dir });
     const mobile = await connectSurface(h.url, h.registry, 'phone-srf', 'mobile');
     try {
       const ring = mobile.waitFor('chat.call_request', undefined, 3000);
-      h.hostLink.emit({ type: 'patch.call', chatId: 'c', message: 'pick up' });
-      const ringEv = (await ring) as { callId: string };
-      const winner = mobile.waitFor('chat.call_winner', undefined, 3000);
+      h.hostLink.emit(ringing());
+      expect(await ring).toMatchObject({ callId: 'call-1', chatId: 'c', message: 'pick up' });
       const resp: ChatCallResponseEvent = {
         type: 'chat.call_response',
-        callId: ringEv.callId,
+        callId: 'call-1',
         response: 'accept',
       };
+      const winner = mobile.waitFor('chat.call_winner', undefined, 3000);
       mobile.send(resp);
-      const win = await winner;
-      expect(win).toMatchObject({ type: 'chat.call_winner' });
-      expect(h.app.callOrchestrator.getCall(ringEv.callId)?.status).toBe('accepted');
+      await waitUntil(() => h.hostLink.sent.some((f) => f.event.type === 'call.command'));
+      h.hostLink.emit(
+        ringing({ rev: 2, state: 'connecting', surfaceId: 'phone-srf', surfaceKind: 'mobile' }),
+      );
+      expect(await winner).toMatchObject({ callId: 'call-1', acceptedSurfaceId: 'phone-srf' });
     } finally {
       await mobile.close();
       await h.close();
     }
   });
 
-  it('B9 30s timeout (no accept) → chat.call_timeout + fallback push with reason text', async () => {
-    const h = await startServer({ dir, callTimeoutMs: 200 }); // shrink the 30s timer
+  it('B9 a call that rang unanswered → chat.call_timeout + fallback push with reason text', async () => {
+    const h = await startServer({ dir });
     h.registry.registerPushToken({
       surfaceId: 'phone',
       accountId: ACCOUNT_PUBKEY,
@@ -374,8 +397,11 @@ describe('TC3 [test-runner] patch_call — concurrent ring, first-accept-wins, 3
     });
     const mobile = await connectSurface(h.url, h.registry, 'phone-srf', 'mobile');
     try {
+      h.hostLink.emit(ringing({ message: 'urgent reason text' }));
       const timeout = mobile.waitFor('chat.call_timeout', undefined, 3000);
-      h.hostLink.emit({ type: 'patch.call', chatId: 'c', message: 'urgent reason text' });
+      h.hostLink.emit(
+        ringing({ message: 'urgent reason text', rev: 2, state: 'ended', endReason: 'unanswered' }),
+      );
       await timeout;
       await waitUntil(() => h.push.sent.some((p) => p.payload.body === 'urgent reason text'));
       const fb = h.push.sent.find((p) => p.payload.body === 'urgent reason text');

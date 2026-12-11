@@ -13,7 +13,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import { toastText } from './helpers/errorTitle.js';
 
@@ -83,7 +83,7 @@ describe('ChatRoute — editing a queued message', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
     vi.useRealTimers();
   });
 
@@ -196,7 +196,7 @@ describe('ChatRoute — the type-ahead queue', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
   });
 
   const typeAndSend = (text: string): void => {
@@ -208,10 +208,15 @@ describe('ChatRoute — the type-ahead queue', () => {
   it('a message sent while the turn runs is sent and shows queued once the host says so', async () => {
     const { ws, send } = fakeWs();
     seed('c-q', [{ seq: 1, kind: 'message', role: 'assistant', content: 'working' }]);
+    setActiveWs(ws as never);
     renderChat('c-q', ws);
     typeAndSend('do this next');
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    const sent = send.mock.calls[0]![0] as { type: string; localId?: string; message?: string };
+    const inputs = () =>
+      send.mock.calls
+        .map(([e]) => e as { type: string; localId?: string; message?: string })
+        .filter((e) => e.type === 'chat.input');
+    await waitFor(() => expect(inputs()).toHaveLength(1));
+    const sent = inputs()[0]!;
     expect(sent.message).toBe('do this next');
     expect(sent.localId).toBeDefined();
     act(() => {

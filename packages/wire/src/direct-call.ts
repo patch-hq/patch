@@ -516,12 +516,26 @@ export type DirectCallResolution =
   | { ok: true; call: ResolvedDirectCall }
   | { ok: false; reason: string; settings: boolean };
 
-/** The one-line summary Settings and the call bar show (`Parakeet · Kokoro voice`). */
+export interface DirectEngines {
+  hearing: string;
+  voice: string;
+}
+
+/** The engines a call hears and speaks with, as the call bar's detail names them. */
+export function directCallEngines(call: {
+  stt: { engine: Open<DirectSttEngine> };
+  tts: { engine: Open<DirectTtsEngine> };
+}): DirectEngines {
+  return { hearing: sttEngineLabel(call.stt.engine), voice: ttsEngineLabel(call.tts.engine) };
+}
+
+/** The one-line summary Settings shows (`Parakeet · Kokoro voice`). */
 export function directCallSummary(call: {
   stt: { engine: Open<DirectSttEngine> };
   tts: { engine: Open<DirectTtsEngine> };
 }): string {
-  return `${sttEngineLabel(call.stt.engine)} · ${ttsEngineLabel(call.tts.engine)} voice`;
+  const { hearing, voice } = directCallEngines(call);
+  return `${hearing} · ${voice} voice`;
 }
 
 /** The label for a decoded engine, which may be one a newer build added: shown as itself. */
@@ -663,12 +677,6 @@ export function resolveDirectCall(
       tts: { engine: tts.engine, where: tts.where, model: ttsModel, voice, sound },
     },
   };
-}
-
-/** Bar label while the chat agent works: `Agent working · 0:42`. */
-export function agentWorkingLabel(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `Agent working · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 /**

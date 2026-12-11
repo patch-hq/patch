@@ -8,6 +8,7 @@ import {
   type AudioServerHandle,
   type AudioServerOptions,
 } from './audio/server.js';
+import type { CallRegistry } from './calls/callRegistry.js';
 import type { ChatVoice } from './audio/chatVoice.js';
 import { ElevenLabsAgentRegistry } from './audio/elevenlabs-registry.js';
 import type { RecentVoices, SpeakerId } from './audio/speakerId.js';
@@ -48,6 +49,7 @@ export interface AudioHostDeps
   speakerId: Pick<SpeakerId, 'available' | 'embed' | 'warm'>;
   recentVoices: RecentVoices;
   emit: (event: WireEvent) => void;
+  calls: CallRegistry;
   lifecycle: Pick<HostLifecycle, 'own'>;
 }
 
@@ -65,14 +67,12 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     maxConcurrentSessions: config.audio.maxConcurrentSessions,
     ...(deps.onIdle ? { onIdle: deps.onIdle } : {}),
     // A voice session binds to a chat that is live or resumable here; another host's special thread takes none.
+    calls: deps.calls,
     chatExists: (chatId) =>
       (settings.runsManager || !isReservedSpecialThread(chatId)) &&
       (daemon.chatState.has(chatId) || deps.metaStore.read(chatId) !== undefined),
     onDeviceSession: (deviceId, active) => {
       emit({ type: 'device.session', deviceId, name: deviceId, active });
-    },
-    onCallSession: (info) => {
-      emit({ type: 'voice.call', ...info, surfaceKind: String(info.surfaceKind) });
     },
     submitUserTurn: (turn) => chatVoice.submitUserTurn(turn),
     // A spoken yes/no mid-call resolves the focused chat's outstanding permission.

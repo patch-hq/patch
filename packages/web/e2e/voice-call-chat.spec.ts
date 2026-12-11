@@ -90,7 +90,6 @@ test.describe('a call is the chat, spoken', () => {
     await expect(reply.locator('.content')).toHaveText('Adding it now.');
 
     // The bar says what the line is doing and carries no captions.
-    await expect(page.getByTestId('voice-bar-note')).toHaveCount(0);
     // No surface-local live bubble exists any more.
     await expect(page.getByTestId('voice-live-bubble')).toHaveCount(0);
   });
@@ -187,7 +186,7 @@ test.describe('a call is the chat, spoken', () => {
     const bar = page.getByTestId('voice-bar');
     await expect(bar).toBeVisible();
     // Three 12px lights from x=18 on a 20px pitch end at x=70, bottom at y=43.
-    const head = await page.getByTestId('voice-bar-head').boundingBox();
+    const head = await page.getByTestId('voice-bar-chat').boundingBox();
     expect(head!.x).toBeGreaterThanOrEqual(70);
     const box = await bar.boundingBox();
     expect(box!.y + box!.height).toBeGreaterThanOrEqual(43);

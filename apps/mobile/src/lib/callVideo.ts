@@ -72,7 +72,7 @@ AppState.addEventListener('change', (state) => {
  * A video call: a voice agent call that opens with the camera on. Refused
  * before it dials, with why, on a voice agent that takes no video.
  */
-export async function startVideoCall(chatId: string): Promise<void> {
+export function startVideoCall(chatId: string): void {
   const agent = voiceAgentOrNull();
   if (agent === null) {
     useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
@@ -85,7 +85,6 @@ export async function startVideoCall(chatId: string): Promise<void> {
       .pushError(errorCopy.title('videoUnavailable'), { detail: support.reason });
     return;
   }
-  startVoiceCall(chatId);
-  // The call bar is up at once; the camera follows once the call has a session.
-  await startCallCamera();
+  // The camera follows once the line is live: until then the call has no session to send on.
+  startVoiceCall(chatId, 'call', { onLive: () => void startCallCamera() });
 }

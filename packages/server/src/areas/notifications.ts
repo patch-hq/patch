@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import type { NotifyEvent } from '@patch/wire';
-import type { BuildOptions } from '../app.js';
 import { BatchStore } from '../batch/store.js';
 import { registerBatchRoutes } from '../batch/routes.js';
 import { registerDevDiagRoutes } from '../dev-diag.js';
@@ -33,11 +32,11 @@ export interface NotificationsArea {
  */
 export function buildNotificationsArea(
   app: FastifyInstance,
-  opts: BuildOptions,
   core: CoreArea,
   settings: SharedSettingsService,
   devices: DevicesArea,
   jobs: JobsInterface,
+  callLiveOnChat: (chatId: string) => boolean,
 ): NotificationsArea {
   const {
     log,
@@ -90,10 +89,10 @@ export function buildNotificationsArea(
   const callOrchestrator = new CallOrchestrator({
     logger: log.child({ component: 'call-orchestrator' }),
     connections,
+    hostLink,
+    chatRegistry,
     router,
     isChatSnoozed,
-    ...(opts.callTimeoutMs !== undefined ? { timeoutMs: opts.callTimeoutMs } : {}),
-    nowMs: now,
     idGenerator,
     reach: () => settings.current().reach,
     agentCalls: () => {
@@ -109,7 +108,6 @@ export function buildNotificationsArea(
       return account ? presence.isComputerActive(account.accountId, now()) : false;
     },
   });
-  app.addHook('onClose', async () => callOrchestrator.shutdown());
 
   // Subscribed after the chat registry, so the chat it reads has already
   // applied the very `chat.state` being handled.
@@ -124,6 +122,8 @@ export function buildNotificationsArea(
     },
     // A running batch's member is silent; the batch's own check-in stands in.
     batch: { isSuppressedMember: (chatId) => batchStore.isSuppressedMember(chatId) },
+    // A call reads its chat's replies aloud, so the doorbell stays quiet.
+    callLiveOnChat,
   });
   hostLink.onEvent((event) => chatCompletionNotifier.observe(event));
 
@@ -228,7 +228,6 @@ export function buildNotificationsArea(
       internalToken: secret,
       idGenerator,
       callOrchestrator,
-      connections,
     });
   }
 

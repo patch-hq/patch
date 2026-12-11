@@ -11,7 +11,7 @@ import type { ChatRow } from '../src/stores/types';
 
 const sent = vi.hoisted(() => [] as { chatId: string; text: string }[]);
 const replays = vi.hoisted(() => [] as string[]);
-vi.mock('../src/lib/sendQueue', () => ({
+vi.mock('../src/lib/outbox', () => ({
   sendMessage: (chatId: string, text: string) => {
     sent.push({ chatId, text });
     return 'local';

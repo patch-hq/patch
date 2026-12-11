@@ -7,9 +7,10 @@ import { ScreenCallReport } from '@patch/wire/screen-call';
 import { reportCallToApp, screenCallOf } from '../screen/appCall.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { clearCalls, seedCall } from './helpers/calls.js';
 
 vi.mock('../lib/voiceController.js', () => ({
-  endVoiceCall: vi.fn(() => useVoiceStore.getState().endCall()),
+  endVoiceCall: vi.fn(() => clearCalls()),
   toggleCallMute: vi.fn(),
   setCallMode: vi.fn(),
   resumeVoiceCall: vi.fn(async () => undefined),
@@ -28,8 +29,8 @@ afterEach(() => stop());
 describe('the display page’s call, told to the app', () => {
   it('reports no call, then the call, then its end; each a valid report', () => {
     stop = reportCallToApp({ postMessage: (m) => sent.push(JSON.parse(m)) });
-    useVoiceStore.getState().startCall('c1', 'call');
-    useVoiceStore.getState().endCall();
+    seedCall('c1');
+    clearCalls();
     expect(sent.map((m) => ScreenCallReport.parse(m).call?.chatId ?? null)).toEqual([
       null,
       'c1',
@@ -46,14 +47,14 @@ describe('the display page’s call, told to the app', () => {
 
   it('sends nothing that has not changed', () => {
     stop = reportCallToApp({ postMessage: (m) => sent.push(m) });
-    useVoiceStore.getState().startCall('c1', 'call');
+    seedCall('c1');
     useVoiceStore.getState().setCallLevel(0.5);
     expect(sent).toHaveLength(2);
   });
 
   it('the notification’s Hang up ends the page’s call', () => {
     stop = reportCallToApp({ postMessage: () => {} });
-    useVoiceStore.getState().startCall('c1', 'call');
+    seedCall('c1');
     window.patchScreenCall!('stop');
     expect(useVoiceStore.getState().call).toBeNull();
     expect(() => window.patchScreenCall!('dance')).toThrow();
@@ -65,7 +66,7 @@ describe('the display page’s call, told to the app', () => {
   });
 
   it('a paused call is reported paused', () => {
-    useVoiceStore.getState().startCall('c1', 'call');
+    seedCall('c1');
     const call = useVoiceStore.getState().call!;
     expect(screenCallOf({ ...call, paused: 'button' }, 'kitchen', 's1')).toMatchObject({
       title: 'kitchen',

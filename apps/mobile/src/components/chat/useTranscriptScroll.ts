@@ -13,7 +13,7 @@ import { answerInputFocusedRef } from './shared';
 import { createRowGeometry } from './rowGeometry';
 import { isDictatedSend } from '../../lib/dictatedSends';
 import { useViewPositionStore } from '../../stores/viewPositionStore';
-import { useVoiceStore } from '../../stores/voiceStore';
+import { callUpOnChat, useVoiceStore } from '../../stores/voiceStore';
 
 // The transcript is an INVERTED FlatList (spec/15 § Chat detail): data is newest-first, offset 0 is the
 // newest message and stays so as the transcript grows, so a fresh mount starts at the newest with no scroll.
@@ -55,11 +55,7 @@ export function useTranscriptScroll({
   const followRef = React.useRef(true);
   const [showScrollToBottom, setShowScrollToBottom] = React.useState(false);
   // A call is on in this chat, from this phone or another surface: its live turns are the point of the view.
-  const callOn = useVoiceStore(
-    (s) =>
-      s.activeSession?.chatId === chatId ||
-      Object.values(s.remoteCalls).some((c) => c.chatId === chatId),
-  );
+  const callOn = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
   const [showToBeginning, setShowToBeginning] = React.useState(false);
   // True between a finger touching the list and the resulting momentum settling. Follow mode turns off only
   // inside it: a drag is an unambiguous signal of intent, where inferring it from position is not.

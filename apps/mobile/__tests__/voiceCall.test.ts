@@ -26,8 +26,11 @@ const voiceTokenMock = vi.fn(async () => ({
   audioUrl: '/audio/sess-1',
   expiresAt: 0,
 }));
-import { callEnds } from '../src/lib/callEnds';
 import { toastText } from './helpers/errorTitle';
+import { callCommands } from '../src/lib/callCommands';
+import { clearCalls, fakeHost, reviseCall } from './testUtils/calls';
+
+const theCall = () => Object.values(useVoiceStore.getState().calls.calls)[0]!;
 
 const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 const { wsSend } = vi.hoisted(() => ({ wsSend: vi.fn() }));
@@ -76,7 +79,8 @@ async function flush(n = 14): Promise<void> {
 }
 
 beforeEach(() => {
-  callEnds.reset();
+  fakeHost();
+  clearCalls();
   FakeCallTransport.reset();
   vi.clearAllMocks();
   meMock.mockResolvedValue({
@@ -125,7 +129,7 @@ describe('startCall follows the account call mode', () => {
     await withMode('direct');
     const { startCall } = await import('../src/lib/voiceCall');
     await startCall('c1');
-    expect(startDirectCallMock).toHaveBeenCalledWith('c1', expect.anything());
+    expect(startDirectCallMock).toHaveBeenCalledWith('c1');
     expect(voiceTokenMock).not.toHaveBeenCalled();
   });
 
@@ -155,10 +159,12 @@ describe('every way a call ends takes its notification with it', () => {
   }
 
   it.each(['transferred', 'ended_by_agent', 'ended'])(
-    'the host closing the session (%s)',
+    'the host ending the call, after closing the session (%s)',
     async (reason) => {
       const sock = await liveCall();
       sock.emitClose(1000, reason);
+      await flush();
+      reviseCall(theCall(), { state: 'ended' });
       await flush();
       expect(useVoiceStore.getState().activeSession).toBeNull();
       expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
@@ -182,7 +188,7 @@ describe('every way a call ends takes its notification with it', () => {
 
   it('the call leaving the store by any other path (a direct call hanging itself up)', async () => {
     await liveCall();
-    useVoiceStore.getState().setActive(null);
+    clearCalls();
     await flush();
     expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
   });
@@ -262,60 +268,33 @@ describe('startVoiceCall — happy path', () => {
     });
   });
 
-  it('takeOver goes on session_start only when the call is a switch from another device', async () => {
-    const { startVoiceCall } = await import('../src/lib/voiceCall');
-    startVoiceCall('c1', 'call', { takeOver: true });
-    await flush();
-    const sock = FakeCallTransport.last();
-    sock.emitOpen();
-    await flush();
-    expect(JSON.parse(sock.sent[0]!).takeOver).toBe(true);
-  });
-
-  it('a close with reason "transferred" ends the call quietly instead of reporting it dropped', async () => {
+  it('the call it belongs to goes on session_start, so the host puts the session on that call', async () => {
     const { startVoiceCall } = await import('../src/lib/voiceCall');
     startVoiceCall('c1');
     await flush();
     const sock = FakeCallTransport.last();
     sock.emitOpen();
     await flush();
-    sock.emitClose(1000, 'transferred');
-    await flush();
-    expect(useVoiceStore.getState().activeSession).toBeNull();
-    expect(useVoiceStore.getState().callError).toBeNull();
+    expect(JSON.parse(sock.sent[0]!).callId).toBe(theCall().callId);
   });
 
-  it('the voice agent ending the call is a clean hang-up: ended sound, bar cleared, no redial', async () => {
-    const { startVoiceCall } = await import('../src/lib/voiceCall');
-    startVoiceCall('c1');
-    await flush();
-    const sock = FakeCallTransport.last();
-    sock.emitOpen();
-    sock.emitMessage({ type: 'audio.state', sessionId: 'sess-1', state: 'listening' });
-    playCallSoundMock.mockClear();
-    sock.emitClose(1000, 'ended_by_agent');
-    await flush();
-    expect(useVoiceStore.getState().activeSession).toBeNull();
-    expect(useVoiceStore.getState().callReconnectingSince).toBeNull();
-    expect(playCallSoundMock.mock.calls).toEqual([['ended']]);
-    expect(FakeCallTransport.instances).toHaveLength(1);
-  });
-
-  it('the user ending the call from another device is a clean hang-up, like the agent ending it', async () => {
-    const { startVoiceCall } = await import('../src/lib/voiceCall');
-    startVoiceCall('c1');
-    await flush();
-    const sock = FakeCallTransport.last();
-    sock.emitOpen();
-    sock.emitMessage({ type: 'audio.state', sessionId: 'sess-1', state: 'listening' });
-    playCallSoundMock.mockClear();
-    sock.emitClose(1000, 'ended');
-    await flush();
-    expect(useVoiceStore.getState().activeSession).toBeNull();
-    expect(useVoiceStore.getState().callError).toBeNull();
-    expect(playCallSoundMock.mock.calls).toEqual([['ended']]);
-    expect(FakeCallTransport.instances).toHaveLength(1);
-  });
+  it.each(['transferred', 'ended_by_agent', 'ended', 'paused'])(
+    'a close with reason "%s" is not a drop: nothing redials, and the record says what became of the call',
+    async (reason) => {
+      const { startVoiceCall } = await import('../src/lib/voiceCall');
+      startVoiceCall('c1');
+      await flush();
+      const sock = FakeCallTransport.last();
+      sock.emitOpen();
+      sock.emitMessage({ type: 'audio.state', sessionId: 'sess-1', state: 'listening' });
+      await flush();
+      sock.emitClose(1000, reason);
+      await flush();
+      expect(useVoiceStore.getState().callError).toBeNull();
+      expect(useVoiceStore.getState().callReconnectingSince).toBeNull();
+      expect(FakeCallTransport.instances).toHaveLength(1);
+    },
+  );
 
   it('End closes the native transport (dropping queued reply audio) before anything else runs', async () => {
     const { startVoiceCall, endVoiceCall } = await import('../src/lib/voiceCall');
@@ -418,7 +397,7 @@ describe('startVoiceCall — setup failures (NO FALLBACK, overlay stays up with 
     expect(useUiStore.getState().errors.some((e) => /call failed/i.test(toastText(e)))).toBe(true);
   });
 
-  it('a denied mic permission surfaces an error and tears down the audio service', async () => {
+  it('a denied mic permission surfaces an error and has the host pause the call, for Retry', async () => {
     const Audio = await import('expo-audio');
     micNeedsPrompt();
     vi.spyOn(Audio, 'requestRecordingPermissionsAsync').mockResolvedValueOnce({ granted: false });
@@ -427,7 +406,11 @@ describe('startVoiceCall — setup failures (NO FALLBACK, overlay stays up with 
     await vi.waitFor(() =>
       expect(useVoiceStore.getState().callError).toMatch(/mic permission denied/),
     );
-    expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+    expect(callCommands.request).toHaveBeenCalledWith({
+      op: 'pause',
+      callId: theCall().callId,
+      pauseReason: 'button',
+    });
   });
 
   it('a native session that cannot start (no playback device) fails the call naming why', async () => {
@@ -735,11 +718,9 @@ describe('audio WS message dispatch', () => {
     expect(updateVoiceAudioServiceMock).not.toHaveBeenCalled();
   });
 
-  it('audio.chat_switched moves the call, and its notification, to the new chat', async () => {
-    const sock = await openCall();
-    sock.emitMessage(
-      JSON.stringify({ type: 'audio.chat_switched', sessionId: 'sess-1', chatId: 'c2' }),
-    );
+  it("the host's record moving the call to another chat moves the bar and the notification", async () => {
+    await openCall();
+    reviseCall(theCall(), { chatId: 'c2' });
     expect(useVoiceStore.getState().activeSession?.chatId).toBe('c2');
     expect(updateVoiceAudioServiceMock).toHaveBeenCalledWith(
       'c2',
@@ -791,14 +772,9 @@ describe('endVoiceCall', () => {
     sock.emitMessage({ type: 'audio.state', sessionId: 'sess-1', state: 'listening' });
     sock.sent.length = 0;
 
-    await endVoiceCall();
+    endVoiceCall();
     expect(sock.sent.map((d) => JSON.parse(d).type)).not.toContain('audio.session_end');
-    expect(wsSend).toHaveBeenCalledWith({
-      type: 'voice.end_call_request',
-      chatId: 'c1',
-      sessionId: 'sess-1',
-      requestId: 'end-sess-1',
-    });
+    expect(callCommands.request).toHaveBeenCalledWith({ op: 'end', callId: expect.any(String) });
     expect(sock.close).toHaveBeenCalled();
     expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
     expect(useVoiceStore.getState().activeSession).toBeNull();
@@ -809,14 +785,15 @@ describe('endVoiceCall', () => {
     startVoiceCall('c1');
     await flush();
     const sock = FakeCallTransport.last();
-    await expect(endVoiceCall()).resolves.toBeUndefined();
+    endVoiceCall();
     expect(sock.sent).toHaveLength(0);
     expect(sock.close).toHaveBeenCalled();
   });
 
   it('with no active session at all, endVoiceCall is a harmless no-op', async () => {
     const { endVoiceCall } = await import('../src/lib/voiceCall');
-    await expect(endVoiceCall()).resolves.toBeUndefined();
+    endVoiceCall();
+    expect(callCommands.request).not.toHaveBeenCalled();
   });
 });
 

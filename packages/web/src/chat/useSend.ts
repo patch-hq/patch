@@ -4,10 +4,10 @@ import type { HookRunResult } from '@patch/wire/hooks';
 import { api } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
 import { markDictatedSend } from '../lib/dictatedSends.js';
-import { cancelHeld, releaseHeld, sendMessage, type OutgoingFile } from '../lib/sendQueue.js';
+import { noteAdvice, outbox, sendMessage } from '../lib/outbox.js';
+import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { SendOptions } from '../components/composer/useSendPipeline.js';
 import { runSlashCommands } from '../lib/slashCommands.js';
-import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -33,46 +33,26 @@ export function useSend(opts: {
   turnEdit: { seq: number } | null;
   handleFork: (seq: number, message: string, files: OutgoingFile[]) => Promise<boolean>;
   endTurnEdit: () => void;
-  handlePromote: (localId: string) => void;
 }) {
-  const { chatId, ws, row, turnEdit, handleFork, endTurnEdit, handlePromote } = opts;
+  const { chatId, ws, row, turnEdit, handleFork, endTurnEdit } = opts;
   const pushError = useUiStore((s) => s.pushError);
   const [hookChecking, setHookChecking] = useState(false);
   const [hookBlock, setHookBlock] = useState<HookBlock | null>(null);
 
-  // Echo the turn and queue it for delivery. `hold` keeps it from delivery until
-  // releaseHeld / cancelHeld. Returns the turn's localId.
+  // Echo the turn and queue it for delivery. `held` keeps it from delivery until
+  // the hook check releases or discards it. Resolves to the turn's localId, or
+  // null when it could not be stored (said in a toast).
   function echoTurn(
     message: string,
     files: OutgoingFile[],
     afterTurn: boolean,
     interrupt: boolean,
-    hold: boolean,
-  ): string {
-    if (!ws) throw new Error('not connected');
+    held: boolean,
+  ): Promise<string | null> {
     return sendMessage(chatId, message, files, {
-      send: (e) => ws.send(e),
       ...(afterTurn ? { afterTurn: true } : {}),
-      ...(interrupt ? { onDelivered: handlePromote } : {}),
-      ...(hold ? { hold: true } : {}),
-    });
-  }
-
-  function attachAdvise(localId: string, results: HookRunResult[]): void {
-    const advise = (Array.isArray(results) ? results : []).filter(
-      (r) => r.status !== 'ok' || r.decision === 'advise',
-    );
-    if (advise.length === 0) return;
-    useChatStore.getState().patchLocalMessage(chatId, localId, {
-      hookAdvise: advise.map((r) => ({
-        hookId: r.hookId,
-        hookName: r.hookName,
-        ...(r.status !== 'ok'
-          ? { analysis: `Hook failed: ${r.error ?? r.status}` }
-          : r.analysis !== undefined
-            ? { analysis: r.analysis }
-            : {}),
-      })),
+      ...(interrupt ? { interrupt: true } : {}),
+      ...(held ? { held: true } : {}),
     });
   }
 
@@ -99,7 +79,11 @@ export function useSend(opts: {
     // Echoed now and held back until the hook check lands, so Send never waits
     // on a server round trip; a block withdraws the echo again.
     setHookChecking(true);
-    const localId = echoTurn(message, files ?? [], afterTurn, interrupt, true);
+    const localId = await echoTurn(message, files ?? [], afterTurn, interrupt, true);
+    if (localId === null) {
+      setHookChecking(false);
+      return false;
+    }
     if (dictated) markDictatedSend(localId);
     let check: Awaited<ReturnType<typeof api.checkHooks>>;
     try {
@@ -108,12 +92,12 @@ export function useSend(opts: {
       setHookChecking(false);
     }
     if (check.decision === 'block') {
-      cancelHeld(chatId, localId);
+      outbox.discard(chatId, localId);
       setHookBlock({ message, files: files ?? [], results: check.results, afterTurn, interrupt });
       return false;
     }
-    attachAdvise(localId, check.results);
-    releaseHeld(chatId, localId);
+    noteAdvice(chatId, localId, check.results);
+    outbox.release(chatId, localId);
     return true;
   }
 
@@ -127,7 +111,9 @@ export function useSend(opts: {
       pushError(errorCopy.title('notConnected'));
       return false;
     }
-    attachAdvise(echoTurn(message, files, afterTurn, interrupt, false), results);
+    void echoTurn(message, files, afterTurn, interrupt, false).then((localId) => {
+      if (localId !== null) noteAdvice(chatId, localId, results);
+    });
     return true;
   }
 

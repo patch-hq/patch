@@ -11,7 +11,7 @@ import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -44,10 +44,16 @@ function seed(): void {
   ]);
 }
 
+/** The turns the composer has put on the socket (it also sends focus and history frames). */
+function sentInputs(ws: { send: ReturnType<typeof vi.fn> }) {
+  return ws.send.mock.calls.filter(([e]) => (e as { type?: string })?.type === 'chat.input');
+}
+
 function renderChat(ws: {
   send: ReturnType<typeof vi.fn>;
   requestHistory?: ReturnType<typeof vi.fn>;
 }): ReturnType<typeof render> {
+  if (ws) setActiveWs(ws as never);
   return render(
     <MemoryRouter initialEntries={['/chats/c1']}>
       <Routes>
@@ -74,7 +80,7 @@ describe('ChatRoute — message hooks', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 
@@ -84,7 +90,7 @@ describe('ChatRoute — message hooks', () => {
     const ws = { send: vi.fn(), requestHistory: vi.fn() };
     renderChat(ws);
     typeAndSend('hello there');
-    await waitFor(() => expect(ws.send).toHaveBeenCalled());
+    await waitFor(() => expect(sentInputs(ws)).not.toHaveLength(0));
     expect(screen.queryByTestId('hook-block-card')).toBeNull();
     expect(screen.queryByTestId('msg-hook-advise')).toBeNull();
     expect(screen.getByTestId('composer-input')).toHaveValue('');
@@ -105,7 +111,7 @@ describe('ChatRoute — message hooks', () => {
     expect(screen.queryByTestId('send-btn')).toBeNull();
     resolve({ decision: 'pass', results: [] });
     await waitFor(() => expect(screen.queryByTestId('composer-checking')).toBeNull());
-    expect(ws.send).toHaveBeenCalled();
+    expect(sentInputs(ws)).not.toHaveLength(0);
   });
 
   it('echoes the message at once, before the check answers, and delivers only after it passes', async () => {
@@ -124,9 +130,9 @@ describe('ChatRoute — message hooks', () => {
         useChatStore.getState().timelines['c1']?.some((e) => e.content === 'instant please'),
       ).toBe(true),
     );
-    expect(ws.send).not.toHaveBeenCalled();
+    expect(sentInputs(ws)).toHaveLength(0);
     resolve({ decision: 'pass', results: [] });
-    await waitFor(() => expect(ws.send).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sentInputs(ws)).toHaveLength(1));
     expect(
       useChatStore.getState().timelines['c1']!.filter((e) => e.content === 'instant please'),
     ).toHaveLength(1);
@@ -164,7 +170,7 @@ describe('ChatRoute — message hooks', () => {
     expect(
       useChatStore.getState().timelines['c1']?.some((e) => e.content === 'my hunter2 password'),
     ).toBe(false);
-    expect(ws.send).not.toHaveBeenCalled();
+    expect(sentInputs(ws)).toHaveLength(0);
   });
 
   it('an advise result sends the message and attaches an expandable note', async () => {
@@ -185,7 +191,7 @@ describe('ChatRoute — message hooks', () => {
     const ws = { send: vi.fn(), requestHistory: vi.fn() };
     renderChat(ws);
     typeAndSend('do it now');
-    await waitFor(() => expect(ws.send).toHaveBeenCalled());
+    await waitFor(() => expect(sentInputs(ws)).not.toHaveLength(0));
     const note = await screen.findByTestId('msg-hook-advise');
     expect(note).toHaveTextContent('tone check');
     expect(screen.queryByTestId('msg-hook-advise-body')).toBeNull();
@@ -215,12 +221,12 @@ describe('ChatRoute — message hooks', () => {
     const card = await screen.findByTestId('hook-block-card');
     expect(card).toHaveTextContent('no secrets');
     expect(card).toHaveTextContent('looks like a password');
-    expect(ws.send).not.toHaveBeenCalled();
+    expect(sentInputs(ws)).toHaveLength(0);
     expect(screen.getByTestId('composer-input')).toHaveValue('my hunter2 password');
     fireEvent.click(screen.getByTestId('hook-block-edit'));
     expect(screen.queryByTestId('hook-block-card')).toBeNull();
     expect(screen.getByTestId('composer-input')).toHaveValue('my hunter2 password');
-    expect(ws.send).not.toHaveBeenCalled();
+    expect(sentInputs(ws)).toHaveLength(0);
   });
 
   it('Use suggestion replaces the composer text without sending', async () => {
@@ -246,7 +252,7 @@ describe('ChatRoute — message hooks', () => {
     fireEvent.click(screen.getByTestId('hook-use-suggestion-hook_b'));
     expect(screen.queryByTestId('hook-block-card')).toBeNull();
     expect(screen.getByTestId('composer-input')).toHaveValue('my [redacted] password');
-    expect(ws.send).not.toHaveBeenCalled();
+    expect(sentInputs(ws)).toHaveLength(0);
   });
 
   it('Send anyway sends the original text and skips a second check', async () => {
@@ -269,10 +275,10 @@ describe('ChatRoute — message hooks', () => {
     typeAndSend('my hunter2 password');
     await screen.findByTestId('hook-block-card');
     fireEvent.click(screen.getByTestId('hook-block-send-anyway'));
-    await waitFor(() => expect(ws.send).toHaveBeenCalled());
+    await waitFor(() => expect(sentInputs(ws)).not.toHaveLength(0));
     expect(vi.mocked(api.checkHooks)).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('hook-block-card')).toBeNull();
-    const sent = ws.send.mock.calls[0]?.[0] as { message?: string };
+    const sent = sentInputs(ws)[0]?.[0] as { message?: string };
     expect(sent.message).toBe('my hunter2 password');
   });
 
@@ -293,7 +299,7 @@ describe('ChatRoute — message hooks', () => {
     const ws = { send: vi.fn(), requestHistory: vi.fn() };
     renderChat(ws);
     typeAndSend('hello');
-    await waitFor(() => expect(ws.send).toHaveBeenCalled());
+    await waitFor(() => expect(sentInputs(ws)).not.toHaveLength(0));
     expect(screen.queryByTestId('hook-block-card')).toBeNull();
     fireEvent.click(await screen.findByTestId('msg-hook-advise-toggle'));
     expect(screen.getByTestId('msg-hook-advise-body')).toHaveTextContent('Hook failed');
@@ -309,7 +315,7 @@ describe('ChatRoute — message hooks', () => {
     const ws = { send: vi.fn(), requestHistory: vi.fn() };
     renderChat(ws);
     typeAndSend('hello');
-    await waitFor(() => expect(ws.send).toHaveBeenCalled());
+    await waitFor(() => expect(sentInputs(ws)).not.toHaveLength(0));
     expect(screen.queryByTestId('hook-block-card')).toBeNull();
     expect(await screen.findByTestId('msg-hook-advise')).toHaveTextContent('slow hook');
   });

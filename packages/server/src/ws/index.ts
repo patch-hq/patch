@@ -9,7 +9,7 @@ import { HostPresence } from './host-presence.js';
 import { HostReports } from './host-reports.js';
 import { authenticate } from './hello.js';
 import { ChatHistory } from './history.js';
-import { LiveCalls } from './live-calls.js';
+import { CallRelay } from './call-relay.js';
 import { fanOutStoreChanges } from './store-fanout.js';
 import { SurfaceFrames } from './surface-frames/index.js';
 import { TerminalRoutes } from './terminal-routes.js';
@@ -36,7 +36,14 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const { logger, registry, presence, hostLink, chatRegistry } = deps;
 
   const reports = new HostReports({ registry, hostLink, connections });
-  const calls = new LiveCalls({ logger, hostLink, chatRegistry, connections });
+  const calls = new CallRelay({
+    logger,
+    sendToAll: (event) => connections.sendToAll(event),
+    sendToKinds: (kinds, event) => connections.sendToKinds(kinds, event),
+    onMissed: (record) => deps.onCallMissed?.(record),
+    sendToHost: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
+    hostOfChat: (chatId) => chatRegistry.get(chatId)?.hostId,
+  });
   const terminals = new TerminalRoutes({ connections, lossWindowMs: deps.terminalLossWindowMs });
   const history = new ChatHistory({
     chatRegistry,
@@ -56,7 +63,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     chatRegistry,
     connections,
     reports,
-    calls,
     terminals,
     history,
     chatState,
@@ -100,7 +106,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     reports,
     terminals,
     calls,
-    onCallResponse: deps.onCallResponse,
   });
 
   const hostHello = new HostHello({
@@ -120,6 +125,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
         connections,
         presence,
         tooOld,
+        calls,
         surfaceFrames,
         helloTimeoutMs: deps.helloTimeoutMs,
         surfaceKeepalive: deps.surfaceKeepalive,

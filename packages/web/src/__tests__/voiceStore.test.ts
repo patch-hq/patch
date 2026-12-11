@@ -4,6 +4,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { useVoiceStore } from '../stores/voiceStore.js';
+import { seedCall } from './helpers/calls.js';
 
 afterEach(() => {
   useVoiceStore.setState({ call: null, note: null });
@@ -16,7 +17,7 @@ describe('voiceStore call transcript/level setters', () => {
   });
 
   it('setCallTranscript updates the live transcript of an active call', () => {
-    useVoiceStore.getState().startCall('chat-1');
+    seedCall('chat-1');
     useVoiceStore.getState().setCallTranscript('partial words');
     expect(useVoiceStore.getState().call?.transcript).toBe('partial words');
   });
@@ -27,7 +28,7 @@ describe('voiceStore call transcript/level setters', () => {
   });
 
   it('setCallLevel updates the waveform level of an active call', () => {
-    useVoiceStore.getState().startCall('chat-1');
+    seedCall('chat-1');
     useVoiceStore.getState().setCallLevel(0.42);
     expect(useVoiceStore.getState().call?.level).toBe(0.42);
   });
@@ -44,8 +45,7 @@ describe('voiceStore note-setter no-ops when there is no active note', () => {
 });
 
 describe('voiceStore call-setter no-ops when there is no active call', () => {
-  it('setCallChat/setCallMuted are no-ops with no call', () => {
-    useVoiceStore.getState().setCallChat('chat-2');
+  it('setCallMuted is a no-op with no call', () => {
     useVoiceStore.getState().setCallMuted(true);
     expect(useVoiceStore.getState().call).toBeNull();
   });

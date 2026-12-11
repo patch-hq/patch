@@ -1,4 +1,4 @@
-import type { AuthOkEvent, WireEvent } from '@patch/wire';
+import type { AuthOkEvent, CallRecord, WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { Daemon } from '../chatRunner.js';
 import type { FolderRegistry } from '../folders.js';
@@ -19,7 +19,7 @@ export interface GreetingServices {
   folderRegistry: Pick<FolderRegistry, 'snapshot'>;
   hostStateStore: Pick<HostStateStore, 'update'>;
   claudeSettingsSnapshot: () => { settingsJson: string; memories: unknown[] };
-  liveCalls: () => unknown[];
+  calls: () => CallRecord[];
   warmModelCatalog: (when: string) => void;
   secretsStore: Pick<SecretsStore, 'list'>;
   recordImports: RecordImport[];
@@ -90,7 +90,7 @@ export class LinkGreeting {
     send({ type: 'folders.list', hostId, ...folders, chatIds: s.daemon.allChatIds() });
     send({ type: 'claude_settings.list', hostId, ...s.claudeSettingsSnapshot() } as WireEvent);
     // Replaces the server's view of calls held here.
-    send({ type: 'voice.calls', hostId, calls: s.liveCalls() } as WireEvent);
+    send({ type: 'call.set', hostId, records: s.calls() });
     // A host that has not yet had its first account sync has nothing to read the catalogue with.
     if (this.#snapshotApplied) s.warmModelCatalog('connect');
     send({ type: 'secrets.list', secrets: s.secretsStore.list() });

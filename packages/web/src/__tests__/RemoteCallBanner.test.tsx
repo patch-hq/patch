@@ -1,35 +1,31 @@
 // Call handoff, web side (spec/07 § A call can move between devices): a call
-// live on another surface shows as a banner with Switch here; switching opens
-// this surface's call with takeOver; the banner follows the host's events.
+// held by another surface shows as a banner with Switch here and End call, and
+// follows the host's records.
 
-import { callEnds } from '../lib/callEnds.js';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { setActiveWs } from '../api/ws.js';
-import { __setAudioOpenerForTests } from '../lib/voiceController.js';
+import { callCommands } from '../lib/callCommands.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { clearCalls, reviseCall, seedCall, signInAsSelf } from './helpers/calls.js';
 
-const remote = {
-  sessionId: 's1',
-  surfaceId: 'phone',
-  surfaceKind: 'mobile',
-  chatId: 'c1',
-  startedAt: 1,
-};
+const onPhone = { surfaceId: 'phone', surfaceKind: 'mobile' };
 
 describe('RemoteCallBanner', () => {
   beforeEach(() => {
-    useVoiceStore.setState({ call: null, remoteCalls: {}, session: null });
-    __setAudioOpenerForTests(null);
+    clearCalls();
+    signInAsSelf();
+  });
+  afterEach(() => {
+    clearCalls();
+    vi.restoreAllMocks();
   });
 
   it('is hidden with no remote call, and shows device and chat when there is one', () => {
     render(<RemoteCallBanner />);
     expect(screen.queryByTestId('remote-call')).toBeNull();
-    act(() => useVoiceStore.getState().setRemoteCall(remote, true));
+    act(() => void seedCall('c1', onPhone));
     expect(screen.getByTestId('remote-call').textContent).toContain('your phone');
     expect(screen.getByTestId('remote-call').textContent).toContain('New chat');
   });
@@ -44,13 +40,12 @@ describe('RemoteCallBanner', () => {
       },
     });
     render(<RemoteCallBanner />);
-    act(() => useVoiceStore.getState().setRemoteCall(remote, true));
+    let first!: ReturnType<typeof seedCall>;
+    act(() => void (first = seedCall('c1', onPhone)));
     expect(screen.getByTestId('remote-call').textContent).toContain('Fix the boiler');
     act(() => {
-      useVoiceStore.getState().setRemoteCall(remote, false);
-      useVoiceStore
-        .getState()
-        .setRemoteCall({ ...remote, chatId: SPECIAL_THREAD_IDS.manager }, true);
+      reviseCall(first, { state: 'ended' });
+      seedCall(SPECIAL_THREAD_IDS.manager, onPhone);
     });
     expect(screen.getByTestId('remote-call').textContent).toContain('· Manager');
     useChatStore.setState({ chats });
@@ -58,47 +53,41 @@ describe('RemoteCallBanner', () => {
 
   it('disappears when the other call ends', () => {
     render(<RemoteCallBanner />);
-    act(() => useVoiceStore.getState().setRemoteCall(remote, true));
-    act(() => useVoiceStore.getState().setRemoteCall(remote, false));
+    const record = seedCall('c1', onPhone);
+    act(() => void reviseCall(record, { state: 'ended' }));
     expect(screen.queryByTestId('remote-call')).toBeNull();
   });
 
-  it('is hidden while this surface is on its own call', () => {
+  it('is hidden for a call that is only ringing', () => {
     render(<RemoteCallBanner />);
-    act(() => {
-      useVoiceStore.getState().setRemoteCall(remote, true);
-      useVoiceStore.getState().startCall('c1');
-    });
-    expect(screen.queryByTestId('remote-call')).toBeNull();
-  });
-
-  it("End call asks the host to end that chat's call", () => {
-    const send = vi.fn();
-    setActiveWs({ send } as never);
-    render(<RemoteCallBanner />);
-    act(() => useVoiceStore.getState().setRemoteCall(remote, true));
-    fireEvent.click(screen.getByTestId('remote-call-end'));
-    expect(send).toHaveBeenCalledWith({
-      type: 'voice.end_call_request',
-      chatId: 'c1',
-      sessionId: 's1',
-      requestId: 'end-s1',
-    });
-    callEnds.reset();
-    setActiveWs(null);
-  });
-
-  it('Switch here opens a call on that chat with takeOver', async () => {
-    const opener = vi.fn().mockResolvedValue({ end: vi.fn(), sessionId: 'x', chatId: 'c1' });
-    __setAudioOpenerForTests(opener);
-    useChatStore.setState({ chats: {} });
-    render(<RemoteCallBanner />);
-    act(() => useVoiceStore.getState().setRemoteCall(remote, true));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('remote-call-switch'));
-    });
-    expect(opener).toHaveBeenCalledWith(
-      expect.objectContaining({ chatId: 'c1', role: 'voice-call', takeOver: true }),
+    act(
+      () =>
+        void seedCall('c1', { ...onPhone, state: 'ringing', surfaceId: null, surfaceKind: null }),
     );
+    expect(screen.queryByTestId('remote-call')).toBeNull();
+  });
+
+  it('is hidden while this surface holds the call', () => {
+    render(<RemoteCallBanner />);
+    act(() => void seedCall('c1'));
+    expect(screen.queryByTestId('remote-call')).toBeNull();
+  });
+
+  it('End call asks the host to end that call', () => {
+    const request = vi.spyOn(callCommands, 'request').mockImplementation(() => {});
+    render(<RemoteCallBanner />);
+    let record!: ReturnType<typeof seedCall>;
+    act(() => void (record = seedCall('c1', onPhone)));
+    fireEvent.click(screen.getByTestId('remote-call-end'));
+    expect(request).toHaveBeenCalledWith({ op: 'end', callId: record.callId });
+  });
+
+  it('Switch here asks the host to move the call here', () => {
+    const request = vi.spyOn(callCommands, 'request').mockImplementation(() => {});
+    render(<RemoteCallBanner />);
+    let record!: ReturnType<typeof seedCall>;
+    act(() => void (record = seedCall('c1', onPhone)));
+    fireEvent.click(screen.getByTestId('remote-call-switch'));
+    expect(request).toHaveBeenCalledWith({ op: 'move', callId: record.callId });
   });
 });

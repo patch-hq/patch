@@ -1,12 +1,13 @@
 // A call moving between devices (spec/07 § A call can move between devices):
-// the host announces each live `call` session, and a session opened with
-// `takeOver` closes the chat's other call sessions first.
+// the host keeps each call as a record, and a session opened with `takeOver`
+// moves the chat's call to the new surface and closes the old session.
 
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { createHmac } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
+import { makeCalls } from './helpers/calls.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createWhisper } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
@@ -33,14 +34,6 @@ function mintToken(c: { surfaceId: string; sessionId: string; chatId: string }):
   return `${claims}.${sig}`;
 }
 
-interface CallInfo {
-  sessionId: string;
-  surfaceId: string;
-  surfaceKind: string;
-  chatId: string;
-  active: boolean;
-}
-
 /** The user ending the call: the surface says so, then closes. A bare close is a drop. */
 const hangUp = (ws: WebSocket): void => {
   ws.send(encodeAudio({ type: 'audio.session_end' }));
@@ -53,7 +46,9 @@ afterEach(async () => {
   server = undefined;
 });
 
-async function start(calls: CallInfo[]): Promise<AudioServerHandle & { port: number }> {
+type Calls = ReturnType<typeof makeCalls>;
+
+async function start(calls: Calls): Promise<AudioServerHandle & { port: number }> {
   const handle = await startAudioServer({
     host: '127.0.0.1',
     port: 0,
@@ -64,9 +59,10 @@ async function start(calls: CallInfo[]): Promise<AudioServerHandle & { port: num
     makeVad: () => new MockVad(),
     submitUserTurn: async () => 'ok',
     chatExists: () => true,
-    onCallSession: (info) => calls.push(info),
+    calls: calls.calls,
     ...fakeVoiceAgent(),
   });
+  calls.attach(handle);
   server = Object.assign(handle, { port: handle.address().port });
   return server;
 }
@@ -109,8 +105,8 @@ async function openCall(
 }
 
 describe('call handoff', () => {
-  test('announces a call opening and closing', async () => {
-    const calls: CallInfo[] = [];
+  test('a call is recorded as it opens and ends', async () => {
+    const calls = makeCalls();
     const s = await start(calls);
     const a = await openCall(s.port, {
       sessionId: 's1',
@@ -119,16 +115,17 @@ describe('call handoff', () => {
       kind: 'mobile',
     });
     await wait(60);
-    expect(calls).toMatchObject([
-      { sessionId: 's1', surfaceId: 'phone', surfaceKind: 'mobile', chatId: 'c1', active: true },
+    expect(calls.calls.snapshot()).toMatchObject([
+      { kind: 'agent', surfaceId: 'phone', surfaceKind: 'mobile', chatId: 'c1', sessionId: 's1' },
     ]);
     hangUp(a.ws);
     await wait(60);
-    expect(calls.map((c) => c.active)).toEqual([true, false]);
+    expect(calls.calls.snapshot()).toEqual([]);
+    expect(calls.records.at(-1)).toMatchObject({ state: 'ended', endReason: 'surface_finished' });
   });
 
-  test('an attempt to resume a call the host no longer holds ends the call: no new session is opened', async () => {
-    const calls: CallInfo[] = [];
+  test('an attempt to resume a call that is over ends the dial: no new session is opened', async () => {
+    const calls = makeCalls();
     const s = await start(calls);
     const first = await openCall(s.port, {
       sessionId: 's1',
@@ -147,37 +144,11 @@ describe('call handoff', () => {
       resumes: 's1',
     });
     expect(await again.closed).toBe('ended_by_agent');
-    await wait(60);
-    expect(calls.map((c) => `${c.sessionId}:${c.active}`)).toEqual(['s1:true', 's1:false']);
+    expect(s.sessionById('s2')).toBeUndefined();
   });
 
-  test('liveCalls lists exactly the calls announced open, for the reconnect snapshot', async () => {
-    const calls: CallInfo[] = [];
-    const s = await start(calls);
-    expect(s.liveCalls()).toEqual([]);
-    const a = await openCall(s.port, {
-      sessionId: 's1',
-      surfaceId: 'phone',
-      chatId: 'c1',
-      kind: 'mobile',
-    });
-    await wait(60);
-    expect(s.liveCalls()).toEqual([
-      {
-        sessionId: 's1',
-        surfaceId: 'phone',
-        surfaceKind: 'mobile',
-        chatId: 'c1',
-        startedAt: expect.any(Number),
-      },
-    ]);
-    hangUp(a.ws);
-    await wait(60);
-    expect(s.liveCalls()).toEqual([]);
-  });
-
-  test("takeOver closes the chat's other call as transferred, and only that one", async () => {
-    const calls: CallInfo[] = [];
+  test("takeOver moves the chat's call to the new surface and closes the old session as transferred", async () => {
+    const calls = makeCalls();
     const s = await start(calls);
     const phone = await openCall(s.port, {
       sessionId: 's1',
@@ -187,6 +158,7 @@ describe('call handoff', () => {
     });
     const other = await openCall(s.port, { sessionId: 's3', surfaceId: 'tablet', chatId: 'c2' });
     await wait(60);
+    const callId = calls.calls.snapshot().find((r) => r.chatId === 'c1')!.callId;
     const web = await openCall(s.port, {
       sessionId: 's2',
       surfaceId: 'web',
@@ -197,13 +169,12 @@ describe('call handoff', () => {
     await wait(60);
     expect(other.ws.readyState).toBe(WebSocket.OPEN);
     expect(web.ws.readyState).toBe(WebSocket.OPEN);
-    expect(calls.filter((c) => c.chatId === 'c1').map((c) => `${c.surfaceId}:${c.active}`)).toEqual(
-      ['phone:true', 'phone:false', 'web:true'],
-    );
+    expect(calls.calls.get(callId)).toMatchObject({ surfaceId: 'web', sessionId: 's2' });
+    expect(calls.calls.snapshot().filter((r) => r.chatId === 'c1')).toHaveLength(1);
   });
 
   test("endOpenCall with no goodbye hangs up the chat's call from elsewhere, and only that one", async () => {
-    const calls: CallInfo[] = [];
+    const calls = makeCalls();
     const s = await start(calls);
     const phone = await openCall(s.port, {
       sessionId: 's1',
@@ -217,12 +188,12 @@ describe('call handoff', () => {
     expect(await phone.closed).toBe('ended_by_agent');
     await wait(60);
     expect(other.ws.readyState).toBe(WebSocket.OPEN);
-    expect(calls.filter((c) => c.chatId === 'c1').map((c) => c.active)).toEqual([true, false]);
+    expect(calls.calls.snapshot().map((r) => r.chatId)).toEqual(['c2']);
     expect(await s.endOpenCall('c1')).toBe(false);
   });
 
   test('without takeOver a second call on the chat leaves the first alone', async () => {
-    const calls: CallInfo[] = [];
+    const calls = makeCalls();
     const s = await start(calls);
     const phone = await openCall(s.port, {
       sessionId: 's1',

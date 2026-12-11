@@ -65,6 +65,8 @@ export type ChatEventEntry = FlatEntry & {
   hookAdvise?: { hookId: string; hookName: string; analysis?: string }[];
   /** The files an outgoing turn was sent with, as the local copies the user picked, so it shows before any upload lands. */
   localAttachments?: LocalAttachment[];
+  /** A pre-send hook check is running: the turn is stored but not yet sent. */
+  held?: boolean;
 };
 
 /** Everything the store holds for one chat, taken by `removeChat` so a refused delete can put it all back. */

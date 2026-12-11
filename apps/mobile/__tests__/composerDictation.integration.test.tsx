@@ -23,7 +23,7 @@ import { findHost, byLabel, byType, renderRN, actAsync, flush } from './testUtil
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 const voiceTranscribeMock = vi.fn(async (_uri: string) => ({
@@ -100,7 +100,7 @@ beforeEach(() => {
   });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {

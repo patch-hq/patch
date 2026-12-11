@@ -1,0 +1,31 @@
+{
+  "name": "@patch/outbox",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The outbox: every user turn is stored before it is sent, uploaded, sent in order per chat and removed when the host acknowledges it. Shared by the web and mobile surfaces.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "clean": "rm -rf dist *.tsbuildinfo",
+    "lint": "eslint src test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@patch/wire": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.9"
+  }
+}

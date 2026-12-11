@@ -51,20 +51,20 @@ import { useFolderStore } from '../stores/folderStore';
 import { useHostRefusalStore } from '../stores/hostRefusalStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { usePresenceStore } from '../stores/presenceStore';
-import { useVoiceStore } from '../stores/voiceStore';
 import { useSignInStore } from '../stores/signInStore';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore';
 import { useTerminalStore } from '../stores/terminalStore';
 import { speakInterrupt } from '../lib/speakInterrupt';
 import { useUiStore } from '../stores/uiStore';
-import { deliveryTracker } from '../lib/deliveryTracker';
+import { observeDelivery, outbox } from '../lib/outbox';
 import { useComposerDraftStore } from '../lib/composerDraft';
 import { useNewChatDraftStore } from '../stores/newChatDraftStore';
 import { useTasksStore } from '../stores/tasksStore';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker';
-import { callEnds } from '../lib/callEnds';
-import { forgetCallSession } from '../lib/callRecord';
+import { callCommands } from '../lib/callCommands';
+import { callSurface } from '../lib/callSurface';
+import { playCallSound } from '../lib/callSounds';
 import { mobileBuildInfo } from '../lib/buildInfo';
 import { refreshRoster } from '../lib/rosterRefresh';
 import { wsUrl } from '../config';
@@ -271,11 +271,8 @@ export class PatchWs {
     // The WS is the only channel that carries host presence — once it is
     // gone we no longer know the host's state (spec/12 § connection model).
     usePresenceStore.getState().setHost('unknown');
-    // App teardown — drop all delivery timers so nothing leaks. (A transient
-    // socket-level close does NOT reset; pending inputs survive for redelivery.)
-    deliveryTracker.reset();
     permissionDeliveryTracker.reset();
-    callEnds.reset();
+    callCommands.reset();
   }
 
   send(event: WireEvent): void {
@@ -840,9 +837,9 @@ export class PatchWs {
       // buffer is gone across a restart, so redeliver every still-pending input
       // now that the link is back (same localId; the host dedups). Same for
       // permission/question responses — see permissionDeliveryTracker.ts.
-      deliveryTracker.onReconnect();
+      outbox.reconnected();
       permissionDeliveryTracker.onReconnect();
-      callEnds.onReconnect();
+      callCommands.onReconnect();
       if (this.currentAppState === 'active') this.startHeartbeat();
       // spec/05 § Speech engines — what this phone can run for a direct call.
       (this.speechEngines ??= createSpeechEngineReporter({
@@ -875,9 +872,9 @@ export class PatchWs {
       // The host is back — redeliver pending inputs so queued-while-offline
       // turns land promptly and any lost to a flush-time flap heals (idempotent;
       // the host dedups). spec/12.
-      deliveryTracker.onReconnect();
+      outbox.reconnected();
       permissionDeliveryTracker.onReconnect();
-      callEnds.onReconnect();
+      callCommands.onReconnect();
       return;
     }
     if (event.type === 'host.offline') {
@@ -1086,34 +1083,14 @@ export class PatchWs {
       handlePhoneControl(event.command);
       return;
     }
-    // spec/07 § A call can move between devices — a call live on another
-    // surface is offered for switching here. This surface's own call is not.
-    // The server's whole set of live calls (greeting, a host reconnecting or
-    // going offline): replace the list, so a call whose end was missed goes.
-    if (event.type === 'voice.call_ended') {
-      callEnds.answered(event.requestId);
-      forgetCallSession(event.sessionId);
+    // spec/07 § A call is a record: every call as its host last said, and each change
+    // as it happens. This phone's own call is the one it holds the line of.
+    if (event.type === 'call.set' || event.type === 'call.record') {
+      if (callSurface.apply(event).lostCall) void playCallSound('ended');
       return;
     }
-    if (event.type === 'voice.calls') {
-      const self = usePresenceStore.getState().surfaceId;
-      useVoiceStore.getState().setRemoteCalls(event.calls.filter((c) => c.surfaceId !== self));
-      return;
-    }
-    if (event.type === 'voice.call') {
-      if (event.surfaceId === usePresenceStore.getState().surfaceId) return;
-      const { type: _type, active, ...call } = event;
-      useVoiceStore.getState().setRemoteCall(call, active);
-      return;
-    }
-    if (event.type === 'chat.call_request') {
-      useVoiceStore.getState().setIncoming({
-        callId: event.callId,
-        chatId: event.chatId,
-        message: event.message,
-        receivedAt: Date.now(),
-        ...(event.autoAnswer === true ? { autoAnswer: true } : {}),
-      });
+    if (event.type === 'call.ack') {
+      callCommands.acked(event.requestId);
       return;
     }
     // spec/09 § Reaching the user — under `auto-notify` a call is spoken aloud
@@ -1122,25 +1099,16 @@ export class PatchWs {
       speakInterrupt(event.callId, event.chatId, event.message);
       return;
     }
-    if (event.type === 'chat.call_winner' || event.type === 'chat.call_timeout') {
-      const incoming = useVoiceStore.getState().incomingCall;
-      if (incoming && incoming.callId === event.callId) {
-        useVoiceStore.getState().setIncoming(null);
-      }
-      return;
-    }
     // spec/12 § Guaranteed input delivery — retire the pending mark on any event
     // that confirms an outgoing input was received (ack / queued / running /
     // reply / error). Runs for chat.input_ack too, which applyEvent ignores.
-    // Stays SYNCHRONOUS: the tracker's timers are keyed to when the event
-    // actually arrived, not to when the store next commits.
     if (event.type === 'chat.error' && event.chatId === 'pending-spawn') {
       // A host refusing a Settings edit (invalid settings.json, a memory it
       // does not hold) — addressed to no chat. Recorded for the editor that
       // sent it; still flows on to the store as before.
       useHostRefusalStore.getState().note(event.error.code, event.error.message);
     }
-    deliveryTracker.observe(event);
+    observeDelivery(event);
     // Delivered, whatever the outcome — including a request the host
     // itself denied as expired. See permissionDeliveryTracker.ts.
     if (event.type === 'chat.permission_response') {

@@ -706,8 +706,9 @@ describe('cloud engines', () => {
         return undefined as T;
       },
       chatId: 'c1',
+      callId: 'call-1',
     });
-    expect(posts).toEqual([['/api/voice/direct/start', { chatId: 'c1' }]]);
+    expect(posts).toEqual([['/api/voice/direct/start', { chatId: 'c1', callId: 'call-1' }]]);
   });
 
   it('a request the host has no price for leaves the cost as what is known, marked an estimate', async () => {

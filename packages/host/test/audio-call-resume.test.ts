@@ -11,6 +11,8 @@ import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
+import { makeCalls } from './helpers/calls.js';
+import type { CallRecord } from '@patch/wire';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createWhisper } from '../src/audio/whisper.js';
@@ -72,7 +74,7 @@ interface Device {
 
 let server: (AudioServerHandle & { port: number }) | undefined;
 let geminis: FakeGemini[] = [];
-let announced: Array<{ sessionId: string; active: boolean }> = [];
+let calls = makeCalls();
 let ended: string[] = [];
 let switched: string[] = [];
 
@@ -87,9 +89,9 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function start(): Promise<void> {
+async function start(restored?: CallRecord[]): Promise<void> {
   geminis = [];
-  announced = [];
+  calls = makeCalls(restored === undefined ? {} : { saved: restored });
   ended = [];
   switched = [];
   const agent = fakeVoiceAgent();
@@ -110,15 +112,16 @@ async function start(): Promise<void> {
       geminis.push(g);
       return g;
     } as unknown as new (url: string) => WsSocket,
-    onCallSession: (info) => announced.push(info),
+    calls: calls.calls,
     onCallEnded: (info) => ended.push(info.init.sessionId),
     onCallSwitched: (chatId) => switched.push(chatId),
   });
+  calls.attach(handle);
   server = Object.assign(handle, { port: handle.address().port });
 }
 
 /** Dial as the phone does; `resumes` names the session a redial wants back. */
-async function dial(sessionId: string, resumes?: string): Promise<Device> {
+async function dial(sessionId: string, resumes?: string, callId?: string): Promise<Device> {
   const ws = new WebSocket(`ws://127.0.0.1:${server!.port}/audio/${sessionId}`);
   const device: Device = { ws, frames: [], closed: false };
   ws.on('message', (data, isBinary) => {
@@ -144,9 +147,10 @@ async function dial(sessionId: string, resumes?: string): Promise<Device> {
       token: mintToken(sessionId),
       mode: 'call',
       ...(resumes !== undefined ? { resumes } : {}),
+      ...(callId !== undefined ? { callId } : {}),
     }),
   );
-  await io(() => device.frames.length > 0);
+  await io(() => device.frames.length > 0 || device.closed);
   return device;
 }
 
@@ -167,9 +171,9 @@ describe('a dropped call is held and resumed', () => {
       expect(geminis).toHaveLength(1);
       await stall(first, silenceMs);
 
-      // Held, not ended: still the same call, nothing announced as over.
+      // Held, not ended: still the same call, its line lost.
       expect(server!.sessionById('s1')).toBeDefined();
-      expect(announced.map((c) => c.active)).toEqual([true]);
+      expect(calls.calls.snapshot()).toMatchObject([{ state: 'lost', sessionId: 's1' }]);
       expect(ended).toEqual([]);
 
       // An answer arrives while the line is down: it waits, it is not said to nobody.
@@ -183,11 +187,12 @@ describe('a dropped call is held and resumed', () => {
       // The same provider conversation: no new Gemini socket, no new start context.
       expect(geminis).toHaveLength(1);
       expect(geminis[0]!.sent.filter((s) => s.includes('"setup"'))).toHaveLength(1);
-      // The device is told the line is back by a turn state, and the call was never re-announced.
+      // The device is told the line is back by a turn state, and it is the same call.
       expect(second.frames.some((f) => f.type === 'audio.state' && f.sessionId === 's1')).toBe(
         true,
       );
-      expect(announced.map((c) => c.active)).toEqual([true]);
+      expect(calls.calls.snapshot()).toMatchObject([{ state: 'live', sessionId: 's1' }]);
+      expect(new Set(calls.records.map((r) => r.callId)).size).toBe(1);
       // The answer owed is delivered now the line is back.
       await io(() => geminis[0]!.said('milk added'));
       expect(geminis[0]!.said('milk added')).toBe(true);
@@ -209,7 +214,7 @@ describe('a dropped call is held and resumed', () => {
     await vi.advanceTimersByTimeAsync(CALL_RESUME_WINDOW_MS);
     expect(server!.sessionById('s1')).toBeUndefined();
     expect(ended).toEqual(['s1']);
-    expect(announced.map((c) => c.active)).toEqual([true, false]);
+    expect(calls.records.at(-1)).toMatchObject({ state: 'ended', endReason: 'line_lost' });
 
     const ws = new WebSocket(`ws://127.0.0.1:${server!.port}/audio/s2`);
     let reason: string | null = null;
@@ -234,18 +239,58 @@ describe('a dropped call is held and resumed', () => {
     await io(() => reason !== null);
     expect(reason).toBe('ended_by_agent');
     expect(geminis).toHaveLength(1);
-    expect(announced.map((c) => c.active)).toEqual([true, false]);
+    expect(calls.calls.snapshot()).toEqual([]);
   });
 
-  test('a redial naming a session this host never held (it restarted) opens a new call and the chat is told once', async () => {
-    await start();
-    const device = await dial('s2', 'held-before-the-restart');
+  test('after a restart the saved call is lost, a redial by its id opens a new session on it, and the chat is told once', async () => {
+    const saved: CallRecord = {
+      callId: 'call-1',
+      kind: 'agent',
+      chatId: 'c1',
+      state: 'live',
+      surfaceId: 'phone',
+      surfaceKind: 'mobile',
+      sessionId: 'before-restart',
+      startedAt: 1,
+      rev: 7,
+    };
+    await start([saved]);
+    calls.calls.restore();
+    expect(calls.calls.get('call-1')).toMatchObject({ state: 'lost', rev: 8 });
+    const device = await dial('s2', undefined, 'call-1');
     await io(() => geminis.length > 0 && switched.length > 0);
     expect(geminis).toHaveLength(1);
     expect(server!.sessionById('s2')).toBeDefined();
     expect(switched).toEqual(['c1']);
-    expect(announced.map((c) => [c.sessionId, c.active])).toEqual([['s2', true]]);
+    expect(calls.calls.get('call-1')).toMatchObject({ sessionId: 's2' });
     expect(device.closed).toBe(false);
+  });
+
+  test('after a restart the window running out ends the call as host_restarted', async () => {
+    await start([
+      {
+        callId: 'call-1',
+        kind: 'agent',
+        chatId: 'c1',
+        state: 'live',
+        surfaceId: 'phone',
+        surfaceKind: 'mobile',
+        sessionId: 'before-restart',
+        startedAt: 1,
+        rev: 7,
+      },
+    ]);
+    calls.calls.restore();
+    await vi.advanceTimersByTimeAsync(CALL_RESUME_WINDOW_MS);
+    expect(calls.records.at(-1)).toMatchObject({ state: 'ended', endReason: 'host_restarted' });
+  });
+
+  test('a redial naming a call this host never held is ended, not given a session', async () => {
+    await start();
+    const device = await dial('s2', undefined, 'never-existed');
+    await io(() => device.closed);
+    expect(device.closed).toBe(true);
+    expect(geminis).toHaveLength(0);
   });
 
   test('a device that dials a fresh call ends the one it left held, at once', async () => {
@@ -259,11 +304,10 @@ describe('a dropped call is held and resumed', () => {
     expect(server!.sessionById('s1')).toBeUndefined();
     expect(server!.sessionById('s2')).toBeDefined();
     expect(ended).toEqual(['s1']);
-    expect(announced.map((c) => [c.sessionId, c.active])).toEqual([
-      ['s1', true],
-      ['s1', false],
-      ['s2', true],
+    expect(calls.records.filter((r) => r.state === 'ended')).toMatchObject([
+      { endReason: 'replaced_by_new_dial' },
     ]);
+    expect(calls.calls.snapshot()).toMatchObject([{ sessionId: 's2' }]);
   });
 
   test('a second dial from a surface whose first call is still live ends the first before the new one opens', async () => {
@@ -282,11 +326,7 @@ describe('a dropped call is held and resumed', () => {
     expect(second.closed).toBe(false);
     expect(geminis).toHaveLength(2);
     // The first provider conversation was closed; the second is the only live one.
-    expect(announced.map((c) => [c.sessionId, c.active])).toEqual([
-      ['s1', true],
-      ['s1', false],
-      ['s2', true],
-    ]);
+    expect(calls.calls.snapshot()).toMatchObject([{ sessionId: 's2' }]);
   });
 
   test('the user ending the call ends it at once: it is not held', async () => {

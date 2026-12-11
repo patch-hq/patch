@@ -3,8 +3,8 @@ import { errorCopy, modelHasCapability, type AttachmentRef } from '@patch/wire';
 import { api } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
 import { branchPointsOf } from '../lib/branchPoints.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
-import type { OutgoingFile } from '../lib/sendQueue.js';
+import { sendMessage } from '../lib/outbox.js';
+import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { awaitForkAck } from '../stores/forkAck.js';
 import { useToolsStore } from '../stores/toolsStore.js';
@@ -135,18 +135,13 @@ export function useTurnActions(
         );
         return;
       }
-      const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       // Retry in place (spec/12): the retry names the turn it re-runs and the
       // host folds the result into that bubble as another attempt.
-      const disabledTools = useToolsStore.getState().disabledFor(chatId);
-      deliveryTracker.submit(
+      void sendMessage(
         chatId,
         entry.content ?? '',
-        localId,
-        entry.attachments,
-        (e) => ws.send(e),
-        disabledTools,
-        entry.seq,
+        (entry.attachments ?? []).map((ref) => ({ name: ref.name, kind: ref.kind, ref })),
+        { retryOfSeq: entry.seq },
       );
     },
     [ws, chatId, pushError, handleFork],

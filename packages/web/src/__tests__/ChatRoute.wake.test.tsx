@@ -17,7 +17,7 @@ import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import type { ChatRow } from '../stores/types.js';
 
@@ -81,7 +81,7 @@ describe('ChatRoute — pending self-wake bar', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 

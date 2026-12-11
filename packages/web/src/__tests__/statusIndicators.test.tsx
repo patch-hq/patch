@@ -7,6 +7,7 @@ import { callIndicatorLabel, useStatusIndicators } from '../lib/statusIndicators
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
+import { clearCalls, seedCall } from './helpers/calls.js';
 
 function Host(): null {
   useStatusIndicators();
@@ -103,19 +104,19 @@ describe('agent working indicator', () => {
     });
     render(<Host />);
     expect(setCall).toHaveBeenLastCalledWith(null);
-    act(() => useVoiceStore.getState().startCall('a', 'call'));
+    act(() => seedCall('a'));
     expect(icon()).toBe('/app/favicon-call.svg');
     expect(setCall).toHaveBeenLastCalledWith({ label: 'Connecting', chat: 'kitchen' });
     act(() => useVoiceStore.getState().setCallPhase('listening'));
     expect(setCall).toHaveBeenLastCalledWith({ label: 'On call', chat: 'kitchen' });
-    act(() => useVoiceStore.getState().endCall());
+    act(() => clearCalls());
     expect(icon()).toBe('/app/favicon-working.svg');
     expect(setCall).toHaveBeenLastCalledWith(null);
   });
 
   it('the menu bar’s End call hangs up the call this window holds', () => {
     render(<Host />);
-    act(() => useVoiceStore.getState().startCall('a', 'call'));
+    act(() => seedCall('a'));
     expect(endCall).not.toBeNull();
     act(() => endCall!());
     expect(useVoiceStore.getState().call).toBeNull();

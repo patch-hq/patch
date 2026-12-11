@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TtsBackendId, type HostTtsVoices } from '../src/tts.js';
 import {
-  agentWorkingLabel,
   changeDirectCall,
   directCallSteps,
   kokoroVoiceLabel,
@@ -195,13 +194,6 @@ describe('speakablePieces', () => {
   });
   it('an empty reply has nothing to say', () => {
     expect(speakablePieces('```\ncode\n```')).toEqual([]);
-  });
-});
-
-describe('agentWorkingLabel', () => {
-  it('counts minutes and seconds', () => {
-    expect(agentWorkingLabel(42_000)).toBe('Agent working · 0:42');
-    expect(agentWorkingLabel(125_400)).toBe('Agent working · 2:05');
   });
 });
 

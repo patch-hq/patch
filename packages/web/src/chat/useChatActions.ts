@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONTINUE_TEXT, errorCopy, queueRefusedCopy } from '@patch/wire';
 import type { PatchWs } from '../api/ws.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
-import { sendMessage } from '../lib/sendQueue.js';
+import { outbox, sendMessage } from '../lib/outbox.js';
 import { isLocalIdSettled, useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -215,7 +214,7 @@ export function useChatActions(
 
   const handleRetryDelivery = useCallback(
     (localId: string): void => {
-      deliveryTracker.retry(chatId, localId);
+      outbox.retry(chatId, localId);
     },
     [chatId],
   );
@@ -227,7 +226,7 @@ export function useChatActions(
       pushError(errorCopy.title('notConnected'));
       return;
     }
-    sendMessage(chatId, CONTINUE_TEXT, [], { send: (e) => ws.send(e) });
+    void sendMessage(chatId, CONTINUE_TEXT);
   }, [ws, chatId, pushError]);
 
   return {

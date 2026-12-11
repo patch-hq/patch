@@ -204,6 +204,8 @@ export interface ChatSummary {
    */
   continuedFrom?: string;
   continuedIn?: string;
+  /** The `localId` the spawning surface named; a repeat spawn naming it is answered with this chat. Server-owned. */
+  spawnLocalId?: string;
   /**
    * ms epoch the server saw the chat become archived / deleted (spec/04 § Chat
    * model). Stamped on a change it observed in a chat it already held and
@@ -303,6 +305,8 @@ export class ChatRegistry {
   private readonly chats = new Map<string, ChatSummary>();
   /** chatIds we've observed `chat.spawned` for. Gates `chat.state` admission. */
   private readonly spawnedSet = new Set<string>();
+  /** `spawnLocalId` → chatId, for the rows that carry one. */
+  private readonly spawnLocalIds = new Map<string, string>();
   /**
    * Hosts whose full chat list this mirror holds. Empty at server start: a
    * host re-announces every chat right after `auth.ok` and closes that burst
@@ -477,6 +481,7 @@ export class ChatRegistry {
     if (typeof chat?.chatId !== 'string' || chat.chatId === '') return false;
     this.chats.set(chat.chatId, chat);
     this.spawnedSet.add(chat.chatId);
+    if (chat.spawnLocalId !== undefined) this.spawnLocalIds.set(chat.spawnLocalId, chat.chatId);
     if ((chat.feedPos ?? 0) > this.feedCounter) this.feedCounter = chat.feedPos!;
     return true;
   }
@@ -804,6 +809,7 @@ export class ChatRegistry {
         // Server-owned links (spec/04 § Provider switches): a host never sends them.
         ...(existing?.continuedFrom !== undefined ? { continuedFrom: existing.continuedFrom } : {}),
         ...(existing?.continuedIn !== undefined ? { continuedIn: existing.continuedIn } : {}),
+        ...(existing?.spawnLocalId !== undefined ? { spawnLocalId: existing.spawnLocalId } : {}),
         // spec/04 § Model — a chat's model CAN change mid-chat, and `chat.state`
         // is how the change travels, so take the event's value when it carries
         // one. Absence means "unchanged" (an older host never sends the
@@ -1151,6 +1157,21 @@ export class ChatRegistry {
     return [this.stateEventOf(nextFresh), this.stateEventOf(nextOld)];
   }
 
+  /** The chat a spawn naming `localId` made, if it has been made. */
+  chatForSpawnLocalId(localId: string): ChatSummary | undefined {
+    const chatId = this.spawnLocalIds.get(localId);
+    return chatId === undefined ? undefined : this.chats.get(chatId);
+  }
+
+  /** Remember that `chatId` was spawned under `localId`. */
+  recordSpawnLocalId(chatId: string, localId: string): void {
+    const chat = this.chats.get(chatId);
+    if (!chat) throw new Error(`recordSpawnLocalId: unknown chat ${chatId}`);
+    this.chats.set(chatId, { ...chat, spawnLocalId: localId });
+    this.spawnLocalIds.set(localId, chatId);
+    this.markDirty();
+  }
+
   /**
    * The chat's host was replaced (spec/11 § Replacing a host). `hostId` is
    * otherwise fixed at `chat.spawned` for the chat's life, and it is what
@@ -1175,6 +1196,8 @@ export class ChatRegistry {
   /** Remove a chat row from the registry mirror. The host remains source of
    *  truth for the on-disk transcript. */
   remove(chatId: string): void {
+    const localId = this.chats.get(chatId)?.spawnLocalId;
+    if (localId !== undefined) this.spawnLocalIds.delete(localId);
     this.chats.delete(chatId);
     this.spawnedSet.delete(chatId);
     this.facts.delete(chatId);
