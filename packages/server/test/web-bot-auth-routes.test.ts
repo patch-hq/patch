@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +15,10 @@ describe('Web Bot Auth public routes', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-wba-'));
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   const mk = () =>
     build({
@@ -219,6 +222,11 @@ describe('Web Bot Auth public routes', () => {
       registry,
       hostLink: new InProcessHostLink(),
     });
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      return new Response('{}', { status: 200 });
+    });
     try {
       const unauthenticated = await app.inject({ method: 'GET', url: '/api/web-bot-auth' });
       expect(unauthenticated.statusCode).toBe(401);
@@ -229,10 +237,13 @@ describe('Web Bot Auth public routes', () => {
           authorization: `Bearer ${credential}`,
           host: 'internal:3000',
           'x-forwarded-host': 'patch.example',
-          'x-forwarded-proto': 'https',
         },
       });
       expect(response.statusCode).toBe(200);
+      // The proxy said nothing about the scheme: the directory is asked for at the public name.
+      expect(asked).toEqual([
+        'https://patch.example/.well-known/http-message-signatures-directory',
+      ]);
       expect(response.json()).toMatchObject({
         ready: true,
         origin: 'https://patch.example',
@@ -253,6 +264,18 @@ describe('Web Bot Auth public routes', () => {
       expect(localOnly.json()).toMatchObject({
         ready: false,
         issue: 'Web Bot Auth requires a publicly accessible HTTPS server',
+      });
+      expect(asked).toHaveLength(1);
+
+      vi.stubGlobal('fetch', async () => new Response('no', { status: 502 }));
+      const unreachable = await app.inject({
+        method: 'GET',
+        url: '/api/web-bot-auth',
+        headers: { authorization: `Bearer ${credential}`, host: 'patch.example' },
+      });
+      expect(unreachable.json()).toMatchObject({
+        ready: false,
+        issue: 'https://patch.example/.well-known/http-message-signatures-directory answered 502',
       });
     } finally {
       await app.close();

@@ -28,8 +28,8 @@ import { authed } from './http/authed.js';
 export const AGENT_PAGE_PATH = '/agent';
 export const WEB_BOT_AUTH_STATUS_PATH = '/api/web-bot-auth';
 
-function isPublicAuthority(protocol: string, authority: string): boolean {
-  if (protocol !== 'https' || authority.length === 0) return false;
+function isPublicAuthority(authority: string): boolean {
+  if (authority.length === 0) return false;
   let hostname: string;
   try {
     hostname = new URL(`https://${authority}`).hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -101,6 +101,21 @@ ${contact ? `<p>Operator contact: ${contact}</p>` : ''}
 </body>
 </html>
 `;
+}
+
+/**
+ * Whether a site could fetch this server's key directory at `https://<authority>`:
+ * null when it can, else why not. Asked of the public address itself, because
+ * the scheme a reverse proxy reports to the server is not a fact about it.
+ */
+async function directoryProblem(authority: string): Promise<string | null> {
+  const url = `https://${authority}${DIRECTORY_PATH}`;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'error' });
+    return res.ok ? null : `${url} answered ${res.status}`;
+  } catch (err) {
+    return `Cannot reach ${url}: ${(err as Error).message}`;
+  }
 }
 
 export function registerWebBotAuthRoutes(
@@ -188,16 +203,15 @@ export function registerWebBotAuthRoutes(
         .split(',')[0]
         ?.trim();
       const authority = forwardedHost || req.headers.host || '';
-      const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '')
-        .split(',')[0]
-        ?.trim();
-      const protocol = forwardedProto || (req.protocol === 'https' ? 'https' : 'http');
-      const origin = `${protocol}://${authority}`;
+      const publicHost = isPublicAuthority(authority);
+      const origin = `${publicHost ? 'https' : req.protocol}://${authority}`;
       const key = parseWebBotAuthKey(opts.keyB64());
-      const ready = isPublicAuthority(protocol, authority);
+      const issue = publicHost
+        ? await directoryProblem(authority)
+        : 'Web Bot Auth requires a publicly accessible HTTPS server';
       return reply.code(200).send({
-        ready,
-        issue: ready ? null : 'Web Bot Auth requires a publicly accessible HTTPS server',
+        ready: issue === null,
+        issue,
         origin,
         agentUrl: `${origin}${AGENT_PAGE_PATH}`,
         directoryUrl: `${origin}${DIRECTORY_PATH}`,
