@@ -643,7 +643,7 @@ describe('/chats/new', () => {
       </QueryClientProvider>,
     );
     openFolderPicker();
-    fireEvent.change(screen.getByTestId('new-chat-folder'), { target: { value: '~/x' } });
+    typeFolderPath('~/x');
     const image = new File(['png'], 'a.png', { type: 'image/png' });
     fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [image] } });
     await waitFor(() =>
