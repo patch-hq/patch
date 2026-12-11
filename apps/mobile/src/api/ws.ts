@@ -9,6 +9,7 @@
 import { helloFrame, verdictOfClose, verdictOfFrame } from '../lib/hello';
 import { holdRefusalWhileCheckingLink } from '../lib/credentialLink';
 import { renewCredential, SESSION_EXPIRED } from '../lib/renewCredential';
+import { signedOutReason } from '../lib/signedOutReason';
 import { handlePhoneControl } from '../lib/phoneControl';
 import { createSpeechEngineReporter, type SpeechEngineReporter } from '@patch/wire/direct-call';
 import { currentSpeechEngines } from '../lib/directCall';
@@ -834,7 +835,8 @@ export class PatchWs {
     useUiStore
       .getState()
       .pushError(clear ? errorCopy.title('signedOut') : errorCopy.title('notConnected'), {
-        detail: reason,
+        // The same words the pairing screen uses, not the server's code.
+        detail: (clear ? signedOutReason(reason) : null) ?? reason,
       });
   }
 
