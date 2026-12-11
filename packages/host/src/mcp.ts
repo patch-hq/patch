@@ -456,7 +456,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({ method: 'GET', path: '/internal/accounts' });
+      const res = await call(contract.accounts, {});
       return toolResult(res);
     },
   );
@@ -583,8 +583,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   // ---- screens (patch_list_screens / show_on_screen / update_screen / remove_from_screen) ----
   // A screen is a display set up in Settings. Patch keeps what each one shows;
   // a refusal comes back as the tool's error with the reason.
-  const screenCall = async (req: Record<string, unknown>) =>
-    toolResult(await uds<unknown>({ method: 'POST', path: '/internal/screens', body: req }));
+  const screenCall = async (body: RouteInput<typeof contract.screens>['body']) =>
+    toolResult(await call(contract.screens, { body }));
   const SCREEN_WHICH =
     'Which screen: its name or id (from patch_list_screens). Empty when there is only one.';
   const PAGE_WHICH =
@@ -898,16 +898,14 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ condition, then, remindEvery, checkInEvery }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/goal',
-        body: {
+      const res = await call(contract.goalSet, {
+        body: definedOnly({
           chatId: callerChatId,
           goal: condition,
-          ...(then !== undefined ? { then } : {}),
-          ...(remindEvery !== undefined ? { remindEvery } : {}),
-          ...(checkInEvery !== undefined ? { checkInEvery } : {}),
-        },
+          then,
+          remindEvery,
+          checkInEvery,
+        }),
       });
       return toolResult(res);
     },
@@ -925,11 +923,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const params = new URLSearchParams({ chatId: callerChatId });
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/goal?${params.toString()}`,
-      });
+      const res = await call(contract.goalGet, { query: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -952,9 +946,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ outcome, reason }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/goal/finish',
+      const res = await call(contract.goalFinish, {
         body: { chatId: callerChatId, verdict: outcome, reason },
       });
       return toolResult(res);
@@ -997,9 +989,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ verdict, argument, evidence }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/goal/appeal',
+      const res = await call(contract.goalAppeal, {
         body: { chatId: callerChatId, verdict, argument, evidence },
       });
       return toolResult(res);
@@ -1182,19 +1172,19 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ prompt, title, model, folder, account, disallowedTools, background }, extra) => {
-      const body: Record<string, unknown> = {
+      const toolUseId = extra._meta?.['claudecode/toolUseId'];
+      const body = definedOnly({
         chatId: callerChatId,
         prompt,
         wait: background !== true,
-      };
-      const callId = extra._meta?.['claudecode/toolUseId'];
-      if (typeof callId === 'string' && callId !== '') body['callId'] = callId;
-      if (title !== undefined) body['title'] = title;
-      if (model !== undefined) body['model'] = model;
-      if (folder !== undefined) body['folder'] = folder;
-      if (account !== undefined) body['account'] = account;
-      if (disallowedTools !== undefined) body['disallowedTools'] = disallowedTools;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/delegate', body });
+        callId: typeof toolUseId === 'string' && toolUseId !== '' ? toolUseId : undefined,
+        title,
+        model,
+        folder,
+        account,
+        disallowedTools,
+      });
+      const res = await call(contract.delegateStart, { body });
       return toolResult(res);
     },
   );
@@ -2377,8 +2367,8 @@ export async function runPatchToolsServerStdio(): Promise<void> {
   // starts, so a turn's child always begins from the current set.
   const toolPromptOverrides = parseToolPromptOverrides(
     await udsRequest<unknown>(hostSocketPath, {
-      method: 'GET',
-      path: '/internal/tool-prompts',
+      method: contract.toolPrompts.method,
+      path: contract.toolPrompts.path,
       localKey: currentKey(),
     }),
   );

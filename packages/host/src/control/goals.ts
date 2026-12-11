@@ -1,7 +1,15 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { z } from 'zod';
-import { ReminderEvery } from '@patch/wire';
 import type { Daemon } from '../chatRunner.js';
+import {
+  delegateList,
+  delegateSend,
+  delegateStart,
+  delegateStop,
+  goalAppeal,
+  goalFinish,
+  goalGet,
+  goalSet,
+} from './contract/index.js';
 import { parse, refuse, viaChat } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import type { RouteKit } from './kit.js';
@@ -11,80 +19,11 @@ export interface GoalsDeps extends Pick<CrossChatDeps, 'heldAccounts'> {
   daemon: Daemon;
 }
 
-/** The MCP child bakes `chatId` from PATCH_CHAT_ID, so a tool call only ever acts on its OWN chat. `goal: null` clears the goal, as a bare `/goal` does. */
-const GoalSetBody = z
-  .object({
-    chatId: z.string().min(1),
-    goal: z.string().min(1).nullable(),
-    then: z.array(z.string().min(1)).max(50).optional(),
-    remindEvery: ReminderEvery.nullable().optional(),
-    checkInEvery: ReminderEvery.nullable().optional(),
-  })
-  .strict();
-
-// The agent's claim for the goal judge to test, never a bare clear.
-const GoalFinishBody = z
-  .object({
-    chatId: z.string().min(1),
-    verdict: z.enum(['met', 'impossible']),
-    reason: z.string().min(1),
-  })
-  .strict();
-
-// The agent disputes the latest goal ruling; the judge checks the evidence and answers.
-const GoalAppealBody = z
-  .object({
-    chatId: z.string().min(1),
-    verdict: z.enum(['met', 'blocked', 'waiting', 'impossible']),
-    argument: z.string().min(1),
-    evidence: z
-      .array(
-        z
-          .object({
-            kind: z.enum(['skill_step', 'user_message', 'file', 'tool_result']),
-            where: z.string().min(1),
-            quote: z.string().min(1).optional(),
-          })
-          .strict(),
-      )
-      .min(1),
-  })
-  .strict();
-
-/** `chatId` is the parent: a delegate is always created under the chat that asked. */
-const DelegateStartBody = z
-  .object({
-    chatId: z.string().min(1),
-    prompt: z.string().min(1),
-    title: z.string().min(1).max(60).optional(),
-    model: z.string().min(1).optional(),
-    folder: z.string().min(1).optional(),
-    account: z.string().min(1).optional(),
-    disallowedTools: z.array(z.string().min(1)).optional(),
-    wait: z.boolean().optional(),
-    callId: z.string().min(1).optional(),
-  })
-  .strict();
-
-const DelegateSendBody = z
-  .object({
-    chatId: z.string().min(1),
-    id: z.string().min(1),
-    message: z.string().min(1),
-    wait: z.boolean().optional(),
-  })
-  .strict();
-
-const DelegateListQuery = z.object({ chatId: z.string().min(1) }).strict();
-
-const DelegateStopBody = z.object({ chatId: z.string().min(1), id: z.string().min(1) }).strict();
-
 export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDeps): void {
   const { daemon } = deps;
   const { limit } = kit;
 
-  app.post('/internal/goal', async (req) => {
-    const { chatId, goal, then, remindEvery, checkInEvery } = parse(GoalSetBody, req.body);
+  kit.route(app, goalSet, async ({ body: { chatId, goal, then, remindEvery, checkInEvery } }) => {
     await viaChat(() =>
       daemon.goals.setGoal(chatId, goal, {
         ...(then !== undefined ? { then } : {}),
@@ -96,14 +35,12 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
   });
 
   // The agent asks to end its goal as met/impossible; the goal judge must agree. A bare clear is not available here.
-  app.post('/internal/goal/finish', async (req) => {
-    const { chatId, verdict, reason } = parse(GoalFinishBody, req.body);
+  kit.route(app, goalFinish, async ({ body: { chatId, verdict, reason } }) => {
     const out = await viaChat(() => daemon.goals.claimOutcome(chatId, verdict, reason));
     return { ok: out.accepted, ...out };
   });
 
-  app.post('/internal/goal/appeal', async (req) => {
-    const { chatId, verdict, argument, evidence } = parse(GoalAppealBody, req.body);
+  kit.route(app, goalAppeal, async ({ body: { chatId, verdict, argument, evidence } }) => {
     const out = await viaChat(() =>
       daemon.goals.appealRuling(chatId, { verdict, argument, evidence }),
     );
@@ -111,8 +48,8 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
   });
 
   // This chat's goal and live progress, or its most recently finished one.
-  app.get<{ Querystring: { chatId?: string } }>('/internal/goal', async (req) => {
-    const chatId = req.query.chatId;
+  kit.route(app, goalGet, async ({ query }) => {
+    const chatId = query.chatId;
     if (chatId === undefined || chatId.length === 0) {
       throw refuse(400, 'invalid_input', 'chatId is required');
     }
@@ -139,11 +76,8 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
   };
 
   // Creates a durable subagent chat under the caller.
-  app.post('/internal/delegate', async (req, reply) => {
-    const { chatId, prompt, title, model, folder, account, disallowedTools, wait, callId } = parse(
-      DelegateStartBody,
-      req.body,
-    );
+  kit.route(app, delegateStart, async ({ body, reply }) => {
+    const { chatId, prompt, title, model, folder, account, disallowedTools, wait, callId } = body;
     if (daemon.delegates.isDelegate(chatId)) {
       throw refuse(
         403,
@@ -172,9 +106,7 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
   });
 
   // A follow-up to one of the caller's own subagents.
-  app.post('/internal/delegate/send', async (req, reply) => {
-    const input = parse(DelegateSendBody, req.body);
-    const { chatId, id, message, wait } = input;
+  kit.route(app, delegateSend, async ({ body: { chatId, id, message, wait }, reply }) => {
     try {
       const { result } = await daemon.delegates.send({
         parentChatId: chatId,
@@ -193,15 +125,14 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
   });
 
   // Every subagent the caller has created.
-  app.get<{ Querystring: { chatId?: string } }>('/internal/delegate', async (req) => {
-    const input = parse(DelegateListQuery, req.query);
+  kit.route(app, delegateList, async ({ query }) => {
+    const input = parse(delegateList.query, query);
     const delegates = daemon.delegates.list(input.chatId);
     return { delegates };
   });
 
   // Stops one of the caller's own subagents.
-  app.post('/internal/delegate/stop', async (req) => {
-    const input = parse(DelegateStopBody, req.body);
+  kit.route(app, delegateStop, async ({ body: input }) => {
     const stopped = await daemon.delegates.stop(input.chatId, input.id);
     return { ok: true, stopped };
   });
