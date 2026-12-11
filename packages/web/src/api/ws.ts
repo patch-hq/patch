@@ -32,6 +32,7 @@ import { focusedChatId, visibleChatIds } from '../model/select.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { saveEvents } from '../lib/transcriptCache.js';
+import { useServerMoveStore } from '../stores/serverMoveStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { speakInterrupt } from '../lib/speakInterrupt.js';
@@ -900,6 +901,7 @@ export class PatchWs {
       // frame — including hosts that are asleep and will never announce
       // themselves.
       usePresenceStore.getState().setHosts(event.hosts);
+      useServerMoveStore.getState().set(event.serverMove ?? null);
       // Live update (spec/14 § Live updates): the server reports the bundle it
       // serves on every auth.ok. A deploy restarts the server, so this
       // reconnect delivers the new hash — reload if it changed.
@@ -948,6 +950,10 @@ export class PatchWs {
       // Transient — the credential aged out rather than being revoked. Show a
       // non-destructive notice; do NOT clear the credential or force re-pair.
       useUiStore.getState().pushError(errorCopy.title('sessionExpired'), { detail: event.reason });
+      return;
+    }
+    if (event.type === 'server.move.progress') {
+      useServerMoveStore.getState().set(event.move);
       return;
     }
     if (event.type === 'host.online') {

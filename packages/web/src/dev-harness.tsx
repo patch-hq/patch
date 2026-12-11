@@ -62,6 +62,7 @@ import { callSurface } from './lib/callSurface.js';
 import { decodeSurfaceClaims, saveCredential } from './lib/credential.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { DEMO_SCRIPT } from './dev/meetingScript.js';
+import { useServerMoveStore } from './stores/serverMoveStore.js';
 import { useBrowserHandoffStore } from './stores/browserHandoffStore.js';
 import {
   EXPERIMENTAL_FEATURES,
@@ -3042,6 +3043,8 @@ useChatStore.getState().applyEvents([
 Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: cancelVoiceNote });
 (window as unknown as { __presenceStore?: typeof usePresenceStore }).__presenceStore =
   usePresenceStore;
+(window as unknown as { __serverMoveStore?: typeof useServerMoveStore }).__serverMoveStore =
+  useServerMoveStore;
 // Exposed so specs can play a `settings.changed` (spec/03 § Settings) the way
 // the server pushes one, without a live server.
 (window as unknown as { __preferencesStore?: typeof usePreferencesStore }).__preferencesStore =

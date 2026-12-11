@@ -38,14 +38,14 @@ afterEach(() => {
 });
 
 describe('ServerPage', () => {
-  it('shows the machine, version, size and folder, with Move not yet available', async () => {
+  it('shows the machine, version, size and folder, with Move', async () => {
     serve(200, INFO);
     renderPage();
     await waitFor(() => expect(screen.getByTestId('server-machine')).toHaveTextContent('Mac mini'));
     expect(screen.getByTestId('server-version')).toHaveTextContent('0.9.412');
     expect(screen.getByTestId('server-data')).toHaveTextContent('1.2 GB');
     expect(screen.getByTestId('server-data')).toHaveTextContent(INFO.dataDir);
-    expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move' })).toBeEnabled();
   });
 
   it('shows a dash when the size could not be measured', async () => {
