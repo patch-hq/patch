@@ -27,7 +27,7 @@ import {
 import { applyMcpDraft, commandLine, envText, serverTarget } from '../../lib/mcpServers';
 import { space, useTheme } from '../../lib/theme';
 import { usePresenceStore } from '../../stores/presenceStore';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow, hostName, sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
@@ -50,6 +50,7 @@ export function McpPage(): React.ReactElement {
   const router = useRouter();
   const preferences = useSettingsStore((s) => s.data?.preferences ?? null);
   const { read, problems, skipped } = useHostTools();
+  const screensOn = useExperimental('experimentalScreens');
   return (
     <SettingsPage
       title="Tools"
@@ -84,14 +85,16 @@ export function McpPage(): React.ReactElement {
                 />
               }
             />
-            {TOOL_GROUPS.map((g) => (
-              <GroupRow
-                key={g.id}
-                group={g}
-                off={preferences.voiceToolGroupsOff}
-                agentOff={preferences.agentToolGroupsOff}
-              />
-            ))}
+            {TOOL_GROUPS.filter((g) => screensOn || (g.id !== 'screens' && g.id !== 'tv')).map(
+              (g) => (
+                <GroupRow
+                  key={g.id}
+                  group={g}
+                  off={preferences.voiceToolGroupsOff}
+                  agentOff={preferences.agentToolGroupsOff}
+                />
+              ),
+            )}
           </SettingsSection>
           <SettingsSection title="MCP servers" testID="mcp-servers">
             {preferences.harnessMcpServers.map((s) => (
@@ -116,7 +119,7 @@ export function McpPage(): React.ReactElement {
                   key={`${p.host}/${p.name}`}
                   testID={`mcp-problem-${p.name}`}
                   title={p.name}
-                  subtitle={`Not running on ${p.host}: ${p.error}`}
+                  subtitle={p.error}
                 />
               ))}
               {skipped.map((u) => (
@@ -242,7 +245,9 @@ function ServerRow({
       testID={`mcp-server-${server.name}`}
       accessibilityLabel={`Edit ${server.name}`}
       title={server.name}
-      subtitle={`${mcpServerSummary(server, tools)} · ${serverTarget(server)}`}
+      subtitle={[mcpServerSummary(server, tools), serverTarget(server)]
+        .filter((x) => x !== '')
+        .join(' · ')}
       onPress={() =>
         router.push({ pathname: '/settings/mcp-server', params: { name: server.name } })
       }

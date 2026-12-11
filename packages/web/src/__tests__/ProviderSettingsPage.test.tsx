@@ -42,7 +42,7 @@ describe("Settings → Providers → a provider's own settings", () => {
     load();
     show();
     expect((screen.getByTestId(`${ROW}-input`) as HTMLInputElement).value).toBe('30');
-    expect(screen.getByTestId(ROW).textContent).toContain("Claude's own default");
+    expect(screen.getByTestId(ROW).textContent).not.toMatch(/own default/);
   });
 
   it("shows what the account's Claude Code settings hold rather than the default", () => {
@@ -85,9 +85,7 @@ describe("Settings → Providers → a provider's own settings", () => {
       'provider-setting-codex-history.persistence-input',
     ) as HTMLInputElement;
     expect(keep.checked).toBe(true);
-    expect(screen.getByTestId('provider-settings-note-codex').textContent).toMatch(
-      /no setting to delete old sessions/,
-    );
+    expect(screen.queryByTestId('provider-settings-note-codex')).toBeNull();
     const size = screen.getByTestId(
       'provider-setting-codex-history.max_bytes-input',
     ) as HTMLInputElement;

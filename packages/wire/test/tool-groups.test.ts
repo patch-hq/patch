@@ -74,7 +74,7 @@ describe('voice tool switches', () => {
   });
   it('says why a server has no tools', () => {
     expect(mcpServerSummary({ ...server, voice: false }, read)).toBe('Voice off');
-    expect(mcpServerSummary(server, { error: 'refused' })).toBe('Not reachable: refused');
+    expect(mcpServerSummary(server, { error: 'refused' })).toBe('');
   });
   it('counts what the voice has', () => {
     const base = voiceToolCount([], [], {});

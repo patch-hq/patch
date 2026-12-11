@@ -10,7 +10,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/rest.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
+import { usePreferencesStore, useExperimental } from '../../stores/preferencesStore.js';
 import { patchShared, problemText, writeShared } from './sharedWrite.js';
 import {
   McpServerList,
@@ -139,6 +139,9 @@ export function McpPage(): JSX.Element {
   );
 }
 
+/** Built-in groups that belong to the Screens and TV experiment. */
+const SCREEN_GROUPS: readonly string[] = ['screens', 'tv'];
+
 const labelled = (hosts: HostPresence[]) =>
   sortHosts(hosts).map((h) => ({ label: hostLabel(h), mcpTools: h.host?.mcpTools }));
 
@@ -153,14 +156,16 @@ function HostProblems(): JSX.Element | null {
   if (problems.length === 0 && skipped.length === 0) return null;
   return (
     <Group label="Needs attention" testid="mcp-problems">
-      {problems.map((p) => (
-        <Row
-          key={`${p.host}/${p.name}`}
-          title={p.name}
-          sub={`Not running on ${p.host}: ${p.error}`}
-          testid={`mcp-problem-${p.name}`}
-        />
-      ))}
+      {problems
+        .filter((p, i) => problems.findIndex((q) => q.name === p.name && q.error === p.error) === i)
+        .map((p) => (
+          <Row
+            key={`${p.host}/${p.name}`}
+            title={p.name}
+            sub={p.error}
+            testid={`mcp-problem-${p.name}`}
+          />
+        ))}
       {skipped.map((u) => (
         <Row
           key={`${u.host}/${u.name}`}
@@ -226,6 +231,7 @@ function ServerList({
   const groupsOff = preferences.voiceToolGroupsOff;
   const agentGroupsOff = preferences.agentToolGroupsOff;
   const { read } = mcpToolsAcrossHosts(labelled(Object.values(hosts)));
+  const screensOn = useExperimental('experimentalScreens');
 
   /** Validate and send the whole list; returns why it was not sent, or null. */
   function save(next: McpServerConfig[]): string | null {
@@ -250,7 +256,7 @@ function ServerList({
             onAgent={(next) => void patchShared('tools', { patchMcpEnabled: next })}
           />
         </Row>
-        {TOOL_GROUPS.map((g) => (
+        {TOOL_GROUPS.filter((g) => screensOn || !SCREEN_GROUPS.includes(g.id)).map((g) => (
           <Row key={g.id} title={g.label} sub={g.description} testid={`mcp-group-${g.id}`}>
             <Switches
               voice={!groupsOff.includes(g.id)}
@@ -307,10 +313,14 @@ function ServerList({
               title={s.name}
               sub={
                 <>
-                  <span data-testid={`mcp-server-${s.name}-summary`}>
-                    {mcpServerSummary(s, read[s.name])}
-                  </span>
-                  {' · '}
+                  {mcpServerSummary(s, read[s.name]) !== '' ? (
+                    <>
+                      <span data-testid={`mcp-server-${s.name}-summary`}>
+                        {mcpServerSummary(s, read[s.name])}
+                      </span>
+                      {' · '}
+                    </>
+                  ) : null}
                   <span className="mono">{serverTarget(s)}</span>
                 </>
               }

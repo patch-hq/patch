@@ -68,6 +68,23 @@ export function declaredName(server: string, tool: string): string {
   return `${server}__${tool.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 }
 
+/** Why a server could not be read, in plain words for Settings; the raw error is for the log. */
+export function mcpFailureText(spec: McpServerConfig, err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const code = (err as { code?: unknown } | null)?.code;
+  if ('command' in spec) {
+    if (code === 'ENOENT' || /\bENOENT\b|not found/i.test(message)) {
+      return `Can't start: ${spec.command} isn't installed`;
+    }
+    if (code === 'EACCES') return `Can't start: ${spec.command} isn't allowed to run`;
+    if (/time(d)? ?out/i.test(message)) return "Can't start: it didn't answer in time";
+    return "Can't start: it stopped straight away";
+  }
+  if (/time(d)? ?out/i.test(message)) return "Can't connect: it didn't answer in time";
+  if (/\b(401|403)\b|unauthori[sz]ed|forbidden/i.test(message)) return 'Needs sign-in';
+  return "Can't connect to it";
+}
+
 export class VoiceToolbox {
   private readonly clients = new Map<string, Promise<Client>>();
   private readonly changeListeners = new Set<(server: string) => void>();
@@ -152,7 +169,11 @@ export class VoiceToolbox {
       const tools = await this.list(spec);
       out = { tools: tools.map((t) => ({ name: t.name, description: t.description })) };
     } catch (err) {
-      out = { error: (err as Error).message || String(err) };
+      this.deps.logger.warn(
+        { server: spec.name, err: String(err) },
+        'voice: could not read server',
+      );
+      out = { error: mcpFailureText(spec, err) };
     }
     this.deps.onListed?.({ [spec.name]: out });
     return out;

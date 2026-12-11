@@ -70,10 +70,10 @@ function ProviderSettingRow({
     (p) => p.id === group.id && p.ownSettingsReportedByHost,
   );
   let value: number | null = setting.providerDefault;
-  let source = `${group.label}’s own default`;
+  let source = '';
   if (chosen !== undefined) {
     value = chosen;
-    source = 'Chosen here';
+    source = '';
   } else if (
     reportedByHost &&
     preferences !== null &&
@@ -82,7 +82,7 @@ function ProviderSettingRow({
     const own = numberAt(JSON.parse(preferences.claudeSettingsJson), setting.key);
     if (own !== undefined) {
       value = own;
-      source = 'Set in the Claude Code settings below';
+      source = 'Set in the Claude Code settings below. ';
     }
   }
   const save = (n: number): void => {
@@ -95,7 +95,7 @@ function ProviderSettingRow({
     });
   };
   const id = `provider-setting-${group.id}-${setting.key}`;
-  const subtitle = `${source}. ${setting.description}`;
+  const subtitle = `${source}${setting.description}`;
   const [draft, setDraft] = React.useState(value === null ? '' : String(value));
   React.useEffect(() => setDraft(value === null ? '' : String(value)), [value]);
   if (setting.kind === 'toggle') {

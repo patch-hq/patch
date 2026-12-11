@@ -22,7 +22,7 @@ import { Group, Note, Row, SettingsPage } from './ui.js';
 export function ProviderSettingsPage(): JSX.Element {
   return (
     <SettingsPage
-      intro="What each provider's own tooling is told, the same on every host."
+      intro="What each provider's own tooling is told."
       title="Provider settings"
       testid="settings-provider-settings"
     >
@@ -85,15 +85,15 @@ function ProviderSettingRow({
     (p) => p.id === group.id && p.ownSettingsReportedByHost,
   );
   let value: number | null = setting.providerDefault;
-  let source = `${group.label}'s own default`;
+  let source = '';
   if (chosen !== undefined) {
     value = chosen;
-    source = 'Chosen here';
+    source = '';
   } else if (reportedByHost && claudeText.trim() !== '') {
     const own = numberAt(JSON.parse(claudeText), setting.key);
     if (own !== undefined) {
       value = own;
-      source = 'Set in the Claude Code settings below';
+      source = 'Set in the Claude Code settings below. ';
     }
   }
   function commit(n: number): void {
@@ -111,7 +111,7 @@ function ProviderSettingRow({
   const id = `provider-setting-${group.id}-${setting.key}`;
   const label = `${group.label}: ${setting.label}`;
   return (
-    <Row title={setting.label} sub={`${source}. ${setting.description}`} testid={id}>
+    <Row title={setting.label} sub={`${source}${setting.description}`} testid={id}>
       {setting.kind === 'toggle' ? (
         <input
           type="checkbox"
@@ -177,10 +177,7 @@ export function ClaudeSettingsEditor(): JSX.Element {
         <div className="set-row-head">
           <div className="set-row-text">
             <span className="set-row-title">Claude Code advanced settings</span>
-            <span className="set-sub">
-              {value.trim() === '' ? 'Using defaults' : 'Customised'}. Each host takes these keys
-              over its own settings.json.
-            </span>
+            <span className="set-sub">{value.trim() === '' ? 'Using defaults' : 'Customised'}</span>
           </div>
           {draft === null ? (
             <button

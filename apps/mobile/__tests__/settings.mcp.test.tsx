@@ -130,11 +130,11 @@ describe('MCP page', () => {
     expect(queryHost(quiet.root, byTestId('mcp-problems'))).toBeNull();
     reportHost('d1', {
       hostName: 'laptop',
-      mcpTools: { playwright: { error: 'spawn npx ENOENT' } },
+      mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
     });
     const r = render(<McpPage />);
     expect(textOf(findHost(r.root, byTestId('mcp-problem-playwright')))).toBe(
-      'playwrightNot running on laptop: spawn npx ENOENT',
+      "playwrightCan't start: npx isn't installed",
     );
   });
 

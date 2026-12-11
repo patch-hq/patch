@@ -205,8 +205,7 @@ export const PROVIDERS = [
       {
         key: 'cleanupPeriodDays',
         label: 'Delete sessions after',
-        description:
-          "Claude Code deletes a session's own files once it has been idle this long. Patch's record of the chat is kept.",
+        description: "Claude Code's session files go after this long idle. Patch keeps the chat.",
         kind: 'days',
         min: 1,
         max: 3650,
@@ -277,8 +276,7 @@ export const PROVIDERS = [
       {
         key: 'history.persistence',
         label: 'Keep prompt history',
-        description:
-          'ChatGPT saves every prompt to its own history file. Off, it saves none. Sessions are kept either way.',
+        description: 'Save every prompt to ChatGPT’s history file.',
         kind: 'toggle',
         min: 0,
         max: 1,
@@ -288,8 +286,7 @@ export const PROVIDERS = [
       {
         key: 'history.max_bytes',
         label: 'Prompt history size',
-        description:
-          'ChatGPT drops its oldest saved prompts once the history file grows past this size.',
+        description: 'The oldest prompts go once the history passes this size.',
         kind: 'megabytes',
         min: 1,
         max: 10240,
@@ -298,8 +295,6 @@ export const PROVIDERS = [
       },
     ],
     ownConfigFormat: 'toml',
-    settingsNote:
-      'ChatGPT has no setting to delete old sessions. It keeps every session until you delete it with ChatGPT itself.',
     ownSettingsReportedByHost: false,
     nativeDuplicates: ['patch_agent'],
   },

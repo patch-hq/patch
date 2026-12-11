@@ -448,9 +448,11 @@ test.describe('Settings — behaviour', () => {
   }) => {
     server = await stubSettingsApi(page, { preferences: { harnessMcpServers: [PLAYWRIGHT_MCP] } });
     await page.goto(settingsUrl('mcp'));
-    await reportHost(page, { mcpTools: { playwright: { error: 'spawn npx ENOENT' } } });
+    await reportHost(page, {
+      mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
+    });
     await expect(page.getByTestId('mcp-problem-playwright')).toContainText(
-      'Not running on dev-host: spawn npx ENOENT',
+      "Can't start: npx isn't installed",
     );
     await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
   });

@@ -425,11 +425,11 @@ describe('Settings → Tools: a host with a problem', () => {
     });
     reportHost('d2', {
       hostName: 'hetzner',
-      mcpTools: { playwright: { error: 'npx: command not found' } },
+      mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
     });
     await openPage();
     expect(screen.getByTestId('mcp-problem-playwright')).toHaveTextContent(
-      'Not running on hetzner: npx: command not found',
+      "Can't start: npx isn't installed",
     );
     expect(screen.getByTestId('mcp-server-playwright-summary')).toHaveTextContent('1 tool');
   });

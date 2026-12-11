@@ -42,7 +42,7 @@ export function MemoriesPage(): JSX.Element {
       fill
     >
       <Group>
-        <Row title="Memory">
+        <Row title="Remember between chats">
           <Toggle
             checked={enabled}
             disabled={!loaded}

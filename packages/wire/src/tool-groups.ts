@@ -150,14 +150,15 @@ export function mcpToolsAcrossHosts(
   return { read, problems };
 }
 
-/** What Settings says under an MCP server: how many tools it has and how many are off for the voice. */
+/** What Settings says under an MCP server: how many tools it has and how many are off for the voice; empty when it could not be read. */
 export function mcpServerSummary(
   server: Pick<McpServerConfig, 'voice' | 'voiceOff'>,
   read: McpServerTools | undefined,
 ): string {
   if (!server.voice) return 'Voice off';
   if (read === undefined) return 'Reading tools…';
-  if ('error' in read) return `Not reachable: ${read.error}`;
+  // A failure is said once, under Needs attention, not here.
+  if ('error' in read) return '';
   const off = read.tools.filter((t) => server.voiceOff.includes(t.name)).length;
   const n = `${count(read.tools.length, 'tool')}`;
   return off === 0 ? n : `${n} · ${off} turned off for the voice`;

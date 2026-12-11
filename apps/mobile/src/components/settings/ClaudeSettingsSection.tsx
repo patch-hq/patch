@@ -25,7 +25,9 @@ export function ClaudeSettingsRow(): React.ReactElement {
         subtitle={
           text === undefined
             ? 'Settings haven’t loaded yet'
-            : `${text.trim() === '' ? 'Using defaults' : 'Customised'}. Each host takes these keys over its own settings.json.`
+            : text.trim() === ''
+              ? 'Using defaults'
+              : 'Customised'
         }
         subtitleTestID="claude-json-summary"
         right={

@@ -56,7 +56,7 @@ describe('mobile Settings → Provider settings → provider settings', () => {
     seedSettings();
     const r = await open();
     expect(findHost(r.root, byTestId(`${ROW}-input`)).props.value).toBe('30');
-    expect(textOf(findHost(r.root, byTestId(ROW)))).toContain('own default');
+    expect(textOf(findHost(r.root, byTestId(ROW)))).not.toContain('own default');
   });
 
   it('shows what the account’s Claude Code settings hold, and the chosen value over it', async () => {
@@ -87,9 +87,7 @@ describe('mobile Settings → Provider settings → provider settings', () => {
     expect(update).toHaveBeenCalledWith({
       providerSettings: { claude: { cleanupPeriodDays: 90 } },
     });
-    // Codex has no session setting to offer: its group says so instead of
-    // drawing rows (spec/10 § Settings).
-    expect(queryHost(r.root, byTestId('provider-settings-note-codex'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('provider-settings-note-codex'))).toBeNull();
     expect(queryHost(r.root, byTestId('provider-settings-codex-cleanupPeriodDays'))).toBeNull();
   });
 

@@ -112,7 +112,7 @@ export function MemoriesPage(): React.ReactElement {
           <NoticeRow text="Settings haven’t loaded yet" />
         ) : (
           <ToggleRow
-            label="Memory"
+            label="Remember between chats"
             testID="harness-memory-enabled"
             value={enabled}
             onChange={(next) => void patchShared('Memory', { harnessMemoryEnabled: next })}
