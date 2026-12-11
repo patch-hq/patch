@@ -224,7 +224,7 @@ describe('api.* — every method call shape', () => {
     await api.archiveChat('c1', true);
     const [url, init] = lastCall();
     expect(url).toBe(`${SERVER_URL}/api/chats/c1/archive`);
-    expect(JSON.parse(init.body as string)).toEqual({ archived: true });
+    expect(JSON.parse(init.body as string)).toEqual({ archived: true, force: true });
   });
   it('pinChat()', async () => {
     await api.pinChat('c1', false);
