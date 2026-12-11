@@ -7549,6 +7549,18 @@ export const PatchSearchChatsRequestEvent = z
   .strict();
 export type PatchSearchChatsRequestEvent = z.infer<typeof PatchSearchChatsRequestEvent>;
 
+/**
+ * How far the server's search index has caught up with the chat record. While
+ * it is behind, message matches are partial; name matches are always complete.
+ */
+export const ChatSearchIndexing = z
+  .object({
+    chatsDone: z.number().int().nonnegative(),
+    chatsTotal: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ChatSearchIndexing = z.infer<typeof ChatSearchIndexing>;
+
 export const PatchSearchChatsResponseEvent = z
   .object({
     type: z.literal('patch.search_chats.response'),
@@ -7578,6 +7590,8 @@ export const PatchSearchChatsResponseEvent = z
     truncated: z.boolean(),
     /** Chats the server holds no message log for, so only their metadata was searched. */
     chatsWithoutLog: z.number().int().nonnegative(),
+    /** Present while the search index is still catching up: message matches are partial. */
+    indexing: ChatSearchIndexing.optional(),
   })
   .strict();
 export type PatchSearchChatsResponseEvent = z.infer<typeof PatchSearchChatsResponseEvent>;
@@ -10026,9 +10040,8 @@ export const ChatSearchSnippet = z
     /**
      * The canonical seq of the message — what a surface scrolls the opened chat
      * to. `null` when the host has never numbered it (a turn that has not been
-     * replayed since it was written) or the match came from the chat's stored
-     * first-message preview rather than its transcript: the chat still opens,
-     * at its latest message.
+     * replayed since it was written): the chat still opens at its latest
+     * message.
      */
     seq: z.number().int().nonnegative().nullable(),
     /** When the message was written (ms epoch), or `null` when unrecorded. */
@@ -10117,17 +10130,19 @@ export const ChatSearchResponse = z
         hidden: z.number().int().nonnegative(),
       })
       .strict(),
+    /** `null` once the index has caught up; otherwise how far it has got. */
+    indexing: ChatSearchIndexing.nullable(),
     hosts: z.array(ChatSearchHostResult),
   })
   .strict();
 export type ChatSearchResponse = z.infer<typeof ChatSearchResponse>;
 
 /**
- * The one ordering every host and the server share: the most recently active
- * chat first, whether it matched on name or message text. Ties break on chatId
- * so pages never overlap.
+ * The one ordering of search hits: name matches first, then the most recently
+ * active chat. Ties break on chatId so pages never overlap.
  */
 export function compareChatSearchHits(a: ChatSearchHit, b: ChatSearchHit): number {
+  if (a.nameMatch !== b.nameMatch) return a.nameMatch ? -1 : 1;
   if (a.lastUpdated !== b.lastUpdated) return b.lastUpdated - a.lastUpdated;
   return a.chatId < b.chatId ? -1 : a.chatId > b.chatId ? 1 : 0;
 }
