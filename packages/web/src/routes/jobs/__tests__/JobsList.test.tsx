@@ -85,6 +85,20 @@ describe('rows', () => {
     expect(dot).toHaveAttribute('title', 'Running');
   });
 
+  it('a job whose check command held its last fire is a hollow dot saying so', async () => {
+    serve([
+      makeJob({
+        id: 'g',
+        gate: { hostId: 'h1', folder: '/work', command: 'exit 1', timeoutMs: 1000 },
+        latestRun: { ts: Date.now() - 60_000, status: 'gate-held' },
+      } as Row),
+    ]);
+    renderList();
+    const dot = await screen.findByTestId('job-dot-g');
+    expect(dot).toHaveClass('held');
+    expect(dot).toHaveAttribute('title', 'Held by its check command');
+  });
+
   it('the name opens the runs tab', async () => {
     serve([makeJob({ id: 'a', name: 'Alpha' })]);
     renderList();

@@ -85,18 +85,18 @@ test.describe('jobs list — cron zone labelling, read from Europe/London', () =
 
     // The pre-timezone job runs in UTC, which is NOT this reader's zone in
     // BST — so "9am" must be qualified rather than read as local 9am.
-    await expect(page.getByTestId('job-trigger-utc')).toHaveText('Fridays at 9am · UTC');
+    await expect(page.getByTestId('job-trigger-utc')).toHaveText('Fri 09:00 · UTC');
 
     // The migrated job runs where the reader is: no label, no noise.
-    await expect(page.getByTestId('job-trigger-london')).toHaveText('every day at 9am');
+    await expect(page.getByTestId('job-trigger-london')).toHaveText('Daily 09:00');
 
     // A genuinely foreign zone is named in full.
     await expect(page.getByTestId('job-trigger-ny')).toHaveText(
-      'weekdays at 9am · America/New_York',
+      'Weekdays 09:00 · America/New_York',
     );
 
     // A non-cron trigger has no schedule and gains nothing.
-    await expect(page.getByTestId('job-trigger-hook')).toHaveText('GitHub event');
+    await expect(page.getByTestId('job-trigger-hook')).toHaveText('GitHub');
   });
 
   test('the zone label is searchable, because search matches what the row shows', async ({
@@ -117,9 +117,9 @@ test.describe('jobs list — cron zone labelling, read from UTC', () => {
   test('a UTC job needs no label to a UTC reader, but a London job does', async ({ page }) => {
     await stubJobs(page);
     await page.goto(JOBS_ROUTE);
-    await expect(page.getByTestId('job-trigger-utc')).toHaveText('Fridays at 9am');
+    await expect(page.getByTestId('job-trigger-utc')).toHaveText('Fri 09:00');
     await expect(page.getByTestId('job-trigger-london')).toHaveText(
-      'every day at 9am · Europe/London',
+      'Daily 09:00 · Europe/London',
     );
   });
 });

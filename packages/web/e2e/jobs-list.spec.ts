@@ -56,6 +56,12 @@ async function stub(page: Page, jobs: unknown[] = JOBS): Promise<Write[]> {
   await page.route('**/api/jobs/*/runs**', (r) =>
     r.fulfill({ contentType: 'application/json', body: '{"runs":[]}' }),
   );
+  await page.route('**/api/jobs/*/queue', (r) =>
+    r.fulfill({
+      contentType: 'application/json',
+      body: '{"concurrency":null,"inFlight":[],"queued":[]}',
+    }),
+  );
   await page.route('**/api/jobs**', (r) => {
     const req = r.request();
     if (req.method() !== 'GET') {

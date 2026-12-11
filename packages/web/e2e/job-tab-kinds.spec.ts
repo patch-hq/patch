@@ -7,26 +7,32 @@ for (const [path, testid] of [
   ['/jobs/sequence/j1', 'job-sequence-tab'],
 ] as const) {
   test(`${path} opens its tab`, async ({ page }) => {
-    await page.route('**/api/jobs**', (route) =>
-      route.fulfill({
+    await page.route('**/api/jobs**', (route) => {
+      const url = route.request().url();
+      const body = url.includes('/queue')
+        ? { concurrency: null, inFlight: [], queued: [] }
+        : url.includes('/runs')
+          ? { runs: [] }
+          : {
+              jobs: [
+                {
+                  id: 'j1',
+                  name: 'Job',
+                  enabled: true,
+                  trigger: { type: 'cron', expression: '0 9 * * *' },
+                  filter: null,
+                  action: { type: 'spawn', hostId: 'h', folder: '/', prompt: 'x' },
+                  createdAt: 1,
+                  updatedAt: 1,
+                },
+              ],
+            };
+      return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          jobs: [
-            {
-              id: 'j1',
-              name: 'Job',
-              enabled: true,
-              trigger: { type: 'cron', expression: '0 9 * * *' },
-              filter: null,
-              action: { type: 'spawn', hostId: 'h', folder: '/', prompt: 'x' },
-              createdAt: 1,
-              updatedAt: 1,
-            },
-          ],
-        }),
-      }),
-    );
+        body: JSON.stringify(body),
+      });
+    });
     await page.goto(`/app/dev-harness.html?route=${encodeURIComponent(path)}`);
     await expect(page.getByTestId(testid)).toBeVisible();
   });

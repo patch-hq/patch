@@ -127,7 +127,7 @@ test('Add step seeds a new job that follows the last step', async ({ page }) => 
   await page.getByTestId('sequence-add-step').click();
   const seeded = () =>
     page.evaluate(
-      () => JSON.parse(localStorage.getItem('patch.job-drafts.v1') ?? '{}').new?.trigger,
+      () => JSON.parse(localStorage.getItem('patch.job-drafts.v2') ?? '{}').new?.trigger,
     );
   await expect.poll(seeded).toEqual({ type: 'follows', jobId: 'c', on: 'success' });
 });

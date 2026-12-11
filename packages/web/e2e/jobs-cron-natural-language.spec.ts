@@ -13,8 +13,8 @@ const JOBS_ROUTE = '/app/dev-harness.html?route=/jobs';
 
 const REAL_SCHEDULES: ReadonlyArray<[id: string, name: string, cron: string, label: string]> = [
   // The five that used to fall through to raw cron.
-  ['photos', 'new photos', '*/5 * * * *', 'every 5 minutes'],
-  ['deploy', 'deploy pending apps', '0 */4 * * *', 'every 4 hours'],
+  ['photos', 'new photos', '*/5 * * * *', 'Every 5 min'],
+  ['deploy', 'deploy pending apps', '0 */4 * * *', 'Every 4 h'],
   ['foreman', 'foreman coach tick', '0 9-22 * * *', 'every hour between 9am and 10pm'],
   ['dygol', 'dygol watch', '0,30 7-22 * * *', 'every 30 minutes between 7am and 10pm'],
   [
@@ -24,9 +24,9 @@ const REAL_SCHEDULES: ReadonlyArray<[id: string, name: string, cron: string, lab
     'at 7:17am, 11:17am, 3:17pm and 7:17pm',
   ],
   // And the fixed-time shapes, which must keep reading the way they always did.
-  ['email', 'daily email update', '0 9 * * *', 'every day at 9am'],
-  ['timesheet', 'weekly timesheet', '0 9 * * 5', 'Fridays at 9am'],
-  ['meals', 'meal plan', '15 8 * * 1', 'Mondays at 8:15am'],
+  ['email', 'daily email update', '0 9 * * *', 'Daily 09:00'],
+  ['timesheet', 'weekly timesheet', '0 9 * * 5', 'Fri 09:00'],
+  ['meals', 'meal plan', '15 8 * * 1', 'Mon 08:15'],
   // Two fire times a day, as the New-job form's "at 9am and 10pm" now produces.
   ['twice', 'twice daily', '0 9,22 * * *', 'at 9am and 10pm'],
 ];
