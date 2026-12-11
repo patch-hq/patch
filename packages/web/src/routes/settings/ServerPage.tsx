@@ -15,11 +15,7 @@ export function ServerPage(): JSX.Element {
   });
   const tooOld = error instanceof ApiError && error.status === 404;
   return (
-    <SettingsPage
-      title="Server"
-      intro="Holds every chat, so you can read them when the computer running them is off."
-      testid="settings-server"
-    >
+    <SettingsPage title="Server" testid="settings-server">
       {tooOld ? (
         <p className="set-error" role="alert">
           This server is too old to show this.
