@@ -10057,6 +10057,9 @@ export type ChatSearchSection = z.infer<typeof ChatSearchSection>;
 export const ChatSearchFilter = z.enum(['active', 'snoozed', 'archived', 'hidden']);
 export type ChatSearchFilter = z.infer<typeof ChatSearchFilter>;
 
+/** What a fresh search leaves out: hidden chats, mostly automation runs, would crowd the rest. */
+export const CHAT_SEARCH_DEFAULT_EXCLUDE: readonly ChatSearchFilter[] = ['hidden'];
+
 export function searchFilterOf(section: ChatSearchSection): ChatSearchFilter | null {
   switch (section) {
     case 'manager':

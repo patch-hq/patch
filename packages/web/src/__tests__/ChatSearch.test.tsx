@@ -7,7 +7,11 @@ import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 import { shownPath } from './layoutFixtures.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import type { ChatSearchHit, ChatSearchResponse } from '@patch/wire';
+import {
+  CHAT_SEARCH_DEFAULT_EXCLUDE,
+  type ChatSearchHit,
+  type ChatSearchResponse,
+} from '@patch/wire';
 import { Sidebar } from '../components/Sidebar.js';
 import { SEARCH_DEBOUNCE_MS } from '../components/search/useChatSearch.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -118,7 +122,11 @@ describe('sidebar chat search', () => {
     useChatStore.getState()._reset();
     useLayoutStore.getState()._reset();
     usePresenceStore.setState({ hosts: {} });
-    useUiStore.setState({ searchOpen: true, searchQuery: '', searchExclude: [] });
+    useUiStore.setState({
+      searchOpen: true,
+      searchQuery: '',
+      searchExclude: CHAT_SEARCH_DEFAULT_EXCLUDE,
+    });
     useUiStore.getState().setAttentionOnly(false);
     search = vi.spyOn(api, 'searchChats');
   });
@@ -174,7 +182,7 @@ describe('sidebar chat search', () => {
     expect(screen.getByTestId('chat-search-results')).toBeInTheDocument();
   });
 
-  it('debounces: typing sends one request for the settled query, asking for every group', async () => {
+  it('debounces: typing sends one request for the settled query, leaving hidden chats out', async () => {
     search.mockResolvedValue(response({ hits: [hit({ chatId: 'srv' })] }));
     renderSidebar();
     type('bu');
@@ -189,7 +197,7 @@ describe('sidebar chat search', () => {
     await settle(10);
     expect(search).toHaveBeenCalledTimes(1);
     expect(search.mock.calls[0]![0]).toBe('bus');
-    expect(search.mock.calls[0]![1].exclude).toEqual([]);
+    expect(search.mock.calls[0]![1].exclude).toEqual(['hidden']);
     expect(hitIds()).toEqual(['srv']);
   });
 
@@ -205,20 +213,20 @@ describe('sidebar chat search', () => {
     await settle();
     expect(screen.getByTestId('chat-search-chip-archived')).toHaveTextContent('Archived37');
     expect(screen.getByTestId('chat-search-chip-archived')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('chat-search-chip-hidden')).toHaveAttribute('aria-pressed', 'false');
 
     fireEvent.click(screen.getByTestId('chat-search-chip-archived'));
-    fireEvent.click(screen.getByTestId('chat-search-chip-hidden'));
     await settle();
     expect(search).toHaveBeenCalledTimes(2);
-    expect(search.mock.calls[1]![1].exclude).toEqual(['archived', 'hidden']);
+    expect(search.mock.calls[1]![1].exclude).toEqual(['hidden', 'archived']);
     expect(screen.getByTestId('chat-search-chip-archived')).toHaveAttribute(
       'aria-pressed',
       'false',
     );
 
-    fireEvent.click(screen.getByTestId('chat-search-chip-archived'));
+    fireEvent.click(screen.getByTestId('chat-search-chip-hidden'));
     await settle();
-    expect(search.mock.calls[2]![1].exclude).toEqual(['hidden']);
+    expect(search.mock.calls[2]![1].exclude).toEqual(['archived']);
   });
 
   it('keeps the previous rows, dimmed, until the next answer lands', async () => {
@@ -356,16 +364,18 @@ describe('sidebar chat search', () => {
     expect(hitIds()).toHaveLength(200);
   });
 
-  it('Escape closes the field, clears the query and brings the chat list back', async () => {
+  it('Escape closes the field, clears the query and chips, and brings the chat list back', async () => {
     search.mockResolvedValue(response());
     useChatStore.getState().hydrate([chat({ chatId: 'c1', name: 'kept' })]);
     renderSidebar();
     type('bus');
     await settle();
+    fireEvent.click(screen.getByTestId('chat-search-chip-hidden'));
     expect(screen.queryByTestId('chat-row-c1')).toBeNull();
     fireEvent.keyDown(screen.getByTestId('chat-search'), { key: 'Escape' });
     expect(screen.queryByTestId('chat-search')).toBeNull();
     expect(useUiStore.getState().searchQuery).toBe('');
+    expect(useUiStore.getState().searchExclude).toBe(CHAT_SEARCH_DEFAULT_EXCLUDE);
     expect(screen.getByTestId('chat-row-c1')).toBeInTheDocument();
     expect(screen.getByTestId('new-chat-fab')).toBeInTheDocument();
   });

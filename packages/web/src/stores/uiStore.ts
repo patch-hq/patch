@@ -7,7 +7,12 @@
 //   failed REST calls surface in the banner queue rather than vanishing.
 
 import { create } from 'zustand';
-import { errorDetailLine, type ChatSearchFilter, type ErrorTitle } from '@patch/wire';
+import {
+  CHAT_SEARCH_DEFAULT_EXCLUDE,
+  errorDetailLine,
+  type ChatSearchFilter,
+  type ErrorTitle,
+} from '@patch/wire';
 import {
   CHAT_SORTS,
   CHAT_STATE_FILTERS,
@@ -817,8 +822,8 @@ interface UiState {
   searchQuery: string;
   /** The sidebar's search field is shown in place of the New chat row. */
   searchOpen: boolean;
-  /** Filter groups the search leaves out. Not persisted: every search starts with all on. */
-  searchExclude: ChatSearchFilter[];
+  /** Filter groups the search leaves out. Not persisted: every search starts from the default. */
+  searchExclude: readonly ChatSearchFilter[];
   sidebarWidth: number;
   /** spec/14 § Side threads panel — resizable right-docked column width (px). */
   threadsPanelWidth: number;
@@ -1054,7 +1059,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   diagnosticsBlockingClosed: false,
   searchQuery: '',
   searchOpen: false,
-  searchExclude: [],
+  searchExclude: CHAT_SEARCH_DEFAULT_EXCLUDE,
   sidebarWidth: loadWidth(SIDEBAR_W_KEY, DEFAULT_SIDEBAR_W),
   threadsPanelWidth: loadWidth(THREADS_PANEL_W_KEY, DEFAULT_THREADS_PANEL_W),
   toolsPanelWidth: loadWidth(TOOLS_PANEL_W_KEY, DEFAULT_TOOLS_PANEL_W),
@@ -1164,7 +1169,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ searchOpen: true });
   },
   closeSearch() {
-    set({ searchOpen: false, searchQuery: '' });
+    set({ searchOpen: false, searchQuery: '', searchExclude: CHAT_SEARCH_DEFAULT_EXCLUDE });
   },
   toggleSearchExclude(filter) {
     set((s) => ({

@@ -7,7 +7,7 @@
 
 import React from 'react';
 import { FlatList, View } from 'react-native';
-import type { ChatSearchFilter } from '@patch/wire';
+import { CHAT_SEARCH_DEFAULT_EXCLUDE, type ChatSearchFilter } from '@patch/wire';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AppUpdateBanner } from '../../src/components/AppUpdateBanner';
 import { BatchView } from '../../src/components/BatchView';
@@ -54,7 +54,9 @@ export default function ChatsScreen(): React.ReactElement {
   // filter over the list rather than doing nothing while the user is mid-word.
   const [searching, setSearching] = React.useState(false);
   const [query, setQuery] = React.useState('');
-  const [exclude, setExclude] = React.useState<ChatSearchFilter[]>([]);
+  const [exclude, setExclude] = React.useState<readonly ChatSearchFilter[]>(
+    CHAT_SEARCH_DEFAULT_EXCLUDE,
+  );
   const toggleGroup = React.useCallback(
     (g: ChatSearchFilter) =>
       setExclude((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g])),
@@ -109,7 +111,7 @@ export default function ChatsScreen(): React.ReactElement {
 
   const closeSearch = (): void => {
     setQuery('');
-    setExclude([]);
+    setExclude(CHAT_SEARCH_DEFAULT_EXCLUDE);
     setSearching(false);
   };
   const renderItem = React.useCallback(
