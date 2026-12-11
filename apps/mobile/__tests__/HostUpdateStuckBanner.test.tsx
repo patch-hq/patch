@@ -29,12 +29,12 @@ describe('HostUpdateStuckBanner', () => {
     const r = renderRN(<HostUpdateStuckBanner />);
     const banner = findHost(r.root, byTestId('host-stuck-banner-mac'));
     expect(textOf(banner)).toBe(
-      'Mac can’t update to 1.0.9: still on 1.0.1, the installer failed: disk full',
+      'Mac: Can’t update to 1.0.9: Still on 1.0.1, the installer failed: disk full',
     );
     await actAsync(() => banner.props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/hosts/[hostId]',
-      params: { hostId: 'mac' },
+      pathname: '/settings/[page]',
+      params: { page: 'hosts', hostId: 'mac' },
     });
   });
 

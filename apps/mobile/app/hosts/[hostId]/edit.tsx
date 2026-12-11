@@ -38,7 +38,7 @@ interface Loaded {
 export default function HostFileEditor(): React.ReactElement {
   const colors = useTheme();
   const { hostId, path } = useLocalSearchParams<{ hostId: string; path: string }>();
-  const goBack = useGoBack(`/hosts/${hostId}`);
+  const goBack = useGoBack(`/settings/hosts?hostId=${hostId}`);
   const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
 
   const [loaded, setLoaded] = React.useState<Loaded | null>(null);

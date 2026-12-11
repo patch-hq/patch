@@ -1,22 +1,29 @@
-// Settings → Hosts → Claude Code settings.json: that host's own file, shown
+// Claude Code settings.json editor: that host's own file, shown
 // as the host holds it and replaced by a Save that goes to that host
 // (spec/02 § Claude Code settings). No shared text, no OS override, no drift,
 // no keep / discard.
 
+import type { JSX } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportClaudeSettings, reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
-import { fakeWs, makeFetch, renderSettings, resetSettingsState } from './settingsHarness.js';
+import { ClaudeSettingsEditor } from '../routes/settings/ServicesPage.js';
+import { fakeWs, makeFetch, resetSettingsState } from './settingsHarness.js';
 
 const ID = 'host-d1-claude-settings';
 
 async function openPage(settingsJson: string | null): Promise<void> {
   reportHost('d1', { hostName: 'mac' });
   if (settingsJson !== null) reportClaudeSettings('d1', [], settingsJson);
-  renderSettings('/settings/hosts');
-  await waitFor(() => expect(screen.getByTestId('settings-hosts')).toBeInTheDocument());
+  render(<Editor />);
+  await waitFor(() => expect(screen.getByTestId(ID)).toBeInTheDocument());
+}
+
+function Editor(): JSX.Element | null {
+  const host = usePresenceStore((s) => s.hosts['d1']);
+  return host ? <ClaudeSettingsEditor host={host} /> : null;
 }
 
 beforeEach(() => {
@@ -30,8 +37,8 @@ afterEach(() => {
   setActiveWs(null);
 });
 
-describe('Settings → Hosts — settings.json', () => {
-  it('sits on the host’s page, not Providers or Agent, and offers no keep or discard', async () => {
+describe('Claude Code settings.json editor', () => {
+  it('shows the host’s file and offers no keep or discard', async () => {
     await openPage('{"model":"opus"}');
     expect(screen.getByTestId(ID)).toHaveTextContent('Claude Code advanced settings');
     expect(screen.getByTestId(ID)).toHaveTextContent('Customised');
