@@ -151,6 +151,20 @@ export class TaskStore {
     }
     const before = JSON.stringify(this.data);
     let archive: string[] = [];
+    try {
+      archive = this.mutate(op);
+      if (JSON.stringify(this.data) !== before) this.persist();
+    } catch (err) {
+      // Nothing is half-applied: a refused op or a failed write leaves memory as it was on disk.
+      this.data = JSON.parse(before) as TasksFile;
+      throw err;
+    }
+    if (JSON.stringify(this.data) !== before) this.emit();
+    return { archive };
+  }
+
+  private mutate(op: TaskOp): string[] {
+    let archive: string[] = [];
     switch (op.kind) {
       case 'area.create':
         if (this.data.areas.some((a) => a.id === op.id))
@@ -190,7 +204,9 @@ export class TaskStore {
         this.data.tasks = this.data.tasks.filter((t) => t.id !== op.id);
         break;
       case 'task.complete': {
-        const t = this.openTask(op.id);
+        // Already ticked off (another surface got there first) or gone: nothing to do.
+        const t = this.data.tasks.find((x) => x.id === op.id && x.doneAt === undefined);
+        if (!t) break;
         t.doneAt = this.nowMs();
         archive = [...t.chatIds];
         break;
@@ -201,11 +217,7 @@ export class TaskStore {
         if (op.taskId !== null) this.openTask(op.taskId).chatIds.push(op.chatId);
         break;
     }
-    if (JSON.stringify(this.data) !== before) {
-      this.persist();
-      this.emit();
-    }
-    return { archive };
+    return archive;
   }
 
   private emit(): void {

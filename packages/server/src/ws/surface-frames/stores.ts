@@ -2,6 +2,8 @@ import type { TaskOp } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ConnectedSurface } from '../../areas/connections.js';
 import type { ComposerDraftStore } from '../../composer-drafts.js';
+import type { ChatRegistry } from '../../chat-registry.js';
+import { archiveChat } from '../../chat-lifecycle.js';
 import type { HostLink } from '../../host-link.js';
 import type { NewChatDraftStore } from '../../new-chat-drafts.js';
 import { TaskOpError, type TaskStore } from '../../tasks.js';
@@ -14,6 +16,7 @@ export interface StoreFrameDeps {
   newChatDrafts?: Pick<NewChatDraftStore, 'set' | 'remove'>;
   tasks?: Pick<TaskStore, 'apply'>;
   hostLink: Pick<HostLink, 'send'>;
+  chatRegistry: Pick<ChatRegistry, 'get'>;
 }
 
 /** Apply a task change for a surface; a change the store refuses is told to that surface and yields null. */
@@ -61,15 +64,19 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
     'new_chat_draft.remove': (event) => {
       deps.newChatDrafts?.remove(event.id);
     },
-    'tasks.op': (event, conn) => {
+    'tasks.op': (event, conn, log: Logger) => {
       const applied = applyTaskOp(deps.tasks, conn, event.op);
-      // Ticking a task off archives its chats exactly as archiving each by hand, routed to each chat's own host.
+      // Ticking a task off archives its ACTIVE chats exactly as archiving each by hand
+      // (spec/04 § Tasks): a deleted, already archived or unknown chat is left alone,
+      // and a running one is stopped first.
       for (const chatId of applied?.archive ?? []) {
-        deps.hostLink.send(conn.surfaceId, {
-          type: 'chat.archive_request',
-          chatId,
-          archived: true,
-        });
+        if (deps.chatRegistry.get(chatId)?.status !== 'active') continue;
+        const refusal = archiveChat(deps, conn.surfaceId, chatId, true);
+        if (refusal)
+          log.warn(
+            { chatId, reason: refusal.reason },
+            'tasks: a chat in a ticked-off task was not archived',
+          );
       }
     },
   };
