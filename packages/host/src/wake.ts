@@ -98,7 +98,7 @@ export interface WakeSchedulerDeps {
 
 const WAKE_FILE = 'wake.json';
 /** Metadata tag on the delivered turn — like `[voice • …]`, data not directive
- *  (principles.md § No system-prompt injection). The agent's CLAUDE.md decides
+ *  (principles.md § No hidden prompt content). The agent's CLAUDE.md decides
  *  what to do with it. */
 export const WAKE_PREFIX = '[wake]';
 /** setTimeout's signed-32-bit ms ceiling (~24.8 days). Longer delays re-arm. */

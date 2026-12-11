@@ -9,7 +9,7 @@ export const JUDGE_SERVER = 'goaljudge';
 /** Hard cap on a returned note or reason — a safety bound only; the chat shows the whole text. */
 const MAX_TEXT_LEN = 2000;
 
-export type GoalVerdict = 'met' | 'not_met' | 'refused' | 'blocked' | 'waiting' | 'impossible';
+export type GoalVerdict = 'met' | 'not_met' | 'blocked' | 'impossible';
 
 /** What each verdict means. This is the judge's schema, so a settings edit cannot remove it. */
 export const VERDICT_DEFINITIONS: Record<GoalVerdict, string> = {
@@ -17,18 +17,11 @@ export const VERDICT_DEFINITIONS: Record<GoalVerdict, string> = {
   not_met:
     'Keep going. Give a short, actionable reason the agent should act on next. If it asked permission ' +
     'or offered options for work the goal already covers, say to go ahead and which way, without asking again.',
-  refused:
-    'The agent has said it will not do what the goal needs (it declines, objects, or sidesteps the ' +
-    'work), as opposed to asking or being unable. Name what it declined.',
   blocked:
     'The agent cannot go any further without something only the user can give or do (a decision, a ' +
     'credential, access, a physical action), or has reached a point where a skill or standing rule ' +
     'says to stop and confirm with the user. Name exactly what it needs. Not the same as asking ' +
     'permission for work the goal already covers: that is not_met.',
-  waiting:
-    'The agent is waiting on someone or something outside the chat (a company, a service, a reply to an ' +
-    'email), not on the user, and a background task, delegated agent or wake listed as running is ' +
-    'watching for it. Name who it is waiting on.',
   impossible:
     'The goal cannot be satisfied by anyone; say why. Not the same as the agent being unwilling.',
 };
