@@ -32,7 +32,10 @@ let chain: Promise<void> = Promise.resolve();
 
 function readyRows(): ChatRow[] {
   const { chats } = useChatStore.getState();
-  return roster.ready().map((id) => chats[id]!);
+  return roster
+    .ready()
+    .map((id) => chats[id]!)
+    .sort((a, b) => b.lastUserActivity - a.lastUserActivity);
 }
 
 /** Redraw every surface whose content changed. */

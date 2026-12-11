@@ -19,7 +19,7 @@ export function readyWidget(rows: readonly ChatRow[]): Drawing {
       title: deriveChatTitle(r),
       subtitle: previewLine(r) || READY_LABEL[readyState(r)],
       state: readyState(r),
-      at: r.lastUpdated,
+      at: r.lastUserActivity,
     })),
   );
   return {

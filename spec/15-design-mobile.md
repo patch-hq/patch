@@ -521,7 +521,7 @@ While any chat is ready for the user, Android 16 shows `N ready` as a chip besid
 Two Android home-screen widgets. Neither needs the app open to be tapped; both are native views that JS feeds.
 
 - Call Manager: one tap starts a call with the Manager (`patch://call`).
-- Unread: the Unread view's set as a scrolling list, the same ready set the status-bar chip counts, most recently active first. A row is the chat's name, a one-line preview, a ring for its state (`ready`, `waiting` on the user, `failed`) and the time it last changed; a tap opens that chat. The header opens the Chats tab on the Unread view (`patch://chats?view=unread`). With nothing ready it says so.
+- Unread: the Unread view's set as a scrolling list, the same ready set the status-bar chip counts, the chat the user last touched first. A row is the chat's name, a one-line preview, a ring for its state (`ready`, `waiting` on the user, `failed`) and the same time the Chats tab shows for it (the user's last activity); a tap opens that chat. The header opens the Chats tab on the Unread view (`patch://chats?view=unread`). With nothing ready it says so.
 
 JS owns what the ready set is and when to draw it, for the chip and the Unread widget together: one owner redraws every surface that shows it, on the chip's two triggers (the roster's `ready` channel while the app runs, a chat push while it is put away) and when the notifications master switch changes. A surface is redrawn only when what it would show differs from the last draw. The master switch hides the chip only: the widget is not a notification. The whole set is handed over, however long; the widget keeps the last list it was given, so it draws without the app running.
 
