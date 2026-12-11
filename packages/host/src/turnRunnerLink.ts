@@ -4,7 +4,7 @@ import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
 import type { Writable } from 'node:stream';
 import { inWorkSlice } from './workSlice.js';
-import { hasDurableTurn, isDetachingDurableTurns } from './liveTurns.js';
+import { isDetachingDurableTurns } from './liveTurns.js';
 import { OutReader } from './outReader.js';
 import {
   ATTACH_RUNNER_PROTOCOL,
@@ -116,9 +116,9 @@ export class RunnerLink {
 
   /**
    * A turn of this chat that just ended can leave its runner alive for a moment
-   * while it shuts down. Wait for that runner to go before starting over its
-   * directory. A runner some turn of this process still runs, or one that
-   * outlasts `timeoutMs`, is left for `launch` to refuse.
+   * while it shuts down, and the turn that ran it can still be registered here
+   * (stopped, not yet released). Wait for that runner to go before starting over
+   * its directory. One that outlasts `timeoutMs` is left for `launch` to refuse.
    */
   async awaitPreviousRunnerGone(timeoutMs = 10000): Promise<void> {
     if (this.req.attach) return;
@@ -127,7 +127,7 @@ export class RunnerLink {
       const disk = inspectTurnDir(this.dir);
       return disk?.state === 'live' && disk.localId !== this.req.localId;
     };
-    while (staleLive() && !hasDurableTurn(this.chatId) && Date.now() < deadline) {
+    while (staleLive() && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 50));
     }
   }
