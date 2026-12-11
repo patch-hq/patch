@@ -16,7 +16,6 @@ const obj = <T>(name: string): T =>
 
 const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   localKey: 'test-local-key',
-  toolLogger: () => undefined,
   daemon: obj('daemon'),
   // Sinks and settings whose neutral value is what a test always meant by leaving them out.
   emitWire: () => undefined,

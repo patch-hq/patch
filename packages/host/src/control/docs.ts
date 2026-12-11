@@ -46,7 +46,6 @@ export function registerDocs(app: FastifyInstance, kit: RouteKit, deps: DocsDeps
   ): void => {
     app.post(`/internal/doc/${name}`, async (req) => {
       const input = parse(schema, req.body);
-      const { chatId } = input;
       const result = await run(input);
       if (!result.ok) throw refuse(docErrorStatus(result.code), result.code, result.message);
       return present(result.value);

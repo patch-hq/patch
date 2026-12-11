@@ -3631,11 +3631,6 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
           install: (c: string) => calls.push(`install:${c}`),
           remove: (c: string) => calls.push(`remove-c:${c}`),
         },
-        claudeSettings: {
-          snapshot: () => ({ settingsJson: '{}', memories: [] }),
-          set: (t: string) => calls.push(`settings:${t}`),
-          deleteMemory: (p: string, f: string) => calls.push(`memory:${p}/${f}`),
-        },
         update: async () => ({ applied: false, message: 'knows of no available update' }),
         ...over,
       },
@@ -3730,12 +3725,7 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
       testControlDeps({ localKey: LOCAL_KEY, daemon, ...hostHooks() }),
     );
     try {
-      for (const url of [
-        '/settings',
-        '/backends/connect',
-        '/backends/disconnect',
-        '/claude-settings/set',
-      ]) {
+      for (const url of ['/settings', '/backends/connect', '/backends/disconnect']) {
         const res = await app.inject({ method: 'POST', url, headers: AUTH, payload: {} });
         expect([url, res.statusCode]).toEqual([url, 404]);
       }

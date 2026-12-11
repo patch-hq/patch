@@ -40,13 +40,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     },
     "status": 200,
   },
-  "GET /claude-settings": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: GET /claude-settings",
-    },
-    "status": 404,
-  },
   "GET /folders": {
     "body": {
       "recent": [],
@@ -291,34 +284,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
 ]",
     },
     "status": 400,
-  },
-  "POST /claude-settings empty": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /claude-settings",
-    },
-    "status": 404,
-  },
-  "POST /claude-settings junk": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /claude-settings",
-    },
-    "status": 404,
-  },
-  "POST /claude-settings/memory/delete empty": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /claude-settings/memory/delete",
-    },
-    "status": 404,
-  },
-  "POST /claude-settings/memory/delete junk": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /claude-settings/memory/delete",
-    },
-    "status": 404,
   },
   "POST /clean empty": {
     "body": {

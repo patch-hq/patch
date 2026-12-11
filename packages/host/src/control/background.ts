@@ -68,7 +68,6 @@ export function registerBackground(
 
   app.post('/internal/wake', async (req) => {
     const { chatId, message, in: inDelay, at, every, notAfter } = parse(WakeBody, req.body);
-    const tool = every !== undefined ? 'patch_loop' : 'patch_wake_me';
     limit(`wake:${chatId}`);
     const res = await viaChat(() =>
       daemon.wakes.schedule(chatId, {
