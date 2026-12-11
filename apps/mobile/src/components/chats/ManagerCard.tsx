@@ -3,12 +3,12 @@ import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Bot, Ear, Phone } from 'lucide-react-native';
 import { badgeColor } from '../../lib/badge';
-import { useChatBadge } from '../../lib/chatBadge';
+import { deriveBadge, type DisplayBadge } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { startCall, startVoiceCall } from '../../lib/voiceCall';
 import { releaseVoiceNoteIfHeld, startVoiceNote } from '../../lib/voiceNote';
 import { useChatRow } from '../../stores/chatStore';
-import type { ChatRow, DisplayBadge } from '../../stores/types';
+import type { ChatRow } from '../../stores/types';
 import { useSettledPreview } from '../ChatRow';
 
 // Manager card — the fixed slot at the top of the list, drawn as its own card
@@ -41,7 +41,7 @@ function ManagerCard({ row }: { row: ChatRow }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const preview = useSettledPreview(row);
-  const badge = useChatBadge(row);
+  const badge = deriveBadge(row);
   const statusColor = badgeColor(badge, colors);
   const actionButton = {
     flex: 1,

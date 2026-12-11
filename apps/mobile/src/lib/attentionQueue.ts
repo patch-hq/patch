@@ -3,7 +3,7 @@
 // packages/web/src/lib/chatGroups.ts's `needsAttention` exactly, so the phone
 // and the sidebar can never disagree about what "needs you" means.
 
-import { deriveBadge } from '../stores/types';
+import { deriveBadge } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 
 /**

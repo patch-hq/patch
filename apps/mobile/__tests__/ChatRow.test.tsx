@@ -72,10 +72,11 @@ function makeRow(overrides: Partial<ChatRowT> = {}): ChatRowT {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 100,
-    lastReadSeq: 200, // > lastSeq → 'read' badge by default
+    readSeq: 200, // > lastSeq → 'read' badge by default
     preview: 'Sounds good, see you then',
     pendingPermissions: [],
     lastSeq: 1,
+    lastMessageSeq: 1,
     ...overrides,
   };
 }
@@ -195,7 +196,8 @@ describe('ChatRowItem — badge-derived title colour', () => {
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 1,
       lastSeq: 1,
-      lastReadSeq: 2,
+      lastMessageSeq: 1,
+      readSeq: 2,
     }); // read
     const r = renderRN(show(readRow));
     const title = findHost(r.root, byTitle);
@@ -207,7 +209,8 @@ describe('ChatRowItem — badge-derived title colour', () => {
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 2,
       lastSeq: 2,
-      lastReadSeq: 1,
+      lastMessageSeq: 2,
+      readSeq: 1,
     }); // done
     const r = renderRN(show(doneRow));
     const title = findHost(r.root, byTitle);

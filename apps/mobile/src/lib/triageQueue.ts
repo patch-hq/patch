@@ -2,7 +2,7 @@
 // packages/web/src/lib/triageQueue.ts so the phone and the web page agree on
 // which chats are waiting for a reply and in what order.
 
-import { deriveBadge } from '../stores/types';
+import { deriveBadge } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 import type { ChatEventEntry } from '../stores/chatStore';
 

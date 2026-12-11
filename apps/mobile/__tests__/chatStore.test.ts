@@ -4,14 +4,14 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useChatStore } from '../src/stores/chatStore';
-import { deriveBadge } from '../src/stores/types';
+import { deriveBadge } from '@patch/wire';
 
 beforeEach(() => {
   useChatStore.getState()._reset();
 });
 
 describe('mobile chatStore', () => {
-  it('hydrates rows + computes read badge initially', () => {
+  it('hydrates rows with the read mark the server sent', () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -22,12 +22,14 @@ describe('mobile chatStore', () => {
         pinned: false,
         pinnedAt: null,
         lastUpdated: 100,
+        lastMessageSeq: 3,
+        readSeq: 1,
       },
     ]);
     const row = useChatStore.getState().chats['c1'];
     expect(row).toBeDefined();
     if (!row) throw new Error('row missing');
-    expect(deriveBadge(row)).toBe('done'); // lastSeq 0 > lastReadSeq -1
+    expect(deriveBadge(row)).toBe('done');
   });
 
   it('applyEvent: chat.message updates preview + lastSeq', () => {
@@ -45,29 +47,63 @@ describe('mobile chatStore', () => {
     expect(useChatStore.getState().timelines['c1']?.length).toBe(1);
   });
 
-  it('a replayed chat.message does not turn a read chat unread (read is by seq, not arrival)', () => {
+  it('unread follows the server read mark: a message does not move it, a chat.state does', () => {
     const s = useChatStore.getState();
-    s.applyEvent({
-      type: 'chat.state',
-      chatId: 'c1',
-      folder: '~/x',
-      chatStatus: { state: 'idle', since: 0 },
-      lastUpdated: 1000,
-    } as never);
-    s.applyEvent({ type: 'chat.message', chatId: 'c1', seq: 1, role: 'user', content: 'hi' });
-    s.applyEvent({ type: 'chat.message', chatId: 'c1', seq: 2, role: 'assistant', content: 'yo' });
-    s.markRead('c1');
-    const row = () => {
-      const r = useChatStore.getState().chats['c1'];
-      if (!r) throw new Error('row missing');
-      return r;
-    };
-    expect(deriveBadge(row())).toBe('read');
-    s.applyEvent({ type: 'chat.message', chatId: 'c1', seq: 2, role: 'assistant', content: 'yo' });
-    expect(row().lastUpdated).toBe(1000);
-    expect(deriveBadge(row())).toBe('read');
+    const state = (extra: object) =>
+      s.applyEvent({
+        type: 'chat.state',
+        chatId: 'c1',
+        folder: '~/x',
+        chatStatus: { state: 'idle', since: 0 },
+        lastUpdated: 1000,
+        ...extra,
+      } as never);
+    const badge = () => deriveBadge(useChatStore.getState().chats['c1']!);
+    state({ lastMessageSeq: 2, readSeq: 2 });
+    expect(badge()).toBe('read');
     s.applyEvent({ type: 'chat.message', chatId: 'c1', seq: 3, role: 'assistant', content: 'new' });
-    expect(deriveBadge(row())).toBe('done');
+    expect(badge()).toBe('read');
+    state({ lastMessageSeq: 3 });
+    expect(badge()).toBe('done');
+    state({ readSeq: 3 });
+    expect(badge()).toBe('read');
+  });
+
+  it('a chat.state takes the read mark as sent, even a lower one, and keeps it when absent', () => {
+    const s = useChatStore.getState();
+    const at = (readSeq?: number) =>
+      s.applyEvent({
+        type: 'chat.state',
+        chatId: 'c1',
+        folder: '~/x',
+        lastUpdated: 1000,
+        ...(readSeq !== undefined ? { readSeq } : {}),
+      } as never);
+    at(9);
+    at();
+    expect(useChatStore.getState().chats['c1']!.readSeq).toBe(9);
+    at(4);
+    expect(useChatStore.getState().chats['c1']!.readSeq).toBe(4);
+  });
+
+  it('a roster refresh takes the read mark as sent, even a lower one', () => {
+    const listRow = (readSeq: number) => ({
+      chatId: 'c1',
+      name: null,
+      hostId: 'd1',
+      folder: '~/x',
+      permissionMode: 'default' as const,
+      status: 'active' as const,
+      pinned: false,
+      pinnedAt: null,
+      lastUpdated: 100,
+      lastMessageSeq: 5,
+      readSeq,
+    });
+    useChatStore.getState().hydrate([listRow(5)] as never);
+    expect(useChatStore.getState().chats['c1']!.readSeq).toBe(5);
+    useChatStore.getState().hydrate([listRow(2)] as never);
+    expect(useChatStore.getState().chats['c1']!.readSeq).toBe(2);
   });
 
   it('an open tool call is working until its result lands or the chat settles', () => {
@@ -126,7 +162,6 @@ describe('mobile chatStore', () => {
       lastUpdated: 1000,
       permissionMode: 'default',
     } as never);
-    s.markRead('c1');
     await new Promise((r) => setTimeout(r, 5));
     s.appendLocalUserMessage('c1', 'hi', 'l1');
     const row = () => useChatStore.getState().chats['c1']!;
@@ -755,20 +790,6 @@ describe('mobile chatStore', () => {
     expect(useChatStore.getState().timelines).toEqual({});
   });
 
-  it('markRead drops badge to read', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'assistant',
-      content: 'hello',
-    });
-    useChatStore.getState().markRead('c1');
-    const row = useChatStore.getState().chats['c1'];
-    if (!row) throw new Error('row missing');
-    expect(deriveBadge(row)).toBe('read');
-  });
-
   it('removeChat drops the row + timeline', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.message',
@@ -824,29 +845,18 @@ describe('mobile chatStore', () => {
   });
 
   describe('setActiveChat', () => {
-    it('sets the active chat and marks it read', () => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.message',
-        chatId: 'c1',
-        seq: 1,
-        role: 'assistant',
-        content: 'hi',
-      });
+    it('sets the active chat', () => {
       useChatStore.getState().setActiveChat('c1');
       expect(useChatStore.getState().activeChatId).toBe('c1');
-      expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
     });
 
-    it('clearing the active chat (null) does not call markRead', () => {
+    it('clearing the active chat sets null', () => {
       useChatStore.getState().setActiveChat(null);
       expect(useChatStore.getState().activeChatId).toBeNull();
     });
   });
 
-  describe('markRead / setArchived / setPinned — no-op on an unknown chat', () => {
-    it('markRead on a chatId with no row is a no-op', () => {
-      expect(() => useChatStore.getState().markRead('ghost')).not.toThrow();
-    });
+  describe('setArchived / setPinned — no-op on an unknown chat', () => {
     it('setArchived on a chatId with no row is a no-op', () => {
       expect(() => useChatStore.getState().setArchived('ghost', true)).not.toThrow();
       expect(useChatStore.getState().chats['ghost']).toBeUndefined();

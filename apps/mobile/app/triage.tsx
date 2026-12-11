@@ -16,6 +16,7 @@ import { ArrowLeft } from 'lucide-react-native';
 import { useChatStore, useRosterRows } from '../src/stores/chatStore';
 import { getWs } from '../src/api/ws';
 import { sendMessage } from '../src/lib/outbox';
+import { markChatRead } from '../src/lib/readMark';
 import { useGoBack } from '../src/lib/goBack';
 import { deriveChatTitle } from '../src/lib/labels';
 import { lastAssistantMessage, triageQueue } from '../src/lib/triageQueue';
@@ -47,7 +48,7 @@ export default function TriageScreen(): React.ReactElement {
     const text = draft.trim();
     if (!current || text === '') return;
     void sendMessage(current.chatId, text, []);
-    useChatStore.getState().markRead(current.chatId);
+    markChatRead(current.chatId);
     const seq = useChatStore.getState().chats[current.chatId]?.lastSeq ?? current.lastSeq;
     setAnswered((prev) => new Map(prev).set(current.chatId, seq));
   };

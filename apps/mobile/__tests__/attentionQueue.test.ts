@@ -16,10 +16,11 @@ function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 0,
-    lastReadSeq: 5,
+    readSeq: 5,
     preview: null,
     pendingPermissions: [],
     lastSeq: 5,
+    lastMessageSeq: 5,
     pendingWake: null,
     snoozedUntil: null,
     backgroundTasks: null,
@@ -38,9 +39,11 @@ function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
 
 describe('needsAttention', () => {
   it('is true for a done (finished, unread) chat', () => {
-    expect(needsAttention(row({ chatId: 'a', lastUpdated: 10, lastSeq: 10, lastReadSeq: 5 }))).toBe(
-      true,
-    );
+    expect(
+      needsAttention(
+        row({ chatId: 'a', lastUpdated: 10, lastSeq: 10, lastMessageSeq: 10, readSeq: 5 }),
+      ),
+    ).toBe(true);
   });
 
   it('is true for a permission (awaiting-permission) chat', () => {
@@ -68,7 +71,8 @@ describe('needsAttention', () => {
           chatStatus: { state: 'waiting_for_user', since: 0 },
           lastUpdated: 5,
           lastSeq: 5,
-          lastReadSeq: 9,
+          lastMessageSeq: 5,
+          readSeq: 9,
         }),
       ),
     ).toBe(true);
@@ -83,7 +87,8 @@ describe('needsAttention', () => {
           statusDeclared: false,
           lastUpdated: 5,
           lastSeq: 5,
-          lastReadSeq: 9,
+          lastMessageSeq: 5,
+          readSeq: 9,
         }),
       ),
     ).toBe(false);
@@ -92,7 +97,14 @@ describe('needsAttention', () => {
   it('is true for a report, even once read', () => {
     expect(
       needsAttention(
-        row({ chatId: 'a', statusKind: 'report', lastUpdated: 5, lastSeq: 5, lastReadSeq: 9 }),
+        row({
+          chatId: 'a',
+          statusKind: 'report',
+          lastUpdated: 5,
+          lastSeq: 5,
+          lastMessageSeq: 5,
+          readSeq: 9,
+        }),
       ),
     ).toBe(true);
   });
@@ -104,7 +116,7 @@ describe('needsAttention', () => {
   });
 
   it('is false for an already-read chat with no declared question/report', () => {
-    expect(needsAttention(row({ chatId: 'a', lastUpdated: 5, lastSeq: 5, lastReadSeq: 9 }))).toBe(
+    expect(needsAttention(row({ chatId: 'a', lastUpdated: 5, lastSeq: 5, readSeq: 9 }))).toBe(
       false,
     );
   });
@@ -112,7 +124,14 @@ describe('needsAttention', () => {
   it('is false for background/monitoring — not yet a result to look at', () => {
     expect(
       needsAttention(
-        row({ chatId: 'a', lastUpdated: 5, lastSeq: 5, lastReadSeq: 9, backgroundTasks: 2 }),
+        row({
+          chatId: 'a',
+          lastUpdated: 5,
+          lastSeq: 5,
+          lastMessageSeq: 5,
+          readSeq: 9,
+          backgroundTasks: 2,
+        }),
       ),
     ).toBe(false);
     expect(
@@ -121,7 +140,8 @@ describe('needsAttention', () => {
           chatId: 'a',
           lastUpdated: 5,
           lastSeq: 5,
-          lastReadSeq: 9,
+          lastMessageSeq: 5,
+          readSeq: 9,
           pendingWake: { message: 'check back', fireAt: 1 },
         }),
       ),

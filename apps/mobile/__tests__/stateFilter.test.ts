@@ -4,7 +4,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { matchesStateFilter } from '../src/lib/stateFilter';
-import { deriveBadge, type ChatRow } from '../src/stores/types';
+import type { ChatRow } from '../src/stores/types';
+import { deriveBadge } from '@patch/wire';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
   return {
@@ -17,10 +18,11 @@ function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 0,
-    lastReadSeq: 5,
+    readSeq: 5,
     preview: null,
     pendingPermissions: [],
     lastSeq: 5,
+    lastMessageSeq: 5,
     pendingWake: null,
     snoozedUntil: null,
     backgroundTasks: null,
@@ -145,7 +147,7 @@ describe('matchesStateFilter', () => {
   it('`done` never includes a failure', () => {
     expect(
       matchesStateFilter(
-        row({ chatId: 'a', lastUpdated: 10, lastSeq: 10, lastReadSeq: 5 }),
+        row({ chatId: 'a', lastUpdated: 10, lastSeq: 10, lastMessageSeq: 10, readSeq: 5 }),
         'done',
       ),
     ).toBe(true);
@@ -162,7 +164,8 @@ describe('a chat the server has not given a status yet', () => {
       chatId: 'n',
       chatStatus: undefined,
       lastSeq: 0,
-      lastReadSeq: 0,
+      lastMessageSeq: 0,
+      readSeq: 0,
       lastUpdated: 0,
     });
     expect(matchesStateFilter(fresh, 'done')).toBe(false);
@@ -171,7 +174,7 @@ describe('a chat the server has not given a status yet', () => {
 });
 
 describe('deriveBadge — a host state beats the unread dot', () => {
-  const unread = { lastSeq: 5, lastReadSeq: 1 };
+  const unread = { lastSeq: 5, lastMessageSeq: 5, readSeq: 1 };
   it.each(['host_offline', 'host_restarting', 'queued_offline'])('%s outranks unread', (state) => {
     expect(
       deriveBadge(

@@ -3,7 +3,7 @@
 // same `deriveBadge` the row's own badge uses, so what you filter for and
 // what you see on the row can never disagree).
 
-import { deriveBadge } from '../stores/types';
+import { deriveBadge } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 
 /** The states the Chats tab's view dropdown can filter down to. */
