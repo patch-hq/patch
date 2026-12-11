@@ -1,7 +1,7 @@
 import React, { useRef, useState, type ReactElement } from 'react';
 import { Modal, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { ArtifactRef } from '@patch/wire';
+import { STATUS_ORDER, type ArtifactRef } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../../../lib/theme';
 import { useNow } from '../../CallParts';
 import { Group } from '../../ui/Group';
@@ -35,6 +35,12 @@ function sectionsOf(items: StatusItem[]): Array<{ title: string; items: StatusIt
   return out;
 }
 
+const ARTIFACT_RANK = STATUS_ORDER.indexOf('artifact');
+const ranksBeforeArtifacts = (item: StatusItem): boolean => {
+  const rank = (STATUS_ORDER as readonly string[]).indexOf(item.id);
+  return rank >= 0 && rank < ARTIFACT_RANK;
+};
+
 /** One section of the sheet; the one the sheet was opened at is scrolled to the top. */
 function Section({
   scrollTo,
@@ -55,7 +61,7 @@ function Section({
   );
 }
 
-/** Everything the strip summarises, in full: Running, Artifacts, then one section per thing about the chat. */
+/** Everything the strip summarises, in full, one section per thing in `STATUS_ORDER`. */
 export function StatusSheet({
   running,
   about,
@@ -94,6 +100,18 @@ export function StatusSheet({
       onClose={onClose}
     />
   );
+
+  const renderAbout = (items: StatusItem[]): ReactElement[] =>
+    sectionsOf(items).map((section) => (
+      <Section
+        key={section.title}
+        scrollTo={scrollTo}
+        focused={section.items.some((i) => i.id === focus)}
+      >
+        <SectionHeader title={section.title} />
+        <Group>{section.items.map(renderRow)}</Group>
+      </Section>
+    ));
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -170,6 +188,7 @@ export function StatusSheet({
                   </Text>
                 </Pressable>
               ) : null}
+              {renderAbout(about.filter(ranksBeforeArtifacts))}
               {artifacts.length > 0 ? (
                 <Section scrollTo={scrollTo} focused={focus === 'artifact'}>
                   <SectionHeader title="Artifacts" meta={String(artifacts.length)} />
@@ -182,16 +201,7 @@ export function StatusSheet({
                   />
                 </Section>
               ) : null}
-              {sectionsOf(about).map((section) => (
-                <Section
-                  key={section.title}
-                  scrollTo={scrollTo}
-                  focused={section.items.some((i) => i.id === focus)}
-                >
-                  <SectionHeader title={section.title} />
-                  <Group>{section.items.map(renderRow)}</Group>
-                </Section>
-              ))}
+              {renderAbout(about.filter((i) => !ranksBeforeArtifacts(i)))}
             </ScrollView>
           </SheetProvider>
         </Pressable>

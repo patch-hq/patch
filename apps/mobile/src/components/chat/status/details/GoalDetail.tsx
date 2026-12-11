@@ -1,12 +1,13 @@
 // The goal's editor: tap the text to edit it, the goals to follow, and how often to remind / check in.
 
 import React, { useState, type ReactElement } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { GOAL_PAUSED_BY_STOP_TEXT, goalPausedByStop, type ReminderEvery } from '@patch/wire';
 import { X } from 'lucide-react-native';
 import type { ChatRow } from '../../../../stores/types';
 import { planOf, writeGoal } from '../../../../lib/chatMeta';
 import { space, textMin, useTheme } from '../../../../lib/theme';
+import { Chips, Field } from '../../../settings/ui';
 import { InlineEditText } from './InlineEditText';
 
 const PRESETS: Array<ReminderEvery | null> = [
@@ -17,13 +18,11 @@ const PRESETS: Array<ReminderEvery | null> = [
   { unit: 'minutes', n: 60 },
 ];
 
+const keyOf = (e: ReminderEvery | null): string => (e === null ? 'off' : `${e.unit}-${e.n}`);
+
 function everyLabel(e: ReminderEvery | null): string {
   if (e === null) return 'Off';
   return e.unit === 'turns' ? `${e.n} turns` : `${e.n} min`;
-}
-
-function same(a: ReminderEvery | null, b: ReminderEvery | null): boolean {
-  return a === b || (a !== null && b !== null && a.unit === b.unit && a.n === b.n);
 }
 
 /** One cadence as a row of chips: Off and a few presets, plus whatever else is set. */
@@ -39,28 +38,19 @@ function CadenceRow({
   onChange: (next: ReminderEvery | null) => void;
 }): ReactElement {
   const colors = useTheme();
-  const options = PRESETS.some((p) => same(p, value)) ? PRESETS : [...PRESETS, value];
+  const options = PRESETS.some((p) => keyOf(p) === keyOf(value)) ? PRESETS : [...PRESETS, value];
+  const byKey = new Map(options.map((o) => [keyOf(o), o]));
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm }}>
+    <View style={{ gap: space.xs }}>
       <Text style={{ color: colors.ink2, fontSize: textMin }}>{label}</Text>
-      {options.map((o) => {
-        const selected = same(o, value);
-        return (
-          <Pressable
-            key={everyLabel(o)}
-            testID={`${testID}-${o === null ? 'off' : `${o.unit}-${o.n}`}`}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            accessibilityLabel={`${label}: ${everyLabel(o)}`}
-            onPress={() => onChange(o)}
-            hitSlop={6}
-          >
-            <Text style={{ color: selected ? colors.ink : colors.ink3, fontSize: textMin }}>
-              {selected ? `[${everyLabel(o)}]` : everyLabel(o)}
-            </Text>
-          </Pressable>
-        );
-      })}
+      <Chips
+        options={[...byKey.keys()]}
+        selected={keyOf(value)}
+        onSelect={(k) => onChange(byKey.get(k) ?? null)}
+        labelOf={(k) => everyLabel(byKey.get(k) ?? null)}
+        testIDPrefix={testID}
+        labelPrefix={`${label}:`}
+      />
     </View>
   );
 }
@@ -117,11 +107,10 @@ export function GoalDetail({ row, goal }: { row: ChatRow; goal: string }): React
           </Pressable>
         </View>
       ))}
-      <TextInput
+      <Field
         testID="goal-then-input"
         accessibilityLabel="Add a goal to follow"
-        placeholder="Then…"
-        placeholderTextColor={colors.ink3}
+        placeholder="Add a goal to follow"
         value={adding}
         onChangeText={setAdding}
         onSubmitEditing={() => {
@@ -131,7 +120,8 @@ export function GoalDetail({ row, goal }: { row: ChatRow; goal: string }): React
           write(goal, { then: [...plan.then, next] });
         }}
         returnKeyType="done"
-        style={textStyle}
+        autoCapitalize="sentences"
+        autoCorrect
       />
       <CadenceRow
         label="Remind"
