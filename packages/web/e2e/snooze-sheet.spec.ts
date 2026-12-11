@@ -97,6 +97,15 @@ test.describe('snooze sheet', () => {
   test('lists the choices, Until done first, with no slider, run panel or confirm button', async ({
     page,
   }) => {
+    // Diagnostic: what the page did between the seed and the sheet (a reload, a crash).
+    const seen: string[] = [];
+    page.on('framenavigated', (f) => {
+      if (f === page.mainFrame()) seen.push(`navigated ${f.url()}`);
+    });
+    page.on('pageerror', (e) => seen.push(`pageerror ${e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error') seen.push(`console.error ${m.text().slice(0, 300)}`);
+    });
     await page.clock.setFixedTime(new Date('2026-10-21T10:00:00Z'));
     await seed(page, THREE());
     await openSheet(page);
@@ -118,7 +127,7 @@ test.describe('snooze sheet', () => {
     });
     await expect(
       page.getByTestId('snooze-sheet-subtitle'),
-      `store when the sheet opened: ${JSON.stringify(held)}`,
+      `store when the sheet opened: ${JSON.stringify(held)}; page events: ${JSON.stringify(seen)}`,
     ).toHaveText('Migrate billing');
     const rows = sheet.locator('.snooze-row');
     await expect(rows.first()).toContainText('Until done');
