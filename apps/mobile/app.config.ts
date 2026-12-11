@@ -194,6 +194,9 @@ const config: ExpoConfig = {
   // 0.3.2: the fonts are embedded in the binary (expo-font plugin, APP_FONTS)
   // instead of registered by JS after launch, and the JS no longer loads them:
   // on a 0.3.1 APK this JS would name faces that do not exist.
+  // Also in 0.3.2: PatchDirectCallModule streams reply audio (openPcmStream/appendPcm/
+  // finishPcmStream) and runs Silero VAD (loadSileroVad/vadProbability/vadReset);
+  // a direct call calls them, so this JS must not reach a 0.3.1 APK.
   runtimeVersion: '0.3.2',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
