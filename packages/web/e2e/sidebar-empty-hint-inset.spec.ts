@@ -16,8 +16,7 @@ const HARNESS = '/app/dev-harness.html';
 
 test.describe('sidebar empty-state inset', () => {
   test('chat search placeholders line up with the chat rows', async ({ page }) => {
-    // The harness serves no backend: answer the search with zero hits and one
-    // host that was not searched, so both `.empty-hint` lines render.
+    // The harness serves no backend: answer the search with zero hits.
     await page.route('**/api/chats/search**', (route) =>
       route.fulfill({
         status: 200,
@@ -26,8 +25,10 @@ test.describe('sidebar empty-state inset', () => {
           query: 'zzz-no-such-chat',
           hits: [],
           total: 0,
-          nextCursor: null,
-          hosts: [{ hostId: 'mac1', hostName: 'Mac', state: 'offline' }],
+          nextOffset: null,
+          counts: { active: 0, snoozed: 0, archived: 0, hidden: 0 },
+          indexing: null,
+          hosts: [],
         }),
       }),
     );
@@ -36,7 +37,7 @@ test.describe('sidebar empty-state inset', () => {
 
     await (await searchField(page)).fill('zzz-no-such-chat');
 
-    for (const id of ['chat-search-empty', 'chat-search-host-mac1']) {
+    for (const id of ['chat-search-empty']) {
       const hint = page.getByTestId(id);
       await expect(hint).toBeVisible();
       const hintBox = (await hint.boundingBox())!;

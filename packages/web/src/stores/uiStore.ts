@@ -7,7 +7,7 @@
 //   failed REST calls surface in the banner queue rather than vanishing.
 
 import { create } from 'zustand';
-import { errorDetailLine, type ErrorTitle } from '@patch/wire';
+import { errorDetailLine, type ChatSearchFilter, type ErrorTitle } from '@patch/wire';
 import {
   CHAT_SORTS,
   CHAT_STATE_FILTERS,
@@ -809,7 +809,7 @@ interface UiState {
    */
   diagnosticsBlockingClosed: boolean;
   /**
-   * The sidebar's global chat search query (components/ChatSearch.tsx), as
+   * The sidebar's global chat search query (components/search), as
    * typed — untrimmed. Search is on while the trimmed text is at least
    * `CHAT_SEARCH_MIN_QUERY` long; then the chat list shows server results.
    * Held here, not in the field, so it survives opening a result.
@@ -817,13 +817,8 @@ interface UiState {
   searchQuery: string;
   /** The sidebar's search field is shown in place of the New chat row. */
   searchOpen: boolean;
-  /**
-   * Whether the sidebar search also reads message text (true) or matches chat
-   * names only (false, the default). Ticking the results band's "Full text" box.
-   */
-  searchFullText: boolean;
-  searchIncludeArchived: boolean;
-  searchIncludeHidden: boolean;
+  /** Filter groups the search leaves out. Not persisted: every search starts with all on. */
+  searchExclude: ChatSearchFilter[];
   sidebarWidth: number;
   /** spec/14 § Side threads panel — resizable right-docked column width (px). */
   threadsPanelWidth: number;
@@ -944,9 +939,7 @@ interface UiState {
   openSearch(): void;
   /** Hides the field and clears what was typed. */
   closeSearch(): void;
-  setSearchFullText(v: boolean): void;
-  setSearchIncludeArchived(v: boolean): void;
-  setSearchIncludeHidden(v: boolean): void;
+  toggleSearchExclude(filter: ChatSearchFilter): void;
   setSidebarWidth(w: number): void;
   /** Double-click on the sidebar divider: back to the default width. */
   resetSidebarWidth(): void;
@@ -1061,9 +1054,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   diagnosticsBlockingClosed: false,
   searchQuery: '',
   searchOpen: false,
-  searchFullText: false,
-  searchIncludeArchived: false,
-  searchIncludeHidden: false,
+  searchExclude: [],
   sidebarWidth: loadWidth(SIDEBAR_W_KEY, DEFAULT_SIDEBAR_W),
   threadsPanelWidth: loadWidth(THREADS_PANEL_W_KEY, DEFAULT_THREADS_PANEL_W),
   toolsPanelWidth: loadWidth(TOOLS_PANEL_W_KEY, DEFAULT_TOOLS_PANEL_W),
@@ -1175,14 +1166,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   closeSearch() {
     set({ searchOpen: false, searchQuery: '' });
   },
-  setSearchFullText(v) {
-    set({ searchFullText: v });
-  },
-  setSearchIncludeArchived(v) {
-    set({ searchIncludeArchived: v });
-  },
-  setSearchIncludeHidden(v) {
-    set({ searchIncludeHidden: v });
+  toggleSearchExclude(filter) {
+    set((s) => ({
+      searchExclude: s.searchExclude.includes(filter)
+        ? s.searchExclude.filter((f) => f !== filter)
+        : [...s.searchExclude, filter],
+    }));
   },
   setSidebarMini(v) {
     persistBool(SIDEBAR_MINI_KEY, v);
