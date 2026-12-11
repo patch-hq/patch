@@ -373,13 +373,37 @@ export function ValueRow({
 }
 
 /** A named on/off setting, as a row with a switch. */
-export function ToggleRow({
+export function ToggleSwitch({
   label,
   value,
   onChange,
   testID,
   disabled = false,
+}: {
+  label: string;
+  value: boolean;
+  onChange: (next: boolean) => void;
+  testID: string;
+  disabled?: boolean;
+}): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Switch
+      testID={testID}
+      accessibilityLabel={label}
+      value={value}
+      disabled={disabled}
+      onValueChange={onChange}
+      trackColor={{ false: colors.divider, true: colors.leafSoft }}
+      thumbColor={value ? colors.leaf : colors.paper}
+    />
+  );
+}
+
+export function ToggleRow({
+  label,
   subtitle,
+  ...switchProps
 }: {
   label: string;
   value: boolean;
@@ -388,22 +412,11 @@ export function ToggleRow({
   disabled?: boolean;
   subtitle?: string;
 }): React.ReactElement {
-  const colors = useTheme();
   return (
     <Row
       title={label}
       subtitle={subtitle}
-      right={
-        <Switch
-          testID={testID}
-          accessibilityLabel={label}
-          value={value}
-          disabled={disabled}
-          onValueChange={onChange}
-          trackColor={{ false: colors.divider, true: colors.leafSoft }}
-          thumbColor={value ? colors.leaf : colors.paper}
-        />
-      }
+      right={<ToggleSwitch label={label} {...switchProps} />}
     />
   );
 }
