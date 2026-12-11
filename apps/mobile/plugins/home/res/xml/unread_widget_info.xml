@@ -8,4 +8,5 @@
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:initialLayout="@layout/unread_widget"
+    android:previewLayout="@layout/unread_widget"
     android:description="@string/unread_widget_description" />
