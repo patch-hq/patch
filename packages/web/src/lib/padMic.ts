@@ -20,8 +20,7 @@ export function registerPadMic(padId: string, mic: PadMic): () => void {
   };
 }
 
-/** The Pad the chord belongs to: the one holding focus, else the only one open. */
+/** The Pad the chord belongs to: only the one holding keyboard focus. A Pad merely open on screen does not take it. */
 export function activePadMic(): PadMic | null {
-  const all = [...pads.values()];
-  return all.find((p) => p.hasFocus()) ?? (all.length === 1 ? (all[0] ?? null) : null);
+  return [...pads.values()].find((p) => p.hasFocus()) ?? null;
 }
