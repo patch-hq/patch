@@ -29,7 +29,6 @@ export const AGENT_PAGE_PATH = '/agent';
 export const WEB_BOT_AUTH_STATUS_PATH = '/api/web-bot-auth';
 
 function isPublicAuthority(authority: string): boolean {
-  if (authority.length === 0) return false;
   let hostname: string;
   try {
     hostname = new URL(`https://${authority}`).hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -103,25 +102,12 @@ ${contact ? `<p>Operator contact: ${contact}</p>` : ''}
 `;
 }
 
-/**
- * Whether a site could fetch this server's key directory at `https://<authority>`:
- * null when it can, else why not. Asked of the public address itself, because
- * the scheme a reverse proxy reports to the server is not a fact about it.
- */
-async function directoryProblem(authority: string): Promise<string | null> {
-  const url = `https://${authority}${DIRECTORY_PATH}`;
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'error' });
-    return res.ok ? null : `${url} answered ${res.status}`;
-  } catch (err) {
-    return `Cannot reach ${url}: ${(err as Error).message}`;
-  }
-}
-
 export function registerWebBotAuthRoutes(
   app: FastifyInstance,
   opts: {
     keyB64: () => string;
+    /** The configured public address of this server; empty when it has none. */
+    publicUrl: () => string;
     hostLink: HostLink;
     registry: Registry;
     settings: () => SharedSettings;
@@ -199,16 +185,20 @@ export function registerWebBotAuthRoutes(
   app.get(
     WEB_BOT_AUTH_STATUS_PATH,
     authed(opts.registry, async (req, reply) => {
-      const forwardedHost = String(req.headers['x-forwarded-host'] ?? '')
-        .split(',')[0]
-        ?.trim();
-      const authority = forwardedHost || req.headers.host || '';
-      const publicHost = isPublicAuthority(authority);
-      const origin = `${publicHost ? 'https' : req.protocol}://${authority}`;
+      const configured = opts.publicUrl().replace(/\/+$/, '');
+      let url: URL | null = null;
+      try {
+        url = configured ? new URL(configured) : null;
+      } catch {
+        // reported below as not usable
+      }
+      const origin = url?.origin ?? '';
+      const issue = !configured
+        ? 'No public address is configured (set PATCH_PUBLIC_URL)'
+        : !url || url.protocol !== 'https:' || !isPublicAuthority(url.host)
+          ? `The configured public address ${configured} is not a public https URL`
+          : null;
       const key = parseWebBotAuthKey(opts.keyB64());
-      const issue = publicHost
-        ? await directoryProblem(authority)
-        : 'Web Bot Auth requires a publicly accessible HTTPS server';
       return reply.code(200).send({
         ready: issue === null,
         issue,
