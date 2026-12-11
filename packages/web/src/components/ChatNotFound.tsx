@@ -58,7 +58,7 @@ export function ChatNotFound({ chatId }: { chatId: string }): JSX.Element {
             chatId: c.chatId,
             name: c.name,
             preview: c.preview,
-            goal: c.goal,
+            goalSet: c.goalSet,
             reminder: c.reminder,
             pendingWake: c.pendingWake,
             todos: c.todos,

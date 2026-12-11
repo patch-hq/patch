@@ -57,11 +57,19 @@ describe('SystemLines', () => {
 
   it('opens a body only on a line that has one, and shows the chevron for those alone', () => {
     draw([
-      { type: 'goal_outcome', outcome: 'met', reason: 'CI is green' },
+      {
+        type: 'goal',
+        kind: 'impossible',
+        index: 0,
+        title: 'CI',
+        done: 0,
+        total: 1,
+        reason: 'CI is green',
+      },
       { type: 'notice', text: 'plain' },
     ]);
     expect(typed('notice').querySelector('.sl-chev')).toBeNull();
-    const goal = typed('goal_outcome');
+    const goal = typed('goal');
     expect(goal.querySelector('.sl-chev')).not.toBeNull();
     expect(screen.queryByTestId('system-line-body')).toBeNull();
     fireEvent.click(goal.querySelector('button.sl-main')!);
@@ -87,7 +95,7 @@ describe('SystemLines', () => {
 
   describe('tone', () => {
     it.each([
-      [{ type: 'goal_outcome', outcome: 'met', reason: '' }, 'ok'],
+      [{ type: 'goal', kind: 'met', index: 0, title: 't', done: 1, total: 1 }, 'ok'],
       [{ type: 'goal_appeal', result: 'rejected', reason: '' }, 'bad'],
       [{ type: 'notice', text: 'x' }, 'neutral'],
     ] as [SystemLine, string][])('%j is %s', (line, tone) => {

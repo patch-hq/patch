@@ -185,12 +185,35 @@ test.describe('snooze sheet', () => {
     page,
   }) => {
     const calls = await stubSnooze(page);
-    await seed(page, THREE({ goal: 'Finish the billing migration' }));
+    await seed(
+      page,
+      THREE({
+        goalSet: {
+          goals: [
+            {
+              id: 'g1',
+              kind: 'prose',
+              text: 'Finish the billing migration',
+              title: null,
+              items: [],
+              outcome: null,
+            },
+          ],
+          strictness: 'review',
+          checkInEvery: null,
+          remindEvery: null,
+          current: 0,
+          phase: 'working',
+          checks: 0,
+          startedAt: 1,
+        },
+      }),
+    );
     await openSheet(page);
     await page.getByTestId('snooze-sheet-preset-until-done').click();
     await expect.poll(() => calls.length).toBe(1);
     expect(calls[0]!.body['snoozedUntil']).toBe(UNTIL_DONE);
-    await expect(page.getByTestId('snooze-sheet-goal')).toHaveCount(0);
+    await expect(page.getByTestId('goal-editor')).toHaveCount(0);
   });
 
   test('Until done on a chat with no goal, running or idle, drafts one, sets it, then snoozes', async ({
@@ -213,8 +236,10 @@ test.describe('snooze sheet', () => {
     await openSheet(page);
     await page.getByTestId('snooze-sheet-preset-until-done').click();
     await expect(page.getByTestId('snooze-sheet-title')).toHaveText('Set goal to snooze');
-    await expect(page.getByTestId('snooze-sheet-goal')).toHaveValue('Finish the billing migration');
-    await page.getByTestId('snooze-sheet-goal-submit').click();
+    await expect(page.getByTestId('goal-text')).toHaveValue('Finish the billing migration');
+    await expect(page.getByTestId('goal-confirm')).toHaveText('Set goal and snooze');
+    await page.screenshot({ path: 'screenshots-goals/desktop-snooze-goal-step.png' });
+    await page.getByTestId('goal-confirm').click();
     // StrictMode in the harness runs the draft effect twice; only the order matters.
     await expect.poll(() => order.filter((x) => x !== 'draft')).toEqual(['goal', 'snooze']);
     expect(order[0]).toBe('draft');

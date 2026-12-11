@@ -17,9 +17,6 @@ async function acceptWrites(page: import('@playwright/test').Page): Promise<void
   await page.route('**/api/chats/*/todos', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
   );
-  await page.route('**/api/chats/*/goal', (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
-  );
 }
 
 test.describe('task bar', () => {
@@ -113,17 +110,6 @@ test.describe('task bar', () => {
     await page.getByTestId('task-delete-btn').nth(0).click();
     await expect(page.getByTestId('task-row')).toHaveCount(3);
     await expect(page.getByTestId('task-bar')).not.toContainText('read the current indexer');
-  });
-
-  test('the goal above it is editable in a modal', async ({ page }) => {
-    await acceptWrites(page);
-    await page.goto(HARNESS);
-    await page.getByTestId('goal-banner-text').click();
-    await page.getByTestId('goal-edit-input').fill('Get the search index rebuilding hourly');
-    await page.getByTestId('goal-edit-save').click();
-    await expect(page.getByTestId('goal-banner')).toContainText(
-      'Get the search index rebuilding hourly',
-    );
   });
 
   test('a chat with no task list offers Add tasks and queues several before Done', async ({

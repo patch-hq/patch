@@ -1,4 +1,5 @@
 import { focusChat } from './helpers/focusChat.js';
+import { goalSetOf } from './goalFixtures.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -47,9 +48,7 @@ type RowFixture = Omit<
   | 'awaitingPermission'
   | 'lastReadSeq'
   | 'preview'
-  | 'goal'
-  | 'goalProgress'
-  | 'lastGoal'
+  | 'goalSet'
   | 'reminder'
   | 'statusSummary'
   | 'statusKind'
@@ -387,7 +386,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
-        goal: 'Ship the release by Friday',
+        goalSet: goalSetOf('Ship the release by Friday'),
       },
       {
         chatId: 'c-no-goal',
@@ -422,7 +421,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
-        goal: 'Ship it',
+        goalSet: goalSetOf('Ship it'),
       },
     ]);
     renderInRouter();
@@ -444,19 +443,15 @@ describe('Sidebar', () => {
       disabled: false,
       lastUpdated: 1,
     };
-    const finished = (outcome: 'met' | 'impossible') => ({
-      condition: 'Ship it',
-      startedAt: 1,
-      endedAt: 2,
-      turns: 1,
-      tokens: 1,
-      outcome,
-      reason: 'r',
-    });
     useChatStore.getState().hydrate([
-      { ...base, chatId: 'c-work', name: 'a', goal: 'Ship it' },
-      { ...base, chatId: 'c-met', name: 'b', goal: null, lastGoal: finished('met') },
-      { ...base, chatId: 'c-imp', name: 'c', goal: null, lastGoal: finished('impossible') },
+      { ...base, chatId: 'c-work', name: 'a', goalSet: goalSetOf('Ship it') },
+      { ...base, chatId: 'c-met', name: 'b', goalSet: goalSetOf('Ship it', { phase: 'met' }) },
+      {
+        ...base,
+        chatId: 'c-imp',
+        name: 'c',
+        goalSet: goalSetOf('Ship it', { phase: 'impossible' }),
+      },
     ]);
     renderInRouter();
     expect(screen.getByTestId('goal-marker-c-work')).toHaveAttribute('data-goal-state', 'working');
@@ -1082,7 +1077,9 @@ describe('Sidebar', () => {
     vi.spyOn(api, 'archiveChat').mockRejectedValueOnce(new Error('offline'));
     renderInRouter();
     fireEvent.click(screen.getByTestId('archive-btn-arch1'));
-    expect(useChatStore.getState().chats['arch1']?.status).toBe('archived');
+    await waitFor(() => {
+      expect(api.archiveChat).toHaveBeenCalled();
+    });
     await waitFor(() => {
       expect(useChatStore.getState().chats['arch1']?.status).toBe('active');
     });

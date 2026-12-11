@@ -44,7 +44,7 @@ function seed(model: string | null = 'claude-sonnet-5-5'): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
-      goal: null,
+      goalSet: null,
       reminder: null,
       pendingWake: null,
       model,

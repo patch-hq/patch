@@ -48,7 +48,6 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     preview: null,
     goal: null,
     goalProgress: null,
-    lastGoal: null,
     reminder: null,
     statusSummary: null,
     statusKind: null,

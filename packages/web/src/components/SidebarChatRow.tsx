@@ -2,6 +2,7 @@
 
 import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
+import { archiveLosesGoal, confirmArchive } from '../lib/confirmArchive.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
 import { refDragSource } from './useTabDrag.js';
 import { visibleChatIds } from '../model/select.js';
@@ -36,6 +37,8 @@ import {
   isSnoozeUntilComplete,
   errorCopy,
   formatWakeAt,
+  goalSetOpen,
+  goalTitle,
   rowBack,
   snoozeStateLine,
   SPECIAL_THREAD_IDS,
@@ -141,7 +144,8 @@ export const ChatRowView = memo(function ChatRowView({
   // Includes the unread-notification lift (spec/09 § Notification log), shared
   // with every other surface through `useChatBadge`.
   const badge = useSettledBadge(row);
-  const goalMet = row.goal === null && row.lastGoal?.outcome === 'met';
+  const goalSet = row.goalSet;
+  const goalMet = goalSet?.phase === 'met';
   const hostLabel = useAmbiguousHostLabel(row);
   // The server's status in words (spec/05 § Chat status), shared with the phone and the CLI.
   const serverLabel = chatStatusLabel(row.chatStatus);
@@ -226,8 +230,9 @@ export const ChatRowView = memo(function ChatRowView({
     });
   }
 
-  function applyArchive(): void {
+  async function applyArchive(): Promise<void> {
     const next = !archived; // archived rows un-archive; active rows archive.
+    if (next && archiveLosesGoal([row]) && !(await confirmArchive([row]))) return;
     if (next) leaveChats([row.chatId]);
     useChatStore.getState().patchRow(row.chatId, { status: next ? 'archived' : 'active' });
     void api.archiveChat(row.chatId, next).catch((err) => {
@@ -249,7 +254,7 @@ export const ChatRowView = memo(function ChatRowView({
     // Don't navigate into the chat — this is a sidebar-only management action.
     e.preventDefault();
     e.stopPropagation();
-    applyArchive();
+    void applyArchive();
   }
 
   // E4: the sidebar pin control toggles pinned state — optimistic flip + REST
@@ -315,28 +320,6 @@ export const ChatRowView = memo(function ChatRowView({
     void api.hideChat(row.chatId, true).catch((err) => {
       useChatStore.getState().patchRow(row.chatId, { hidden: false });
       useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
-    });
-  }
-
-  // Set / edit / clear the chat goal — the same REST mutation as `/goal` and the
-  // chat header's "Set goal". The input is seeded with the current goal; empty
-  // clears it. Optimistic, reverting + toasting on failure (NO FALLBACK).
-  async function applySetGoal(): Promise<void> {
-    const value = await useUiStore.getState().prompt({
-      title: 'Set goal',
-      initialValue: row.goal ?? '',
-      confirmLabel: 'Set goal',
-    });
-    if (value === null) return;
-    const next = value.trim() === '' ? null : value.trim();
-    const previous = row.goal ?? null;
-    if (next === previous) return;
-    useChatStore.getState().setGoal(row.chatId, next);
-    void api.setGoal(row.chatId, next).catch((err) => {
-      useChatStore.getState().setGoal(row.chatId, previous);
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('set goal'), { detail: (err as Error).message });
     });
   }
 
@@ -425,9 +408,9 @@ export const ChatRowView = memo(function ChatRowView({
       },
       {
         id: 'set-goal',
-        label: row.goal ? 'Edit goal' : 'Set goal',
+        label: goalSetOpen(row.goalSet) ? 'Edit goal' : 'Set goal',
         icon: <Target size={14} aria-hidden />,
-        run: () => void applySetGoal(),
+        run: () => useUiStore.getState().openGoalEditor({ chatId: row.chatId }),
       },
       ...(tasksOnNow() ? [moveToTaskItem(row.chatId)] : []),
       ...(snoozed
@@ -491,7 +474,7 @@ export const ChatRowView = memo(function ChatRowView({
         id: 'archive',
         label: archived ? 'Unarchive' : 'Archive',
         icon: archived ? <PackageOpen size={14} aria-hidden /> : <Archive size={14} aria-hidden />,
-        run: applyArchive,
+        run: () => void applyArchive(),
       },
       {
         id: 'delete',
@@ -634,14 +617,18 @@ export const ChatRowView = memo(function ChatRowView({
           extra sibling, so a sibling marker gets auto-placed into the name's
           cell and shoves `.name` into an implicit next row. Only a goal row
           takes the nested shape — an ordinary row keeps the plain text node. */}
-        {row.goal !== null || goalMet ? (
+        {goalSetOpen(row.goalSet) || goalMet ? (
           <span className="name has-marks">
             <span className="name-text">{title}</span>
             <span
               className={goalMet ? 'goal-marker is-met' : 'goal-marker'}
               data-testid={`goal-marker-${row.chatId}`}
               data-goal-state={goalMet ? 'met' : 'working'}
-              title={goalMet ? `Goal met: ${row.lastGoal?.condition}` : `Goal: ${row.goal}`}
+              title={
+                goalSet
+                  ? `Goal: ${goalTitle(goalSet.goals[Math.min(goalSet.current, goalSet.goals.length - 1)]!)}`
+                  : undefined
+              }
             >
               <Target size={12} aria-label={goalMet ? 'goal met' : 'working toward a goal'} />
             </span>

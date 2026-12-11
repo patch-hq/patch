@@ -26,7 +26,7 @@ function row(over: Partial<ChatRow>): ChatRow {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
-      goal: null,
+      goalSet: null,
       reminder: null,
     },
   ]);

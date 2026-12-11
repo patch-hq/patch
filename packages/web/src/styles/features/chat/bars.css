@@ -52,61 +52,6 @@
 .goal-icon-met {
   color: var(--goal-met);
 }
-.goal-edit-input {
-  width: 100%;
-  margin: 4px 0 12px;
-  padding: 8px 10px;
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  resize: vertical;
-}
-
-/* Goal editor: follow-on goals and the two cadences under the goal text. */
-.goal-then-row,
-.goal-cadence {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-}
-.goal-then-index,
-.goal-cadence-label {
-  flex: 0 0 64px;
-  color: var(--ink-2);
-  font-size: var(--text-min);
-}
-.goal-then-input {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 8px;
-  font: inherit;
-  color: var(--ink);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-.goal-then-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 12px;
-}
-.goal-cadence select,
-.goal-cadence input {
-  padding: 5px 8px;
-  font: inherit;
-  color: var(--ink);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-.goal-cadence input {
-  width: 72px;
-}
 
 .task-bar {
   background: transparent;
@@ -612,58 +557,9 @@
   width: 100%;
   max-width: 780px;
   box-sizing: border-box;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas: 'body actions';
-  align-items: center;
-  gap: 8px 16px;
-  padding: 14px 16px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--accent-soft);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-}
-.needs-you-bar .ask-human-icon {
-  display: none;
-}
-.needs-you-bar .ask-human-body {
-  grid-area: body;
-  padding: 0;
-  max-height: 40vh;
-  overflow-y: auto;
-}
-.needs-you-bar .ask-human-why {
-  color: var(--accent-strong);
-  font-weight: 600;
-  margin-bottom: 2px;
-}
-.needs-you-bar .ask-human-task {
-  color: var(--ink);
-}
-.needs-you-bar .ask-human-actions {
-  grid-area: actions;
-  margin: 0;
-}
-.needs-you-bar .ask-human-done {
-  padding: 6px 14px;
-  background: transparent;
-  border-color: var(--line);
-  color: var(--ink-2);
-}
-.needs-you-bar .ask-human-done.needs-you-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg-elevated);
 }
 @media (max-width: 640px) {
   .needs-you-wrap {
     padding: 0 12px;
-  }
-  .needs-you-bar {
-    grid-template-columns: 1fr;
-    grid-template-areas: 'body' 'actions';
-  }
-  .needs-you-bar .ask-human-actions {
-    justify-content: flex-end;
   }
 }

@@ -54,6 +54,7 @@
 @import './styles/features/chat/tools.css';
 @import './styles/features/chat/cards.css';
 @import './styles/features/chat/bars.css';
+@import './styles/features/chat/goal.css';
 @import './styles/features/chat/composer.css';
 
 @import './styles/features/new-chat/new-chat.css';

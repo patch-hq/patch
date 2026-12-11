@@ -1,162 +1,128 @@
-// spec/04 § Goals, spec/14 § Goals — the goal editor sets a goal together with
-// the goals that follow it and the two cadences, and the goal row shows them.
+// The goal editor (spec/04 § Goals): the layout over the wire's reducer. The rules
+// (what a switch of kind resets, what is valid) are the wire's and are tested
+// there; these check the editor puts them on screen and sends what was edited.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
-import { afterEach } from 'vitest';
-import { GoalEditor } from '../components/GoalEditor.js';
-import { GoalBanner } from '../components/GoalBanner.js';
-import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
-
-vi.mock('../api/rest.js', () => ({ api: { setGoal: vi.fn(async () => undefined) } }));
-
-const emptyPlan = { then: [], remindEvery: null, checkInEvery: null };
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { GoalEditorForm } from '../components/goal/GoalEditorForm.js';
+import { goalSetOf } from './goalFixtures.js';
 
 afterEach(cleanup);
-beforeEach(() => vi.clearAllMocks());
+
+function renderForm(over: Partial<Parameters<typeof GoalEditorForm>[0]> = {}) {
+  const onConfirm = vi.fn();
+  const onCancel = vi.fn();
+  render(
+    <GoalEditorForm
+      source={null}
+      confirmLabel="Set goal"
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      {...over}
+    />,
+  );
+  return { onConfirm, onCancel };
+}
 
 describe('GoalEditor', () => {
-  it('saves a goal with follow-on goals and both cadences', () => {
-    const onSave = vi.fn();
-    render(<GoalEditor goal={null} plan={emptyPlan} onSave={onSave} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByTestId('goal-edit-input'), { target: { value: 'Ship it' } });
-    fireEvent.click(screen.getByTestId('goal-then-add'));
-    fireEvent.change(screen.getByTestId('goal-then-0'), { target: { value: 'Write the notes' } });
-    fireEvent.click(screen.getByTestId('goal-then-add'));
-    fireEvent.change(screen.getByTestId('goal-then-1'), { target: { value: '   ' } });
-    fireEvent.change(screen.getByTestId('goal-remind-unit'), { target: { value: 'turns' } });
-    fireEvent.change(screen.getByTestId('goal-remind-n'), { target: { value: '3' } });
+  it('starts simple: one prose card, Judge with its explanation, Check in off, Remind agent never', () => {
+    renderForm();
+    expect(screen.getByTestId('goal-editor')).toHaveAttribute('data-layout', 'simple');
+    expect(screen.getAllByTestId('goal-card')).toHaveLength(1);
+    expect(screen.queryByTestId('goal-remove')).toBeNull();
+    expect(screen.getByTestId('goal-strictness-detail')).toHaveTextContent(
+      'Investigates where in doubt',
+    );
+    expect(screen.getByTestId('goal-checkin-unit')).toHaveValue('off');
+    expect(screen.getByTestId('goal-remind-unit')).toHaveValue('off');
+  });
+
+  it('cannot be confirmed until the goal has text', () => {
+    renderForm();
+    expect(screen.getByTestId('goal-confirm')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('goal-text'), { target: { value: '  ' } });
+    expect(screen.getByTestId('goal-confirm')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('goal-text'), { target: { value: 'Ship it' } });
+    expect(screen.getByTestId('goal-confirm')).toBeEnabled();
+  });
+
+  it('prefills a new goal with the given text', () => {
+    renderForm({ text: 'Get it built' });
+    expect(screen.getByTestId('goal-text')).toHaveValue('Get it built');
+  });
+
+  it('confirms the set with the options chosen', () => {
+    const { onConfirm } = renderForm({ text: ' Ship it ' });
+    fireEvent.change(screen.getByTestId('goal-strictness'), { target: { value: 'full' } });
+    expect(screen.getByTestId('goal-strictness-detail')).toHaveTextContent('Verifies every item');
     fireEvent.change(screen.getByTestId('goal-checkin-unit'), { target: { value: 'minutes' } });
     fireEvent.change(screen.getByTestId('goal-checkin-n'), { target: { value: '15' } });
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-    expect(onSave).toHaveBeenCalledWith({
-      goal: 'Ship it',
-      plan: {
-        then: ['Write the notes'],
+    fireEvent.change(screen.getByTestId('goal-remind-unit'), { target: { value: 'turns' } });
+    fireEvent.click(screen.getByTestId('goal-confirm'));
+    expect(onConfirm).toHaveBeenCalledWith({
+      goals: [expect.objectContaining({ kind: 'prose', text: 'Ship it', items: [] })],
+      strictness: 'full',
+      checkInEvery: { unit: 'minutes', n: 15 },
+      remindEvery: { unit: 'turns', n: 5 },
+    });
+  });
+
+  it('turning a cadence off again clears it', () => {
+    const { onConfirm } = renderForm({ text: 'Ship it' });
+    fireEvent.change(screen.getByTestId('goal-remind-unit'), { target: { value: 'turns' } });
+    fireEvent.change(screen.getByTestId('goal-remind-unit'), { target: { value: 'off' } });
+    expect(screen.queryByTestId('goal-remind-n')).toBeNull();
+    fireEvent.click(screen.getByTestId('goal-confirm'));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ remindEvery: null }));
+  });
+
+  it('a checklist makes it advanced; its items are the definition of done', () => {
+    const { onConfirm } = renderForm({ text: 'Release' });
+    fireEvent.click(screen.getByTestId('goal-kind-checklist'));
+    expect(screen.getByTestId('goal-editor')).toHaveAttribute('data-layout', 'advanced');
+    expect(screen.getByTestId('goal-confirm')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('goal-add-item'));
+    fireEvent.change(screen.getByTestId('goal-item'), { target: { value: 'Notes written' } });
+    fireEvent.click(screen.getByTestId('goal-add-item'));
+    expect(screen.getAllByTestId('goal-item')).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('goal-confirm'));
+    const [{ goals }] = onConfirm.mock.calls[0]!;
+    expect(goals[0]).toMatchObject({ kind: 'checklist', text: 'Release' });
+    expect(goals[0].items).toEqual([expect.objectContaining({ text: 'Notes written' })]);
+  });
+
+  it('+ Add goal makes numbered cards, each removable', () => {
+    renderForm({ text: 'First' });
+    fireEvent.click(screen.getByTestId('goal-add'));
+    const cards = screen.getAllByTestId('goal-card');
+    expect(cards).toHaveLength(2);
+    expect(screen.getByTestId('goal-editor')).toHaveAttribute('data-layout', 'advanced');
+    expect(within(cards[0]!).getByText('1')).toBeInTheDocument();
+    expect(within(cards[1]!).getByText('2')).toBeInTheDocument();
+    fireEvent.click(within(cards[1]!).getByTestId('goal-remove'));
+    expect(screen.getAllByTestId('goal-card')).toHaveLength(1);
+    expect(screen.getByTestId('goal-editor')).toHaveAttribute('data-layout', 'simple');
+  });
+
+  it('opens on an existing set with its goals and options', () => {
+    renderForm({
+      source: {
+        ...goalSetOf('Ship it'),
+        strictness: 'trust',
         remindEvery: { unit: 'turns', n: 3 },
-        checkInEvery: { unit: 'minutes', n: 15 },
       },
+      confirmLabel: 'Save',
     });
+    expect(screen.getByTestId('goal-text')).toHaveValue('Ship it');
+    expect(screen.getByTestId('goal-strictness')).toHaveValue('trust');
+    expect(screen.getByTestId('goal-remind-n')).toHaveValue(3);
+    expect(screen.getByTestId('goal-confirm')).toHaveTextContent('Save');
   });
 
-  it('a plain goal saves with no plan at all', () => {
-    const onSave = vi.fn();
-    render(<GoalEditor goal={null} plan={emptyPlan} onSave={onSave} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByTestId('goal-edit-input'), { target: { value: 'Ship it' } });
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-    expect(onSave).toHaveBeenCalledWith({ goal: 'Ship it', plan: {} });
-  });
-
-  it('removing a follow-on goal, or turning a cadence off, is a change', () => {
-    const onSave = vi.fn();
-    render(
-      <GoalEditor
-        goal="Ship it"
-        plan={{
-          then: ['A', 'B'],
-          remindEvery: { unit: 'turns', n: 2 },
-          checkInEvery: null,
-        }}
-        onSave={onSave}
-        onClose={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByTestId('goal-then-remove-0'));
-    fireEvent.change(screen.getByTestId('goal-remind-unit'), { target: { value: 'never' } });
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-    expect(onSave).toHaveBeenCalledWith({
-      goal: 'Ship it',
-      plan: { then: ['B'], remindEvery: null, checkInEvery: null },
-    });
-  });
-
-  it('saving with nothing changed calls nothing and closes', () => {
-    const onSave = vi.fn();
-    const onClose = vi.fn();
-    render(<GoalEditor goal="Ship it" plan={emptyPlan} onSave={onSave} onClose={onClose} />);
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-    expect(onSave).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it('emptying the text clears the goal', () => {
-    const onSave = vi.fn();
-    render(<GoalEditor goal="Ship it" plan={emptyPlan} onSave={onSave} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByTestId('goal-edit-input'), { target: { value: '' } });
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-    expect(onSave).toHaveBeenCalledWith({ goal: null, plan: {} });
-  });
-});
-
-describe('GoalBanner — the plan', () => {
-  function row(): ChatRow {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'c1',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'x',
-        folder: 'f',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 0,
-        goal: 'Ship it',
-        goalProgress: {
-          startedAt: Date.now(),
-          turnsEvaluated: 3,
-          tokensSpent: 0,
-          lastVerdict: 'not_met',
-          lastReason: 'tests red',
-          lastCheckIn: { at: Date.now(), status: 'off_track', reason: 'Same test failing' },
-        },
-        goalQueue: ['Write the notes', 'Tag it'],
-        goalReminderEvery: { unit: 'turns', n: 4 },
-        goalCheckInEvery: { unit: 'minutes', n: 1 },
-      } as never,
-    ]);
-    return useChatStore.getState().chats['c1']!;
-  }
-
-  it('shows how many goals follow, and the plan and latest check-in when opened', () => {
-    render(<GoalBanner row={row()} />);
-    expect(screen.getByTestId('goal-banner')).toHaveTextContent('2 to follow');
-    fireEvent.click(screen.getByTestId('goal-pill'));
-    expect(screen.getByTestId('goal-banner-plan')).toHaveTextContent(
-      'Then: Write the notes → Tag it. Reminds every 4 turns. Checks in every 1 minute.',
-    );
-    expect(screen.getByTestId('goal-banner-reason')).toHaveTextContent(
-      'Check-in off track: Same test failing',
-    );
-  });
-
-  it('editing the plan posts it with the goal', async () => {
-    render(<GoalBanner row={row()} />);
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
-    fireEvent.click(screen.getByTestId('goal-then-remove-1'));
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-    await waitFor(() =>
-      expect(api.setGoal).toHaveBeenCalledWith('c1', 'Ship it', {
-        then: ['Write the notes'],
-        remindEvery: { unit: 'turns', n: 4 },
-        checkInEvery: { unit: 'minutes', n: 1 },
-      }),
-    );
-    expect(useChatStore.getState().chats['c1']?.goalQueue).toEqual(['Write the notes']);
-  });
-
-  it('puts the plan back, and says so, when the save fails', async () => {
-    (api.setGoal as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('offline'));
-    render(<GoalBanner row={row()} />);
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
-    fireEvent.click(screen.getByTestId('goal-then-remove-0'));
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-    await waitFor(() =>
-      expect(useChatStore.getState().chats['c1']?.goalQueue).toEqual(['Write the notes', 'Tag it']),
-    );
+  it('Cancel calls back without confirming', () => {
+    const { onConfirm, onCancel } = renderForm({ text: 'Ship it' });
+    fireEvent.click(screen.getByTestId('goal-cancel'));
+    expect(onCancel).toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 });

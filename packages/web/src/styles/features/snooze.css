@@ -122,23 +122,6 @@
   gap: 14px;
   padding: 4px 16px 8px;
 }
-.snooze-goal {
-  width: 100%;
-  min-height: 96px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-soft);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  resize: none;
-}
-.snooze-goal:focus {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: -1px;
-}
 .snooze-foot {
   display: flex;
   justify-content: flex-end;
