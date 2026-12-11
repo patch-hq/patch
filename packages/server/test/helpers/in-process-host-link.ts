@@ -117,13 +117,6 @@ export class InProcessHostLink implements HostLink {
   /** Hosts `forget` was called for, in order — for tests to assert on. */
   readonly forgotten: string[] = [];
 
-  /** Inbox entries handed from one host to another, in the order asked. */
-  readonly handedOver: Array<{ from: string; to: string }> = [];
-  handOverInbox(fromHostId: string, toHostId: string): number {
-    this.handedOver.push({ from: fromHostId, to: toHostId });
-    return 0;
-  }
-
   forget(hostId: string): boolean {
     this.forgotten.push(hostId);
     const wasOnline = this.isOnline(hostId);

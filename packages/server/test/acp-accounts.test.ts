@@ -44,18 +44,6 @@ describe('ACP accounts in the shared settings', () => {
       dataDir: dir,
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
-        // An online host answers its one-time import at once, holding nothing.
-        if (event.type === 'settings.adopt.request' && event.kind === 'import') {
-          queueMicrotask(() =>
-            svc.handleHostEvent({
-              type: 'settings.adopt.response',
-              requestId: event.requestId,
-              hostId,
-              ok: true,
-              result: { kind: 'import', import: { settings: {}, secrets: EMPTY_SHARED_SECRETS } },
-            }),
-          );
-        }
       },
       onlineHostIds: () => online,
       broadcast: () => undefined,

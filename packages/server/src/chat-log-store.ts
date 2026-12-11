@@ -439,20 +439,6 @@ export class ChatLogStore {
     return { throughNativeId: ref.id, fromSessionId: ref.sessionId };
   }
 
-  /** The provider id of the latest entry that has one: names the chat's current session. */
-  lastNativeRef(chatId: string): NativeRef | undefined {
-    this.load(chatId);
-    let latest = -1;
-    let ref: NativeRef | undefined;
-    for (const [seq, r] of this.refs.get(chatId) ?? []) {
-      if (seq > latest) {
-        latest = seq;
-        ref = r;
-      }
-    }
-    return ref;
-  }
-
   private turnsOf(chatId: string): Map<string, RecordedTurn> {
     this.load(chatId);
     let turns = this.turnsByChat.get(chatId);
