@@ -13,9 +13,12 @@ import {
   parseBackgroundTaskNotice,
   taskNotificationSummary,
 } from '../background-task.js';
-import { parseGoalAppeal, parseGoalOutcome } from '../goal-outcome.js';
 import { isRecoveryNotice } from '../recovery-line.js';
 import { firstLine } from './lineText.js';
+
+// Goal notices written before the `goal` line: fixed text, Patch's own on both ends.
+const OUTCOME_LINE = /^\[goal: (met|impossible)\]\n([\s\S]*)$/;
+const APPEAL_LINE = /^\[goal appeal: (appealed|accepted|rejected)\]\n([\s\S]*)$/;
 
 const CALL_PREFIX = '[call] ';
 
@@ -78,7 +81,13 @@ function fromTypedFields(e: ChatMessageEvent): SystemLine | null {
     return { type: 'trigger', source: 'hook', detail: names, body: e.content };
   }
   if (e.goalTrigger) {
-    return { type: 'trigger', source: 'goal', detail: e.goalTrigger.reason, body: e.content };
+    return {
+      type: 'trigger',
+      source: 'goal',
+      detail: e.goalTrigger.reason,
+      ...(e.goalTrigger.kind ? { step: e.goalTrigger.kind } : {}),
+      body: e.content,
+    };
   }
   return null;
 }
@@ -90,10 +99,24 @@ function fromSystemText(content: string): SystemLine {
   }
   const task = backgroundTask(content);
   if (task) return task;
-  const outcome = parseGoalOutcome(content);
-  if (outcome) return { type: 'goal_outcome', ...outcome };
-  const appeal = parseGoalAppeal(content);
-  if (appeal) return { type: 'goal_appeal', ...appeal };
+  const outcome = OUTCOME_LINE.exec(content);
+  if (outcome)
+    return {
+      type: 'goal',
+      kind: outcome[1] as 'met' | 'impossible',
+      index: 0,
+      title: '',
+      done: 0,
+      total: 0,
+      reason: (outcome[2] ?? '').trim(),
+    };
+  const appeal = APPEAL_LINE.exec(content);
+  if (appeal)
+    return {
+      type: 'goal_appeal',
+      result: appeal[1] as 'appealed' | 'accepted' | 'rejected',
+      reason: (appeal[2] ?? '').trim(),
+    };
   return { type: 'notice', text: content };
 }
 

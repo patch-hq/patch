@@ -8,14 +8,14 @@ export type { LoopLagSummary } from './loop-lag.js';
 export { formatBytes } from './format-bytes.js';
 
 /**
- * The protocol hosts and the server speak to each other. Version 10: Secrets are gone (`secrets.list`, `secrets.updated` and the secret set and delete requests), an MCP server's token is the account's (`mcpTokens`, `host.handoff` carries a host's), and a provider key check carries no prose. Version 9: the account shares its MCP servers, Claude Code settings and memories (`settings.snapshot` carries the first two; `host.handoff`, `host.memory_sync`, `host.memory_up` and `memory.changes` carry the migration and the memories), and the per-host `claude_settings.*`, `host.claude_settings_set`, `host.claude_memory_*` and `patch.tool_log.entry` are gone. Version 8: no host adoption (`settings.adopt.*`, `patch.chat_adopt.*`, `patch.folders_check.*`), and a host report no longer carries `permissionOverrides`, `strayProcesses` or `lastDisconnect`, which an older server requires. Version 7: a snoozed chat that needs the user is shown (`chat.state.snoozeShown`) and the server tells the host what its queue holds (`chat.queue_held`), so a host that ends a snooze on its own reading would go quiet against an older server. Version 6: ChatGPT and ACP accounts carry `auto`; the ACP strategy is one per agent. Version 5: a turn failure is stated by the provider (`chat.error` carries `provider`, `turn_stopped` says the process ended without a result), and there is no `interrupted` chat state, `interrupted` fact or `autoContinueInterrupted` setting. Version 4: a chat's running work is one list (`chat.running`, stopped by `chat.running_stop`), replacing `chat.delegate_update` and the watch and stray-process list requests. Version 3: hosts send each chat's status facts whole (`host.chat_facts`). Version 2: a numbered,
+ * The protocol hosts and the server speak to each other. Version 11: a chat's goals are one set (`chat.state.goalSet`, `chat.goal_request.goals`, a job's `goals`) and a goal's story is a typed `goal` line, so a peer reading the old `goal` fields would show no goal. Version 10: Secrets are gone (`secrets.list`, `secrets.updated` and the secret set and delete requests), an MCP server's token is the account's (`mcpTokens`, `host.handoff` carries a host's), and a provider key check carries no prose. Version 9: the account shares its MCP servers, Claude Code settings and memories (`settings.snapshot` carries the first two; `host.handoff`, `host.memory_sync`, `host.memory_up` and `memory.changes` carry the migration and the memories), and the per-host `claude_settings.*`, `host.claude_settings_set`, `host.claude_memory_*` and `patch.tool_log.entry` are gone. Version 8: no host adoption (`settings.adopt.*`, `patch.chat_adopt.*`, `patch.folders_check.*`), and a host report no longer carries `permissionOverrides`, `strayProcesses` or `lastDisconnect`, which an older server requires. Version 7: a snoozed chat that needs the user is shown (`chat.state.snoozeShown`) and the server tells the host what its queue holds (`chat.queue_held`), so a host that ends a snooze on its own reading would go quiet against an older server. Version 6: ChatGPT and ACP accounts carry `auto`; the ACP strategy is one per agent. Version 5: a turn failure is stated by the provider (`chat.error` carries `provider`, `turn_stopped` says the process ended without a result), and there is no `interrupted` chat state, `interrupted` fact or `autoContinueInterrupted` setting. Version 4: a chat's running work is one list (`chat.running`, stopped by `chat.running_stop`), replacing `chat.delegate_update` and the watch and stray-process list requests. Version 3: hosts send each chat's status facts whole (`host.chat_facts`). Version 2: a numbered,
  * persisted inbox per host (`host.inbox`), the outbox as the only transcript
  * path, and no per-feature flags in `auth.ok`. A peer below the minimum is told
  * to update and dropped; nothing older is spoken.
  */
-export const WIRE_PROTOCOL_VERSION = 10;
-export const MIN_HOST_PROTOCOL = 10;
-export const MIN_SERVER_PROTOCOL = 10;
+export const WIRE_PROTOCOL_VERSION = 11;
+export const MIN_HOST_PROTOCOL = 11;
+export const MIN_SERVER_PROTOCOL = 11;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. A surface's
  * `hello` states its protocol; one that states none predates the field and is
@@ -26,7 +26,7 @@ export const MIN_SERVER_PROTOCOL = 10;
  * compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of them rises.
  */
-export const MIN_SURFACE_PROTOCOL = 10;
+export const MIN_SURFACE_PROTOCOL = 11;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
@@ -267,7 +267,8 @@ export * from './cron-describe.js';
 // by every surface that shows one (spec/08 § Recurrence).
 export * from './recurrence-describe.js';
 export * from './background-task.js';
-export * from './goal-outcome.js';
+export * from './goals.js';
+export * from './goal-editor.js';
 // The Manager's Threads list — which chats it shows, needs-you first (spec/14
 // § Manager view). Shared by the desktop strip and the phone's Chats tab.
 export * from './snooze.js';

@@ -3,6 +3,7 @@
 // same way. Pure: each surface supplies the store, the request and the toast.
 
 import { errorCopy, type ErrorTitle } from './error-copy.js';
+import type { GoalSetInput } from './goals.js';
 import { SNOOZE_UNTIL_COMPLETE } from './snooze.js';
 import { formatWakeAt } from './snooze-format.js';
 
@@ -64,7 +65,7 @@ export function snoozeChoices(
 export interface SnoozeRow {
   chatId: string;
   snoozedUntil: number | null;
-  goal?: unknown;
+  goalSet?: unknown;
   chatStatus?: { state: string } | undefined;
   runningAgents?: number | null | undefined;
   pendingWake?: { every?: number | undefined } | null | undefined;
@@ -80,7 +81,7 @@ function holdsWork(row: SnoozeRow): boolean {
 
 /** "Until done" means the task, not the current reply: a chat with no goal is offered one first, running or not. */
 export function needsGoal(row: SnoozeRow): boolean {
-  return !row.goal;
+  return !row.goalSet;
 }
 
 export interface SnoozeDeps {
@@ -99,8 +100,8 @@ export interface SnoozeDeps {
 }
 
 export interface SnoozeGoalDeps extends SnoozeDeps {
-  /** Set the chat's goal; rejects if the host refuses. */
-  setGoal(chatId: string, goal: string): Promise<unknown>;
+  /** Set the chat's goals; rejects if the host refuses. */
+  setGoal(chatId: string, goals: GoalSetInput): Promise<unknown>;
 }
 
 export interface SnoozeRequest {
@@ -160,11 +161,11 @@ export async function runSnooze(deps: SnoozeDeps, req: SnoozeRequest): Promise<v
 export async function snoozeWithGoal(
   deps: SnoozeGoalDeps,
   row: SnoozeRow,
-  goal: string,
+  goals: GoalSetInput,
   name: string,
 ): Promise<void> {
   try {
-    await deps.setGoal(row.chatId, goal);
+    await deps.setGoal(row.chatId, goals);
   } catch (e) {
     deps.error(errorCopy.failed('set goal'), (e as Error).message);
     return;

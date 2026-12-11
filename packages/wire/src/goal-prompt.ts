@@ -5,9 +5,6 @@
 /** The model that judges every chat's goal, whichever provider the chat itself runs on. */
 export const DEFAULT_GOAL_MODEL = 'claude-sonnet-5-5';
 
-/** How many times in a row the agent may decline or say it is blocked before the goal stops pushing it. */
-export const DEFAULT_GOAL_REFUSAL_LIMIT = 3;
-
 /**
  * How far the judge trusts the agent (Settings → Goals).
  * The judge checks before it rules at every level; the level sets what it is
@@ -16,9 +13,4 @@ export const DEFAULT_GOAL_REFUSAL_LIMIT = 3;
  */
 export const GOAL_STRINGENCIES = [1, 2, 3] as const;
 export type GoalStringency = (typeof GOAL_STRINGENCIES)[number];
-export const GOAL_STRINGENCY_LABELS: Record<GoalStringency, string> = {
-  1: "Starts from the agent's last reply",
-  2: 'Reads the recent chat',
-  3: 'Checks every resource',
-};
 export const DEFAULT_GOAL_STRINGENCY: GoalStringency = 2;

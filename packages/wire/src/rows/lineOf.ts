@@ -16,3 +16,11 @@ export function lineOf(e: ChatMessageEvent): SystemLine | null {
 export function jobSpawnLine(content: string): SystemLine {
   return { type: 'trigger', source: 'job', detail: firstLine(content), body: content };
 }
+
+/**
+ * A line that draws no row of its own: the turn that sends a goal's agent on (`step` is set), whose
+ * story is the `goal` line beside it. The entry stays in the transcript; layout leaves its row out.
+ */
+export function isQuietLine(line: SystemLine): boolean {
+  return line.type === 'trigger' && line.source === 'goal' && line.step !== undefined;
+}

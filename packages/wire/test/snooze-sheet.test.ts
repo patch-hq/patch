@@ -12,6 +12,7 @@ import {
   type SnoozeDeps,
   type SnoozeGoalDeps,
   type SnoozeRow,
+  type GoalSetInput,
 } from '../src/index.js';
 
 const HOURS = { morningHour: 9, eveningHour: 17 };
@@ -113,14 +114,14 @@ describe('snoozeChoices', () => {
 const row = (over: Partial<SnoozeRow> = {}): SnoozeRow => ({
   chatId: 'a',
   snoozedUntil: null,
-  goal: null,
+  goalSet: null,
   ...over,
 });
 
 describe('needsGoal', () => {
   it.each([
     ['an idle chat with no goal', row(), true],
-    ['a chat with a goal', row({ goal: 'ship it' }), false],
+    ['a chat with a goal', row({ goalSet: {} }), false],
     ['a running turn with no goal', row({ chatStatus: { state: 'running' } }), true],
     ['running agents with no goal', row({ runningAgents: 2 }), true],
     ['a one-shot self-wake with no goal', row({ pendingWake: {} }), true],
@@ -275,6 +276,13 @@ describe('runSnooze', () => {
   });
 });
 
+const goals: GoalSetInput = {
+  goals: [{ id: 'g', kind: 'prose', text: 'finish it', items: [] }],
+  strictness: 'review',
+  checkInEvery: null,
+  remindEvery: null,
+};
+
 describe('snoozeWithGoal', () => {
   it('sets the goal, then snoozes until done', async () => {
     const order: string[] = [];
@@ -282,14 +290,14 @@ describe('snoozeWithGoal', () => {
       setGoal: async () => void order.push('goal'),
       request: async () => void order.push('snooze'),
     });
-    await snoozeWithGoal(h.deps, row(), 'finish it', 'chat');
+    await snoozeWithGoal(h.deps, row(), goals, 'chat');
     expect(order).toEqual(['goal', 'snooze']);
     expect(h.toasts[0]!.title).toBe('chat snoozed until done');
   });
 
   it('does not snooze when the goal is refused', async () => {
     const h = harness({ setGoal: () => Promise.reject(new Error('no')) });
-    await snoozeWithGoal(h.deps, row(), 'finish it', 'chat');
+    await snoozeWithGoal(h.deps, row(), goals, 'chat');
     expect(h.calls).toEqual([]);
     expect(h.local).toEqual({});
     expect(h.errors).toEqual(['no']);
@@ -308,7 +316,7 @@ describe('snoozeUntilDone', () => {
   it('snoozes at once, until done, when the chat has a goal', () => {
     const h = harness();
     const askGoal = vi.fn();
-    snoozeUntilDone(h.deps, row({ goal: 'ship it' }), 'chat', askGoal);
+    snoozeUntilDone(h.deps, row({ goalSet: {} }), 'chat', askGoal);
     expect(askGoal).not.toHaveBeenCalled();
     expect(h.local).toEqual({ a: SNOOZE_UNTIL_COMPLETE });
   });

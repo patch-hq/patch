@@ -5,6 +5,7 @@
 
 import type { PermissionMode } from '../permission-mode.js';
 import type { SystemLine, SystemLineOf } from '../line.js';
+import type { GoalTriggerKind } from '../goals.js';
 import { compactionFigures } from './summary.js';
 
 /** The icon vocabulary; each surface draws these from its own set. */
@@ -96,6 +97,51 @@ const APPEAL: Record<SystemLineOf<'goal_appeal'>['result'], { label: string; ton
   rejected: { label: 'Appeal rejected', tone: 'bad' },
 };
 
+const GOAL_STEP: Record<GoalTriggerKind, { label: string; tone: LineTone }> = {
+  started: { label: 'Goal started', tone: 'neutral' },
+  continue: { label: 'Goal not met', tone: 'warn' },
+  question: { label: 'Goal question', tone: 'neutral' },
+};
+
+function describeGoal(line: SystemLineOf<'goal'>): LineView {
+  const title = line.title;
+  switch (line.kind) {
+    case 'started':
+      return withBody(
+        withDetail({ icon: 'target', label: 'Goal started', tone: 'neutral' }, title),
+        line.told ?? '',
+      );
+    case 'checked': {
+      const view = withDetail(
+        { icon: 'target', label: 'Goal checked', tone: 'neutral' },
+        line.total > 0 ? `${line.done} of ${line.total} done` : undefined,
+      );
+      return line.ask
+        ? {
+            ...view,
+            body: {
+              format: 'figures',
+              rows: [
+                ['Asked', line.ask.question],
+                ['Answer', line.ask.answer ?? 'not yet'],
+              ],
+            },
+          }
+        : view;
+    }
+    case 'met':
+      return withBody(
+        withDetail({ icon: 'target', label: 'Goal met', tone: 'ok' }, title),
+        line.reason ?? '',
+      );
+    case 'impossible':
+      return withBody(
+        withDetail({ icon: 'target', label: 'Goal impossible', tone: 'bad' }, title),
+        line.reason ?? '',
+      );
+  }
+}
+
 export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
   switch (line.type) {
     case 'compaction':
@@ -147,21 +193,21 @@ export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
         tone: 'neutral',
       };
     case 'trigger': {
-      const t = TRIGGERS[line.source];
+      const t = line.source === 'goal' && line.step ? GOAL_STEP[line.step] : TRIGGERS[line.source];
       return withBody(
-        withDetail({ icon: t.icon, label: t.label, tone: t.tone ?? 'neutral' }, line.detail),
+        withDetail(
+          {
+            icon: 'icon' in t ? t.icon : 'target',
+            label: t.label,
+            tone: t.tone ?? 'neutral',
+          },
+          line.detail,
+        ),
         line.body,
       );
     }
-    case 'goal_outcome':
-      return withBody(
-        {
-          icon: 'target',
-          label: line.outcome === 'met' ? 'Goal met' : 'Goal impossible',
-          tone: line.outcome === 'met' ? 'ok' : 'bad',
-        },
-        line.reason,
-      );
+    case 'goal':
+      return describeGoal(line);
     case 'goal_appeal':
       return withBody({ icon: 'target', ...APPEAL[line.result] }, line.reason);
     case 'background_task':

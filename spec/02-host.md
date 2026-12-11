@@ -1254,7 +1254,7 @@ If a chat does `/clear` or `/compact` mid-session, the SDK rotates `session_id` 
 
 ## System lines
 
-Every line the host writes into a chat's record is typed (`03-wire-protocol.md` § System lines). The producer that knows what happened writes it: the envelope translator writes `compaction`, the permission-mode owner `approval_mode`, the pre-flight `account_switch` and the `trigger` of a hook or goal resubmit, the goal runner `goal_outcome` and `goal_appeal`, the voice bridge `call` and `call_reply`, the chat events `host_offline`, the special-thread owner `session_gone`. `ChatEvents.notice` takes the line as a required argument, so a producer cannot write words alone.
+Every line the host writes into a chat's record is typed (`03-wire-protocol.md` § System lines). The producer that knows what happened writes it: the envelope translator writes `compaction`, the permission-mode owner `approval_mode`, the pre-flight `account_switch` and the `trigger` of a hook or goal resubmit, the goal runner `goal`, the voice bridge `call` and `call_reply`, the chat events `host_offline`, the special-thread owner `session_gone`. `ChatEvents.notice` takes the line as a required argument, so a producer cannot write words alone.
 
 What stays a `notice`, because its words have no further structure: the permission mode degrading for a model or an API-key account, the archive stopping work, the Manager prompt not applied, the Manager session cleared, folder refused or changed, a fresh-session divider, finished chats not delivered, the reaper unable to stop a process, and a synthetic reply Claude Code wrote itself.
 

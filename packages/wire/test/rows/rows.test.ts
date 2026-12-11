@@ -234,6 +234,20 @@ describe('errors and notices', () => {
     ]);
   });
 
+  it('draw no row for a goal nudge turn, and keep it in the transcript', () => {
+    const nudge = user(2, 'keep going', {
+      origin: 'machine',
+      goalTrigger: { kind: 'continue', reason: 'r' },
+    });
+    const { state } = build([user(1), nudge, reply(3)]);
+    expect(kinds(state)).toEqual(['entry', 'entry']);
+  });
+
+  it('still draw an old goal nudge turn, which has no step', () => {
+    const old = user(2, 'keep going', { origin: 'machine', goalTrigger: { reason: 'r' } });
+    expect(kinds(build([user(1), old, reply(3)]).state)).toEqual(['entry', 'entry', 'entry']);
+  });
+
   it('keep a message between two lines from joining them', () => {
     const { state } = build([offline(1, 'Mac', 10, 20), user(2), offline(3, 'Mac', 30, 40)]);
     expect(kinds(state)).toEqual(['lines', 'entry', 'lines']);
