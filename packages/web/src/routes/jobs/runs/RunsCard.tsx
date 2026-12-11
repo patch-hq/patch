@@ -14,7 +14,7 @@ export function RunsCard({
   jobId: string;
   marked?: string | undefined;
 }): JSX.Element {
-  const { view, error, showHeld, setShowHeld, showMore } = useJobRuns(jobId);
+  const { view, error, showHeld, setShowHeld, showMore } = useJobRuns(jobId, marked);
 
   const order = useMemo<NavRun[]>(
     () => [

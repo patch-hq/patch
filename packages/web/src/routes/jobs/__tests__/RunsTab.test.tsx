@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { openRef } from '../../../lib/open.js';
 import { current } from '../../../model/tab.js';
 import { groupsOf } from '../../../model/tree.js';
+import { useChatStore } from '../../../stores/chatStore.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { RunsTab } from '../runs/RunsTab.js';
 
@@ -216,6 +217,29 @@ describe('the runs card', () => {
     await waitFor(() => expect(document.querySelector('[data-marked="true"]')).not.toBeNull());
     expect(scroll).toHaveBeenCalled();
     expect(document.querySelectorAll('[data-marked="true"]')).toHaveLength(1);
+  });
+
+  it('opens a linked run older than the first page', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    world.runs = Array.from({ length: 60 }, (_, i) => okRun(i));
+    renderTab(String(1000 - 50));
+    await waitFor(() => expect(document.querySelector('[data-marked="true"]')).not.toBeNull());
+  });
+
+  it('opens a linked run that was held, with held fires shown', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    world.runs = [okRun(0), { ts: 5, status: 'gate-held' }];
+    renderTab('5');
+    await waitFor(() => expect(document.querySelector('[data-marked="true"]')).not.toBeNull());
+    expect(screen.getByTestId('runs-held-toggle')).toHaveTextContent('Hide held');
+  });
+
+  it('names a run by its chat, and says nothing extra when the chat is unknown', async () => {
+    useChatStore.setState({ chats: { 'chat-0': { name: 'Culture digest' } } } as never);
+    world.runs = [okRun(0), okRun(1)];
+    renderTab();
+    expect(await screen.findByText('Culture digest')).toBeInTheDocument();
+    expect(screen.queryByText('Scheduled')).toBeNull();
   });
 
   it('shows each outcome as a dot named by its tooltip', async () => {

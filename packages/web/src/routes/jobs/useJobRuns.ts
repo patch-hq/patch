@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
-import { RUNS_PAGE, nextLimit, shapeRuns, type RunsView } from './model/runs.js';
+import { RUNS_MAX, RUNS_PAGE, nextLimit, shapeRuns, type RunsView } from './model/runs.js';
 
 export const QUEUE_POLL_MS = 5_000;
 export const HISTORY_POLL_MS = 30_000;
@@ -20,10 +20,11 @@ export interface JobRuns {
   showMore(): void;
 }
 
-export function useJobRuns(jobId: string): JobRuns {
+/** `linked` is a run a link points at: it may be old or held, so open with all of it loaded and shown. */
+export function useJobRuns(jobId: string, linked?: string): JobRuns {
   const qc = useQueryClient();
-  const [limit, setLimit] = useState(RUNS_PAGE);
-  const [showHeld, setShowHeld] = useState(false);
+  const [limit, setLimit] = useState(linked === undefined ? RUNS_PAGE : RUNS_MAX);
+  const [showHeld, setShowHeld] = useState(linked !== undefined);
 
   const queue = useQuery({
     queryKey: ['job-queue', jobId],

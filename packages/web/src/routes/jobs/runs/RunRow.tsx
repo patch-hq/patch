@@ -2,17 +2,10 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { scriptVerdictLine } from '@patch/wire/jobs';
 import { OpenableLink } from '../../../components/OpenableLink.js';
+import { useChatStore } from '../../../stores/chatStore.js';
 import { formatWhen } from '../../../lib/formatDateTime.js';
 import { runDot } from '../model/status.js';
 import type { JobRun } from '../model/runs.js';
-
-const TRIGGER: Record<JobRun['trigger'], string> = {
-  cron: 'Scheduled',
-  recurrence: 'Scheduled',
-  webhook: 'Webhook',
-  follows: 'After another job',
-  manual: 'Run now',
-};
 
 const OUTCOME: Partial<Record<JobRun['status'], string>> = {
   'gate-held': 'Held by its check command',
@@ -21,13 +14,13 @@ const OUTCOME: Partial<Record<JobRun['status'], string>> = {
   buffered: 'Waiting for its chat',
 };
 
-/** The row's main line: what a script printed, else the error, else the outcome. */
-function headline(run: JobRun, verdict: string | null): string {
+/** The row's main line: what a script printed, else the error, else the outcome, else the chat's name. */
+function headline(run: JobRun, verdict: string | null, chatName: string | undefined): string {
   return (
     verdict ??
     run.error ??
     OUTCOME[run.status] ??
-    (run.status === 'ok' ? TRIGGER[run.trigger] : run.status)
+    (run.status === 'ok' ? (chatName ?? '') : run.status)
   );
 }
 
@@ -110,15 +103,17 @@ export function RunRow({
   const chip =
     code === undefined || code === 0 ? undefined : code === null ? 'killed' : `exit ${code}`;
   const { state, tooltip } = runDot(run.status);
+  const chatId = run.action?.chatId;
+  const chatName = useChatStore((st) => (chatId ? st.chats[chatId]?.name : undefined));
   return (
     <li ref={ref} className="run-row" data-marked={marked}>
       <RunLine
         title={tooltip}
         state={state}
         when={run.ts}
-        what={headline(run, verdict)}
+        what={headline(run, verdict, chatName ?? undefined)}
         detail={verdict !== null ? run.error : undefined}
-        chatId={run.action?.chatId}
+        chatId={chatId}
         chip={chip}
         marked={marked}
         rowKey={rowKey}
