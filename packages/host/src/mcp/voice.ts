@@ -1,29 +1,10 @@
 import { z } from 'zod';
-import { PhoneCommand } from '@patch/wire';
 import * as contract from '../control/contract/index.js';
-import type { RouteDef, RouteInput } from '../control/contract/index.js';
-import {
-  CHAT_ID_PARAM,
-  definedOnly,
-  flag,
-  screenshotResult,
-  toolResult,
-  type ToolCtx,
-} from './ctx.js';
+import { definedOnly, type ToolCtx } from './ctx.js';
 
-type AllKeys<T> = T extends unknown ? keyof T : never;
-/** The field names of a route's body. */
-type BodyKey<D extends RouteDef> = D extends { body: infer B extends z.ZodTypeAny }
-  ? AllKeys<z.input<B>>
-  : never;
-const TAB_ID_PARAM = 'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).';
+export function registerVoice(ctx: ToolCtx): void {
+  const { server, run, caller } = ctx;
 
-export function registerLegacy(ctx: ToolCtx): void {
-  const { server, call, enableBrowserTools } = ctx;
-  const callerChatId = ctx.caller.chatId;
-  const callerBranchId = ctx.caller.branchId;
-
-  // ---- patch_call ---------------------------------------------------------
   server.registerTool(
     'patch_call',
     {
@@ -34,15 +15,10 @@ export function registerLegacy(ctx: ToolCtx): void {
         message: z.string().min(1).optional(),
       },
     },
-    async ({ chatId, message }) => {
-      const res = await call(contract.placeCall, {
-        body: definedOnly({ callerChatId, chatId, message }),
-      });
-      return toolResult(res);
-    },
+    async (args) =>
+      run(contract.placeCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
   );
 
-  // ---- patch_end_call -----------------------------------------------------
   server.registerTool(
     'patch_end_call',
     {
@@ -57,15 +33,10 @@ export function registerLegacy(ctx: ToolCtx): void {
         message: z.string().min(1).optional(),
       },
     },
-    async ({ chatId, message }) => {
-      const res = await call(contract.endCall, {
-        body: definedOnly({ callerChatId, chatId, message }),
-      });
-      return toolResult(res);
-    },
+    async (args) =>
+      run(contract.endCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
   );
 
-  // ---- patch_switch_call --------------------------------------------------
   server.registerTool(
     'patch_switch_call',
     {
@@ -80,11 +51,7 @@ export function registerLegacy(ctx: ToolCtx): void {
           .describe('Chat whose call to move; defaults to this chat.'),
       },
     },
-    async ({ chat, chatId }) => {
-      const res = await call(contract.switchCall, {
-        body: definedOnly({ callerChatId, chat, chatId }),
-      });
-      return toolResult(res);
-    },
+    async (args) =>
+      run(contract.switchCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
   );
 }

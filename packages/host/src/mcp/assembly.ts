@@ -13,7 +13,7 @@ import { registerChatReads } from './chatReads.js';
 import { registerReach } from './reach.js';
 import { registerArtifacts } from './artifacts.js';
 import { registerPads } from './pads.js';
-import { registerLegacy } from './legacy.js';
+import { registerVoice } from './voice.js';
 import { wrapRegisterTool } from './register.js';
 import { routeRequest, withRetry } from './transport.js';
 
@@ -97,20 +97,25 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     run: async (entry, input) => toolResult(await call(entry, input)),
     enableBrowserTools,
   };
-  registerCrossChat(ctx);
-  registerDocs(ctx);
-  registerSpawn(ctx);
-  registerTimers(ctx);
-  registerScreens(ctx);
-  registerWatches(ctx);
-  registerGoals(ctx);
-  registerBackground(ctx);
-  registerBrowser(ctx);
-  registerChatReads(ctx);
-  registerReach(ctx);
-  registerArtifacts(ctx);
-  registerPads(ctx);
-  registerLegacy(ctx);
+  // The order is the order of `tools/list`.
+  for (const register of [
+    registerCrossChat,
+    registerDocs,
+    registerSpawn,
+    registerTimers,
+    registerScreens,
+    registerWatches,
+    registerGoals,
+    registerBackground,
+    registerBrowser,
+    registerChatReads,
+    registerReach,
+    registerArtifacts,
+    registerPads,
+    registerVoice,
+  ]) {
+    register(ctx);
+  }
   if (opts.browserTabsOpen) enableBrowserTools();
   return server;
 }
