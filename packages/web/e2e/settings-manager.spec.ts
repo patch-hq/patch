@@ -115,8 +115,8 @@ test.describe('Settings → Manager', () => {
     await expect(page.getByTestId('error-toasts')).toContainText(message);
   });
 
-  test('the Manager prompt saves as Custom', async ({ page }) => {
-    await page.getByTestId('prompt-manager-mode-custom').click();
+  test('the Manager prompt saves', async ({ page }) => {
+    await page.getByTestId('prompt-manager-edit').click();
     await page.getByTestId('prompt-manager-text').fill('Answer in one line.');
     const patch = patchOf(page);
     await page.getByTestId('prompt-manager-save').click();
