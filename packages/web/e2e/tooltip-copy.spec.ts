@@ -108,8 +108,9 @@ test.describe('the Manager row', () => {
     await page.goto(HARNESS);
     const row = page.getByTestId('chat-row-thread_manager');
     await expect(row).toBeVisible();
-    const title = await row.getAttribute('title');
-    expect(title).toBe(await row.locator('.name').innerText());
+    const link = row.locator('.sb-manager-link');
+    const title = await link.getAttribute('title');
+    expect(title).toBe((await link.innerText()).trim());
     expect(title).not.toContain('meta-operator');
   });
 });
