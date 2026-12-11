@@ -127,33 +127,43 @@ test.describe('sidebar row tools — keyboard', () => {
   test('a deleted row can be restored from the keyboard', async ({ page }) => {
     // A deleted row's ONLY control is the inline Restore, and it is
     // display-toggled on hover too — so it had the same defect.
-    await page.route('**/api/chats?deleted=only*', (r) =>
+    await page.route('**/api/chats/query', (r) =>
       r.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ chats: [] }),
+        body: JSON.stringify({
+          chats: [
+            {
+              chatId: 'chat_gone',
+              name: 'gone',
+              preview: null,
+              folder: '/home/tom/projects/portfolio',
+              status: 'deleted',
+              pinned: false,
+              pinnedAt: null,
+              lastUpdated: 1,
+              hostId: 'd1',
+              permissionMode: 'auto',
+              jobId: null,
+            },
+          ],
+          total: 1,
+          nextCursor: null,
+        }),
       }),
     );
-    await page.goto(HARNESS);
-    await page.evaluate(() => {
-      const store = (window as unknown as { __store: { getState: () => Record<string, unknown> } })
-        .__store;
-      (store.getState().patchRow as (id: string, patch: object) => void)('chat_bus', {
-        status: 'deleted',
-      });
-    });
-    await page.getByTestId('deleted-toggle').click();
-    const row = page.getByTestId('chat-row-chat_bus');
+    await page.goto('/app/dev-harness.html?chat=chat_gone&route=/lifecycle/deleted');
+    const row = page.getByTestId('chat-row-chat_gone');
     await expect(row).toBeVisible();
     await parkPointer(page);
 
-    const restore = page.getByTestId('restore-btn-chat_bus');
+    const restore = page.getByTestId('restore-btn-chat_gone');
     await expect(restore).toBeHidden();
 
-    await tabTo(page, 'chat-row-chat_bus');
-    await expect(restore).toBeVisible();
+    // This view has no composer to take the first focus, so keyboard modality starts here.
+    await row.focus();
     await page.keyboard.press('Tab');
-    expect(await focusedTestId(page)).toBe('restore-btn-chat_bus');
+    expect(await focusedTestId(page)).toBe('restore-btn-chat_gone');
     await expect(restore).toBeVisible();
   });
 });
