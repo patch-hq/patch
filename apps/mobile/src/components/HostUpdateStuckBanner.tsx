@@ -5,7 +5,7 @@
 import React from 'react';
 import { Pressable, Text } from 'react-native';
 import { useRouter } from 'expo-router';
-import { hostProblems } from '@patch/wire';
+import { hostIssues, issueLine } from '@patch/wire';
 import { usePresenceStore } from '../stores/presenceStore';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
@@ -14,7 +14,7 @@ export function HostUpdateStuckBanner(): React.ReactElement | null {
   const router = useRouter();
   const hosts = usePresenceStore((s) => s.hosts);
   const sick = Object.values(hosts).filter(
-    (h) => h.online && h.host && hostProblems(h.host).length > 0,
+    (h) => h.online && h.host && hostIssues(h.host).length > 0,
   );
   if (sick.length === 0) return null;
   return (
@@ -22,7 +22,7 @@ export function HostUpdateStuckBanner(): React.ReactElement | null {
       {sick.map((h) => {
         const report = h.host;
         if (!report) return null;
-        const text = hostProblems(report).join(' ');
+        const text = `${report.hostName}: ${hostIssues(report).map(issueLine).join('. ')}`;
         return (
           <Pressable
             key={h.hostId}
@@ -30,7 +30,10 @@ export function HostUpdateStuckBanner(): React.ReactElement | null {
             accessibilityRole="button"
             accessibilityLabel={text}
             onPress={() =>
-              router.push({ pathname: '/hosts/[hostId]', params: { hostId: h.hostId } })
+              router.push({
+                pathname: '/settings/[page]',
+                params: { page: 'hosts', hostId: h.hostId },
+              })
             }
             style={{
               backgroundColor: colors.accentTint,
