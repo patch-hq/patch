@@ -293,7 +293,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     hostVersion: '0.1.0',
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions',
-    permissionOverrides: 1,
     defaultModel: 'claude-opus-5',
     runsManager: true,
     audioRelayHost: '127.0.0.1:3003',
@@ -472,23 +471,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'settings.secret_update',
     hostId: 'host-a',
     update: { backendId: 'codex', accountId: 'c1', authJson: '{"tokens":{}}' },
-  },
-  'settings.adopt.request': {
-    type: 'settings.adopt.request',
-    requestId: 'ad1',
-    hostId: 'host-a',
-    kind: 'codex-signin',
-    id: 'work',
-  },
-  'settings.adopt.response': {
-    type: 'settings.adopt.response',
-    requestId: 'ad1',
-    hostId: 'host-a',
-    ok: true,
-    result: {
-      kind: 'codex-login',
-      account: { id: 'c1', label: 'Codex', kind: 'chatgpt', authJson: '{"tokens":{}}' },
-    },
   },
   'settings.account_signed_in': {
     type: 'settings.account_signed_in',
@@ -1569,18 +1551,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     ok: false,
     error: { code: 'folder_not_found', message: '/home/tom/Unite is not a directory' },
   },
-  'patch.folders_check.request': {
-    type: 'patch.folders_check.request',
-    requestId: 'fc1',
-    hostId: 'host-b',
-    folders: ['/srv/work/a', '/srv/work/b'],
-  },
-  'patch.folders_check.response': {
-    type: 'patch.folders_check.response',
-    requestId: 'fc1',
-    hostId: 'host-b',
-    missing: ['/srv/work/b'],
-  },
   'patch.aws_profile_check.request': {
     type: 'patch.aws_profile_check.request',
     requestId: 'ap1',
@@ -1600,32 +1570,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     accountId: 'acc-1',
     costUsd: 0.42,
     at: 1_700_000_000_000,
-  },
-  'patch.chat_adopt.request': {
-    type: 'patch.chat_adopt.request',
-    requestId: 'ca1',
-    hostId: 'host-b',
-    chats: [
-      {
-        chatId: 'c1',
-        folder: '/srv/work/a',
-        name: 'Boiler',
-        model: 'claude-sonnet-5',
-        permissionMode: 'auto',
-        sessionId: 's-1',
-        nextSeq: 42,
-        status: 'active',
-        pinned: false,
-        createdAt: 1,
-      },
-    ],
-  },
-  'patch.chat_adopt.response': {
-    type: 'patch.chat_adopt.response',
-    requestId: 'ca1',
-    hostId: 'host-b',
-    adopted: ['c1'],
-    refused: [{ chatId: 'c2', message: 'meta.json could not be written' }],
   },
   'patch.terminal.ready': {
     type: 'patch.terminal.ready',

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  describeSandbox,
   describeUpdateStatus,
-  describeUserEnv,
+  hostIssues,
   HostUpdateStatus,
   HostUpdateStuck,
   stuckHostReports,
@@ -81,22 +80,63 @@ describe('stuckHostReports', () => {
   });
 });
 
-describe('environment problems', () => {
-  it('names an unresolved PATH, and nothing when fine or only a refresh failed', () => {
-    expect(describeUserEnv({ state: 'unresolved', reason: 'timed out after 15 s' })).toBe(
-      'couldn’t read your shell’s PATH: timed out after 15 s',
-    );
-    expect(describeUserEnv({ state: 'resolved', at: 1 })).toBeUndefined();
-    expect(describeUserEnv(undefined)).toBeUndefined();
-  });
-  it('names an unavailable sandbox with its remedy', () => {
+describe('hostIssues', () => {
+  const report = (extra: Record<string, unknown>) =>
+    ({ hostVersion: '1.0.1', backends: [], ...extra }) as unknown as HostInfoEvent;
+
+  it('says nothing for a healthy host', () => {
     expect(
-      describeSandbox({
-        state: 'unavailable',
-        reason: 'no bwrap',
-        remedy: 'sudo apt install bubblewrap',
-      }),
-    ).toBe('the agent sandbox is unavailable: no bwrap. sudo apt install bubblewrap');
-    expect(describeSandbox({ state: 'ready' })).toBeUndefined();
+      hostIssues(report({ userEnv: { state: 'resolved', at: 1 }, sandbox: { state: 'ready' } })),
+    ).toEqual([]);
+  });
+  it('offers to try a broken backend again', () => {
+    const backends = [
+      {
+        id: 'claude-code',
+        label: 'Claude Code',
+        version: null,
+        state: 'absent',
+        error: 'No network connection',
+      },
+      { id: 'codex', label: 'Codex', version: null, state: 'absent' },
+    ];
+    expect(hostIssues(report({ backends }))).toEqual([
+      {
+        id: 'backend:claude-code',
+        title: 'Claude Code couldn’t install',
+        detail: 'No network connection',
+        fix: { kind: 'install-backend', backendId: 'claude-code' },
+      },
+    ]);
+  });
+  it('names a stuck update and offers to retry it', () => {
+    const [issue] = hostIssues(report({ update: stuck('disk', 'No space left') }));
+    expect(issue).toMatchObject({
+      title: 'Can’t update to 1.0.9',
+      detail: 'Still on 1.0.1, this computer is out of disk space: No space left',
+      fix: { kind: 'update' },
+    });
+  });
+  it('names an unresolved PATH, a failed refresh and an unavailable sandbox', () => {
+    expect(
+      hostIssues(report({ userEnv: { state: 'unresolved', reason: 'timed out' } }))[0],
+    ).toMatchObject({
+      title: 'Couldn’t read your shell’s PATH',
+      detail: 'timed out',
+    });
+    expect(
+      hostIssues(report({ userEnv: { state: 'resolved', at: 1, refreshError: 'slow' } }))[0]?.title,
+    ).toContain('refresh');
+    expect(
+      hostIssues(
+        report({
+          sandbox: {
+            state: 'unavailable',
+            reason: 'no bwrap',
+            remedy: 'sudo apt install bubblewrap',
+          },
+        }),
+      )[0]?.detail,
+    ).toBe('no bwrap. sudo apt install bubblewrap');
   });
 });
