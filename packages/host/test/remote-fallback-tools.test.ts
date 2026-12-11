@@ -47,6 +47,7 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
       chat_state: { chatId: 'chat-on-host-b', chatStatus: { state: 'idle' } },
       events: [{ type: 'chat.message' }],
       truncated: false,
+      pending: [],
     };
     const { daemon, jobs } = setup();
     const app = await buildControl(
@@ -87,7 +88,7 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
         jobs,
         peekFromServer: async (req) => {
           asked.push(req.targetChatId);
-          return { chat_state: { chatId }, events: [], truncated: false };
+          return { chat_state: { chatId }, events: [], truncated: false, pending: [] };
         },
       }),
     );
@@ -164,7 +165,7 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
         jobs,
         peekFromServer: async (req) => {
           calls.push(req);
-          return { chat_state: {}, events: [], truncated: false };
+          return { chat_state: {}, events: [], truncated: false, pending: [] };
         },
       }),
     );
@@ -187,6 +188,7 @@ describe('patch_history — read from the server, whichever host owns the chat',
     const { daemon, jobs } = setup();
     const serverResult = {
       events: [{ type: 'chat.message' } as unknown as WireEvent],
+      pending: [],
       nextFromSeq: 5,
     };
     const app = await buildControl(
@@ -228,7 +230,7 @@ describe('patch_history — read from the server, whichever host owns the chat',
         jobs,
         historyFromServer: async (req) => {
           asked = req.limit;
-          return { events: [] };
+          return { events: [], pending: [] };
         },
       }),
     );
@@ -276,7 +278,7 @@ describe('patch_history — read from the server, whichever host owns the chat',
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        historyFromServer: async () => ({ events: [] }),
+        historyFromServer: async () => ({ events: [], pending: [] }),
       }),
     );
     try {
@@ -369,6 +371,7 @@ describe('GET /chats/:id (patch chats get) — falls back to the owning host whe
             chat_state: { chatId: 'chat-on-host-b', chatStatus: { state: 'idle' } },
             events: [],
             truncated: false,
+            pending: [],
           };
         },
       }),
@@ -409,5 +412,48 @@ describe('GET /chats/:id (patch chats get) — falls back to the owning host whe
     } finally {
       await app.close();
     }
+  });
+});
+
+describe('patch_host_log — a host log, read by the server', () => {
+  const get = async (url: string, getHostLog: (...a: never[]) => unknown) => {
+    const { daemon, jobs } = setup();
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, getHostLog: getHostLog as never }),
+    );
+    try {
+      return await app.inject({
+        method: 'GET',
+        url,
+        headers: { authorization: `Bearer ${LOCAL_KEY}` },
+      });
+    } finally {
+      await app.close();
+    }
+  };
+
+  it('asks for the log of the host a chat is on, without naming a host', async () => {
+    const asked: unknown[][] = [];
+    const log = { hostId: 'h', path: '/p', lines: ['x'] };
+    const res = await get(
+      '/internal/host-log?chatId=c2&lines=10&callerChatId=mgr',
+      async (...a) => {
+        asked.push(a);
+        return log;
+      },
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(log);
+    expect(asked).toEqual([['mgr', { chatId: 'c2' }, 10]]);
+  });
+
+  it('refuses a call that names both a host and a chat, or neither', async () => {
+    const never = async () => {
+      throw new Error('not asked');
+    };
+    expect((await get('/internal/host-log?callerChatId=mgr', never)).statusCode).toBe(400);
+    expect(
+      (await get('/internal/host-log?host=Mac&chatId=c2&callerChatId=mgr', never)).statusCode,
+    ).toBe(400);
   });
 });

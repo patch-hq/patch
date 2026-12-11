@@ -601,6 +601,14 @@ export class Registry implements RevocationStoreInterface {
     return this.state.daemonKeys.filter((d) => d.revoked !== true).map((d) => d.hostId);
   }
 
+  /** Every registered host with the name it goes by, for resolving what a person typed. */
+  namedHosts(): { hostId: string; hostName: string | null }[] {
+    return this.registeredHostIds().map((hostId) => ({
+      hostId,
+      hostName: this.hostName(hostId) ?? null,
+    }));
+  }
+
   /**
    * Hosts that may appear in a host list: registered, and either reported in
    * at least once or not tracked (registered before `reported` existed).

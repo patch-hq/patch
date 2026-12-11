@@ -59,8 +59,9 @@ describe('patch-tools MCP server — full client round-trip', () => {
           chat_state: { chatId: req.targetChatId, chatStatus: { state: 'idle' } },
           events: [],
           truncated: false,
+          pending: [],
         }),
-        historyFromServer: async () => ({ events: [] }),
+        historyFromServer: async () => ({ events: [], pending: [] }),
         // patch_list_chats lists the server's account-wide list; stand in for it.
         listAccountChats: async () =>
           daemon
@@ -170,6 +171,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_goal_appeal',
         'patch_goal_set',
         'patch_history',
+        'patch_host_log',
         'patch_agent',
         'patch_list_accounts',
         'patch_list_chats',

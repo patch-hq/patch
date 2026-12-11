@@ -526,6 +526,13 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'chatId: string, fromSeq?: number, limit?: number',
   },
   {
+    name: patchToolId('patch_host_log'),
+    label: 'patch_host_log',
+    category: 'patch',
+    description: "Reads the end of a host's log, for a host or for the host a chat is on.",
+    params: 'chatId?: string, host?: string, lines?: number',
+  },
+  {
     name: patchToolId('patch_list_chats'),
     label: 'patch_list_chats',
     category: 'patch',

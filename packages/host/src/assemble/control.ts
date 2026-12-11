@@ -87,6 +87,7 @@ export async function assembleControl(d: ControlDeps) {
     screens: serverAsk.screens,
     // `patch_activity` — the user's own messages (gathered by the server from every host's chat logs) and, on request, chat dwell sessions.
     getActivity: serverAsk.activity,
+    getHostLog: serverAsk.hostLog,
     // spec/03 § Cross-chat tools — patch_peek/patch_history read the server's
     // record; send_to/stop to a chat on another host go to its owner.
     runsManager: () => settings.runsManager,

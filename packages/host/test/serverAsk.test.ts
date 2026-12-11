@@ -123,6 +123,33 @@ describe('serverAsk', () => {
     );
   });
 
+  it('asks for a host log by chat, and says why a refusal was one', async () => {
+    const { ask, sent } = harness();
+    const ok = ask.hostLog('c1', { chatId: 'c2' }, 50);
+    expect(sent[0]).toEqual({
+      type: 'patch.host_log.request',
+      sourceChatId: 'c1',
+      chatId: 'c2',
+      lines: 50,
+    });
+    const result = { hostId: 'h', path: '/p', lines: ['x'] };
+    ask.accept({
+      type: 'patch.host_log.response',
+      sourceChatId: 'c1',
+      ok: true,
+      result,
+    } as WireEvent);
+    expect(await ok).toEqual(result);
+    const refused = ask.hostLog('c1', { host: 'zzz' });
+    ask.accept({
+      type: 'patch.host_log.response',
+      sourceChatId: 'c1',
+      ok: false,
+      error: { code: 'host_not_registered', message: 'host "zzz" matches no registered host' },
+    } as WireEvent);
+    await expect(refused).rejects.toThrow('matches no registered host');
+  });
+
   it('builds the activity request without unset optionals', () => {
     const { ask, sent } = harness();
     void ask.activity('c1', 1, 2, undefined, undefined, false).catch(() => undefined);

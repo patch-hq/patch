@@ -480,11 +480,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       // is online. No requestId: an older host's audit record of a read it did
       // itself, with nobody waiting on an answer.
       if (fromHostId === null || event.requestId === undefined) return;
-      const reads = {
-        chatRegistry,
-        chatLogStore,
-        isHostOnline: (hostId: string) => hostLink.isOnline(hostId),
-      };
+      const reads = { chatRegistry, chatLogStore };
       const answer = (): void => {
         const outcome =
           event.type === 'patch.peek.request'

@@ -80,9 +80,11 @@ describe('cross-chat MCP tools carry spoken times', () => {
           },
           events: [{ type: 'chat.message', seq: 3, createdAt: stamp }],
           truncated: false,
+          pending: [],
         }),
         historyFromServer: async () => ({
           events: [{ type: 'chat.message', seq: 3, createdAt: stamp }],
+          pending: [],
         }),
         listAccountChats: async () => [
           { chatId: 'c1', hostId: 'd1', name: 'Delivery', lastUpdated: stamp },
@@ -98,6 +100,7 @@ describe('cross-chat MCP tools carry spoken times', () => {
             },
           ],
           truncated: false,
+          pending: [],
           chatsWithoutLog: 0,
         }),
         getActivity: async () => ({

@@ -972,7 +972,19 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     sourceChatId: 'c1',
     targetChatId: 'c2',
     ok: true,
-    result: { events: [], nextFromSeq: 12 },
+    result: { events: [], pending: [], nextFromSeq: 12 },
+  },
+  'patch.host_log.request': {
+    type: 'patch.host_log.request',
+    sourceChatId: 'c1',
+    chatId: 'c2',
+    lines: 100,
+  },
+  'patch.host_log.response': {
+    type: 'patch.host_log.response',
+    sourceChatId: 'c1',
+    ok: true,
+    result: { hostId: 'host-a', path: '/home/u/.patch/logs/daemon.log', lines: ['a', 'b'] },
   },
   'patch.list_chats.request': {
     type: 'patch.list_chats.request',

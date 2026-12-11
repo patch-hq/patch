@@ -88,15 +88,15 @@ test('no hosts command changes a shared setting', () => {
 });
 
 test('pickHost: an empty --host names no host, even with one host registered', async () => {
-  const { pickHost } = await import('../src/commands/hosts.js');
+  const { pickHost } = await import('@patch/wire');
   const hosts = [{ hostId: 'd-abc', hostName: 'mac', online: true }];
-  assert.throws(() => pickHost(hosts, ''), /--host must not be empty/);
+  assert.throws(() => pickHost(hosts, ''), /host must not be empty/);
   assert.equal(pickHost(hosts, 'mac'), 'd-abc');
   assert.equal(pickHost(hosts, 'd-a'), 'd-abc');
 });
 
 test('pickHost: a name matches ignoring case, and an exact name wins over a folded one', async () => {
-  const { pickHost } = await import('../src/commands/hosts.js');
+  const { pickHost } = await import('@patch/wire');
   const hosts = [
     { hostId: 'd-abc', hostName: 'Netcup', online: true },
     { hostId: 'd-def', hostName: 'Mac', online: true },
@@ -108,7 +108,7 @@ test('pickHost: a name matches ignoring case, and an exact name wins over a fold
 });
 
 test('pickHost: two hosts differing only by name case are ambiguous, never resolved by id prefix', async () => {
-  const { pickHost } = await import('../src/commands/hosts.js');
+  const { pickHost } = await import('@patch/wire');
   const hosts = [
     { hostId: 'd-abc', hostName: 'Netcup', online: true },
     { hostId: 'd-def', hostName: 'NETCUP', online: true },
@@ -118,7 +118,7 @@ test('pickHost: two hosts differing only by name case are ambiguous, never resol
 });
 
 test('pickHost: a hostId prefix matches ignoring case, and an ambiguous prefix still errors', async () => {
-  const { pickHost } = await import('../src/commands/hosts.js');
+  const { pickHost } = await import('@patch/wire');
   const hosts = [
     { hostId: '01KABCDEF', hostName: 'a', online: true },
     { hostId: '01KXYZ123', hostName: 'b', online: true },

@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
   PatchActivityResponseEvent,
+  PatchHostLogResponseEvent,
   PatchListChatsResponseEvent,
   PatchSearchChatsResponseEvent,
   ScreenRequest,
@@ -20,11 +21,14 @@ const SEARCH_TIMEOUT_MS = 30_000;
 // Must outlast the server's own per-host retries (ACTIVITY_READ_ATTEMPTS x timeout).
 const ACTIVITY_TIMEOUT_MS = 45_000;
 const TIMERS_SCREENS_TIMEOUT_MS = 15_000;
+// The server's own wait on the host is 10s per round trip, and a log read makes two.
+const HOST_LOG_TIMEOUT_MS = 30_000;
 
 type ServerAnswer =
   | PatchListChatsResponseEvent
   | PatchSearchChatsResponseEvent
   | PatchActivityResponseEvent
+  | PatchHostLogResponseEvent
   | TimersResponseEvent
   | ScreensResponseEvent;
 
@@ -91,6 +95,7 @@ export function createServerAsk(deps: ServerAskDeps) {
         case 'patch.list_chats.response':
         case 'patch.search_chats.response':
         case 'patch.activity.response':
+        case 'patch.host_log.response':
           key = event.sourceChatId;
           break;
         case 'timers.response':
@@ -146,6 +151,31 @@ export function createServerAsk(deps: ServerAskDeps) {
           ...(limit !== undefined ? { limit } : {}),
         },
       });
+    },
+
+    /** The last lines of a host's daemon log, the host named directly or as the owner of `chatId`. */
+    async hostLog(
+      sourceChatId: string,
+      target: { host: string } | { chatId: string },
+      lines?: number,
+    ): Promise<{ hostId: string; path: string; lines: string[] }> {
+      const answer = await ask<PatchHostLogResponseEvent>({
+        response: 'patch.host_log.response',
+        key: sourceChatId,
+        offline: 'patch_host_log: the server link is offline; cannot read a host log',
+        timeoutMs: HOST_LOG_TIMEOUT_MS,
+        timeoutMessage: 'patch_host_log: the server did not answer within 30s',
+        request: {
+          type: 'patch.host_log.request',
+          sourceChatId,
+          ...target,
+          ...(lines !== undefined ? { lines } : {}),
+        },
+      });
+      if (!answer.ok || !answer.result) {
+        throw new Error(`patch_host_log: ${answer.error?.message ?? 'the server gave no log'}`);
+      }
+      return answer.result;
     },
 
     activity(

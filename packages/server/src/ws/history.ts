@@ -2,7 +2,8 @@ import { encode, FEED_CATCH_UP_REQUEST_ID, FEED_LAST_SCREEN_REQUEST_ID } from '@
 import type { FeedFollow, WireEvent } from '@patch/wire';
 import type { ConnectedSurface } from '../areas/connections.js';
 import type { ChatRegistry } from '../chat-registry.js';
-import { QUESTION_TOOL, type ChatLogStore } from '../chat-log-store.js';
+import type { ChatLogStore } from '../chat-log-store.js';
+import { pendingRequests } from '../pending-requests.js';
 import type { QueueTracker } from '../queue-tracker.js';
 
 export const HISTORY_PAGE_DEFAULT = 100;
@@ -63,20 +64,7 @@ export class ChatHistory {
       limit: ask.limit ?? HISTORY_PAGE_DEFAULT,
       ...(branchId !== undefined ? { track: { branches, branchId } } : {}),
     });
-    // An approval is open only while the chat waits on it; a question stays open until answered.
-    const waiting = row?.chatStatus?.state === 'waiting_for_user';
-    const pending = store
-      .openRequests(ask.chatId)
-      .filter(
-        (r) =>
-          waiting || (r.type === 'chat.permission_request' && r.request.tool === QUESTION_TOOL),
-      )
-      .filter(
-        (r) =>
-          r.type !== 'chat.permission_request' ||
-          branchId === undefined ||
-          (r.branchId ?? activeBranchId) === branchId,
-      );
+    const pending = pendingRequests(store, ask.chatId, row, branchId);
     conn.socket.send(
       encode({
         type: 'chat.history',

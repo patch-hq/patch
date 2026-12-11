@@ -257,11 +257,10 @@ describe('patch_peek carries where a chat says it stands', () => {
       todos: [{ text: 'tag the release', status: 'pending' }],
     } as WireEvent);
     chatLogStore.commit(msg(0, 'assistant', 'All 212 pass.'));
-    const out = peekChat({ chatRegistry, chatLogStore, isHostOnline: () => false }, 'c-laptop', 1);
+    const out = peekChat({ chatRegistry, chatLogStore }, 'c-laptop', 1);
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.result.chat_state).toMatchObject({
-      hostId: 'host-b',
       statusSummary: 'Tests green',
       goalSet: goalSet(),
       todos: [{ text: 'tag the release', status: 'pending' }],
