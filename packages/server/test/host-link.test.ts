@@ -674,18 +674,6 @@ describe('InboundHostLink', () => {
       link.forget('d1');
       expect(inbox.pending('d1')).toEqual([]);
     });
-
-    it('hands what was owed to a replaced host over to its replacement, in order', async () => {
-      const inbox = new HostInbox({ logger: silentLogger });
-      link = newLink({ inbox, resolveChatHost: () => 'd1' });
-      link.send('srf-1', input('L1'));
-      link.send('srf-1', input('L2'));
-      const { frames } = await attached(link, 'd2');
-      expect(link.handOverInbox('d1', 'd2')).toBe(2);
-      await waitFor(() => frames.length === 2, 1000);
-      expect(frames.map((f) => (f.event as { localId: string }).localId)).toEqual(['L1', 'L2']);
-      expect(inbox.pending('d1')).toEqual([]);
-    });
   });
 
   it('goes offline when the host socket closes', async () => {

@@ -16,7 +16,6 @@ import {
   BACKEND_IDS,
   BedrockRegionPrefix,
   ProviderKeyId,
-  providerForBackendId,
   SharedSettingsPatch,
 } from '@patch/wire';
 import {
@@ -102,7 +101,6 @@ const PatchBody = z
   .strict();
 const OrderBody = z.object({ accountIds: z.array(z.string().min(1)).min(1) }).strict();
 const StrategyBody = z.object({ strategy: AccountStrategy }).strict();
-const AdoptBody = z.object({ hostId: z.string().min(1) }).strict();
 const KeyBody = z.object({ value: z.string().min(1) }).strict();
 const WorkspaceBody = z.object({ workspaceId: z.string().min(1).nullable() }).strict();
 const SignInStartBody = z
@@ -550,17 +548,6 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   app.put(
     '/api/accounts/:backendId/strategy',
     handle(StrategyBody, (req, body) => shared.setStrategy(backendOf(req), body.strategy)),
-  );
-
-  app.post(
-    '/api/accounts/:backendId/adopt',
-    handle(AdoptBody, async (req, body) => {
-      const backend = backendOf(req);
-      await shared.adoptInto(
-        body.hostId,
-        `${providerForBackendId(backend)}-login` as 'claude-login' | 'codex-login',
-      );
-    }),
   );
 
   const keyOf = (req: FastifyRequest) => {

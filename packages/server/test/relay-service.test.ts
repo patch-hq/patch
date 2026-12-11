@@ -12,7 +12,13 @@ import WebSocket from 'ws';
 import { RelayClient } from '@patch/relay';
 import { createRelayServer as createRelay, type RelayServerHandle } from '@patch/relay/server';
 import { generateUserKeypair } from '@patch/auth';
-import { decode, encode, parsePairingUri, type WireEvent } from '@patch/wire';
+import {
+  decode,
+  encode,
+  parsePairingUri,
+  type WireEvent,
+  WIRE_PROTOCOL_VERSION,
+} from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { RelayService } from '../src/relay-service.js';
 
@@ -158,7 +164,7 @@ describe('a device with only a pairing code', () => {
     sock.send(
       encode({
         type: 'hello',
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-mobile',
         deviceId: randomUUID(),
         deviceName: 'Test',

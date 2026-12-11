@@ -118,7 +118,6 @@ describe('voice device control on the server', () => {
       hostVersion: '0.1.0',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      permissionOverrides: 0,
       runsManager: true,
       audioRelayHost: `127.0.0.1:${(upstream.address() as AddressInfo).port}`,
       backends: [],

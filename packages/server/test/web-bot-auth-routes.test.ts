@@ -87,18 +87,6 @@ describe('Web Bot Auth public routes', () => {
     const hostLink = new InProcessHostLink();
     const app = await build({ logger: false, dataDir: dir, hostLink });
     try {
-      const adopt = hostLink.sent.find((x) => x.event.type === 'settings.adopt.request')
-        ?.event as Extract<WireEvent, { type: 'settings.adopt.request' }>;
-      hostLink.emit({
-        type: 'settings.adopt.response',
-        hostId: 'd1',
-        requestId: adopt.requestId,
-        ok: true,
-        result: {
-          kind: 'import',
-          import: { settings: {}, secrets: { claude: [], codex: [], providerKeys: {} } },
-        },
-      });
       await expect
         .poll(() => hostLink.sent.find((x) => x.event.type === 'settings.snapshot')?.event)
         .toBeDefined();

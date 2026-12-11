@@ -95,7 +95,6 @@ describe('DELETE /api/hosts/:hostId', () => {
         hostVersion: '0.0.0',
         updateAvailable: false,
         permissionModeDefault: 'auto',
-        permissionOverrides: 0,
         runsManager: false,
         audioRelayHost: '127.0.0.1:3003',
         backends: [],

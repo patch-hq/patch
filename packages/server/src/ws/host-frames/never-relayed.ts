@@ -22,8 +22,6 @@ export const NEVER_RELAYED: ReadonlySet<WireEvent['type']> = new Set([
   'patch.mcp_app.response',
   'patch.link_summary.response',
   'patch.chat_move.response',
-  'patch.folders_check.response',
-  'patch.chat_adopt.response',
   'patch.aws_profile_check.response',
   'host.account_spend',
   'patch.queue_pull.request',
@@ -33,7 +31,6 @@ export const NEVER_RELAYED: ReadonlySet<WireEvent['type']> = new Set([
   // Their credential values stay server-side; surfaces learn the outcome from `settings.changed`.
   'settings.applied',
   'settings.secret_update',
-  'settings.adopt.response',
   'settings.account_signed_in',
   'web_bot_auth.sign_request',
   'web_bot_auth.sign_response',

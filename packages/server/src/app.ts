@@ -99,8 +99,6 @@ export interface BuildOptions {
   voiceNoteTimeoutMs?: number;
   /** How long a direct call's cloud speech waits for the chat's host. Tests shorten it. */
   directSpeechTimeoutMs?: number;
-  /** How long a host has to answer a step of replacing a host. Tests shorten it. */
-  hostReplaceTimeoutMs?: number;
   /** Inject a jobs store (tests); otherwise constructed from dataDir. */
   jobsStore?: JobsInterface;
   /** Inject a composer-draft store (tests); otherwise constructed from dataDir. */
@@ -215,7 +213,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
-    jobs,
     downloadsDir: downloads.dir,
   });
   buildUpdatesArea(app, core, { hub, downloads, web });
