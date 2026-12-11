@@ -64,6 +64,27 @@ async function playAccount(page: Page, acct: Partial<Account> = {}): Promise<Acc
       if (f.type === 'hello') {
         ws.send(JSON.stringify({ type: 'auth.ok', accountId: 'a', surfaceId: 'scr1', hosts: [] }));
       }
+      // The Manager's host answers a call command with the call's record, which is what
+      // the screen then dials.
+      if (f.type === 'call.command' && f.op === 'start') {
+        ws.send(JSON.stringify({ type: 'call.ack', requestId: f.requestId }));
+        ws.send(
+          JSON.stringify({
+            type: 'call.record',
+            record: {
+              callId: 'call-scr1',
+              kind: f.kind ?? 'agent',
+              chatId: f.chatId,
+              state: 'connecting',
+              surfaceId: 'scr1',
+              surfaceKind: 'web',
+              sessionId: null,
+              startedAt: Date.now(),
+              rev: 1,
+            },
+          }),
+        );
+      }
       if (f.type === 'chat.history_request') {
         const chatId = f.chatId as string;
         const entries = (account.messages[chatId] ?? []).map((m, seq) => ({
