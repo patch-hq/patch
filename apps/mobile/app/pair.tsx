@@ -69,6 +69,18 @@ export default function Pair(): React.ReactElement {
   // What went wrong with the last code, shown where the code is asked for.
   const [problem, setProblem] = React.useState<string | null>(null);
 
+  // Paired from outside this screen — a credential link, checked and adopted
+  // (src/lib/credentialLink.ts) — the phone connects while this screen is up.
+  // Only a change INTO connected counts: signing out leaves the last state
+  // standing, and that must not bounce the user straight back out.
+  const connection = usePresenceStore((s) => s.connection);
+  const lastConnection = React.useRef(connection);
+  React.useEffect(() => {
+    const was = lastConnection.current;
+    lastConnection.current = connection;
+    if (connection === 'connected' && was !== 'connected') router.replace('/(tabs)/chats');
+  }, [connection, router]);
+
   React.useEffect(() => {
     if (!scanner) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {

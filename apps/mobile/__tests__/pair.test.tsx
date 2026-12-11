@@ -51,6 +51,7 @@ const { bootstrapMock, teardownMock } = vi.hoisted(() => ({
 }));
 vi.mock('../src/lib/bootstrap', () => ({ bootstrap: bootstrapMock, teardown: teardownMock }));
 import Pair from '../app/pair';
+import { usePresenceStore } from '../src/stores/presenceStore';
 
 // The camera opens only from Scan code on the welcome screen.
 function renderScanner(): ReturnType<typeof renderRN> {
@@ -450,5 +451,23 @@ describe('Pair — a camera permission that was refused for good', () => {
     __setCameraPermission({ granted: false, canAskAgain: false });
     const r = renderScanner();
     expect(findHost(r.root, byTestId('pair-code-input'))).toBeTruthy();
+  });
+});
+
+// A credential link is checked and adopted outside this screen
+// (src/lib/credentialLink.ts); the screen moves on when the phone connects.
+describe('Pair — paired by a link while on screen', () => {
+  it('moves on to Chats when the phone connects', () => {
+    usePresenceStore.getState().setConnection('connecting');
+    renderRN(<Pair />);
+    expect(routerMock.replace).not.toHaveBeenCalled();
+    actSync(() => usePresenceStore.getState().setConnection('connected'));
+    expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');
+  });
+
+  it('stays put when it opens on a connection left standing by signing out', () => {
+    usePresenceStore.getState().setConnection('connected');
+    renderRN(<Pair />);
+    expect(routerMock.replace).not.toHaveBeenCalled();
   });
 });
