@@ -3,6 +3,7 @@ import {
   groups,
   openInNewTab,
   openRowMenu,
+  settleInitialFocus,
   splitRight,
   tabIds,
   tabNamed,
@@ -48,6 +49,7 @@ test.describe('opening', () => {
     page,
   }) => {
     await page.goto(HARNESS);
+    await settleInitialFocus(page);
     await openRowMenu(page, 'chat-row-chat_md');
     await page.getByText('Open to the side').click();
     await expect(groups(page)).toHaveCount(2);

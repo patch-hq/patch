@@ -66,3 +66,11 @@ export const shownByGroup = (page: Page): Promise<(string | null)[]> =>
 
 /** The tab on screen in the focused group; its text is what the chat or page is called. */
 export const activeTab = (page: Page): Locator => page.locator('.tab-row-focused .pane-tab.active');
+
+/**
+ * Wait until the opened chat's composer has taken its automatic focus. It does so a
+ * moment after the harness loads, and a spec that moves focus or the focused group
+ * before then has it pulled back (to the composer, and to the chat's group).
+ */
+export const settleInitialFocus = (page: Page): Promise<void> =>
+  expect(page.getByTestId('composer-input')).toBeFocused();
