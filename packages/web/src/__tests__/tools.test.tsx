@@ -101,6 +101,7 @@ describe('toolsCatalog', () => {
 const EXPECTED_PATCH_TOOLS = [
   'patch_agent',
   'patch_peek',
+  'patch_host_log',
   'patch_send_to',
   'patch_send_back',
   'patch_spawn',
