@@ -60,6 +60,7 @@ import {
 } from '../src/stores/presenceStore';
 import { newChatRoute } from '../src/lib/newChat';
 import { startCall as startCallOnChat, startVoiceCall } from '../src/lib/voiceCall';
+import { startVideoCall } from '../src/lib/callVideo';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { useTasksStore } from '../src/stores/tasksStore';
 import { buildRecentFolders } from '../src/lib/folderPicker';
@@ -96,6 +97,7 @@ export default function NewChat(): React.ReactElement {
     model?: string;
     draftId?: string;
     taskId?: string;
+    call?: string;
   }>();
   const hereHostId = typeof here.hostId === 'string' && here.hostId ? here.hostId : null;
   const hereFolder = typeof here.folder === 'string' && here.folder ? here.folder : null;
@@ -109,6 +111,9 @@ export default function NewChat(): React.ReactElement {
     pickedTaskId === null ? undefined : st.tasks.find((t) => t.id === pickedTaskId),
   );
   const taskForChat = tasksOn ? task : undefined;
+  // The tab bar's long-press menu opens this screen already asking for a call.
+  const requestedCall: 'call' | 'video' | null =
+    here.call === 'call' || here.call === 'video' ? here.call : null;
   const hereDraftId = typeof here.draftId === 'string' && here.draftId ? here.draftId : null;
 
   // spec/14 § New chat drafts, spec/15 § New chat flow — the phone gets the
@@ -330,7 +335,7 @@ export default function NewChat(): React.ReactElement {
   // and goes into it. Unlike a send, the draft is NOT consumed — whatever was
   // typed stays in Drafts, and a blank one is collected on the way out.
   const callStarting = React.useRef(false);
-  const startCall = async (callMode: 'call' | 'hands-free'): Promise<void> => {
+  const startCall = async (callMode: 'call' | 'video' | 'hands-free'): Promise<void> => {
     if (callStarting.current) return;
     callStarting.current = true;
     try {
@@ -338,6 +343,7 @@ export default function NewChat(): React.ReactElement {
       if (chatId === null) return;
       adoptDictation(chatId);
       if (callMode === 'call') void startCallOnChat(chatId);
+      else if (callMode === 'video') void startVideoCall(chatId);
       else startVoiceCall(chatId, callMode);
       router.replace(newChatRoute(chatId) as `/chats/${string}`);
     } finally {
@@ -351,6 +357,16 @@ export default function NewChat(): React.ReactElement {
     const row = useChatStore.getState().chats[chatId];
     adoptNewChatDictation(draftId, chatId, row ? deriveChatTitle(row) : 'New chat');
   };
+
+  // A requested call starts on the pair the screen opened on, once the host
+  // roster has seeded it. With no folder, createChat says so.
+  const requestedCallRef = React.useRef(requestedCall);
+  React.useEffect(() => {
+    const mode = requestedCallRef.current;
+    if (mode === null || hostId === null) return;
+    requestedCallRef.current = null;
+    void startCall(mode);
+  });
 
   const onSent = (chatId: string): void => {
     // The draft is now a real chat — consume it everywhere (spec/14 § New
