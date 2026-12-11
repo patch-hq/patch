@@ -867,6 +867,7 @@
     "chat.message_delta:delta": {"kind":"string"},
     "chat.message_delta:forSurfaceId": {"kind":"string","optional":true},
     "chat.message_delta:messageSeq": {"kind":"number"},
+    "chat.message_delta:offset": {"kind":"number","optional":true},
     "chat.model_request:": {"kind":"event"},
     "chat.model_request:chatId": {"kind":"string"},
     "chat.model_request:model": {"kind":"string"},

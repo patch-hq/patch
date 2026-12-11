@@ -249,13 +249,14 @@ export class EnvelopeHandler {
           // Held in the history log now so a restart mid-stream never reuses it.
           run.events.record({ k: 'seq.reserve' }, { seq: pending.seq });
         }
-        pending.text += env.content;
         const ev: ChatMessageDeltaEvent = {
           type: 'chat.message_delta',
           chatId,
           messageSeq: pending.seq,
           delta: env.content,
+          offset: pending.text.length,
         };
+        pending.text += env.content;
         run.events.emit(ev);
         return;
       }

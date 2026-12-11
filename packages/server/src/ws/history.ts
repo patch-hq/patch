@@ -26,13 +26,32 @@ export interface HistoryAsk {
 }
 
 type Running = Extract<WireEvent, { type: 'chat.running' }>;
+type Delta = Extract<WireEvent, { type: 'chat.message_delta' }>;
 
 /** Answers surfaces' history requests (spec/03 § Chat history) and follows (spec/03 § Account feed). */
 export class ChatHistory {
   /** Each chat's latest `chat.running`; absent means nothing is running. */
   private readonly running = new Map<string, Running>();
 
+  /** Each chat's reply in flight, as its deltas have built it; gone once a later entry is recorded. */
+  private readonly replies = new Map<string, { messageSeq: number; text: string }>();
+
   constructor(private readonly deps: HistoryDeps) {}
+
+  noteDelta(e: Delta): void {
+    const held = this.replies.get(e.chatId);
+    const before = held?.messageSeq === e.messageSeq ? held.text : '';
+    this.replies.set(e.chatId, {
+      messageSeq: e.messageSeq,
+      text: before.slice(0, e.offset) + e.delta,
+    });
+  }
+
+  /** An entry at or past the reply's seq finishes it: the record has it now. */
+  noteRecorded(chatId: string, seq: number): void {
+    const held = this.replies.get(chatId);
+    if (held !== undefined && seq >= held.messageSeq) this.replies.delete(chatId);
+  }
 
   noteRunning(event: Running): void {
     if (event.items.length === 0 && event.problems === undefined) this.running.delete(event.chatId);
@@ -44,11 +63,14 @@ export class ChatHistory {
     for (const chatId of this.running.keys()) {
       if (this.deps.chatRegistry.get(chatId)?.hostId === hostId) this.running.delete(chatId);
     }
+    for (const chatId of this.replies.keys()) {
+      if (this.deps.chatRegistry.get(chatId)?.hostId === hostId) this.replies.delete(chatId);
+    }
   }
 
   /**
    * One page of a chat's record, every request still open on it, its waiting
-   * messages, then what it has running and its branches, so a surface that
+   * messages, then what it has running, its reply so far and its branches, so a surface that
    * reloads draws what a live one shows.
    */
   send(conn: ConnectedSurface, ask: HistoryAsk): void {
@@ -84,6 +106,18 @@ export class ChatHistory {
         this.running.get(ask.chatId) ?? { type: 'chat.running', chatId: ask.chatId, items: [] },
       ),
     );
+    const reply = this.replies.get(ask.chatId);
+    if (reply !== undefined) {
+      conn.socket.send(
+        encode({
+          type: 'chat.message_delta',
+          chatId: ask.chatId,
+          messageSeq: reply.messageSeq,
+          delta: reply.text,
+          offset: 0,
+        }),
+      );
+    }
     if (row !== undefined && activeBranchId !== undefined && branches.length > 0) {
       conn.socket.send(
         encode({ type: 'chat.branches', chatId: ask.chatId, activeBranchId, branches }),

@@ -134,6 +134,36 @@ describe("answering history from the server's record", () => {
     expect(sent.find((e) => e.type === 'chat.running')).toMatchObject({ items: [] });
   });
 
+  it('sends a page that starts watching mid-reply the whole reply so far, and nothing once it is recorded', () => {
+    const { ask, sent, link } = setup();
+    const delta = (delta: string, offset: number): WireEvent =>
+      ({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 4, delta, offset }) as WireEvent;
+    link.emit(delta('On Wickes ', 0));
+    link.emit(delta('and B&Q', 10));
+    sent.length = 0;
+    ask();
+    expect(sent.filter((e) => e.type === 'chat.message_delta')).toEqual([
+      {
+        type: 'chat.message_delta',
+        chatId: 'c1',
+        messageSeq: 4,
+        delta: 'On Wickes and B&Q',
+        offset: 0,
+      },
+    ]);
+
+    link.emit({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 4,
+      role: 'assistant',
+      content: 'On Wickes and B&Q.',
+    } as WireEvent);
+    sent.length = 0;
+    ask();
+    expect(sent.some((e) => e.type === 'chat.message_delta')).toBe(false);
+  });
+
   it('sends the branch graph with the answer', () => {
     const { store, ask, sent } = setup();
     store.commit(say(0, 'main'));
