@@ -4116,60 +4116,6 @@ export const SettingsSecretUpdateEvent = z
 export type SettingsSecretUpdateEvent = z.infer<typeof SettingsSecretUpdateEvent>;
 
 /**
- * What the server can ask a host to send up (spec/01 § Settings — values that
- * start on a host):
- * - `import` — everything this host held before settings were shared, once.
- * - `claude-login` / `codex-login` — the backend's own login on this host.
- * - `codex-signin` — run a ChatGPT device sign-in here and send its result.
- */
-export const SettingsAdoptKind = z.enum(['import', 'claude-login', 'codex-login', 'codex-signin']);
-export type SettingsAdoptKind = z.infer<typeof SettingsAdoptKind>;
-
-export const SettingsAdoptRequestEvent = z
-  .object({
-    type: z.literal('settings.adopt.request'),
-    requestId: z.string().min(1),
-    hostId: z.string().min(1),
-    kind: SettingsAdoptKind,
-    /** A label for a sign-in. */
-    id: z.string().min(1).optional(),
-  })
-  .strict();
-export type SettingsAdoptRequestEvent = z.infer<typeof SettingsAdoptRequestEvent>;
-
-export const SettingsImport = z
-  .object({
-    settings: SharedSettingsPatch,
-    secrets: SharedSecrets,
-  })
-  .strict();
-export type SettingsImport = z.infer<typeof SettingsImport>;
-
-export const SettingsAdoptResponseEvent = z
-  .object({
-    type: z.literal('settings.adopt.response'),
-    requestId: z.string().min(1),
-    hostId: z.string().min(1),
-    ok: z.boolean(),
-    /** Present on success, shaped by the request's kind. */
-    result: z
-      .discriminatedUnion('kind', [
-        z.object({ kind: z.literal('import'), import: SettingsImport }).strict(),
-        z.object({ kind: z.literal('claude-login'), account: SharedClaudeAccount }).strict(),
-        z
-          .object({
-            kind: z.enum(['codex-login', 'codex-signin']),
-            account: SharedCodexAccount,
-          })
-          .strict(),
-      ])
-      .optional(),
-    error: z.string().min(1).optional(),
-  })
-  .strict();
-export type SettingsAdoptResponseEvent = z.infer<typeof SettingsAdoptResponseEvent>;
-
-/**
  * Surface → host: replace that host's Claude Code `settings.json` with `text`
  * (spec/02 § Claude Code settings). Text that is not a JSON object is refused
  * with `claude_settings_invalid`, and the file is left as it was.
@@ -4251,8 +4197,6 @@ export const HostInfoEvent = z
     sandbox: SandboxState.optional(),
     /** Applies to NEW chats on this host (spec/02 § Permission mode). */
     permissionModeDefault: PermissionMode,
-    /** How many of this host's chats carry a per-chat override. */
-    permissionOverrides: z.number().int().nonnegative(),
     /**
      * The model a spawn that names none runs on — the ACCOUNT's `defaultModel`,
      * mirrored down to this host so a spawn started ON the host (`patch chats
@@ -4476,8 +4420,6 @@ export const HostInfoEvent = z
      * predates it.
      */
     keepAwakeOnAc: z.boolean().optional(),
-    /** `'unsupported'` when this host cannot detect stray processes (no `/proc`); absent means it can. */
-    strayProcesses: z.literal('unsupported').optional(),
     /** Patch's own tool groups switched off for the voice on this host. */
     voiceToolGroupsOff: z.array(ToolGroup).optional(),
     /** Patch's own tool groups switched off for every chat's agent on this host. */
@@ -4505,22 +4447,6 @@ export const HostInfoEvent = z
       .object({
         onBattery: z.boolean(),
         percent: z.number().min(0).max(100),
-      })
-      .strict()
-      .optional(),
-    /**
-     * Why this host's link to the server last dropped, so a sleeping laptop
-     * can be told from a network or server fault. Absent until a drop happens.
-     */
-    lastDisconnect: z
-      .object({
-        /** ms-epoch the host noticed the drop. */
-        at: z.number().int(),
-        cause: z.enum(['sleep', 'server-restart', 'unexplained']),
-        /** Whole seconds the host was asleep, when `cause` is `sleep`. */
-        sleptSeconds: z.number().int().nonnegative().optional(),
-        /** WebSocket close code; 1006 means no close frame arrived. */
-        code: z.number().int(),
       })
       .strict()
       .optional(),
@@ -10081,79 +10007,6 @@ export const PatchChatMoveResponseEvent = z
 export type PatchChatMoveResponseEvent = z.infer<typeof PatchChatMoveResponseEvent>;
 
 // ---------------------------------------------------------------------------
-// Replacing a host (spec/11 § Replacing a host)
-//
-// A new machine takes over every chat of an old host. The server asks the new
-// host which of the old host's folders it has (`patch.folders_check`), then
-// hands it the chats (`patch.chat_adopt`). Each adopted chat continues from the
-// server's high-water mark under the same id; its provider session files are
-// carried across by the user, and Patch never edits them.
-
-export const PatchFoldersCheckRequestEvent = z
-  .object({
-    type: z.literal('patch.folders_check.request'),
-    requestId: z.string().min(1),
-    ...hostIdField,
-    /** Absolute folders, as the old host's chats name them. */
-    folders: z.array(z.string().min(1)),
-  })
-  .strict();
-export type PatchFoldersCheckRequestEvent = z.infer<typeof PatchFoldersCheckRequestEvent>;
-
-export const PatchFoldersCheckResponseEvent = z
-  .object({
-    type: z.literal('patch.folders_check.response'),
-    requestId: z.string().min(1),
-    ...hostIdField,
-    /** The asked folders that are not a directory on this host. */
-    missing: z.array(z.string().min(1)),
-  })
-  .strict();
-export type PatchFoldersCheckResponseEvent = z.infer<typeof PatchFoldersCheckResponseEvent>;
-
-/** One chat a host takes over, as the server's record holds it. */
-export const AdoptedChat = z
-  .object({
-    chatId: z.string().min(1),
-    folder: z.string().min(1),
-    name: z.string().nullable(),
-    model: z.string().min(1).optional(),
-    permissionMode: PermissionMode.optional(),
-    /** The provider session the record last named; absent when it named none. */
-    sessionId: z.string().min(1).optional(),
-    /** The server's high-water mark plus one: where the chat's numbering continues. */
-    nextSeq: z.number().int().nonnegative(),
-    status: z.enum(['active', 'archived', 'errored', 'deleted']),
-    pinned: z.boolean(),
-    createdAt: z.number().int().optional(),
-  })
-  .strict();
-export type AdoptedChat = z.infer<typeof AdoptedChat>;
-
-export const PatchChatAdoptRequestEvent = z
-  .object({
-    type: z.literal('patch.chat_adopt.request'),
-    requestId: z.string().min(1),
-    ...hostIdField,
-    chats: z.array(AdoptedChat),
-  })
-  .strict();
-export type PatchChatAdoptRequestEvent = z.infer<typeof PatchChatAdoptRequestEvent>;
-
-export const PatchChatAdoptResponseEvent = z
-  .object({
-    type: z.literal('patch.chat_adopt.response'),
-    requestId: z.string().min(1),
-    ...hostIdField,
-    /** The chats this host now holds, including any it already had. */
-    adopted: z.array(z.string().min(1)),
-    /** The chats it could not take, each saying why. */
-    refused: z.array(z.object({ chatId: z.string().min(1), message: z.string() }).strict()),
-  })
-  .strict();
-export type PatchChatAdoptResponseEvent = z.infer<typeof PatchChatAdoptResponseEvent>;
-
-// ---------------------------------------------------------------------------
 // Claude on Amazon Bedrock (spec/10 § Backend credentials, § Spending caps)
 //
 // Before storing or re-pointing a Bedrock account the server asks its host to
@@ -12028,8 +11881,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   ScreensResponseEvent,
   CardsChangedEvent,
   SettingsSecretUpdateEvent,
-  SettingsAdoptRequestEvent,
-  SettingsAdoptResponseEvent,
   SettingsAccountSignedInEvent,
   HostClaudeSettingsSetEvent,
   HostClaudeMemorySetEvent,
@@ -12207,10 +12058,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchTtsResponseEvent,
   PatchChatMoveRequestEvent,
   PatchChatMoveResponseEvent,
-  PatchFoldersCheckRequestEvent,
-  PatchFoldersCheckResponseEvent,
-  PatchChatAdoptRequestEvent,
-  PatchChatAdoptResponseEvent,
   PatchAwsProfileCheckRequestEvent,
   PatchAwsProfileCheckResponseEvent,
   HostAccountSpendEvent,
@@ -12394,8 +12241,6 @@ export const EVENT_SCHEMAS = {
   'screens.response': ScreensResponseEvent,
   'cards.changed': CardsChangedEvent,
   'settings.secret_update': SettingsSecretUpdateEvent,
-  'settings.adopt.request': SettingsAdoptRequestEvent,
-  'settings.adopt.response': SettingsAdoptResponseEvent,
   'settings.account_signed_in': SettingsAccountSignedInEvent,
   'host.claude_settings_set': HostClaudeSettingsSetEvent,
   'host.claude_memory_set': HostClaudeMemorySetEvent,
@@ -12571,10 +12416,6 @@ export const EVENT_SCHEMAS = {
   'patch.tts.response': PatchTtsResponseEvent,
   'patch.chat_move.request': PatchChatMoveRequestEvent,
   'patch.chat_move.response': PatchChatMoveResponseEvent,
-  'patch.folders_check.request': PatchFoldersCheckRequestEvent,
-  'patch.folders_check.response': PatchFoldersCheckResponseEvent,
-  'patch.chat_adopt.request': PatchChatAdoptRequestEvent,
-  'patch.chat_adopt.response': PatchChatAdoptResponseEvent,
   'patch.aws_profile_check.request': PatchAwsProfileCheckRequestEvent,
   'patch.aws_profile_check.response': PatchAwsProfileCheckResponseEvent,
   'host.account_spend': HostAccountSpendEvent,
