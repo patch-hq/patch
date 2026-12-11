@@ -1,5 +1,6 @@
 import {
   entriesOf,
+  limitTailKeys,
   liveAttemptSelection,
   pageAttempts,
   type AttemptSelection,
@@ -62,21 +63,6 @@ export function deriveTranscript(
     last.entry.role === 'assistant' &&
     last.entry.streaming === true;
 
-  const limitTail = new Set<string>();
-  if (row.chatStatus?.limit) {
-    for (let i = live.length - 1; i >= 0; i--) {
-      const r = live[i]!;
-      // The turn's own failure is a row of its own now; it is the one thing the
-      // limit notice does not account for (Retry lives on it), so it stays drawn.
-      if (r.kind === 'entry' && r.entry.kind === 'error' && r.entry.turnFailure !== undefined) {
-        continue;
-      }
-      const quiet = r.kind === 'entry' && r.entry.kind === 'error';
-      if (!quiet) break;
-      limitTail.add(r.key);
-    }
-  }
-
   const lastEnd = row.chatStatus?.lastEnd;
   const queuedAt = queued.findIndex((r) => r.kind === 'entry' && r.entry.localId === promoteHover);
   return {
@@ -87,7 +73,7 @@ export function deriveTranscript(
     firstUserSeq: row.jobId
       ? timeline.find((e) => e.kind === 'message' && e.role === 'user')?.seq
       : undefined,
-    limitTail,
+    limitTail: row.chatStatus?.limit ? limitTailKeys(live) : new Set<string>(),
     failedTurnSeq: isRunning(row) ? undefined : failedTurn(timeline),
     continueTurnId: lastEnd && !isRunning(row) ? lastEnd.turnId : null,
     attemptSel,

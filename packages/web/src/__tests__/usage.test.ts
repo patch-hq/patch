@@ -10,7 +10,6 @@ import { describe, it, expect } from 'vitest';
 import {
   EXTRA_USAGE_OFF_SENTENCE,
   EXTRA_USAGE_OFF_TEXT,
-  LIMIT_NAME,
   blockingScope,
   hostOutage,
   listLabels,
@@ -130,18 +129,6 @@ describe('formatDurationWords', () => {
   it('a weekly window reads in days', () => {
     expect(formatDurationWords(50 * 3_600_000)).toBe('2 days 2 hours');
     expect(formatDurationWords(48 * 3_600_000)).toBe('2 days');
-  });
-});
-
-describe('LIMIT_NAME', () => {
-  // The headline names a pool a person SPENDS. Overage is the overflow that
-  // covers for one of these, so it is not in this map at all — naming it as
-  // the limit reached produced "Extra usage limit on Default".
-  it('names each pool the way someone would say it', () => {
-    expect(LIMIT_NAME.session).toBe('session limit');
-    expect(LIMIT_NAME.week).toBe('weekly limit');
-    expect(LIMIT_NAME.unknown).toBe('usage limit');
-    expect(Object.keys(LIMIT_NAME)).not.toContain('overage');
   });
 });
 

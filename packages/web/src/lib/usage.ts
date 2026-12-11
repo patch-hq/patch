@@ -112,13 +112,6 @@ export function formatDurationWords(ms: number): string {
     : `${count(hours, 'hour')} ${count(minutes, 'minute')}`;
 }
 
-/** What a person calls each pool when told they have run out of it. */
-export const LIMIT_NAME: Record<'session' | 'week' | 'unknown', string> = {
-  session: 'session limit',
-  week: 'weekly limit',
-  unknown: 'usage limit',
-};
-
 /**
  * Where a person turns extra usage on.
  *

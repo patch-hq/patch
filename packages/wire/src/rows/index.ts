@@ -27,6 +27,7 @@ export {
   type Applied,
   type RowsState,
 } from './state.js';
+export { limitTailKeys } from './limit-tail.js';
 export {
   attemptPager,
   liveAttemptSelection,

@@ -67,3 +67,7 @@ export function hostBanner(
 export const WAITING_BUBBLE_TEXT = 'Waiting';
 /** What a queued message's chip says while its host is away. */
 export const WAITING_FOR_HOST_TEXT = 'Waiting for the host to come back online';
+
+/** What a turn held for its host to wake says, naming the host. */
+export const wakeHoldText = (hostName: string): string =>
+  `Waiting for ${hostName} to wake. This turn runs as soon as it does.`;

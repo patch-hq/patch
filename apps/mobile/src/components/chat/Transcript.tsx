@@ -7,6 +7,7 @@ import { FlatList, View } from 'react-native';
 import { SnoozeDivider } from '../SnoozeDivider';
 import { SystemLines } from './timeline/SystemLine';
 import { AttemptPager } from './timeline/AttemptPager';
+import { RateLimitCard } from './timeline/RateLimitCard';
 import { TimelineItem } from './timeline/TimelineItem';
 import { TrackSwitcher } from './timeline/TrackSwitcher';
 import type { TimelineRow } from '../../lib/transcriptRows';
@@ -14,6 +15,7 @@ import { ToolGroupItem } from './timeline/ToolGroupItem';
 import { TranscriptScroll } from './useTranscriptScroll';
 import { LIST_PADDING } from './rowGeometry';
 import { EmptyTranscript, ScrollButtons, TurnEndDivider } from './TranscriptParts';
+import { WakeHoldBubble } from './timeline/WakeHoldBubble';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
 import { radii, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
@@ -161,10 +163,17 @@ export function Transcript({
         ListEmptyComponent={working ? undefined : <EmptyTranscript replaying={replaying} />}
         // On an inverted list the header slot is the bottom of the screen: the typing indicator follows the NEWEST message.
         ListHeaderComponent={
-          working || handoffOpen || queuedEntries.length > 0 || row?.continuedIn !== undefined ? (
+          working ||
+          handoffOpen ||
+          queuedEntries.length > 0 ||
+          row?.continuedIn !== undefined ||
+          row?.chatStatus?.limit ||
+          row?.waitingForWakeSince != null ? (
             <View>
               <ContinuationDivider chatId={chatId} edge="end" />
               <HandoffSignInCard chatId={chatId} />
+              {row ? <RateLimitCard row={row} /> : null}
+              {row ? <WakeHoldBubble row={row} /> : null}
               {working ? <WorkingIndicator /> : null}
               {queuedEntries.map((entry, i) => (
                 <TimelineItem

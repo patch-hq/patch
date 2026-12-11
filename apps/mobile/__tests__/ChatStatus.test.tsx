@@ -494,7 +494,7 @@ describe('Retired local-model chat', () => {
 });
 
 describe('Usage limit', () => {
-  it('is a waiting line; Continue re-sends the owed turn only where the user has to act', () => {
+  it("is the rate-limit card's to say, so the status line carries no second line for it", () => {
     seed({
       chatStatus: {
         state: 'paused',
@@ -503,25 +503,7 @@ describe('Usage limit', () => {
       },
     });
     const r = renderRN(<Harness />);
-    expect(hasText(findHost(r.root, byTestId('status-limit')), 'Out of credit')).toBe(true);
-    actSync(() => findHost(r.root, byTestId('status-limit-action')).props.onPress());
-    expect(wsSend).toHaveBeenCalledWith({ type: 'chat.resume_now_request', chatId: 'c1' });
-  });
-
-  it('a chat that resumes by itself shows no button, and an ordinary chat no line', () => {
-    seed({
-      chatStatus: {
-        state: 'paused',
-        since: 0,
-        limit: { scope: 'session', message: '', next: 'resume_at_reset' },
-      },
-    });
-    const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-limit'))).not.toBeNull();
-    expect(queryHost(r.root, byTestId('status-limit-action'))).toBeNull();
-    seed();
-    const plain = renderRN(<Harness />);
-    expect(queryHost(plain.root, byTestId('status-limit'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-limit'))).toBeNull();
   });
 });
 

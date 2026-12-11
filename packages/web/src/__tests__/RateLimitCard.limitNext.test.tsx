@@ -4,7 +4,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
-import { RateLimitCard, limitNextText } from '../components/RateLimitCard.js';
+import { limitNextText } from '@patch/wire';
+import { RateLimitCard } from '../components/RateLimitCard.js';
 import { setActiveWs } from '../api/ws.js';
 import type { OwedLimit } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';

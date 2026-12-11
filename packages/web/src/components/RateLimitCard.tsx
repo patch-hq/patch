@@ -8,11 +8,16 @@
 
 import { useEffect, useState, type JSX } from 'react';
 import {
+  accountRows,
   harnessForModel,
   LIMIT_BEHAVIOUR_LABELS,
   LimitBehaviour,
-  type LimitNext,
   errorCopy,
+  limitCardView,
+  limitControls,
+  limitNextText,
+  type LimitControl,
+  type OwedLimit,
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -21,9 +26,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
 import { patchShared } from '../routes/settings/sharedWrite.js';
 import { getModelCatalog, loadModels } from '../lib/models.js';
-import { EXTRA_USAGE_URL, LIMIT_NAME, formatReset, formatResetDetail } from '../lib/usage.js';
-import { formatSpanShort, limitControls, type LimitControl } from '../lib/limitControls.js';
-import { accountRows } from './UsagePopover.js';
+import { EXTRA_USAGE_URL, formatReset, formatResetDetail } from '../lib/usage.js';
 import { LimitMenu } from './LimitMenu.js';
 import { Link } from 'react-router-dom';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
@@ -34,58 +37,42 @@ const EXTRA_USAGE_URLS: Record<string, string> = {
   codex: 'https://chatgpt.com/codex/settings/usage',
 };
 
-function capitalise(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
 export function RateLimitCard({ row }: { row: ChatRow }): JSX.Element | null {
   // The body holds hooks that fetch; a chat with no limit must not run them.
-  if (!row.chatStatus?.limit) return null;
-  return <RateLimitCardBody row={row} />;
+  const limit = row.chatStatus?.limit;
+  if (!limit) return null;
+  return <RateLimitCardBody row={row} block={limit} />;
 }
 
-function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
-  const block = row.chatStatus?.limit ?? null;
+function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): JSX.Element {
   const behaviour = usePreferencesStore((s) => s.preferences.limitBehaviour);
-  const limitNext = block?.next ?? null;
-  const creditReturned = block?.creditReturned === true;
+  const limitNext = block.next;
+  const creditReturned = block.creditReturned === true;
   const shared = usePreferencesStore((s) => s.shared);
   const hosts = usePresenceStore((s) => s.hosts);
   const pushError = useUiStore((s) => s.pushError);
 
-  // Nothing said when nothing stated a reset — an invented one reads as a
-  // promise the limit has not made. Epoch 0 is not a stated reset.
-  const rawResetsAt = block?.resetsAt ?? block?.resumeAt ?? null;
-  const resetsAt = rawResetsAt !== null && rawResetsAt > 0 ? rawResetsAt : null;
-
   const [now, setNow] = useState(() => Date.now());
+  const view = limitCardView(block, now, (at) => formatReset(at, now));
+  const { resetsAt, pastReset, heading, sendLabel } = view;
   useEffect(() => {
     if (resetsAt === null) return;
     const id = window.setInterval(() => setNow(Date.now()), 10_000);
     return () => window.clearInterval(id);
   }, [resetsAt]);
-
-  const pastReset = resetsAt !== null && resetsAt <= now;
   const providerId = harnessForModel(row.model);
   const controls = limitControls({
     now,
     resetsAt,
-    currentAccountId: block?.accountId ?? row.account?.id,
+    currentAccountId: block.accountId ?? row.account?.id,
     currentProviderId: providerId,
     rows: accountRows(hosts, shared),
-    overageBlocked: block?.overageBlocked === true,
+    overageBlocked: block.overageBlocked === true,
     limitNext,
     creditReturned,
+    formatAt: (at) => formatReset(at, now),
   });
 
-  const limitName = capitalise(
-    (LIMIT_NAME as Record<string, string>)[block?.scope ?? 'unknown'] ?? LIMIT_NAME.unknown,
-  );
-  const account = block?.accountLabel ? ` · ${block.accountLabel}` : '';
-  const heading = creditReturned
-    ? `Credit available again${account}`
-    : `${limitName}${pastReset ? ' reset' : ''}${account}`;
-  const sendLabel = creditReturned || limitNext === 'ask' ? 'Continue' : 'Send';
   // With one account there is no "next account": say what is true instead,
   // and offer to add one.
   const noNextAccount = limitNext === 'other_account' && controls.onlyAccount;
@@ -160,9 +147,7 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
               data-testid="rate-limit-countdown"
               title={formatResetDetail(resetsAt)}
             >
-              {pastReset
-                ? `${formatSpanShort(Math.max(1, now - resetsAt))} ago`
-                : `Resets in ${formatSpanShort(resetsAt - now)} · ${formatReset(resetsAt, now)}`}
+              {view.countdown}
             </span>
           )}
         </div>
@@ -258,21 +243,4 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
       </div>
     </div>
   );
-}
-
-/** What happens next, in one line, for a paused chat (spec/12 § A usage or rate limit). */
-export function limitNextText(next: LimitNext | null, creditReturned: boolean): string | null {
-  if (creditReturned) return 'Continue sends the message again.';
-  switch (next) {
-    case 'resume_at_reset':
-      return 'Resumes on its own when the limit resets.';
-    case 'other_account':
-      return 'Continues on the next account with usage left.';
-    case 'switch_provider':
-      return 'Waiting for you to switch provider or send again.';
-    case 'ask':
-      return 'Out of credit. Nothing runs until you continue.';
-    default:
-      return null;
-  }
 }

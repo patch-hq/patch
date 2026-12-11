@@ -5,7 +5,7 @@
 import { useRef, useState, type JSX } from 'react';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
-import type { LimitControl } from '../lib/limitControls.js';
+import type { LimitControl } from '@patch/wire';
 
 export function LimitMenu({
   kind,

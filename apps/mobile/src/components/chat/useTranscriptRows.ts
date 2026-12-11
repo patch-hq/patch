@@ -9,6 +9,7 @@ import { queueRefusedCopy, errorCopy } from '@patch/wire';
 import { getComposerDraft, setComposerDraft } from '../../lib/composerDraft';
 import {
   attemptPager,
+  limitTailKeys,
   liveAttemptSelection,
   pageAttempts,
   rowsOf,
@@ -109,11 +110,15 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
     [graph, timeline],
   );
   const chatModelForRows = row?.model;
+  const hasLimit = row?.chatStatus?.limit !== undefined;
   const rows = React.useMemo((): TimelineRow[] => {
     // spec/04 § Forking — edit and side thread only where the fork would succeed.
     const points = branchPointsOf(liveTimeline, chatModelForRows);
-    return paged
-      .filter((r) => !(r.kind === 'entry' && r.entry.queued === true))
+    const live = paged.filter((r) => !(r.kind === 'entry' && r.entry.queued === true));
+    // The limit card says what the trailing error lines say.
+    const limitTail = hasLimit ? limitTailKeys(live) : null;
+    return live
+      .filter((r) => limitTail === null || !limitTail.has(r.key))
       .map((r) => {
         if (r.kind !== 'entry') return r;
         const point = points.get(r.entry.seq);
@@ -128,7 +133,7 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
             }
           : r;
       }) as TimelineRow[];
-  }, [paged, attemptSel, trackNav, liveTimeline, chatModelForRows]);
+  }, [paged, attemptSel, trackNav, liveTimeline, chatModelForRows, hasLimit]);
   // FlatList `inverted` wants newest-first; `rows` stays chronological for everything else.
   const invertedRows = React.useMemo(() => [...rows].reverse(), [rows]);
   // The agent is composing a reply: show the typing indicator until the turn produces its first
