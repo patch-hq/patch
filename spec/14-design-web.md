@@ -1303,8 +1303,7 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
   (`10-auth.md` § Settings). One Add account control opens a menu of the two
   kinds, Claude subscription and Amazon Bedrock; Amazon Bedrock opens a form in
   the list (Name, Host, AWS profile, Region, Requests run in, Monthly cap and a
-  "Switch to automatically" checkbox, off) with Cancel and Add. Beneath the list, one Adopt control per host that has a
-  Claude login of its own not already stored, naming the host.
+  "Switch to automatically" checkbox, off) with Cancel and Add..
 - OpenAI — the shared OpenAI/Codex accounts, on the same terms as Claude above.
 - Every account row states its account state (`10-auth.md`): Ready, Near limit, Limited until <time>, Out of credit, Signed out, or Broken with the provider's message. Signed out and Broken carry Sign in, which offers the device-code flow wherever the browser flow cannot finish; Out of credit says it needs the user and links to the provider.
 - Each provider's own settings, session retention and auto-delete among them, as the provider names them, set per provider (`10-auth.md`).
@@ -1337,7 +1336,7 @@ Settings → Server answers where the chats live. Four rows from `GET /api/serve
 
 #### Hosts & devices
 
-A host whose update is stuck (`02-host.md` § A stuck update is said out loud) is said in two places no one has to go looking for. A strip under the top of every screen, one per stuck host and not dismissible, reads `<host> can’t update to <latest>: still on <version>, held by a call that has not ended` (or `install failed: <error>`) with a View link that opens that host in Settings → Hosts; and that host's row carries the same sentence after its platform line, in the warning colour. It goes by itself the moment the host reports it is no longer stuck, and is not shown for a host that is offline (its last report is stale; the notification already said it, `09-notifications.md` § A host's update is stuck). Settings → Hosts reads `?host=<id>` and selects that host, which is where the notification, the bell entry and View all land.
+A host whose update is stuck (`02-host.md` § A stuck update is said out loud) is said in two places no one has to go looking for. A strip under the top of every screen, one per stuck host and not dismissible, reads `<host>: Can’t update to <latest>: Still on <version>, held by a call that has not ended` (or `the installer failed: <error>`) with a View link that opens that host in Settings → Hosts; and that host's accordion row carries the same problem with a Try again button. It goes by itself the moment the host reports it is no longer stuck, and is not shown for a host that is offline (its last report is stale; the notification already said it, `09-notifications.md` § A host's update is stuck). Settings → Hosts reads `?host=<id>` and opens that host, which is where the notification, the bell entry and View all land.
 
 - Hosts — one row per host (`02-host.md` § Host identity). Each row
   shows the host name (editable inline), online/offline with last heartbeat,
