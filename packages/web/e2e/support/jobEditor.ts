@@ -19,6 +19,8 @@ interface Options {
   jobs?: Array<Record<string, unknown>>;
   hosts?: Array<{ hostId: string; roots: string[]; recent: string[] }>;
   skills?: { skills: string[]; paths?: Record<string, string> };
+  /** The last request the webhook endpoint reports, by job id. */
+  last?: Record<string, unknown>;
   models?: (hostId: string) => Array<{ id: string; label: string }>;
 }
 
@@ -71,6 +73,9 @@ export async function stubEditor(page: Page, opts: Options = {}): Promise<Writes
     jobs.push(created);
     return route.fulfill(json(created, 201));
   });
+  await page.route(/\/api\/jobs\/[^/]+\/webhooks/, (route) =>
+    route.fulfill(json({ webhooks: [], last: opts.last ?? {} })),
+  );
   return writes;
 }
 

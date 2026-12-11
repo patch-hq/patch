@@ -69,14 +69,14 @@ export function WhenSection(props: SectionProps & { jobs: readonly Job[] }): JSX
                 ? stored
                 : next === 'schedule'
                   ? defaultCron(zone)
-                  : { type: 'webhook', scheme: 'none' },
+                  : { type: 'webhook', check: { type: 'none' } },
           }));
         }}
       />
       {trigger.type === 'cron' || trigger.type === 'recurrence' ? (
         <ScheduleBox {...props} trigger={trigger} />
       ) : (
-        <WebhookSection {...props} />
+        <WebhookSection {...props} trigger={trigger} />
       )}
     </section>
   );

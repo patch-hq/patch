@@ -324,7 +324,14 @@ describe('JobDispatcher', () => {
         idGenerator: () => 'fixed1',
       });
       disp.dispatch(
-        makeJob({ trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' }, action }),
+        makeJob({
+          trigger: {
+            type: 'webhook',
+            check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+            secret: 's3cret',
+          },
+          action,
+        }),
         payload,
         'webhook',
       );

@@ -8,7 +8,6 @@ import {
   withChatMode,
   withModel,
 } from '../editor/actionEdit.js';
-import { sourceOf, triggerForSource } from '../editor/webhookSources.js';
 
 const where = { hostId: 'h2', folder: '/other' };
 const spawn: JobAction = {
@@ -86,24 +85,5 @@ describe('withModel', () => {
   it('is a no-op for an action with no model of its own', () => {
     const msg = draftOf({ type: 'message', chatId: 'c', prompt: 'p' });
     expect(withModel(msg, 'm2')).toBe(msg);
-  });
-});
-
-describe('webhook sources', () => {
-  it('reads the source from the trigger', () => {
-    expect(sourceOf({ type: 'webhook', scheme: 'todoist' })).toBe('todoist');
-    expect(sourceOf({ type: 'webhook', scheme: 'bearer' })).toBe('homeassistant');
-    expect(sourceOf({ type: 'webhook', scheme: 'hmac-sha256' })).toBe('other');
-    expect(sourceOf({ type: 'tap', jobId: 'a' })).toBe('tap');
-  });
-  it('keeps the secret while the scheme needs one, and drops it for none', () => {
-    const hook = { type: 'webhook', scheme: 'github', secret: 's' } as const;
-    expect(triggerForSource('stripe', hook)).toEqual({
-      type: 'webhook',
-      scheme: 'stripe',
-      secret: 's',
-    });
-    expect(triggerForSource('other', hook)).toEqual({ type: 'webhook', scheme: 'none' });
-    expect(triggerForSource('tap', hook)).toEqual({ type: 'tap', jobId: '' });
   });
 });

@@ -6,7 +6,8 @@
 // NO FALLBACK: validation returns a specific, field-naming message rather than
 // letting a malformed body hit the server and 400 with a generic reason.
 
-import type { Job, JobAction, JobCreateBody, JobTrigger, WebhookScheme } from '@patch/wire/jobs';
+import { webhookPreset } from '@patch/wire/jobs';
+import type { Job, JobAction, JobCreateBody, JobTrigger, WebhookTrigger } from '@patch/wire/jobs';
 import type { PermissionMode } from '@patch/wire';
 import { isValidTimeZone, type RecurrenceFields } from '@patch/wire';
 
@@ -53,6 +54,29 @@ export function resolveSkillEditTarget(input: {
   return { hostId: input.hostId, path };
 }
 
+/** A check set up on the web that no sender covers; mobile shows it and leaves it alone. */
+export const isCustomCheck = (form: Pick<FormState, 'webhookBase' | 'webhookSender'>): boolean =>
+  form.webhookBase !== null &&
+  form.webhookBase.preset === undefined &&
+  form.webhookBase.check.type !== 'none' &&
+  form.webhookSender === '';
+
+function webhookTriggerOf(form: FormState): WebhookTrigger {
+  if (form.webhookBase && isCustomCheck(form)) return form.webhookBase;
+  const preset = webhookPreset(form.webhookSender);
+  const check = preset?.check ?? { type: 'none' as const };
+  const kept = form.webhookBase?.preset === form.webhookSender ? form.webhookBase : null;
+  return {
+    type: 'webhook',
+    check,
+    ...(preset ? { preset: preset.id } : {}),
+    ...(preset?.handshake ? { handshake: preset.handshake } : {}),
+    ...(kept?.shared ? { shared: true } : {}),
+    ...(kept?.path ? { path: kept.path } : {}),
+    ...(check.type !== 'none' && form.webhookSecret ? { secret: form.webhookSecret } : {}),
+  };
+}
+
 export interface FormState {
   name: string;
   /**
@@ -83,7 +107,10 @@ export interface FormState {
   recurrenceRule: string;
   /** IANA zone the RRULE is evaluated in — required, unlike cron's optional one. */
   recurrenceTimezone: string;
-  webhookScheme: WebhookScheme;
+  /** The webhook as loaded: a check the form cannot show is written back as it was. */
+  webhookBase: WebhookTrigger | null;
+  /** The sender's preset id; empty is any service. */
+  webhookSender: string;
   webhookSecret: string;
   /**
    * `follows` trigger (spec/08 § Follows): the id of the job being followed,
@@ -93,8 +120,6 @@ export interface FormState {
    */
   followsJobId: string;
   followsAny: boolean;
-  /** `tap` trigger: kept so editing a chat watch does not lose its target. */
-  tapJobId: string;
   filter: string;
   actionType: JobAction['type'];
   /** The host the spawned/ensured chat runs on (spec/08 § Action). */
@@ -176,11 +201,11 @@ const BASE_FORM: FormState = {
   cronTimezone: '',
   recurrenceRule: 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
   recurrenceTimezone: '',
-  webhookScheme: 'none',
+  webhookBase: null,
+  webhookSender: '',
   webhookSecret: '',
   followsJobId: '',
   followsAny: false,
-  tapJobId: '',
   filter: '',
   gateOn: false,
   gateHostId: '',
@@ -246,14 +271,14 @@ export function jobToForm(job: Job, accountTimeZone: string): FormState {
     f.recurrenceTimezone = job.trigger.timezone;
   }
   if (job.trigger.type === 'webhook') {
-    f.webhookScheme = job.trigger.scheme;
+    f.webhookBase = job.trigger;
+    f.webhookSender = job.trigger.preset ?? '';
     f.webhookSecret = job.trigger.secret ?? '';
   }
   if (job.trigger.type === 'follows') {
     f.followsJobId = job.trigger.jobId;
     f.followsAny = job.trigger.on === 'any';
   }
-  if (job.trigger.type === 'tap') f.tapJobId = job.trigger.jobId;
   f.actionType = job.action.type;
   if (job.action.type === 'spawn' || job.action.type === 'continue') {
     f.spawnHostId = job.action.hostId;
@@ -377,11 +402,7 @@ export function formToBody(form: FormState): JobCreateBody {
       };
       break;
     case 'webhook':
-      trigger = {
-        type: 'webhook',
-        scheme: form.webhookScheme,
-        ...(form.webhookSecret ? { secret: form.webhookSecret } : {}),
-      };
+      trigger = webhookTriggerOf(form);
       break;
     case 'follows':
       trigger = {
@@ -391,9 +412,6 @@ export function formToBody(form: FormState): JobCreateBody {
         // this control serialises byte-identically to how it did before.
         ...(form.followsAny ? { on: 'any' as const } : {}),
       };
-      break;
-    case 'tap':
-      trigger = { type: 'tap', jobId: form.tapJobId.trim() };
       break;
     case 'recurrence':
       trigger = {

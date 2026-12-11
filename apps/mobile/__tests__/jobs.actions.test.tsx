@@ -185,7 +185,12 @@ describe('Jobs tab — sort', () => {
 describe('Jobs tab — filters', () => {
   const JOBS = [
     { id: 'on', name: 'On', enabled: true, trigger: { type: 'cron', expression: '0 9 * * *' } },
-    { id: 'off', name: 'Off', enabled: false, trigger: { type: 'webhook', scheme: 'none' } },
+    {
+      id: 'off',
+      name: 'Off',
+      enabled: false,
+      trigger: { type: 'webhook', check: { type: 'none' } },
+    },
   ];
 
   it('narrows by status', async () => {

@@ -19,10 +19,11 @@ import {
   openSync,
   readFileSync,
   readSync,
+  writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import type { JobRunStatus } from '@patch/wire/jobs';
+import { WebhookLastRequest, type JobRunStatus, type WebhookLast } from '@patch/wire/jobs';
 
 /**
  * Canonical jobId format. JobStore.create generates `j_<ulid>` (Crockford
@@ -110,7 +111,7 @@ export interface RunLogEntry {
    * `fireId`.
    */
   late?: true;
-  trigger: 'cron' | 'webhook' | 'recurrence' | 'follows' | 'tap' | 'manual';
+  trigger: 'cron' | 'webhook' | 'recurrence' | 'follows' | 'manual';
   payloadDigest?: string;
   error?: string;
   /**
@@ -140,13 +141,8 @@ export interface WebhookLogEntry {
   ts: number;
   jobId: string;
   signature: 'ok' | 'fail' | 'none';
-  /**
-   * The verification scheme. Generic webhooks carry their HMAC scheme; the
-   * first-class Todoist (`todoist`) ingress path carries its own pseudo-scheme
-   * so the firehose log distinguishes the source.
-   * Spec/08 line 154: webhooks.jsonl logs every webhook/todoist hit.
-   */
-  scheme: 'none' | 'bearer' | 'hmac-sha256' | 'github' | 'stripe' | 'todoist';
+  /** The kind of check the job runs on this route. */
+  check: 'none' | 'token' | 'signature';
   filter: 'pass' | 'reject' | 'error' | 'n/a';
   status: number;
   error?: string;
@@ -172,6 +168,25 @@ export class JobLogs {
     // Fired after the write, so a listener that reads the log back never
     // races the append.
     this.onRun?.(entry);
+  }
+
+  /** Overwrite the one most recent request of this kind: small, bounded, never swept. */
+  writeLast(jobId: string, kind: 'received' | 'rejected', entry: WebhookLastRequest): void {
+    assertValidJobId(jobId);
+    writeFileSync(join(this.webhooksDir, `${jobId}.${kind}.json`), JSON.stringify(entry), 'utf8');
+  }
+
+  readLast(jobId: string): WebhookLast {
+    assertValidJobId(jobId);
+    const read = (kind: string): WebhookLastRequest | undefined => {
+      const path = join(this.webhooksDir, `${jobId}.${kind}.json`);
+      return existsSync(path)
+        ? WebhookLastRequest.parse(JSON.parse(readFileSync(path, 'utf8')))
+        : undefined;
+    };
+    const received = read('received');
+    const rejected = read('rejected');
+    return { ...(received ? { received } : {}), ...(rejected ? { rejected } : {}) };
   }
 
   appendWebhook(entry: WebhookLogEntry): void {

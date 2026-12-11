@@ -11,6 +11,9 @@ import { isValidTimeZone } from './cron-tz.js';
 import { PermissionMode } from './events.js';
 import { GoalSetInput } from './goals.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from './job-autonomy-prompt.js';
+import { WebhookCheck, WebhookHandshake } from './webhook.js';
+
+export * from './webhook.js';
 
 /**
  * An IANA zone name (`Europe/London`, `UTC`, …). Validated against the
@@ -52,22 +55,18 @@ export const CronTrigger = z
   .strict();
 export type CronTrigger = z.infer<typeof CronTrigger>;
 
-export const WebhookScheme = z.enum([
-  'none',
-  'bearer',
-  'hmac-sha256',
-  'github',
-  'stripe',
-  'todoist',
-]);
-export type WebhookScheme = z.infer<typeof WebhookScheme>;
-
 export const WebhookTrigger = z
   .object({
     type: z.literal('webhook'),
-    scheme: WebhookScheme,
-    /** Shared secret. Required for all schemes other than `none`. */
+    /** How a request proves it is genuine. */
+    check: WebhookCheck,
+    /** The secret the check uses. Required by every check but `none`. */
     secret: z.string().min(1).optional(),
+    /** Served on the one shared URL, so several jobs can listen to one sender. */
+    shared: z.boolean().optional(),
+    handshake: WebhookHandshake.optional(),
+    /** The sender picked in the editor; a label only, the check carries the behaviour. */
+    preset: z.string().min(1).optional(),
     /** Cosmetic label only — URL secrecy comes from the unguessable jobId. */
     path: z.string().optional(),
   })
@@ -125,26 +124,11 @@ export const FollowsTrigger = z
   .strict();
 export type FollowsTrigger = z.infer<typeof FollowsTrigger>;
 
-/**
- * Listens in on another webhook job's deliveries (spec/08 § Tap). `jobId` is
- * the webhook job being tapped. Every delivery that job's own signature check
- * accepts is also offered to this job, whatever the tapped job's own filter
- * says, so a chat can watch a shared hook without owning it.
- */
-export const TapTrigger = z
-  .object({
-    type: z.literal('tap'),
-    jobId: z.string().min(1),
-  })
-  .strict();
-export type TapTrigger = z.infer<typeof TapTrigger>;
-
 export const JobTrigger = z.discriminatedUnion('type', [
   CronTrigger,
   WebhookTrigger,
   RecurrenceTrigger,
   FollowsTrigger,
-  TapTrigger,
 ]);
 export type JobTrigger = z.infer<typeof JobTrigger>;
 
@@ -911,6 +895,8 @@ export const Job = z
      * OPTIONAL: absent never expires.
      */
     expiresAt: z.number().int().optional(),
+    /** Why the server switched this job off, shown on the job. Cleared when its trigger is rewritten. */
+    problem: z.string().min(1).optional(),
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
   })

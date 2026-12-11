@@ -45,7 +45,7 @@ describe('webhook ingress rate limiting', () => {
       // `filter: 'false'` — every accepted hit is logged then filter-rejected,
       // so the audit line count is exercised without dispatching anything.
       filter: 'false',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', check: { type: 'none' } },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
     });
   }
@@ -123,7 +123,12 @@ describe('webhook ingress rate limiting', () => {
     try {
       const job = built.jobs.create({
         name: 'rl-todoist-shared',
-        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+        trigger: {
+          type: 'webhook',
+          check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+          secret: 's3cret',
+          shared: true,
+        },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
       });
       const sharedHit = () =>

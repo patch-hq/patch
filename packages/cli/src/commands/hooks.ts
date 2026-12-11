@@ -13,33 +13,31 @@ import { loadConfig } from '../config.js';
 interface JobShape {
   id: string;
   name?: string;
-  trigger?: { type: string; scheme?: string };
+  trigger?: { type: string; shared?: boolean };
 }
 
 /**
  * Inbound ingress trigger types and their server route prefix (spec/08
  * ## Webhook / Todoist): the server exposes
  *   webhook  → POST /api/webhooks/<jobId>
- * Cron jobs have no ingress URL and are excluded. Todoist is NOT here — it is
- * job-less, see ingressUrl.
+ * Cron jobs have no ingress URL and are excluded.
  */
 const INGRESS_PREFIX: Record<string, string> = {
   webhook: '/api/webhooks',
 };
 
-/** The one shared Todoist callback URL (spec/08 § Todoist › Shared ingress). */
-const TODOIST_INGRESS = '/api/webhooks/todoist';
+/** The one URL for webhooks that share a sender (spec/08 § Shared ingress). */
+const SHARED_INGRESS = '/api/webhooks/shared';
 
 /** Build the live ingress URL for a job, or null if its trigger has none. */
 function ingressUrl(serverUrl: string, job: JobShape): string | null {
   const type = job.trigger?.type;
   if (type === undefined) return null;
   const base = serverUrl.replace(/\/$/, '');
-  // A Todoist app has exactly ONE callback URL, so every todoist job is driven
-  // by the same job-less endpoint — reporting a per-job URL here would hand the
-  // user a URL that 401s for any job wired the normal way (the shared one carries each job's own secret).
-  if (type === 'webhook' && job.trigger?.scheme === 'todoist') {
-    return `${base}${TODOIST_INGRESS}`;
+  // A sender with room for one URL drives every job marked shared through the
+  // same endpoint; each job's own check decides which of them fire.
+  if (type === 'webhook' && job.trigger?.shared === true) {
+    return `${base}${SHARED_INGRESS}`;
   }
   const prefix = INGRESS_PREFIX[type];
   if (prefix === undefined) return null;

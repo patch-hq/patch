@@ -27,14 +27,13 @@ describe('triggerLabel', () => {
     ).toMatch(/monday/i);
   });
 
-  it('phrases a webhook trigger, unsigned when the scheme is none/absent', () => {
-    expect(triggerLabel({ type: 'webhook', scheme: 'none' })).toBe('unsigned webhook');
-    expect(triggerLabel({ type: 'webhook', scheme: 'github' })).toBe('github webhook');
-    expect(triggerLabel({ type: 'webhook' })).toBe('unsigned webhook');
+  it('phrases a webhook trigger by its sender, plain when it has none', () => {
+    expect(triggerLabel({ type: 'webhook' })).toBe('webhook');
+    expect(triggerLabel({ type: 'webhook', preset: 'github' })).toBe('GitHub webhook');
   });
 
   it('phrases a todoist webhook', () => {
-    expect(triggerLabel({ type: 'webhook', scheme: 'todoist' })).toBe('todoist webhook');
+    expect(triggerLabel({ type: 'webhook', preset: 'todoist' })).toBe('Todoist webhook');
   });
   it('falls back to the raw type, or the literal "trigger", for anything else', () => {
     expect(triggerLabel({ type: 'manual' })).toBe('manual');

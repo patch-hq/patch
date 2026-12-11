@@ -3863,7 +3863,7 @@ if (new URLSearchParams(window.location.search).get('route') === '/waiting') {
       enabled: true,
       oneOff: true,
       createdAt: Date.now() - 25 * 60_000,
-      trigger: { type: 'webhook', path: 'github', scheme: 'github' },
+      trigger: { type: 'webhook', path: 'github', check: { type: 'none' }, preset: 'github' },
       action: { type: 'message', chatId: 'chat_bus', prompt: 'the PR merged, carry on' },
     };
     return Promise.resolve(

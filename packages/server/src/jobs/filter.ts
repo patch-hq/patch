@@ -32,12 +32,15 @@ export class FilterError extends Error {
  * evaluates to `undefined` (a literal, nonexistent field lookup, not a
  * function call) — both dead ends. A plain `now` field has neither problem.
  *
- * One helper, called from every trigger's ingress (cron, recurrence, webhook,
- * Todoist) so `now` means the same thing — and is spelled the same
+ * One helper, called from every trigger's ingress (cron, recurrence, webhook) so `now` means the same thing — and is spelled the same
  * way — everywhere a filter can see it.
  */
-export function filterContext(nowMs: number, data: unknown): { payload: unknown; now: string } {
-  return { payload: data, now: new Date(nowMs).toISOString() };
+export function filterContext(
+  nowMs: number,
+  data: unknown,
+  headers?: Record<string, string>,
+): { payload: unknown; now: string; headers?: Record<string, string> } {
+  return { payload: data, now: new Date(nowMs).toISOString(), ...(headers ? { headers } : {}) };
 }
 
 export async function evaluateFilter(

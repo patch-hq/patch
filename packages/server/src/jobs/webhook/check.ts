@@ -1,0 +1,161 @@
+// Does this request prove it came from the sender? One function per check
+// type, all comparisons timing-safe. A request that cannot be shown genuine
+// is refused with the reason; nothing is let through for want of a better rule.
+
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { WebhookCheck, WebhookRejection } from '@patch/wire/jobs';
+import { readSource, type WebhookRequest } from './source.js';
+
+export interface SignatureDetail {
+  received: string;
+  expected: string;
+  signedText: string;
+}
+
+export type Verdict =
+  | { ok: true }
+  | { ok: false; rejection: WebhookRejection; signature?: SignatureDetail };
+
+const refuse = (code: WebhookRejection['code'], field?: string): Verdict => ({
+  ok: false,
+  rejection: field === undefined ? { code } : { code, field },
+});
+
+/** Equal-length digests first, so the compare takes the same time whatever the input. */
+function sameText(a: string, b: string): boolean {
+  const key = 'patch-compare';
+  return timingSafeEqual(
+    createHmac('sha256', key).update(a).digest(),
+    createHmac('sha256', key).update(b).digest(),
+  );
+}
+
+function checkToken(
+  check: Extract<WebhookCheck, { type: 'token' }>,
+  secret: string,
+  req: WebhookRequest,
+): Verdict {
+  const field = check.from.name;
+  const raw = readSource(check.from, req)?.trim();
+  if (raw === undefined || raw === '') return refuse('missing', field);
+  const prefix = check.prefix ?? '';
+  if (raw.slice(0, prefix.length).toLowerCase() !== prefix.toLowerCase()) {
+    return refuse('malformed', field);
+  }
+  return sameText(raw.slice(prefix.length), secret) ? { ok: true } : refuse('mismatch', field);
+}
+
+/** The signed text: the template with each `{name}` replaced, in one pass so inserted text is never re-read. */
+function signedBytes(template: string, values: Record<string, Buffer | string>): Buffer {
+  const parts: Buffer[] = [];
+  let last = 0;
+  for (const m of template.matchAll(/\{(body|timestamp|id|url|method)\}/g)) {
+    parts.push(Buffer.from(template.slice(last, m.index)));
+    const v = values[m[1] as string] ?? '';
+    parts.push(typeof v === 'string' ? Buffer.from(v) : v);
+    last = (m.index ?? 0) + m[0].length;
+  }
+  parts.push(Buffer.from(template.slice(last)));
+  return Buffer.concat(parts);
+}
+
+function signingKey(
+  secret: string,
+  format: Extract<WebhookCheck, { type: 'signature' }>['secretFormat'],
+): Buffer {
+  if (format === undefined) return Buffer.from(secret);
+  const strip = format.strip ?? '';
+  const text = secret.startsWith(strip) ? secret.slice(strip.length) : secret;
+  return format.encoding === 'base64' ? Buffer.from(text, 'base64') : Buffer.from(text);
+}
+
+/** True when `candidate` is the canonical text of exactly `expected`. */
+function sameDigest(candidate: string, expected: Buffer, encoding: 'hex' | 'base64'): boolean {
+  const got = Buffer.from(candidate, encoding);
+  const canonical = got.toString(encoding);
+  if (canonical !== (encoding === 'hex' ? candidate.toLowerCase() : candidate)) return false;
+  return got.length === expected.length && timingSafeEqual(got, expected);
+}
+
+function checkSignature(
+  check: Extract<WebhookCheck, { type: 'signature' }>,
+  secret: string,
+  req: WebhookRequest,
+  nowMs: number,
+): Verdict {
+  const header = req.headers[check.header.toLowerCase()];
+  if (header === undefined || header.trim() === '') return refuse('missing', check.header);
+  const prefix = check.prefix ?? '';
+  const candidates = (check.separator === undefined ? [header] : header.split(check.separator))
+    .map((e) => e.trim())
+    .filter((e) => e.startsWith(prefix))
+    .map((e) => e.slice(prefix.length));
+  if (candidates.length === 0) return refuse('malformed', check.header);
+
+  const values: Record<string, Buffer | string> = {
+    body: req.raw,
+    url: req.url,
+    method: req.method,
+  };
+  let timestampMs: number | undefined;
+  if (check.timestamp) {
+    const text = readSource(check.timestamp.source, req);
+    if (text === undefined) return refuse('missing', check.timestamp.source.name);
+    const n = Number(text);
+    if (!Number.isFinite(n)) return refuse('malformed', check.timestamp.source.name);
+    timestampMs = check.timestamp.unit === 'seconds' ? n * 1000 : n;
+    values['timestamp'] = text;
+  }
+  if (check.id) {
+    const id = readSource(check.id, req);
+    if (id === undefined) return refuse('missing', check.id.name);
+    values['id'] = id;
+  }
+  const signed = signedBytes(check.content ?? '{body}', values);
+  const expected = createHmac(check.hash, signingKey(secret, check.secretFormat))
+    .update(signed)
+    .digest();
+  if (!candidates.some((c) => sameDigest(c, expected, check.encoding))) {
+    return {
+      ok: false,
+      rejection: { code: 'mismatch', field: check.header },
+      signature: {
+        received: candidates[0] as string,
+        expected: expected.toString(check.encoding),
+        signedText: signed.toString('utf8'),
+      },
+    };
+  }
+  if (
+    timestampMs !== undefined &&
+    check.tolerance !== undefined &&
+    Math.abs(nowMs - timestampMs) > check.tolerance * 1000
+  ) {
+    return refuse('stale', check.timestamp?.source.name);
+  }
+  return { ok: true };
+}
+
+export function verifyCheck(
+  check: WebhookCheck,
+  secret: string | undefined,
+  req: WebhookRequest,
+  nowMs: number,
+): Verdict {
+  if (check.type === 'none') return { ok: true };
+  if (secret === undefined) return refuse('no-secret');
+  return check.type === 'token'
+    ? checkToken(check, secret, req)
+    : checkSignature(check, secret, req, nowMs);
+}
+
+/** The header names a check reads its proof from; never shown, stored or passed on. */
+export function proofHeaders(check: WebhookCheck): string[] {
+  const own =
+    check.type === 'signature'
+      ? [check.header]
+      : check.type === 'token' && check.from.in === 'header'
+        ? [check.from.name]
+        : [];
+  return [...own, 'authorization', 'proxy-authorization', 'cookie'].map((h) => h.toLowerCase());
+}

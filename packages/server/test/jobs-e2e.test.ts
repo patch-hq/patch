@@ -94,7 +94,7 @@ async function api(
     method,
     headers: {
       authorization: `Bearer ${h.jwt}`,
-      'content-type': 'application/json',
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
@@ -663,9 +663,10 @@ describe('jobs E2E [running server]', () => {
     expect(e1.type).toBe('chat.spawn_request');
     const e1Prefix = `/bus-watch\n\n${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n`;
     expect(e1.prompt.startsWith(`${e1Prefix}{`)).toBe(true);
-    // The first turn is the filter's root object: `{ payload, now }` (spec/08 § Filter).
+    // The first turn is the filter's root object: `{ payload, headers, now }` (spec/08 § Filter).
     expect(JSON.parse(e1.prompt.slice(e1Prefix.length))).toEqual({
       payload: { stop: 'X' },
+      headers: expect.objectContaining({ 'content-type': 'application/json' }),
       now: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     });
 
@@ -718,9 +719,9 @@ describe('jobs E2E [running server]', () => {
     await postWebhook(h, url, rawBody, { 'x-todoist-hmac-sha256': sig });
 
     const hooks = readJsonl(join(dir, 'webhooks', `${jobId}.jsonl`));
-    expect(hooks.some((w) => w.scheme === 'todoist' && w.filter === 'pass')).toBe(true);
+    expect(hooks.some((w) => w.check === 'signature' && w.filter === 'pass')).toBe(true);
     const got = await api(h, 'GET', `/api/jobs/${jobId}/webhooks`);
-    expect(got.json.webhooks.some((w: any) => w.scheme === 'todoist')).toBe(true);
+    expect(got.json.webhooks.some((w: any) => w.check === 'signature')).toBe(true);
   });
 
   // --- Logs: runs.jsonl shape ----------------------------------------------

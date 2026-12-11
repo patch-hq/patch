@@ -28,7 +28,6 @@ import { PendingRequests } from './pendingRequests.js';
 
 export {
   CronTrigger,
-  WebhookScheme,
   WebhookTrigger,
   JobTrigger,
   SpawnAction,

@@ -6,7 +6,6 @@
 
 export {
   CronTrigger,
-  WebhookScheme,
   WebhookTrigger,
   RecurrenceTrigger,
   FollowsTrigger,

@@ -1,122 +1,74 @@
 import { useState, type JSX } from 'react';
-import type { JobTrigger, WebhookScheme } from '@patch/wire/jobs';
-import { BearerHelper } from './BearerHelper.js';
-import { Field, Segmented, type SectionProps } from './Field.js';
+import { WEBHOOK_PRESETS, type WebhookTrigger } from '@patch/wire/jobs';
+import { ConditionRows } from './ConditionRows.js';
+import { Field, type SectionProps } from './Field.js';
+import { LastRequest } from './LastRequest.js';
+import { VerificationFields } from './VerificationFields.js';
 import {
-  OTHER_SCHEMES,
-  WEBHOOK_SOURCES,
-  sourceOf,
-  triggerForSource,
-  type WebhookSource,
-} from './webhookSources.js';
+  presetOf,
+  randomSecret,
+  senderOf,
+  userChoosesSecret,
+  withSecret,
+  withSender,
+} from './webhookCheck.js';
+import { useWebhookLast } from './useWebhookLast.js';
 
-const SOURCE_OPTIONS = (Object.keys(WEBHOOK_SOURCES) as WebhookSource[]).map(
-  (id) => [id, WEBHOOK_SOURCES[id].label] as const,
-);
-
+/** The Webhook half of When: who sends it, the secret, where to send it, and which requests count. */
 export function WebhookSection({
   draft,
   update,
   problems,
-  jobs,
-}: SectionProps & {
-  jobs: ReadonlyArray<{ id: string; name: string; trigger: JobTrigger }>;
-}): JSX.Element {
-  const { trigger } = draft;
-  // `Other` can pick bearer, which `sourceOf` reads as Home Assistant: the
-  // choice on screen is its own state, seeded from the trigger.
-  const [source, setSource] = useState(() => sourceOf(trigger));
+  trigger,
+}: SectionProps & { trigger: WebhookTrigger }): JSX.Element {
   const [copied, setCopied] = useState(false);
-  const webhooks = jobs.filter((j) => j.trigger.type === 'webhook' && j.id !== draft.base?.id);
-  const url = draft.base ? `${window.location.origin}/api/webhooks/${draft.base.id}` : null;
-  const setTrigger = (next: JobTrigger): void => update((d) => ({ ...d, trigger: next }));
+  const last = useWebhookLast(draft.base?.id);
+  const preset = presetOf(trigger);
+  const path = draft.base
+    ? trigger.shared
+      ? '/api/webhooks/shared'
+      : `/api/webhooks/${draft.base.id}`
+    : null;
+  const url = path ? `${window.location.origin}${path}` : null;
+  const setTrigger = (next: WebhookTrigger): void => update((d) => ({ ...d, trigger: next }));
 
   return (
     <>
-      <Field label="Source" group>
-        <Segmented
-          label="Source"
-          testid="job-webhook-source"
-          value={source}
-          options={SOURCE_OPTIONS}
-          onChange={(next) => {
-            setSource(next);
-            setTrigger(triggerForSource(next, trigger));
-          }}
-        />
-      </Field>
-      {trigger.type === 'tap' ? (
-        <Field label="Job" error={problems.webhook}>
-          <select
-            value={trigger.jobId}
-            data-testid="job-tap-id"
-            onChange={(e) => setTrigger({ type: 'tap', jobId: e.target.value })}
-          >
-            <option value="" disabled>
-              Select a webhook job…
+      <Field label="Sent by">
+        <select
+          value={senderOf(trigger)}
+          data-testid="job-webhook-source"
+          onChange={(e) => setTrigger(withSender(trigger, e.target.value))}
+        >
+          <option value="">Any service</option>
+          {WEBHOOK_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
             </option>
-            {webhooks.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.name}
-              </option>
-            ))}
-          </select>
+          ))}
+        </select>
+      </Field>
+      {trigger.check.type !== 'none' ? (
+        <Field label="Secret" error={problems.webhook}>
+          <div className={userChoosesSecret(trigger) ? 'je-with-action' : undefined}>
+            <input
+              value={trigger.secret ?? ''}
+              data-testid="job-webhook-secret"
+              onChange={(e) => setTrigger(withSecret(trigger, e.target.value))}
+            />
+            {userChoosesSecret(trigger) ? (
+              <button
+                type="button"
+                className="btn btn-lg"
+                data-testid="job-webhook-generate"
+                onClick={() => setTrigger(withSecret(trigger, randomSecret()))}
+              >
+                Generate
+              </button>
+            ) : null}
+          </div>
         </Field>
       ) : null}
-      {trigger.type === 'webhook' ? (
-        <>
-          {source === 'other' ? (
-            <Field label="Verification">
-              <select
-                value={trigger.scheme}
-                data-testid="job-webhook-scheme"
-                onChange={(e) => {
-                  const scheme = e.target.value as WebhookScheme;
-                  const { secret, ...rest } = trigger;
-                  setTrigger({
-                    ...rest,
-                    scheme,
-                    ...(scheme !== 'none' && secret !== undefined ? { secret } : {}),
-                  });
-                }}
-              >
-                {OTHER_SCHEMES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          ) : null}
-          {trigger.scheme !== 'none' ? (
-            <Field label="Secret" error={problems.webhook}>
-              <input
-                value={trigger.secret ?? ''}
-                data-testid="job-webhook-secret"
-                onChange={(e) => {
-                  const { secret: _drop, ...rest } = trigger;
-                  setTrigger(e.target.value === '' ? rest : { ...rest, secret: e.target.value });
-                }}
-              />
-            </Field>
-          ) : null}
-          {trigger.scheme === 'bearer' ? (
-            <BearerHelper
-              secret={trigger.secret ?? ''}
-              jobId={draft.base?.id}
-              onGenerate={(secret) => setTrigger({ ...trigger, secret })}
-            />
-          ) : null}
-        </>
-      ) : null}
-      <Field label="Filter" error={problems.filter}>
-        <input
-          value={draft.filter}
-          placeholder={'event_name = "item:added"'}
-          data-testid="job-filter"
-          onChange={(e) => update((d) => ({ ...d, filter: e.target.value }))}
-        />
-      </Field>
       {url ? (
         <Field label="Webhook URL">
           <div className="je-with-action">
@@ -136,6 +88,13 @@ export function WebhookSection({
           </div>
         </Field>
       ) : null}
+      <ConditionRows
+        filter={draft.filter}
+        error={problems.filter}
+        onChange={(filter) => update((d) => ({ ...d, filter }))}
+      />
+      <VerificationFields trigger={trigger} setTrigger={setTrigger} />
+      <LastRequest last={last} check={trigger.check} sender={preset?.label ?? 'the sender'} />
     </>
   );
 }

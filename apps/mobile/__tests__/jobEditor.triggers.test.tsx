@@ -188,18 +188,18 @@ describe('JobEditor — trigger type: webhook', () => {
     await flush();
     selectPill(r, 'job-trigger-type', 'webhook');
     expect(findAllHost(r.root, byTestId('job-schedule-nl')).length).toBe(0);
-    expect(hasText(r.root, 'Scheme')).toBe(true);
-    expect(hasText(r.root, 'hmac-sha256')).toBe(true);
+    expect(hasText(r.root, 'Sent by')).toBe(true);
+    expect(hasText(r.root, 'Any service')).toBe(true);
     expect(hasText(r.root, 'Secret')).toBe(true);
   });
 
-  it('picking a scheme updates the selected pill', async () => {
+  it('picking a sender updates the selected pill', async () => {
     const r = renderRN(<JobEditor />);
     await flush();
     selectPill(r, 'job-trigger-type', 'webhook');
-    // 'github' text is unique to the Scheme pills on this screen.
-    findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'github')).props.onPress();
-    const activeGithub = findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'github'));
+    // 'GitHub' text is unique to the Sent by pills on this screen.
+    findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'GitHub')).props.onPress();
+    const activeGithub = findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'GitHub'));
     expect(activeGithub.props.style.borderColor).toBe(lightColors.leaf); // active pill
   });
 
@@ -211,7 +211,7 @@ describe('JobEditor — trigger type: webhook', () => {
       r.root,
       (i) => i.type === 'TextInput' && i.props.testID !== 'job-name',
     );
-    const secretField = inputs[0]!; // Secret is the only Input in the webhook branch besides the Scheme pills
+    const secretField = inputs[0]!; // Secret is the only Input in the webhook branch besides the Sent by pills
     secretField.props.onChangeText('shh-secret');
     expect(secretField.props.value).toBe('shh-secret');
   });

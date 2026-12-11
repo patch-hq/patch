@@ -85,9 +85,8 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       id: job.id,
       // A new hook is posted to `<server url>/api/webhooks/<id>` with
       // `Authorization: Bearer <secret>`; `patch hooks list` prints the full URL.
-      ...(secret !== undefined
-        ? { hookPath: `/api/webhooks/${job.id}`, secret }
-        : { tapping: body.jobId }),
+      hookPath: `/api/webhooks/${job.id}`,
+      secret,
       ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
     };
   });
@@ -100,9 +99,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
         .filter((j) => j.ownerChatId === chatId)
         .map((j) => ({
           id: j.id,
-          ...(j.trigger.type === 'tap'
-            ? { tapping: j.trigger.jobId }
-            : { hookPath: `/api/webhooks/${j.id}` }),
+          hookPath: `/api/webhooks/${j.id}`,
           ...(j.filter ? { filter: j.filter } : {}),
           ...(j.expiresAt !== undefined ? { expiresAt: new Date(j.expiresAt).toISOString() } : {}),
         })),

@@ -213,6 +213,17 @@ export function assertValidJobBody(body: JobCreateBody | JobPatchBody): void {
       }
     }
   }
+  if (
+    trigger &&
+    trigger.type === 'webhook' &&
+    trigger.shared === true &&
+    trigger.check.type === 'none'
+  ) {
+    throw new JobValidationError(
+      'a webhook on the shared URL needs a check, or every request would fire it',
+      'trigger.check',
+    );
+  }
   if (typeof body.filter === 'string' && body.filter.length > 0) {
     try {
       jsonata(body.filter);

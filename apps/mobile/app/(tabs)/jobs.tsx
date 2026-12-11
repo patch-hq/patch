@@ -88,7 +88,7 @@ function toDescribableTrigger(raw: unknown): DescribableTrigger | undefined {
     expression: str('expression'),
     timezone: str('timezone'),
     rrule: str('rrule'),
-    scheme: str('scheme'),
+    preset: str('preset'),
     filter: str('filter'),
   };
 }

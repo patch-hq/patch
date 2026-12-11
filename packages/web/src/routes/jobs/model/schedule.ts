@@ -3,18 +3,12 @@
 // falls through to the longer description in lib/jobDescribe.ts rather than
 // guessing.
 
-import type { JobTrigger } from '@patch/wire/jobs';
+import { webhookPreset, type JobTrigger } from '@patch/wire/jobs';
 import { cronZoneLabel, runtimeTimeZone } from '@patch/wire';
 import { describeTrigger } from '../../../lib/jobDescribe.js';
 import { parseNaturalSchedule } from '../../../lib/naturalCron.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const SOURCE: Record<string, string> = {
-  github: 'GitHub',
-  stripe: 'Stripe',
-  todoist: 'Todoist',
-};
-
 const pad = (n: number): string => String(n).padStart(2, '0');
 const isInt = (s: string): boolean => /^\d+$/.test(s);
 
@@ -51,11 +45,9 @@ export function shortSchedule(trigger: JobTrigger, viewerTimeZone?: string): str
       return zone === null ? short : `${short} ${zone}`;
     }
     case 'webhook':
-      return SOURCE[trigger.scheme] ?? 'Webhook';
+      return webhookPreset(trigger.preset)?.label ?? 'Webhook';
     case 'follows':
       return trigger.on === 'any' ? 'After a run' : 'After success';
-    case 'tap':
-      return 'Webhook tap';
     case 'recurrence':
       return describeTrigger(trigger, viewerTimeZone);
   }

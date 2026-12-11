@@ -214,7 +214,7 @@ test.describe('chat options', () => {
     await stubEditor(page, {
       jobs: [
         cronJob({
-          trigger: { type: 'webhook', scheme: 'none' },
+          trigger: { type: 'webhook', check: { type: 'none' } },
           action: { type: 'message', chatId: 'chat_bus', prompt: 'ping' },
         }),
       ],

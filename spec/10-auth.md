@@ -269,7 +269,7 @@ last four characters.
   REST call that sets it, outbound only to a host (in a `settings.snapshot`, or
   a fresh access credential). A refresh token never leaves the server. Never in a response to a
   surface, a report or a log.
-- Webhook ingress is gated by the unguessable server-issued jobId in the URL, plus the trigger's own signature scheme where the source supports one (see `08-triggers-and-jobs.md`).
+- Webhook ingress is gated by the unguessable server-issued jobId in the URL, plus the trigger's own check where the source supports one (see `08-triggers-and-jobs.md`).
 
 ## Cross-refs
 

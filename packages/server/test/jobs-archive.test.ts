@@ -11,7 +11,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHmac } from 'node:crypto';
 import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
@@ -228,7 +227,7 @@ describe('archived jobs', () => {
       try {
         const job = built.jobs.create({
           name: 'hook',
-          trigger: { type: 'webhook', scheme: 'none' },
+          trigger: { type: 'webhook', check: { type: 'none' } },
           action: ACTION,
         });
         built.jobs.patch(job.id, { archived: true });
@@ -255,7 +254,7 @@ describe('archived jobs', () => {
       try {
         const job = built.jobs.create({
           name: 'hook',
-          trigger: { type: 'webhook', scheme: 'none' },
+          trigger: { type: 'webhook', check: { type: 'none' } },
           action: ACTION,
         });
         built.jobs.disable(job.id);
@@ -273,17 +272,27 @@ describe('archived jobs', () => {
       }
     });
 
-    it('the shared Todoist fan-out skips an archived job and still fires a live one', async () => {
+    it('the shared fan-out skips an archived job and still fires a live one', async () => {
       const { built } = await setup();
       try {
         const live = built.jobs.create({
           name: 'live',
-          trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+          trigger: {
+            type: 'webhook',
+            check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+            secret: 's3cret',
+            shared: true,
+          },
           action: ACTION,
         });
         const away = built.jobs.create({
           name: 'away',
-          trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+          trigger: {
+            type: 'webhook',
+            check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+            secret: 's3cret',
+            shared: true,
+          },
           action: ACTION,
         });
         built.jobs.patch(away.id, { archived: true });
@@ -291,11 +300,8 @@ describe('archived jobs', () => {
         const raw = JSON.stringify({ event_name: 'item:added', event_data: { content: 'x' } });
         const res = await built.app.inject({
           method: 'POST',
-          url: '/api/webhooks/todoist',
-          headers: {
-            'content-type': 'application/json',
-            'x-todoist-hmac-sha256': createHmac('sha256', 's3cret').update(raw).digest('base64'),
-          },
+          url: '/api/webhooks/shared',
+          headers: { 'content-type': 'application/json', 'x-test': 's3cret' },
           payload: raw,
         });
 

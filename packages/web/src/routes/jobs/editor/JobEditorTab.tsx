@@ -104,6 +104,11 @@ function Editor({
               ) : null}
             </header>
           ) : null}
+          {base?.problem ? (
+            <p className="je-error" role="alert" data-testid="job-problem">
+              {base.problem}
+            </p>
+          ) : null}
           <IdentityRow {...sections} jobs={jobs} />
           <WhenSection {...sections} jobs={jobs} />
           <WhatSection {...sections} reloadKey={reloadKey} />

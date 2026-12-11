@@ -10,6 +10,7 @@
 import type { GoalStrictness } from '@patch/wire';
 import { parsePersisted } from '../persisted-json.js';
 import { migrateJobGoal } from './migrate.js';
+import { upgradeStoredJob } from './webhook/legacy.js';
 import {
   closeSync,
   existsSync,
@@ -105,7 +106,7 @@ export class JobStore implements JobsInterface {
       const raw = readFileSync(path, 'utf8');
       let parsed: unknown;
       try {
-        parsed = migrateJobGoal(parsePersisted(raw), this.goalStrictness);
+        parsed = upgradeStoredJob(migrateJobGoal(parsePersisted(raw), this.goalStrictness));
       } catch (err) {
         this.logger.error({ path, err: (err as Error).message }, 'job: malformed JSON, skipping');
         continue;
@@ -185,7 +186,7 @@ export class JobStore implements JobsInterface {
     }
     let parsed: unknown;
     try {
-      parsed = migrateJobGoal(parsePersisted(raw), this.goalStrictness);
+      parsed = upgradeStoredJob(migrateJobGoal(parsePersisted(raw), this.goalStrictness));
     } catch (err) {
       this.logger.error(
         { path, err: (err as Error).message },
@@ -256,7 +257,6 @@ export class JobStore implements JobsInterface {
     const now = this.nowMs();
     assertRecurrenceCanFire(body.trigger, new Date(now));
     this.assertFollowable(undefined, body.trigger);
-    this.assertTappable(body.trigger);
     const job: Job = {
       id: `j_${this.idGenerator()}`,
       name: body.name,
@@ -333,17 +333,6 @@ export class JobStore implements JobsInterface {
     }
   }
 
-  /** A `tap` trigger must name an existing webhook job (spec/08 § Tap). */
-  private assertTappable(trigger: JobTrigger | undefined): void {
-    if (!trigger || trigger.type !== 'tap') return;
-    const target = this.cache.get(trigger.jobId);
-    if (!target)
-      throw new JobValidationError(`tapped job not found: ${trigger.jobId}`, 'trigger.jobId');
-    if (target.trigger.type !== 'webhook') {
-      throw new JobValidationError('a tap must name a webhook job', 'trigger.jobId');
-    }
-  }
-
   private merge(id: string, body: JobPatchBody): Job {
     const existing = this.cache.get(id);
     if (!existing) throw new Error(`job not found: ${id}`);
@@ -358,7 +347,6 @@ export class JobStore implements JobsInterface {
       t.timezone === e.timezone;
     if (!unchanged) assertRecurrenceCanFire(t, new Date(this.nowMs()));
     this.assertFollowable(id, t);
-    this.assertTappable(t);
     const next: Job = {
       ...existing,
       ...(body.name !== undefined ? { name: body.name } : {}),
@@ -387,6 +375,12 @@ export class JobStore implements JobsInterface {
     else if (body.concurrency !== undefined) next.concurrency = body.concurrency;
     if (body.timeoutMinutes === null) delete next.timeoutMinutes;
     else if (body.timeoutMinutes !== undefined) next.timeoutMinutes = body.timeoutMinutes;
+    // A job the server switched off keeps its problem until its trigger is rewritten,
+    // and cannot be switched back on before that.
+    if (body.trigger !== undefined) delete next.problem;
+    if (next.problem !== undefined && body.enabled === true) {
+      throw new JobValidationError(next.problem, 'enabled');
+    }
     // Same convention for the gate (spec/08 § Gate): null removes it.
     if (body.gate === null) delete next.gate;
     else if (body.gate !== undefined) next.gate = body.gate;

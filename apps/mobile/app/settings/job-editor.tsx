@@ -25,7 +25,8 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronDown, ChevronLeft, Trash2 } from 'lucide-react-native';
 import { JobWithCounts } from '@patch/wire/jobs';
-import type { JobAction, JobTrigger, WebhookScheme } from '@patch/wire/jobs';
+import { WEBHOOK_PRESETS } from '@patch/wire/jobs';
+import type { JobAction, JobTrigger } from '@patch/wire/jobs';
 import { api } from '../../src/api/rest';
 import { useRosterRows } from '../../src/stores/chatStore';
 import { useFolderStore } from '../../src/stores/folderStore';
@@ -38,6 +39,7 @@ import {
   type FormState,
   buildGroupOptions,
   formToBody,
+  isCustomCheck,
   jobToForm,
   resolveSkillEditTarget,
   validateForm,
@@ -905,26 +907,35 @@ export default function JobEditor(): React.ReactElement {
 
           {form.triggerType === 'webhook' ? (
             <>
-              <Field label="Scheme">
-                <Pills<WebhookScheme>
-                  value={form.webhookScheme}
-                  onChange={(v) => setForm({ ...form, webhookScheme: v })}
-                  options={[
-                    { value: 'none', label: 'none' },
-                    { value: 'hmac-sha256', label: 'hmac-sha256' },
-                    { value: 'github', label: 'github' },
-                    { value: 'stripe', label: 'stripe' },
-                    { value: 'bearer', label: 'bearer' },
-                  ]}
-                />
-              </Field>
-              <Field label="Secret">
-                <Input
-                  value={form.webhookSecret}
-                  onChangeText={(v) => setForm({ ...form, webhookSecret: v })}
-                  autoCapitalize="none"
-                />
-              </Field>
+              {isCustomCheck(form) ? (
+                <Text
+                  style={{ ...typography.meta, color: colors.ink3 }}
+                  testID="job-webhook-custom"
+                >
+                  Custom check. Edit on the web.
+                </Text>
+              ) : (
+                <>
+                  <Field label="Sent by">
+                    <Pills<string>
+                      value={form.webhookSender}
+                      onChange={(v) => setForm({ ...form, webhookSender: v })}
+                      options={[
+                        { value: '', label: 'Any service' },
+                        ...WEBHOOK_PRESETS.map((p) => ({ value: p.id, label: p.label })),
+                      ]}
+                    />
+                  </Field>
+                  <Field label="Secret">
+                    <Input
+                      value={form.webhookSecret}
+                      onChangeText={(v) => setForm({ ...form, webhookSecret: v })}
+                      autoCapitalize="none"
+                      testID="job-webhook-secret"
+                    />
+                  </Field>
+                </>
+              )}
             </>
           ) : null}
 

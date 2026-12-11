@@ -1,10 +1,9 @@
 // Rate-limit policy for the UNTRUSTED webhook ingress routes
-// (`/api/webhooks/:jobId`, and the shared
-// `/api/webhooks/todoist`).
+// (`/api/webhooks/:jobId`, and the shared `/api/webhooks/shared`).
 //
-// The shared Todoist route carries no `:jobId`, so its key degrades to
+// The shared route carries no `:jobId`, so its key degrades to
 // `|<ip>` — one bucket per source IP, which is the right shape for a route
-// every Todoist event shares — and its 429s are audited on the server logger,
+// every event shares — and its 429s are audited on the server logger,
 // since no job has been identified at that point.
 //
 // spec/10-auth.md ## What's trusted vs untrusted, line 151:
@@ -49,8 +48,8 @@ export interface IngressRateLimitDeps {
   logs: JobLogs;
   logger: Logger;
   nowMs: () => number;
-  /** The pseudo-scheme this ingress route records in the firehose. */
-  resolveScheme: (job: Job) => WebhookLogEntry['scheme'];
+  /** The kind of check this job runs, recorded in the firehose. */
+  checkOf: (job: Job) => WebhookLogEntry['check'];
 }
 
 function jobIdOf(req: FastifyRequest): string {
@@ -87,7 +86,7 @@ export function ingressRateLimit(deps: IngressRateLimitDeps): {
           ts: deps.nowMs(),
           jobId,
           signature: 'none',
-          scheme: deps.resolveScheme(job),
+          check: deps.checkOf(job),
           filter: 'n/a',
           status: context.statusCode,
           error: reason,

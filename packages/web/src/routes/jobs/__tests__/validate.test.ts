@@ -35,7 +35,14 @@ describe('validateDraft', () => {
 
   it('puts a webhook problem on the webhook field', () => {
     const p = validateDraft(
-      { ...good, trigger: { type: 'webhook', scheme: 'bearer', secret: '' } },
+      {
+        ...good,
+        trigger: {
+          type: 'webhook',
+          check: { type: 'token', from: { in: 'header', name: 'x' } },
+          secret: '',
+        },
+      },
       [],
     );
     expect(p.webhook).toBeDefined();
@@ -59,7 +66,7 @@ describe('validateDraft', () => {
   });
 
   it('refuses wake host on anything but a cron schedule', () => {
-    const hook = { type: 'webhook' as const, scheme: 'none' as const };
+    const hook = { type: 'webhook' as const, check: { type: 'none' as const } };
     expect(validateDraft({ ...good, wakeHost: true, trigger: hook }, []).wakeHost).toBeDefined();
     expect(validateDraft({ ...good, wakeHost: true }, []).wakeHost).toBeUndefined();
     expect(validateDraft({ ...good, trigger: hook }, []).wakeHost).toBeUndefined();

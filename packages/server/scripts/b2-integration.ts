@@ -116,7 +116,12 @@ async function main(): Promise<void> {
     jwt,
     body: {
       name: 'b2 webhook github',
-      trigger: { type: 'webhook', scheme: 'github', secret: 'whsec_github' },
+      trigger: {
+        type: 'webhook',
+        check: { type: 'none' },
+        preset: 'github',
+        secret: 'whsec_github',
+      },
       filter: "payload.action = 'closed'",
       action: { type: 'spawn', folder: '/tmp', prompt: 'merged {{payload.action}}' },
       enabled: true,
@@ -192,7 +197,7 @@ async function main(): Promise<void> {
     jwt,
     body: {
       name: 'b2 hmac',
-      trigger: { type: 'webhook', scheme: 'hmac-sha256', secret: 'topsecret' },
+      trigger: { type: 'webhook', check: { type: 'none' }, secret: 'topsecret' },
       action: { type: 'spawn', folder: '/tmp', prompt: 'hit' },
       enabled: true,
     },
@@ -225,7 +230,7 @@ async function main(): Promise<void> {
     jwt,
     body: {
       name: 'b2 none',
-      trigger: { type: 'webhook', scheme: 'none', secret: 'x' },
+      trigger: { type: 'webhook', check: { type: 'none' }, secret: 'x' },
       action: { type: 'spawn', folder: '/tmp', prompt: 'any' },
       enabled: true,
     },
@@ -246,7 +251,12 @@ async function main(): Promise<void> {
     jwt,
     body: {
       name: 'b2 stripe',
-      trigger: { type: 'webhook', scheme: 'stripe', secret: 'whsec_stripe' },
+      trigger: {
+        type: 'webhook',
+        check: { type: 'none' },
+        preset: 'stripe',
+        secret: 'whsec_stripe',
+      },
       action: { type: 'spawn', folder: '/tmp', prompt: 'stripe' },
       enabled: true,
     },

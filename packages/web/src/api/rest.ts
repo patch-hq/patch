@@ -30,6 +30,7 @@ import type {
   GoalSetInput,
   GoalSetView,
 } from '@patch/wire';
+import type { WebhookLast } from '@patch/wire/jobs';
 import type { MemoryDetail, MemoryList } from '@patch/wire';
 import { CHAT_SEARCH_MAX_LIMIT } from '@patch/wire';
 
@@ -684,6 +685,8 @@ export const api = {
       clearTimeout(timer);
     }
   },
+  jobWebhooks: (id: string) =>
+    request<{ webhooks: unknown[]; last?: WebhookLast }>(`/api/jobs/${id}/webhooks?limit=1`),
   jobRuns: (id: string, limit = 5) =>
     request<{
       runs: Array<{

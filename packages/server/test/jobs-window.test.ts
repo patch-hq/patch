@@ -22,7 +22,11 @@ function makeJob(overrides: Partial<Job> = {}): Job {
     id: JOB_ID,
     name: 'night',
     enabled: true,
-    trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+    trigger: {
+      type: 'webhook',
+      check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+      secret: 's3cret',
+    },
     filter: null,
     action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
     window: { start: '07:00', end: '09:00', timezone: 'UTC' },
@@ -81,7 +85,11 @@ describe('RunWindow schema', () => {
     const window = { start: '07:00', end: '09:00', timezone: 'UTC' };
     const create = JobCreateBody.safeParse({
       name: 'x',
-      trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+      trigger: {
+        type: 'webhook',
+        check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+        secret: 's3cret',
+      },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'p' },
       window,
     });

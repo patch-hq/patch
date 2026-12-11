@@ -66,7 +66,11 @@ describe('buildView', () => {
       makeJob({
         id: 'c',
         name: 'Third',
-        trigger: { type: 'webhook', scheme: 'todoist' } as ListJob['trigger'],
+        trigger: {
+          type: 'webhook',
+          check: { type: 'none' },
+          preset: 'todoist',
+        } as ListJob['trigger'],
       }),
     ];
     const names = (q: string) => view(jobs, q).groups.flatMap((g) => g.jobs.map((j) => j.id));

@@ -3,6 +3,7 @@
 import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
 import { assertValidCron, assertValidTimeZone } from '@patch/wire';
+import { WEBHOOK_PRESETS, webhookPreset } from '@patch/wire/jobs';
 import type { CommonOpts } from './_common.js';
 import {
   hostDescribe,
@@ -36,10 +37,12 @@ trigger (one of):
   {type:"recurrence", rrule:"FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3;BYHOUR=9;BYMINUTE=0", timezone:"<IANA zone>"}
       For nth-weekday / date-range patterns cron cannot express. Bare RRULE
       value (no RRULE: label, no DTSTART); timezone is required.
-  {type:"webhook", scheme, secret?, path?}
-      Fires on an inbound POST to the job's own URL. scheme: none | hmac-sha256 |
-      github | stripe | todoist. secret is required for every scheme but none.
-      Todoist: scheme "todoist" with the app's client secret; narrow with filter.
+  {type:"webhook", check, secret?, shared?, handshake?, preset?, path?}
+      Fires on an inbound request to the job's own URL (or the shared one, when
+      shared). check: {type:"none"} | {type:"token", from:{in,name}, prefix?} |
+      {type:"signature", header, hash, encoding, prefix?, content?, timestamp?, ...};
+      secret is required for every check but none. 'patch jobs create --webhook
+      --preset <id>' fills the check in for a known sender; narrow with filter.
   {type:"follows", jobId, on?:"success"|"any"}   after another job's run settles.
 
 action (one of; all but script need a prompt, a skill, or both):
@@ -154,13 +157,10 @@ export function registerJobsCommands(program: Command): void {
     .option('--filter <jsonata>', 'Optional jsonata filter expression')
     .option('--webhook', 'Flag-mode shortcut: build a webhook-trigger job (instead of --cron)')
     .option(
-      '--scheme <scheme>',
-      "Webhook signature scheme: 'none' (default), 'bearer', 'hmac-sha256', 'github', 'stripe' or 'todoist'",
+      '--preset <id>',
+      `Webhook sender: ${WEBHOOK_PRESETS.map((p) => p.id).join(', ')} (default: no check)`,
     )
-    .option(
-      '--secret <secret>',
-      'Webhook shared secret (required for any --scheme other than none)',
-    )
+    .option('--secret <secret>', 'Webhook shared secret (required for any --preset)')
     .option('--json', 'JSON output')
     .action(
       async (
@@ -181,7 +181,7 @@ export function registerJobsCommands(program: Command): void {
           name?: string;
           filter?: string;
           webhook?: boolean;
-          scheme?: string;
+          preset?: string;
           secret?: string;
         },
         cmd: Command,
@@ -289,19 +289,26 @@ export function registerJobsCommands(program: Command): void {
 
             let trigger: Record<string, unknown>;
             if (opts.webhook) {
-              // Webhook trigger (H1-d7). scheme defaults to 'none'; any other
-              // scheme requires a --secret (matches WebhookTrigger schema).
-              const scheme = opts.scheme ?? 'none';
-              const validSchemes = ['none', 'bearer', 'hmac-sha256', 'github', 'stripe', 'todoist'];
-              if (!validSchemes.includes(scheme)) {
+              // Webhook trigger. No preset means no check; a preset needs a --secret.
+              const preset = opts.preset === undefined ? undefined : webhookPreset(opts.preset);
+              if (opts.preset !== undefined && !preset) {
                 throw new Error(
-                  `invalid --scheme '${scheme}' (expected one of: ${validSchemes.join(', ')})`,
+                  `invalid --preset '${opts.preset}' (expected one of: ${WEBHOOK_PRESETS.map((p) => p.id).join(', ')})`,
                 );
               }
-              if (scheme !== 'none' && (opts.secret === undefined || opts.secret.length === 0)) {
-                throw new Error(`--secret is required when --scheme is '${scheme}'`);
+              if (
+                preset &&
+                preset.secret !== 'handshake' &&
+                (opts.secret === undefined || opts.secret.length === 0)
+              ) {
+                throw new Error(`--secret is required with --preset ${preset.id}`);
               }
-              trigger = { type: 'webhook', scheme };
+              trigger = {
+                type: 'webhook',
+                check: preset?.check ?? { type: 'none' },
+                ...(preset ? { preset: preset.id } : {}),
+                ...(preset?.handshake ? { handshake: preset.handshake } : {}),
+              };
               if (opts.secret !== undefined && opts.secret.length > 0) {
                 trigger['secret'] = opts.secret;
               }

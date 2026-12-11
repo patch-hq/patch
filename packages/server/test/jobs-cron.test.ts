@@ -510,7 +510,7 @@ describe('CronScheduler', () => {
     scheduler.start();
     const job = jobs.create({
       name: 'webhook-job',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', check: { type: 'none' } },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
     });
     expect(registrations).not.toContain(job.id);

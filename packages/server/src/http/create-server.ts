@@ -30,6 +30,20 @@ export async function createServer(
     forceCloseConnections: true,
   });
   registerErrorEnvelope(app);
+  // JSON bodies for every route but the webhooks (which keep the raw bytes, see
+  // jobs/webhook/ingress.ts): an empty body is `{}`, and a body that does not
+  // parse is a client error in the unified envelope.
+  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => {
+    const buf = body as Buffer;
+    if (buf.length === 0) return done(null, {});
+    try {
+      done(null, JSON.parse(buf.toString('utf8')));
+    } catch {
+      const err = new Error('malformed json') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      done(err, undefined);
+    }
+  });
 
   // The plugin's own pre-close closes every socket with no code, which a
   // surface cannot tell from a dropped link. Added first so it runs first:

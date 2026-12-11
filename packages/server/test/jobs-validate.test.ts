@@ -263,11 +263,17 @@ describe('assertValidJobBody', () => {
 
   it('webhook and todoist triggers (no cron semantics) pass through untouched', () => {
     expect(() =>
-      assertValidJobBody(baseBody({ trigger: { type: 'webhook', scheme: 'none' } })),
+      assertValidJobBody(baseBody({ trigger: { type: 'webhook', check: { type: 'none' } } })),
     ).not.toThrow();
     expect(() =>
       assertValidJobBody(
-        baseBody({ trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' } }),
+        baseBody({
+          trigger: {
+            type: 'webhook',
+            check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+            secret: 's3cret',
+          },
+        }),
       ),
     ).not.toThrow();
   });
