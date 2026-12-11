@@ -1,0 +1,9 @@
+{
+  "screens": [
+    {
+      "id": "full",
+      "name": "Full-width call bar · four states, 1280/1000/760",
+      "path": "index.html"
+    }
+  ]
+}
