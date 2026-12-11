@@ -57,8 +57,3 @@ export const workspaceOfTab = (layout: Scene, tabId: string): Workspace | undefi
 /** The group showing the workspace, if any. */
 export const groupShowing = (layout: Scene, workspaceId: string): Group | undefined =>
   groupsOf(layout.root).find((g) => g.workspaceId === workspaceId);
-
-export const groupOf = (layout: Scene, tabId: string): Group | undefined => {
-  const workspace = workspaceOfTab(layout, tabId);
-  return workspace && groupShowing(layout, workspace.id);
-};

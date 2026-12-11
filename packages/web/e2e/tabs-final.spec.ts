@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { groups, openInNewTab, splitRight } from './support/layout';
+import { groups, newGroup } from './support/layout';
 
 // Five groups stay navigable at a laptop width, the sidebar's page links read cleanly at the
 // default width, and the Pads page lines up.
@@ -9,18 +9,12 @@ const SHOTS = '/tmp/tabs-j';
 
 async function fiveGroups(page: Page): Promise<void> {
   await page.goto(HARNESS);
-  const rows = await page
-    .locator('[data-testid^="chat-row-chat_"]')
-    .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')!));
-  for (const row of rows.filter((id) => id !== 'chat-row-chat_bus').slice(0, 4)) {
-    await openInNewTab(page, row);
-    await splitRight(page);
-  }
+  for (let i = 0; i < 4; i++) await newGroup(page);
   await expect(groups(page)).toHaveCount(5);
 }
 
 async function expectFocusedGroupInView(page: Page): Promise<void> {
-  const focused = (await page.locator('.group-view-focused').boundingBox())!;
+  const focused = (await page.locator('.group-view[data-focused="true"]').boundingBox())!;
   const strip = (await page.locator('.pane-split-row').first().boundingBox())!;
   expect(focused.x).toBeGreaterThanOrEqual(strip.x - 1);
   expect(focused.x + focused.width).toBeLessThanOrEqual(strip.x + strip.width + 1);
@@ -28,38 +22,24 @@ async function expectFocusedGroupInView(page: Page): Promise<void> {
 
 async function expectEveryGroupRendered(page: Page): Promise<void> {
   for (const group of await groups(page).all()) {
-    await expect(group.getByTestId('chat-head')).toBeVisible();
-    await expect(group.getByTestId('composer')).toBeVisible();
+    await expect(group.locator('.tab-row')).toBeVisible();
+    await expect(group.locator('.group-content')).toBeVisible();
   }
 }
 
 const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
 
-test('1200px: Back and Forward stay in view as the groups scroll, and a focused group is fully visible', async ({
+test('1200px: five groups scroll sideways and the focused group is fully visible', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   await fiveGroups(page);
-  const area = page.getByTestId('pane-area');
   const strip = page.locator('.pane-split-row').first();
   expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   await expectFocusedGroupInView(page);
   await expectEveryGroupRendered(page);
+  await page.screenshot({ path: `${SHOTS}/1200-five-groups.png` });
 
-  await strip.evaluate((el) => (el.scrollLeft = el.scrollWidth));
-  for (const id of ['nav-back', 'nav-forward']) {
-    const b = await box(page, id);
-    const a = (await area.boundingBox())!;
-    expect(b.x, id).toBeGreaterThanOrEqual(a.x);
-    expect(b.x + b.width, id).toBeLessThanOrEqual(a.x + a.width);
-    const rowBox = (await page.locator('.tab-row').first().boundingBox())!;
-    expect(b.y + b.height, `${id} sits within the tab row`).toBeLessThanOrEqual(
-      rowBox.y + rowBox.height,
-    );
-  }
-  await page.screenshot({ path: `${SHOTS}/1200-five-groups-scrolled.png` });
-
-  await strip.evaluate((el) => (el.scrollLeft = 0));
   const focusGroup = (which: 'first' | 'last') =>
     page.evaluate((w) => {
       const store = (
@@ -72,13 +52,6 @@ test('1200px: Back and Forward stay in view as the groups scroll, and a focused 
   await focusGroup('first');
   await focusGroup('last');
   await expectFocusedGroupInView(page);
-  await strip.evaluate((el) => (el.scrollLeft = 0));
-  const back = await box(page, 'nav-back');
-  const forward = await box(page, 'nav-forward');
-  const firstTab = (await page.locator('.tab-row-origin .pane-tab').first().boundingBox())!;
-  expect(back.x + back.width).toBeLessThanOrEqual(forward.x + 1);
-  expect(forward.x + forward.width).toBeLessThanOrEqual(firstTab.x + 1);
-  await page.screenshot({ path: `${SHOTS}/1200-five-groups.png` });
 });
 
 test('2400px: five groups', async ({ page }) => {

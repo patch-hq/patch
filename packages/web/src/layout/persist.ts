@@ -4,6 +4,7 @@ import { violation } from '../model/invariants.js';
 import { emptyLayout } from '../model/workspace.js';
 import {
   isRef,
+  type Group,
   type History,
   type Layout,
   type Node,
@@ -14,7 +15,7 @@ import {
 } from '../model/types.js';
 import { fromLegacy, readV3 } from './legacy.js';
 import { readV2 } from './migrate.js';
-import { arr, corrupt, num, rec, str } from './read.js';
+import { arr, corrupt, num, readTree, rec, str } from './read.js';
 
 export const LAYOUT_KEY = 'patch.layout.v4';
 export const LAYOUT_KEY_V3 = 'patch.layout.v3';
@@ -45,27 +46,12 @@ function decodeWorkspace(v: unknown, path: string): Workspace {
   };
 }
 
-function decodeNode(v: unknown, path: string): Node {
-  const n = rec(v, path);
-  const id = str(n['id'], `${path}.id`);
-  if (n['type'] === 'group') {
-    return { type: 'group', id, workspaceId: str(n['workspaceId'], `${path}.workspaceId`) };
-  }
-  if (n['type'] === 'split') {
-    const dir = n['dir'];
-    if (dir !== 'row' && dir !== 'column') corrupt(`${path}.dir`, dir, 'expected row or column');
-    const children = arr(n['children'], `${path}.children`).map((c, i) => {
-      const child = rec(c, `${path}.children[${i}]`);
-      return {
-        node: decodeNode(child['node'], `${path}.children[${i}].node`),
-        size: num(child['size'], `${path}.children[${i}].size`),
-      };
-    });
-    if (children.length < 2) corrupt(`${path}.children`, children, 'a split needs two children');
-    return { type: 'split', id, dir, children };
-  }
-  return corrupt(`${path}.type`, n['type'], 'expected group or split');
-}
+const decodeNode = (v: unknown, path: string): Node =>
+  readTree<Group>(v, path, (n, id, at) => ({
+    type: 'group',
+    id,
+    workspaceId: str(n['workspaceId'], `${at}.workspaceId`),
+  }));
 
 function decodeHistory(v: unknown, path: string): History {
   const h = rec(v, path);

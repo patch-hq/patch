@@ -2,14 +2,15 @@
 // sidebar's brand row, or in the pane area's top-left slot when no full sidebar shows.
 import type { JSX } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { canGo } from '../model/history.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 
 export function NavButtons(): JSX.Element {
   const backGlyphs = useActionGlyphs('historyBack');
   const forwardGlyphs = useActionGlyphs('historyForward');
-  const canBack = useLayoutStore((s) => s.history.at > 0);
-  const canForward = useLayoutStore((s) => s.history.at < s.history.entries.length - 1);
+  const canBack = useLayoutStore((s) => canGo(s.history, -1));
+  const canForward = useLayoutStore((s) => canGo(s.history, 1));
   const go = useLayoutStore((s) => s.go);
   return (
     <div className="nav-history" data-testid="nav-history">

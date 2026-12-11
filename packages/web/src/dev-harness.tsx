@@ -77,7 +77,7 @@ import { useComposerDraftStore } from './stores/composerDraftStore.js';
 import type { ChatEventEntry } from './stores/chatStore.js';
 import { usePresenceStore } from './stores/presenceStore.js';
 import { useTerminalStore } from './stores/terminalStore.js';
-import { isBarePath } from './layout/boot.js';
+import { isBarePath, persistOnChange } from './layout/boot.js';
 import { loadLayout, saveLayout } from './layout/persist.js';
 import { openPath, openRef, toggleRef } from './lib/open.js';
 import { focusedChatId, focusedTab } from './model/select.js';
@@ -4703,11 +4703,7 @@ if (!isBarePath(new URL(initialRoute, 'http://patch.local').pathname)) {
     sessionStorage.setItem(EDITOR_FIXTURE_APPLIED_KEY, '1');
     editorFixture.open?.();
   }
-  useLayoutStore.subscribe((state, prev) => {
-    if (state.root !== prev.root || state.focusedGroupId !== prev.focusedGroupId) {
-      saveLayout(localStorage, state);
-    }
-  });
+  persistOnChange();
 }
 
 // The real global shortcut hook, wired to handlers that only record which
@@ -4979,7 +4975,7 @@ function Harness(): JSX.Element {
         )}
         {/* Mirrors AppShell; it links, so it sits inside the router. Null until a host's update is stuck. */}
         <HostUpdateStuckBanner />
-        <PaneTree ws={harnessWs} navSlot={false} />
+        <PaneTree ws={harnessWs} navSlot={sidebarCollapsed || sidebarMini} />
         {params.get('viewsync') === '1' ? <ViewPositionSync ws={harnessWs} /> : null}
         {/* Mirrors AppShell: after the tab tree, so its no-drag hole is folded
             in after the first tab row's drag region (spec/05 § Window chrome). */}
