@@ -7,7 +7,7 @@
 // renders correctly in either scheme. Fonts / type / radii / space are
 // scheme-independent and stay plain exports.
 
-import { useColorScheme, type ColorSchemeName } from 'react-native';
+import { Platform, useColorScheme, type ColorSchemeName } from 'react-native';
 
 // The token set. Every screen's colour comes from one of these names; the light
 // and dark palettes below both implement the full shape so a screen can swap
@@ -181,20 +181,28 @@ export const space = {
  */
 export const textMin = 14;
 
+/**
+ * A face by the name each platform knows it as. The files are embedded in the
+ * binary (app.config.ts APP_FONTS), so both names resolve from the first frame:
+ * Android names a family after its file, iOS after the font's PostScript name.
+ */
+const face = (file: string, postScript: string): string =>
+  Platform.OS === 'ios' ? postScript : file;
+
 export const fonts = {
   // Italic Fraunces is the wordmark only — it is the logo, as on desktop.
-  brand: 'Fraunces_500Medium_Italic',
-  brandLight: 'Fraunces_400Regular_Italic',
+  brand: face('Fraunces_500Medium_Italic', 'Fraunces-MediumItalic'),
+  brandLight: face('Fraunces_400Regular_Italic', 'Fraunces-Italic'),
   // Upright Fraunces: screen titles, chat titles, empty-state titles —
   // desktop's page and chat titles.
-  display: 'Fraunces_500Medium',
-  body: 'Inter_400Regular',
-  bodyMedium: 'Inter_500Medium',
-  bodyBold: 'Inter_600SemiBold',
+  display: face('Fraunces_500Medium', 'Fraunces-Medium'),
+  body: face('Inter_400Regular', 'Inter-Regular'),
+  bodyMedium: face('Inter_500Medium', 'Inter-Medium'),
+  bodyBold: face('Inter_600SemiBold', 'Inter-SemiBold'),
   // Code ONLY — code blocks, inline code, tool-call args/output, diffs, the
   // file editor, the terminal, script fields. Never labels, paths, ids,
   // timestamps or status text; monoGuard.test.ts holds the line.
-  mono: 'JetBrainsMono_400Regular',
+  mono: face('JetBrainsMono_400Regular', 'JetBrainsMono-Regular'),
 } as const;
 
 /**

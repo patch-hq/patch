@@ -12,14 +12,6 @@ import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
 import { Platform, Text, View, useColorScheme } from 'react-native';
-import {
-  useFonts as useFraunces,
-  Fraunces_400Regular_Italic,
-  Fraunces_500Medium,
-  Fraunces_500Medium_Italic,
-} from '@expo-google-fonts/fraunces';
-import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
-import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { startReadyChip } from '../src/lib/readyChip';
 import { useStatusBarTone } from '../src/lib/statusBarTone';
 import { installRelayTransport } from '../src/lib/relayTransport';
@@ -97,31 +89,6 @@ export default function RootLayout(): React.ReactElement | null {
   const router = useRouter();
   const colors = useTheme();
   const scheme = useColorScheme();
-  // Fonts are NOT blocked on (spec/15 § Display font). They are remote Google
-  // fonts, so on a cold start with poor signal `fontsLoaded` stays false for
-  // seconds — and returning null for that whole window is exactly what made the
-  // app "slow loading": a blank screen with the work already done behind it.
-  // The tree paints from the first frame on the platform default face and the
-  // custom faces apply below as soon as they register.
-  const [fontsLoaded, fontError] = useFraunces({
-    Fraunces_400Regular_Italic,
-    Fraunces_500Medium,
-    Fraunces_500Medium_Italic,
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    JetBrainsMono_400Regular,
-  });
-
-  // NO SILENT FALLBACK: painting on the default face is a deliberate,
-  // temporary state, but a font set that genuinely FAILED is an error and has
-  // to say so — otherwise the app just looks subtly wrong forever with nothing
-  // anywhere reporting why.
-  React.useEffect(() => {
-    if (!fontError) return;
-    useUiStore.getState().pushError(errorCopy.title('fontsFailed'), { detail: fontError.message });
-  }, [fontError]);
-
   React.useEffect(() => {
     // Fetch any OTA JS update in the background (no-op in dev / Expo Go). It is
     // only DOWNLOADED — it launches at the next cold start, so startup is never
@@ -164,9 +131,7 @@ export default function RootLayout(): React.ReactElement | null {
   //
   // The test is on `.key`, not truthiness: `store.initialize()` pre-seeds
   // `rootState` from the launch URL before anything mounts, and that partial
-  // state carries no key. Font loading is deliberately NOT part of this — the
-  // navigator exists whether or not the fonts have arrived, and gating on them
-  // would hold a tapped notification behind a font download.
+  // state carries no key.
   //
   // So nothing here navigates directly: destinations go through
   // `navigateWhenReady`, which hands over immediately if the navigator is up
@@ -344,18 +309,15 @@ export default function RootLayout(): React.ReactElement | null {
   );
 
   // Apply Inter as the default body font for any <Text> without an explicit
-  // fontFamily, by mutating the Text defaultProps. Only once the files are
-  // actually registered: naming a family Android has not loaded yet resolves to
-  // nothing useful, so until then we set the ink colour alone and the platform
-  // default face carries the first frames.
+  // fontFamily, by mutating the Text defaultProps. The faces are embedded in
+  // the binary (spec/15 § Display font), so the name resolves from the first
+  // frame and every measurement is made in the face that is drawn.
   type TextWithDefaults = typeof Text & {
     defaultProps?: { style?: { fontFamily?: string; color?: string } };
   };
   const T = Text as TextWithDefaults;
   T.defaultProps = T.defaultProps ?? {};
-  T.defaultProps.style = fontsLoaded
-    ? { fontFamily: fonts.body, color: colors.ink }
-    : { color: colors.ink };
+  T.defaultProps.style = { fontFamily: fonts.body, color: colors.ink };
 
   return (
     <SafeAreaProvider>
@@ -376,14 +338,10 @@ export default function RootLayout(): React.ReactElement | null {
           the bottom row sits under the system navigation buttons. Nothing
           below this view pads for the nav bar again; a Modal is its own window
           and pads itself. */}
-        {/* `key` flips once when the fonts register: text painted in the fallback
-          face was measured in it, and Android does not re-measure when the face
-          changes under unchanged props — so narrow boxes clipped Inter ("Pinne",
-          "Idl/e"). Remounting re-measures everything. */}
         {/* The bottom inset also grows to the keyboard's height on Android: an
           edge-to-edge window is never resized for the keyboard, so this is what
           keeps the field being typed in above it (lib/keyboardInset.ts). */}
-        <RootFrame key={fontsLoaded ? 'fonts' : 'fallback'} background={colors.paper}>
+        <RootFrame background={colors.paper}>
           {/* System bars adapt to the scheme: light glyphs on the dark paper,
             dark glyphs on the light paper (spec/15 § Dark mode). */}
           {/* Edge-to-edge: the strip paints the status-bar area, the style picks the glyphs. */}

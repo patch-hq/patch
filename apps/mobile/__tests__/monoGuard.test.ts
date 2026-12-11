@@ -19,8 +19,7 @@ const MONO = /fonts\.mono\b|typography\.code\b|['"`]monospace['"`]|JetBrainsMono
 
 /** file → [exact number of mono references, what code they render]. */
 const ALLOWED: Record<string, [number, string]> = {
-  'src/lib/theme.ts': [2, 'defines the mono face and the `code` type style'],
-  'app/_layout.tsx': [2, 'loads the JetBrains Mono font file'],
+  'src/lib/theme.ts': [3, 'names the mono face (Android and iOS) and the `code` type style'],
   'src/components/ChatMarkdown.tsx': [3, 'inline code, code blocks and fences'],
   'src/components/UnifiedDiff.tsx': [1, 'diff lines'],
   'src/components/chat/timeline/toolParts.tsx': [

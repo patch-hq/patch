@@ -7,14 +7,33 @@
 // prebuild` to wire FCM. We deliberately reference it here so a missing
 // file fails the build loudly (per spec/09 push channel rules).
 
+import { dirname, join } from 'node:path';
 import type { ExpoConfig } from 'expo/config';
+
+/**
+ * The app's faces, embedded in the binary by the expo-font config plugin so
+ * they are native from the first frame (spec/15 § Display font). Each entry is
+ * one file from an @expo-google-fonts package; Android names the family after
+ * the file (`Inter_400Regular`), iOS by the font's PostScript name (theme.ts).
+ */
+const fontFile = (pkg: string, file: string): string =>
+  join(dirname(require.resolve(`@expo-google-fonts/${pkg}/package.json`)), `${file}.ttf`);
+const APP_FONTS = [
+  fontFile('fraunces', 'Fraunces_400Regular_Italic'),
+  fontFile('fraunces', 'Fraunces_500Medium'),
+  fontFile('fraunces', 'Fraunces_500Medium_Italic'),
+  fontFile('inter', 'Inter_400Regular'),
+  fontFile('inter', 'Inter_500Medium'),
+  fontFile('inter', 'Inter_600SemiBold'),
+  fontFile('jetbrains-mono', 'JetBrainsMono_400Regular'),
+];
 
 const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.1',
+  version: '0.3.2',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -171,7 +190,11 @@ const config: ExpoConfig = {
   // reloads into a downloaded update even when the launch found none
   // (patches/expo-updates@58.0.23.patch): both native, so this JS must not reach
   // a 0.3.0 APK.
-  runtimeVersion: '0.3.1',
+  //
+  // 0.3.2: the fonts are embedded in the binary (expo-font plugin, APP_FONTS)
+  // instead of registered by JS after launch, and the JS no longer loads them:
+  // on a 0.3.1 APK this JS would name faces that do not exist.
+  runtimeVersion: '0.3.2',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -252,6 +275,7 @@ const config: ExpoConfig = {
     ],
   },
   plugins: [
+    ['expo-font', { fonts: APP_FONTS }],
     ['expo-video', { supportsBackgroundPlayback: true, supportsPictureInPicture: false }],
     'expo-router',
     [

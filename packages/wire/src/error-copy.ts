@@ -167,7 +167,6 @@ const TITLES = {
   callNotStarted: 'Couldn’t start call',
   callFailed: 'Call failed',
   cameraOff: 'Camera off',
-  fontsFailed: 'Fonts failed',
   videoFailed: 'Video failed',
   videoUnavailable: 'Video unavailable',
   cameraFailed: 'Camera failed',
