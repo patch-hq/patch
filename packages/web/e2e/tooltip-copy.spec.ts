@@ -68,6 +68,9 @@ for (const [name, url] of [
         if (t.testid === 'conn-dot') return false;
         // The context ring's tooltip says what the gauge measures, on purpose.
         if (t.testid === 'context-ring') return false;
+        // The reach switch's tooltip says what Notify and Auto-notify do, on purpose:
+        // the two words alone do not tell which one may speak unprompted.
+        if (t.testid === 'reach-switch') return false;
         return words > 5 && !isFullValue(t);
       });
       expect(wordy).toEqual([]);
