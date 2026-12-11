@@ -23,7 +23,6 @@
 
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { randomUUID } from 'node:crypto';
-import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

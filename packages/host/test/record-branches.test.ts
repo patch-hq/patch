@@ -3,7 +3,6 @@
 // branch's entries go to the record only, never out as live events, and a
 // server that does not keep branches is sent neither.
 
-import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

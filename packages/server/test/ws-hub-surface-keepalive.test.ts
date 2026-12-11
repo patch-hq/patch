@@ -6,7 +6,6 @@
 
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
