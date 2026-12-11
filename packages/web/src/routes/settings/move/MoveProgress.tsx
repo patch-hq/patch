@@ -11,7 +11,7 @@ const LABEL: Record<ServerMoveStep, string> = {
   stop: 'Stop the server',
   copy: 'Copy the data folder',
   start: 'Start it',
-  reconnect: 'Reconnect hosts',
+  reconnect: 'Reconnect hosts and devices',
 };
 
 function figure(step: ServerMoveStep, move: ServerMoveRecord): string {
