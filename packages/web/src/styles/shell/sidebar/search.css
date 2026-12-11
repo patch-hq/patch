@@ -55,82 +55,26 @@
   outline: none;
 }
 
-/* Search results (components/search): the chips and the ranked list that
-   replace the chat list while a query is on. */
-.sr-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px calc(var(--sb-inset) + 14px) 8px;
+/* Search results (components/ChatSearch.tsx) replace the chat list inside
+   `.sb-scroll`. A hit is an `.sb-row` — same box, inset, hover and active
+   treatment — stacked as title / snippet / meta in one column. */
+.sb-search-results {
+  padding-top: 6px;
 }
-.sr-chip {
-  display: inline-flex;
+.sb-search-scope {
+  display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: transparent;
+  margin: 0 var(--sb-inset-right) 4px var(--sb-inset);
+  padding: 0 14px;
   color: var(--ink-3);
-  font: inherit;
   font-size: var(--text-min);
   cursor: pointer;
 }
-.sr-chip .n {
-  font-variant-numeric: tabular-nums;
-}
-.sr-chip.on {
-  background: var(--accent-tint);
-  border-color: var(--accent-soft);
-  color: var(--accent-strong);
-}
-.sr-note {
-  padding: 0 calc(var(--sb-inset) + 14px) 6px;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
-.sr-list.is-loading {
-  opacity: 0.5;
-}
-.sr-hit {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 8px;
-  row-gap: 3px;
-  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 9px 14px;
-  border-radius: var(--radius);
-  color: inherit;
-  text-decoration: none;
-  /* A long result list paints only the rows near the viewport. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 92px;
-}
-.sr-hit:hover {
-  background: var(--bg-soft);
-}
-.sr-hit.active {
-  background: var(--accent-tint);
-}
-.sr-title {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sr-when {
-  align-self: center;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-  font-variant-numeric: tabular-nums;
-}
-.sr-snip {
-  grid-column: 1 / -1;
+.search-snippet {
+  min-width: 0;
   color: var(--ink-2);
   font-size: var(--text-min);
-  line-height: 1.4;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -138,25 +82,41 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.sr-meta {
-  grid-column: 1 / -1;
+.search-role {
+  color: var(--ink-3);
+}
+.search-meta {
+  min-width: 0;
   color: var(--ink-3);
   font-size: var(--text-min);
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sr-tag {
-  color: var(--ink-2);
+/* A hit drawn as the list's own chat row (spec/14 § Chat search): the wrapper
+   adds no box, and the snippet sits under the name like a preview. */
+.search-hit-wrap {
+  display: contents;
 }
-.sr-hit mark {
-  background: var(--accent-tint);
+.sb-search-more {
+  display: block;
+  width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
+  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
   color: var(--accent-strong);
-  border-radius: 2px;
-  padding: 0 1px;
+  font-size: var(--text-min);
+  text-align: left;
+  cursor: pointer;
 }
-.sr-hit.active mark {
-  background: var(--accent-soft);
+.sb-search-more:hover {
+  background: var(--bg-soft);
+}
+.sb-search-more:disabled {
+  color: var(--ink-3);
+  cursor: default;
 }
 /* The wordmark row's own height, so opening search moves nothing below it. */
 .sb-brand .chat-search {

@@ -202,7 +202,6 @@ export * from './agent-return.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';
-export * from './chat-search-view.js';
 export * from './call-model.js';
 export * from './call-legacy.js';
 export * from './memories.js';

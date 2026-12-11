@@ -2,19 +2,20 @@
 // The header's search button opens a field. Pins:
 //   - a query too short to send (one character) filters every section locally,
 //     instantly, and sends nothing
-//   - a longer one is sent to `GET /api/chats/search`, debounced, once; only the
-//     latest answer renders, and the previous hits stay while it reloads
-//   - chips carry per-group counts; tapping one refetches with `exclude`, and
-//     closing the search resets them
-//   - one flat ranked list; a failure is a visible row; zero hits is the empty state
-//   - an index still catching up is one quiet line
+//   - a longer one is sent to `GET /api/chats/search`, debounced; only the
+//     latest query's answer renders — an earlier one landing late is dropped
+//   - until the server answers, the loaded chats filtered locally stand in
+//     under a "Searching…" line; the server's answer then IS the list
+//   - a failure is a visible row; zero hits is the chat-search empty state
+//   - every host that was not searched is named under the results
+//   - "More results" fetches and appends the next page
 //   - tapping a hit opens the chat with the matched message's seq
-//   - the view row is hidden while results show
+//   - clearing the text or closing the search restores the normal list
 //   - opening search fetches no lifecycle list: the server's search covers what is not loaded
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { ChatSearchHit, ChatSearchResponse } from '@patch/wire';
+import type { ChatSearchHit, ChatSearchHostResult, ChatSearchResponse } from '@patch/wire';
 import {
   renderRN,
   findHost,
@@ -87,20 +88,18 @@ function hit(overrides: Partial<ChatSearchHit> & { chatId: string }): ChatSearch
   };
 }
 
-const COUNTS = { active: 5, snoozed: 2, archived: 7, hidden: 1 };
+const SEARCHED: ChatSearchHostResult = { hostId: 'd1', hostName: 'box', state: 'searched' };
 
 function answer(
   hits: ChatSearchHit[],
-  opts: { indexing?: ChatSearchResponse['indexing'] } = {},
+  opts: { hosts?: ChatSearchHostResult[]; nextOffset?: number | null } = {},
 ): ChatSearchResponse {
   return {
     query: 'q',
     hits,
     total: hits.length,
-    nextOffset: null,
-    counts: COUNTS,
-    indexing: opts.indexing ?? null,
-    hosts: [],
+    nextOffset: opts.nextOffset ?? null,
+    hosts: opts.hosts ?? [SEARCHED],
   };
 }
 
@@ -173,11 +172,8 @@ async function settle(ms = 300): Promise<void> {
   });
   await actAsync(async () => {});
 }
-function hits(r: ReturnType<typeof renderRN>): string[] {
-  return findAllHost(r.root, byTestId('chat-search-hit')).map((h) => textOf(h));
-}
-function press(r: ReturnType<typeof renderRN>, id: string): void {
-  actSync(() => findHost(r.root, byTestId(id)).props.onPress());
+function hits(r: ReturnType<typeof renderRN>, id = 'chat-search-hit'): string[] {
+  return findAllHost(r.root, byTestId(id)).map((h) => textOf(h));
 }
 
 describe('one character — the instant local filter', () => {
@@ -227,157 +223,130 @@ describe('one character — the instant local filter', () => {
 });
 
 describe('server search — request', () => {
-  it('debounces typing into ONE request for the settled, trimmed query, asking for every group', async () => {
+  it('debounces typing into ONE request for the settled, trimmed query', async () => {
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
     type(r, 'pa');
     type(r, 'pan');
-    type(r, '  pancake ');
-    await settle(299);
+    type(r, ' panc ');
+    await actAsync(async () => {
+      vi.advanceTimersByTime(299);
+    });
     expect(searchSpy).not.toHaveBeenCalled();
     await settle(1);
     expect(searchSpy).toHaveBeenCalledTimes(1);
-    expect(searchSpy.mock.calls[0]![0]).toBe('pancake');
-    expect(searchSpy.mock.calls[0]![1]).toMatchObject({ exclude: [] });
+    expect(searchSpy.mock.calls[0]![0]).toBe('panc');
+    expect(searchSpy.mock.calls[0]![1]).toMatchObject({ limit: 20 });
   });
 
-  it('shows "Searching…" until the first answer, with no local stand-in', async () => {
+  it('shows the local matches under "Searching…" until the server answers, then the server hits', async () => {
     hydrateEverySection();
     const d = deferred<ChatSearchResponse>();
     searchSpy.mockReturnValue(d.promise);
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
     type(r, 'pancakes');
-    expect(hasText(r.root, 'Searching…')).toBe(true);
-    expect(hasText(r.root, 'Folder pancakes')).toBe(false);
+    // Interim: every section's loaded match, collapsed ones included.
+    expect(findHost(r.root, byTestId('chat-search-searching'))).toBeTruthy();
+    const local = hits(r, 'chat-search-local-hit').join('\n');
+    for (const name of [
+      'Manager pancakes',
+      'Speakers pancakes',
+      'Pinned pancakes',
+      'Folder pancakes',
+      'Snoozed pancakes',
+      'Archived pancakes',
+    ]) {
+      expect(local).toContain(name);
+    }
+    expect(local).not.toContain('other');
     await settle();
-    d.resolve(answer([hit({ chatId: 'c1', name: 'Server hit' })]));
-    await settle(0);
-    expect(hasText(r.root, 'Searching…')).toBe(false);
+    expect(findHost(r.root, byTestId('chat-search-searching'))).toBeTruthy();
+
+    await actAsync(async () => {
+      d.resolve(answer([hit({ chatId: 'x1', name: 'Pancake transcript' })]));
+    });
+    expect(queryHost(r.root, byTestId('chat-search-searching'))).toBeNull();
+    expect(findAllHost(r.root, byTestId('chat-search-local-hit'))).toHaveLength(0);
     expect(hits(r)).toHaveLength(1);
+    expect(hits(r)[0]).toContain('Pancake transcript');
   });
 
-  it('drops an earlier answer that lands after a later one, and aborts it', async () => {
+  it('drops an earlier query answer that lands after a later one, and aborts it', async () => {
     const first = deferred<ChatSearchResponse>();
     const second = deferred<ChatSearchResponse>();
     searchSpy.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
-    type(r, 'alpha');
+    type(r, 'pan');
     await settle();
-    type(r, 'beta');
+    type(r, 'pancake');
     await settle();
-    expect(searchSpy.mock.calls[0]![1].signal.aborted).toBe(true);
-    second.resolve(answer([hit({ chatId: 'b', name: 'Beta hit' })]));
-    await settle(0);
-    first.resolve(answer([hit({ chatId: 'a', name: 'Alpha hit' })]));
-    await settle(0);
-    expect(hits(r)).toHaveLength(1);
-    expect(hasText(r.root, 'Beta hit')).toBe(true);
-    expect(hasText(r.root, 'Alpha hit')).toBe(false);
-  });
+    expect(searchSpy).toHaveBeenCalledTimes(2);
+    const firstSignal = searchSpy.mock.calls[0]![1].signal as AbortSignal;
+    expect(firstSignal.aborted).toBe(true);
 
-  it('keeps the previous hits while a changed query reloads', async () => {
-    const next = deferred<ChatSearchResponse>();
-    searchSpy
-      .mockResolvedValueOnce(answer([hit({ chatId: 'a', name: 'Alpha hit' })]))
-      .mockReturnValueOnce(next.promise);
-    const r = renderRN(<ChatsScreen />);
-    openSearch(r);
-    type(r, 'alpha');
-    await settle();
-    type(r, 'alphas');
-    await settle();
-    expect(hasText(r.root, 'Alpha hit')).toBe(true);
-    expect(hasText(r.root, 'Searching…')).toBe(false);
-    next.resolve(answer([hit({ chatId: 'b', name: 'Next hit' })]));
-    await settle(0);
-    expect(hasText(r.root, 'Alpha hit')).toBe(false);
-    expect(hasText(r.root, 'Next hit')).toBe(true);
+    await actAsync(async () => {
+      second.resolve(answer([hit({ chatId: 'new', name: 'Latest answer' })]));
+    });
+    await actAsync(async () => {
+      first.resolve(answer([hit({ chatId: 'old', name: 'Stale answer' })]));
+    });
+    expect(hasText(r.root, 'Latest answer')).toBe(true);
+    expect(hasText(r.root, 'Stale answer')).toBe(false);
   });
 
   it('a failed search is a visible row with the message, not a toast', async () => {
-    searchSpy.mockRejectedValue(new Error('boom'));
+    searchSpy.mockRejectedValue(new Error('internal: index unavailable'));
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
     type(r, 'pancakes');
     await settle();
-    expect(textOf(findHost(r.root, byTestId('chat-search-error')))).toBe('Search failed: boom');
-    expect(useUiStore.getState().errors).toEqual([]);
-  });
-});
-
-describe('server search — chips', () => {
-  it('shows a chip per group with its count, and tapping one refetches without that group', async () => {
-    searchSpy.mockResolvedValue(answer([hit({ chatId: 'c1', name: 'One' })]));
-    const r = renderRN(<ChatsScreen />);
-    openSearch(r);
-    type(r, 'one');
-    await settle();
-    expect(textOf(findHost(r.root, byTestId('chat-search-chips')))).toBe(
-      'Active 5Snoozed 2Archived 7Hidden 1',
+    expect(textOf(findHost(r.root, byTestId('chat-search-error')))).toBe(
+      'Search failed: internal: index unavailable',
     );
-    press(r, 'chat-search-chip-archived');
-    press(r, 'chat-search-chip-hidden');
-    await settle(0);
-    expect(searchSpy.mock.calls.at(-1)![1]).toMatchObject({ exclude: ['archived', 'hidden'] });
-    // Counts are the server's, counted before exclude.
-    expect(textOf(findHost(r.root, byTestId('chat-search-chip-archived')))).toBe('Archived 7');
-    press(r, 'chat-search-chip-archived');
-    await settle(0);
-    expect(searchSpy.mock.calls.at(-1)![1]).toMatchObject({ exclude: ['hidden'] });
-  });
-
-  it('closing the search resets the excluded groups', async () => {
-    searchSpy.mockResolvedValue(answer([]));
-    const r = renderRN(<ChatsScreen />);
-    openSearch(r);
-    type(r, 'one');
-    await settle();
-    press(r, 'chat-search-chip-snoozed');
-    await settle(0);
-    actSync(() => findHost(r.root, byLabel('Close search')).props.onPress());
-    openSearch(r);
-    type(r, 'one');
-    await settle();
-    expect(searchSpy.mock.calls.at(-1)![1]).toMatchObject({ exclude: [] });
-  });
-
-  it('hides the view row while results show', async () => {
-    searchSpy.mockResolvedValue(answer([]));
-    const r = renderRN(<ChatsScreen />);
-    expect(queryHost(r.root, byTestId('chats-view-row'))).not.toBeNull();
-    openSearch(r);
-    type(r, 'one');
-    expect(queryHost(r.root, byTestId('chats-view-row'))).toBeNull();
-    type(r, 'o');
-    expect(queryHost(r.root, byTestId('chats-view-row'))).not.toBeNull();
+    expect(useUiStore.getState().errors).toEqual([]);
+    expect(queryHost(r.root, byTestId('chat-search-searching'))).toBeNull();
   });
 });
 
 describe('server search — results', () => {
-  it('zero hits is the empty-search state, chips still shown', async () => {
+  it('zero hits is the empty-search state, with unsearched hosts still named', async () => {
+    usePresenceStore.setState({
+      hosts: {
+        d1: {
+          hostId: 'd1',
+          online: false,
+          lastSeenAt: null,
+          host: { hostName: 'Mac' } as never,
+          accounts: {},
+        },
+      },
+    });
+    searchSpy.mockResolvedValue(
+      answer([], {
+        hosts: [
+          { hostId: 'd1', hostName: 'macbook', state: 'offline' },
+          { hostId: 'd2', hostName: 'Box', state: 'timeout' },
+          { hostId: 'd3', hostName: null, state: 'error', message: 'disk full' },
+          { hostId: 'd4', hostName: 'Searched', state: 'searched' },
+        ],
+      }),
+    );
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
-    type(r, 'nothing');
+    type(r, 'pancakes');
     await settle();
     expect(hasText(r.root, 'No matches')).toBe(true);
-    expect(queryHost(r.root, byTestId('chat-search-chips'))).not.toBeNull();
-  });
-
-  it('says the index is still catching up, and only then', async () => {
-    searchSpy.mockResolvedValueOnce(answer([], { indexing: { chatsDone: 3, chatsTotal: 9 } }));
-    const r = renderRN(<ChatsScreen />);
-    openSearch(r);
-    type(r, 'one');
-    await settle();
-    expect(textOf(findHost(r.root, byTestId('chat-search-indexing')))).toBe(
-      'Still indexing: some messages not searched yet',
+    // The app's own name for a host beats the server's.
+    expect(textOf(findHost(r.root, byTestId('chat-search-host-d1')))).toBe(
+      'Mac offline — not searched',
     );
-    searchSpy.mockResolvedValueOnce(answer([]));
-    type(r, 'two');
-    await settle();
-    expect(queryHost(r.root, byTestId('chat-search-indexing'))).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('chat-search-host-d2')))).toBe(
+      "Box didn't answer — not searched",
+    );
+    expect(textOf(findHost(r.root, byTestId('chat-search-host-d3')))).toBe('d3: disk full');
+    expect(queryHost(r.root, byTestId('chat-search-host-d4'))).toBeNull();
   });
 
   it('draws the name and snippet with their matches marked, and the meta line', async () => {
@@ -388,15 +357,17 @@ describe('server search — results', () => {
           name: 'Pancake recipes',
           nameMatch: true,
           nameHighlights: [[0, 7]],
-          section: 'archived',
+          section: 'folders',
           folder: '/home/tom/kitchen',
+          jobId: 'job-1',
           messageMatches: 3,
+          lastUpdated: Date.now() - 2 * 3_600_000,
           snippet: {
             text: 'how thick should pancake batter be',
             highlights: [[17, 24]],
             role: 'user',
             seq: 42,
-            createdAt: null,
+            createdAt: Date.now() - 3 * 86_400_000,
           },
         }),
       ]),
@@ -411,11 +382,10 @@ describe('server search — results', () => {
     expect(textOf(findHost(row, byTestId('chat-search-snippet')))).toBe(
       'You: how thick should pancake batter be',
     );
-    expect(textOf(row)).toContain('kitchen · Archived · 3 matches');
+    expect(textOf(row)).toContain('box · kitchen · Automation · 3d ago · +2 more');
   });
 
-  it('tapping a hit opens the chat at the matched message, and leaves the search in place', async () => {
-    hydrateEverySection();
+  it('tapping a hit opens the chat at the matched message', async () => {
     searchSpy.mockResolvedValue(
       answer([
         hit({
@@ -430,36 +400,127 @@ describe('server search — results', () => {
     openSearch(r);
     type(r, 'with');
     await settle();
-    const [withSeq, nameOnly] = findAllHost(r.root, byTestId('chat-search-hit'));
+    const [withSeq] = findAllHost(r.root, byTestId('chat-search-hit'));
     actSync(() => withSeq!.props.onPress());
     expect(routerMock.push).toHaveBeenLastCalledWith({
       pathname: '/chats/[chatId]',
       params: { chatId: 'c1', seq: '42' },
     });
+    // An archived chat opens like any other; with no seq it opens normally.
+    const [, nameOnly] = findAllHost(r.root, byTestId('chat-search-hit'));
     actSync(() => nameOnly!.props.onPress());
     expect(routerMock.push).toHaveBeenLastCalledWith({
       pathname: '/chats/[chatId]',
       params: { chatId: 'c2' },
     });
+  });
+
+  it("a hit for a chat the app holds is the list's own row, with the snippet under it", async () => {
+    useChatStore.getState().hydrate([row({ chatId: 'held1', name: 'Held chat' })]);
+    searchSpy.mockResolvedValue(
+      answer([
+        hit({
+          chatId: 'held1',
+          name: 'Held chat',
+          snippet: {
+            text: 'pancake batter',
+            highlights: [[0, 7]],
+            role: 'assistant',
+            seq: 7,
+            createdAt: null,
+          },
+        }),
+      ]),
+    );
+    const r = renderRN(<ChatsScreen />);
+    openSearch(r);
+    type(r, 'pancake');
+    await settle();
+    const wrap = findHost(r.root, byTestId('chat-search-hit'));
+    // The list row's own press target (swipe tray, long-press sheet), not the plain result card.
+    expect(queryHost(wrap, byLabel('Open chat Held chat'))).not.toBeNull();
+    expect(textOf(findHost(wrap, byTestId('chat-search-snippet')))).toBe('pancake batter');
+    actSync(() => findHost(wrap, byLabel('Open chat Held chat')).props.onPress());
+    expect(routerMock.push).toHaveBeenLastCalledWith({
+      pathname: '/chats/[chatId]',
+      params: { chatId: 'held1', seq: '7' },
+    });
+    expect(queryHost(r.root, byTestId('chat-search-results'))).not.toBeNull();
+  });
+
+  it('tapping a hit leaves the search and its results in place', async () => {
+    hydrateEverySection();
+    searchSpy.mockResolvedValue(answer([hit({ chatId: 'c1', name: 'With seq' })]));
+    const r = renderRN(<ChatsScreen />);
+    openSearch(r);
+    type(r, 'with');
+    await settle();
+    actSync(() => findHost(r.root, byTestId('chat-search-hit')).props.onPress());
     expect(queryHost(r.root, byLabel('chats-search'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('chat-search-results'))).not.toBeNull();
     expect(hasText(r.root, 'Folder other')).toBe(false);
+  });
+
+  it('"More results" fetches the next page and appends it', async () => {
+    searchSpy
+      .mockResolvedValueOnce(
+        answer([hit({ chatId: 'c1', name: 'First page' })], { nextOffset: 20 }),
+      )
+      .mockResolvedValueOnce(answer([hit({ chatId: 'c2', name: 'Second page' })]));
+    const r = renderRN(<ChatsScreen />);
+    openSearch(r);
+    type(r, 'page');
+    await settle();
+    expect(hasText(r.root, 'More results')).toBe(true);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('chat-search-more')).props.onPress();
+    });
+    expect(searchSpy.mock.calls[1]![1]).toMatchObject({ offset: 20, limit: 20 });
+    expect(hits(r).map((t) => t.split('box')[0])).toEqual(['First page', 'Second page']);
+    expect(queryHost(r.root, byTestId('chat-search-more'))).toBeNull();
+  });
+
+  it('a failed page keeps the results and shows its failure under them; the row is busy meanwhile', async () => {
+    const page = deferred<ChatSearchResponse>();
+    searchSpy
+      .mockResolvedValueOnce(
+        answer([hit({ chatId: 'c1', name: 'First page' })], { nextOffset: 20 }),
+      )
+      .mockReturnValueOnce(page.promise);
+    const r = renderRN(<ChatsScreen />);
+    openSearch(r);
+    type(r, 'page');
+    await settle();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('chat-search-more')).props.onPress();
+    });
+    const more = findHost(r.root, byTestId('chat-search-more'));
+    expect(more.props.disabled).toBe(true);
+    expect(textOf(more)).toBe('Searching…');
+    await actAsync(async () => {
+      page.reject(new Error('timeout'));
+    });
+    expect(hasText(r.root, 'First page')).toBe(true);
+    expect(textOf(findHost(r.root, byTestId('chat-search-error')))).toBe('Search failed: timeout');
+    expect(findHost(r.root, byTestId('chat-search-more')).props.disabled).toBe(false);
   });
 
   it('titles a hit by its name, else its preview, else "New chat" — never a raw id', async () => {
     searchSpy.mockResolvedValue(
       answer([
-        hit({ chatId: 'a', name: 'chat_01ABCDEFGHJKMNPQRSTVWXYZ', preview: 'First words' }),
-        hit({ chatId: 'b', name: null, preview: null }),
+        hit({ chatId: 'c1', name: 'chat_01ABC', preview: 'First words' }),
+        hit({ chatId: 'c2', hostId: 'gone' }),
       ]),
     );
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
-    type(r, 'first');
+    type(r, 'words');
     await settle();
     const [a, b] = hits(r);
     expect(a!.startsWith('First words')).toBe(true);
     expect(a).not.toContain('chat_01ABC');
-    expect(b!.startsWith('New chat')).toBe(true);
+    // A host neither the app nor the server can name is named by its id.
+    expect(b!.startsWith('New chatgone · work')).toBe(true);
   });
 });
 
@@ -494,6 +555,7 @@ describe('search — clearing and closing', () => {
     type(r, 'pancakes');
     actSync(() => findHost(r.root, byLabel('Close search')).props.onPress());
     expect(hasText(r.root, 'Folder other')).toBe(true);
+    // The pending request died with the results.
     await settle();
     expect(searchSpy).not.toHaveBeenCalled();
     openSearch(r);

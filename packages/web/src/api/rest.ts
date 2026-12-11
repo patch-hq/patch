@@ -13,7 +13,6 @@ import type {
   BulkResponse,
   ChatQueryRequest,
   ChatQueryResponse,
-  ChatSearchFilter,
   ChatSearchResponse,
   DocAction,
   DocView,
@@ -31,7 +30,6 @@ import type {
   GoalSetView,
 } from '@patch/wire';
 import type { MemoryDetail, MemoryList } from '@patch/wire';
-import { CHAT_SEARCH_MAX_LIMIT } from '@patch/wire';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
 export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
@@ -561,14 +559,33 @@ export const api = {
     request<{ ok: true }>(`/api/chats/${chatId}/restore`, { method: 'POST' }),
   listChats: () => request<{ chats: ChatSummaryRow[] }>('/api/chats'),
   // Global chat search (spec/03 § Chat search): names and full transcript text
-  // across every chat. The caller trims and enforces CHAT_SEARCH_MIN_QUERY first —
-  // the server answers a shorter query with 400. One page of ranked hits; no paging.
-  searchChats: (q: string, opts: { exclude: readonly ChatSearchFilter[]; signal: AbortSignal }) => {
-    const params = new URLSearchParams({ q, limit: String(CHAT_SEARCH_MAX_LIMIT) });
-    if (opts.exclude.length > 0) params.set('exclude', opts.exclude.join(','));
-    return request<ChatSearchResponse>(`/api/chats/search?${params.toString()}`, {
-      signal: opts.signal,
-    });
+  // across every chat on every host. The caller trims and enforces
+  // CHAT_SEARCH_MIN_QUERY first — the server answers a shorter query with 400.
+  searchChats: (
+    q: string,
+    opts: {
+      limit?: number;
+      offset?: number;
+      fullText?: boolean;
+      includeArchived?: boolean;
+      includeHidden?: boolean;
+      signal?: AbortSignal;
+    } = {},
+  ) => {
+    const params = new URLSearchParams({ q });
+    if (opts.limit !== undefined) params.set('limit', String(opts.limit));
+    if (opts.offset !== undefined) params.set('offset', String(opts.offset));
+    if (opts.fullText !== undefined) params.set('fullText', String(opts.fullText));
+    if (opts.includeArchived !== undefined) {
+      params.set('includeArchived', String(opts.includeArchived));
+    }
+    if (opts.includeHidden !== undefined) {
+      params.set('includeHidden', String(opts.includeHidden));
+    }
+    return request<ChatSearchResponse>(
+      `/api/chats/search?${params.toString()}`,
+      opts.signal === undefined ? {} : { signal: opts.signal },
+    );
   },
   // One chat by id, whatever lifecycle section it sits in. `listChats()` is
   // deliberately the ACTIVE inbox only, so a chat reached by URL — archived,

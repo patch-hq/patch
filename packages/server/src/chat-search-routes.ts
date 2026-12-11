@@ -1,138 +1,130 @@
 // Chat search REST (spec/01 § Endpoints, spec/03 § Chat search).
 //
-//   GET /api/chats/search?q=<query>&exclude=<filters>&limit=<n>&offset=<n>
+//   GET /api/chats/search?q=<query>&limit=<n>&offset=<n>&fullText=<true|false>
+//                         &includeArchived=<true|false>&includeHidden=<true|false>
 //
-// Searches every chat on every host — names and the full text of what was said
-// — from the server's search index (`chat-search-index.ts`), so a chat on an
-// offline host is found like any other. `exclude` leaves whole filter groups
-// out of the hits; `counts` always says how many each group holds. Clients
-// that predate `exclude` send `includeArchived` / `includeHidden`, which map
-// onto it; their `fullText` is ignored, every search being full text.
+// Searches every chat on every host (archived and hidden ones only on request)
+// — names, the stored first-message preview and the full text of what was said
+// — from the server's chat index and its record (`chat-log-store.ts`). No host
+// is asked, so a chat on an offline host is found like any other. Hits are
+// ranked under the one shared ordering (`compareChatSearchHits`) and paged.
 //
-// Every host is still named in `hosts[]` for those older clients. Auth is
-// exactly the other chat routes': a live surface credential.
+// Every host is still named in `hosts[]`, with how many of its chats were
+// searched. Auth is exactly the other chat routes': a live surface credential.
 
 import type { FastifyInstance } from 'fastify';
+import type { Logger } from 'pino';
 import {
   CHAT_SEARCH_DEFAULT_LIMIT,
   CHAT_SEARCH_MAX_DEPTH,
   CHAT_SEARCH_MAX_LIMIT,
   CHAT_SEARCH_MIN_QUERY,
-  ChatSearchFilter,
-  searchFilterOf,
+  compareChatSearchHits,
+  highlightRanges,
+  makeSnippet,
+  SPECIAL_THREAD_IDS,
+  type ChatSearchSection,
+  type ChatSearchHit,
+  type ChatSearchHostResult,
   type ChatSearchResponse,
 } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
-import type { ChatRegistry } from './chat-registry.js';
-import { search, type SearchDeps } from './chat-search-hits.js';
+import type { ChatRegistry, ChatSummary } from './chat-registry.js';
+import type { ChatLogStore } from './chat-log-store.js';
+import { inSection, type QueryClock } from './chat-query.js';
+import { matchChatText, parseText } from './chat-text-match.js';
 import { authed } from './http/authed.js';
 
-export interface ChatSearchRoutesDeps extends SearchDeps {
+export interface ChatSearchRoutesDeps {
+  logger: Logger;
   registry: Registry;
   hostLink: Pick<HostLink, 'onlineHostIds'>;
   chatRegistry: ChatRegistry;
+  /** The server's record of every chat, whose message text is searched. */
+  chatLogStore: Pick<ChatLogStore, 'searchMessages'>;
 }
 
-interface SearchQuery {
-  q?: string;
-  limit?: string;
-  offset?: string;
-  exclude?: string;
-  includeArchived?: string;
-  includeHidden?: string;
-  fullText?: string;
-}
-
-class BadQuery extends Error {}
-
-function intParam(raw: string | undefined, name: string, fallback: number, max: number): number {
+/** A query parameter as a bounded integer, or a message saying why not. */
+function intParam(
+  raw: string | undefined,
+  name: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number | string {
   if (raw === undefined || raw === '') return fallback;
   const n = Number(raw);
-  if (!Number.isInteger(n) || n < (name === 'limit' ? 1 : 0) || n > max) {
-    throw new BadQuery(`${name} must be an integer ${name === 'limit' ? 1 : 0}..${max}`);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    return `${name} must be an integer ${min}..${max}`;
   }
   return n;
 }
 
-function flagParam(raw: string | undefined, name: string): boolean {
-  if (raw === undefined || raw === '') return false;
-  if (!['true', 'false', '1', '0'].includes(raw))
-    throw new BadQuery(`${name} must be true or false`);
-  return raw === 'true' || raw === '1';
+/** The section a hit is drawn under: the Manager, else the first of these a chat is in. */
+function sectionOf(chat: ChatSummary, clock: QueryClock): ChatSearchSection {
+  if (chat.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
+  const own = (['archived', 'hidden', 'snoozed', 'pinned'] as const).find((s) =>
+    inSection(chat, s, clock),
+  );
+  return own ?? 'folders';
 }
 
-/** The groups left out: `exclude` when sent, else what an older client's two flags imply; nothing when neither is sent. */
-function excludedOf(q: SearchQuery): Set<ChatSearchFilter> {
-  if (q.exclude !== undefined) {
-    return new Set(
-      q.exclude
-        .split(',')
-        .filter((f) => f !== '')
-        .map((f) => {
-          const parsed = ChatSearchFilter.safeParse(f);
-          if (!parsed.success) throw new BadQuery(`exclude has an unknown filter: ${f}`);
-          return parsed.data;
-        }),
-    );
+/**
+ * Search the server's index and record. Returns every hit, ranked, and how
+ * many chats each host had searched.
+ */
+export function searchRecord(
+  deps: Pick<ChatSearchRoutesDeps, 'chatRegistry' | 'chatLogStore'>,
+  query: string,
+  opts: { fullText: boolean; includeArchived: boolean; includeHidden: boolean },
+): { hits: ChatSearchHit[]; searchedByHost: Map<string, number> } {
+  const text = parseText(query);
+  const { terms } = text;
+  const hits: ChatSearchHit[] = [];
+  const searchedByHost = new Map<string, number>();
+  const rows = deps.chatRegistry.list({
+    section: [
+      'active',
+      'snoozed',
+      ...(opts.includeArchived ? (['archived'] as const) : []),
+      ...(opts.includeHidden ? (['hidden'] as const) : []),
+    ],
+  });
+  for (const chat of rows) {
+    searchedByHost.set(chat.hostId, (searchedByHost.get(chat.hostId) ?? 0) + 1);
+    if (terms.length === 0 && text.id === null) continue;
+    const m = matchChatText(chat, text, deps.chatLogStore, opts.fullText);
+    if (!m.name && m.record === null && !m.preview && !m.id) continue;
+    hits.push({
+      chatId: chat.chatId,
+      hostId: chat.hostId,
+      name: chat.name,
+      preview: chat.preview,
+      folder: chat.folder,
+      status: chat.status,
+      section: sectionOf(chat, deps.chatRegistry),
+      pinned: chat.pinned,
+      snoozedUntil: chat.snoozedUntil,
+      ...(chat.snoozeShown === true ? { snoozeShown: true } : {}),
+      lastUpdated: chat.lastUpdated,
+      jobId: chat.jobId,
+      nameMatch: m.name,
+      nameHighlights: m.name ? highlightRanges(chat.name!, terms) : [],
+      messageMatches: m.record?.messageMatches ?? (m.preview ? 1 : 0),
+      snippet:
+        m.record?.snippet ??
+        (m.preview
+          ? { ...makeSnippet(chat.preview!, terms), role: 'user', seq: null, createdAt: null }
+          : null),
+    });
   }
-  const excluded = new Set<ChatSearchFilter>();
-  if (q.includeArchived !== undefined && !flagParam(q.includeArchived, 'includeArchived'))
-    excluded.add('archived');
-  if (q.includeHidden !== undefined && !flagParam(q.includeHidden, 'includeHidden'))
-    excluded.add('hidden');
-  return excluded;
+  hits.sort(compareChatSearchHits);
+  return { hits, searchedByHost };
 }
 
 export function registerChatSearchRoutes(app: FastifyInstance, deps: ChatSearchRoutesDeps): void {
-  app.get(
-    '/api/chats/search',
-    authed<{ Querystring: SearchQuery }>(deps.registry, async (req, reply) => {
-      const q = req.query ?? {};
-      const query = (q.q ?? '').toString().trim();
-      if (query.length < CHAT_SEARCH_MIN_QUERY) {
-        return reply.code(400).send({
-          error: 'query_too_short',
-          message: `q must be at least ${CHAT_SEARCH_MIN_QUERY} characters`,
-        });
-      }
-      let limit: number;
-      let offset: number;
-      let excluded: Set<ChatSearchFilter>;
-      try {
-        limit = intParam(q.limit, 'limit', CHAT_SEARCH_DEFAULT_LIMIT, CHAT_SEARCH_MAX_LIMIT);
-        offset = intParam(q.offset, 'offset', 0, CHAT_SEARCH_MAX_DEPTH - 1);
-        flagParam(q.fullText, 'fullText');
-        excluded = excludedOf(q);
-      } catch (err) {
-        if (!(err instanceof BadQuery)) throw err;
-        return reply.code(400).send({ error: 'invalid_query', message: err.message });
-      }
-      const found = search(deps, query);
-      const searched = deps.chatRegistry.list({ section: 'all' });
-      const shown = found.hits.filter((h) => {
-        const filter = searchFilterOf(h.section);
-        return filter !== null && !excluded.has(filter);
-      });
-      const end = offset + limit;
-      const body: ChatSearchResponse = {
-        query,
-        hits: found.withSnippets(shown.slice(offset, Math.min(end, CHAT_SEARCH_MAX_DEPTH))),
-        total: shown.length,
-        nextOffset: end < Math.min(shown.length, CHAT_SEARCH_MAX_DEPTH) ? end : null,
-        counts: found.counts,
-        indexing: deps.chatLogStore.search.indexing,
-        hosts: hostIds().map((hostId) => ({
-          hostId,
-          hostName: deps.registry.hostName(hostId) ?? null,
-          state: 'searched',
-          searchedChats: searched.filter((c) => c.hostId === hostId).length,
-        })),
-      };
-      return reply.code(200).send(body);
-    }),
-  );
-
+  /** Every host this account knows: registered ones, plus any attached link. */
   function hostIds(): string[] {
     const ids = deps.registry.registeredHostIds();
     for (const linked of deps.hostLink.onlineHostIds()) {
@@ -140,4 +132,94 @@ export function registerChatSearchRoutes(app: FastifyInstance, deps: ChatSearchR
     }
     return ids;
   }
+
+  app.get(
+    '/api/chats/search',
+    authed<{
+      Querystring: {
+        q?: string;
+        limit?: string;
+        offset?: string;
+        fullText?: string;
+        includeArchived?: string;
+        includeHidden?: string;
+      };
+    }>(deps.registry, async (req, reply) => {
+      const query = (req.query?.q ?? '').toString().trim();
+      if (query.length < CHAT_SEARCH_MIN_QUERY) {
+        return reply.code(400).send({
+          error: 'query_too_short',
+          message: `q must be at least ${CHAT_SEARCH_MIN_QUERY} characters`,
+        });
+      }
+      const limit = intParam(
+        req.query?.limit,
+        'limit',
+        CHAT_SEARCH_DEFAULT_LIMIT,
+        1,
+        CHAT_SEARCH_MAX_LIMIT,
+      );
+      const offset = intParam(req.query?.offset, 'offset', 0, 0, CHAT_SEARCH_MAX_DEPTH - 1);
+      if (typeof limit === 'string' || typeof offset === 'string') {
+        return reply
+          .code(400)
+          .send({ error: 'invalid_query', message: typeof limit === 'string' ? limit : offset });
+      }
+      const fullTextRaw = req.query?.fullText;
+      if (
+        fullTextRaw !== undefined &&
+        fullTextRaw !== '' &&
+        !['true', 'false', '1', '0'].includes(fullTextRaw)
+      ) {
+        return reply
+          .code(400)
+          .send({ error: 'invalid_query', message: 'fullText must be true or false' });
+      }
+      const fullText = fullTextRaw !== 'false' && fullTextRaw !== '0';
+      const archivedRaw = req.query?.includeArchived;
+      if (
+        archivedRaw !== undefined &&
+        archivedRaw !== '' &&
+        !['true', 'false', '1', '0'].includes(archivedRaw)
+      ) {
+        return reply
+          .code(400)
+          .send({ error: 'invalid_query', message: 'includeArchived must be true or false' });
+      }
+      const includeArchived = archivedRaw === 'true' || archivedRaw === '1';
+      const hiddenRaw = req.query?.includeHidden;
+      if (
+        hiddenRaw !== undefined &&
+        hiddenRaw !== '' &&
+        !['true', 'false', '1', '0'].includes(hiddenRaw)
+      ) {
+        return reply
+          .code(400)
+          .send({ error: 'invalid_query', message: 'includeHidden must be true or false' });
+      }
+      const includeHidden = hiddenRaw === 'true' || hiddenRaw === '1';
+      const depth = Math.min(offset + limit, CHAT_SEARCH_MAX_DEPTH);
+      const { hits, searchedByHost } = searchRecord(deps, query, {
+        fullText,
+        includeArchived,
+        includeHidden,
+      });
+      const total = hits.length;
+      const end = offset + limit;
+      const hosts: ChatSearchHostResult[] = hostIds().map((hostId) => ({
+        hostId,
+        hostName: deps.registry.hostName(hostId) ?? null,
+        state: 'searched',
+        searchedChats: searchedByHost.get(hostId) ?? 0,
+      }));
+      const body: ChatSearchResponse = {
+        query,
+        hits: hits.slice(offset, depth),
+        total,
+        nextOffset: end < Math.min(total, CHAT_SEARCH_MAX_DEPTH) ? end : null,
+        hosts,
+      };
+      return reply.code(200).send(body);
+    }),
+  );
 }

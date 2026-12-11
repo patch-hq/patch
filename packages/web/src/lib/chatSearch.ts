@@ -1,13 +1,20 @@
-// Global chat search (spec/03 § Chat search, spec/14 § Sidebar): the pure half
-// of the sidebar's search — when a query is sent, and how a hit's age and meta
-// line read.
+// Global chat search (spec/03 § Chat search, spec/14 § Sidebar) — the pure
+// half of the sidebar's search: highlight segmentation, the instant local
+// filter that stands in while the server is answering, and the copy for a
+// result's meta line and for a host that was not searched.
 
 import {
   CHAT_SEARCH_MIN_QUERY,
-  searchFilterOf,
-  type ChatSearchFilter,
+  inSnoozedSection,
+  parseSearchQuery,
+  SPECIAL_THREAD_IDS,
   type ChatSearchHit,
+  type ChatSearchHostResult,
+  type ChatSearchRange,
+  type ChatSearchSection,
 } from '@patch/wire';
+import type { ChatRow } from '../stores/types.js';
+import { isHidden } from '../stores/types.js';
 
 /** The trimmed query, or null when it is too short to send. */
 export function searchableQuery(raw: string): string | null {
@@ -15,43 +22,173 @@ export function searchableQuery(raw: string): string | null {
   return q.length >= CHAT_SEARCH_MIN_QUERY ? q : null;
 }
 
-export const SEARCH_FILTERS: readonly { filter: ChatSearchFilter; label: string }[] = [
-  { filter: 'active', label: 'Active' },
-  { filter: 'snoozed', label: 'Snoozed' },
-  { filter: 'archived', label: 'Archived' },
-  { filter: 'hidden', label: 'Hidden' },
-];
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-/** "now", "5m", "9h", "16d", "2y" — the narrowest form of how long ago. */
-export function shortAge(ms: number, now: number = Date.now()): string {
-  const delta = now - ms;
-  if (delta < MINUTE) return 'now';
-  if (delta < HOUR) return `${Math.floor(delta / MINUTE)}m`;
-  if (delta < DAY) return `${Math.floor(delta / HOUR)}h`;
-  if (delta < 365 * DAY) return `${Math.floor(delta / DAY)}d`;
-  return `${Math.floor(delta / (365 * DAY))}y`;
+export interface HighlightSegment {
+  text: string;
+  marked: boolean;
 }
 
-/** The hit's folder, its group when that is not Active, and its match count when more than one. */
-export function hitMeta(hit: Pick<ChatSearchHit, 'folder' | 'section' | 'messageMatches'>): {
-  folder: string;
-  group: string | null;
-  matches: string | null;
-} {
-  const filter = searchFilterOf(hit.section);
-  const group = SEARCH_FILTERS.find((f) => f.filter === filter && f.filter !== 'active');
-  return {
-    folder: hit.folder.split('/').filter(Boolean).pop() ?? hit.folder,
-    group: group?.label ?? null,
-    matches: hit.messageMatches > 1 ? `${hit.messageMatches} matches` : null,
-  };
+/**
+ * Split `text` into alternating plain / marked runs from `[start, end)` ranges.
+ * The ranges come off the wire, so they are treated defensively: clamped to the
+ * string, empty or inverted ones dropped, and overlapping or touching ones
+ * merged — a result never draws a mark inside a mark, or throws.
+ */
+export function highlightSegments(
+  text: string,
+  ranges: readonly ChatSearchRange[] | readonly (readonly [number, number])[],
+): HighlightSegment[] {
+  const clamped = ranges
+    .map(([s, e]): [number, number] => [
+      Math.max(0, Math.min(text.length, Math.floor(s))),
+      Math.max(0, Math.min(text.length, Math.floor(e))),
+    ])
+    .filter(([s, e]) => e > s)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged: [number, number][] = [];
+  for (const r of clamped) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+    else merged.push([r[0], r[1]]);
+  }
+  const out: HighlightSegment[] = [];
+  let at = 0;
+  for (const [s, e] of merged) {
+    if (s > at) out.push({ text: text.slice(at, s), marked: false });
+    out.push({ text: text.slice(s, e), marked: true });
+    at = e;
+  }
+  if (at < text.length || out.length === 0) out.push({ text: text.slice(at), marked: false });
+  return out;
+}
+
+/** Every case-insensitive occurrence of `query` in `text`, as ranges. */
+export function findRanges(text: string, query: string): [number, number][] {
+  if (query.length === 0) return [];
+  // Matched against the original text: lower-casing can change a string's length
+  // ('İ' becomes two code units), which would shift every range after it.
+  const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+  const out: [number, number][] = [];
+  for (const m of text.matchAll(re)) out.push([m.index, m.index + m[0].length]);
+  return out;
+}
+
+/**
+ * Ranges of every term in `text` when ALL of them occur in it, else none —
+ * the server's rule that a chat matches only when every term is present.
+ */
+function termRanges(text: string, terms: readonly string[]): [number, number][] {
+  const flat = text.toLowerCase();
+  if (!terms.every((t) => flat.includes(t))) return [];
+  return terms.flatMap((t) => findRanges(text, t));
+}
+
+function sectionOf(row: ChatRow): ChatSearchSection {
+  if (row.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
+  if (row.status === 'archived') return 'archived';
+  if (isHidden(row)) return 'hidden';
+  if (inSnoozedSection(row)) return 'snoozed';
+  if (row.pinned) return 'pinned';
+  return 'folders';
+}
+
+/**
+ * The instant stand-in shown while the server has not answered the current
+ * query: the chats this surface already holds whose name or preview contains
+ * every term of the query (case-insensitive; a "quoted run" is one exact
+ * phrase), shaped as hits so one row renders both. With `fullText` false only
+ * the name counts. Only what is loaded — the server's answer replaces it
+ * wholesale.
+ */
+export function localSearchHits(
+  rows: readonly ChatRow[],
+  query: string,
+  fullText = true,
+): ChatSearchHit[] {
+  const terms = parseSearchQuery(query);
+  if (terms.length === 0) return [];
+  const out: ChatSearchHit[] = [];
+  for (const row of rows) {
+    if (row.status === 'deleted') continue;
+    const nameHighlights = row.name === null ? [] : termRanges(row.name, terms);
+    const previewHighlights =
+      !fullText || row.preview === null ? [] : termRanges(row.preview, terms);
+    if (nameHighlights.length === 0 && previewHighlights.length === 0) continue;
+    out.push({
+      chatId: row.chatId,
+      hostId: row.hostId,
+      name: row.name,
+      preview: row.preview,
+      folder: row.folder,
+      status: row.status,
+      section: sectionOf(row),
+      pinned: row.pinned,
+      snoozedUntil: row.snoozedUntil,
+      lastUpdated: row.lastUpdated,
+      jobId: row.jobId,
+      nameMatch: nameHighlights.length > 0,
+      nameHighlights,
+      messageMatches: 0,
+      snippet:
+        previewHighlights.length > 0 && row.preview !== null
+          ? {
+              text: row.preview,
+              highlights: previewHighlights,
+              role: 'user',
+              seq: null,
+              createdAt: null,
+            }
+          : null,
+    });
+  }
+  // The server's ordering: most recently active first.
+  return out.sort((a, b) => b.lastUpdated - a.lastUpdated);
+}
+
+function basename(folder: string): string {
+  const segs = folder.split('/').filter(Boolean);
+  return segs.length > 0 ? segs[segs.length - 1]! : folder;
+}
+
+/** Where the hit lives in the chat list, as the meta line names it. */
+export function sectionLabel(hit: Pick<ChatSearchHit, 'section' | 'folder'>): string {
+  switch (hit.section) {
+    case 'manager':
+      return 'Manager';
+    case 'pinned':
+      return 'Pinned';
+    case 'snoozed':
+      return 'Snoozed';
+    case 'hidden':
+      return 'Hidden';
+    case 'archived':
+      return 'Archived';
+    case 'folders':
+      return basename(hit.folder);
+  }
 }
 
 /** The message a hit opens the chat at, if the match was in one. */
 export function searchHitSeq(hit: Pick<ChatSearchHit, 'snippet'>): number | undefined {
-  return hit.snippet?.seq ?? undefined;
+  const seq = hit.snippet?.seq;
+  return typeof seq === 'number' ? seq : undefined;
+}
+
+/**
+ * The line naming a host whose chats are NOT in the results, or null for one
+ * that was searched. Every unsearched host is named — a missing host must
+ * never read as "nothing there".
+ */
+export function hostMarkerText(host: ChatSearchHostResult, name: string): string | null {
+  switch (host.state) {
+    case 'searched':
+      return null;
+    case 'offline':
+      return `${name} offline — not searched`;
+    case 'timeout':
+      return `${name} didn't answer — not searched`;
+    case 'error':
+      return host.message !== undefined && host.message !== ''
+        ? `${name}: ${host.message}`
+        : `${name}: search failed`;
+  }
 }

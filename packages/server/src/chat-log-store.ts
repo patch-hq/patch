@@ -60,8 +60,14 @@ import {
   type TrackBranch,
   type WireEvent,
 } from '@patch/wire';
-import { ChatSearchIndex } from './chat-search-index.js';
-import { messageOf } from './record-message.js';
+import {
+  countMessagesInFile,
+  matchMessages,
+  RecordTextIndex,
+  searchableMessage,
+  type RecordMatch,
+  type RecordMessage,
+} from './record-search.js';
 import {
   UserMessageCollector,
   userMessagesInFile,
@@ -263,27 +269,17 @@ export class ChatLogStore {
    */
   private readonly parents = new Map<string, string>();
 
-  private readonly index: ChatSearchIndex | null;
+  /** Message text of each chat's file, for search without loading the whole record. */
+  private readonly text = new RecordTextIndex();
+
+  /** User and assistant messages per chat, counted from its file on first ask and kept up as messages commit. */
+  private readonly counts = new Map<string, number>();
 
   constructor(opts: ChatLogStoreOptions) {
     this.logger = opts.logger;
     this.maxEvents = opts.maxEventsPerChat ?? MAX_EVENTS_PER_CHAT;
     this.dir = opts.dataDir ? join(opts.dataDir, 'chat-logs') : null;
     if (this.dir) mkdirSync(this.dir, { recursive: true });
-    this.index = opts.dataDir
-      ? new ChatSearchIndex({
-          dbPath: join(opts.dataDir, 'search-index.db'),
-          pathOf: (chatId) => this.pathOf(chatId),
-          logger: opts.logger,
-        })
-      : null;
-  }
-
-  /** The search index over what was said, kept current as messages commit. Needs a data directory. */
-  get search(): ChatSearchIndex {
-    if (this.index === null)
-      throw new Error('chat-log-store: no data directory, so no search index');
-    return this.index;
   }
 
   /**
@@ -343,6 +339,11 @@ export class ChatLogStore {
         return 'duplicate';
       }
       outcome = 'updated';
+    }
+    // A replaced entry may have stopped being a message, so it is counted again on the next ask.
+    if (outcome === 'updated') this.counts.delete(chatId);
+    else if (searchableMessage(stored) !== null && this.counts.has(chatId)) {
+      this.counts.set(chatId, this.counts.get(chatId)! + 1);
     }
     log.set(seq, stored);
     this.setRef(chatId, seq, ref);
@@ -775,6 +776,21 @@ export class ChatLogStore {
   }
 
   /**
+   * The chat's user and assistant messages containing every term, the newest as
+   * the snippet; `null` for none (spec/03 § Chat search). Reads the record on
+   * disk incrementally and never loads a chat's whole log to do it.
+   */
+  searchMessages(chatId: string, terms: string[]): RecordMatch | null {
+    if (this.dir !== null) return matchMessages(this.text.messages(this.pathOf(chatId)), terms);
+    const messages: [number, RecordMessage][] = [];
+    for (const [seq, event] of this.chats.get(chatId) ?? []) {
+      const m = searchableMessage(event);
+      if (m) messages.push([seq, m]);
+    }
+    return matchMessages(messages, terms);
+  }
+
+  /**
    * Every user message with `since <= createdAt <= until` across every chat the
    * record holds, oldest first (spec/06 § `patch_activity`). A chat file last
    * written before `since` cannot hold one, so it is skipped unread.
@@ -812,9 +828,17 @@ export class ChatLogStore {
   /** User and assistant messages in the chat's record; `null` when the server holds none. */
   messageCount(chatId: string): number | null {
     if (!this.hasRecord(chatId)) return null;
-    if (this.index !== null) return this.index.messageCount(chatId);
-    return [...(this.chats.get(chatId)?.values() ?? [])].filter((e) => messageOf(e) !== null)
-      .length;
+    let n = this.counts.get(chatId);
+    if (n === undefined) {
+      n =
+        this.dir !== null
+          ? countMessagesInFile(this.pathOf(chatId))
+          : [...(this.chats.get(chatId)?.values() ?? [])].filter(
+              (e) => searchableMessage(e) !== null,
+            ).length;
+      this.counts.set(chatId, n);
+    }
+    return n;
   }
 
   /** True when the server holds a record for the chat, without reading it. */
@@ -948,31 +972,24 @@ export class ChatLogStore {
   private append(chatId: string, line: string, durable: boolean): void {
     if (this.dir === null) return;
     this.appends.set(chatId, (this.appends.get(chatId) ?? 0) + 1);
-    const path = this.pathOf(chatId);
+    const path = join(this.dir, `${fileName(chatId)}.jsonl`);
     try {
       if (!durable) {
         appendFileSync(path, `${line}\n`);
         this.unsynced.set(path, chatId);
-      } else {
-        const fd = openSync(path, 'a');
-        try {
-          writeSync(fd, `${line}\n`);
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
-        }
+        return;
+      }
+      const fd = openSync(path, 'a');
+      try {
+        writeSync(fd, `${line}\n`);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
       }
     } catch (err) {
       this.logger.warn({ err, chatId }, 'chat-log-store: could not write the chat log');
       this.writeFailed = err instanceof Error ? err : new Error(String(err));
       this.forget(chatId);
-      return;
-    }
-    // Derived state must not fail a commit; the next write to the chat takes in what this one missed.
-    try {
-      this.search.advance(chatId);
-    } catch (err) {
-      this.logger.warn({ err, chatId }, 'chat-log-store: could not index the chat log for search');
     }
   }
 

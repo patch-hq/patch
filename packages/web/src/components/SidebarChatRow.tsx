@@ -95,8 +95,17 @@ export const ChatRowView = memo(function ChatRowView({
   hidden,
   automations,
   project,
+  seq,
+  matchLine,
+  onOpened,
 }: {
   row: ChatRow;
+  /** Search results (spec/14 § Chat search): open at the matched message, not just the chat. */
+  seq?: number;
+  /** Search results: the matched snippet, drawn as the row's secondary line. */
+  matchLine?: JSX.Element | null;
+  /** Search results: called when the row opens its chat, to clear the search. */
+  onOpened?: () => void;
   /** Project name shown under the title when rows are grouped by status. */
   project?: string;
   pinned?: boolean;
@@ -139,7 +148,7 @@ export const ChatRowView = memo(function ChatRowView({
       ? serverLabel
       : null;
   const ref: Ref = { kind: 'chat', chatId: row.chatId };
-  const clicks = openClicks(ref, 'here');
+  const clicks = openClicks(ref, 'here', seq);
   // Lit while the focused tab belongs to this chat. A boolean, so a switch re-renders two rows, not all.
   const active = useLayoutStore((s) => focusedChatId(s) === row.chatId);
   // Stable and context-free: a row must not re-render just because the location changed.
@@ -321,7 +330,7 @@ export const ChatRowView = memo(function ChatRowView({
       });
     }
     items.push(
-      ...openItems(ref),
+      ...openItems(ref, seq),
       {
         id: 'rename',
         label: 'Rename',
@@ -463,6 +472,7 @@ export const ChatRowView = memo(function ChatRowView({
       else useSelectionStore.getState().clear();
     }
     clicks.onClick(e);
+    if (!modified) onOpened?.();
   }
 
   // spec/14 § Copy: the row name ellipsises at rest and clips harder still while
@@ -524,7 +534,7 @@ export const ChatRowView = memo(function ChatRowView({
   return (
     <>
       <a
-        href={hrefOf(ref)}
+        href={hrefOf(ref, seq)}
         className={dropOver ? `${cls} drop-target` : cls}
         data-testid={`chat-row-${row.chatId}`}
         {...dragProps}
@@ -605,6 +615,7 @@ export const ChatRowView = memo(function ChatRowView({
             {preview}
           </span>
         ) : null}
+        {matchLine ?? null}
         {back?.line ? (
           <span
             className={`snooze-back-line is-${back.line.tone}`}

@@ -235,17 +235,20 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     if (event.type === 'patch.search_chats.request') {
       if (fromHostId === null) return;
       const caller = fromHostId;
-      try {
-        hostLink.sendTo(caller, BRIDGE_SURFACE_ID, {
-          type: 'patch.search_chats.response',
-          sourceChatId: event.sourceChatId,
-          query: event.query,
-          ...searchChats({ chatRegistry, chatLogStore }, event.query, event.limit),
+      void searchChats({ chatRegistry, chatLogStore }, event.query, event.limit)
+        .then((answer) =>
+          hostLink.sendTo(caller, BRIDGE_SURFACE_ID, {
+            type: 'patch.search_chats.response',
+            sourceChatId: event.sourceChatId,
+            query: event.query,
+            ...answer,
+          }),
+        )
+        .catch((err: unknown) => {
+          // Unhandled, a failed search exited the server. The caller times out
+          // on its own; the reason has to be somewhere findable.
+          logger.error({ err, from: caller }, 'patch.search_chats.request could not be answered');
         });
-      } catch (err) {
-        // The caller times out on its own; the reason has to be somewhere findable.
-        logger.error({ err, from: caller }, 'patch.search_chats.request could not be answered');
-      }
       return;
     }
 

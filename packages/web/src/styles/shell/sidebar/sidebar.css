@@ -542,6 +542,12 @@
   scrollbar-width: auto;
   scrollbar-color: auto;
 }
+.sb .sb-search-status {
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 4px 14px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
 
 /* /lifecycle/:kind — the main-window view of a cold-storage section (App
    Updates: "can also open in main window"), same shell as `.pads-route`. */

@@ -393,6 +393,39 @@
 .recent-folder-row:hover .recent-folder-forget {
   display: inline-flex;
 }
+.sb-row.search-hit {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
+  gap: 2px;
+}
+.sb-row.search-hit .name {
+  grid-column: 1;
+}
+.sb-row.search-hit mark {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.sb-row .search-snippet {
+  grid-column: 2 / -1;
+}
+.sb-row .search-snippet mark {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.sb-row .name mark {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+/* On the active (accent-tint) row the tint would vanish; step up one shade. */
+.sb-row.search-hit.active mark {
+  background: var(--accent-soft);
+}
 /* In the sidebar grid the badge track is 18px; centre every state in it so a
    10px disc and a 16px glyph box share the same axis. */
 .sb-row > .badge {

@@ -1,10 +1,9 @@
-// Answering a chat query: paging by position, text over the search index, and the
+// Answering a chat query: paging by position, text over the record, and the
 // cost of a page at the size of a real account (spec/04 § Chat query).
 import { describe, it, expect } from 'vitest';
 import type { ChatQuery } from '@patch/wire';
 import { ChatRegistry, type ChatSummary } from '../src/chat-registry.js';
-import type { ChatLogStore } from '../src/chat-log-store.js';
-import { searchStore } from './helpers/search-store.js';
+import { ChatLogStore } from '../src/chat-log-store.js';
 import { pageOf, resolveQuery, type QueryDeps } from '../src/chat-query-run.js';
 import { seedChat } from './helpers/seed-chats.js';
 
@@ -13,12 +12,12 @@ const log = { warn: () => undefined };
 function deps(): QueryDeps & { chatRegistry: ChatRegistry; chatLogStore: ChatLogStore } {
   return {
     chatRegistry: new ChatRegistry({ logger: log, now: () => 1_700_000_000_000 }),
-    chatLogStore: searchStore(),
+    chatLogStore: new ChatLogStore({ logger: log }),
   };
 }
 
 async function run(d: QueryDeps, query: ChatQuery, o: { limit?: number; cursor?: string } = {}) {
-  const page = pageOf(resolveQuery(d, query), query, {
+  const page = pageOf(await resolveQuery(d, query), query, {
     limit: o.limit ?? 50,
     ...(o.cursor !== undefined ? { cursor: o.cursor } : {}),
   });
@@ -139,14 +138,25 @@ describe('text and filters', () => {
     expect(page.total).toBe(3);
   });
 
-  it('applies the structured filters to the candidates the text is matched against', async () => {
+  it('applies the structured filters first, so text is read only for what is left', async () => {
     const d = withTranscripts();
-    const page = await run(d, {
+    let read = 0;
+    const counting = {
+      ...d,
+      chatLogStore: {
+        searchMessages: (...a: Parameters<ChatLogStore['searchMessages']>) => {
+          read += 1;
+          return d.chatLogStore.searchMessages(...a);
+        },
+      },
+    };
+    const page = await run(counting, {
       section: 'all',
       text: 'tax',
       filters: { folders: ['/w/finance'] },
     });
     expect(ids(page.chats)).toEqual(['tax', 'talk']);
+    expect(read).toBe(2);
   });
 
   it('lets an explicit sort win over relevance', async () => {

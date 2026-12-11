@@ -9,9 +9,9 @@ import { PERMISSION_MODE_COPY } from '@patch/wire';
 export const CHATS_SEARCH_PLACEHOLDER = 'Search chats…';
 
 // spec/03 § Chat search — the header search asks the server, which searches
-// every chat's name and transcript. Web draws the same words.
+// every chat's name and transcript on every host. Web draws the same words.
 export const CHATS_SEARCHING = 'Searching…';
-export const CHATS_SEARCH_INDEXING = 'Still indexing: some messages not searched yet';
+export const CHATS_SEARCH_MORE = 'More results';
 /** The row a failed search draws in place of its results. */
 export function chatSearchFailed(message: string): string {
   return `Search failed: ${message}`;

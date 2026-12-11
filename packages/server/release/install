@@ -74,10 +74,9 @@ if [ "${SYSTEM}" = 1 ] && [ "$(id -u)" != 0 ]; then die "--system needs root"; f
 
 # A Node the installer provisioned inside the home wins over whatever is on PATH.
 if [ -x "${HOME_DIR}/node/bin/node" ]; then NODE="${HOME_DIR}/node/bin/node"; else NODE=$(command -v node || true); fi
-[ -n "${NODE}" ] || die "node is not on PATH — install Node 22.13 or newer"
-# node:sqlite, which the search index uses, is unflagged from Node 22.13.
-[ "$("${NODE}" -p 'const [a, b] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && b >= 13)')" = true ] \
-  || die "node $("${NODE}" -v) at ${NODE} is too old — need 22.13 or newer"
+[ -n "${NODE}" ] || die "node is not on PATH — install Node 20 or newer"
+NODE_MAJOR=$("${NODE}" -p 'process.versions.node.split(".")[0]')
+[ "${NODE_MAJOR}" -ge 20 ] || die "node ${NODE_MAJOR} at ${NODE} is too old — need 20 or newer"
 
 info() { "${NODE}" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))[process.argv[2]] ?? ''" "${REL}/build-info.json" "$1"; }
 RELEASE=$(info release)
