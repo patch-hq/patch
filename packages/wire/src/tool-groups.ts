@@ -96,6 +96,19 @@ export const TOOL_GROUPS: readonly ToolGroupInfo[] = [
   },
 ];
 
+/** The groups that belong to the Screens and TV experiment: offered only while `experimentalScreens` is on. */
+export const SCREEN_TOOL_GROUPS: readonly ToolGroup[] = ['screens', 'tv'];
+
+/** The groups in use: the switch-off list from Settings, plus Screens and TV while that experiment is off. */
+export function groupsInUse(groupsOff: readonly ToolGroup[], screensOn: boolean): ToolGroup[] {
+  return [...groupsOff, ...(screensOn ? [] : SCREEN_TOOL_GROUPS)];
+}
+
+/** The built-in groups Settings shows and the voice offers. */
+export function offeredToolGroups(screensOn: boolean): ToolGroupInfo[] {
+  return TOOL_GROUPS.filter((g) => screensOn || !SCREEN_TOOL_GROUPS.includes(g.id));
+}
+
 /** The group a built-in voice tool belongs to, or undefined for an always-on tool. */
 export function toolGroupOf(tool: string): ToolGroup | undefined {
   return TOOL_GROUPS.find((g) => g.tools.includes(tool))?.id;

@@ -48,6 +48,15 @@ test('where the app cannot register itself it is not offered, and turning it on 
   assert.deepEqual(setOpenAtLogin(host, false), { available: false, enabled: false });
 });
 
+test('a system that does not take the login item is said, not left as a switch that does nothing', () => {
+  const host: OpenAtLoginHost = {
+    unavailable: null,
+    registered: () => false,
+    set: () => undefined,
+  };
+  assert.throws(() => setOpenAtLogin(host, true), /did not turn on/);
+});
+
 test('Linux: the autostart entry starts the AppImage in the tray, and is removed when off', () => {
   const f = join(mkdtempSync(join(tmpdir(), 'patch-autostart-')), 'autostart', 'patch.desktop');
   setLinuxAutostart(f, '/home/a/Apps/Patch "x".AppImage', true);

@@ -41,6 +41,15 @@
 .set-row.stack > .set-row-text {
   flex: none;
 }
+/* A stacked row's control fills the line under its label. */
+.set-row.stack > .set-row-ctrl {
+  margin-left: 0;
+  justify-content: stretch;
+}
+.set-row.stack > .set-row-ctrl > input[type='text'] {
+  flex: 1;
+  min-width: 0;
+}
 /* Choice rows: the label owns its own line, the chips sit under it. */
 .set-row.set-row-choices > .set-row-ctrl {
   flex-direction: column;

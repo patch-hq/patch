@@ -3205,12 +3205,6 @@ export const SharedSettings = z
     directCall: DirectCallSetup.optional(),
     permissionModeDefault: PermissionMode,
     /**
-     * Per-provider override of `permissionModeDefault`, keyed by provider id
-     * (spec/02 § Permission mode). A provider absent here takes
-     * `permissionModeDefault`.
-     */
-    providerPermissionDefaults: z.record(z.string(), PermissionMode),
-    /**
      * The model endpoints local models and routers are reached at (spec/02 §
      * Provider adapters): each runs inside Codex or Claude Code by the API it
      * speaks (`modelEndpoints.ts`). Absent: none. An endpoint's key is a
@@ -3529,7 +3523,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   dictationPauseSeconds: 10,
   dictationTurnDetection: true,
   permissionModeDefault: 'auto',
-  providerPermissionDefaults: {},
   providerSettings: {},
   chatNameInterval: 0,
   cleanupPeriodDays: DEFAULT_CLEANUP_PERIOD_DAYS,
