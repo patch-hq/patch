@@ -1,0 +1,126 @@
+// The job editor tab: /jobs/new and /jobs/:id. One form, no wizard; the draft
+// it edits lives in the draft store so the prompt tab can edit the same one.
+
+import { useEffect, useState, type JSX } from 'react';
+import { formatDateTime } from '../../../lib/formatDateTime.js';
+import { isSubmitChord } from '../../../lib/submitChord.js';
+import { UNSAVED_BADGE_LABEL } from '../../../lib/unsavedChanges.js';
+import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
+import { useLayoutStore } from '../../../stores/layoutStore.js';
+import { NEW_JOB_ID } from '../model/draft.js';
+import { ActionBar } from './ActionBar.js';
+import { IdentityRow } from './IdentityRow.js';
+import { InstructionsSection } from './InstructionsSection.js';
+import { MoreOptions } from './MoreOptions.js';
+import { WhatSection } from './WhatSection.js';
+import { WhenSection } from './WhenSection.js';
+import { useJobDraft } from './useJobDraft.js';
+import { useSaveJob } from './useSaveJob.js';
+import './editor.css';
+
+export function JobEditorTab({ jobId, tabId }: { jobId: string; tabId: string }): JSX.Element {
+  const state = useJobDraft(jobId);
+  if (state.status === 'loading') return <p className="je-note">Loading…</p>;
+  if (state.status === 'error') return <p className="je-note">{state.message}</p>;
+  if (state.status === 'missing') return <Missing jobId={jobId} onDiscard={state.discard} />;
+  return <Editor jobId={jobId} tabId={tabId} state={state} />;
+}
+
+function Missing({ jobId, onDiscard }: { jobId: string; onDiscard(): void }): JSX.Element {
+  const hasDraft = useJobDraftStore((s) => jobId in s.drafts);
+  return (
+    <div className="je-note" data-testid="job-missing">
+      <p>This job no longer exists.</p>
+      {hasDraft ? (
+        <button type="button" className="secondary-btn" onClick={onDiscard}>
+          Discard unsaved changes
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function Editor({
+  jobId,
+  tabId,
+  state,
+}: {
+  jobId: string;
+  tabId: string;
+  state: Extract<ReturnType<typeof useJobDraft>, { status: 'ready' }>;
+}): JSX.Element {
+  const { draft, jobs, dirty, problems, update } = state;
+  const isNew = jobId === NEW_JOB_ID;
+  const { save, test, remove } = useSaveJob(tabId, draft, dirty);
+  const [attempted, setAttempted] = useState(false);
+
+  useEffect(() => useLayoutStore.getState().setDirty(tabId, dirty), [tabId, dirty]);
+  useEffect(() => () => useLayoutStore.getState().setDirty(tabId, false), [tabId]);
+
+  // A new job is not nagged about what it has not been given yet; what is being
+  // typed into the schedule box is judged at once, as it decides what the box offers.
+  const shown =
+    isNew && !attempted ? (problems.schedule ? { schedule: problems.schedule } : {}) : problems;
+  const sections = { draft, update, problems: shown };
+  const reloadKey = `${jobId}:${draft.base?.updatedAt ?? 0}`;
+  const { base } = draft;
+
+  function submit(e: { preventDefault(): void }): void {
+    e.preventDefault();
+    if (save.isPending) return;
+    if (Object.keys(problems).length > 0) {
+      setAttempted(true);
+      return;
+    }
+    save.mutate();
+  }
+
+  return (
+    <main className="je" data-testid="job-editor">
+      <form onSubmit={submit} onKeyDown={(e) => isSubmitChord(e) && submit(e)}>
+        <div className="je-body">
+          {dirty || base?.oneOff || base?.expiredAt !== undefined ? (
+            <header className="je-head">
+              {dirty ? (
+                <span className="unsaved-chip" data-testid="job-editor-unsaved" role="status">
+                  {UNSAVED_BADGE_LABEL}
+                </span>
+              ) : null}
+              {base?.oneOff ? (
+                <span
+                  className="je-chip"
+                  data-testid="job-editor-oneoff"
+                  title="Disables after one successful fire"
+                >
+                  One-off
+                </span>
+              ) : null}
+              {base?.expiredAt !== undefined ? (
+                <span
+                  className="je-chip"
+                  data-testid="job-editor-expired"
+                  title={`Expired ${formatDateTime(base.expiredAt)}; enable to fire once more`}
+                >
+                  Expired
+                </span>
+              ) : null}
+            </header>
+          ) : null}
+          <IdentityRow {...sections} jobs={jobs} />
+          <WhenSection {...sections} jobs={jobs} />
+          <WhatSection {...sections} reloadKey={reloadKey} />
+          <InstructionsSection {...sections} />
+          <MoreOptions {...sections} reloadKey={reloadKey} />
+        </div>
+        <ActionBar
+          isNew={isNew}
+          dirty={dirty}
+          saving={save.isPending}
+          testing={test.isPending}
+          onTest={() => test.mutate()}
+          onDelete={() => remove.mutate()}
+        />
+      </form>
+    </main>
+  );
+}

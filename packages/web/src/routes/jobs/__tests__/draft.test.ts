@@ -37,6 +37,10 @@ describe('isDirty', () => {
     const d = draftFromJob(job);
     expect(isDirty({ ...d, schedule: { text: 'every monday' } })).toBe(false);
   });
+  it('counts schedule text no trigger came from as an edit', () => {
+    const d = draftFromJob(job);
+    expect(isDirty({ ...d, schedule: { text: 'whenever' } })).toBe(true);
+  });
   it('sees an edit and sees it undone', () => {
     const d = draftFromJob(job);
     expect(isDirty({ ...d, name: 'b' })).toBe(true);
@@ -57,7 +61,8 @@ describe('duplicateDraft', () => {
     );
     expect(d.base).toBeNull();
     expect(d.name).toBe('Nightly copy');
-    expect(d.carry).toEqual({ autonomyPrompt: 'be bold', wakeHost: true });
+    expect(d.carry).toEqual({ autonomyPrompt: 'be bold' });
+    expect(d.wakeHost).toBe(true);
   });
 });
 

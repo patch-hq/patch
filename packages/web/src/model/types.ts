@@ -12,7 +12,7 @@ export const KINDS = {
   files: { id: ['chatId'], data: [] },
   hostFiles: { id: [], data: [], singleton: true },
   jobs: { id: [], data: [], singleton: true },
-  job: { id: ['jobId'], data: ['run?'], dirtyAware: true },
+  job: { id: ['jobId'], data: [], dirtyAware: true },
   jobRuns: { id: ['jobId'], data: ['run?'] },
   jobPrompt: { id: ['jobId'], data: [] },
   jobSequence: { id: ['head'], data: [], dirtyAware: true },

@@ -251,16 +251,14 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
   job: {
     title: (r, ctx) => (r.jobId === 'new' ? 'New job' : (ctx.name(r) ?? 'Job')),
     icon: FolderTree,
-    path: (r) => `/jobs/${enc(r.jobId)}${query({ run: r.run })}`,
+    path: (r) => `/jobs/${enc(r.jobId)}`,
     parse: (url) => {
       const [head, jobId, ...rest] = segments(url);
-      return head === 'jobs' && jobId && rest.length === 0
-        ? { kind: 'job', jobId, ...pick(url, ['run']) }
-        : null;
+      return head === 'jobs' && jobId && rest.length === 0 ? { kind: 'job', jobId } : null;
     },
     Content: content(
-      () => import('../routes/JobEditorRoute.js').then((m) => m.JobEditorRoute),
-      (Editor, { ref, tab }) => <Editor jobId={ref.jobId} run={ref.run} tabId={tab.id} />,
+      () => import('../routes/jobs/editor/JobEditorTab.js').then((m) => m.JobEditorTab),
+      (Editor, { ref, tab }) => <Editor jobId={ref.jobId} tabId={tab.id} />,
     ),
   },
   jobRuns: {
