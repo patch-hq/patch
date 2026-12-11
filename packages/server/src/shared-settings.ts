@@ -1451,9 +1451,17 @@ export class SharedSettingsService {
       ? this.endpointKeysFor(parsed.data.modelEndpoints.map((e) => e.id))
       : undefined;
     if (keptKeys !== undefined) this.requireSecrets();
+    // A merge by prompt id (`null` removes one), so two surfaces editing different prompts cannot lose each other's edit.
+    const { promptOverrides: promptPatch, ...rest } = parsed.data;
+    const promptOverrides = { ...this.settings.promptOverrides };
+    for (const [id, override] of Object.entries(promptPatch ?? {})) {
+      if (override === null) delete promptOverrides[id];
+      else promptOverrides[id] = override;
+    }
     this.settings = {
       ...this.settings,
-      ...managerWakeInStep(limitBehaviourInStep(parsed.data), this.settings),
+      ...managerWakeInStep(limitBehaviourInStep(rest), this.settings),
+      promptOverrides,
     };
     if (keptKeys !== undefined) this.replaceEndpointKeys(keptKeys);
     this.commit({ secrets: keptKeys !== undefined });

@@ -156,6 +156,21 @@ describe('SharedSettingsService', () => {
     expect(() => service.update({ limitBehaviour: 'sometimes' as never })).toThrow(SettingsError);
   });
 
+  it('prompt overrides: a write merges by id, so two surfaces editing different prompts keep both edits', () => {
+    const edit = (text: string) => ({ text, baseHash: 'h', editedAt: 1 });
+    expect(service.current().promptOverrides).toEqual({});
+    service.update({ promptOverrides: { 'goal.judge.core': edit('one') } });
+    service.update({ promptOverrides: { 'note.goal-set': edit('two') } });
+    expect(Object.keys(service.current().promptOverrides).sort()).toEqual([
+      'goal.judge.core',
+      'note.goal-set',
+    ]);
+    // null removes that id and leaves the other; an unrelated write leaves both.
+    service.update({ promptOverrides: { 'goal.judge.core': null } });
+    service.update({ goalGuidance: 'x' });
+    expect(service.current().promptOverrides).toEqual({ 'note.goal-set': edit('two') });
+  });
+
   it('finished chats: off by default, and a mode write keeps the retired sweep pair in step', () => {
     expect(service.current().managerWake).toBe('off');
     expect(service.current().managerWakeIntervalMinutes).toBe(30);

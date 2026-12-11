@@ -84,6 +84,27 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     text: 'You are powered by the model named Sonnet 5.',
     seq: 2,
   },
+  'chat.context': {
+    type: 'chat.context',
+    chatId: 'c1',
+    seq: 3,
+    hash: 'a1b2c3',
+    manifest: {
+      provider: 'claude',
+      capturedAt: 1_700_000_000_000,
+      items: [
+        {
+          id: 'patch.tools-guidance',
+          kind: 'patch_prompt',
+          owner: 'patch',
+          grade: 'exact',
+          label: 'Patch tools guidance',
+          source: 'setting',
+          promptId: 'agent.tools-guidance',
+        },
+      ],
+    },
+  },
   'chat.note': {
     type: 'chat.note',
     chatId: 'c1',
