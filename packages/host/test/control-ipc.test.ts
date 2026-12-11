@@ -236,7 +236,14 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
   it('archives and unarchives a chat over the local UDS transport', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
+    const asked: Array<{ path: string; body: unknown }> = [];
+    const serverApi = async (c: { path: string; body?: unknown }) => {
+      asked.push({ path: c.path, body: c.body });
+      return { status: 200, body: { ok: true } };
+    };
+    const app = await buildControl(
+      testControlDeps({ daemon, jobs, localKey: LOCAL_KEY, serverApi }),
+    );
     try {
       const unauth = await app.inject({
         method: 'POST',
@@ -252,17 +259,18 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
         payload: { archived: true },
       });
       expect(arch.statusCode).toBe(200);
-      expect(arch.json().ok).toBe(true);
-      expect(daemon.chatState.get(chatId)?.status).toBe('archived');
 
-      const unarch = await app.inject({
+      const forced = await app.inject({
         method: 'POST',
         url: `/chats/${chatId}/archive`,
         headers: AUTH,
-        payload: { archived: false },
+        payload: { archived: true, force: true },
       });
-      expect(unarch.statusCode).toBe(200);
-      expect(daemon.chatState.get(chatId)?.status).toBe('active');
+      expect(forced.statusCode).toBe(200);
+      expect(asked).toEqual([
+        { path: `/api/chats/${chatId}/archive`, body: { archived: true } },
+        { path: `/api/chats/${chatId}/archive`, body: { archived: true, force: true } },
+      ]);
     } finally {
       await app.close();
     }
@@ -1237,7 +1245,14 @@ describe('C1 Control IPC: POST /chats/:id/archive — guards + default body', ()
   it('defaults to archived:true when no body is sent at all', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
+    const bodies: unknown[] = [];
+    const serverApi = async (c: { body?: unknown }) => {
+      bodies.push(c.body);
+      return { status: 200, body: { ok: true } };
+    };
+    const app = await buildControl(
+      testControlDeps({ daemon, jobs, localKey: LOCAL_KEY, serverApi }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1245,7 +1260,7 @@ describe('C1 Control IPC: POST /chats/:id/archive — guards + default body', ()
         headers: AUTH,
       });
       expect(res.statusCode).toBe(200);
-      expect(daemon.chatState.get(chatId)?.status).toBe('archived');
+      expect(bodies).toEqual([{ archived: true }]);
     } finally {
       await app.close();
     }

@@ -624,7 +624,10 @@ export const api = {
       body: { hostId, folder },
     }),
   archiveChat: (chatId: string, archived: boolean) =>
-    request<unknown>(`/api/chats/${chatId}/archive`, { method: 'POST', body: { archived } }),
+    request<unknown>(`/api/chats/${chatId}/archive`, {
+      method: 'POST',
+      body: { archived, force: true },
+    }),
   markChatsRead: (ids: string[]) =>
     request<unknown>('/api/chats/read', { method: 'POST', body: { target: { ids } } }),
   pinChat: (chatId: string, pinned: boolean) =>

@@ -49,6 +49,7 @@ import { unknownChatReply } from './unknown-chat.js';
 import { isArchived, readArchived, setArchived } from './artifact-archive.js';
 import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from './chat-lifecycle.js';
 import { authed } from './http/authed.js';
+import { describePending, pendingWork } from './pending-work.js';
 
 /**
  * Does a client-supplied relative path climb out with a `..` SEGMENT? Two dots
@@ -1993,13 +1994,28 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   );
 
   // ---- POST /api/chats/:id/archive ----
-  const ArchiveBody = z.object({ archived: z.boolean() }).strict();
+  const ArchiveBody = z.object({ archived: z.boolean(), force: z.boolean().optional() }).strict();
   app.post(
     '/api/chats/:id/archive',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
       const parsed = ArchiveBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      // A chat waiting on a wake, watch, sub-agent or goal reads as finished from its
+      // last message, and archiving it stops that work: refuse unless the caller
+      // says it means it.
+      const row = deps.chatRegistry.get(req.params.id);
+      if (row && parsed.data.archived && parsed.data.force !== true) {
+        const pending = pendingWork(row);
+        const lines = describePending(pending);
+        if (lines.length > 0) {
+          return reply.code(409).send({
+            error: 'pending_work',
+            message: `chat ${req.params.id} still has ${lines.join('; ')}. Archiving stops it. Resend with force: true to archive anyway.`,
+            pending,
+          });
+        }
       }
       return sendRefusal(
         reply,
