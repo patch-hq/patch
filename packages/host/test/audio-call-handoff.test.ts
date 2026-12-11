@@ -192,6 +192,15 @@ describe('call handoff', () => {
     expect(await s.endOpenCall('c1')).toBe(false);
   });
 
+  test('openCallIdsOn names the app calls open on a chat', async () => {
+    const s = await start(makeCalls());
+    await openCall(s.port, { sessionId: 's1', surfaceId: 'phone', chatId: 'c1', kind: 'mobile' });
+    await openCall(s.port, { sessionId: 's3', surfaceId: 'tablet', chatId: 'c2' });
+    await wait(60);
+    expect(s.openCallIdsOn('c1')).toEqual(['s1']);
+    expect(s.openCallIdsOn('nowhere')).toEqual([]);
+  });
+
   test('without takeOver a second call on the chat leaves the first alone', async () => {
     const calls = makeCalls();
     const s = await start(calls);

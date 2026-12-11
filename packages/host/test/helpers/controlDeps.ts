@@ -47,6 +47,7 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   agentsCanCall: () => true,
   interruptOpenCall: () => false,
   endOpenCall: fn('endOpenCall'),
+  switchOpenCall: fn('switchOpenCall'),
   serverLink: obj('serverLink'),
 };
 

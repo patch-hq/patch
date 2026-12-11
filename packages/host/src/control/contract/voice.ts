@@ -18,6 +18,16 @@ const EndCallBody = z
   })
   .strict();
 
+const SwitchCallBody = z
+  .object({
+    /** The chat to move the call to, by name or id. */
+    chat: z.string().min(1),
+    /** The chat the call is on now; defaults to the calling chat. */
+    chatId: z.string().min(1).optional(),
+    ...caller,
+  })
+  .strict();
+
 const AskHumanBody = z
   .object({
     task: z.string().min(1),
@@ -125,4 +135,16 @@ export const endCall = route({
   path: '/internal/end_call',
   body: EndCallBody,
   result: z.object({ ok: z.boolean(), ended: z.boolean() }),
+});
+
+export const switchCall = route({
+  method: 'POST',
+  path: '/internal/switch_call',
+  body: SwitchCallBody,
+  result: z.object({
+    ok: z.boolean(),
+    moved: z.boolean(),
+    chatId: z.string().optional(),
+    name: z.string().optional(),
+  }),
 });
