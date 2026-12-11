@@ -15,19 +15,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 async function localShell(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    (window as unknown as { patch: unknown }).patch = {
-      overlayTitleBar: false,
-      keepRunning: {
-        get: async () => ({
-          openAtLogin: true,
-          keepAwake: true,
-          holdingAwake: true,
-          canOpenAtLogin: true,
-          chosen: false,
-        }),
-        set: async () => ({}),
-      },
-    };
+    (window as unknown as { patch: unknown }).patch = { overlayTitleBar: false };
   });
 }
 

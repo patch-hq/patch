@@ -197,6 +197,11 @@ export function hostIssues(report: HostReport): HostIssue[] {
   return issues;
 }
 
+/** An issue as one line: what it is, then why. */
+export function issueLine(issue: HostIssue): string {
+  return issue.detail ? `${issue.title}: ${issue.detail}` : issue.title;
+}
+
 /** The hosts whose update is stuck, in the order given. */
 export function stuckHostReports<R extends HostReport>(
   reports: ReadonlyArray<R | null | undefined>,

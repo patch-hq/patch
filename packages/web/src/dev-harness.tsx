@@ -3648,7 +3648,6 @@ usePresenceStore.getState().setHosts([
       hostVersion: '0.0.0-dev',
       updateAvailable: false,
       permissionModeDefault: 'auto',
-      permissionOverrides: 0,
       toolPromptDefaults: { patch_peek: 'Built-in peek description.' },
       defaultModel: 'claude-opus-5',
       runsManager: true,

@@ -169,22 +169,16 @@ export interface PatchDesktopBridge {
    * browser and on shells that predate it.
    */
   /**
-   * spec/05 § Keep running — whether the app opens at login and keeps this
-   * computer awake while plugged in, so a phone can reach the server it runs.
-   * Present only in a shell that runs Patch on this computer itself.
-   */
-  /**
    * Show macOS's own notification permission prompt, once per device. Present
    * only in a Mac shell: nothing else has a prompt to show.
    */
   askNotifications?(): Promise<void>;
   /** Whether macOS has already been asked (the prompt is shown once per device). Mac shell only. */
   notificationsAsked?(): Promise<boolean>;
-  keepRunning?: {
-    get(): Promise<KeepRunningState>;
-    set(
-      patch: Partial<Pick<KeepRunningState, 'openAtLogin' | 'keepAwake'>>,
-    ): Promise<KeepRunningState>;
+  /** spec/05 § Keep running — whether the operating system starts the app at login; what it holds, not a copy. */
+  openAtLogin?: {
+    get(): Promise<OpenAtLoginState>;
+    set(on: boolean): Promise<OpenAtLoginState>;
   };
   localHost?: {
     status(): Promise<{ installed: boolean; hostId: string | null }>;
@@ -344,16 +338,11 @@ export interface DesktopUpdaterState {
   restart?: RestartState;
 }
 
-/** The shell's keep-running choices (spec/05 § Keep running). */
-export interface KeepRunningState {
-  openAtLogin: boolean;
-  keepAwake: boolean;
-  /** Whether the awake hold is in force right now (on mains power). */
-  holdingAwake: boolean;
-  /** False where nothing can start the app at login (a Linux run not from its AppImage). */
-  canOpenAtLogin: boolean;
-  /** False until the person has made these choices; nothing is registered before then. */
-  chosen: boolean;
+/** Whether the OS starts the app at login (spec/05 § Keep running). */
+export interface OpenAtLoginState {
+  /** False where the app cannot register itself, so a switch would do nothing. */
+  available: boolean;
+  enabled: boolean;
 }
 
 export function getDesktopBridge(): PatchDesktopBridge | undefined {

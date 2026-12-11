@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { reportHost, settingsUrl, stubSettingsApi, wsSent } from './settingsHarness.js';
+import { settingsUrl, stubSettingsApi, wsSent } from './settingsHarness.js';
 
 // Real-browser e2e for the DEFAULT permission mode in Settings → Agent (spec/02
 // § Permission mode): a shared setting (spec/01 § Settings), written to the
@@ -31,17 +31,5 @@ test.describe('Settings → Agent → Permission mode', () => {
     await expect(select).toHaveValue('acceptEdits');
     // Nothing went to any one host.
     expect(await wsSent(page)).toEqual([]);
-  });
-
-  test('a host’s own count of chats on their own mode shows on its Hosts page', async ({
-    page,
-  }) => {
-    await stubSettingsApi(page);
-    await page.goto(settingsUrl('hosts'));
-    await expect(page.getByTestId('host-d1-permission-overrides')).toHaveCount(0);
-    await reportHost(page, { permissionOverrides: 3 });
-    await expect(page.getByTestId('host-d1-permission-overrides')).toHaveText(
-      '3 chats on their own mode',
-    );
   });
 });
