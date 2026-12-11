@@ -52,8 +52,11 @@ export function getServerUrl(): string {
 }
 
 export function wsUrl(): string {
-  // Flip http→ws / https→wss. Server WS is at /ws.
-  const base = getServerUrl();
+  return wsUrlOf(getServerUrl());
+}
+
+/** The live socket of the server at `base`: http→ws / https→wss, at /ws. */
+export function wsUrlOf(base: string): string {
   if (base.startsWith('https://')) return `wss://${base.slice('https://'.length)}/ws`;
   if (base.startsWith('http://')) return `ws://${base.slice('http://'.length)}/ws`;
   throw new Error(`Server address has unknown scheme: ${base}`);

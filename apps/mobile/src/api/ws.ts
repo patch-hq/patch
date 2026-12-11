@@ -6,7 +6,7 @@
 // and the account feed, spec/03); a host is never asked. NO FALLBACK on auth —
 // bad/missing JWT throws at hello-time.
 
-import { deviceIdentity } from '../lib/deviceIdentity';
+import { helloFrame, verdictOfClose, verdictOfFrame } from '../lib/hello';
 import { handlePhoneControl } from '../lib/phoneControl';
 import { createSpeechEngineReporter, type SpeechEngineReporter } from '@patch/wire/direct-call';
 import { currentSpeechEngines } from '../lib/directCall';
@@ -19,7 +19,6 @@ import { AppState, type AppStateStatus, type NativeEventSubscription } from 'rea
 import {
   FEED_CATCH_UP_REQUEST_ID,
   FEED_LAST_SCREEN_REQUEST_ID,
-  CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
   compareBuildVersions,
   CLOSE_SERVER_RESTARTING,
@@ -33,7 +32,6 @@ import {
   type WireEvent,
   errorCopy,
   MIN_SERVER_PROTOCOL,
-  WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
 import { lastCommitTiming, useChatStore } from '../stores/chatStore';
@@ -568,20 +566,7 @@ export class PatchWs {
       // server that takes the socket and then drops it (rate limit, overload, a
       // refused hello) would be redialled once a second for ever. It starts
       // over on the server's greeting, `auth.ok`.
-      // Report what this phone is really running (native APK version + the JS
-      // bundle actually executing) so the update panel can spot a phone left
-      // behind — spec/11 § Version reporting.
-      const build = mobileBuildInfo();
-      const hello: WireEvent = {
-        type: 'hello',
-        clientType: 'surface-mobile',
-        clientVersion: build.version,
-        protocol: WIRE_PROTOCOL_VERSION,
-        ...(build.gitSha ? { clientGitSha: build.gitSha } : {}),
-        ...(build.builtAt ? { clientBuiltAt: build.builtAt } : {}),
-        auth: cred,
-        ...deviceIdentity(),
-      };
+      const hello = helloFrame(cred);
       ws.send(JSON.stringify(hello));
       usePresenceStore.getState().setConnection('connected');
       this.clearOutage();
@@ -668,14 +653,12 @@ export class PatchWs {
       // No exit frame comes down a dead socket: end the shells here so none
       // keeps claiming to be live.
       useTerminalStore.getState().interrupt('Connection lost, reconnecting');
-      // 4401 is the hub REFUSING this credential, not a link that dropped
-      // (ws-hub CLOSE_AUTH_FAILED). Retrying cannot fix a refusal — it just
-      // reports "reconnecting" for ever while the server has already said no,
-      // leaving the user to diagnose it. End the session instead.
-      if (ev?.code === CLOSE_AUTH_FAILED) {
-        this.endUnauthenticated(
-          ev.reason && ev.reason.length > 0 ? ev.reason : 'invalid credential',
-        );
+      // A refusal (4401) is not a link that dropped. Retrying cannot fix it —
+      // it just reports "reconnecting" for ever while the server has already
+      // said no, leaving the user to diagnose it. End the session instead.
+      const verdict = verdictOfClose(ev?.code, ev?.reason);
+      if (verdict?.kind === 'refused') {
+        this.endUnauthenticated(verdict.reason);
         return;
       }
       // The server is too old for this app: nothing here can fix that, so say
@@ -907,10 +890,11 @@ export class PatchWs {
       })).report();
       return;
     }
-    if (event.type === 'auth.revoked') {
+    const verdict = verdictOfFrame(event);
+    if (verdict?.kind === 'refused') {
       // The server is telling us the credential is dead, ahead of the close.
       // Same outcome, said sooner.
-      this.endUnauthenticated(event.reason);
+      this.endUnauthenticated(verdict.reason);
       return;
     }
     if (event.type === 'auth.expired') {
