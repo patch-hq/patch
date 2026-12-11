@@ -11,14 +11,6 @@ export async function chooseSidebarView(page: Page, view: SidebarViewOption): Pr
   await page.getByTestId(`sidebar-view-option-${view}`).click();
 }
 
-/** Open the view pop-up and return the put-away entry for `kind` (Hidden, Archived, Snoozed, Deleted, Automations). */
-export async function putAwayEntry(page: Page, kind: string): Promise<Locator> {
-  if (!(await page.getByTestId('sidebar-view-popup').isVisible())) {
-    await page.getByTestId('sidebar-view-trigger').click();
-  }
-  return page.getByTestId(`put-away-${kind}`);
-}
-
 /** Open the list options menu (grouping and sort) and pick one entry. */
 export async function chooseListOption(
   page: Page,

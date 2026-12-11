@@ -475,7 +475,7 @@ export function AppShell(): JSX.Element {
         openRef({ kind: 'newChat' });
         // The page mounts async; focus the folder input once it is in the DOM.
         requestAnimationFrame(() => {
-          const el = document.querySelector<HTMLInputElement>('[data-testid="new-chat-folder"]');
+          const el = document.querySelector<HTMLInputElement>('[data-testid="folder-picker-search"]');
           el?.focus();
           el?.select();
         });

@@ -216,36 +216,47 @@
   margin-bottom: 0;
 }
 
-/* Folder browser */
-.je-browser {
-  border: 1px solid var(--line-soft);
+/* Folder: the host (with several), then a field that opens the shared folder picker */
+.je-folder-row {
+  display: flex;
+  gap: 8px;
+}
+.je-folder-row select {
+  flex: 0 1 180px;
+}
+.je-folder-pill {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  padding: 8px;
-  max-height: 220px;
-  overflow: auto;
-}
-.je-browser ul {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-}
-.je-browser li button {
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 0;
-  padding: 5px 6px;
-  border-radius: var(--radius-sm);
+  padding: 9px 12px;
   font: inherit;
+  color: var(--ink);
+  text-align: left;
   cursor: pointer;
 }
-.je-browser li button:hover {
-  background: var(--bg-soft);
+.je-folder-pill:hover:not(:disabled) {
+  border-color: var(--leaf);
 }
-.je-browser-dir {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
+.je-folder-pill:disabled {
+  cursor: default;
+  color: var(--text-muted);
+}
+.je-folder-name {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.je-folder-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 
 /* Prompt box: toolbar beside the tabs */

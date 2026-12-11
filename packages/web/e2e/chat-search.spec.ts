@@ -124,9 +124,9 @@ test.describe('sidebar chat search', () => {
     await (await searchField(page)).fill('lorem');
     const hits = page.getByTestId('chat-search-hit');
     await expect(hits).toHaveCount(2);
-    // The chat list is gone from the band while searching; the nav stays.
+    // The chat list is gone from the band while searching; lifecycle stays.
     await expect(page.getByTestId('chat-row-chat_bus')).toHaveCount(0);
-    await expect(page.getByTestId('bottom-nav')).toBeVisible();
+    await expect(page.getByTestId('sb-lifecycle')).toBeVisible();
 
     // Hosts are named as the rest of the app names them — the harness's d1
     // reports itself as `dev-host`, which wins over the server's `hetzner`.

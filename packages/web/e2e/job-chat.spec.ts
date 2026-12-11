@@ -1,10 +1,19 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { FOLDER, NEW_JOB, cronJob, editJob, stubEditor } from './support/jobEditor.js';
 
 // What the job's chat is told and where it runs: folder, model, skill, and the
 // chat options behind More options.
 
-const pair = (hostId: string, folder: string): string => JSON.stringify([hostId, folder]);
+/** Choose a host's project from the job's Folder field, through the shared picker. */
+async function pickFolder(page: Page, hostId: string, folder: string): Promise<void> {
+  const host = page.getByTestId('job-spawn-folder-host');
+  if ((await host.count()) > 0 && (await host.inputValue()) !== hostId) {
+    await host.selectOption(hostId);
+  } else {
+    await page.getByTestId('job-spawn-folder').click();
+  }
+  await page.getByTestId(`folder-option-${folder}`).click();
+}
 
 test.describe('folder', () => {
   const hosts = [
@@ -19,32 +28,40 @@ test.describe('folder', () => {
   test('lists real projects and none of patch’s own thread folders', async ({ page }) => {
     await stubEditor(page, { hosts });
     await page.goto(NEW_JOB);
-    const select = page.getByTestId('job-spawn-folder');
+    await page.getByTestId('job-spawn-folder').click();
+    const picker = page.getByTestId('folder-popup');
     for (const folder of ['/home/tom/projects/alpha', '/home/tom/projects/beta', FOLDER]) {
-      await expect(select.locator(`option[value='${pair('d1', folder)}']`)).toHaveCount(1);
+      await expect(picker.getByTestId(`folder-option-${folder}`)).toHaveCount(1);
     }
     for (const folder of [
       '/home/tom/.patch/threads/manager',
       '/home/tom/.patch/threads/speakers',
       '/daemon-home/threads/manager',
     ]) {
-      await expect(select.locator(`option[value='${pair('d1', folder)}']`)).toHaveCount(0);
+      await expect(picker.getByTestId(`folder-option-${folder}`)).toHaveCount(0);
     }
-    await expect(select.locator(`option[value='${pair('d1', '__custom__')}']`)).toHaveCount(1);
+    // Any other folder on the host is a typed path or a browse away.
+    await expect(picker.getByTestId('folder-browse')).toBeVisible();
   });
 
   test('a new job starts in the folder last worked in, as a listed option', async ({ page }) => {
     await stubEditor(page, { hosts });
     await page.goto(NEW_JOB);
-    await expect(page.getByTestId('job-spawn-folder')).toHaveValue(pair('d1', FOLDER));
-    await expect(page.getByTestId('job-spawn-folder-custom')).toHaveCount(0);
+    const field = page.getByTestId('job-spawn-folder');
+    await expect(field).toHaveAttribute('data-host-id', 'd1');
+    await expect(field).toHaveAttribute('data-folder', FOLDER);
   });
 
   test('a custom path is typed and saved with its host', async ({ page }) => {
     const writes = await stubEditor(page, { hosts });
     await page.goto(NEW_JOB);
-    await page.getByTestId('job-spawn-folder').selectOption(pair('d1', '__custom__'));
-    await page.getByTestId('job-spawn-folder-custom').fill('/srv/elsewhere');
+    await page.getByTestId('job-spawn-folder').click();
+    await page.getByTestId('folder-picker-search').fill('/srv/elsewhere');
+    await page.getByTestId('folder-picker-search').press('Enter');
+    await expect(page.getByTestId('job-spawn-folder')).toHaveAttribute(
+      'data-folder',
+      '/srv/elsewhere',
+    );
     await page.getByTestId('job-name').fill('Custom');
     await page.getByTestId('job-spawn-prompt').fill('go');
     await page.getByTestId('job-save').click();
@@ -73,7 +90,7 @@ test.describe('model', () => {
     const model = page.getByTestId('job-spawn-model');
     await expect(model).toHaveValue('');
     await expect(model.locator('option[value=""]')).toHaveText('Job default (Opus 5)');
-    await page.getByTestId('job-spawn-folder').selectOption(pair('d1', '/home/tom/alpha'));
+    await pickFolder(page, 'd1', '/home/tom/alpha');
     await expect(model.locator('option[value="claude-haiku-4-5"]')).toHaveCount(1);
   });
 
@@ -81,9 +98,9 @@ test.describe('model', () => {
     await stubEditor(page, { hosts, models });
     await page.goto(NEW_JOB);
     const model = page.getByTestId('job-spawn-model');
-    await page.getByTestId('job-spawn-folder').selectOption(pair('d1', '/home/tom/alpha'));
+    await pickFolder(page, 'd1', '/home/tom/alpha');
     await expect(model.locator('option[value="claude-opus-5"]')).toHaveCount(1);
-    await page.getByTestId('job-spawn-folder').selectOption(pair('d2', '/home/tom/beta'));
+    await pickFolder(page, 'd2', '/home/tom/beta');
     await expect(model.locator('option[value="claude-sonnet-4-6"]')).toHaveCount(1);
     await expect(model.locator('option[value="claude-opus-5"]')).toHaveCount(0);
   });

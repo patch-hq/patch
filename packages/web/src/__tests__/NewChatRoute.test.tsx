@@ -120,7 +120,7 @@ function openFolderPicker(): void {
 /** Type a path into the open picker's field and press Enter: the picker takes it and closes. */
 function typeFolderPath(
   value: string,
-  input: HTMLElement = screen.getByTestId('new-chat-folder'),
+  input: HTMLElement = screen.getByTestId('folder-picker-search'),
 ): void {
   fireEvent.change(input, { target: { value } });
   fireEvent.keyDown(input, { key: 'Enter' });
@@ -194,7 +194,7 @@ describe('/chats/new', () => {
     expect(screen.queryByTestId('new-chat-folder-pill')).toBeNull();
     expect(screen.getByTestId('composer-input')).toBeInTheDocument();
     openFolderPicker();
-    expect(screen.getByTestId('new-chat-folder')).toBeInTheDocument();
+    expect(screen.getByTestId('folder-picker-search')).toBeInTheDocument();
   });
 
   // spec/14 §8 § New-chat setup row: before the first message the project
@@ -338,7 +338,7 @@ describe('/chats/new', () => {
     expect(screen.getByTestId('new-chat-folder-pill')).toHaveTextContent('More');
     // The search box opens empty: it searches, it does not hold the choice.
     openFolderPicker();
-    expect((screen.getByTestId('new-chat-folder') as HTMLInputElement).value).toBe('');
+    expect((screen.getByTestId('folder-picker-search') as HTMLInputElement).value).toBe('');
   });
 
   it('a chosen folder past the chips joins the row as a pressed chip, named and without a tooltip', () => {
@@ -894,7 +894,7 @@ describe('/chats/new', () => {
     renderPicker();
     openFolderPicker();
     await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
-    const input = screen.getByTestId('new-chat-folder');
+    const input = screen.getByTestId('folder-picker-search');
     fireEvent.change(input, { target: { value: 'nothing-like-it' } });
     expect(screen.getByTestId('folder-recent-nomatch')).toHaveTextContent('No matching projects');
     fireEvent.change(input, { target: { value: 'PORT' } });
@@ -909,7 +909,7 @@ describe('/chats/new', () => {
     openFolderPicker();
     await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
     const popup = screen.getByTestId('folder-popup');
-    const input = screen.getByTestId('new-chat-folder');
+    const input = screen.getByTestId('folder-picker-search');
     expect(popup.firstElementChild).toBe(input);
 
     fireEvent.change(input, { target: { value: 'zzz-nothing' } });
@@ -2095,7 +2095,7 @@ describe('/chats/new', () => {
     }) as unknown as typeof fetch);
     renderPicker();
     openFolderPicker();
-    fireEvent.change(await screen.findByTestId('new-chat-folder'), {
+    fireEvent.change(await screen.findByTestId('folder-picker-search'), {
       target: { value: '/home/tom/my-first-patch' },
     });
     const create = await screen.findByTestId('folder-create');
@@ -3004,7 +3004,7 @@ describe('/chats/new', () => {
   it('pressing Enter in the ad-hoc path input closes the picker without submitting', () => {
     renderPicker();
     openFolderPicker();
-    const input = screen.getByTestId('new-chat-folder');
+    const input = screen.getByTestId('folder-picker-search');
     fireEvent.change(input, { target: { value: '/tmp/typed' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(screen.queryByTestId('folder-popup')).not.toBeInTheDocument();
@@ -3025,7 +3025,7 @@ describe('/chats/new', () => {
     openFolderPicker();
 
     // The daemon-backed tree and the type-a-path field are both present…
-    expect(screen.getByTestId('new-chat-folder')).toBeInTheDocument();
+    expect(screen.getByTestId('folder-picker-search')).toBeInTheDocument();
     await openBrowse();
     expect(await screen.findByTestId('folder-browser-entry-portfolio')).toBeInTheDocument();
     // …and there is no native Browse affordance at all.

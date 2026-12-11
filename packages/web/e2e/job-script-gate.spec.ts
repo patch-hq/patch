@@ -108,7 +108,8 @@ test.describe('gated job — the decision and the work are separate', () => {
     await page.getByTestId('job-more-toggle').click();
 
     await expect(page.getByTestId('job-gate-on')).toBeChecked();
-    await expect(page.getByTestId('job-gate-folder')).toHaveValue(JSON.stringify(['d1', FOLDER]));
+    await expect(page.getByTestId('job-gate-folder')).toHaveAttribute('data-host-id', 'd1');
+    await expect(page.getByTestId('job-gate-folder')).toHaveAttribute('data-folder', FOLDER);
     await expect(page.getByTestId('job-gate-timeout')).toHaveValue('120000');
     const editor = page.getByTestId('job-gate-editor');
     await expect(editor.locator('.monaco-editor')).toBeVisible({ timeout: 20_000 });
@@ -140,8 +141,14 @@ test.describe('gated job — the decision and the work are separate', () => {
     await page.locator(GATE_SWITCH).click();
     const editor = page.getByTestId('job-gate-editor');
     await expect(editor.locator('.monaco-editor')).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId('job-gate-folder')).toHaveValue(
-      await page.getByTestId('job-spawn-folder').inputValue(),
+    const spawn = page.getByTestId('job-spawn-folder');
+    await expect(page.getByTestId('job-gate-folder')).toHaveAttribute(
+      'data-folder',
+      (await spawn.getAttribute('data-folder')) ?? '',
+    );
+    await expect(page.getByTestId('job-gate-folder')).toHaveAttribute(
+      'data-host-id',
+      (await spawn.getAttribute('data-host-id')) ?? '',
     );
     await editor.locator('.view-lines').click();
     await page.keyboard.type('test -s queue || exit 1');

@@ -1,12 +1,6 @@
 import { usePreferencesStore } from '../../../stores/preferencesStore.js';
 import { isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 
-/** Sentinel folder for the per-host "Custom path…" option. */
-export const CUSTOM_FOLDER = '__custom__';
-
-/** Sentinel folder for the per-host "Browse…" option. */
-export const BROWSE_FOLDER = '__browse__';
-
 /** Sentinel group value for the Group picker's "New group…" option. */
 export const NEW_GROUP = '__new_group__';
 
@@ -28,29 +22,6 @@ export interface FolderGroup {
 }
 
 /**
- * Encode a (host, folder) choice into one `<option value>`. The pair is the
- * unit the action stores (spec/08 § Action), so the option has to carry both —
- * a bare path cannot say which host it is on.
- */
-export function folderChoiceValue(hostId: string, folder: string): string {
-  return JSON.stringify([hostId, folder]);
-}
-
-export function parseFolderChoice(value: string): { hostId: string; folder: string } | null {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    if (!Array.isArray(parsed) || parsed.length !== 2) return null;
-    const [hostId, folder] = parsed as [unknown, unknown];
-    if (typeof hostId !== 'string' || typeof folder !== 'string') return null;
-    if (hostId === '' || folder === '') return null;
-    return { hostId, folder };
-  } catch {
-    // The only non-encoded option is the disabled "Select…" placeholder.
-    return null;
-  }
-}
-
-/**
  * The picker's host-grouped options: per host, that host's own published
  * folder registry (its configured roots first, then folders it has recently
  * been used in), then folders seen in existing chats ON THAT HOST
@@ -64,9 +35,9 @@ export function parseFolderChoice(value: string): { hostId: string; folder: stri
  * projects to aim a job at. Roots are user designations and are never filtered,
  * so a root deliberately placed in scratch still shows.
  *
- * A host whose every folder is filtered out KEEPS its (now empty) group — the
- * group's `Custom path…` option is the only way to aim a job at a host patch
- * has no project history on.
+ * A host whose every folder is filtered out KEEPS its (now empty) group — a
+ * typed path in the picker is the only way to aim a job at a host patch has
+ * no project history on.
  */
 export function buildFolderGroups(input: {
   registry: Array<{ hostId: string; roots: string[]; recent: string[] }>;
@@ -88,8 +59,8 @@ export function buildFolderGroups(input: {
   }
   for (const c of input.chats) {
     // The host is registered either way — a host you only ever ran a
-    // special thread on is still a host you can aim a job at, via its
-    // Custom path… option. Only the FOLDER is withheld.
+    // special thread on is still a host you can aim a job at, via a
+    // typed path in the folder picker. Only the FOLDER is withheld.
     const offerable = !isReservedSpecialThread(c.chatId) && !isJunkFolder(c.folder);
     add(c.hostId, offerable ? c.folder : undefined);
   }

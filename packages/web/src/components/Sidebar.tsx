@@ -1,5 +1,5 @@
 // Sidebar — the left rail (spec/14 ## Sidebar): brand row, then either the
-// regular body (new chat, Manager, list, nav) or the batch
+// regular body (new chat, Manager, list, cold-storage icons, nav) or the batch
 // view that replaces it.
 
 import { useRef, type JSX } from 'react';

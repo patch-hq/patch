@@ -126,7 +126,7 @@ describe('buildFolderGroups — excludes patch’s own thread folders', () => {
   });
 
   it('keeps a host group with no offerable folder at all', () => {
-    // The group still has to exist — its Custom path… option is the only way
+    // The group still has to exist — a typed path in the picker is the only way
     // to aim a job at a host patch has never been used on.
     const groups = buildFolderGroups({
       registry: [{ hostId: 'd1', roots: [], recent: [] }],

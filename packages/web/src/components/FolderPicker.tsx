@@ -12,34 +12,40 @@ import {
   splitPathQuery,
   trimPathQuery,
 } from '@patch/wire';
-import { api, ApiError } from '../../api/rest.js';
-import { isPlainEnter } from '../../lib/submitChord.js';
-import { useUiStore } from '../../stores/uiStore.js';
+import { api, ApiError } from '../api/rest.js';
+import { isPlainEnter } from '../lib/submitChord.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { BrowseError, isBrowsableFolder, isStillOpening } from './BrowseError.js';
-import type { FolderChoice } from './useFolderChoice.js';
 
-interface FolderPopupProps {
-  choice: FolderChoice;
+interface FolderPickerProps {
+  /** The host whose folders are listed, typed and browsed; null when none can be used. */
+  hostId: string | null;
+  /** The host's projects, in the order to list them. */
+  projects: readonly string[];
+  /** The folder chosen now, ticked in the list. */
+  selected: string;
   /** Take a folder from the list, the browser or a freshly created one, and close. */
   onChoose: (path: string) => void;
   onClose: () => void;
-  /** The search box's opening text: empty, or a typed path a send was refused for. */
+  /** The search box's opening text: empty, or a typed path the host was found to lack. */
   initialQuery?: string;
 }
 
 /**
- * The folder picker (spec/14 § New-chat setup row → folder picker): one search
+ * The folder picker (spec/14 § New-chat setup row → folder picker), used
+ * wherever a folder on a host is chosen: one search
  * box over ONE list. The list is the host's projects; text that starts with `/`
  * or `~` turns it into that directory's subfolders; Browse folders… turns it
  * into the host's directory tree. Only one of the three shows at a time.
  */
-export function FolderPopup({
-  choice,
+export function FolderPicker({
+  hostId: pickerHostId,
+  projects,
+  selected,
   onChoose,
   onClose,
   initialQuery = '',
-}: FolderPopupProps): JSX.Element {
-  const { pickerHostId } = choice;
+}: FolderPickerProps): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
   const queryClient = useQueryClient();
   const [query, setQuery] = useState(initialQuery);
@@ -50,8 +56,8 @@ export function FolderPopup({
 
   // ---- the project list ----
   const shown = useMemo(
-    () => choice.folderOptions.filter((f) => folderMatches(f, pathMode ? '' : query)),
-    [choice.folderOptions, query, pathMode],
+    () => projects.filter((f) => folderMatches(f, pathMode ? '' : query)),
+    [projects, query, pathMode],
   );
 
   // ---- path mode: list the typed directory, check the typed path ----
@@ -261,7 +267,7 @@ export function FolderPopup({
       <input
         type="text"
         className="folder-input"
-        data-testid="new-chat-folder"
+        data-testid="folder-picker-search"
         placeholder="Search or type a path"
         aria-label="Search projects or type a path"
         autoFocus
@@ -315,7 +321,7 @@ export function FolderPopup({
           </>
         ) : (
           <>
-            {choice.folderOptions.length === 0 ? (
+            {projects.length === 0 ? (
               <p className="folder-popup-empty" data-testid="folder-recent-empty">
                 No recent projects
               </p>
@@ -325,7 +331,7 @@ export function FolderPopup({
               </p>
             ) : (
               shown.map((f) => {
-                const on = f === choice.folder;
+                const on = f === selected;
                 return (
                   <button
                     key={f}
