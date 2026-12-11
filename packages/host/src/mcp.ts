@@ -475,11 +475,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ message, in: inDelay, at, notAfter }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, message };
-      if (inDelay !== undefined) body['in'] = inDelay;
-      if (at !== undefined) body['at'] = at;
-      if (notAfter !== undefined) body['notAfter'] = notAfter;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/wake', body });
+      const body = definedOnly({ chatId: callerChatId, message, in: inDelay, at, notAfter });
+      const res = await call(contract.wake, { body });
       return toolResult(res);
     },
   );
@@ -499,11 +496,15 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ message, every, startIn, startAt, notAfter }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, message, every };
-      if (startIn !== undefined) body['in'] = startIn;
-      if (startAt !== undefined) body['at'] = startAt;
-      if (notAfter !== undefined) body['notAfter'] = notAfter;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/wake', body });
+      const body = definedOnly({
+        chatId: callerChatId,
+        message,
+        every,
+        in: startIn,
+        at: startAt,
+        notAfter,
+      });
+      const res = await call(contract.wake, { body });
       return toolResult(res);
     },
   );
@@ -512,8 +513,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   // The same server-held store the voice's timer tools use; Patch counts down,
   // shows it and rings it on the user's devices. Refusals come back as the
   // tool's error with the reason ("no timer matches pasta").
-  const timerCall = async (req: Record<string, unknown>) =>
-    toolResult(await uds<unknown>({ method: 'POST', path: '/internal/timers', body: req }));
+  const timerCall = async (body: RouteInput<typeof contract.timers>['body']) =>
+    toolResult(await call(contract.timers, { body }));
   const TIMER_WHICH =
     'Which timer: its label or id (from patch_list_timers). Empty when there is only one.';
   server.registerTool(
@@ -852,11 +853,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/wake/status',
-        body: { chatId: callerChatId },
-      });
+      const res = await call(contract.wakeStatus, { body: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -870,11 +867,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/wake/cancel',
-        body: { chatId: callerChatId },
-      });
+      const res = await call(contract.wakeCancel, { body: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -1076,17 +1069,17 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       rerunOnReboot,
       cwd,
     }) => {
-      const body: Record<string, unknown> = {
+      const body = definedOnly({
         chatId: callerChatId,
         command,
         description,
         timeoutSec,
-        ...(checkInMinutes !== undefined ? { checkInSec: checkInMinutes * 60 } : {}),
-        ...(wakeOnMatch !== undefined ? { wakeOnMatch } : {}),
-        ...(rerunOnReboot !== undefined ? { rerunOnReboot } : {}),
-      };
-      if (cwd !== undefined) body['cwd'] = cwd;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/watch', body });
+        checkInSec: checkInMinutes === undefined ? undefined : checkInMinutes * 60,
+        wakeOnMatch,
+        rerunOnReboot,
+        cwd,
+      });
+      const res = await call(contract.watch, { body });
       return toolResult(res);
     },
   );
@@ -1102,11 +1095,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const params = new URLSearchParams({ chatId: callerChatId });
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/watch?${params.toString()}`,
-      });
+      const res = await call(contract.watchList, { query: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -1124,11 +1113,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ taskId, tail }) => {
-      const params = new URLSearchParams({ chatId: callerChatId });
-      if (tail !== undefined) params.set('tail', String(tail));
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/watch/${encodeURIComponent(taskId)}/output?${params.toString()}`,
+      const res = await call(contract.watchOutput, {
+        params: { taskId },
+        query: definedOnly({ chatId: callerChatId, tail: tail?.toString() }),
       });
       return toolResult(res);
     },
@@ -1144,9 +1131,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { taskId: z.string().min(1).describe('The taskId returned by patch_watch.') },
     },
     async ({ taskId }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: `/internal/watch/${encodeURIComponent(taskId)}/stop`,
+      const res = await call(contract.watchStop, {
+        params: { taskId },
         body: { chatId: callerChatId },
       });
       return toolResult(res);
