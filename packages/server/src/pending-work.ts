@@ -3,28 +3,12 @@
 // place that decides a chat is "waiting" rather than finished, so the chat
 // lists, `patch_peek` and the archive route cannot disagree.
 
-import {
-  GOAL_PHASE_LABEL,
-  goalSetOpen,
-  goalTitle,
-  type GoalPhase,
-  type PendingWake,
-} from '@patch/wire';
+import { GOAL_PHASE_LABEL, goalSetOpen, goalTitle, type ChatInFlight } from '@patch/wire';
 import type { ChatSummary } from './chat-registry.js';
-
-export interface PendingWork {
-  wake: PendingWake | null;
-  /** The open goal set: the goal being worked on and the phase the set is in. */
-  goal: { title: string; phase: GoalPhase } | null;
-  /** Running `patch_watch` tasks; `null` when the host does not report them. */
-  watches: number | null;
-  /** Running `patch_delegate` sub-agents; `null` when the host does not report them. */
-  agents: number | null;
-}
 
 export function pendingWork(
   row: Pick<ChatSummary, 'pendingWake' | 'goalSet' | 'backgroundTasks' | 'runningAgents'>,
-): PendingWork {
+): ChatInFlight {
   const { backgroundTasks, runningAgents } = row;
   return {
     wake: row.pendingWake,
@@ -44,7 +28,7 @@ export function pendingWork(
 }
 
 /** One line per thing still pending, empty when the chat has nothing in flight. */
-export function describePending(p: PendingWork): string[] {
+export function describePending(p: ChatInFlight): string[] {
   const lines: string[] = [];
   if (p.wake) {
     lines.push(

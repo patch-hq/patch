@@ -139,6 +139,7 @@ export function peekChat(
     statusSummary: row.statusSummary,
     statusItems: row.statusItems,
     goalSet: row.goalSet,
+    inFlight: pendingWork(row),
     todos: row.todos,
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,

@@ -91,7 +91,7 @@ import {
   MeetingWriteup,
 } from './meeting.js';
 import { SnoozeRecord } from './snooze.js';
-import { GoalSetInput, GoalSetView, GoalTriggerKind, ReminderEvery } from './goals.js';
+import { GoalPhase, GoalSetInput, GoalSetView, GoalTriggerKind, ReminderEvery } from './goals.js';
 import {
   CLOUD_STT_ENGINES,
   CLOUD_TTS_ENGINES,
@@ -362,6 +362,22 @@ export const PendingWake = z
   })
   .strict();
 export type PendingWake = z.infer<typeof PendingWake>;
+
+/**
+ * What a chat still has pending, as a listing or a peek shows it: a chat with any
+ * of these is waiting, not finished. `watches` and `agents` are `null` when the
+ * host does not report them, which is not zero.
+ */
+export const ChatInFlight = z
+  .object({
+    wake: PendingWake.nullable(),
+    /** The open goal set: the goal being worked on and the phase the set is in. */
+    goal: z.object({ title: z.string(), phase: GoalPhase }).strict().nullable(),
+    watches: z.number().int().nonnegative().nullable(),
+    agents: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export type ChatInFlight = z.infer<typeof ChatInFlight>;
 
 /**
  * Sentinel `seq` for an out-of-band `chat.error` — one emitted by the host
@@ -7554,6 +7570,8 @@ export const PatchListChatsResponseEvent = z
           pinnedAt: z.number().nullable().optional(),
           lastUpdated: z.number().optional(),
           statusSummary: z.string().nullable().optional(),
+          /** What the chat still has pending: a listing never calls a chat finished that is waiting. */
+          inFlight: ChatInFlight.optional(),
         })
         .strict(),
     ),
