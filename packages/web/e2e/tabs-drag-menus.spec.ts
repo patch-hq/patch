@@ -101,7 +101,9 @@ test.describe('menus', () => {
       'Close other tabs',
     ]);
     await page.getByRole('menuitem', { name: 'Close other tabs' }).click();
-    await expect(tabs(page)).toHaveCount(1);
+    // The subject tab is permanent: it stays beside the tab the menu was opened on.
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(tabNamed(page, 'Pads')).toHaveCount(1);
   });
 
   test('the + menu is searchable and groups this chat’s things and pages', async ({ page }) => {

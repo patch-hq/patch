@@ -252,6 +252,9 @@ export function useComposerInput({
       return;
     if (autoFocusedRef.current) return;
     if (focusIsClaimed()) return;
+    // A composer that mounts late in a group the user has since left must not pull focus back.
+    const group = inputRef.current?.closest('.group-view');
+    if (group && group.getAttribute('data-focused') !== 'true') return;
     inputRef.current?.focus();
     autoFocusedRef.current = true;
   }, [autoFocus, offline]);
