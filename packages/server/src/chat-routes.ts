@@ -506,7 +506,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       if (!summary) {
         return sendUnknownChat(reply, req.params.id);
       }
-      return reply.code(200).send(summary);
+      return reply.code(200).send(deps.chatRegistry.withReadSeq(summary));
     }),
   );
 

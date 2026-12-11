@@ -1199,6 +1199,7 @@
     "chat.state:pinnedAt": {"kind":"number","optional":true,"nullable":true},
     "chat.state:preferredAccountId": {"kind":"string","optional":true,"nullable":true},
     "chat.state:preview": {"kind":"string","optional":true,"nullable":true},
+    "chat.state:readSeq": {"kind":"number","optional":true},
     "chat.state:reminder": {"kind":"string","optional":true,"nullable":true},
     "chat.state:reminderEvery": {"kind":"object","optional":true,"nullable":true},
     "chat.state:reminderEvery.n": {"kind":"number"},
