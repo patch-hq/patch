@@ -295,6 +295,7 @@ export * from './voice-profiles.js';
 export * from './question-expired-prompt.js';
 export * from './meeting-prompts.js';
 export * from './goal-prompt.js';
+export * from './prompts/index.js';
 export * from './watch-check-in-prompt.js';
 export { WireDecodeError } from './errors.js';
 
