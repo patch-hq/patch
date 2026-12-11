@@ -1,5 +1,8 @@
 // The ⋯ menu (spec/15 ## Chats tab § Lifecycle menu): desktop's lifecycle row as five
 // tiles under the header. Tapping one opens that screen; tapping outside closes.
+// Each tile is as wide as its label and they share what is left, so `Automations`
+// fits at full size on a 412dp phone, where five equal tiles would cut it; a
+// label that still does not fit (a large font scale) shrinks rather than truncates.
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -57,17 +60,28 @@ export function LifecycleMenu({ onClose }: { onClose: () => void }): React.React
                 router.push(`/lifecycle/${kind}` as Href);
               }}
               style={{
-                flex: 1,
-                aspectRatio: 1,
+                flexGrow: 1,
+                flexShrink: 1,
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: space.sm,
+                paddingVertical: space.md,
+                paddingHorizontal: space.xs,
                 borderRadius: radii.md,
                 backgroundColor: colors.paperRaised,
               }}
             >
               <Icon size={22} color={colors.ink2} />
-              <Text numberOfLines={1} style={{ ...typography.meta, color: colors.ink3 }}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{
+                  ...typography.meta,
+                  color: colors.ink3,
+                  alignSelf: 'stretch',
+                  textAlign: 'center',
+                }}
+              >
                 {title}
               </Text>
             </Pressable>
