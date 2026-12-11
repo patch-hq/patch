@@ -34,7 +34,6 @@ import {
   type FormState,
 } from './job/jobForm.js';
 import { mostRecentPair, timeZoneOptions } from './job/pickers.js';
-import { JobQueuePanel, RecentRunsPanel } from './job/RunHistory.js';
 import { TriggerSection } from './job/TriggerSection.js';
 
 interface JobEditorProps {
@@ -46,7 +45,7 @@ interface JobEditorProps {
   tabId: string;
 }
 
-export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Element {
+export function JobEditorRoute({ jobId, tabId }: JobEditorProps): JSX.Element {
   const isNew = jobId === 'new';
   const pushError = useUiStore((s) => s.pushError);
   const qc = useQueryClient();
@@ -356,10 +355,6 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
           ) : null}
         </div>
       </form>
-      {!isNew && job && (job.concurrency !== undefined || job.queueing?.mode === 'queue') ? (
-        <JobQueuePanel job={job} />
-      ) : null}
-      {!isNew && job ? <RecentRunsPanel job={job} linkedRun={run} /> : null}
     </main>
   );
 }

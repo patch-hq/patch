@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jobDot } from '../model/status.js';
+import { jobDot, runDot } from '../model/status.js';
 
 const on = { enabled: true };
 
@@ -31,5 +31,15 @@ describe('jobDot', () => {
       state: 'ok',
       tooltip: 'Last fire was filtered out',
     });
+  });
+});
+
+describe('runDot', () => {
+  it('names each past fire by outcome', () => {
+    expect(runDot('ok')).toEqual({ state: 'ok', tooltip: 'Succeeded' });
+    expect(runDot('gate-error').state).toBe('failed');
+    expect(runDot('dispatch-error').tooltip).toBe('Failed (dispatch-error)');
+    expect(runDot('gate-held').state).toBe('held');
+    expect(runDot('filter-rejected').tooltip).toBe('Rejected by its filter');
   });
 });

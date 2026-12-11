@@ -148,7 +148,6 @@ const SHADOWED_BASELINE: Record<string, number> = {
   '--paper': 3,
   '--bg-1': 2,
   '--bg-hover': 1,
-  '--bg-soft': 1,
   '--bg-2': 1,
   '--space-sm': 1,
   '--radius-md': 1,
