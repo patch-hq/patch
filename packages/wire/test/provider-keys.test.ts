@@ -7,6 +7,7 @@ import {
   accountKeyIds,
   providerKeyInfo,
   providerKeyLine,
+  providerKeyStatus,
 } from '../src/index.js';
 
 describe('provider key catalogue', () => {
@@ -90,5 +91,15 @@ describe('the status line of a key', () => {
     ],
   ] as const)('%j reads %s', (entry, line) => {
     expect(providerKeyLine(entry)).toBe(line);
+  });
+
+  it('gives the tone with the line: green only when working, a problem for any fault', () => {
+    const tone = (entry: Parameters<typeof providerKeyStatus>[0]) => providerKeyStatus(entry).tone;
+    expect(tone({ set: false })).toBe('neutral');
+    expect(tone({ set: true })).toBe('neutral');
+    expect(tone({ set: true, check: { status: 'ok', checkedAt: at } })).toBe('ok');
+    for (const status of ['limited', 'rejected', 'unreachable'] as const) {
+      expect(tone({ set: true, check: { status, checkedAt: at } })).toBe('problem');
+    }
   });
 });

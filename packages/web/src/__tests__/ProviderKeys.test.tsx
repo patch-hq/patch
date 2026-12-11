@@ -74,10 +74,10 @@ describe('Settings → Connected services', () => {
     loadShared({ secrets: KEYS });
     renderSection();
     const gemini = screen.getByTestId('provider-key-gemini');
-    expect(gemini.querySelector('.set-dot:not(.off)')).not.toBeNull();
+    expect(gemini.querySelector('.set-dot.neutral')).not.toBeNull(); // set, not yet checked
     expect(gemini).not.toHaveTextContent('GEMINI_API_KEY');
     const openai = screen.getByTestId('provider-key-openai');
-    expect(openai.querySelector('.set-dot.off')).not.toBeNull();
+    expect(openai.querySelector('.set-dot.neutral')).not.toBeNull();
     expect(screen.getByTestId('provider-key-openai-edit').className).toContain('primary');
     expect(screen.getByTestId('provider-key-gemini-edit').className).not.toContain('primary');
   });
@@ -142,6 +142,10 @@ describe('Settings → Connected services', () => {
     expect(line('groq')).toHaveClass('set-sub-error');
     expect(line('deepgram')).toHaveTextContent("Couldn't check the key. Try again later.");
     expect(line('openai')).toHaveTextContent('Checking…');
+    const dot = (id: string) => screen.getByTestId(`provider-key-${id}`).querySelector('.set-dot');
+    expect(dot('gemini')).toHaveClass('ok');
+    for (const id of ['elevenlabs', 'groq', 'deepgram']) expect(dot(id)).toHaveClass('problem');
+    expect(dot('openai')).toHaveClass('neutral');
   });
 
   it('asks for a workspace when an organisation-level Anthropic key needs one, and saves it', async () => {

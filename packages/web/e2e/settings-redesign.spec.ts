@@ -533,7 +533,7 @@ test.describe('Settings — behaviour', () => {
     expect(mem.height).toBeGreaterThan(520);
   });
 
-  test('Tools: a remote server’s token is saved on its own, write-only, by address', async ({
+  test('Tools: a remote server’s token is a field of its form, saved with it, write-only, by address', async ({
     page,
   }) => {
     const url = 'https://ha.example.com/api/mcp';
@@ -546,20 +546,21 @@ test.describe('Settings — behaviour', () => {
     await page.getByTestId('mcp-add').click();
     await page.getByTestId('mcp-editor-name').fill('home');
     await page.getByTestId('mcp-editor-transport').selectOption('url');
-    await expect(page.getByTestId('mcp-token-edit')).toBeDisabled();
+    await expect(page.getByTestId('mcp-token-input')).toBeDisabled();
     await page.getByTestId('mcp-editor-url').fill(url);
-    await expect(page.getByTestId('mcp-token-status')).toHaveText('Not set');
 
-    await page.getByTestId('mcp-token-edit').click();
     const input = page.getByTestId('mcp-token-input');
     await expect(input).toHaveAttribute('type', 'password');
     await input.fill('tok-123');
-    await page.getByTestId('mcp-token-save').click();
+    await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(1);
+    await page.getByTestId('mcp-editor-save').click();
 
-    await expect(page.getByTestId('mcp-token-status')).toHaveText('Set');
-    expect(server.writes).toEqual([
-      { method: 'PUT', path: '/api/mcp-token', body: { url, value: 'tok-123' } },
-    ]);
+    await expect(page.getByTestId('mcp-editor')).toHaveCount(0);
+    expect(server.writes[0]).toEqual({
+      method: 'PUT',
+      path: '/api/mcp-token',
+      body: { url, value: 'tok-123' },
+    });
     expect(await page.content()).not.toContain('tok-123');
   });
 

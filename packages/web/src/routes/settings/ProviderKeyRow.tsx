@@ -5,7 +5,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import {
   providerKeyInfo,
-  providerKeyLine,
+  providerKeyStatus,
   voiceLimitStatus,
   type HostVoiceLimit,
   type ProviderKeyId,
@@ -26,6 +26,7 @@ export function ProviderKeyRow(props: {
   const { entry: k, limit, reachable } = props;
   const { label } = providerKeyInfo(k.id);
   const row = `provider-key-${k.id}`;
+  const status = providerKeyStatus(k);
   const [editing, setEditing] = useState<'key' | 'workspace' | null>(null);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -62,15 +63,15 @@ export function ProviderKeyRow(props: {
       <div className="set-row-head wrap">
         <div className="set-row-text">
           <span className="set-row-title">
-            <span className={`set-dot${k.set ? '' : ' off'}`} aria-hidden />
+            <span className={`set-dot ${status.tone}`} aria-hidden />
             {label}
           </span>
           <span
-            className={`set-sub${k.set && k.check?.status !== 'ok' && k.check ? ' set-sub-error' : ''}`}
+            className={`set-sub${status.tone === 'problem' ? ' set-sub-error' : ''}`}
             data-testid={`${row}-status`}
             data-check={k.check?.status}
           >
-            {providerKeyLine(k)}
+            {status.line}
           </span>
           {limit !== undefined ? (
             <span className="set-sub set-sub-error" data-testid={`${row}-limit`}>

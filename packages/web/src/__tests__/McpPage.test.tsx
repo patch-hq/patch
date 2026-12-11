@@ -375,7 +375,7 @@ describe('Settings → Tools: tools for the voice', () => {
     });
   });
 
-  it('adds a remote server by address, and saves its token on its own, write-only', async () => {
+  it('adds a remote server by address; its token is a field of the form, saved with it, write-only', async () => {
     reportHome();
     const saveToken = vi.spyOn(api, 'setMcpToken').mockResolvedValue(
       sharedState({
@@ -387,22 +387,38 @@ describe('Settings → Tools: tools for the voice', () => {
     fireEvent.click(screen.getByTestId('mcp-add'));
     fill('mcp-editor-name', 'todoist');
     fireEvent.change(screen.getByTestId('mcp-editor-transport'), { target: { value: 'url' } });
-    expect(screen.getByTestId('mcp-token-edit')).toBeDisabled();
+    expect(screen.getByTestId('mcp-token-input')).toBeDisabled();
     fill('mcp-editor-url', 'http://t.local/mcp');
-    expect(screen.getByTestId('mcp-token-status')).toHaveTextContent('Not set');
-    fireEvent.click(screen.getByTestId('mcp-token-edit'));
     expect(screen.getByTestId('mcp-token-input')).toHaveAttribute('type', 'password');
     fill('mcp-token-input', ' ha-123 ');
-    fireEvent.click(screen.getByTestId('mcp-token-save'));
-    await waitFor(() => expect(saveToken).toHaveBeenCalledWith('http://t.local/mcp', 'ha-123'));
-    await waitFor(() => expect(screen.getByTestId('mcp-token-status')).toHaveTextContent('Set'));
+    expect(saveToken).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
-    expect(patch).toHaveBeenCalledWith('tools', {
-      harnessMcpServers: [
-        HOME,
-        { name: 'todoist', url: 'http://t.local/mcp', enabled: true, voice: true, voiceOff: [] },
-      ],
+    await waitFor(() => expect(saveToken).toHaveBeenCalledWith('http://t.local/mcp', 'ha-123'));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith('tools', {
+        harnessMcpServers: [
+          HOME,
+          { name: 'todoist', url: 'http://t.local/mcp', enabled: true, voice: true, voiceOff: [] },
+        ],
+      }),
+    );
+  });
+
+  it('saving with the token field empty leaves the held token alone', async () => {
+    reportHome();
+    usePreferencesStore.setState({
+      shared: { secrets: { mcpTokens: [HOME.url] } } as unknown as NonNullable<
+        ReturnType<typeof usePreferencesStore.getState>['shared']
+      >,
     });
+    const saveToken = vi.spyOn(api, 'setMcpToken');
+    await openPage();
+    fireEvent.click(screen.getByTestId('mcp-server-home').querySelector('button')!);
+    fireEvent.click(screen.getByTestId('mcp-editor-save'));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect(saveToken).not.toHaveBeenCalled();
   });
 
   it('removes a saved token', async () => {
@@ -415,7 +431,7 @@ describe('Settings → Tools: tools for the voice', () => {
     const clear = vi.spyOn(api, 'clearMcpToken').mockResolvedValue(sharedState());
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-server-home').querySelector('button')!);
-    expect(screen.getByTestId('mcp-token-status')).toHaveTextContent('Set');
+    expect(screen.getByTestId('mcp-token-status')).toHaveTextContent('Token set');
     fireEvent.click(screen.getByTestId('mcp-token-remove'));
     await waitFor(() => expect(clear).toHaveBeenCalledWith(HOME.url));
   });
