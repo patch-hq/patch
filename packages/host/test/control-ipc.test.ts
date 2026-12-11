@@ -2558,6 +2558,50 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
   });
 });
 
+describe('C1 Control IPC: POST /internal/switch_call', () => {
+  it('moves the calling chat call, and says when none is open or the move is refused', async () => {
+    const { daemon, jobs } = setup();
+    const asked: Array<[string, string]> = [];
+    const app = await buildControl({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs,
+      switchOpenCall: async (from, chat) => {
+        asked.push([from, chat]);
+        if (from === 'c9') return { open: false };
+        if (chat === 'nowhere')
+          return { open: true, outcome: { ok: false, message: 'no such chat' } };
+        return { open: true, outcome: { ok: true, chatId: 'c2', name: 'Mockups', context: 'ctx' } };
+      },
+    });
+    const post = (payload: object) =>
+      app.inject({ method: 'POST', url: '/internal/switch_call', headers: AUTH, payload });
+    try {
+      expect((await post({ callerChatId: 'c1' })).statusCode).toBe(400);
+      expect((await post({ callerChatId: 'c1', chat: 'mockups' })).json()).toEqual({
+        ok: true,
+        moved: true,
+        chatId: 'c2',
+        name: 'Mockups',
+      });
+      expect((await post({ callerChatId: 'c1', chatId: 'c9', chat: 'mockups' })).json()).toEqual({
+        ok: true,
+        moved: false,
+      });
+      const refused = await post({ callerChatId: 'c1', chat: 'nowhere' });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().message).toBe('no such chat');
+      expect(asked).toEqual([
+        ['c1', 'mockups'],
+        ['c9', 'mockups'],
+        ['c1', 'nowhere'],
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 describe('C1 Control IPC: POST /internal/call', () => {
   it('400s a zod violation', async () => {
     const { daemon, jobs } = setup();

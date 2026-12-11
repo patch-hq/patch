@@ -38,6 +38,7 @@ import {
   ageWords,
   relayPush,
   startContextText,
+  switchedMessage,
   type SendToChatOutcome,
   type SwitchOutcome,
   type VoiceAgentLink,
@@ -95,12 +96,20 @@ export interface ChatVoiceHost {
   permissions: Pick<ChatPermissions, 'pendingFor' | 'respond'>;
 }
 
+export type MoveCallOutcome = { open: false } | { open: true; outcome: SwitchOutcome };
+
 export interface ChatVoice {
   makeTimeline(init: SessionInit): VoiceTimeline;
   /** The voice agent's tools that the host answers. */
   link: VoiceAgentLink;
   /** A call's transcribed turn, sent to its chat; resolves with the agent's spoken reply. */
   submitUserTurn: SessionDeps['submitUserTurn'];
+  /**
+   * A chat's agent moves the user's open call to another chat, as the voice
+   * agent's own switch chat does, and tells the voice agent where it is now.
+   * `open` is false when no call is open on `fromChatId`.
+   */
+  moveCall(fromChatId: string, chat: string): Promise<MoveCallOutcome>;
   /** A hand-off's own turn has started on its chat (the chat's agent took it). */
   handoffStarted(info: { chatId: string; handoffId: string }): void;
   /** Feed every outbound wire event through here. */
@@ -168,8 +177,13 @@ export function createChatVoice(deps: {
   replies: Pick<VoiceReplyBridge, 'awaitReply' | 'abandon'>;
   /** The open sessions on a chat; empty before the audio server is up. */
   sessionsOnChat: (chatId: string) => VoiceSessionLike[];
+<<<<<<< HEAD
   /** True while a device has a direct call open on the chat: it reads the chat's replies aloud. */
   isDirectCall: (chatId: string) => boolean;
+=======
+  /** The ids of the app calls open on a chat. */
+  openCallIdsOn: (chatId: string) => string[];
+>>>>>>> bb56a8bf0 (patch_switch_call: a chat's agent can move the user's open call to another chat)
   /** One open session by id; undefined once it has closed. */
   sessionById?: (sessionId: string) => VoiceSessionLike | undefined;
   /** How many of a chat's last messages a call starts with (`voiceStartMessages`), read at each call start. */
@@ -745,6 +759,16 @@ export function createChatVoice(deps: {
 
   return {
     link,
+
+    async moveCall(fromChatId, chat): Promise<MoveCallOutcome> {
+      const [sessionId] = deps.openCallIdsOn(fromChatId);
+      if (sessionId === undefined) return { open: false };
+      const outcome = await link.switchChat(sessionId, fromChatId, chat);
+      if (outcome.ok) {
+        deps.sessionById?.(sessionId)?.pushMessage(switchedMessage(outcome.name, outcome.context));
+      }
+      return { open: true, outcome };
+    },
 
     async submitUserTurn({ chatId, message, source, onReplyText }) {
       // Tagged by ingress: a device names the room the agent is hearing, an app

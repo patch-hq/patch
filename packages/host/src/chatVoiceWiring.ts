@@ -141,6 +141,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     sessionsOnChat: (chatId) => deps.audioServer()?.sessionsOnChat(chatId) ?? [],
     isDirectCall: deps.isDirectCall,
     sessionById: (sessionId) => deps.audioServer()?.sessionById(sessionId),
+    openCallIdsOn: (chatId) => deps.audioServer()?.openCallIdsOn(chatId) ?? [],
     lookup,
     deliver: ({ callerChatId, chatId, message, localId }) =>
       deliver({ callerChatId, chatId, message, localId, revealTarget: true }),

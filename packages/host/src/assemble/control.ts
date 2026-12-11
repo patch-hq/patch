@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import { buildControl } from '../control/app.js';
 import type { ControlDeps as ControlSocketDeps } from '../control/deps.js';
 import { listenOnSocket, localHostControls } from '../controlHost.js';
+import type { ChatVoice } from '../audio/chatVoice.js';
 import type { AudioServerHandle } from '../audio/server.js';
 import type { LinkGreeting } from '../link/greeting.js';
 import type { createRemoteHost } from '../link/remoteHost.js';
@@ -38,6 +39,7 @@ export interface ControlDeps {
   serverAsk: ReturnType<typeof createServerAsk>;
   serverApiClient: ServerApiClient;
   audioServer: () => AudioServerHandle | undefined;
+  chatVoice: ChatVoice;
   /** POST /stop; the shutdown closure exists only after the control socket is up. */
   onShutdown: () => void;
 }
@@ -98,6 +100,7 @@ export async function assembleControl(d: ControlDeps) {
     interruptOpenCall: (text: string) => audioServer()?.interruptOpenCall(text) ?? false,
     endOpenCall: async (chatId: string, goodbye?: string) =>
       (await audioServer()?.endOpenCall(chatId, goodbye)) ?? false,
+    switchOpenCall: (fromChatId: string, chat: string) => d.chatVoice.moveCall(fromChatId, chat),
     agentsCanCall: () => settings.agentsCanCall,
     emitWire: emit,
     experimentalPhoneControl: () => settings.experimentalPhoneControl,

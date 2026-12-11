@@ -488,6 +488,8 @@ export interface AudioServerHandle {
    * dropped line. Resolves false when no call is open on that chat.
    */
   endOpenCall(chatId: string, goodbye?: string): Promise<boolean>;
+  /** The ids of the app calls open on `chatId`: what an agent's call tools act on. */
+  openCallIdsOn(chatId: string): string[];
   /**
    * The voice agent hangs up its own call (its end_call tool): closed with
    * `ended_by_agent`, the same clean end as `endOpenCall`. Throws when the
@@ -617,6 +619,15 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   const cap = opts.maxConcurrentSessions ?? 4;
   const replay = new JtiReplayGuard(opts.nowMs);
   const sessions = new Map<string, ActiveSession>();
+  /** The app calls open on a chat: what an agent's call tools (end, switch) act on. */
+  const openAppCallsOn = (chatId: string): ActiveSession[] =>
+    [...sessions.values()].filter(
+      (a) =>
+        a.role === 'voice-call' &&
+        a.surfaceKind !== 'device' &&
+        a.call !== undefined &&
+        a.call.init.chatId === chatId,
+    );
   // surfaceId → sessionId, for focus-follow routing.
   const surfaceIndex = new Map<string, string>();
   // spec/07 § A dropped call comes back — a call's session outlives its
@@ -2227,14 +2238,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       if (target === undefined) return false;
       return speakCannedFor(target, text);
     },
+    openCallIdsOn(chatId: string): string[] {
+      return openAppCallsOn(chatId).map((a) => a.id);
+    },
     async endOpenCall(chatId: string, goodbye?: string): Promise<boolean> {
-      const targets = [...sessions.values()].filter(
-        (a) =>
-          a.role === 'voice-call' &&
-          a.surfaceKind !== 'device' &&
-          a.call !== undefined &&
-          a.call.init.chatId === chatId,
-      );
+      const targets = openAppCallsOn(chatId);
       if (targets.length === 0) return false;
       for (const active of targets) {
         if (goodbye !== undefined && goodbye.trim() !== '') {

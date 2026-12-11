@@ -124,6 +124,8 @@ function setup(
     sessionsOnChat: (chatId) => open.filter((s) => s.getCurrentChatId() === chatId),
     isDirectCall: () => false,
     sessionById: (sessionId) => byId.get(sessionId),
+    openCallIdsOn: (chatId) =>
+      [...byId].filter(([, s]) => s.getCurrentChatId() === chatId).map(([id]) => id),
     startMessages,
     lookup: createChatLookup({
       listChats: async () => listing,
@@ -586,6 +588,41 @@ describe('chat voice glue', () => {
       ok: false,
     });
     expect(retargeted).toHaveLength(1);
+  });
+
+  it("move call: a chat's agent moves the open call and the voice agent is told where it is", async () => {
+    const { daemon, folder, glue, listing, retargeted, byId } = setup();
+    const chatA = await daemon.spawner.spawn({ folder });
+    const chatB = await daemon.spawner.spawn({ folder });
+    listing.push(
+      { chatId: chatA, name: 'Shopping', folder, status: 'active' },
+      { chatId: chatB, name: 'Garden', folder, status: 'active' },
+    );
+    expect(await glue.moveCall(chatA, 'garden')).toEqual({ open: false });
+    const { session, pushed } = fakeSession(chatA);
+    byId.set('sess-1', session);
+    const moved = await glue.moveCall(chatA, 'garden');
+    expect(moved).toMatchObject({
+      open: true,
+      outcome: { ok: true, chatId: chatB, name: 'Garden' },
+    });
+    expect(retargeted).toEqual([['sess-1', chatB]]);
+    expect(pushed).toHaveLength(1);
+    expect(pushed[0]!.text).toContain('The call is now on the chat "Garden"');
+  });
+
+  it('move call: a refused move tells the voice agent nothing', async () => {
+    const { daemon, folder, glue, listing, retargeted, byId } = setup();
+    const chatA = await daemon.spawner.spawn({ folder });
+    listing.push({ chatId: chatA, name: 'Shopping', folder, status: 'active' });
+    const { session, pushed } = fakeSession(chatA);
+    byId.set('sess-1', session);
+    expect(await glue.moveCall(chatA, 'nothing like it')).toMatchObject({
+      open: true,
+      outcome: { ok: false },
+    });
+    expect(retargeted).toEqual([]);
+    expect(pushed).toEqual([]);
   });
 
   it('send to chat: an ordinary call sends to a chat on another host and its reply comes back once', async () => {

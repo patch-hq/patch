@@ -523,6 +523,8 @@ Manager initiates a voice call by exercising the same `patch_call` path any chat
 
 `patch_end_call({ message?, chatId? })` hangs up the open app call on the calling chat (or `chatId`) so a call the agent started can finish without the user touching a screen. With `message` the agent says it first; the host then closes the audio socket with the reason `ended_by_agent`. Clients treat that reason as a clean hang-up (hang-up sound, bar cleared, no redial, no error), like `transferred`. With no call open it returns `ended: false`. Voice devices are never hung up by it, and subagents do not get it.
 
+`patch_switch_call({ chat, chatId? })` moves the open app call on the calling chat (or `chatId`) to another chat on this host, by name or id, as the voice agent's own switch chat does: the call is re-announced on the new chat and the voice agent is pushed where it now is, with that chat as it stands. With no call open it returns `moved: false`; a name that fits no chat or several, or a chat on another computer, is refused with the reason. Subagents do not get it.
+
 ### Other chats during a focused-chat voice session
 
 Events from non-focused chats during a voice session are dropped from the audio path. Visual indicators (badges, banner, sidebar) still update. To hear those events spoken, the user switches focus to Manager voice; Manager's queue handling reads them aloud.

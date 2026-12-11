@@ -721,6 +721,7 @@ async function startHost(
     serverAsk,
     serverApiClient,
     audioServer: () => audioServer,
+    chatVoice,
     onShutdown: () => shutdownHook?.(),
   });
 
