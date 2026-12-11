@@ -4366,8 +4366,41 @@ const voiceParam = params.get('voice');
 const shellParam =
   params.get('shell') !== null || voiceParam !== null || params.get('remoteCall') !== null;
 if (voiceParam === 'call' || voiceParam === 'hands-free') {
-  useVoiceStore.getState().startCall(chatId, voiceParam);
-  useVoiceStore.getState().setCallPhase('listening');
+  // `?voiceDirect=1` makes it a direct call (its engines in the bar's engines slot).
+  useVoiceStore
+    .getState()
+    .startCall(
+      chatId,
+      voiceParam,
+      params.get('voiceDirect') !== null
+        ? { setup: 'Groq Whisper · Chatterbox Turbo voice' }
+        : undefined,
+    );
+  // `?voicePhase=thinking|speaking|connecting`, `?voiceMuted=1`, `?voiceElapsed=3764` (seconds in)
+  // and `?voiceLevel=0.6` put the bar in a given state for the desktop bar's layout specs.
+  useVoiceStore.getState().setCallPhase((params.get('voicePhase') ?? 'listening') as never);
+  if (params.get('voiceMuted') !== null) useVoiceStore.getState().setCallMuted(true);
+  const elapsed = params.get('voiceElapsed');
+  if (elapsed !== null) {
+    useVoiceStore.setState((s) =>
+      s.call ? { call: { ...s.call, startedAt: Date.now() - Number(elapsed) * 1000 } } : {},
+    );
+  }
+  // `?voiceVideo=camera` has the camera on (an empty stream), which adds the switch-camera control.
+  if (params.get('voiceVideo') === 'camera') {
+    useVoiceStore.setState((s) =>
+      s.call
+        ? {
+            call: {
+              ...s.call,
+              video: { source: 'camera', facing: 'user', stream: new MediaStream() },
+            },
+          }
+        : {},
+    );
+  }
+  const level = params.get('voiceLevel');
+  if (level !== null) useVoiceStore.getState().setCallLevel(Number(level));
   const dropped = params.get('voiceLine');
   if (dropped !== null) useVoiceStore.getState().setCallUnaddressed(dropped);
   // `?voiceCost=0.02` (or `0.02~` for an estimate) seeds the cost the host last sent.

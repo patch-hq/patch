@@ -67,9 +67,9 @@ export function CallVideoButtons(): JSX.Element | null {
         onClick={() => press('camera')}
       >
         {video?.source === 'camera' ? (
-          <Video size={16} aria-hidden />
+          <Video size={18} aria-hidden />
         ) : (
-          <VideoOff size={16} aria-hidden />
+          <VideoOff size={18} aria-hidden />
         )}
       </button>
       {video?.source === 'camera' ? (
@@ -81,7 +81,7 @@ export function CallVideoButtons(): JSX.Element | null {
           title="Switch camera"
           onClick={() => void flipCallCamera().catch(fail)}
         >
-          <SwitchCamera size={16} aria-hidden />
+          <SwitchCamera size={18} aria-hidden />
         </button>
       ) : null}
       {canShareScreen() ? (
@@ -95,7 +95,7 @@ export function CallVideoButtons(): JSX.Element | null {
           title={support.supported ? 'Share screen' : support.reason}
           onClick={() => press('screen')}
         >
-          <Monitor size={16} aria-hidden />
+          <Monitor size={18} aria-hidden />
         </button>
       ) : null}
     </>
