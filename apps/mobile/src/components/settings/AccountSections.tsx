@@ -47,7 +47,7 @@ function TimeZoneRow({ current }: { current: string }): React.ReactElement {
   return (
     <Row
       title="Time zone"
-      subtitle="Every time an agent or the voice is told is in this zone."
+      subtitle="Agents and voice give times in this zone."
       right={
         <Field
           testID="timezone-field"
