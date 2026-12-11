@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
-// Todoist: "patch make all chats filter dropdown full width" — the view
-// trigger sized to its own label; it must fill the controls row.
+// The controls row is the filter on the left and grouping/sort on the right
+// (SidebarListHeader): between them they fill it and neither overflows it.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_md';
 
@@ -15,14 +15,20 @@ for (const viewport of [
     if (viewport.width < 768) await page.getByTestId('sidebar-expand').click();
     const controls = page.locator('.sidebar-controls');
     const trigger = page.getByTestId('sidebar-view-trigger');
+    const options = page.getByTestId('list-options-trigger');
     await expect(trigger).toBeVisible();
+    await expect(options).toBeVisible();
     // Poll: the sidebar may still be animating open at narrow widths.
     await expect
       .poll(async () => {
         const c = (await controls.boundingBox())!;
         const t = (await trigger.boundingBox())!;
-        return [Math.round(t.x - c.x), Math.round(c.width - t.width)];
+        const o = (await options.boundingBox())!;
+        const inside = t.x >= c.x - 1 && o.x + o.width <= c.x + c.width + 1;
+        const apart = t.x + t.width <= o.x + 1;
+        const fills = t.width + o.width >= c.width * 0.8;
+        return inside && apart && fills;
       })
-      .toEqual([0, 0]);
+      .toBe(true);
   });
 }
