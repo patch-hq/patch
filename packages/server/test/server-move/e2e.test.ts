@@ -120,7 +120,7 @@ describe('moving the server', () => {
       ).toBe(200);
       hold.open();
       await until(
-        async () => (await record().catch(() => null)())?.state === 'cancelled',
+        async () => (await record().catch(() => null))?.state === 'cancelled',
         20_000,
         'cancelled',
       );
@@ -146,7 +146,7 @@ describe('moving the server', () => {
       ).toBe(200);
       hold.open();
       await until(
-        async () => (await record().catch(() => null)())?.state === 'cancelled',
+        async () => (await record().catch(() => null))?.state === 'cancelled',
         30_000,
         'cancelled',
       );
@@ -174,7 +174,7 @@ describe('moving the server', () => {
       });
       expect((await start()).status).toBe(200);
       await until(
-        async () => (await record().catch(() => null)())?.state === 'failed',
+        async () => (await record().catch(() => null))?.state === 'failed',
         20_000,
         'failed',
       );
