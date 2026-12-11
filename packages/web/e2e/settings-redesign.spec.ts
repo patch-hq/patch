@@ -3,9 +3,9 @@ import {
   PIXEL_7,
   addSecondHost,
   reportHost,
-  setClaudeSettings,
   setHostAccount,
   settingsUrl,
+  stubMemories,
   stubSettingsApi,
   wsSent,
 } from './settingsHarness.js';
@@ -27,6 +27,7 @@ const PAGES = [
   { id: 'agent', title: 'Agent', testid: 'settings-agent' },
   { id: 'mcp', title: 'Tools (MCP)', testid: 'settings-mcp' },
   { id: 'memories', title: 'Memories', testid: 'settings-memories' },
+  { id: 'provider-settings', title: 'Provider settings', testid: 'settings-provider-settings' },
   { id: 'manager', title: 'Manager', testid: 'settings-manager-page' },
   { id: 'dictation', title: 'Dictation', testid: 'settings-dictation' },
   { id: 'meetings', title: 'Meetings', testid: 'settings-meetings' },
@@ -42,8 +43,8 @@ const PAGES = [
 
 const MEMORIES = [
   {
-    project: '-home-tom-portfolio',
-    projectDir: '/home/tom/portfolio',
+    id: 'm-tests',
+    scope: 'github.com/tom/portfolio',
     file: 'feedback_tests.md',
     name: 'Write real tests',
     description: 'not manual clicking',
@@ -52,22 +53,24 @@ const MEMORIES = [
     updatedAt: Date.UTC(2026, 8, 20),
   },
   {
-    project: '-home-tom-portfolio',
-    projectDir: '/home/tom/portfolio',
+    id: 'm-role',
+    scope: 'account',
     file: 'user_role.md',
     name: 'Tom',
     description: 'builds personal prototypes',
     memoryType: 'user',
     body: 'Tom builds quick personal apps.',
+    updatedAt: Date.UTC(2026, 8, 1),
   },
   {
-    project: '-home-tom-patch',
-    projectDir: '/home/tom/patch',
+    id: 'm-deploy',
+    scope: 'github.com/tom/patch',
     file: 'deploy.md',
     name: 'Deploying patch',
     description: 'bin/publish from the Mac',
     memoryType: 'reference',
     body: 'Build releases on the Mac.',
+    updatedAt: Date.UTC(2026, 8, 2),
   },
 ];
 
@@ -83,15 +86,14 @@ const PLAYWRIGHT_MCP = {
 
 /** Content on every page that could push a phone-width layout sideways. */
 async function seedEverything(page: Page): Promise<void> {
+  await stubMemories(page, MEMORIES);
   await reportHost(page, {
-    harnessMcpServers: [PLAYWRIGHT_MCP],
     harnessMemoryEnabled: true,
     kokoroVoice: 'af_heart',
     chatNameInterval: 3,
     updateAvailable: true,
     backends: [{ id: 'claude-code', label: 'Claude Code', version: '2.1.0', state: 'present' }],
   });
-  await setClaudeSettings(page, MEMORIES);
   await setHostAccount(page, {
     hostId: 'd1',
     backendId: 'claude-code',
@@ -188,7 +190,7 @@ test.describe('Settings — desktop', () => {
   test('the nav reaches the pages below, each at its own address', async ({ page }) => {
     await page.goto(settingsUrl());
     for (const p of PAGES) {
-      if (p.id === 'mcp' || p.id === 'hooks') {
+      if (p.id === 'mcp' || p.id === 'hooks' || p.id === 'provider-settings') {
         const adv = page.getByTestId('settings-nav-advanced');
         if ((await adv.getAttribute('aria-expanded')) !== 'true') await adv.click();
       }
@@ -267,7 +269,7 @@ test.describe('Settings — phone', () => {
     await page.goto(settingsUrl());
     await seedEverything(page);
     for (const p of PAGES) {
-      if (p.id === 'mcp' || p.id === 'hooks') {
+      if (p.id === 'mcp' || p.id === 'hooks' || p.id === 'provider-settings') {
         const adv = page.getByTestId('settings-nav-advanced');
         if ((await adv.getAttribute('aria-expanded')) !== 'true') await adv.tap();
       }
@@ -304,31 +306,21 @@ test.describe('Settings — behaviour', () => {
     server = await stubSettingsApi(page);
   });
 
-  // Only what belongs to a host is chosen per host (spec/01 § Settings):
-  // Memories and MCP. Usage, Agent, Voice and Providers are the account's.
-  test('the host switcher appears on per-host pages once two hosts have reported', async ({
-    page,
-  }) => {
+  // Everything but the hosts themselves is the account's (spec/01 § Settings):
+  // no page chooses a host.
+  test('no page draws a host switcher, however many hosts have reported', async ({ page }) => {
     await page.goto(settingsUrl('memories'));
-    await expect(page.getByTestId('host-d1-memory-unreported')).toBeVisible();
-    await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
-
     await addSecondHost(page);
-    const sw = page.getByTestId('settings-host-switch');
-    await expect(sw).toBeVisible();
-    await expect(sw.getByRole('tab')).toHaveText(['dev-host', 'mac']);
-    await expect(page.getByTestId('settings-host-d1')).toHaveAttribute('aria-selected', 'true');
-    await page.getByTestId('settings-host-d2').click();
-    await expect(page.getByTestId('host-d2-memory-unreported')).toBeVisible();
-
-    // The choice is shared across the per-host pages…
-    await page.getByTestId('settings-nav-advanced').click();
-    await page.getByTestId('settings-nav-mcp').click();
-    await expect(page.getByTestId('settings-host-d2')).toHaveAttribute('aria-selected', 'true');
-    // …and a page of shared settings draws no switcher at all.
+    for (const id of ['memories', 'mcp', 'agent', 'provider-settings']) {
+      if (id === 'mcp' || id === 'provider-settings') {
+        const adv = page.getByTestId('settings-nav-advanced');
+        if ((await adv.getAttribute('aria-expanded')) !== 'true') await adv.click();
+      }
+      await page.getByTestId(`settings-nav-${id}`).click();
+      await expect(page.getByTestId('settings-route')).toHaveAttribute('data-page', id);
+      await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
+    }
     await page.getByTestId('settings-nav-agent').click();
-    await expect(page.getByTestId('permission-default')).toBeVisible();
-    await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
     await page.getByTestId('permission-default').selectOption('plan');
     await expect.poll(() => server.patches).toContainEqual({ permissionModeDefault: 'plan' });
     expect(await wsSent(page)).toEqual([]);
@@ -402,35 +394,23 @@ test.describe('Settings — behaviour', () => {
       .toContain('DELETE /api/accounts/claude-code/a1');
   });
 
-  test('MCP: toggling and adding send the whole list; a bad name is refused here', async ({
+  test('MCP: toggling and adding send the whole list to the server; a bad name is refused here', async ({
     page,
   }) => {
+    server = await stubSettingsApi(page, { preferences: { harnessMcpServers: [PLAYWRIGHT_MCP] } });
     await page.goto(settingsUrl('mcp'));
-    await expect(page.getByTestId('mcp-unsupported')).toBeVisible();
-    await reportHost(page, { harnessMcpServers: [PLAYWRIGHT_MCP] });
-    await expect(page.getByTestId('mcp-server-patch')).toContainText('Always on');
-    await reportHost(page, { harnessMcpServers: [PLAYWRIGHT_MCP], patchMcpEnabled: true });
+    await expect(page.getByTestId('mcp-problems')).toHaveCount(0);
     await expect(page.getByTestId('mcp-server-patch-enabled')).toBeChecked();
     await page.getByTestId('mcp-server-patch-enabled').click({ force: true });
-    await expect
-      .poll(() => wsSent(page))
-      .toContainEqual({
-        type: 'host.settings',
-        hostId: 'd1',
-        patchMcpEnabled: false,
-      });
+    await expect.poll(() => server.patches).toContainEqual({ patchMcpEnabled: false });
     await expect(page.getByTestId('mcp-server-playwright')).toContainText(
       'npx @playwright/mcp --headless',
     );
 
     await page.getByTestId('mcp-server-playwright-enabled').click({ force: true });
     await expect
-      .poll(() => wsSent(page))
-      .toContainEqual({
-        type: 'host.settings',
-        hostId: 'd1',
-        harnessMcpServers: [{ ...PLAYWRIGHT_MCP, enabled: false }],
-      });
+      .poll(() => server.patches)
+      .toContainEqual({ harnessMcpServers: [{ ...PLAYWRIGHT_MCP, enabled: false }] });
 
     await page.getByTestId('mcp-add').click();
     await page.getByTestId('mcp-editor-name').fill('bad name!');
@@ -439,48 +419,59 @@ test.describe('Settings — behaviour', () => {
     await expect(page.getByTestId('mcp-editor-error')).toHaveText(
       'Name may only use letters, digits, - and _ (at most 64)',
     );
-    const before = (await wsSent(page)).length;
+    const before = server.patches.length;
 
     await page.getByTestId('mcp-editor-name').fill('fetch');
     await page.getByTestId('mcp-editor-env').fill('FETCH_UA=patch');
     await page.getByTestId('mcp-editor-save').click();
     await expect(page.getByTestId('mcp-editor')).toHaveCount(0);
-    const sent = await wsSent(page);
-    expect(sent).toHaveLength(before + 1);
-    expect(sent[sent.length - 1]).toEqual({
-      type: 'host.settings',
-      hostId: 'd1',
+    expect(server.patches).toHaveLength(before + 1);
+    expect(server.patches[server.patches.length - 1]).toEqual({
       harnessMcpServers: [
-        PLAYWRIGHT_MCP,
+        { ...PLAYWRIGHT_MCP, enabled: false },
         {
           name: 'fetch',
           command: 'uvx',
           args: ['mcp-server-fetch'],
           env: { FETCH_UA: 'patch' },
           enabled: true,
-          // A new server is offered to the voice agent, every tool on.
           voice: true,
           voiceOff: [],
         },
       ],
     });
+    expect(await wsSent(page)).toEqual([]);
+  });
+
+  test('MCP: a host that cannot run a server is named as a problem, never as a tab', async ({
+    page,
+  }) => {
+    server = await stubSettingsApi(page, { preferences: { harnessMcpServers: [PLAYWRIGHT_MCP] } });
+    await page.goto(settingsUrl('mcp'));
+    await reportHost(page, { mcpTools: { playwright: { error: 'spawn npx ENOENT' } } });
+    await expect(page.getByTestId('mcp-problem-playwright')).toContainText(
+      'Not running on dev-host: spawn npx ENOENT',
+    );
+    await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
   });
 
   test('Memories: search and type filter narrow the list; editing the text saves it', async ({
     page,
   }) => {
+    const memories = await stubMemories(page, MEMORIES);
     await page.goto(settingsUrl('memories'));
-    await setClaudeSettings(page, MEMORIES);
-    const list = page.getByTestId('host-d1-memory-list');
+    const list = page.getByTestId('memory-list');
     const items = list.locator('.set-mem-item');
     await expect(items).toHaveCount(3);
-    // Grouped by project, as a person names it.
-    await expect(list.locator('.set-mem-proj .set-label')).toHaveText(['portfolio', 'patch']);
+    await expect(list.locator('.set-mem-proj .set-label')).toHaveText([
+      'portfolio',
+      'About you',
+      'patch',
+    ]);
 
     await page.getByTestId('memory-search').fill('mac');
     await expect(items).toHaveCount(1);
     await expect(items.first()).toContainText('Deploying patch');
-    await expect(page.getByTestId('memory-detail')).toContainText('Deploying patch');
 
     await page.getByTestId('memory-search').fill('');
     await page.getByTestId('memory-filter-user').click();
@@ -489,12 +480,12 @@ test.describe('Settings — behaviour', () => {
     await expect(items.first()).toContainText('Tom');
 
     await page.getByTestId('memory-search').fill('zzz-nothing');
-    await expect(page.getByTestId('memory-no-match')).toBeVisible();
+    await expect(page.getByTestId('memory-empty')).toContainText('No matches');
     await page.getByTestId('memory-search').fill('');
     await page.getByTestId('memory-filter-All').click();
     await expect(items).toHaveCount(3);
 
-    await page.getByTestId('host-d1-memory--home-tom-portfolio-feedback_tests.md').click();
+    await page.getByTestId('memory-m-tests').click();
     await expect(page.getByTestId('memory-rendered')).toHaveText(
       'Always write unit, integration and playwright tests.',
     );
@@ -504,25 +495,37 @@ test.describe('Settings — behaviour', () => {
     await expect(page.getByTestId('memory-meta')).toContainText('feedback · portfolio');
     await body.fill('Always write real tests.');
     await body.press('Control+Enter');
-    expect(await wsSent(page)).toContainEqual({
-      type: 'host.claude_memory_set',
-      hostId: 'd1',
-      project: '-home-tom-portfolio',
-      file: 'feedback_tests.md',
-      body: 'Always write real tests.',
-    });
+    await expect
+      .poll(() => memories.edits)
+      .toContainEqual({ id: 'm-tests', body: 'Always write real tests.' });
+    expect(await wsSent(page)).toEqual([]);
+  });
+
+  test('Memories: removing one asks, then deletes it for every host', async ({ page }) => {
+    const memories = await stubMemories(page, MEMORIES);
+    await page.goto(settingsUrl('memories'));
+    await page.getByTestId('memory-m-role').click();
+    await page.getByTestId('memory-m-role-remove').click();
+    await expect(page.getByTestId('confirm-modal')).toContainText('every host');
+    await page.getByTestId('confirm-ok').click();
+    await expect.poll(() => memories.removed).toEqual(['m-role']);
+  });
+
+  test('Memories: says there are none rather than showing an empty list', async ({ page }) => {
+    await stubMemories(page, []);
+    await page.goto(settingsUrl('memories'));
+    await expect(page.getByTestId('memory-empty')).toBeVisible();
+    await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
   });
 
   test('Memories: the browser fills the settings panel on a wide window', async ({ page }) => {
     await page.setViewportSize({ width: 1290, height: 900 });
+    await stubMemories(page, MEMORIES);
     await page.goto(settingsUrl('memories'));
-    await setClaudeSettings(page, MEMORIES);
     const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
-    await expect(page.getByTestId('host-d1-memory-list')).toBeVisible();
+    await expect(page.getByTestId('memory-list')).toBeVisible();
     const main = await box('.set-main');
     const mem = await box('.set-mem');
-    // The panel's full width less its padding (not the old 720px column), and
-    // down to its bottom edge.
     expect(main.width - mem.width).toBeLessThan(90);
     expect(main.y + main.height - (mem.y + mem.height)).toBeLessThan(60);
     expect(mem.height).toBeGreaterThan(520);
