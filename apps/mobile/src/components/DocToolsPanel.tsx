@@ -13,7 +13,7 @@ import { OptionPicker } from './OptionPicker';
 import { DOC_MODES, orderSuggestions, orderThreads, versionsNewestFirst } from '../lib/docEditor';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
-export interface DocPanelProps {
+interface DocPanelProps {
   view: DocView;
   dispatch: (action: DocAction) => void;
 }

@@ -8,7 +8,7 @@ import type { ChatRow } from '../stores/types';
 import type { ModelOption } from './models';
 
 /** How many recent-model buttons the row carries — web's number. */
-export const QUICK_PICKS = 3;
+const QUICK_PICKS = 3;
 
 /** Real chats, newest first — the source every "recent" below reads. */
 function byRecency(chats: Record<string, ChatRow>): ChatRow[] {

@@ -15,8 +15,8 @@ import { usePresenceStore } from '../stores/presenceStore';
 import { getWs } from '../api/ws';
 import { forgetTurn } from './outbox';
 
-export const DELIVERY_TIMEOUT_MS = 8_000;
-export const DELIVERY_MAX_ATTEMPTS = 3;
+const DELIVERY_TIMEOUT_MS = 8_000;
+const DELIVERY_MAX_ATTEMPTS = 3;
 
 interface PendingInput {
   chatId: string;
@@ -52,7 +52,7 @@ function chatHostOnline(chatId: string): boolean {
   return hosts[hostId]?.online === true;
 }
 
-export interface DeliveryTrackerDeps {
+interface DeliveryTrackerDeps {
   send?: (event: WireEvent) => void;
   timeoutMs?: number;
   maxAttempts?: number;

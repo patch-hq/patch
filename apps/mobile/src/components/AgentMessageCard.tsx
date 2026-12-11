@@ -17,7 +17,7 @@ import { ChatMarkdown } from './ChatMarkdown';
 import { radii, space, textMin, useTheme } from '../lib/theme';
 import { useChatStore } from '../stores/chatStore';
 
-export type AgentMessageDirection = 'sent' | 'from';
+type AgentMessageDirection = 'sent' | 'from';
 
 export function AgentMessageCard({
   direction,

@@ -19,14 +19,14 @@
 import { z } from 'zod';
 import { FIT_ADDON_JS, XTERM_CSS, XTERM_JS } from '../../vendor/xtermAssets';
 
-export interface TerminalPageTheme {
+interface TerminalPageTheme {
   background: string;
   foreground: string;
   cursor: string;
   selection: string;
 }
 
-export const PageMessage = z.discriminatedUnion('type', [
+const PageMessage = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('ready'),
     cols: z.number().int().positive(),
@@ -41,7 +41,7 @@ export const PageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('modes'), appCursor: z.boolean() }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
-export type PageMessage = z.infer<typeof PageMessage>;
+type PageMessage = z.infer<typeof PageMessage>;
 
 /**
  * Decode one message from the page. NO FALLBACK: something the page should

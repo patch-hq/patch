@@ -47,7 +47,7 @@ export function saveCachedChatList(rows: ChatListRow[]): void {
 }
 
 /** How long streamed changes are gathered before the list is rewritten. */
-export const CHAT_LIST_SAVE_MS = 1_000;
+const CHAT_LIST_SAVE_MS = 1_000;
 
 let pendingRows: (() => ChatListRow[]) | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -67,7 +67,7 @@ export function scheduleChatListSave(rows: () => ChatListRow[]): void {
 }
 
 /** Write any scheduled save now. */
-export function flushChatListSave(): void {
+function flushChatListSave(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   const rows = pendingRows;

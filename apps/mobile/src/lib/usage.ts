@@ -9,7 +9,7 @@ import { rateLimitWindowsBlocked, type RateLimitWindow } from '@patch/wire';
 
 export type UsageScope = 'session' | 'week' | 'overage';
 
-export interface AccountUsage {
+interface AccountUsage {
   session?: RateLimitWindow;
   week?: RateLimitWindow;
   overage?: RateLimitWindow;

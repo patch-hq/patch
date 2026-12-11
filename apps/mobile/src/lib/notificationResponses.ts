@@ -132,7 +132,7 @@ export async function registerDynamicCategoryIfNeeded(
 }
 
 /** Marks a local re-presentation so the received listener does not re-present it again. */
-export const REPRESENTED_KEY = 'represented';
+const REPRESENTED_KEY = 'represented';
 
 /** The channel a re-presented notification posts to when the push did not name one. */
 const DEFAULT_CHANNEL = 'patch_messages';
@@ -178,7 +178,7 @@ export async function presentWithDynamicCategory(notification: {
 }
 
 /** The shape `addNotificationResponseReceivedListener` hands the callback. */
-export interface NotificationResponseLike {
+interface NotificationResponseLike {
   actionIdentifier: string;
   userText?: string;
   notification: {

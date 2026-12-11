@@ -44,7 +44,7 @@ export function diffFromToolCall(tool: string | undefined, args: unknown): DiffP
   return null;
 }
 
-export interface DiffLine {
+interface DiffLine {
   kind: 'context' | 'add' | 'del';
   text: string;
 }

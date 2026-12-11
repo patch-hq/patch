@@ -25,7 +25,7 @@ import { errorCopy } from '@patch/wire';
 const FLAG_GRANT_READ_URI_PERMISSION = 1;
 const APK_MIME = 'application/vnd.android.package-archive';
 
-export type ApkInstallState =
+type ApkInstallState =
   | { phase: 'idle' }
   | { phase: 'downloading'; version: string; fraction: number | null }
   | { phase: 'installing'; version: string }
@@ -38,7 +38,7 @@ export const useApkInstallStore = create<{ state: ApkInstallState }>(() => ({
 const set = (state: ApkInstallState): void => useApkInstallStore.setState({ state });
 
 /** The link dropped while the file was coming down: transient, not a failure. */
-export class DownloadInterrupted extends Error {}
+class DownloadInterrupted extends Error {}
 
 const NOTIFIED_KEY = 'patch.apk.notifiedVersion';
 

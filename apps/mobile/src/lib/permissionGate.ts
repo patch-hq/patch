@@ -12,7 +12,7 @@ import { Camera } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { create } from 'zustand';
 
-export type PermissionKind = 'microphone' | 'camera' | 'notifications' | 'photos';
+type PermissionKind = 'microphone' | 'camera' | 'notifications' | 'photos';
 
 export const PERMISSION_EXPLAINERS: Record<PermissionKind, { title: string; body: string }> = {
   microphone: {

@@ -7,7 +7,7 @@ import type { ChatEventEntry } from '../stores/chatStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import { speakOrToast, useReadAloud } from './readAloud';
 
-export const FRESH_MS = 60_000;
+const FRESH_MS = 60_000;
 
 /** The newest settled assistant reply past `baseline`, stamped within a minute of `now`. */
 export function freshReply(

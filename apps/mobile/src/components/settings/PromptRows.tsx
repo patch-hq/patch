@@ -50,13 +50,7 @@ export function CheckInInterval({
 }
 
 /** One prompt: its title, whether it is the Default or a Custom version, and Edit (full screen). */
-export function PromptLink({
-  layer,
-  custom,
-}: {
-  layer: Layer;
-  custom: boolean;
-}): React.ReactElement {
+function PromptLink({ layer, custom }: { layer: Layer; custom: boolean }): React.ReactElement {
   const router = useRouter();
   return (
     <Row

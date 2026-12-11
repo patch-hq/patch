@@ -8,7 +8,7 @@
 
 import { create } from 'zustand';
 
-export interface HostRefusal {
+interface HostRefusal {
   code: string;
   message: string;
   /** When this surface received it, ms-epoch. */

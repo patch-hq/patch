@@ -76,7 +76,7 @@ export interface ProviderEntry {
 }
 
 /** The freshest reading of every account of one backend, across the hosts: one pass, however many accounts. */
-export function freshestReadings(
+function freshestReadings(
   hosts: Readonly<Record<string, HostPresence>>,
   backendKey: string,
 ): Map<string, HostAccountSummary> {

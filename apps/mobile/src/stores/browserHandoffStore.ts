@@ -13,7 +13,7 @@ import type {
   PatchBrowserViewStatusEvent,
 } from '@patch/wire';
 
-export type BrowserFrame = Pick<
+type BrowserFrame = Pick<
   PatchBrowserViewFrameEvent,
   | 'tabId'
   | 'data'
@@ -25,21 +25,18 @@ export type BrowserFrame = Pick<
   | 'canGoBack'
   | 'canGoForward'
 >;
-export type BrowserHandoff = Pick<
+type BrowserHandoff = Pick<
   PatchBrowserHandoffStateEvent,
   'handoffId' | 'tabId' | 'reason' | 'startedAt'
 >;
 
 /** What the host last said this chat's browser is doing: running an action, and which tabs it has open. */
-export type BrowserStatus = Pick<
-  PatchBrowserViewStatusEvent,
-  'active' | 'action' | 'tabs' | 'since'
->;
+type BrowserStatus = Pick<PatchBrowserViewStatusEvent, 'active' | 'action' | 'tabs' | 'since'>;
 
 export type BrowserForm = Pick<PatchBrowserViewFormEvent, 'tabId' | 'formId' | 'site' | 'fields'>;
 
 /** `card`: live above the composer. `open`: over the whole screen. Absent: only the bar. */
-export type BrowserViewMode = 'card' | 'open';
+type BrowserViewMode = 'card' | 'open';
 
 interface BrowserHandoffStoreState {
   status: Record<string, BrowserStatus | undefined>;

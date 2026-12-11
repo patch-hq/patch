@@ -15,7 +15,7 @@
 
 import { SPECIAL_THREAD_IDS, isReservedSpecialThread } from '@patch/wire';
 
-export interface ChatMenuState {
+interface ChatMenuState {
   pinned: boolean;
   /**
    * The DERIVED snooze state (spec/04 § Snooze), not a stored flag — pass

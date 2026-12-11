@@ -33,11 +33,11 @@ export interface NotifyActionsPayload {
   quickReplies?: string[];
 }
 
-export const REPLY_ACTION = 'reply';
-export const APPROVE_ACTION = 'approve';
-export const DENY_ACTION = 'deny';
-export const optionAction = (i: number): string => `option-${i}`;
-export const quickReplyAction = (i: number): string => `quickreply-${i}`;
+const REPLY_ACTION = 'reply';
+const APPROVE_ACTION = 'approve';
+const DENY_ACTION = 'deny';
+const optionAction = (i: number): string => `option-${i}`;
+const quickReplyAction = (i: number): string => `quickreply-${i}`;
 
 export const REPLY_CATEGORY = 'patch_reply';
 export const PERMISSION_CATEGORY = 'patch_permission';
@@ -141,7 +141,7 @@ export function questionAnswerMap(questionText: string, answer: string): Record<
   return { [questionText]: answer };
 }
 
-export type ResponseIntent =
+type ResponseIntent =
   | { kind: 'reply'; chatId: string; text: string }
   | { kind: 'permission'; chatId: string; requestId: string; decision: 'approve' | 'deny' }
   | {
@@ -155,7 +155,7 @@ export type ResponseIntent =
   | { kind: 'open' }
   | { kind: 'ignore' };
 
-export interface NotificationResponseInput {
+interface NotificationResponseInput {
   /** `Notifications.DEFAULT_ACTION_IDENTIFIER` when the user tapped the body. */
   actionIdentifier: string;
   /** Present only for the Reply / question-fallback-Reply text-input action. */

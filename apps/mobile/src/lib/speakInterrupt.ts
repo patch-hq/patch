@@ -28,7 +28,7 @@ import { startTtsPlayback, writeTtsPcm, stopTtsPlayback } from './voiceTts';
  * Longest a single spoken interrupt may hold the audio. A host that never
  * sends `audio.tts_end` must not leave the podcast paused indefinitely.
  */
-export const SPEAK_TIMEOUT_MS = 60_000;
+const SPEAK_TIMEOUT_MS = 60_000;
 
 let _ws: WebSocket | null = null;
 let _timer: ReturnType<typeof setTimeout> | null = null;

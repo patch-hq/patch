@@ -22,7 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown } from 'lucide-react-native';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
-export interface OptionPickerOption {
+interface OptionPickerOption {
   id: string;
   label: string;
   /** A heading the option sits under; shown once above each run of options sharing it. */

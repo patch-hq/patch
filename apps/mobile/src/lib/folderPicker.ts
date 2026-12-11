@@ -14,7 +14,7 @@ export interface FolderRecent {
   lastUpdated: number;
 }
 
-export interface FolderPickerRow extends FolderRecent {
+interface FolderPickerRow extends FolderRecent {
   name: string;
   shortPath: string;
 }
@@ -79,7 +79,7 @@ export function filterRows(
   return out;
 }
 
-export interface PathQuery {
+interface PathQuery {
   /** What to pass to the browse API: `~`, `/`, or a path without a trailing `/`. */
   dir: string;
   /** The partial last segment typed after the final `/`. */

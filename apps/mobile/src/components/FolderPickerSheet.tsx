@@ -29,7 +29,7 @@ import {
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { folderName } from '@patch/wire';
 
-export interface PickerHost {
+interface PickerHost {
   hostId: string;
   name: string;
   online: boolean;

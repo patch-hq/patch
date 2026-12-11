@@ -50,7 +50,7 @@ import { loadVisited, saveVisited } from '../lib/visitedChats';
 import { followRows, patch, useRosterVersion } from './rosterIndex';
 
 /** A closed tool run's AI summary (spec/14 § Tool runs), or why there is none. */
-export interface ToolRunSummary {
+interface ToolRunSummary {
   callIds: string[];
   /** Null exactly when generation failed; `error` then says why. */
   summary: string | null;
@@ -68,7 +68,7 @@ export type ChatEventEntry = FlatEntry & {
 };
 
 /** Everything the store holds for one chat, taken by `removeChat` so a refused delete can put it all back. */
-export interface ChatSnapshot {
+interface ChatSnapshot {
   chatId: string;
   row: ChatRow | undefined;
   timeline: ChatEventEntry[] | undefined;

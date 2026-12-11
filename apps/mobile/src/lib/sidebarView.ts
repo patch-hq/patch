@@ -52,7 +52,7 @@ export function sidebarViewFrom(
 
 /** The setters `applySidebarView` drives — one call site, so picking an option
  *  can never leave two of the three pieces disagreeing with the third. */
-export interface SidebarViewActions {
+interface SidebarViewActions {
   setBatchMode(on: boolean): void;
   setAttentionOnly(v: boolean): void;
   setStateFilter(v: ChatStateFilter): void;

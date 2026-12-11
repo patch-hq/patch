@@ -49,10 +49,7 @@ export function limitText(
   }
 }
 
-export function usePermissionItem(
-  row: ChatRow | undefined,
-  onReview: () => void,
-): StatusItem | null {
+function usePermissionItem(row: ChatRow | undefined, onReview: () => void): StatusItem | null {
   // What the chat is parked on, from the server's status alone (spec/15 § Chat status).
   const pill = headerPill(row?.chatStatus);
   if (!pill) return null;
@@ -69,7 +66,7 @@ export function usePermissionItem(
   };
 }
 
-export function useOfflineItem(): StatusItem | null {
+function useOfflineItem(): StatusItem | null {
   const banner = useOfflineBanner();
   const diagnose = useUiStore((s) => s.setDiagnosticsOpen);
   if (banner === null) return null;
@@ -109,7 +106,7 @@ export function clock(ms: number): string {
 }
 
 /** Signed out of this chat's provider: no account connected at all, or the chat waits on a signed-out one. */
-export function useSignedOutItem(row: ChatRow | undefined): StatusItem | null {
+function useSignedOutItem(row: ChatRow | undefined): StatusItem | null {
   const router = useRouter();
   const secrets = useSettingsStore((s) => s.data?.shared?.secrets);
   if (!row) return null;
@@ -132,7 +129,7 @@ export function useSignedOutItem(row: ChatRow | undefined): StatusItem | null {
   };
 }
 
-export function useLimitItem(row: ChatRow | undefined): StatusItem | null {
+function useLimitItem(row: ChatRow | undefined): StatusItem | null {
   const shown = row ? limitText(row) : null;
   if (!row || shown === null) return null;
   return {

@@ -232,7 +232,7 @@ const VOICE_PE_SETUP_URL = 'https://patch-hq.github.io/patch-voice-pe/';
  * one, else the address this phone reaches it by. A phone that reaches the
  * server only through the relay has none to give a device, and says so.
  */
-export function addressForDevice(serverUrl: string | null): string {
+function addressForDevice(serverUrl: string | null): string {
   if (serverUrl !== null) return serverUrl;
   const route = getRoute();
   if (route?.kind === 'direct') return route.url;

@@ -41,7 +41,7 @@ function isSubsequence(n: string, q: string): boolean {
 // want; the functions below are cursor-aware and used by the composer itself.
 
 /** The `/` token the cursor is currently inside/at the end of, or `null`. */
-export interface ActiveSlashToken {
+interface ActiveSlashToken {
   /** Index of the `/` itself. */
   start: number;
   query: string;
