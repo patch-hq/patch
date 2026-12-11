@@ -1,0 +1,216 @@
+.runs-tab {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+.runs-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.runs-head h1 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: 'Fraunces Variable', serif;
+  font-weight: 500;
+  font-size: 24px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.runs-btn,
+.runs-held,
+.runs-more,
+.run-output-toggle {
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.runs-btn {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+.runs-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.job-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 40px;
+  margin: 0 0 26px;
+}
+.job-facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.job-facts dt {
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.job-facts dd {
+  margin: 0;
+  font-size: 16px;
+}
+.runs-card {
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+.runs-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.runs-held {
+  margin-left: auto;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.runs-card ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.runs-empty {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--ink-3);
+}
+.run-row + .run-row {
+  border-top: 1px solid var(--line-soft);
+}
+.run-line {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+  font-size: 16px;
+  color: var(--ink);
+  text-decoration: none;
+}
+a.run-line:hover,
+a.run-line:focus-visible,
+a.run-line[aria-current='true'],
+.run-row[data-marked='true'] {
+  background: var(--bg-soft);
+}
+.run-when {
+  min-width: 130px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.run-what {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.run-what > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-what > .run-error {
+  font-size: 14px;
+  color: var(--danger);
+}
+.run-chip {
+  color: var(--danger);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.run-go {
+  flex: none;
+  color: var(--ink-3);
+  opacity: 0;
+}
+a.run-line:hover .run-go,
+a.run-line:focus-visible .run-go {
+  opacity: 1;
+}
+.runs-card .dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.runs-card .dot.ok {
+  background: var(--accent);
+}
+.runs-card .dot.failed {
+  background: var(--danger);
+}
+.runs-card .dot.running {
+  background: #d39a2c;
+  box-shadow: 0 0 0 3px rgba(211, 154, 44, 0.22);
+}
+.runs-card .dot.held {
+  background: transparent;
+  border: 1.5px solid var(--ink-3);
+}
+.run-output-toggle {
+  margin: -6px 0 10px 57px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.run-output {
+  margin: 0 18px 12px;
+  padding: 8px;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-size: var(--text-min);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.runs-more {
+  display: block;
+  width: 100%;
+  padding: 14px;
+  border: none;
+  border-top: 1px solid var(--line-soft);
+  background: none;
+  color: var(--ink-3);
+}
+@media (max-width: 600px) {
+  .runs-tab {
+    padding: 14px;
+  }
+  .run-when {
+    min-width: 84px;
+  }
+  .run-go {
+    display: none;
+  }
+}

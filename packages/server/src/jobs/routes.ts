@@ -102,12 +102,16 @@ function asListEntry(
   job: import('./types.js').Job,
   deps: JobRoutesDeps,
 ): import('./types.js').JobListEntry {
-  const withGates = withCounts(job, deps.jobCounts);
-  if (!deps.jobLogs) return withGates;
+  const entry: import('./types.js').JobListEntry = { ...withCounts(job, deps.jobCounts) };
+  const t = job.trigger;
+  if (deps.nextFires && jobFires(job) && (t.type === 'cron' || t.type === 'recurrence')) {
+    entry.nextFireAt = deps.nextFires(job)[0]?.getTime() ?? null;
+  }
+  if (!deps.jobLogs) return entry;
   const run = deps.jobLogs.readLatestRun(job.id);
-  if (run === null) return { ...withGates, latestRun: null };
+  if (run === null) return { ...entry, latestRun: null };
   return {
-    ...withGates,
+    ...entry,
     latestRun: {
       ts: run.ts,
       status: run.status,

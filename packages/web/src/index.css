@@ -4463,7 +4463,6 @@ button.nav-row {
   }
 }
 
-
 /* Live voice-note placeholder (the user, patch/todo.md — "Voice message should
    appear live."): the user's message bubble is up the instant they finish
    speaking, showing an animated mic + "Transcribing…" until the recognised text
@@ -5325,7 +5324,6 @@ button.view-file-download {
 .mode-change-label {
   flex: 0 0 auto;
 }
-
 
 /* spec/14 § Message links — the Summarise icon next to a link, and the card
    its summary opens in. */
@@ -9019,30 +9017,6 @@ button.view-file-download {
   text-decoration: underline;
   cursor: pointer;
 }
-.recent-runs .job-chat-link {
-  font-size: 15px;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  padding: 6px 10px;
-  cursor: pointer;
-  color: var(--ink-3);
-  text-decoration: none;
-  white-space: nowrap;
-  color: var(--accent-strong);
-  border-color: var(--line);
-}
-.recent-runs .job-chat-link:hover {
-  border-color: var(--accent);
-}
-.recent-runs .run-chat-link {
-  font-size: 15px;
-  color: var(--accent-strong);
-  text-decoration: none;
-}
-.recent-runs .run-chat-link:hover {
-  text-decoration: underline;
-}
 /* Toggle switch — the canonical boolean control (spec/14 § Controls). Replaces
    the old native checkbox. The real <input> is visually hidden; the track+knob
    render the switch and the label is a static noun. */
@@ -12518,137 +12492,6 @@ main.empty-state p {
   margin-bottom: 16px;
 }
 
-/* ---------- Recent runs panel ---------- */
-
-.recent-runs {
-  margin-top: 12px;
-}
-.recent-runs-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-.recent-runs h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ink-2);
-}
-/* The time and the status are single tokens: wrapping them mid-word
-   ("dispatch-" / "error") made each run two ragged lines. The error text
-   beside them is what wraps. */
-.run-row-head > span:first-child,
-.run-row-head > .status {
-  white-space: nowrap;
-}
-/* On a narrow window the error drops under the time and status instead of
-   being squeezed into a sliver beside them. */
-.run-row-head {
-  flex-wrap: wrap;
-}
-.run-row-head > .run-error {
-  flex: 1 1 240px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.recent-runs .empty {
-  margin: 0;
-  font-size: 15px;
-}
-.recent-runs ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font-size: var(--text-min);
-}
-.recent-runs li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 0;
-  color: var(--ink-2);
-  border-bottom: 1px solid var(--line-soft);
-}
-
-/* A run that has something to SAY stacks: the status line, then the verdict the
-   command printed, then its full output if asked for. A gate fires on a tight
-   cron and mostly holds, so the verdict is the only thing distinguishing one
-   row from the next — it gets its own line rather than being squeezed onto the
-   end of the status row. */
-.recent-runs li.run-row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-}
-.run-row-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.run-verdict {
-  margin: 0 0 2px;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: var(--text-min);
-  color: var(--ink);
-  /* Long verdicts wrap rather than widening the panel. */
-  overflow-wrap: anywhere;
-}
-.run-exit {
-  font-size: var(--text-min);
-  color: var(--danger);
-  white-space: nowrap;
-}
-
-/* A gate's two outcomes must not look alike (spec/08 § Gate). `gate-held` is the
-   thing a watcher does all day and is deliberately quiet; `gate-error` is the
-   gate BROKEN, and has to be findable among the holds around it at a glance —
-   the whole point of giving them separate statuses. */
-.recent-runs .status-gate-held {
-  color: var(--ink-3);
-}
-.recent-runs .status-gate-error,
-.recent-runs .status-dispatch-error,
-.recent-runs .status-filter-error,
-.recent-runs .status-chat-error {
-  color: var(--danger);
-  font-weight: 600;
-}
-.recent-runs .status-ok {
-  color: var(--accent-strong);
-}
-.run-output-toggle {
-  margin-left: auto;
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-}
-.run-output-toggle:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
-.run-output {
-  margin: 2px 0 6px;
-  padding: 8px;
-  max-height: 240px;
-  overflow: auto;
-  background: var(--bg-soft, var(--bg-elevated));
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: var(--text-min);
-  color: var(--ink-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* ---------- The `script` action's command, as a code editor ---------- */
 /* `command` carries a whole gate (see `ScriptAction`), so it gets Monaco with
    shell highlighting and an Edit button that grows it to working height. */
@@ -12685,46 +12528,6 @@ main.empty-state p {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   overflow: hidden;
-}
-
-/* The rejected-runs toggle and the pager. Both read as quiet text controls —
-   they sit beside the panel's own heading and must not compete with it. */
-.recent-runs-toggle,
-.recent-runs-more {
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-}
-.recent-runs-toggle:hover,
-.recent-runs-more:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
-.recent-runs-toggle {
-  /* The head is a space-between row: without this the toggle and the chat link
-     push apart and the heading strands in the middle. */
-  margin-left: auto;
-}
-.recent-runs-more {
-  margin-top: 8px;
-}
-
-/* ---------- Job queue panel (spec/08 § Concurrency) ---------- */
-/* Shares the runs panel's list styling; only the limit chip is its own. */
-
-.job-queue-limit {
-  font-size: var(--text-min);
-  color: var(--ink-3);
-}
-.job-queue .status-running {
-  color: var(--ink);
-}
-.job-queue .status-queued {
-  color: var(--ink-3);
 }
 
 /* ===================================================================}
@@ -17554,9 +17357,6 @@ select.permission-mode.is-pending {
 .notif-links a {
   color: var(--accent-strong);
 }
-.run-row-linked {
-  background: rgba(127, 127, 127, 0.15);
-}
 
 /* Heads on a phone. The collapsed sidebar's expand button (`.sidebar-expand-btn`,
    8px + 28px) sits over the head's top-left, so the head steps past it. */
@@ -20175,76 +19975,166 @@ button.set-row-open.vs-more-btn {
   font-weight: 600;
   color: var(--ink);
 }
-.task-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-row .row-tools { display: none; gap: 2px; }
-.task-row:hover, .task-row.is-hover { background: var(--bg-soft); }
-.task-row:hover .row-tools, .task-row.is-hover .row-tools { display: inline-flex; }
-.task-row:hover .task-count, .task-row.is-hover .task-count { display: none; }
-.task-count { font-weight: 400; }
+.task-row .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-row .row-tools {
+  display: none;
+  gap: 2px;
+}
+.task-row:hover,
+.task-row.is-hover {
+  background: var(--bg-soft);
+}
+.task-row:hover .row-tools,
+.task-row.is-hover .row-tools {
+  display: inline-flex;
+}
+.task-row:hover .task-count,
+.task-row.is-hover .task-count {
+  display: none;
+}
+.task-count {
+  font-weight: 400;
+}
 
 .task-tick {
-  width: 16px; height: 16px; padding: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
   border-radius: 50%;
   border: 1.5px solid var(--ink-3);
   background: transparent;
-  display: grid; place-items: center;
+  display: grid;
+  place-items: center;
   color: transparent;
   cursor: pointer;
 }
-.task-tick:hover, .task-row.is-hover .task-tick { border-color: var(--accent); color: var(--accent); }
-.task.is-done .task-tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.task.is-done .task-row .name { color: var(--ink-3); text-decoration: line-through; font-weight: 400; }
-.task.is-done .task-chats .sb-row { opacity: .45; }
+.task-tick:hover,
+.task-row.is-hover .task-tick {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.task.is-done .task-tick {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.task.is-done .task-row .name {
+  color: var(--ink-3);
+  text-decoration: line-through;
+  font-weight: 400;
+}
+.task.is-done .task-chats .sb-row {
+  opacity: 0.45;
+}
 .undo-chip {
-  font: inherit; font-size: var(--text-min); font-weight: 500;
-  border: 1px solid var(--line); background: var(--bg-elevated); color: var(--ink-2);
-  border-radius: 999px; padding: 1px 10px; cursor: pointer;
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 1px 10px;
+  cursor: pointer;
 }
 
 /* Chats under a task: the highlight keeps the column, the label steps in. */
-.task-chats .sb-row { padding-left: 40px; }
-.task-chats { margin-bottom: 4px; }
+.task-chats .sb-row {
+  padding-left: 40px;
+}
+.task-chats {
+  margin-bottom: 4px;
+}
 .task-empty {
-  display: flex; align-items: center; gap: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
   margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
   padding: 6px 14px 6px 40px;
-  border: 0; background: transparent; border-radius: var(--radius);
-  font: inherit; font-size: 14px; color: var(--ink-3); cursor: pointer; text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink-3);
+  cursor: pointer;
+  text-align: left;
 }
-.task-empty:hover { background: var(--bg-soft); color: var(--ink-2); }
+.task-empty:hover {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
 
 /* Typing a new task in place. */
-.task-new .task-tick { cursor: default; }
+.task-new .task-tick {
+  cursor: default;
+}
 .task-input {
-  font: inherit; font-weight: 400; color: var(--ink);
-  border: 1px solid var(--accent); border-radius: var(--radius-sm);
-  padding: 2px 6px; background: var(--bg-elevated); min-width: 0; grid-column: 2 / -1;
+  font: inherit;
+  font-weight: 400;
+  color: var(--ink);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  background: var(--bg-elevated);
+  min-width: 0;
+  grid-column: 2 / -1;
   outline: none;
 }
 
 .add-area {
-  display: flex; align-items: center; gap: 6px;
-  margin: 6px 0 4px; padding: 6px 20px;
-  border: 0; background: transparent; cursor: pointer;
-  font: inherit; font-size: var(--text-min); color: var(--ink-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 4px;
+  padding: 6px 20px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink-3);
 }
-.add-area:hover { color: var(--ink-2); }
+.add-area:hover {
+  color: var(--ink-2);
+}
 
 /* Three options now share the grouping switch. */
-[data-testid="sidebar-grouping"] button { flex: 1; }
-
-/* Move to task: the chat's current task carries a tick. */
-.context-menu-item.is-current { font-weight: 600; }
-.menu-tick { margin-left: auto; color: var(--accent); }
-
-/* New chat: the task chip, with an × to start it outside the task. */
-.task-chip { display: inline-flex; align-items: center; gap: 6px; }
-.task-chip-x {
-  border: 0; background: transparent; color: inherit; font: inherit;
-  font-size: 15px; line-height: 1; padding: 0; cursor: pointer; opacity: .8;
+[data-testid='sidebar-grouping'] button {
+  flex: 1;
 }
 
+/* Move to task: the chat's current task carries a tick. */
+.context-menu-item.is-current {
+  font-weight: 600;
+}
+.menu-tick {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+/* New chat: the task chip, with an × to start it outside the task. */
+.task-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-chip-x {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.8;
+}
 
 .context-menu-sep {
   height: 1px;

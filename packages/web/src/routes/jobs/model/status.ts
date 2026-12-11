@@ -45,3 +45,11 @@ export function jobDot(
     tooltip: latest.status === 'ok' ? 'Last run succeeded' : 'Last fire was filtered out',
   };
 }
+
+/** The dot for one past fire in a job's history, as opposed to the job as a whole. */
+export function runDot(status: JobRunStatus): JobDot {
+  if (status === 'ok') return { state: 'ok', tooltip: 'Succeeded' };
+  if (FAILED.has(status)) return { state: 'failed', tooltip: `Failed (${status})` };
+  if (status === 'filter-rejected') return { state: 'held', tooltip: 'Rejected by its filter' };
+  return { state: 'held', tooltip: WAITING[status] ?? status };
+}
