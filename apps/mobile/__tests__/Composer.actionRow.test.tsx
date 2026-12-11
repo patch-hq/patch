@@ -66,11 +66,8 @@ const wsMock = {
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 import { useComposerDraftStore } from '../src/lib/composerDraft';
-import {
-  Composer,
-  MODEL_CONFIRM_TIMEOUT_MS,
-  PENDING_SEND_TIMEOUT_MS,
-} from '../src/components/Composer';
+import { CONFIRM_TIMEOUT_MS, SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
+import { Composer } from '../src/components/Composer';
 import { toastText } from './helpers/errorTitle';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
@@ -518,7 +515,7 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );
     actSync(() => {
-      vi.advanceTimersByTime(MODEL_CONFIRM_TIMEOUT_MS + 1);
+      vi.advanceTimersByTime(CONFIRM_TIMEOUT_MS + 1);
     });
     expect(textOf(findHost(r.root, byTestId('composer-model-pill')))).toContain('Opus 5.5');
     expect(useUiStore.getState().errors.some((e) => /model not switched/i.test(toastText(e)))).toBe(
@@ -698,6 +695,30 @@ describe('Composer — Send stays active across the send→running gap', () => {
     expect(queryHost(r.root, byLabel('Send message'))).toBeNull();
   });
 
+  it('settles as soon as the host queues the message, without waiting for the timer', async () => {
+    seed();
+    const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
+    const input = findHost(r.root, (i) => i.type === ('TextInput' as unknown as string));
+    actSync(() => input.props['onChangeText']('hello'));
+    actSync(() => sendButton(r).props['onPress']());
+    await flushMicrotasks();
+    expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
+
+    actSync(() => {
+      const timelines = useChatStore.getState().timelines;
+      useChatStore.setState({
+        timelines: {
+          ...timelines,
+          c1: (timelines['c1'] ?? []).map((e) =>
+            e.kind === 'message' ? { ...e, queued: true } : e,
+          ),
+        },
+      });
+    });
+
+    expect(queryHost(r.root, byTestId('composer-stop'))).toBeNull();
+  });
+
   it('settles instead of spinning forever if running never comes back (e.g. queued offline)', async () => {
     vi.useFakeTimers();
     seed();
@@ -708,7 +729,7 @@ describe('Composer — Send stays active across the send→running gap', () => {
     await flushMicrotasks();
     expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
 
-    actSync(() => vi.advanceTimersByTime(PENDING_SEND_TIMEOUT_MS + 1));
+    actSync(() => vi.advanceTimersByTime(SEND_CONFIRM_TIMEOUT_MS + 1));
 
     const settled = sendButton(r);
     expect(queryHost(r.root, byTestId('composer-stop'))).toBeNull();

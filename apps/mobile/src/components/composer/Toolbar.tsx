@@ -93,8 +93,8 @@ export function Toolbar({
       </Pressable>
       <ModelPicker
         hostId={setup ? setup.hostId : chatHostId}
-        selected={setup ? setup.model : (settings.pendingModel ?? settings.chatModel)}
-        pending={settings.pendingModel !== null}
+        selected={settings.chatModelShown}
+        pending={settings.modelPending}
         onSelect={settings.chooseModel}
         disabled={frozen}
         variant="compact"

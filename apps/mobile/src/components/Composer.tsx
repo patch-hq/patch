@@ -36,9 +36,7 @@ import { useChatStore } from '../stores/chatStore';
 import { useExperimental } from '../stores/settingsStore';
 import { isRunning } from '../stores/types';
 
-export { MODEL_CONFIRM_TIMEOUT_MS } from './composer/useChatSettings';
 export type { NewChatSetup } from './composer/useChatSettings';
-export { PENDING_SEND_TIMEOUT_MS } from './composer/useSendPipeline';
 
 interface Props {
   chatId: string;

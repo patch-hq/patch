@@ -7,13 +7,16 @@ import {
   type AttachmentRef,
 } from '@patch/wire';
 import type { HookCheckResponse, HookRunResult } from '@patch/wire/hooks';
+import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { api } from '../../api/rest';
 import { getWs } from '../../api/ws';
 import { markDictatedSend } from '../../lib/dictatedSends';
 import { adviseNotes, checkHooks } from '../../lib/hookCheck';
 import { enablePushNotifications } from '../../lib/push';
 import { cancelHeld, releaseHeld, sendMessage, type OutgoingFile } from '../../lib/sendQueue';
+import { usePendingConfirm } from '../../lib/usePendingConfirm';
 import { runSlashCommand } from '../../lib/slashCommands';
+import { useNow } from '../CallParts';
 import { accountsOutage } from '../../lib/usage';
 import {
   waitForAttachmentUpload,
@@ -27,9 +30,6 @@ import type { HostLink } from './useHostLink';
 import type { MicState } from './useDictation';
 import { toOutgoingFile, type Attachments } from './useAttachments';
 import type { ComposerDraft, ComposerEdit } from './useComposerDraft';
-
-/** How long a send holds the busy styling waiting for the host to confirm the turn as running. */
-export const PENDING_SEND_TIMEOUT_MS = 5000;
 
 /** A send the hooks blocked, parked until the user picks Use suggestion / Edit / Send anyway. */
 interface HookBlock {
@@ -49,6 +49,8 @@ interface SendOne {
   /** The hook check still running: the turn is echoed now, delivery waits for the verdict. */
   check?: Promise<HookCheckResponse>;
   dictated?: boolean;
+  /** Hold the busy styling until the host shows the turn running. */
+  awaitRunning?: boolean;
 }
 
 /**
@@ -95,27 +97,30 @@ export function useSendPipeline({
 
   // A new-chat send waiting on the chat to be created.
   const [resolving, setResolving] = React.useState(false);
-  // A send clears the draft at once, but the host confirming the turn as
-  // running (what lets Stop take over) arrives a moment later: without this the
-  // gap reads as a dead Send button. Bounded, so a send that never gets a
-  // running back (an offline queue) still settles.
-  const [pendingSend, setPendingSend] = React.useState(false);
   const [hookChecking, setHookChecking] = React.useState(false);
   const [hookBlock, setHookBlock] = React.useState<HookBlock | null>(null);
-  const pendingSendTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearPendingSendTimeout = (): void => {
-    if (pendingSendTimeoutRef.current !== null) {
-      clearTimeout(pendingSendTimeoutRef.current);
-      pendingSendTimeoutRef.current = null;
-    }
-  };
-  React.useEffect(() => () => clearPendingSendTimeout(), []);
+  // A send clears the draft at once, but the host showing the turn running
+  // (what lets Stop take over) arrives a moment later: without this the gap
+  // reads as a dead Send button. Ended by the turn running or by the message
+  // being queued or failing; the timer only bounds a host that stays silent.
+  const pendingSend = usePendingConfirm<string>({
+    settled: () => running,
+    timeoutMs: SEND_CONFIRM_TIMEOUT_MS,
+  });
+  const pendingLocalId = pendingSend.pending ? pendingSend.shown('') : null;
   React.useEffect(() => {
-    if (running) {
-      clearPendingSendTimeout();
-      setPendingSend(false);
-    }
-  }, [running]);
+    if (pendingLocalId === null) return;
+    const ended = (): boolean =>
+      (useChatStore.getState().timelines[chatId] ?? []).some(
+        (e) =>
+          e.kind === 'message' &&
+          e.localId === pendingLocalId &&
+          (e.queued === true || e.deliveryFailed === true),
+      );
+    return useChatStore.subscribe(() => {
+      if (ended()) pendingSend.observed();
+    });
+  }, [chatId, pendingLocalId]);
 
   function sendNow({
     target,
@@ -126,11 +131,13 @@ export function useSendPipeline({
     draftAtSend,
     check,
     dictated,
+    awaitRunning,
   }: SendOne): void {
     const sentKeys = pending.map((a) => a.key);
     att.hide(sentKeys);
     const localId = sendMessage(target, text, files, check ? { hold: true } : {});
     if (dictated) markDictatedSend(localId);
+    if (awaitRunning) pendingSend.request(localId);
     // The first message is when a reply you might not be watching for becomes
     // possible: ask for notifications now (once per session).
     void enablePushNotifications().catch((e: Error) =>
@@ -187,18 +194,21 @@ export function useSendPipeline({
     check?: Promise<HookCheckResponse>,
     dictated?: boolean,
   ): void {
-    if (!running && pending.length === 0) {
-      clearPendingSendTimeout();
-      setPendingSend(true);
-      pendingSendTimeoutRef.current = setTimeout(
-        () => setPendingSend(false),
-        PENDING_SEND_TIMEOUT_MS,
-      );
-    }
     const files = pending.map((a) =>
       toOutgoingFile(a, a.status === 'uploading' ? att.waitForOwnUpload(a) : undefined),
     );
-    sendNow({ target: chatId, text, files, pending, hookResults, draftAtSend, check, dictated });
+    sendNow({
+      target: chatId,
+      text,
+      files,
+      pending,
+      hookResults,
+      draftAtSend,
+      check,
+      dictated,
+      // A send with an attachment gets its own feedback from the message's Uploading status.
+      awaitRunning: !running && pending.length === 0,
+    });
   }
 
   /** The new chat's first send: create the chat, move its draft attachments over, then send into it. */
@@ -320,25 +330,17 @@ export function useSendPipeline({
   const hostAccounts = usePresenceStore((s) =>
     hostId ? (s.hosts[hostId]?.accounts[accountBackend]?.accounts ?? null) : null,
   );
-  const [usageNow, setUsageNow] = React.useState(() => Date.now());
   const outage = accountsOutage(
     (hostAccounts ?? []).filter((a) => !('kind' in a && a.kind === 'apiKey')),
-    usageNow,
+    Date.now(),
   );
-  const outageResetsAt = outage?.resetsAt;
-  React.useEffect(() => {
-    if (outageResetsAt === undefined) return;
-    const id = setTimeout(
-      () => setUsageNow(Date.now()),
-      Math.max(0, outageResetsAt - Date.now()) + 1000,
-    );
-    return () => clearTimeout(id);
-  }, [outageResetsAt]);
+  // Ticks only while out of credit, so Send comes back by itself once the pool refills.
+  useNow(outage !== null);
 
   const nothingToSend = d.draft.trim().length === 0 && att.all.length === 0;
   const sendDisabled =
     !edit && (resolving || hookChecking || (nothingToSend && micState === 'idle'));
-  const busy = resolving || pendingSend || hookChecking;
+  const busy = resolving || pendingSend.pending || hookChecking;
 
   return {
     sendDraft,
@@ -361,13 +363,12 @@ export function useSendPipeline({
     showStop:
       !edit &&
       modelHasCapability(row?.model, 'interrupt') &&
-      (stopOffered(row?.chatStatus) || pendingSend) &&
+      (stopOffered(row?.chatStatus) || pendingSend.pending) &&
       !resolving &&
       nothingToSend &&
       micState === 'idle',
     stop(): void {
-      clearPendingSendTimeout();
-      setPendingSend(false);
+      pendingSend.clear();
       getWs().send({ type: 'chat.stop_request', chatId });
     },
     sendLabel: (): string =>
@@ -378,7 +379,7 @@ export function useSendPipeline({
           ? 'Checking…'
           : resolving
             ? 'Sending — creating the chat'
-            : pendingSend
+            : pendingSend.pending
               ? 'Sending…'
               : linkDown || daemon !== 'online'
                 ? 'Send message (queued until the agent reconnects)'

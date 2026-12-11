@@ -1,4 +1,3 @@
-import React from 'react';
 import { useRouter, type Href } from 'expo-router';
 import {
   errorCopy,
@@ -10,6 +9,7 @@ import {
   type EffortLevel,
   type PermissionMode,
 } from '@patch/wire';
+import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { getWs } from '../../api/ws';
 import { draftLinkedChat, linkedChatError } from '../../lib/linkedChat';
 import {
@@ -17,11 +17,9 @@ import {
   PERMISSION_MODE_ORDER,
   permissionModeLabel,
 } from '../../lib/permissionModes';
+import { usePendingConfirm } from '../../lib/usePendingConfirm';
 import type { ChatRow } from '../../stores/types';
 import { useUiStore } from '../../stores/uiStore';
-
-/** How long a model, effort or send waits on the host before saying it did not happen. */
-export const MODEL_CONFIRM_TIMEOUT_MS = 8000;
 
 export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const EFFORT_LABELS: Record<EffortLevel, string> = {
@@ -67,18 +65,11 @@ export function useChatSettings({
   const chatModel = setup ? setup.model : (row?.model ?? null);
   const permissionMode = setup ? (setup.mode ?? undefined) : row?.permissionMode;
 
-  const [pendingModel, setPendingModel] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    if (pendingModel !== null && chatModel === pendingModel) setPendingModel(null);
-  }, [pendingModel, chatModel]);
-  React.useEffect(() => {
-    if (pendingModel === null) return;
-    const t = setTimeout(() => {
-      setPendingModel(null);
-      useUiStore.getState().pushError(errorCopy.title('modelNotSwitched'));
-    }, MODEL_CONFIRM_TIMEOUT_MS);
-    return () => clearTimeout(t);
-  }, [pendingModel, chatModel]);
+  const pendingModel = usePendingConfirm<string | null>({
+    settled: (value) => chatModel === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => useUiStore.getState().pushError(errorCopy.title('modelNotSwitched')),
+  });
 
   /** A chat keeps one provider: another provider's model starts a linked chat (spec/04 § Provider switches). */
   function startLinkedChat(modelId: string): void {
@@ -96,40 +87,32 @@ export function useChatSettings({
       setup.onModel(modelId);
       return;
     }
-    if (modelId === (pendingModel ?? chatModel)) return;
+    if (modelId === pendingModel.shown(chatModel)) return;
     const crossProvider =
       chatModel !== null && harnessForModel(modelId) !== harnessForModel(chatModel);
     if (crossProvider && !isReservedSpecialThread(chatId)) {
       startLinkedChat(modelId);
       return;
     }
-    setPendingModel(modelId);
+    pendingModel.request(modelId);
     getWs().send({ type: 'chat.model_request', chatId, model: modelId });
   };
 
   const chatEffort = setup ? setup.effort : (row?.effort ?? null);
-  const [pendingEffort, setPendingEffort] = React.useState<{ value: EffortLevel | null } | null>(
-    null,
-  );
-  React.useEffect(() => {
-    if (pendingEffort !== null && chatEffort === pendingEffort.value) setPendingEffort(null);
-  }, [pendingEffort, chatEffort]);
-  React.useEffect(() => {
-    if (pendingEffort === null) return;
-    const t = setTimeout(() => {
-      setPendingEffort(null);
-      useUiStore.getState().pushError(errorCopy.title('effortNotSwitched'));
-    }, MODEL_CONFIRM_TIMEOUT_MS);
-    return () => clearTimeout(t);
-  }, [pendingEffort]);
-  const effortShown = pendingEffort !== null ? pendingEffort.value : chatEffort;
+  const pendingEffort = usePendingConfirm<EffortLevel | null>({
+    settled: (value) => chatEffort === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => useUiStore.getState().pushError(errorCopy.title('effortNotSwitched')),
+  });
+  const effortShown = pendingEffort.shown(chatEffort);
 
   const offeredModes = offeredPermissionModes(chatModel);
   const accountBackend = providerDescriptor(providerForModel(chatModel)).backendId;
 
   return {
     chatModel,
-    pendingModel,
+    chatModelShown: pendingModel.shown(chatModel),
+    modelPending: pendingModel.pending,
     chooseModel,
     permissionMode,
     bypass: permissionMode === 'bypassPermissions',
@@ -148,7 +131,7 @@ export function useChatSettings({
     },
     showEffort: chatModel !== null && modelSupportsEffort(chatModel),
     effortShown,
-    effortPending: pendingEffort !== null,
+    effortPending: pendingEffort.pending,
     effortItems: [
       {
         id: 'default',
@@ -170,7 +153,7 @@ export function useChatSettings({
         setup.onEffort(effort);
         return;
       }
-      setPendingEffort({ value: effort });
+      pendingEffort.request(effort);
       getWs().send({ type: 'chat.effort_request', chatId, effort });
     },
     accountBackend,

@@ -27,6 +27,11 @@
       "import": "./dist/rows/index.js",
       "default": "./dist/rows/index.js"
     },
+    "./pending-confirm": {
+      "types": "./dist/pending-confirm.d.ts",
+      "import": "./dist/pending-confirm.js",
+      "default": "./dist/pending-confirm.js"
+    },
     "./hooks": {
       "types": "./dist/hooks.d.ts",
       "import": "./dist/hooks.js",
