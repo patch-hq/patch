@@ -93,6 +93,11 @@ function definedOnly<T extends Record<string, unknown>>(
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as never;
 }
 
+/** A boolean tool argument as the 'true'/'false' a query string carries. */
+function flag(b: boolean | undefined): 'true' | 'false' | undefined {
+  return b === undefined ? undefined : b ? 'true' : 'false';
+}
+
 /** The one browser tool that is always listed; calling it enables the others. */
 const BROWSER_ENTRY_TOOL = 'patch_browser_open';
 const TAB_ID_PARAM = 'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).';
@@ -215,15 +220,11 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, limit }) => {
-      const params = new URLSearchParams();
-      if (limit !== undefined) params.set('limit', String(limit));
-      // Correlates a cross-host relay to this chat, and rate-limits it — the
+      // callerChatId correlates a cross-host relay to this chat, and rate-limits it — the
       // target may not be local (spec/03 § Cross-chat tools).
-      params.set('callerChatId', callerChatId);
-      const qs = params.toString();
-      const peeked = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/peek/${encodeURIComponent(chatId)}${qs ? `?${qs}` : ''}`,
+      const peeked = await call(contract.peek, {
+        params: { id: chatId },
+        query: definedOnly({ limit: limit?.toString(), callerChatId }),
       });
       return toolResult(peeked);
     },
@@ -259,12 +260,16 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, message, voicePrefix, localId, goal, confirmArchived }) => {
-      const body: Record<string, unknown> = { chatId, message, callerChatId };
-      if (confirmArchived !== undefined) body['confirmArchived'] = confirmArchived;
-      if (goal !== undefined) body['goal'] = goal;
-      if (voicePrefix !== undefined) body['voicePrefix'] = voicePrefix;
-      if (localId !== undefined) body['localId'] = localId;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/send-to', body });
+      const body = definedOnly({
+        chatId,
+        message,
+        callerChatId,
+        confirmArchived,
+        goal,
+        voicePrefix,
+        localId,
+      });
+      const res = await call(contract.sendTo, { body });
       return toolResult(res);
     },
   );
@@ -283,9 +288,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
           'patch_send_back: this turn is not running on a side branch (NO FALLBACK — there is no parent to send back to)',
         );
       }
-      const res = await uds<{ ok: boolean; error?: string }>({
-        method: 'POST',
-        path: '/internal/send-back',
+      const res = await call(contract.sendBack, {
         body: { chatId: callerChatId, branchId: callerBranchId },
       });
       return toolResult(res);
@@ -1701,15 +1704,10 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, fromSeq, limit }) => {
-      const params = new URLSearchParams();
-      if (fromSeq !== undefined) params.set('fromSeq', String(fromSeq));
-      if (limit !== undefined) params.set('limit', String(limit));
-      // Correlates a cross-host relay to this chat (spec/03 § Cross-chat tools).
-      params.set('callerChatId', callerChatId);
-      const qs = params.toString();
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/history/${encodeURIComponent(chatId)}${qs ? `?${qs}` : ''}`,
+      // callerChatId correlates a cross-host relay to this chat (spec/03 § Cross-chat tools).
+      const res = await call(contract.history, {
+        params: { id: chatId },
+        query: definedOnly({ fromSeq, limit, callerChatId }),
       });
       return toolResult(res);
     },
@@ -1724,13 +1722,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { scope: z.enum(['archived', 'all']).optional() },
     },
     async ({ scope }) => {
-      const params = new URLSearchParams();
-      params.set('callerChatId', callerChatId);
-      if (scope !== undefined) params.set('scope', scope);
-      const qs = params.toString();
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/chats${qs ? `?${qs}` : ''}`,
+      const res = await call(contract.listChats, {
+        query: definedOnly({ callerChatId, scope }),
       });
       return toolResult(res);
     },
@@ -1771,16 +1764,15 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ offset, limit, hidden, jobs }) => {
-      const params = new URLSearchParams();
-      params.set('callerChatId', callerChatId);
-      params.set('scope', 'open');
-      if (hidden !== undefined) params.set('hidden', String(hidden));
-      if (jobs !== undefined) params.set('jobs', String(jobs));
-      if (offset !== undefined) params.set('offset', String(offset));
-      if (limit !== undefined) params.set('limit', String(limit));
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/chats?${params.toString()}`,
+      const res = await call(contract.listChats, {
+        query: definedOnly({
+          callerChatId,
+          scope: 'open' as const,
+          hidden: flag(hidden),
+          jobs: flag(jobs),
+          offset,
+          limit,
+        }),
       });
       return toolResult(res);
     },
@@ -1801,13 +1793,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ query, limit }) => {
-      const params = new URLSearchParams();
-      params.set('callerChatId', callerChatId);
-      params.set('query', query);
-      if (limit !== undefined) params.set('limit', String(limit));
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/search-chats?${params.toString()}`,
+      const res = await call(contract.searchChats, {
+        query: definedOnly({ callerChatId, query, limit }),
       });
       return toolResult(res);
     },
@@ -1835,17 +1822,16 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ since, until, messagesCursor, includeSessions, sessionsCursor, limit }) => {
-      const params = new URLSearchParams();
-      params.set('callerChatId', callerChatId);
-      params.set('since', String(since));
-      params.set('until', String(until));
-      if (messagesCursor !== undefined) params.set('messagesCursor', String(messagesCursor));
-      if (includeSessions !== undefined) params.set('includeSessions', String(includeSessions));
-      if (sessionsCursor !== undefined) params.set('sessionsCursor', String(sessionsCursor));
-      if (limit !== undefined) params.set('limit', String(limit));
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/activity?${params.toString()}`,
+      const res = await call(contract.activity, {
+        query: definedOnly({
+          callerChatId,
+          since,
+          until,
+          messagesCursor,
+          includeSessions: flag(includeSessions),
+          sessionsCursor,
+          limit,
+        }),
       });
       return toolResult(res);
     },
@@ -1860,11 +1846,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { chatId: z.string().min(1).describe(CHAT_ID_PARAM) },
     },
     async ({ chatId }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: `/internal/stop/${encodeURIComponent(chatId)}`,
-        body: { callerChatId },
-      });
+      const res = await call(contract.stop, { params: { id: chatId }, body: { callerChatId } });
       return toolResult(res);
     },
   );

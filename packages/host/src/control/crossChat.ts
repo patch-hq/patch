@@ -1,5 +1,4 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
 import type { WireEvent } from '@patch/wire';
 import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
@@ -12,6 +11,7 @@ import {
 import { createChatCommands } from '../link/chatCommands.js';
 import { RemoteRelayError } from '../remote-relay.js';
 import { stopOrRefuse } from './chats.js';
+import { sendBack, sendTo, stop } from './contract/index.js';
 import { Refusal, parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 import { registerCrossChatReads } from './crossChatReads.js';
@@ -100,31 +100,6 @@ export interface CrossChatDeps {
   }>;
 }
 
-const SendToBody = z
-  .object({
-    chatId: z.string().min(1),
-    message: z.string().min(1),
-    voicePrefix: z.string().optional(),
-    goal: z.string().min(1).optional(),
-    confirmArchived: z.boolean().optional(),
-    // Always baked in by the MCP child from its own PATCH_CHAT_ID, never an agent-supplied
-    // argument: a request without one bypassed the wrapper, and is refused rather than
-    // defaulted to an untraceable reveal.
-    callerChatId: z.string().min(1),
-    localId: z.string().min(1).max(128).optional(),
-  })
-  .strict();
-
-// The MCP child bakes both ids: `patch_send_back` always self-targets the calling branch.
-const SendBackBody = z
-  .object({
-    chatId: z.string().min(1),
-    branchId: z.string().min(1),
-  })
-  .strict();
-
-const IdParams = z.object({ id: z.string().min(1) }).strict();
-
 /** A send that failed, as the answer the agent gets; a relay's own code is kept. */
 function sendToFailure(err: unknown, chatId: string): Refusal {
   if (err instanceof TargetArchivedError) {
@@ -161,7 +136,7 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   const { limit } = kit;
   const chats = createChatCommands(daemon, app.log);
   // The delivery is shared with the Manager call's send_to_chat.
-  const sendTo = createSendTo({
+  const sendToChat = createSendTo({
     daemon,
     runsManager: deps.runsManager,
     deliver: createChatDelivery({
@@ -176,12 +151,11 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   registerSpawnTool(app, kit, deps);
 
   // patch_send_to.
-  app.post('/internal/send-to', async (req) => {
-    const body = parse(SendToBody, req.body);
+  kit.route(app, sendTo, async ({ body }) => {
     const { chatId, callerChatId } = body;
-    let outcome: Awaited<ReturnType<typeof sendTo>>;
+    let outcome: Awaited<ReturnType<typeof sendToChat>>;
     try {
-      outcome = await sendTo(body, () => limit(`send_to:${callerChatId}`));
+      outcome = await sendToChat(body, () => limit(`send_to:${callerChatId}`));
     } catch (err) {
       throw err instanceof Refusal ? err : sendToFailure(err, chatId);
     }
@@ -204,8 +178,7 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   });
 
   // patch_send_back.
-  app.post('/internal/send-back', async (req) => {
-    const { chatId, branchId } = parse(SendBackBody, req.body);
+  kit.route(app, sendBack, async ({ body: { chatId, branchId } }) => {
     try {
       const result = await daemon.branches.sendBackToParent(chatId, branchId);
       if (!result.ok) throw refuse(409, 'refused', result.error);
@@ -219,8 +192,8 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   });
 
   // patch_stop.
-  app.post<{ Params: { id: string } }>('/internal/stop/:id', async (req) => {
-    const { id } = parse(IdParams, req.params);
+  kit.route(app, stop, async ({ params, req }) => {
+    const { id } = parse(stop.params, params);
     const body = req.body as { callerChatId?: unknown } | undefined;
     const callerChatId = typeof body?.callerChatId === 'string' ? body.callerChatId : undefined;
     limit(`stop:${callerChatId ?? 'anonymous'}`);

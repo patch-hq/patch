@@ -21,17 +21,17 @@ type Part<D, K extends 'params' | 'query' | 'body'> = D extends { [P in K]: infe
   ? { [P in K]: z.input<S> }
   : unknown;
 
-/** What a caller supplies for a route: only the parts it declares. */
-export type RouteInput<D extends RouteDef> = Part<D, 'params'> & Part<D, 'query'> & Part<D, 'body'>;
+/** What a caller supplies for a route: the parts it declares; a body the host does not validate is passed as is. */
+export type RouteInput<D extends RouteDef> = Part<D, 'params'> &
+  Part<D, 'query'> &
+  (D extends { body: Shape } ? Part<D, 'body'> : { body?: unknown });
 
-/** What a handler is given: the parts it declares, parsed. */
-export type RouteParts<D extends RouteDef> = {
-  [K in 'params' | 'query' | 'body' as D extends { [P in K]: Shape } ? K : never]: D extends {
-    [P in K]: infer S extends Shape;
-  }
-    ? z.output<S>
-    : never;
-};
+/** What a handler is given: the body parsed, params and query as received. */
+export interface RouteParts<D extends RouteDef> {
+  params: D extends { params: infer S extends Shape } ? z.input<S> : undefined;
+  query: D extends { query: infer S extends Shape } ? z.input<S> : undefined;
+  body: D extends { body: infer S extends Shape } ? z.output<S> : undefined;
+}
 
 export type RouteResult<D extends RouteDef> = z.output<D['result']>;
 
