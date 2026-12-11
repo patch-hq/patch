@@ -18,7 +18,8 @@
   padding: 0;
 }
 .seq-item {
-  margin-left: calc(var(--indent, 0) * 24px);
+  --indent: 0;
+  margin-left: calc(var(--indent) * 24px);
 }
 .seq-cond {
   margin: 6px 0 6px 46px;

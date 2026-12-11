@@ -68,6 +68,7 @@
 
 /* One grid for every row so the columns line up down the page. */
 .jr {
+  --indent: 0;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 2.4fr) 150px minmax(0, 1.3fr) 90px 44px 32px;
@@ -171,7 +172,7 @@
 
 /* A step: number, then name, then its condition under the schedule column. */
 .jr.step .jr-name {
-  padding-left: calc(20px + var(--indent, 0) * 20px);
+  padding-left: calc(20px + var(--indent) * 20px);
 }
 .jr-n {
   display: grid;

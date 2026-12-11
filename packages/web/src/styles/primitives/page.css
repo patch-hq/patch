@@ -30,8 +30,7 @@
 /* Desktop shell: a window opened onto one of these pages has no title bar, so
    the head is its top row — it drags the window, clears the traffic lights, and
    punches its controls back out (the title and the gaps stay draggable). */
-.overlay-titlebar .route-head,
-.overlay-titlebar .job-editor .route-head {
+.overlay-titlebar .route-head {
   padding-left: var(--overlay-titlebar-inset);
   -webkit-app-region: drag;
 }
@@ -39,8 +38,7 @@
    expand chevron over the head's top-left, just right of the lights — on these
    pages that is exactly where Back / Forward sit. Step the head past it, as
    `.chat-head` does. */
-.overlay-titlebar .three-col.sidebar-collapsed .route-head,
-.overlay-titlebar .three-col.sidebar-collapsed .job-editor .route-head {
+.overlay-titlebar .three-col.sidebar-collapsed .route-head {
   padding-left: calc(var(--overlay-titlebar-inset) + 36px);
 }
 .overlay-titlebar .route-head button,
