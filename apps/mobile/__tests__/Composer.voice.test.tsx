@@ -460,7 +460,7 @@ describe('Composer — dictation mode (long-press the mic)', () => {
   it('the mic keeps a generous hit slop and press-retention offset so a drift-out is unlikely in the first place', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const props = findHost(r.root, byLabel('Dictate into message')).props;
-    expect(props['hitSlop']).toBeGreaterThan(0);
+    expect(props['hitSlop']).toEqual({ top: 12, left: 12, right: 12, bottom: 0 });
     // Retention has to be much wider than the button itself: it is what stops
     // Pressability declaring a LEAVE_PRESS_RECT during a long hold.
     expect(props['pressRetentionOffset']).toBeGreaterThanOrEqual(60);

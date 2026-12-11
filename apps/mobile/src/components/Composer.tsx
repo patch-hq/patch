@@ -282,6 +282,8 @@ const ACTION_SIZE = 36;
 const ACTION_HEIGHT = 40;
 /** Extra touchable margin around the mic/attach targets. */
 const MIC_HIT_SLOP = 12;
+/** In-field controls sit just above the action row, so their touch area stops at the field's bottom edge rather than reaching Send. */
+const FIELD_CONTROL_HIT_SLOP = { top: 12, left: 12, right: 12, bottom: 0 };
 // The mic sits INSIDE the text field, at its bottom-right corner, so it rides
 // with the last line as the field grows. Drawn small and in the quiet ink at
 // rest; the field's right padding keeps text from running under it.
@@ -2581,7 +2583,7 @@ export function Composer({
             }}
             disabled={disabled || micState === 'transcribing'}
             delayLongPress={350}
-            hitSlop={MIC_HIT_SLOP}
+            hitSlop={FIELD_CONTROL_HIT_SLOP}
             pressRetentionOffset={MIC_PRESS_RETENTION}
             testID="composer-mic"
             style={({ pressed }) => ({
@@ -2631,7 +2633,7 @@ export function Composer({
               testID="composer-add"
               onPress={() => setAddMenuOpen(true)}
               disabled={disabled || resolving}
-              hitSlop={MIC_HIT_SLOP}
+              hitSlop={FIELD_CONTROL_HIT_SLOP}
               style={({ pressed }) => ({
                 position: 'absolute',
                 left: FIELD_MIC_INSET,
