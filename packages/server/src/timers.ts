@@ -280,8 +280,16 @@ export class TimerService {
     this.handles.delete(id);
   }
 
+  /** Surfaces are told whether or not the write lands: a full disk must not silence an alarm. */
   private changed(): void {
-    this.persist();
+    try {
+      this.persist();
+    } catch (err) {
+      this.deps.logger.error(
+        { err },
+        'timers: could not save the timer store; changes are in memory only',
+      );
+    }
     this.deps.onChanged(this.list());
   }
 
