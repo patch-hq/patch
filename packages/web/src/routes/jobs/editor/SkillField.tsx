@@ -55,7 +55,7 @@ export function SkillField({
           {target === null ? null : (
             <button
               type="button"
-              className="btn"
+              className="btn btn-lg"
               data-testid={`${testid}-edit`}
               disabled={'reason' in target}
               title={'reason' in target ? target.reason : undefined}

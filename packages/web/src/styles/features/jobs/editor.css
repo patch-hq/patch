@@ -362,7 +362,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: var(--text-min);
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 .job-script-editor-body {

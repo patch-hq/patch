@@ -58,7 +58,7 @@ export function MoreOptions(props: SectionProps & { reloadKey: string }): JSX.El
       data-testid="job-more"
     >
       <summary data-testid="job-more-toggle">
-        <span className="btn">
+        <span className="btn btn-lg">
           More options <ChevronDown size={15} aria-hidden />
         </span>
         {chips.map((chip) => (
