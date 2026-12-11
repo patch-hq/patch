@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
 import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
 import { WAITING_BUBBLE_TEXT } from '@patch/wire';
+import { attemptPager } from '@patch/wire/rows';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { MessageEditor } from '../../components/composer/MessageEditor.js';
@@ -74,7 +75,6 @@ export function MessageEntry({
   editAnchor,
   onSwitchTrack,
   tracks,
-  attemptPageable,
   attemptAt,
   onAttemptAt,
 }: {
@@ -104,8 +104,6 @@ export function MessageEntry({
   editAnchor?: boolean;
   onSwitchTrack?(branchId: string): void;
   tracks?: TrackNav;
-  /** An attempt of this re-sent turn has replies or a failure to page to. */
-  attemptPageable?: boolean;
   /** The attempt the pager is parked on; absent = the last. */
   attemptAt?: number;
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
@@ -169,10 +167,10 @@ export function MessageEntry({
     const hostId = useChatStore.getState().chats[chatId]?.hostId ?? '';
     return (st.hosts[hostId]?.host?.hostName ?? hostId).trim();
   });
-  const pagedAttempts = attempts !== undefined && attemptPageable ? attempts : undefined;
-  const attemptIdx = Math.min(attemptAt ?? attemptCount - 1, attemptCount - 1);
-  const setAttemptAt = (idx: number): void =>
-    onAttemptAt?.(entry.seq, idx, attempts?.[attemptCount - 1]?.seq ?? entry.seq);
+  const pager = attemptPager(entry, attemptAt);
+  const setAttemptAt = (idx: number): void => {
+    if (pager) onAttemptAt?.(entry.seq, idx, pager.lastSeq);
+  };
   // A voice note's bubble renders before any transcript exists, so an empty `transcribing` entry must not be dropped here.
   if (
     text.length === 0 &&
@@ -350,28 +348,28 @@ export function MessageEntry({
         </div>
       ) : null}
       {/* Page the ATTEMPTS of this one turn. */}
-      {pagedAttempts ? (
+      {pager ? (
         <div className="track-switcher" data-testid="attempt-switcher">
           <button
             type="button"
             className="track-prev"
             data-testid="attempt-prev"
             aria-label="previous attempt"
-            disabled={attemptIdx === 0}
-            onClick={() => setAttemptAt(Math.max(0, attemptIdx - 1))}
+            disabled={pager.index === 0}
+            onClick={() => setAttemptAt(pager.index - 1)}
           >
             <ChevronLeft size={14} aria-hidden="true" />
           </button>
           <span className="track-count" data-testid="attempt-count">
-            {attemptIdx + 1}/{pagedAttempts.length}
+            {pager.index + 1}/{pager.count}
           </span>
           <button
             type="button"
             className="track-next"
             data-testid="attempt-next"
             aria-label="next attempt"
-            disabled={attemptIdx === pagedAttempts.length - 1}
-            onClick={() => setAttemptAt(Math.min(pagedAttempts.length - 1, attemptIdx + 1))}
+            disabled={pager.index === pager.count - 1}
+            onClick={() => setAttemptAt(pager.index + 1)}
           >
             <ChevronRight size={14} aria-hidden="true" />
           </button>

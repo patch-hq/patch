@@ -51,7 +51,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   editAnchor,
   onSwitchTrack,
   tracks,
-  attemptPageable,
   attemptAt,
   onAttemptAt,
 }: {
@@ -101,8 +100,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   onSwitchTrack?(branchId: string): void;
   /** Set when this turn is a fork point with more than one track. */
   tracks?: TrackNav;
-  /** An attempt of this re-sent turn has replies or a failure to page to. */
-  attemptPageable?: boolean;
   /** The attempt the pager is parked on; absent = the last. */
   attemptAt?: number;
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
@@ -158,7 +155,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         {...(editAnchor ? { editAnchor } : {})}
         {...(onSwitchTrack ? { onSwitchTrack } : {})}
         {...(tracks ? { tracks } : {})}
-        {...(attemptPageable ? { attemptPageable } : {})}
         {...(attemptAt !== undefined ? { attemptAt } : {})}
         {...(onAttemptAt ? { onAttemptAt } : {})}
       />

@@ -7,7 +7,14 @@ import { deriveBadge } from '../../stores/types';
 import { editQueuedMessage, takeSentEdit } from '../../lib/queuedActions';
 import { queueRefusedCopy, errorCopy } from '@patch/wire';
 import { getComposerDraft, setComposerDraft } from '../../lib/composerDraft';
-import { rowsOf, rowsStateOf } from '@patch/wire/rows';
+import {
+  attemptPager,
+  liveAttemptSelection,
+  pageAttempts,
+  rowsOf,
+  rowsStateOf,
+  type AttemptSelection,
+} from '@patch/wire/rows';
 import type { TimelineRow } from '../../lib/transcriptRows';
 import { useUiStore } from '../../stores/uiStore';
 
@@ -21,6 +28,19 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   const lastEnd = row?.chatStatus?.lastEnd;
   // Every row the log and the sends waiting on it make; queued turns are drawn apart, below the indicator.
   const built = React.useMemo(() => rowsOf(rowsStateOf(timeline), lastEnd), [timeline, lastEnd]);
+  // The attempt each re-sent turn's pager is parked on, by the turn's seq; absent means the newest.
+  const [attemptSelRaw, setAttemptSel] = React.useState<ReadonlyMap<number, AttemptSelection>>(
+    new Map(),
+  );
+  const onAttemptAt = React.useCallback((seq: number, idx: number, lastSeq: number): void => {
+    setAttemptSel((m) => new Map(m).set(seq, { idx, lastSeq }));
+  }, []);
+  // A page chosen before a newer attempt arrived is dropped, so the new run shows.
+  const attemptSel = React.useMemo(
+    () => liveAttemptSelection(timeline, attemptSelRaw),
+    [timeline, attemptSelRaw],
+  );
+  const paged = React.useMemo(() => pageAttempts(built, attemptSel), [built, attemptSel]);
   const queuedEntries = React.useMemo(() => timeline.filter((e) => e.queued === true), [timeline]);
   const liveTimeline = React.useMemo(
     () => (queuedEntries.length === 0 ? timeline : timeline.filter((e) => e.queued !== true)),
@@ -78,14 +98,17 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   const rows = React.useMemo((): TimelineRow[] => {
     // spec/04 § Forking — edit and side thread only where the fork would succeed.
     const points = branchPointsOf(liveTimeline, chatModelForRows);
-    return built
+    return paged
       .filter((r) => !(r.kind === 'entry' && r.entry.queued === true))
       .map((r) => {
         if (r.kind !== 'entry') return r;
         const point = points.get(r.entry.seq);
-        return point ? { ...r, branchPoint: point } : r;
+        const pager = attemptPager(r.entry, attemptSel.get(r.entry.seq));
+        return point || pager
+          ? { ...r, ...(point ? { branchPoint: point } : {}), ...(pager ? { pager } : {}) }
+          : r;
       }) as TimelineRow[];
-  }, [built, liveTimeline, chatModelForRows]);
+  }, [paged, attemptSel, liveTimeline, chatModelForRows]);
   // FlatList `inverted` wants newest-first; `rows` stays chronological for everything else.
   const invertedRows = React.useMemo(() => [...rows].reverse(), [rows]);
   // The agent is composing a reply: show the typing indicator until the turn produces its first
@@ -113,5 +136,6 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
     queuedEdit,
     onQueuedDraft,
     onEditQueued,
+    onAttemptAt,
   };
 }

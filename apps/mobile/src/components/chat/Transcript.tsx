@@ -6,6 +6,7 @@ import { HandoffSignInCard } from './timeline/HandoffSignInCard';
 import { FlatList, View } from 'react-native';
 import { SnoozeDivider } from '../SnoozeDivider';
 import { SystemLines } from './timeline/SystemLine';
+import { AttemptPager } from './timeline/AttemptPager';
 import { TimelineItem } from './timeline/TimelineItem';
 import type { TimelineRow } from '../../lib/transcriptRows';
 import { ToolGroupItem } from './timeline/ToolGroupItem';
@@ -42,6 +43,7 @@ export function Transcript({
   queuedEdit,
   onQueuedDraft,
   onEditQueued,
+  onAttemptAt,
   scroll,
 }: {
   chatId: string;
@@ -53,6 +55,7 @@ export function Transcript({
   queuedEdit: { localId: string; text: string } | null;
   onQueuedDraft: (localId: string, text: string | null) => void;
   onEditQueued: (entry: ChatEventEntry, text: string) => void;
+  onAttemptAt: (seq: number, index: number, lastSeq: number) => void;
   scroll: TranscriptScroll;
 }): React.ReactElement {
   const colors = useTheme();
@@ -94,12 +97,17 @@ export function Transcript({
         ) : item.kind === 'lines' ? (
           <SystemLines entries={item.entries} chatId={chatId} />
         ) : item.kind === 'entry' ? (
-          <TimelineItem
-            entry={item.entry}
-            chatId={chatId}
-            {...(item.handoff ? { handoff: item.handoff } : {})}
-            {...(item.branchPoint ? { branchPoint: item.branchPoint } : {})}
-          />
+          <>
+            <TimelineItem
+              entry={item.entry}
+              chatId={chatId}
+              {...(item.handoff ? { handoff: item.handoff } : {})}
+              {...(item.branchPoint ? { branchPoint: item.branchPoint } : {})}
+            />
+            {item.pager ? (
+              <AttemptPager seq={item.entry.seq} pager={item.pager} onAttemptAt={onAttemptAt} />
+            ) : null}
+          </>
         ) : (
           <TimelineItem
             entry={item.call}
@@ -118,7 +126,7 @@ export function Transcript({
         </View>
       );
     },
-    [chatId, highlightKey, colors.accentTint, working, lastEndId, onContinue],
+    [chatId, highlightKey, colors.accentTint, working, lastEndId, onContinue, onAttemptAt],
   );
   return (
     <>

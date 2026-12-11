@@ -399,9 +399,9 @@ export function useTranscriptScroll({
     offsetRef.current = offset;
     listRef.current?.scrollToOffset({ offset, animated: false });
   }, []);
-  /** Land on a message by seq: the same path a search hit uses. */
-  const jumpToSeq = React.useCallback((seq: number): void => {
-    jumpRef.current = { seq, deadline: Date.now() + JUMP_WAIT_MS, highlight: true };
+  /** Land on a message by seq: the same path a search hit uses, tinted unless `highlight` is false. */
+  const jumpToSeq = React.useCallback((seq: number, highlight = true): void => {
+    jumpRef.current = { seq, deadline: Date.now() + JUMP_WAIT_MS, highlight };
     tryJumpRef.current();
   }, []);
 

@@ -1,4 +1,5 @@
 import { isTurnStart } from './entry.js';
+import type { Entry } from './entry.js';
 import type { Row } from './types.js';
 
 /**
@@ -54,4 +55,26 @@ export function liveAttemptSelection(
     if (attempts[attempts.length - 1]!.seq === sel.lastSeq) live.set(e.seq, sel.idx);
   }
   return live;
+}
+
+/** What a turn's pager shows: the attempt it is on, how many there are, and the newest one's seq (the key a selection goes stale by). */
+export interface AttemptPager {
+  index: number;
+  count: number;
+  lastSeq: number;
+}
+
+/** The pager of a turn that has earlier attempts worth paging to, parked on `at` (the newest when absent); null when there is none. */
+export function attemptPager(
+  entry: Pick<Entry, 'attempts' | 'pageable'>,
+  at: number | undefined,
+): AttemptPager | null {
+  const attempts = entry.attempts;
+  if (!entry.pageable || attempts === undefined || attempts.length === 0) return null;
+  const last = attempts.length - 1;
+  return {
+    index: Math.min(at ?? last, last),
+    count: attempts.length,
+    lastSeq: attempts[last]!.seq,
+  };
 }
