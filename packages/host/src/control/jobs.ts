@@ -1,5 +1,4 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
 import {
   JobNotFoundError,
   JobCreate as JobCreateSchema,
@@ -8,6 +7,7 @@ import {
   type JobsStore,
 } from '../jobs-interface.js';
 import { planWebhookWatch } from '../webhookWatch.js';
+import { webhookWatch, webhookWatchCancel, webhookWatchList } from './contract/index.js';
 import { parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -24,22 +24,6 @@ function parseRunsLimit(raw: string | undefined): number {
   }
   return Math.min(5000, n);
 }
-
-/** `chatId` is baked in by the MCP child, so a watch only ever belongs to the calling chat. */
-const WebhookWatchBody = z
-  .object({
-    chatId: z.string().min(1),
-    jobId: z.string().min(1).optional(),
-    filter: z.string().min(1).optional(),
-    message: z.string().min(1).optional(),
-    until: z.string().optional(),
-    for: z.union([z.string(), z.number()]).optional(),
-  })
-  .strict();
-const WebhookWatchListQuery = z.object({ chatId: z.string().min(1) }).strict();
-const WebhookWatchCancelBody = z
-  .object({ chatId: z.string().min(1), id: z.string().min(1) })
-  .strict();
 
 export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps): void {
   // The jobs live on the server; these routes are the agent's way to them.
@@ -83,8 +67,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     }));
   }
   // patch_watch_webhook*: a job that belongs to the calling chat.
-  app.post('/internal/webhook-watch', async (req) => {
-    const body = parse(WebhookWatchBody, req.body);
+  kit.route(app, webhookWatch, async ({ body }) => {
     let plan: ReturnType<typeof planWebhookWatch>;
     try {
       plan = planWebhookWatch(body);
@@ -104,8 +87,8 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
     };
   });
-  app.get('/internal/webhook-watch', async (req) => {
-    const { chatId } = parse(WebhookWatchListQuery, req.query);
+  kit.route(app, webhookWatchList, async ({ query }) => {
+    const { chatId } = parse(webhookWatchList.query, query);
     const jobs = await jobCall(() => deps.jobs.list());
     return {
       ok: true,
@@ -121,8 +104,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
         })),
     };
   });
-  app.post('/internal/webhook-watch/cancel', async (req) => {
-    const { chatId, id } = parse(WebhookWatchCancelBody, req.body);
+  kit.route(app, webhookWatchCancel, async ({ body: { chatId, id } }) => {
     const job = await jobCall(() => deps.jobs.get(id));
     // Someone else's job is reported as missing, the same as a job that is not there.
     if (!job || job.ownerChatId !== chatId)

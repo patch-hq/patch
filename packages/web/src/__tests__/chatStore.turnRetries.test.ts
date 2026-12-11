@@ -77,7 +77,6 @@ function userBubbles() {
 describe('chatStore — a re-sent turn folds onto the bubble it already has', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   it('draws ONE bubble for a turn the host re-sent, not two', () => {
@@ -147,7 +146,6 @@ describe('chatStore — a re-sent turn folds onto the bubble it already has', ()
 describe('chatStore — a failure belongs to the attempt it ended', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   it('moves the failure onto its attempt when the re-send lands', () => {
@@ -229,7 +227,6 @@ describe('chatStore — a folded re-send keeps the system context it carried', (
 
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   it("lands the re-send's systemContext on the bubble it folded into", () => {
@@ -269,7 +266,6 @@ describe('chatStore — a folded re-send keeps the system context it carried', (
 describe('chatStore — a failure stays on its turn', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   function fail(seq: number, causeSeq: number): void {
@@ -337,7 +333,6 @@ describe('chatStore — a failure stays on its turn', () => {
 describe('chatStore — a pending retry attempt', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    localStorage.removeItem('patch.readState.v1');
   });
 
   it('is replaced, not added to, when the host echoes the retry', () => {

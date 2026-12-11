@@ -14,7 +14,7 @@ function row(overrides: Partial<ChatRow>): ChatRow {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 0,
-    lastReadSeq: 0,
+    readSeq: 0,
     preview: '',
     pendingPermissions: [],
     ...overrides,
@@ -22,12 +22,13 @@ function row(overrides: Partial<ChatRow>): ChatRow {
 }
 
 describe('badgeColor', () => {
-  it('working and done both use the leaf accent', () => {
-    expect(badgeColor('working', lightColors)).toBe(lightColors.leaf);
+  it('working is orange and done is the leaf accent, as on web', () => {
+    expect(badgeColor('working', lightColors)).toBe(lightColors.waiting);
     expect(badgeColor('done', lightColors)).toBe(lightColors.leaf);
   });
-  it('permission uses the waiting amber', () => {
-    expect(badgeColor('permission', lightColors)).toBe(lightColors.waiting);
+  it('permission and signin are indigo', () => {
+    expect(badgeColor('permission', lightColors)).toBe(lightColors.permission);
+    expect(badgeColor('signin', lightColors)).toBe(lightColors.permission);
   });
   it('errored uses the danger red', () => {
     expect(badgeColor('errored', lightColors)).toBe(lightColors.red);

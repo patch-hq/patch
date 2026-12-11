@@ -1892,6 +1892,15 @@ export const ChatStateEvent = z
      */
     lastMessageSeq: z.number().int().nonnegative().optional(),
     /**
+     * The highest agent-message seq the account has read in this chat (spec/05
+     * § Chat status); `-1` when none. The SERVER sets it, never a host, and every
+     * `chat.state` it sends carries the current value. ABSENT means unchanged: a
+     * frame from a server that predates read marks never carries it, and a surface
+     * keeps the value it holds. It may fall (mark unread, a notification), so a
+     * surface takes it as sent and never keeps the larger of two.
+     */
+    readSeq: z.number().int().min(-1).optional(),
+    /**
      * The host this chat is pinned to (spec/03 § Host events). `chat.spawned`
      * establishes it for the chat's life; carrying it here too means a surface
      * that groups its sidebar by host never has to hold a chatId → host

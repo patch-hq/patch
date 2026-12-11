@@ -12,6 +12,7 @@ import { useSelectionStore } from '../stores/selectionStore.js';
 import { api, ApiError } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
 import { chatsInProject } from '../lib/chatGroups.js';
+import { setChatsRead } from '../lib/chatReadMarks.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import type { ContextMenuItem } from './ContextMenu.js';
 
@@ -101,7 +102,10 @@ export function bulkContextItems(chatIds: string[]): ContextMenuItem[] {
       id: 'mark-unread',
       label: 'Mark as unread',
       icon: <MailOpen size={14} aria-hidden />,
-      run: each((chatId) => useChatStore.getState().markUnread(chatId)),
+      run: () => {
+        void setChatsRead(chatIds, false);
+        useSelectionStore.getState().clear();
+      },
     },
     {
       id: 'pin',

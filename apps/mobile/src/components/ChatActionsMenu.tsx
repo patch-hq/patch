@@ -110,10 +110,12 @@ export function ChatActionsMenu({
     readAll,
     readRate,
   });
-  const hasCall = kebab.some((i) => i.id === 'call');
-  const rest = kebab
-    .filter((i) => i.id !== 'call')
-    .map((i) => ({ ...i, icon: CHAT_MENU_ICONS[i.id], destructive: i.id === 'delete' }));
+  const rest: AnchoredMenuEntry[] = kebab.flatMap((i, n) => {
+    const item = { ...i, icon: CHAT_MENU_ICONS[i.id], destructive: i.id === 'delete' };
+    return n > 0 && kebab[n - 1]!.section !== i.section
+      ? [{ divider: true as const }, item]
+      : [item];
+  });
   const items: AnchoredMenuEntry[] = [
     {
       row: [
@@ -136,22 +138,20 @@ export function ChatActionsMenu({
     },
     { divider: true },
   ];
-  if (hasCall) {
-    items.push({ id: 'call', label: 'Call', icon: Phone, testID: 'call-menu-call' });
-    if (experimental) {
-      items.push(
-        { id: 'Video call', label: 'Video call', icon: Video, testID: 'chat-video-call' },
-        { id: 'Hands-free', label: 'Hands-free', icon: Hand, testID: 'call-menu-hands-free' },
-        {
-          id: 'Voice settings',
-          label: 'Voice settings',
-          icon: SlidersHorizontal,
-          testID: 'call-menu-settings',
-        },
-      );
-    }
-    items.push({ divider: true });
+  items.push({ id: 'call', label: 'Call', icon: Phone, testID: 'call-menu-call' });
+  if (experimental) {
+    items.push(
+      { id: 'Video call', label: 'Video call', icon: Video, testID: 'chat-video-call' },
+      { id: 'Hands-free', label: 'Hands-free', icon: Hand, testID: 'call-menu-hands-free' },
+      {
+        id: 'Voice settings',
+        label: 'Voice settings',
+        icon: SlidersHorizontal,
+        testID: 'call-menu-settings',
+      },
+    );
   }
+  items.push({ divider: true });
   if (isManager) {
     items.push(
       {

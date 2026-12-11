@@ -42,7 +42,7 @@ async function seed(page: Page, ids: [string, string, number, string?][]): Promi
       const chats = { ...store.getState().chats };
       const timelines: Record<string, unknown> = {};
       for (const [id, , , text] of list) {
-        chats[id] = { ...(chats[id] as object), lastSeq: 5, lastReadSeq: 1 };
+        chats[id] = { ...(chats[id] as object), lastSeq: 5, lastMessageSeq: 5, readSeq: 1 };
         timelines[id] = [{ kind: 'message', role: 'assistant', content: text ?? md, seq: 3 }];
       }
       store.setState({ chats, timelines });

@@ -31,6 +31,9 @@ export async function chatApp() {
     app: built.app,
     hostLink,
     chatRegistry: built.chatRegistry,
+    readMarks: built.readMarks,
+    notificationLog: built.notificationLog,
+    connections: built.connections,
     post: (url: string, payload: unknown) =>
       built.app.inject({ method: 'POST', url, headers, payload: payload as object }),
     get: (url: string) => built.app.inject({ method: 'GET', url, headers }),

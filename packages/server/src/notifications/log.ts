@@ -49,6 +49,7 @@ export class NotificationLog {
   private items: NotificationEntry[] = [];
   private readonly path: string | null;
   private readonly opts: NotificationLogOpts;
+  private readonly addHandlers = new Set<(entry: NotificationEntry) => void>();
 
   constructor(opts: NotificationLogOpts) {
     this.opts = opts;
@@ -100,7 +101,13 @@ export class NotificationLog {
       this.items.splice(idx === -1 ? 0 : idx, 1);
     }
     this.changed();
+    for (const h of this.addHandlers) h(full);
     return full;
+  }
+
+  /** Told of every entry as it is logged. */
+  onAdd(handler: (entry: NotificationEntry) => void): void {
+    this.addHandlers.add(handler);
   }
 
   /** Whether this host already has an entry saying exactly this. */
@@ -108,12 +115,16 @@ export class NotificationLog {
     return this.items.some((i) => i.hostId === hostId && i.message === message);
   }
 
-  markRead(target: { ids: string[] } | { all: true }): void {
+  markRead(target: { ids: string[] } | { chatIds: string[] } | { all: true }): void {
     const now = this.opts.nowMs ? this.opts.nowMs() : Date.now();
     const ids = 'ids' in target ? new Set(target.ids) : null;
+    const chatIds = 'chatIds' in target ? new Set(target.chatIds) : null;
     let touched = false;
     for (const i of this.items) {
-      if (i.readAt === null && (ids === null || ids.has(i.id))) {
+      const named =
+        (ids === null || ids.has(i.id)) &&
+        (chatIds === null || (i.chatId !== undefined && chatIds.has(i.chatId)));
+      if (i.readAt === null && named) {
         i.readAt = now;
         touched = true;
       }

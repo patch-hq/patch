@@ -82,10 +82,10 @@ Clearing the field restores the normal list; closing the search also drops the q
 
 Same badge system as web (see `14-design-web.md` § Status badges), drawn from the status the server sends and the account's read mark (`05-surfaces.md` § Chat status), slightly larger to accommodate touch, and the same precedence order (a pending permission or declared question outranks an error, which outranks working, which outranks unread, which outranks `background`, which outranks `monitoring`, which outranks `read`). The states not listed below (`interrupted`, `sign-in`, `paused`, `host away`) draw exactly as on web:
 
-- `working` — flashing solid green dot, no ring.
-- `permission` — orange dot with thick orange target ring, same size as `done`.
+- `working` — flashing solid orange dot, no ring.
+- `permission` — indigo dot with thick indigo target ring, same size as `done`.
 - `failed` — a drawn triangle-alert glyph in the danger red, same as web — the chat's status is failed.
-- `done` (unread) — green dot with thick green target ring.
+- `done` (unread) — accent dot with thick accent target ring.
 - `background` — a static (non-spinning) terminal glyph in muted grey — no turn is in flight, but a background command or sub-agent the chat launched is still running.
 - `monitoring` — a static clock glyph in the same muted grey — no turn is in flight; the agent has a self-wake armed and will check back on its own.
 - `read` — small grey ✓ tick; row name/preview subtly greyed.
@@ -505,7 +505,7 @@ The Chats header carries a bell beside Search, the phone's door onto the agent-n
 
 ## Ready chip
 
-While any chat is ready for the user, Android 16 shows `N ready` as a chip beside the clock, in every app (a Live Update). Ready is the Unread view's set (`needsAttention`: finished and unread on this phone, waiting on the user, failed, or reported), counted over the inbox only, so archived, hidden and snoozed chats and the Manager are left out. Read state is this phone's own, so the chip agrees with this phone's list.
+While any chat is ready for the user, Android 16 shows `N ready` as a chip beside the clock, in every app (a Live Update). Ready is the Unread view's set (`needsAttention`: finished and unread by the account's read mark, waiting on the user, failed, or reported), counted over the inbox only, so archived, hidden and snoozed chats and the Manager are left out. Read state is the account's, so the chip agrees with every surface; a read made elsewhere reaches a put-away phone as a data push (`kind: chat_read`) that refreshes the list and the chip.
 
 - It is one ongoing notification on the `patch_ready` channel (low importance: no sound, no heads-up; the chat's own notification already alerted), asking to be promoted, with the chip's words as its short critical text. Its title is the chat's name when one is ready and `N chats ready` otherwise; its text is why (`Ready`, `Waiting on you`, `Failed`) or the ready chats' names.
 - A tap opens the one ready chat, or the Chats tab on the Unread view (`patch://chats?view=unread`) when there are several.

@@ -6,11 +6,13 @@ import { backRecord, errorCopy } from '@patch/wire';
 import { dismissChatNotifications } from '../../lib/chatNotifications';
 import { loadTranscript, setBranch } from '../../lib/transcriptCache';
 import { getWs } from '../../api/ws';
+import { useMarkOpenChatRead } from '../../lib/readMark';
 import { useChatStore } from '../../stores/chatStore';
 import { useUiStore } from '../../stores/uiStore';
 
 /** Everything that happens because a chat is open: snooze-back, active chat, focus report, history. */
 export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
+  useMarkOpenChatRead(chatId);
   // spec/04 § Snooze → Back: opening a chat that came back from a snooze clears the Back state for its whole
   // set. The host does the clearing; this only says the chat was opened.
   const backSetId = row ? (backRecord(row.snoozeRecords)?.setId ?? null) : null;

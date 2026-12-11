@@ -17,7 +17,8 @@ import {
   projectSnoozeLine,
   type ChatSearchSection,
 } from '@patch/wire';
-import { deriveBadge, isHidden, type ChatRow, type DisplayBadge } from './types';
+import { deriveBadge, type DisplayBadge } from '@patch/wire';
+import { isHidden, type ChatRow } from './types';
 import { deriveChatTitle } from '../lib/labels';
 
 /** Hidden and archived chats are in no list here: the lifecycle screens hold their own pages of them. */

@@ -17,6 +17,7 @@ import {
   errorCopy,
   inSnoozedSection,
   type ExperimentalFeatureKey,
+  deriveBadge,
 } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
@@ -79,7 +80,7 @@ import { useZenMode } from './lib/zenMode.js';
 import { useSectionCounts } from './lib/sectionCounts.js';
 import { useDocumentTitleSync } from './lib/documentTitle.js';
 import { useFrontChatReport } from './lib/frontChat.js';
-import { useChatStore, deriveBadge } from './stores/chatStore.js';
+import { useChatStore } from './stores/chatStore.js';
 import { isHidden } from './stores/types.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';

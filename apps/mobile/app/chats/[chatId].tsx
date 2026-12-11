@@ -21,7 +21,6 @@ import { useChatLookup } from '../../src/lib/chatLookup';
 import { useChatOpen } from '../../src/components/chat/useChatOpen';
 import { useChatStore } from '../../src/stores/chatStore';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
-import { useMarkChatNotificationsRead } from '../../src/stores/notificationsStore';
 import { useReadEverything } from '../../src/lib/readEverything';
 import { useTheme } from '../../src/lib/theme';
 import { useTranscriptRows } from '../../src/components/chat/useTranscriptRows';
@@ -61,7 +60,6 @@ function ChatDetailBody(): React.ReactElement {
   const chatId = params.chatId;
   const row = useChatStore((s) => s.chats[chatId]);
   useLeaveWhenArchivedElsewhere(chatId, router, '/(tabs)/chats');
-  useMarkChatNotificationsRead(chatId);
   const routerRef = React.useRef(router);
   routerRef.current = router;
   // The hardware/gesture back goes home too, not to the previous screen.

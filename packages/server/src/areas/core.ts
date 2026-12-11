@@ -16,6 +16,7 @@ import { ExpoPushBackend } from '../notifications/expo.js';
 import { NotificationLog } from '../notifications/log.js';
 import type { PushBackend } from '../notifications/router.js';
 import { PresenceTracker } from '../presence.js';
+import { ReadMarkStore } from '../read-marks.js';
 import { Registry } from '../registry.js';
 import { SurfaceConnections } from './connections.js';
 
@@ -39,6 +40,8 @@ export interface CoreArea {
   notificationLog: NotificationLog;
   jobChatLinks: JobChatLinks;
   chatRegistry: ChatRegistry;
+  /** The account's read mark per chat; one source of unread for every surface. */
+  readMarks: ReadMarkStore;
   chatLogStore: ChatLogStore;
   hostIngest: HostIngest;
   hostInbox: HostInbox;
@@ -94,6 +97,19 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
     legacyPath: join(accountDir, 'chat-registry.json'),
   });
   app.addHook('onClose', async () => chatRegistry.flush());
+  const readMarks = new ReadMarkStore({
+    dataDir: accountDir,
+    logger: log.child({ component: 'read-marks' }),
+    source: {
+      chatIds: () => chatRegistry.ids(),
+      lastMessageSeq: (chatId) => chatRegistry.get(chatId)?.lastMessageSeq,
+    },
+  });
+  chatRegistry.setReadMarks(readMarks);
+  // What an agent sent is new activity in its chat, so the chat is unread again.
+  notificationLog.onAdd((entry) => {
+    if (entry.chatId) readMarks.markUnread([entry.chatId]);
+  });
   const chatLogStore = new ChatLogStore({
     dataDir: accountDir,
     logger: log.child({ component: 'chat-log-store' }),
@@ -150,6 +166,7 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
     notificationLog,
     jobChatLinks,
     chatRegistry,
+    readMarks,
     chatLogStore,
     hostIngest,
     hostInbox,

@@ -2,7 +2,6 @@ import { statSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, resolve, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
 import type { ServerApiRpc } from '../accountsClient.js';
 import {
   ArtifactNotFoundError,
@@ -15,7 +14,15 @@ import {
 import type { Daemon } from '../chatRunner.js';
 import { PadInputError, runPadOp, type PadRequest } from '../pads.js';
 import { buildPreviewHtml, previewable } from '../viewFilePreview.js';
-import { Refusal, errorMessage, linkFailure, parse, refuse } from './errors.js';
+import {
+  artifact,
+  artifactArchive,
+  artifactList,
+  linkFile,
+  pad,
+  viewFile,
+} from './contract/index.js';
+import { Refusal, errorMessage, linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface ArtifactsDeps {
@@ -27,46 +34,6 @@ export interface ArtifactsDeps {
   /** One REST call to the server over the link; the artifact list and archive state live there. */
   serverApi: ServerApiRpc;
 }
-
-// Key order is the order a bad request's validation message lists its missing fields in.
-const PadBody = z
-  .object({
-    op: z.enum(['create', 'update', 'reply', 'list', 'collect', 'capture']),
-    surface: z.enum(['web', 'phone']).optional(),
-    callerChatId: z.string().min(1),
-    /** Chat-folder-relative folder holding the Pad's screens (create/update). */
-    dir: z.string().min(1).optional(),
-    padId: z.string().min(1).optional(),
-    name: z.string().min(1).optional(),
-    app: z.string().min(1).optional(),
-    device: z.enum(['desktop', 'phone']).optional(),
-    text: z.string().min(1).optional(),
-  })
-  .strict();
-
-const ArtifactBody = z
-  .object({
-    path: z.string().min(1),
-    title: z.string().min(1).optional(),
-    callerChatId: z.string().min(1),
-  })
-  .strict();
-
-const ArtifactListBody = z
-  .object({ archived: z.boolean().optional(), callerChatId: z.string().min(1) })
-  .strict();
-const ArtifactArchiveBody = z
-  .object({
-    artifactIds: z.array(z.string().min(1)).min(1).max(1000),
-    restore: z.boolean().optional(),
-    callerChatId: z.string().min(1),
-  })
-  .strict();
-
-/** `view_file` takes a path inside the chat folder (or the chat's own config dir); `link_file` any path on this host's disk, since nothing is read or published. */
-const FileBody = z
-  .object({ file_path: z.string().min(1), callerChatId: z.string().min(1) })
-  .strict();
 
 /** A missing file is a 404 under the tool's own code; any other trouble reading it is the caller's input. */
 const fileFailure = (notFoundCode: string, err: unknown): Refusal =>
@@ -112,8 +79,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   };
 
   // patch_artifact: the file is read here (the agent runs here), the server owns the public origin.
-  app.post('/internal/artifact', async (req) => {
-    const { path, title, callerChatId } = parse(ArtifactBody, req.body);
+  kit.route(app, artifact, async ({ body: { path, title, callerChatId } }) => {
     const state = callerChat(callerChatId);
     let source: ReturnType<typeof readArtifactSource>;
     try {
@@ -167,15 +133,13 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     }
     return ans.body;
   };
-  app.post('/internal/artifact-list', async (req) => {
-    const { archived, callerChatId } = parse(ArtifactListBody, req.body);
+  kit.route(app, artifactList, async ({ body: { archived, callerChatId } }) => {
     return serverArtifacts(callerChatId, {
       method: 'GET',
       path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts${archived ? '?archived=true' : ''}`,
     });
   });
-  app.post('/internal/artifact-archive', async (req) => {
-    const { artifactIds, restore, callerChatId } = parse(ArtifactArchiveBody, req.body);
+  kit.route(app, artifactArchive, async ({ body: { artifactIds, restore, callerChatId } }) => {
     return serverArtifacts(callerChatId, {
       method: 'POST',
       path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts/archive`,
@@ -186,8 +150,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   // Create, update and reply also stamp a Pad card into the chat (a `chat.artifact` whose id is
   // `pad-<padId>`), so the chat always carries a way into the Pad. A collect's evidence is the
   // [Pad] message it delivers, as an editor Send's is.
-  app.post('/internal/pad', async (req) => {
-    const { callerChatId, ...input } = parse(PadBody, req.body);
+  kit.route(app, pad, async ({ body: { callerChatId, ...input } }) => {
     const state = callerChat(callerChatId);
     let result: unknown;
     try {
@@ -212,8 +175,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   // view_file puts a file on the USER's screen: the bytes are published to the server and the
   // tool returns a small ack, so an image never enters the model's context. Unlike
   // patch_artifact it stamps no chat.artifact card; it renders inline where the call happened.
-  app.post('/internal/view_file', async (req) => {
-    const { file_path: filePath, callerChatId } = parse(FileBody, req.body);
+  kit.route(app, viewFile, async ({ body: { file_path: filePath, callerChatId } }) => {
     const state = callerChat(callerChatId);
     let file: ReturnType<typeof readViewFile>;
     try {
@@ -261,8 +223,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
 
   // link_file points the USER at a file on this host's disk: nothing is read, copied or
   // published, and the desktop app opens it from the absolute path.
-  app.post('/internal/link_file', async (req) => {
-    const { file_path: filePath, callerChatId } = parse(FileBody, req.body);
+  kit.route(app, linkFile, async ({ body: { file_path: filePath, callerChatId } }) => {
     callerChat(callerChatId);
     const expanded =
       filePath === '~' || filePath.startsWith('~/') ? join(homedir(), filePath.slice(1)) : filePath;

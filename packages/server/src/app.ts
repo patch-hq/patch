@@ -35,6 +35,7 @@ import type { WsHub } from './ws-hub.js';
 import type { ChatRegistry } from './chat-registry.js';
 import type { ServerQueue } from './server-queue.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
+import type { ReadMarkStore } from './read-marks.js';
 import type { ViewPositionStore } from './view-position.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
 import type { TaskStore } from './tasks.js';
@@ -148,6 +149,7 @@ export interface BuiltApp {
   wsHub: WsHub;
   connections: SurfaceConnections;
   chatRegistry: ChatRegistry;
+  readMarks: ReadMarkStore;
   serverQueue: ServerQueue;
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
@@ -248,6 +250,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     wsHub: hub,
     connections: core.connections,
     chatRegistry: core.chatRegistry,
+    readMarks: core.readMarks,
     serverQueue,
     composerDrafts: drafts.composerDrafts,
     viewPosition: drafts.viewPosition,

@@ -1,3 +1,4 @@
+import { deriveBadge } from '@patch/wire';
 // Filtering the chat list by state, and the errored badge that made it possible
 // (lib/chatGroups.ts, stores/types.ts).
 //
@@ -8,7 +9,7 @@
 // and nobody noticed.
 
 import { describe, expect, it } from 'vitest';
-import { deriveBadge, type ChatRow } from '../stores/types.js';
+import { type ChatRow } from '../stores/types.js';
 import { matchesStateFilter, needsAttention } from '../lib/chatGroups.js';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {
@@ -35,7 +36,8 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     archivedAt: null,
     lastUpdated: 1,
     lastSeq: 1,
-    lastReadSeq: 1,
+    lastMessageSeq: 1,
+    readSeq: 1,
     pendingPermissions: [],
     model: null,
     ...(over as Partial<ChatRow>),
@@ -64,7 +66,7 @@ describe('deriveBadge — a failed chat is not a finished one', () => {
 
   it('does not badge a healthy chat as errored', () => {
     expect(deriveBadge(row({ chatStatus: { state: 'running', since: 0 } }))).toBe('working');
-    expect(deriveBadge(row({ lastSeq: 5, lastReadSeq: 1 }))).toBe('done');
+    expect(deriveBadge(row({ lastSeq: 5, lastMessageSeq: 5, readSeq: 1 }))).toBe('done');
     expect(deriveBadge(row())).toBe('read');
   });
 });
@@ -148,7 +150,9 @@ describe('matchesStateFilter', () => {
   });
 
   it('`done` never includes a failure — the whole point of the filter', () => {
-    expect(matchesStateFilter(row({ lastSeq: 5, lastReadSeq: 1 }), 'done')).toBe(true);
+    expect(matchesStateFilter(row({ lastSeq: 5, lastMessageSeq: 5, readSeq: 1 }), 'done')).toBe(
+      true,
+    );
     expect(matchesStateFilter(row(), 'done')).toBe(true);
     expect(matchesStateFilter(row({ chatStatus: { state: 'failed', since: 0 } }), 'done')).toBe(
       false,
@@ -161,7 +165,7 @@ describe('matchesStateFilter', () => {
       row({ chatStatus: { state: 'failed', since: 0 } }),
       row({ chatStatus: { state: 'running', since: 0 } }),
       row({ chatStatus: { state: 'waiting_for_user', since: 0 } }),
-      row({ lastSeq: 5, lastReadSeq: 1 }),
+      row({ lastSeq: 5, lastMessageSeq: 5, readSeq: 1 }),
       row(),
     ];
     for (const r of rows) {
@@ -184,7 +188,13 @@ describe('matchesStateFilter', () => {
 
 describe('a chat the server has not given a status yet', () => {
   it('is in no state filter: the surface assumes nothing', () => {
-    const fresh = row({ chatStatus: undefined, lastSeq: 0, lastReadSeq: 0, lastUpdated: 0 });
+    const fresh = row({
+      chatStatus: undefined,
+      lastSeq: 0,
+      lastMessageSeq: 0,
+      readSeq: 0,
+      lastUpdated: 0,
+    });
     expect(matchesStateFilter(fresh, 'done')).toBe(false);
     expect(matchesStateFilter(fresh, 'working')).toBe(false);
     expect(matchesStateFilter(fresh, 'all')).toBe(true);
@@ -214,7 +224,7 @@ describe('background work and the Ready view', () => {
 });
 
 describe('deriveBadge — a host state beats the unread dot', () => {
-  const unread = { lastSeq: 5, lastMessageSeq: 5, lastReadSeq: 1 };
+  const unread = { lastSeq: 5, lastMessageSeq: 5, readSeq: 1 };
   it.each(['host_offline', 'host_restarting', 'queued_offline'])('%s outranks unread', (state) => {
     expect(
       deriveBadge(

@@ -34,10 +34,11 @@ function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 0,
-    lastReadSeq: 5,
+    readSeq: 5,
     preview: null,
     pendingPermissions: [],
     lastSeq: 5,
+    lastMessageSeq: 5,
     pendingWake: null,
     snoozedUntil: null,
     backgroundTasks: null,
@@ -62,11 +63,16 @@ function byId(...rows: ChatRow[]): Record<string, ChatRow> {
 describe('readyChats', () => {
   it('counts unread finished, waiting and failed chats, not read or running ones', () => {
     const chats = byId(
-      row({ chatId: 'unread', lastSeq: 9 }),
+      row({ chatId: 'unread', lastSeq: 9, lastMessageSeq: 9 }),
       row({ chatId: 'waiting', chatStatus: { state: 'waiting_for_user', since: 0 } }),
       row({ chatId: 'failed', chatStatus: { state: 'failed', since: 0 } }),
       row({ chatId: 'read' }),
-      row({ chatId: 'running', lastSeq: 9, chatStatus: { state: 'running', since: 0 } }),
+      row({
+        chatId: 'running',
+        lastSeq: 9,
+        lastMessageSeq: 9,
+        chatStatus: { state: 'running', since: 0 },
+      }),
     );
     useChatStore.setState({ chats });
     expect(
@@ -78,10 +84,10 @@ describe('readyChats', () => {
 
   it('leaves out archived, snoozed and the Manager', () => {
     const chats = byId(
-      row({ chatId: 'archived', lastSeq: 9, status: 'archived' }),
-      row({ chatId: 'snoozed', lastSeq: 9, snoozedUntil: Date.now() + 60_000 }),
-      row({ chatId: SPECIAL_THREAD_IDS.manager, lastSeq: 9 }),
-      row({ chatId: 'pinned', lastSeq: 9, pinned: true }),
+      row({ chatId: 'archived', lastSeq: 9, lastMessageSeq: 9, status: 'archived' }),
+      row({ chatId: 'snoozed', lastSeq: 9, lastMessageSeq: 9, snoozedUntil: Date.now() + 60_000 }),
+      row({ chatId: SPECIAL_THREAD_IDS.manager, lastSeq: 9, lastMessageSeq: 9 }),
+      row({ chatId: 'pinned', lastSeq: 9, lastMessageSeq: 9, pinned: true }),
     );
     useChatStore.setState({ chats });
     expect(readyChats(chats).map((r) => r.chatId)).toEqual(['pinned']);
@@ -111,9 +117,9 @@ describe('readyChipContent', () => {
 
   it('counts several and opens the Unread view', () => {
     const c = readyChipContent([
-      row({ chatId: 'a', name: 'Alpha', lastSeq: 9 }),
-      row({ chatId: 'b', name: 'Beta', lastSeq: 9 }),
-      row({ chatId: 'c', name: 'Gamma', lastSeq: 9 }),
+      row({ chatId: 'a', name: 'Alpha', lastSeq: 9, lastMessageSeq: 9 }),
+      row({ chatId: 'b', name: 'Beta', lastSeq: 9, lastMessageSeq: 9 }),
+      row({ chatId: 'c', name: 'Gamma', lastSeq: 9, lastMessageSeq: 9 }),
     ]);
     expect(c).toEqual({
       chip: '3 ready',
@@ -133,14 +139,16 @@ describe('syncReadyChip', () => {
   });
 
   it('shows, skips an unchanged redraw, then clears when the last one is read', async () => {
-    useChatStore.setState({ chats: byId(row({ chatId: 'a', name: 'Alpha', lastSeq: 9 })) });
+    useChatStore.setState({
+      chats: byId(row({ chatId: 'a', name: 'Alpha', lastSeq: 9, lastMessageSeq: 9 })),
+    });
     await syncReadyChip();
     await syncReadyChip();
     expect(native.show).toHaveBeenCalledTimes(1);
     expect(native.show).toHaveBeenCalledWith('1 ready', 'Alpha', 'Ready', 'patch://chats/a');
 
     useChatStore.setState({
-      chats: byId(row({ chatId: 'a', name: 'Alpha', lastSeq: 9, lastReadSeq: 9 })),
+      chats: byId(row({ chatId: 'a', name: 'Alpha', lastSeq: 9, lastMessageSeq: 9, readSeq: 9 })),
     });
     await syncReadyChip();
     expect(native.clear).toHaveBeenCalledTimes(1);
@@ -148,10 +156,13 @@ describe('syncReadyChip', () => {
 
   it('says so once when Android will not show the chip', async () => {
     native.show.mockResolvedValue({ promoted: false });
-    useChatStore.setState({ chats: byId(row({ chatId: 'a', lastSeq: 9 })) });
+    useChatStore.setState({ chats: byId(row({ chatId: 'a', lastSeq: 9, lastMessageSeq: 9 })) });
     await syncReadyChip();
     useChatStore.setState({
-      chats: byId(row({ chatId: 'a', lastSeq: 9 }), row({ chatId: 'b', lastSeq: 9 })),
+      chats: byId(
+        row({ chatId: 'a', lastSeq: 9, lastMessageSeq: 9 }),
+        row({ chatId: 'b', lastSeq: 9 }),
+      ),
     });
     await syncReadyChip();
     expect(pushError).toHaveBeenCalledTimes(1);
@@ -160,7 +171,7 @@ describe('syncReadyChip', () => {
 
   it('shows a native failure and retries on the next change', async () => {
     native.show.mockRejectedValueOnce(new Error('boom'));
-    useChatStore.setState({ chats: byId(row({ chatId: 'a', lastSeq: 9 })) });
+    useChatStore.setState({ chats: byId(row({ chatId: 'a', lastSeq: 9, lastMessageSeq: 9 })) });
     await syncReadyChip();
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Ready chip failed' }), {
       detail: 'boom',

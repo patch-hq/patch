@@ -314,6 +314,35 @@ describe('order', () => {
     ]);
   });
 
+  it('orders a chat with no archive date by last activity, and pages through them by cursor', () => {
+    const r = rows([
+      ['dated', { archivedAt: 5, lastUserActivity: 1 }],
+      ['a', { lastUserActivity: 10 }],
+      ['b', { lastUserActivity: 30 }],
+      ['c', { lastUserActivity: 20 }],
+      ['d', { lastUserActivity: 20 }],
+    ]);
+    const q: ChatQuery = { section: 'all', sort: { by: 'archivedAt' } };
+    expect(idsOf(r, q)).toEqual(['dated', 'b', 'c', 'd', 'a']);
+    expect(idsOf(r, { ...q, sort: { by: 'archivedAt', dir: 'asc' } })).toEqual([
+      'dated',
+      'b',
+      'c',
+      'd',
+      'a',
+    ]);
+    const rank = rankOf(q);
+    const seen: string[] = [];
+    let after: ReturnType<typeof rank.keyOf> | undefined;
+    for (;;) {
+      const page = rankRows(r, rank, after).slice(0, 2);
+      if (page.length === 0) break;
+      seen.push(...page.map((k) => k.row.chatId));
+      after = page[page.length - 1]!.key;
+    }
+    expect(seen).toEqual(['dated', 'b', 'c', 'd', 'a']);
+  });
+
   it('sorts by wake time, with an until-done snooze and an unsnoozed chat last either way', () => {
     const r = rows([
       ['done', { snoozedUntil: SNOOZE_UNTIL_COMPLETE }],

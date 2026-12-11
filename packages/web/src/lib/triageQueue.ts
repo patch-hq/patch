@@ -1,10 +1,11 @@
+import { deriveBadge } from '@patch/wire';
 // The Triage page's queue (spec/14 § Triage): the chats waiting on a reply, in
 // the order they arrived — oldest first, so a new one lands at the bottom and
 // the page never reshuffles under the cursor.
 
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import { isSpecialThread } from './chatGroups.js';
-import { deriveBadge, type ChatRow } from '../stores/types.js';
+import { type ChatRow } from '../stores/types.js';
 
 /** A chat the user can answer with a reply: finished-unread, or left on a question / report. */
 export function awaitsReply(row: ChatRow): boolean {

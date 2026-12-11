@@ -35,6 +35,23 @@ describe('NotificationLog', () => {
     expect(b.snapshot().unread).toBe(0);
   });
 
+  it('reads the entries of named chats only, and tells a listener of each entry added', () => {
+    const l = new NotificationLog({ logger });
+    const added: string[] = [];
+    l.onAdd((entry) => added.push(entry.message));
+    l.add({ chatId: 'c1', message: 'one', importance: 'normal' });
+    l.add({ chatId: 'c2', message: 'two', importance: 'normal' });
+    l.add({ message: 'no chat', importance: 'normal' });
+    l.markRead({ chatIds: ['c1'] });
+    expect(
+      l
+        .snapshot()
+        .items.filter((i) => i.readAt === null)
+        .map((i) => i.message),
+    ).toEqual(['no chat', 'two']);
+    expect(added).toEqual(['one', 'two', 'no chat']);
+  });
+
   it('caps at 200, dropping read entries before unread ones', () => {
     const l = new NotificationLog({ logger });
     const keep = l.add(e('unread-oldest'));

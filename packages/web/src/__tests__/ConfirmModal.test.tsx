@@ -38,7 +38,7 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    lastReadSeq: -1,
+    readSeq: -1,
     preview: null,
     goal: null,
     goalProgress: null,

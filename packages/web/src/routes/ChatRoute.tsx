@@ -4,7 +4,6 @@
 // land in group 19 (the Monaco editor right-rail).
 import type { JSX } from 'react';
 import { useCallback, useState } from 'react';
-import { useMarkChatNotificationsRead } from '../stores/notificationsStore.js';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
@@ -79,7 +78,6 @@ export function ChatRoute({
   initialSeq: number | null;
   onSeqConsumed?: () => void;
 }): JSX.Element {
-  useMarkChatNotificationsRead(chatId);
   const row = useChatStore((s) => s.chats[chatId]);
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).

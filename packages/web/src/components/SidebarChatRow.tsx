@@ -34,7 +34,11 @@ import {
   formatWakeAt,
   rowBack,
   snoozeStateLine,
+  deriveBadge,
+  isUnread,
+  type DisplayBadge,
 } from '@patch/wire';
+import { setChatsRead } from '../lib/chatReadMarks.js';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -44,7 +48,7 @@ import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js
 import { filesFromDataTransfer } from '../lib/dropFiles.js';
 import { api, ApiError } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
-import { isSnoozed, type ChatRow, type DisplayBadge } from '../stores/types.js';
+import { isSnoozed, type ChatRow } from '../stores/types.js';
 import { Link } from 'react-router-dom';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -55,7 +59,6 @@ import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { VoiceNoteButton } from './sidebar/VoiceNoteButton.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
-import { useChatBadge } from './ChatStatusBadge.js';
 
 // How long a row's badge must be QUIET before we show its new value.
 const BADGE_SETTLE_MS = 250;
@@ -69,7 +72,7 @@ const BADGE_SETTLE_MS = 250;
 // mobile's `useSettledPreview` (apps/mobile/src/components/ChatRow.tsx) for
 // the analogous reconnect-replay flicker on message previews.
 function useSettledBadge(row: ChatRow): DisplayBadge {
-  const target = useChatBadge(row)!;
+  const target = deriveBadge(row);
   const [shown, setShown] = useState(target);
   useEffect(() => {
     if (target === shown) return;
@@ -83,6 +86,7 @@ export const ChatRowView = memo(function ChatRowView({
   row,
   pinned,
   archived,
+  archivedAt,
   deleted,
   snoozed,
   hidden,
@@ -104,6 +108,8 @@ export const ChatRowView = memo(function ChatRowView({
   pinned?: boolean;
   /** Expanded archived rows are NOT greyed (spec/14 ## Greying rules). */
   archived?: boolean;
+  /** When the server saw it archived; absent for a chat archived before that was recorded. */
+  archivedAt?: number;
   /** Rows in the Deleted section — show a Restore action instead of archive. */
   deleted?: boolean;
   /** Rows in the Snoozed section — show the wake time + an Unsnooze control. */
@@ -123,8 +129,6 @@ export const ChatRowView = memo(function ChatRowView({
    */
   automations?: boolean;
 }): JSX.Element {
-  // Includes the unread-notification lift (spec/09 § Notification log), shared
-  // with every other surface through `useChatBadge`.
   const badge = useSettledBadge(row);
   const goalMet = row.goal === null && row.lastGoal?.outcome === 'met';
   const hostLabel = useAmbiguousHostLabel(row);
@@ -356,13 +360,13 @@ export const ChatRowView = memo(function ChatRowView({
         icon: <Copy size={14} aria-hidden />,
         run: () => void duplicateChat(row),
       },
-      ...(row.lastSeq >= 0 && (row.lastMessageSeq ?? row.lastSeq) <= row.lastReadSeq
+      ...(row.lastMessageSeq !== undefined && !isUnread(row)
         ? [
             {
               id: 'mark-unread',
               label: 'Mark as unread',
               icon: <MailOpen size={14} aria-hidden />,
-              run: () => useChatStore.getState().markUnread(row.chatId),
+              run: () => void setChatsRead([row.chatId], false),
             },
           ]
         : []),
@@ -710,9 +714,7 @@ export const ChatRowView = memo(function ChatRowView({
                 aria-label="pinned"
               />
             ) : null}
-            <span className="when-time mono">
-              {archived ? formatArchivedAt(row.lastUpdated) : formatWhen(row.lastUpdated)}
-            </span>
+            <span className="when-time mono">{whenLabel(row, archivedAt)}</span>
           </span>
         )}
         {deleted || snoozed || hidden ? null : (
@@ -756,14 +758,17 @@ export const ChatRowView = memo(function ChatRowView({
   );
 });
 
-/** Compact relative time for sidebar rows (e.g. `2m`, `3h`, `5d`). */
-// An archived row's `lastUpdated` is frozen at archive time, so a bare "3d"
-// would read as the chat's age. Say what it is, with the absolute time.
-function formatArchivedAt(ms: number): string {
-  if (!ms) return '';
-  return `Archived ${formatDateTime(ms)}`;
+/**
+ * The date a row shows, named for the field it comes from: "Archived" only
+ * with an archive date, otherwise the last activity like any other row.
+ */
+export function whenLabel(row: ChatRow, archivedAt?: number): string {
+  return archivedAt === undefined
+    ? formatWhen(row.lastUpdated)
+    : `Archived ${formatDateTime(archivedAt)}`;
 }
 
+/** Compact relative time for sidebar rows (e.g. `2m`, `3h`, `5d`). */
 function formatWhen(ms: number): string {
   if (!ms) return '';
   const delta = Date.now() - ms;

@@ -3,9 +3,8 @@
 // order without drawing it (spec/04 § Lifecycle: where archiving the open chat
 // takes you next).
 
-import { deriveBadge } from '../stores/chatStore.js';
 import type { ChatRow, FolderRosterEntry } from '../stores/types.js';
-import { inSnoozedSection } from '@patch/wire';
+import { inSnoozedSection, deriveBadge } from '@patch/wire';
 import { isHidden } from '../stores/types.js';
 import { statusOf } from '../stores/types.js';
 

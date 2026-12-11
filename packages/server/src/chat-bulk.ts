@@ -7,6 +7,7 @@ import type {
   BulkRequest,
   BulkResponse,
   BulkSkipReason,
+  BulkTarget,
   BulkTotalMismatch,
 } from '@patch/wire';
 import type { ChatSummary } from './chat-registry.js';
@@ -67,27 +68,33 @@ function act(
 }
 
 /**
- * A query target acts only if it still selects the number of chats the user was
- * shown (`expectedTotal`, counted before `except` is taken out), so a chat that
- * moved into the section meanwhile is never acted on unseen.
+ * The chats a target names. A query target acts only if it still selects the
+ * number of chats the user was shown (`expectedTotal`, counted before `except`
+ * is taken out), so a chat that moved into the section meanwhile is never acted
+ * on unseen.
  */
+export async function resolveTarget(
+  deps: QueryDeps,
+  target: BulkTarget,
+): Promise<{ ids: string[] } | { mismatch: BulkTotalMismatch }> {
+  if ('ids' in target) return { ids: [...new Set(target.ids)] };
+  const { rows } = await resolveQuery(deps, target.query);
+  if (rows.length !== target.expectedTotal) {
+    return { mismatch: { error: 'total_changed', total: rows.length } };
+  }
+  const except = new Set(target.except);
+  return { ids: rows.map((c) => c.chatId).filter((id) => !except.has(id)) };
+}
+
 export async function runBulk(
   deps: BulkDeps,
   surfaceId: string,
   request: BulkRequest,
 ): Promise<BulkOutcome> {
   const { action, target } = request;
-  let ids: string[];
-  if ('ids' in target) {
-    ids = [...new Set(target.ids)];
-  } else {
-    const { rows } = await resolveQuery(deps, target.query);
-    if (rows.length !== target.expectedTotal) {
-      return { status: 409, body: { error: 'total_changed', total: rows.length } };
-    }
-    const except = new Set(target.except);
-    ids = rows.map((c) => c.chatId).filter((id) => !except.has(id));
-  }
+  const resolved = await resolveTarget(deps, target);
+  if ('mismatch' in resolved) return { status: 409, body: resolved.mismatch };
+  const { ids } = resolved;
   let done = 0;
   const skipped: BulkResponse['skipped'] = [];
   const skip = (chatId: string, reason: BulkSkipReason): void => {

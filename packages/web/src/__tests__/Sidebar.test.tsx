@@ -1,3 +1,4 @@
+import { serverRead } from './helpers/readMark.js';
 import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
@@ -45,7 +46,6 @@ function stubOpener(opts: OpenAudioSessionOpts): Promise<AudioSession> {
 type RowFixture = Omit<
   ChatRow,
   | 'awaitingPermission'
-  | 'lastReadSeq'
   | 'preview'
   | 'goal'
   | 'goalProgress'
@@ -78,6 +78,8 @@ function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
     jobId: null,
     model: null,
     effort: null,
+    readSeq: -1,
+    lastMessageSeq: 0,
     ...overrides,
   };
   // Most of this suite's fixtures only ever set `lastUpdated` — mirroring it
@@ -130,7 +132,7 @@ function attend(chatId: string | null): void {
   if (chatId === null) useLayoutStore.getState()._reset();
   else openRef(chat(chatId));
   focusChat(chatId);
-  if (chatId !== null) useChatStore.getState().markRead(chatId);
+  if (chatId !== null) serverRead(chatId);
 }
 
 describe('Sidebar', () => {
@@ -1575,7 +1577,7 @@ describe('Sidebar', () => {
 
   it('marks the active chat row + a read row with is-read (both class branches)', () => {
     useChatStore.getState().hydrate([rowFixture({ chatId: 'active1', folder: '~/proj' })]);
-    // Give it a lastSeq below lastReadSeq after a markRead so badge === 'read'.
+    // Give it a lastSeq below readSeq after a markRead so badge === 'read'.
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'active1',
@@ -1583,7 +1585,7 @@ describe('Sidebar', () => {
       content: 'hi',
       seq: 2,
     });
-    useChatStore.getState().markRead('active1');
+    serverRead('active1');
     openRef(chat('active1'));
     renderInRouter();
     const rowEl = screen.getByTestId('chat-row-active1');
@@ -1762,7 +1764,7 @@ describe('Sidebar', () => {
         folder: '~/pc',
       }), // permission below
     ]);
-    useChatStore.getState().markRead('att-read');
+    serverRead('att-read');
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'att-perm',
@@ -1848,7 +1850,7 @@ describe('Sidebar', () => {
         disabled: false,
       }),
     ]);
-    useChatStore.getState().markRead('pin-read');
+    serverRead('pin-read');
     renderInRouter();
     selectUnreadView();
     expect(screen.getByTestId('chat-row-pin-done')).toBeInTheDocument();
@@ -1857,7 +1859,7 @@ describe('Sidebar', () => {
 
   it('needs-attention mode shows an empty hint when nothing needs attention', () => {
     useChatStore.getState().hydrate([rowFixture({ chatId: 'only-read', folder: '~/pa' })]);
-    useChatStore.getState().markRead('only-read');
+    serverRead('only-read');
     renderInRouter();
     selectUnreadView();
     expect(screen.getByTestId('attention-empty')).toBeInTheDocument();
@@ -1865,10 +1867,6 @@ describe('Sidebar', () => {
   });
 
   it('needs-attention mode holds the row you opened (greyed) until you navigate to a different chat', async () => {
-    // localStorage (the read-watermark persistence) is shared across the whole
-    // test file's jsdom window, not reset per-test — clear it so an earlier
-    // test's persisted watermark can't leak into this chat's fresh badge state.
-    window.localStorage.clear();
     useChatStore
       .getState()
       .hydrate([
@@ -2058,7 +2056,7 @@ describe('Sidebar', () => {
 
     it('a report counts as needs-attention — it is the whole point of declaring one', () => {
       seedStatus('r-read', 'report', 'found three duplicate charges', '~/pr');
-      useChatStore.getState().markRead('r-read');
+      serverRead('r-read');
       renderInRouter();
       selectUnreadView();
       expect(screen.getByTestId('chat-row-r-read')).toBeInTheDocument();
@@ -2069,8 +2067,8 @@ describe('Sidebar', () => {
       seedStatus('c-read', 'complete', 'Finished the refactor', '~/pb');
       // Both marked read → their badges are `read`, so ONLY the question keeps
       // them in the needs-attention view (a stopped/complete thread drops out).
-      useChatStore.getState().markRead('q-read');
-      useChatStore.getState().markRead('c-read');
+      serverRead('q-read');
+      serverRead('c-read');
       renderInRouter();
       selectUnreadView();
       expect(screen.getByTestId('chat-row-q-read')).toBeInTheDocument();
@@ -2086,7 +2084,7 @@ describe('Sidebar', () => {
     it('a GENERATED question guess reads as complete and drops out of needs-attention once read', () => {
       seedStatus('q-guess', 'question', 'Anything else you need?', '~/pg', false);
       renderInRouter();
-      useChatStore.getState().markRead('q-guess');
+      serverRead('q-guess');
       selectUnreadView();
       expect(screen.queryByTestId('chat-row-q-guess')).not.toBeInTheDocument();
     });

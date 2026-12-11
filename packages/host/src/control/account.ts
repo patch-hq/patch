@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { BACKEND_IDS, ScreensRequestEvent } from '@patch/wire';
+import { BACKEND_IDS } from '@patch/wire';
 import type { ScreenRequest } from '@patch/wire';
 import type { AccountsRpc, ServerApiRpc } from '../accountsClient.js';
 import type { ServerEventsClient } from '../serverEventsClient.js';
+import { accounts, screens, toolPrompts } from './contract/index.js';
 import { linkFailure, parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -36,9 +37,7 @@ const AccountsStrategyBody = z
   .object({ strategy: z.enum(['priority', 'round-robin', 'soonest-reset', 'least-used']) })
   .strict();
 
-const ScreenRequestBody = ScreensRequestEvent.omit({ type: true, requestId: true });
-
-export function registerAccount(app: FastifyInstance, _kit: RouteKit, deps: AccountDeps): void {
+export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: AccountDeps): void {
   // `/accounts*` is the host's own CLI, `/internal/accounts` the MCP child. Both go to the server,
   // which owns the order and strategy.
   const accountsCall = async (req: Parameters<AccountsRpc>[0]): Promise<unknown> => {
@@ -89,8 +88,8 @@ export function registerAccount(app: FastifyInstance, _kit: RouteKit, deps: Acco
     req.raw.on('close', finish);
   });
   app.get('/accounts', async () => accountsCall({ op: 'list' }));
-  app.get('/internal/tool-prompts', async () => deps.toolPromptOverrides());
-  app.get('/internal/accounts', async () => accountsCall({ op: 'list' }));
+  kit.route(app, toolPrompts, () => deps.toolPromptOverrides());
+  kit.route(app, accounts, () => accountsCall({ op: 'list' }));
   app.put('/accounts/:backendId/order', async (req) => {
     const { backendId } = parse(AccountsBackendParams, req.params);
     const { accountIds } = parse(AccountsOrderBody, req.body);
@@ -102,8 +101,7 @@ export function registerAccount(app: FastifyInstance, _kit: RouteKit, deps: Acco
     return accountsCall({ op: 'strategy', backendId, strategy });
   });
 
-  app.post('/internal/screens', async (req) => {
-    const body = parse(ScreenRequestBody, req.body);
+  kit.route(app, screens, async ({ body }) => {
     try {
       return { message: await deps.screens(body) };
     } catch (err) {
