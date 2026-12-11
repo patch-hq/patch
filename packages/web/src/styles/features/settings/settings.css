@@ -251,8 +251,12 @@ button.set-row-open:focus-visible {
   border-radius: 50%;
   background: var(--accent);
 }
-.set-dot.off {
+.set-dot.off,
+.set-dot.neutral {
   background: var(--ink-faint);
+}
+.set-dot.problem {
+  background: var(--danger);
 }
 .set-warning {
   margin: 6px 0 0;

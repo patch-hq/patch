@@ -127,24 +127,43 @@ export const ProviderKeyCheck = z
   .strict();
 export type ProviderKeyCheck = z.infer<typeof ProviderKeyCheck>;
 
-/** The one status line Settings shows for a key. The single copy for web and mobile. */
+/**
+ * The one status Settings shows for a key: the line and how it reads. `ok` is Working,
+ * `problem` is anything wrong with a set key, `neutral` is Not set or Checking…. The single
+ * copy for web and mobile; the dot beside the line follows `tone`, not its own conditions.
+ */
+export function providerKeyStatus(entry: { set: boolean; check?: ProviderKeyCheck | undefined }): {
+  line: string;
+  tone: 'ok' | 'problem' | 'neutral';
+} {
+  const { check } = entry;
+  if (!entry.set) return { line: 'Not set', tone: 'neutral' };
+  if (check === undefined) return { line: 'Checking…', tone: 'neutral' };
+  switch (check.status) {
+    case 'ok':
+      return { line: 'Working', tone: 'ok' };
+    case 'limited':
+      return {
+        line: 'Missing permissions. Make a new key with all permissions on.',
+        tone: 'problem',
+      };
+    case 'rejected':
+      return {
+        line:
+          check.needsWorkspace === true
+            ? 'This key needs a workspace. Add its ID.'
+            : 'Key refused. Replace it.',
+        tone: 'problem',
+      };
+    case 'unreachable':
+      return { line: "Couldn't check the key. Try again later.", tone: 'problem' };
+  }
+}
+
+/** Just the words of `providerKeyStatus`. */
 export function providerKeyLine(entry: {
   set: boolean;
   check?: ProviderKeyCheck | undefined;
 }): string {
-  const { check } = entry;
-  if (!entry.set) return 'Not set';
-  if (check === undefined) return 'Checking…';
-  switch (check.status) {
-    case 'ok':
-      return 'Working';
-    case 'limited':
-      return 'Missing permissions. Make a new key with all permissions on.';
-    case 'rejected':
-      return check.needsWorkspace === true
-        ? 'This key needs a workspace. Add its ID.'
-        : 'Key refused. Replace it.';
-    case 'unreachable':
-      return "Couldn't check the key. Try again later.";
-  }
+  return providerKeyStatus(entry).line;
 }

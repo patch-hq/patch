@@ -500,9 +500,10 @@ function ServerEditor({
   const [envText, setEnvText] = useState('env' in initial ? envToLines(initial.env) : '');
   const [url, setUrl] = useState('url' in initial ? initial.url : '');
   const [voiceOff, setVoiceOff] = useState(initial.voiceOff);
+  const [token, setToken] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
 
-  function submit(): void {
+  async function submit(): Promise<void> {
     const base = {
       name: name.trim(),
       enabled: initial.enabled,
@@ -524,6 +525,11 @@ function ServerEditor({
       const [command = '', ...args] = splitCommandLine(commandLine);
       next = { ...base, command, args, env: env.env };
     }
+    // A token typed into the form is stored on the account first; empty keeps the one held.
+    if (transport === 'url' && token.trim() !== '') {
+      if (!(await writeShared('MCP token', () => api.setMcpToken(url.trim(), token.trim()))))
+        return;
+    }
     const result = onSave(next);
     setProblem(result);
   }
@@ -534,7 +540,7 @@ function ServerEditor({
       data-testid="mcp-editor"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        void submit();
       }}
     >
       <label className="set-field">
@@ -570,7 +576,7 @@ function ServerEditor({
               onChange={(e) => setUrl(e.target.value)}
             />
           </label>
-          <McpToken url={url.trim()} />
+          <McpToken url={url.trim()} value={token} onChange={setToken} />
         </>
       ) : (
         <>

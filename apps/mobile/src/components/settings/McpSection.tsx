@@ -13,6 +13,7 @@
 import React from 'react';
 import { Alert, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { api } from '../../api/rest';
 import {
   TOOL_GROUPS,
   mcpServerSummary,
@@ -32,7 +33,7 @@ import { SettingsSection } from '../SettingsSection';
 import { NoticeRow, hostName, sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
 import { McpToken } from './McpToken';
-import { patchShared } from './sharedWrite';
+import { patchShared, writeShared } from './sharedWrite';
 import { ButtonRow, ErrorLine, Field, FieldLabel, RowValue, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 
@@ -288,6 +289,7 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
   const [url, setUrl] = React.useState(existing && 'url' in existing ? existing.url : '');
   const [voiceOff, setVoiceOff] = React.useState<string[]>(existing?.voiceOff ?? []);
   const read = name === null ? undefined : readByName[name];
+  const [token, setToken] = React.useState('');
   const [problem, setProblem] = React.useState<string | null>(null);
   const title = name === null ? 'Add server' : name;
 
@@ -308,7 +310,7 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
     );
   }
 
-  const save = (): void => {
+  const save = async (): Promise<void> => {
     const result = applyMcpDraft(list, name, {
       name: draftName,
       transport,
@@ -322,6 +324,11 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
       return;
     }
     setProblem(null);
+    // A token typed into the form is stored on the account first; empty keeps the one held.
+    if (transport === 'url' && token.trim() !== '') {
+      if (!(await writeShared('MCP token', () => api.setMcpToken(url.trim(), token.trim()))))
+        return;
+    }
     void patchShared('MCP servers', { harnessMcpServers: result.list });
     router.back();
   };
@@ -345,7 +352,7 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
     <SettingsPage
       title={title}
       testID="settings-mcp-editor"
-      right={<SettingsButton testID="mcp-editor-save" label="Save" onPress={save} />}
+      right={<SettingsButton testID="mcp-editor-save" label="Save" onPress={() => void save()} />}
     >
       <SettingsSection>
         <View style={{ padding: space.md }}>
@@ -382,7 +389,7 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
                 onChangeText={setUrl}
                 placeholder="http://homeassistant.local:8123/api/mcp"
               />
-              <McpToken url={url.trim()} />
+              <McpToken url={url.trim()} value={token} onChange={setToken} />
             </>
           ) : (
             <>
