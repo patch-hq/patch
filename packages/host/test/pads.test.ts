@@ -12,7 +12,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { PadClient, bundleDir, PadInputError, type PadRequestInput } from '../src/pads.js';
@@ -38,16 +39,18 @@ async function setup(opts: { serverRefuses?: string } = {}) {
   const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
   await new Promise((r) => setTimeout(r, 20));
   const calls: PadRequestInput[] = [];
-  const app = await buildControl({
-    localKey: LOCAL_KEY,
-    daemon,
-    padRequest: async (req) => {
-      calls.push(req);
-      if (opts.serverRefuses) throw new Error(opts.serverRefuses);
-      if (req.op === 'list') return { pads: [] };
-      return { id: 'care-screens', name: req.name ?? 'Care screens', screens: [] };
-    },
-  });
+  const app = await buildControl(
+    testControlDeps({
+      localKey: LOCAL_KEY,
+      daemon,
+      padRequest: async (req) => {
+        calls.push(req);
+        if (opts.serverRefuses) throw new Error(opts.serverRefuses);
+        if (req.op === 'list') return { pads: [] };
+        return { id: 'care-screens', name: req.name ?? 'Care screens', screens: [] };
+      },
+    }),
+  );
   return { app, chatId, folder, events, calls };
 }
 

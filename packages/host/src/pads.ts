@@ -159,3 +159,27 @@ export function saveCapture(folder: string, result: unknown): SavedCapture {
   const { id, surface, route, viewport, takenAt } = r.meta;
   return { id, surface, route, viewport, takenAt, dir, files };
 }
+
+/** One `patch_pad_*` call for a chat: checks the op's required fields, bundles its folder, asks the server and saves a capture. */
+export async function runPadOp(
+  request: PadRequest,
+  folder: string,
+  input: Omit<PadRequestInput, 'files'> & { dir?: string | undefined },
+): Promise<unknown> {
+  const { op, padId, name, text, dir, ...rest } = input;
+  if (op === 'create' && !name) throw new PadInputError('name is required');
+  if ((op === 'update' || op === 'reply' || op === 'collect') && !padId) {
+    throw new PadInputError('padId is required');
+  }
+  if (op === 'reply' && !text) throw new PadInputError('text is required');
+  const files = op === 'create' || op === 'update' ? bundleDir(folder, dir ?? '') : undefined;
+  const result = await request({
+    op,
+    ...rest,
+    ...(padId !== undefined ? { padId } : {}),
+    ...(name !== undefined ? { name } : {}),
+    ...(text !== undefined ? { text } : {}),
+    ...(files !== undefined ? { files } : {}),
+  });
+  return op === 'capture' ? saveCapture(folder, result) : result;
+}

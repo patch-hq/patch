@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -28,7 +29,7 @@ async function setup() {
     now: () => NOW,
   });
   const jobs = new MemoryJobsStore({ now: () => NOW });
-  const app = await buildControl({ localKey: 'local-secret', daemon, jobs });
+  const app = await buildControl(testControlDeps({ localKey: 'local-secret', daemon, jobs }));
   return { app, jobs };
 }
 

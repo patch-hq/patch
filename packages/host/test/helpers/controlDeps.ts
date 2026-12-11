@@ -1,0 +1,56 @@
+import type { ControlDeps } from '../../src/control/deps.js';
+
+const notWired = (name: string): never => {
+  throw new Error(`${name} not wired in this test`);
+};
+
+/** A function dep that fails loudly when a test reaches it without supplying it. */
+const fn = (name: string) => () => notWired(name);
+
+/** An object dep (the daemon, the jobs store...) that fails on the first property a test did not supply. */
+const obj = <T>(name: string): T =>
+  new Proxy(
+    {},
+    { get: (_t, prop) => (typeof prop === 'symbol' ? undefined : notWired(`${name}.${prop}`)) },
+  ) as T;
+
+const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
+  localKey: 'test-local-key',
+  toolLogger: () => undefined,
+  daemon: obj('daemon'),
+  // Sinks and settings whose neutral value is what a test always meant by leaving them out.
+  emitWire: () => undefined,
+  runsManager: () => true,
+  isHostOnline: fn('isHostOnline'),
+  spawnOnRemoteHost: fn('spawnOnRemoteHost'),
+  heldAccounts: fn('heldAccounts'),
+  sendToRemoteChat: fn('sendToRemoteChat'),
+  stopRemoteChat: fn('stopRemoteChat'),
+  peekFromServer: fn('peekFromServer'),
+  historyFromServer: fn('historyFromServer'),
+  listAccountChats: fn('listAccountChats'),
+  searchAccountChats: fn('searchAccountChats'),
+  getActivity: fn('getActivity'),
+  serverApi: fn('serverApi'),
+  jobs: obj('jobs'),
+  timers: fn('timers'),
+  publishArtifact: fn('publishArtifact'),
+  padRequest: fn('padRequest'),
+  meetingAgentEdit: fn('meetingAgentEdit'),
+  host: obj('host'),
+  onShutdown: fn('onShutdown'),
+  accountsRpc: fn('accountsRpc'),
+  serverEvents: obj('serverEvents'),
+  toolPromptOverrides: fn('toolPromptOverrides'),
+  screens: fn('screens'),
+  experimentalPhoneControl: () => false,
+  agentsCanCall: () => true,
+  interruptOpenCall: () => false,
+  endOpenCall: fn('endOpenCall'),
+  serverLink: obj('serverLink'),
+};
+
+/** Full control deps for a test: what it supplies, and a stub that throws "not wired in this test" for the rest. */
+export function testControlDeps(overrides: Partial<ControlDeps> = {}): ControlDeps {
+  return { ...stubs, ...overrides };
+}

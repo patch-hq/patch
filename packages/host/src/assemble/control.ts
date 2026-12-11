@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
-import { buildControl, type BuildOptions } from '../control.js';
+import { buildControl } from '../control/app.js';
+import type { ControlDeps as ControlSocketDeps } from '../control/deps.js';
 import { listenOnSocket, localHostControls } from '../controlHost.js';
 import type { AudioServerHandle } from '../audio/server.js';
 import type { LinkGreeting } from '../link/greeting.js';
@@ -20,11 +21,11 @@ export interface ControlDeps {
   logger: Logger;
   lifecycle: Lifecycle;
   settings: HostSettings;
-  localKey: BuildOptions['localKey'];
-  daemon: BuildOptions['daemon'];
-  emit: NonNullable<BuildOptions['emitWire']>;
+  localKey: ControlSocketDeps['localKey'];
+  daemon: ControlSocketDeps['daemon'];
+  emit: ControlSocketDeps['emitWire'];
   serverLink: ReturnType<typeof createServerLink>;
-  meetings: { agentEdit: NonNullable<BuildOptions['meetingAgentEdit']> };
+  meetings: { agentEdit: ControlSocketDeps['meetingAgentEdit'] };
   describeHost: Host['describe'];
   folderRegistry: Host['folderRegistry'];
   hostOps: Host['hostOps'];

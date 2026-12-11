@@ -10,7 +10,8 @@ import pino from 'pino';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -28,13 +29,15 @@ async function startHost(home: string, socketPath: string, localKey: string) {
     emit: () => undefined,
     logger: silent,
   });
-  const app = await buildControl({
-    localKey,
-    daemon,
-    jobs: new MemoryJobsStore(),
-    // patch_list_chats lists the server's account-wide list; stand in for it.
-    listAccountChats: async () => [],
-  });
+  const app = await buildControl(
+    testControlDeps({
+      localKey,
+      daemon,
+      jobs: new MemoryJobsStore(),
+      // patch_list_chats lists the server's account-wide list; stand in for it.
+      listAccountChats: async () => [],
+    }),
+  );
   await app.listen({ path: socketPath });
   return app;
 }

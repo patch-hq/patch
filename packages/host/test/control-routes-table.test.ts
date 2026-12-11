@@ -1,18 +1,35 @@
-// Characterisation of every control route's gating and validation answers:
-// status and body for a bare host (nothing wired), a host with only a daemon,
-// and malformed input. The snapshot is the contract the route plumbing keeps.
+// Characterisation of every control route's validation answers, and the key gate
+// on every registered route. The snapshot is the contract the route plumbing keeps.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { RemoteRelayError } from '../src/remote-relay.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+
+// Every route buildControl registers, read off fastify as each one is added.
+const registered = vi.hoisted(() => [] as Array<[string, string]>);
+vi.mock('fastify', async (importOriginal) => {
+  const real = await importOriginal<typeof import('fastify')>();
+  const wrapped = ((options: object) => {
+    const app = real.default(options);
+    app.addHook('onRoute', (route) => {
+      for (const method of ([] as string[]).concat(route.method)) {
+        if (route.url !== '/healthz') registered.push([method, route.url.replace(/:\w+/g, 'x')]);
+      }
+    });
+    return app;
+  }) as unknown as typeof real.default;
+  return { ...real, default: wrapped };
+});
 
 const KEY = 'local-secret';
 const AUTH = { authorization: `Bearer ${KEY}` };
@@ -137,17 +154,72 @@ async function sweep(app: Awaited<ReturnType<typeof buildControl>>) {
   return out;
 }
 
-describe('control route table', () => {
-  it('a host with nothing wired answers every route the same way', async () => {
-    const app = await buildControl({ localKey: KEY });
-    try {
-      expect(await sweep(app)).toMatchSnapshot();
-    } finally {
-      await app.close();
-    }
-  });
+const NOW = 1_700_000_000_000;
 
-  it('a host with only a daemon answers every route the same way', async () => {
+/** Every dep a route can reach, answering the way a quiet host would. */
+function wiredDeps(daemon: Daemon) {
+  return testControlDeps({
+    localKey: KEY,
+    daemon,
+    jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
+    emitWire: () => undefined,
+    peekFromServer: async () =>
+      ({ chat_state: { id: 'x' }, events: [], truncated: false }) as never,
+    historyFromServer: async () => ({ events: [] }) as never,
+    listAccountChats: async () => [],
+    searchAccountChats: async () => ({ results: [{ hostId: 'h', chatId: 'c' }] }) as never,
+    getActivity: async () => ({ items: [] }) as never,
+    accountsRpc: async () => ({ accounts: [] }) as never,
+    serverApi: async () => ({ status: 200, body: { ok: true } }),
+    publishArtifact: async () => ({ url: 'u' }) as never,
+    serverLink: {
+      diagnostics: () => ({ connected: true }) as never,
+      dropLink: () => true,
+      floodBuffer: () => 5,
+    } as never,
+    isHostOnline: () => false,
+    sendToRemoteChat: async (req) => {
+      throw new RemoteRelayError('chat_not_found', `chat not found: ${req.targetChatId}`);
+    },
+    stopRemoteChat: async (req) => {
+      throw new RemoteRelayError('chat_not_found', `chat not found: ${req.targetChatId}`);
+    },
+    padRequest: async () => [],
+    endOpenCall: async () => false,
+    onShutdown: () => undefined,
+    heldAccounts: () => [],
+    toolPromptOverrides: () => ({}),
+    timers: async () => 'ok',
+    screens: async () => 'ok',
+    serverEvents: {
+      subscribe: ({ onEnd }) => {
+        setImmediate(() => onEnd('closed'));
+        return () => undefined;
+      },
+    },
+    meetingAgentEdit: () => 'edited',
+    host: {
+      describe: () => ({}) as never,
+      folders: {
+        snapshot: () => ({ roots: [], recent: [] }),
+        add: () => undefined,
+        remove: () => false,
+      },
+      backends: { list: () => [], accounts: () => [] },
+      models: async () => ({ models: [] }),
+      components: { install: () => undefined, remove: () => undefined },
+      claudeSettings: {
+        snapshot: () => ({ settingsJson: '{}', memories: [] }),
+        set: () => undefined,
+        deleteMemory: () => undefined,
+      },
+      update: async () => ({ applied: false, message: 'none' }),
+    },
+  });
+}
+
+describe('control route table', () => {
+  it('a wired host answers every route the same way', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-routes-'));
     const daemon = new Daemon({
       hostId: 'd1',
@@ -156,13 +228,9 @@ describe('control route table', () => {
       accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
-      now: () => 1_700_000_000_000,
+      now: () => NOW,
     });
-    const app = await buildControl({
-      localKey: KEY,
-      daemon,
-      jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
-    });
+    const app = await buildControl(wiredDeps(daemon));
     try {
       expect(await sweep(app)).toMatchSnapshot();
     } finally {
@@ -170,13 +238,15 @@ describe('control route table', () => {
     }
   });
 
-  it('refuses every route without the key', async () => {
-    const app = await buildControl({ localKey: KEY });
+  it('refuses every registered route but /healthz without the key', async () => {
+    const app = await buildControl(testControlDeps({ localKey: KEY }));
     try {
-      for (const [method, url] of ROUTES) {
+      expect(registered.length).toBeGreaterThan(80);
+      for (const [method, url] of registered) {
         const res = await app.inject({ method: method as 'GET', url });
         expect([method, url, res.statusCode]).toEqual([method, url, 401]);
       }
+      expect((await app.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(200);
     } finally {
       await app.close();
     }
@@ -195,26 +265,7 @@ describe('control route table', () => {
       now: () => 1_700_000_000_000,
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      localKey: KEY,
-      daemon,
-      jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
-      emitWire: () => undefined,
-      peekFromServer: async () =>
-        ({ chat_state: { id: 'x' }, events: [], truncated: false }) as never,
-      historyFromServer: async () => ({ events: [] }) as never,
-      listAccountChats: async () => [],
-      searchAccountChats: async () => ({ results: [{ hostId: 'h', chatId: 'c' }] }) as never,
-      getActivity: async () => ({ items: [] }) as never,
-      accountsRpc: async () => ({ accounts: [] }) as never,
-      serverApi: async () => ({ status: 200, body: { ok: true } }),
-      publishArtifact: async () => ({ url: 'u' }) as never,
-      serverLink: {
-        diagnostics: () => ({ connected: true }) as never,
-        dropLink: () => true,
-        floodBuffer: () => 5,
-      } as never,
-    });
+    const app = await buildControl(wiredDeps(daemon));
     const calls: Array<[string, string, object?]> = [
       ['POST', '/internal/send-to', { chatId, message: 'hi', callerChatId: chatId }],
       ['POST', '/internal/send-to', { chatId, message: 'hi', callerChatId: chatId }],

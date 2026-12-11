@@ -4,11 +4,12 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync, statSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 
 describe('control HTTP', () => {
   it('GET /healthz returns ok + version + gitSha', async () => {
-    const app = await buildControl();
+    const app = await buildControl(testControlDeps());
     try {
       const res = await app.inject({ method: 'GET', url: '/healthz' });
       expect(res.statusCode).toBe(200);
@@ -22,7 +23,7 @@ describe('control HTTP', () => {
   });
 
   it('rejects an unauthenticated /chats/unreadable request', async () => {
-    const app = await buildControl({ localKey: 'secret' });
+    const app = await buildControl(testControlDeps({ localKey: 'secret' }));
     try {
       const res = await app.inject({ method: 'GET', url: '/chats/unreadable' });
       expect(res.statusCode).toBe(401);
@@ -34,7 +35,7 @@ describe('control HTTP', () => {
   it('UDS socket is chmod 0600 after listen', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-uds-mode-'));
     const sock = join(dir, 'daemon.sock');
-    const app = await buildControl();
+    const app = await buildControl(testControlDeps());
     try {
       await app.listen({ path: sock });
       // Mirrors the post-listen chmod in src/index.ts.

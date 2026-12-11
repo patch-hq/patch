@@ -25,7 +25,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localKeyPath, mintLocalKey } from '../src/localKey.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -140,7 +141,7 @@ describe('the control socket is gated as a whole', () => {
   ];
 
   it('refuses every authority-bearing route with no bearer', async () => {
-    const app = await buildControl({ daemon: setup(), localKey: KEY });
+    const app = await buildControl(testControlDeps({ daemon: setup(), localKey: KEY }));
     try {
       for (const [url, method] of authorityRoutes) {
         const res = await app.inject({ method, url, payload: method === 'POST' ? {} : undefined });
@@ -153,7 +154,7 @@ describe('the control socket is gated as a whole', () => {
   });
 
   it('refuses every authority-bearing route with the WRONG bearer', async () => {
-    const app = await buildControl({ daemon: setup(), localKey: KEY });
+    const app = await buildControl(testControlDeps({ daemon: setup(), localKey: KEY }));
     try {
       for (const [url, method] of authorityRoutes) {
         const res = await app.inject({
@@ -172,7 +173,7 @@ describe('the control socket is gated as a whole', () => {
 
   it('refuses everything when the host has no key at all', async () => {
     // The safe direction. An unconfigured gate must not mean an open gate.
-    const app = await buildControl({ daemon: setup() });
+    const app = await buildControl(testControlDeps({ daemon: setup(), localKey: '' }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -187,7 +188,7 @@ describe('the control socket is gated as a whole', () => {
   });
 
   it('lets /healthz through — it carries no authority and a service manager probes it', async () => {
-    const app = await buildControl({ daemon: setup(), localKey: KEY });
+    const app = await buildControl(testControlDeps({ daemon: setup(), localKey: KEY }));
     try {
       const res = await app.inject({ method: 'GET', url: '/healthz' });
       expect(res.statusCode).toBe(200);
@@ -199,11 +200,13 @@ describe('the control socket is gated as a whole', () => {
 
   it('admits the caller presenting the daemon-minted key', async () => {
     const daemon = setup();
-    const app = await buildControl({
-      daemon,
-      localKey: KEY,
-      listAccountChats: async () => [],
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        localKey: KEY,
+        listAccountChats: async () => [],
+      }),
+    );
     try {
       await daemon.spawner.spawn({ folder });
       const res = await app.inject({
@@ -224,11 +227,13 @@ describe('the control socket is gated as a whole', () => {
     const patchHome = join(home, '.patch');
     mkdirSync(patchHome, { recursive: true });
     const minted = mintLocalKey(patchHome);
-    const app = await buildControl({
-      daemon: setup(),
-      localKey: minted,
-      listAccountChats: async () => [],
-    });
+    const app = await buildControl(
+      testControlDeps({
+        daemon: setup(),
+        localKey: minted,
+        listAccountChats: async () => [],
+      }),
+    );
     try {
       const fromFile = readFileSync(localKeyPath(patchHome), 'utf8').trim();
       const res = await app.inject({
@@ -248,7 +253,7 @@ describe('the control socket is gated as a whole', () => {
     mkdirSync(patchHome, { recursive: true });
     const previousRun = mintLocalKey(patchHome);
     const thisRun = mintLocalKey(patchHome);
-    const app = await buildControl({ daemon: setup(), localKey: thisRun });
+    const app = await buildControl(testControlDeps({ daemon: setup(), localKey: thisRun }));
     try {
       const res = await app.inject({
         method: 'GET',
@@ -267,7 +272,7 @@ describe('the control socket is gated as a whole', () => {
     mkdirSync(patchHome, { recursive: true });
     mintLocalKey(patchHome);
     writeFileSync(localKeyPath(patchHome), '', { mode: 0o600 });
-    const app = await buildControl({ daemon: setup(), localKey: 'a-real-key' });
+    const app = await buildControl(testControlDeps({ daemon: setup(), localKey: 'a-real-key' }));
     try {
       const res = await app.inject({
         method: 'GET',

@@ -14,7 +14,9 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl, RemoteSpawnError } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { RemoteSpawnError } from '../src/control/errors.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -45,16 +47,18 @@ describe('/internal/spawn — cross-host', () => {
   it('returns the chat the TARGET host created, not a bare "remote"', async () => {
     const { daemon, jobs, folder } = setup();
     const calls: unknown[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async (req) => {
-        calls.push(req);
-        return { chatId: 'chat-on-b' };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async (req) => {
+          calls.push(req);
+          return { chatId: 'chat-on-b' };
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -83,16 +87,18 @@ describe('/internal/spawn — cross-host', () => {
   it('passes the named model through, and accepts an answer that names no chat', async () => {
     const { daemon, jobs, folder } = setup();
     const calls: Array<{ model?: string }> = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async (req) => {
-        calls.push(req);
-        return {};
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async (req) => {
+          calls.push(req);
+          return {};
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -111,15 +117,17 @@ describe('/internal/spawn — cross-host', () => {
 
   it('turns an unexpected relay failure into a 502, never a success', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async () => {
-        throw new Error('the link exploded');
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async () => {
+          throw new Error('the link exploded');
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -136,16 +144,18 @@ describe('/internal/spawn — cross-host', () => {
 
   it('reports a non-Error rejection rather than swallowing it', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async () => {
-        // eslint-disable-next-line @typescript-eslint/only-throw-error
-        throw 'relay blew up with a string';
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async () => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error
+          throw 'relay blew up with a string';
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -162,13 +172,15 @@ describe('/internal/spawn — cross-host', () => {
 
   it('refuses a cross-host spawn with no calling chat — nothing to answer to', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async () => ({ chatId: 'nope' }),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async () => ({ chatId: 'nope' }),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -185,18 +197,20 @@ describe('/internal/spawn — cross-host', () => {
 
   it('fails the tool call when the target REFUSED, naming the host and the reason', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async () => {
-        throw new RemoteSpawnError(
-          'no_model_catalogue',
-          'patch_spawn: host host-logged-out refused: host host-logged-out has never read a model catalogue',
-        );
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async () => {
+          throw new RemoteSpawnError(
+            'no_model_catalogue',
+            'patch_spawn: host host-logged-out refused: host host-logged-out has never read a model catalogue',
+          );
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -215,18 +229,20 @@ describe('/internal/spawn — cross-host', () => {
 
   it('maps a target folder refusal to 404, so the agent fixes the folder not the model', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async () => {
-        throw new RemoteSpawnError(
-          'folder_not_found',
-          'patch_spawn: host host-b refused: no such folder',
-        );
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async () => {
+          throw new RemoteSpawnError(
+            'folder_not_found',
+            'patch_spawn: host host-b refused: no such folder',
+          );
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -243,18 +259,20 @@ describe('/internal/spawn — cross-host', () => {
 
   it('a TIMEOUT is a loud failure naming the host, never a silent success', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async () => {
-        throw new RemoteSpawnError(
-          'sdk_error',
-          'patch_spawn: host host-b did not answer within 30s; the chat may or may not have been created there',
-        );
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async () => {
+          throw new RemoteSpawnError(
+            'sdk_error',
+            'patch_spawn: host host-b did not answer within 30s; the chat may or may not have been created there',
+          );
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -270,41 +288,21 @@ describe('/internal/spawn — cross-host', () => {
     }
   });
 
-  it('503s rather than pretending, when nothing can carry the answer back', async () => {
-    const { daemon, jobs, folder } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => true,
-    });
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
-      });
-      expect(res.statusCode).toBe(503);
-      expect(res.json().error).toBe('link_offline');
-    } finally {
-      await app.close();
-    }
-  });
-
   it('still refuses an offline host inside the turn, without going near the wire', async () => {
     const { daemon, jobs, folder } = setup();
     let relayed = false;
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      isHostOnline: () => false,
-      spawnOnRemoteHost: async () => {
-        relayed = true;
-        return {};
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        isHostOnline: () => false,
+        spawnOnRemoteHost: async () => {
+          relayed = true;
+          return {};
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -324,17 +322,19 @@ describe('/internal/spawn — cross-host', () => {
     const { daemon, jobs, folder } = setup();
     let relayed = false;
     const upstream: WireEvent[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async () => {
-        relayed = true;
-        return {};
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async () => {
+          relayed = true;
+          return {};
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',

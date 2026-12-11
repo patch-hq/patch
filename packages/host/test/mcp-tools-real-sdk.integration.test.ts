@@ -41,7 +41,8 @@ import type { WireEvent } from '@patch/wire';
 import { loadClaudeOAuth } from '@patch/auth';
 import { REAL_CLAUDE_SKIP_REASON, realClaudeEnabled } from './helpers/real-claude.js';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createRealSdkBackend } from '../src/sdkBackend.js';
@@ -200,15 +201,17 @@ maybe(
       // emitWire mirrors production wiring (index.ts: `emitWire: emit`) so the
       // cross-chat tool audit events (patch.send_to / patch.spawn / patch.stop)
       // are observable, exactly as they are on the live host.
-      app = await buildControl({
-        daemon,
-        localKey,
-        jobs: new MemoryJobsStore(),
-        emitWire: (e) => {
-          events.push(e);
-          answerPermissionLikeASurface(daemon, e);
-        },
-      });
+      app = await buildControl(
+        testControlDeps({
+          daemon,
+          localKey,
+          jobs: new MemoryJobsStore(),
+          emitWire: (e) => {
+            events.push(e);
+            answerPermissionLikeASurface(daemon, e);
+          },
+        }),
+      );
       await app.listen({ path: socketPath });
     });
 

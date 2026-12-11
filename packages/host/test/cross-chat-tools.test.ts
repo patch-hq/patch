@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -49,12 +50,14 @@ describe('UDS internal endpoints — patch_send_to', () => {
   it('queues input + emits patch.send_to wire event when callerChatId given', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -83,11 +86,13 @@ describe('UDS internal endpoints — patch_send_to', () => {
       logger: silent,
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
+      }),
+    );
     const send = async (message: string) => {
       const res = await app.inject({
         method: 'POST',
@@ -129,7 +134,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     const callerChatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setName(callerChatId, 'Release notes');
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -154,14 +159,16 @@ describe('UDS internal endpoints — patch_send_to', () => {
   it('relays the tagged text to a chat on another host', async () => {
     const { daemon, jobs } = setup();
     const sent: { message: string }[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      sendToRemoteChat: async (req) => {
-        sent.push(req);
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        sendToRemoteChat: async (req) => {
+          sent.push(req);
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -180,17 +187,20 @@ describe('UDS internal endpoints — patch_send_to', () => {
     const { daemon, jobs } = setup();
     const ids: string[] = [];
     let calls = 0;
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      sendToRemoteChat: async (req) => {
-        ids.push(req.localId);
-        calls += 1;
-        if (calls === 1) throw new RemoteRelayError('sdk_error', 'the host did not answer in time');
-        return { hostName: 'elsewhere-host' };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        sendToRemoteChat: async (req) => {
+          ids.push(req.localId);
+          calls += 1;
+          if (calls === 1)
+            throw new RemoteRelayError('sdk_error', 'the host did not answer in time');
+          return { hostName: 'elsewhere-host' };
+        },
+      }),
+    );
     try {
       const send = () =>
         app.inject({
@@ -212,12 +222,14 @@ describe('UDS internal endpoints — patch_send_to', () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -237,12 +249,14 @@ describe('UDS internal endpoints — patch_send_to', () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -260,7 +274,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
 
   it('rejects bad input via zod 400', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -277,7 +291,16 @@ describe('UDS internal endpoints — patch_send_to', () => {
 
   it('returns 404 when target chat is missing', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        sendToRemoteChat: async () => {
+          throw new RemoteRelayError('chat_not_found', 'no such chat: no-such');
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -297,7 +320,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
     sdk.enqueue([{ type: 'assistant', content: 'ack', sessionId: 'S1' }]);
     const chatId = await daemon.spawner.spawn({ folder });
     await new Promise((r) => setTimeout(r, 20));
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const r1 = await app.inject({
         method: 'POST',
@@ -326,7 +349,9 @@ describe('UDS internal endpoints — patch_send_to', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     let t = 0;
     const limiter = new RateLimiter({ windowMs: 60_000, max: 60, now: () => t });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter }),
+    );
     try {
       for (let i = 0; i < 60; i++) {
         const res = await app.inject({
@@ -354,7 +379,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
 describe('UDS internal endpoints — patch_spawn', () => {
   it('spawns + returns chatId; folder_not_found yields 404', async () => {
     const { daemon, jobs, folder } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const ok = await app.inject({
         method: 'POST',
@@ -384,7 +409,7 @@ describe('agents cannot start agents', () => {
     const { daemon, jobs, folder } = setup();
     const parent = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     const { id: sub } = await daemon.delegates.create({ parentChatId: parent, prompt: 'work' });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const spawn = await app.inject({
         method: 'POST',
@@ -424,7 +449,7 @@ describe('agents cannot start agents', () => {
 describe('patch_spawn records the chat that launched the new one', () => {
   it('announces parentChatId on chat.spawned and keeps it in meta', async () => {
     const { daemon, jobs, folder, events } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -451,7 +476,16 @@ describe('UDS internal endpoints — patch_stop', () => {
   it('stops a known chat; 404 on unknown', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        stopRemoteChat: async () => {
+          throw new RemoteRelayError('chat_not_found', 'no such chat: no-such');
+        },
+      }),
+    );
     try {
       const ok = await app.inject({
         method: 'POST',
@@ -479,7 +513,9 @@ describe('UDS internal endpoints — patch_stop on a chat owned by another host'
   it('relays to the owning host instead of 404ing', async () => {
     const { daemon, jobs } = setup();
     const stopRemoteChat = vi.fn(async () => undefined);
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, stopRemoteChat });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, stopRemoteChat }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -503,7 +539,9 @@ describe('UDS internal endpoints — patch_stop on a chat owned by another host'
       .fn()
       .mockRejectedValueOnce(new RemoteRelayError('chat_not_found', 'no such chat'))
       .mockRejectedValueOnce(new RemoteRelayError('sdk_error', 'host did not answer'));
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, stopRemoteChat });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, stopRemoteChat }),
+    );
     try {
       const call = () =>
         app.inject({
@@ -526,7 +564,9 @@ describe('UDS internal endpoints — patch_stop on a chat owned by another host'
   it('the CLI route /chats/:id/stop relays too', async () => {
     const { daemon, jobs } = setup();
     const stopRemoteChat = vi.fn(async () => undefined);
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs, stopRemoteChat });
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, stopRemoteChat }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -548,7 +588,7 @@ describe('UDS internal endpoints — patch_job_*', () => {
   beforeEach(async () => {
     const s = setup();
     jobs = s.jobs;
-    app = await buildControl({ localKey: LOCAL_KEY, daemon: s.daemon, jobs });
+    app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon: s.daemon, jobs }));
   });
 
   it('list/create/update/delete round-trip', async () => {

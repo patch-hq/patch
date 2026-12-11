@@ -13,7 +13,9 @@ import pino from 'pino';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl, RemoteSpawnError } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { RemoteSpawnError } from '../src/control/errors.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -48,21 +50,23 @@ describe('patch_spawn as the agent sees it', () => {
   let client: any;
 
   beforeAll(async () => {
-    app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs: new MemoryJobsStore(),
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async (req) => {
-        if (req.host === 'host-logged-out') {
-          throw new RemoteSpawnError(
-            'no_model_catalogue',
-            `patch_spawn: host ${req.host} refused: host ${req.host} has never read a model catalogue, so it has no last-used model`,
-          );
-        }
-        return { chatId: 'chat-on-b' };
-      },
-    });
+    app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs: new MemoryJobsStore(),
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async (req) => {
+          if (req.host === 'host-logged-out') {
+            throw new RemoteSpawnError(
+              'no_model_catalogue',
+              `patch_spawn: host ${req.host} refused: host ${req.host} has never read a model catalogue, so it has no last-used model`,
+            );
+          }
+          return { chatId: 'chat-on-b' };
+        },
+      }),
+    );
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,

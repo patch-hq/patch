@@ -1,0 +1,221 @@
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { ReminderEvery } from '@patch/wire';
+import type { Daemon } from '../chatRunner.js';
+import { parse, refuse, viaChat } from './errors.js';
+import type { CrossChatDeps } from './crossChat.js';
+import type { RouteKit } from './kit.js';
+import { spawnAccount } from './spawn.js';
+
+export interface GoalsDeps extends Pick<CrossChatDeps, 'heldAccounts'> {
+  daemon: Daemon;
+}
+
+/** The MCP child bakes `chatId` from PATCH_CHAT_ID, so a tool call only ever acts on its OWN chat. `goal: null` clears the goal, as a bare `/goal` does. */
+const GoalSetBody = z
+  .object({
+    chatId: z.string().min(1),
+    goal: z.string().min(1).nullable(),
+    then: z.array(z.string().min(1)).max(50).optional(),
+    remindEvery: ReminderEvery.nullable().optional(),
+    checkInEvery: ReminderEvery.nullable().optional(),
+  })
+  .strict();
+
+// The agent's claim for the goal judge to test, never a bare clear.
+const GoalFinishBody = z
+  .object({
+    chatId: z.string().min(1),
+    verdict: z.enum(['met', 'impossible']),
+    reason: z.string().min(1),
+  })
+  .strict();
+
+// The agent disputes the latest goal ruling; the judge checks the evidence and answers.
+const GoalAppealBody = z
+  .object({
+    chatId: z.string().min(1),
+    verdict: z.enum(['met', 'blocked', 'waiting', 'impossible']),
+    argument: z.string().min(1),
+    evidence: z
+      .array(
+        z
+          .object({
+            kind: z.enum(['skill_step', 'user_message', 'file', 'tool_result']),
+            where: z.string().min(1),
+            quote: z.string().min(1).optional(),
+          })
+          .strict(),
+      )
+      .min(1),
+  })
+  .strict();
+
+/** `chatId` is the parent: a delegate is always created under the chat that asked. */
+const DelegateStartBody = z
+  .object({
+    chatId: z.string().min(1),
+    prompt: z.string().min(1),
+    title: z.string().min(1).max(60).optional(),
+    model: z.string().min(1).optional(),
+    folder: z.string().min(1).optional(),
+    account: z.string().min(1).optional(),
+    disallowedTools: z.array(z.string().min(1)).optional(),
+    wait: z.boolean().optional(),
+    callId: z.string().min(1).optional(),
+  })
+  .strict();
+
+const DelegateSendBody = z
+  .object({
+    chatId: z.string().min(1),
+    id: z.string().min(1),
+    message: z.string().min(1),
+    wait: z.boolean().optional(),
+  })
+  .strict();
+
+const DelegateListQuery = z.object({ chatId: z.string().min(1) }).strict();
+
+const DelegateStopBody = z.object({ chatId: z.string().min(1), id: z.string().min(1) }).strict();
+
+export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDeps): void {
+  const { daemon } = deps;
+  const { logged, limit } = kit;
+
+  app.post('/internal/goal', async (req) => {
+    const { chatId, goal, then, remindEvery, checkInEvery } = parse(GoalSetBody, req.body);
+    return logged({ tool: 'patch_goal_set', callerChatId: chatId }, async () => {
+      await viaChat(() =>
+        daemon.goals.setGoal(chatId, goal, {
+          ...(then !== undefined ? { then } : {}),
+          ...(remindEvery !== undefined ? { remindEvery } : {}),
+          ...(checkInEvery !== undefined ? { checkInEvery } : {}),
+        }),
+      );
+      return { ok: true, goal };
+    });
+  });
+
+  // The agent asks to end its goal as met/impossible; the goal judge must agree. A bare clear is not available here.
+  app.post('/internal/goal/finish', async (req) => {
+    const { chatId, verdict, reason } = parse(GoalFinishBody, req.body);
+    return logged({ tool: 'patch_goal_clear', callerChatId: chatId }, async () => {
+      const out = await viaChat(() => daemon.goals.claimOutcome(chatId, verdict, reason));
+      return { ok: out.accepted, ...out };
+    });
+  });
+
+  app.post('/internal/goal/appeal', async (req) => {
+    const { chatId, verdict, argument, evidence } = parse(GoalAppealBody, req.body);
+    return logged({ tool: 'patch_goal_appeal', callerChatId: chatId }, async () => {
+      const out = await viaChat(() =>
+        daemon.goals.appealRuling(chatId, { verdict, argument, evidence }),
+      );
+      return { ok: out.accepted, ...out };
+    });
+  });
+
+  // This chat's goal and live progress, or its most recently finished one.
+  app.get<{ Querystring: { chatId?: string } }>('/internal/goal', async (req) => {
+    const chatId = req.query.chatId;
+    if (chatId === undefined || chatId.length === 0) {
+      throw refuse(400, 'invalid_input', 'chatId is required');
+    }
+    const state = daemon.chatState.get(chatId);
+    if (!state) throw refuse(404, 'chat_not_found', `no chat ${chatId}`);
+    return {
+      ok: true,
+      goal: state.goal,
+      goalQueue: state.goalQueue,
+      goalReminderEvery: state.goalReminderEvery,
+      goalCheckInEvery: state.goalCheckInEvery,
+      goalProgress: state.goalProgress,
+      lastGoal: state.lastGoal,
+    };
+  });
+
+  // A `wait: true` caller whose connection dies before the result arrives (the host or its
+  // tool bridge restarted) will never read it: stop waiting, so the result is delivered into
+  // the parent as a turn instead of into a dead socket.
+  const abandonDelegateWaitOnClose = (reply: FastifyReply, id: string): void => {
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableFinished) daemon.delegates.abandonWait(id);
+    });
+  };
+
+  // Creates a durable subagent chat under the caller.
+  app.post('/internal/delegate', async (req, reply) => {
+    const { chatId, prompt, title, model, folder, account, disallowedTools, wait, callId } = parse(
+      DelegateStartBody,
+      req.body,
+    );
+    if (daemon.delegates.isDelegate(chatId)) {
+      throw refuse(
+        403,
+        'forbidden',
+        'An agent cannot start agents or chats; only a chat the user is in can.',
+      );
+    }
+    const { id, label, result } = await logged(
+      { tool: 'patch_delegate', callerChatId: chatId },
+      async (entry) => {
+        limit(`delegate:${chatId}`);
+        const preferredAccountId = spawnAccount(deps.heldAccounts, { account, model });
+        const created = await viaChat(() =>
+          daemon.delegates.create({
+            parentChatId: chatId,
+            prompt,
+            ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
+            ...(title !== undefined ? { title } : {}),
+            ...(model !== undefined ? { model } : {}),
+            ...(folder !== undefined ? { folder } : {}),
+            ...(disallowedTools !== undefined ? { disallowedTools } : {}),
+            ...(wait ? { wait } : {}),
+            ...(callId !== undefined ? { callId } : {}),
+          }),
+        );
+        entry.targetChatId = created.id;
+        return created;
+      },
+    );
+    if (!result) return { id, label };
+    abandonDelegateWaitOnClose(reply, id);
+    return { id, label, ...(await viaChat(() => result)) };
+  });
+
+  // A follow-up to one of the caller's own subagents.
+  app.post('/internal/delegate/send', async (req, reply) => {
+    const input = parse(DelegateSendBody, req.body);
+    const { chatId, id, message, wait } = input;
+    try {
+      const { result } = await daemon.delegates.send({
+        parentChatId: chatId,
+        id,
+        message,
+        ...(wait ? { wait } : {}),
+      });
+      if (result) {
+        abandonDelegateWaitOnClose(reply, id);
+        return { id, ...(await result) };
+      }
+      return { id };
+    } catch (err) {
+      throw refuse(400, 'invalid_input', err);
+    }
+  });
+
+  // Every subagent the caller has created.
+  app.get<{ Querystring: { chatId?: string } }>('/internal/delegate', async (req) => {
+    const input = parse(DelegateListQuery, req.query);
+    const delegates = daemon.delegates.list(input.chatId);
+    return { delegates };
+  });
+
+  // Stops one of the caller's own subagents.
+  app.post('/internal/delegate/stop', async (req) => {
+    const input = parse(DelegateStopBody, req.body);
+    const stopped = await daemon.delegates.stop(input.chatId, input.id);
+    return { ok: true, stopped };
+  });
+}

@@ -10,7 +10,8 @@ import { CodexSessions } from '../src/codexSessions.js';
 import { CodexBackend } from '../src/codexBackend.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
@@ -76,7 +77,7 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
         logger: pino({ level: 'silent' }),
         now: Date.now,
       });
-      app = await buildControl({ localKey: 'test-control-key', daemon });
+      app = await buildControl(testControlDeps({ localKey: 'test-control-key', daemon }));
       await app.listen({ port: 0, host: '127.0.0.1' });
       const address = app.server.address() as { port: number };
       const response = await fetch(`http://127.0.0.1:${address.port}/spawn-chat`, {

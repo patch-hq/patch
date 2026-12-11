@@ -16,7 +16,8 @@ import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { udsRequest } from '../src/mcp.js';
@@ -86,12 +87,14 @@ async function startHost(): Promise<HostStack> {
 
   const jobs = new MemoryJobsStore({ now: () => Date.now() });
 
-  const app = await buildControl({
-    localKey: LOCAL_KEY,
-    daemon,
-    jobs,
-    emitWire: (e) => upstream.push(e),
-  });
+  const app = await buildControl(
+    testControlDeps({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs,
+      emitWire: (e) => upstream.push(e),
+    }),
+  );
 
   await app.listen({ path: socketPath });
 
@@ -231,12 +234,14 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
       permissionModeDefault: 'auto',
     });
     const jobs = new MemoryJobsStore({ now: () => Date.now() });
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     await app.listen({ path: socketPath });
 
     try {

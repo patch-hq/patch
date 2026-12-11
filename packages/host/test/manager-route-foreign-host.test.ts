@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -40,15 +41,17 @@ async function setup(runsManager: boolean) {
   const sendToRemoteChat = vi.fn(async () => {});
   const peekFromServer = vi.fn(async () => ({ chat_state: {}, events: [], truncated: false }));
   const historyFromServer = vi.fn(async () => ({ events: [] }));
-  const app = await buildControl({
-    localKey: KEY,
-    daemon,
-    jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
-    runsManager: () => runsManager,
-    sendToRemoteChat,
-    peekFromServer: peekFromServer as never,
-    historyFromServer: historyFromServer as never,
-  });
+  const app = await buildControl(
+    testControlDeps({
+      localKey: KEY,
+      daemon,
+      jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
+      runsManager: () => runsManager,
+      sendToRemoteChat,
+      peekFromServer: peekFromServer as never,
+      historyFromServer: historyFromServer as never,
+    }),
+  );
   return { app, submitInput, readHistory, sendToRemoteChat, peekFromServer, historyFromServer };
 }
 
