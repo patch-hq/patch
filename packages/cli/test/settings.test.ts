@@ -20,11 +20,13 @@ import {
   parseCap,
   parsePrefix,
 } from '../src/commands/settings.js';
+import { registerMemoriesCommands } from '../src/commands/memories.js';
 
 function build(): Command {
   const program = new Command();
   program.exitOverride();
   registerSettingsCommands(program);
+  registerMemoriesCommands(program);
   return program;
 }
 
@@ -36,10 +38,8 @@ const group = (name: string): Command => {
 
 test('settings has show (default) and set', () => {
   const subs = group('settings').commands.map((c) => c.name());
-  for (const name of ['show', 'set', 'provider', 'provider-set'])
+  for (const name of ['show', 'set', 'provider', 'provider-set', 'claude-code'])
     assert.ok(subs.includes(name), `settings ${name}`);
-  // Claude Code's settings.json is per host now: `patch hosts claude-settings`.
-  assert.ok(!subs.includes('claude'), 'settings claude is gone');
 });
 
 test('accounts covers the whole account list: list, add, connect, disconnect, remove, order, strategy', () => {
@@ -340,4 +340,16 @@ test('settings set lists a switch for each automatic AI job, and no status line'
     assert.match(help, new RegExp(key));
   }
   assert.doesNotMatch(help, /status-generation|title-generation/);
+});
+
+test('memories lists and removes the account’s memories, taking no --host', () => {
+  const memories = group('memories');
+  const subs = memories.commands.map((c) => c.name());
+  assert.deepEqual(subs.sort(), ['list', 'remove']);
+  for (const cmd of memories.commands) {
+    assert.ok(
+      !cmd.options.some((o) => o.long === '--host'),
+      `memories ${cmd.name()} names no host`,
+    );
+  }
 });

@@ -5,6 +5,7 @@
 // CLI runs — never a host's own socket. With no server reachable they fail,
 // naming it, rather than changing one host behind the others' backs.
 
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { Command } from 'commander';
 import {
@@ -544,6 +545,29 @@ export function registerSettingsCommands(program: Command): void {
         const res = await server(opts).patch<unknown>('/api/settings', body);
         if (opts.json) emitJson(res);
         else emitText(`${field}: ${value}`);
+      });
+    });
+
+  settings
+    .command('claude-code [file]')
+    .description(
+      "The account's Claude Code settings.json: show it, or replace it from a file. Hosts lay its top-level keys over their own",
+    )
+    .option('--json', 'JSON output')
+    .action(async (file: string | undefined, opts: CommonOpts) => {
+      await run(opts, async () => {
+        if (file === undefined) {
+          const state = await server(opts).get<SharedState>('/api/settings/shared');
+          const text = String(state.settings['claudeSettingsJson'] ?? '');
+          if (opts.json) emitJson({ claudeSettingsJson: text });
+          else emitText(text);
+          return;
+        }
+        const res = await server(opts).patch<unknown>('/api/settings', {
+          claudeSettingsJson: readFileSync(file, 'utf8'),
+        });
+        if (opts.json) emitJson(res);
+        else emitText('claudeSettingsJson: replaced');
       });
     });
 
