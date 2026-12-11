@@ -2,35 +2,36 @@
 // holding its own history of refs. Pure data; behaviour lives in tree/tab/place.
 
 /** Field lists per kind. `id` fields form the ref's identity key, `data` fields
- *  ride along without identifying it. A trailing `?` marks an optional string. */
+ *  ride along without identifying it. A trailing `?` marks an optional string.
+ *  `home` says which subject a ref belongs to: itself, its chat, Jobs or Pads. */
 export const KINDS = {
-  chat: { id: ['chatId'], data: [] },
-  newChat: { id: ['draft?'], data: ['folder?', 'host?', 'model?'] },
-  terminal: { id: ['chatId'], data: [], singleton: true },
-  browser: { id: ['chatId'], data: [], singleton: true },
-  file: { id: ['chatId', 'path'], data: [], dirtyAware: true },
-  files: { id: ['chatId'], data: [] },
-  hostFiles: { id: [], data: [], singleton: true },
-  jobs: { id: [], data: [], singleton: true },
-  job: { id: ['jobId'], data: [], dirtyAware: true },
-  jobRuns: { id: ['jobId'], data: ['run?'] },
-  jobPrompt: { id: ['jobId'], data: [] },
-  jobSequence: { id: ['head'], data: [], dirtyAware: true },
-  settings: { id: [], data: ['page?', 'host?'], singleton: true },
-  pads: { id: [], data: [], singleton: true },
-  pad: { id: ['padId'], data: [] },
-  newPad: { id: ['chatId?'], data: [] },
-  triage: { id: [], data: [], singleton: true },
-  inbox: { id: [], data: [], singleton: true },
-  waiting: { id: [], data: [], singleton: true },
-  artifact: { id: ['chatId', 'artifactId'], data: [] },
-  lifecycle: { id: ['section'], data: ['folder?', 'host?'] },
+  chat: { id: ['chatId'], data: [], home: 'self' },
+  newChat: { id: ['draft?'], data: ['folder?', 'host?', 'model?'], home: 'self' },
+  terminal: { id: ['chatId'], data: [], home: 'chat' },
+  browser: { id: ['chatId'], data: [], home: 'chat' },
+  file: { id: ['chatId', 'path'], data: [], home: 'chat', dirtyAware: true },
+  files: { id: ['chatId'], data: [], home: 'chat' },
+  hostFiles: { id: [], data: [], home: 'self' },
+  jobs: { id: [], data: [], home: 'self' },
+  job: { id: ['jobId'], data: [], home: 'jobs', dirtyAware: true },
+  jobRuns: { id: ['jobId'], data: ['run?'], home: 'jobs' },
+  jobPrompt: { id: ['jobId'], data: [], home: 'jobs' },
+  jobSequence: { id: ['head'], data: [], home: 'jobs', dirtyAware: true },
+  settings: { id: [], data: ['page?', 'host?'], home: 'self' },
+  pads: { id: [], data: [], home: 'self' },
+  pad: { id: ['padId'], data: [], home: 'pads' },
+  newPad: { id: ['chatId?'], data: [], home: 'pads' },
+  triage: { id: [], data: [], home: 'self' },
+  inbox: { id: [], data: [], home: 'self' },
+  waiting: { id: [], data: [], home: 'self' },
+  artifact: { id: ['chatId', 'artifactId'], data: [], home: 'chat' },
+  lifecycle: { id: ['section'], data: ['folder?', 'host?'], home: 'self' },
 } as const satisfies Record<
   string,
   {
     id: readonly string[];
     data: readonly string[];
-    singleton?: true;
+    home: 'self' | 'chat' | 'jobs' | 'pads';
     dirtyAware?: true;
   }
 >;
@@ -52,20 +53,26 @@ export type RefOf<K extends Kind> = Extract<Ref, { kind: K }>;
 export interface Tab {
   /** Opaque and stable across navigation and moves; not the ref key. */
   id: string;
-  entries: Ref[];
-  /** Index of the current entry. */
-  at: number;
+  ref: Ref;
   /** One-shot jump target for a chat tab, cleared by the tab's content. */
   pendingSeq?: number;
   /** Never persisted. */
   dirty?: boolean;
 }
 
+/** What a group shows: a subject (any ref) and its tabs. `tabs[0]` is the subject tab and stays. */
+export interface Workspace {
+  id: string;
+  subject: Ref;
+  tabs: Tab[];
+  activeId: string;
+}
+
+/** A window onto one workspace. */
 export interface Group {
   type: 'group';
   id: string;
-  tabs: Tab[];
-  activeId: string | null;
+  workspaceId: string;
 }
 
 export interface Split {
@@ -78,9 +85,28 @@ export interface Split {
 
 export type Node = Group | Split;
 
-export interface Layout {
+/** Where the user was: the one fact Back and Forward step through. */
+export interface Selection {
+  groupId: string;
+  workspaceId: string;
+  tabId: string;
+  ref: Ref;
+}
+
+export interface History {
+  entries: Selection[];
+  /** Index of the current entry. */
+  at: number;
+}
+
+export interface Scene {
   root: Node;
   focusedGroupId: string;
+  workspaces: Record<string, Workspace>;
+}
+
+export interface Layout extends Scene {
+  history: History;
 }
 
 export type Edge = 'left' | 'right' | 'top' | 'bottom';

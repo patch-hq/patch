@@ -2,11 +2,11 @@
 // (address bar, storage). After this the layout store is the only source of truth.
 import { errorCopy } from '@patch/wire';
 import { openPath } from '../lib/open.js';
-import { emptyLayout } from '../model/tree.js';
 import type { Layout } from '../model/types.js';
+import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { LAYOUT_KEY, LAYOUT_KEY_V2, loadLayout, saveLayout } from './persist.js';
+import { LAYOUT_KEY, LAYOUT_KEY_V2, LAYOUT_KEY_V3, loadLayout, saveLayout } from './persist.js';
 import { LayoutCorruptError } from './read.js';
 import { APP_BASE, startUrlOutput } from './url.js';
 
@@ -57,7 +57,9 @@ export function bootLayout(loc: Pick<Location, 'pathname' | 'search'> = location
   if (isBarePath(pathname)) return () => {};
   const tabWindow = searchParams.get('tabWindow') === '1';
   const migrating =
-    !tabWindow && !localStorage.getItem(LAYOUT_KEY) && !!localStorage.getItem(LAYOUT_KEY_V2);
+    !tabWindow &&
+    !localStorage.getItem(LAYOUT_KEY) &&
+    (!!localStorage.getItem(LAYOUT_KEY_V3) || !!localStorage.getItem(LAYOUT_KEY_V2));
   useLayoutStore.getState().load(tabWindow ? emptyLayout() : readSaved());
   if (migrating) saveLayout(localStorage, useLayoutStore.getState());
   if (pathname !== '/') openStartPath(path);
@@ -65,7 +67,12 @@ export function bootLayout(loc: Pick<Location, 'pathname' | 'search'> = location
   if (!tabWindow) {
     stops.push(
       useLayoutStore.subscribe((state, prev) => {
-        if (state.root !== prev.root || state.focusedGroupId !== prev.focusedGroupId) {
+        if (
+          state.root !== prev.root ||
+          state.focusedGroupId !== prev.focusedGroupId ||
+          state.workspaces !== prev.workspaces ||
+          state.history !== prev.history
+        ) {
           saveLayout(localStorage, state);
         }
       }),

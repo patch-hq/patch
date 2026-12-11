@@ -1,30 +1,47 @@
-// Load and save the layout (`patch.layout.v3`). Unreadable data throws
+// Load and save the layout (`patch.layout.v4`). Unreadable data throws
 // LayoutCorruptError: the caller reports it, nothing here starts fresh on its own.
-import { forStorage } from '../model/tab.js';
-import { emptyLayout, mapGroups } from '../model/tree.js';
-import { isRef, type Group, type Layout, type Node, type Tab } from '../model/types.js';
-import { migrateV2 } from './migrate.js';
+import { violation } from '../model/invariants.js';
+import { emptyLayout } from '../model/workspace.js';
+import {
+  isRef,
+  type History,
+  type Layout,
+  type Node,
+  type Ref,
+  type Selection,
+  type Tab,
+  type Workspace,
+} from '../model/types.js';
+import { fromLegacy, readV3 } from './legacy.js';
+import { readV2 } from './migrate.js';
 import { arr, corrupt, num, rec, str } from './read.js';
 
-export const LAYOUT_KEY = 'patch.layout.v3';
+export const LAYOUT_KEY = 'patch.layout.v4';
+export const LAYOUT_KEY_V3 = 'patch.layout.v3';
 export const LAYOUT_KEY_V2 = 'patch.layout.v2';
+
+function readRef(v: unknown, path: string): Ref {
+  return isRef(v) ? v : corrupt(path, v, 'not a valid ref');
+}
 
 function decodeTab(v: unknown, path: string): Tab {
   const t = rec(v, path);
-  const entries = arr(t['entries'], `${path}.entries`).map((e, i) =>
-    isRef(e) ? e : corrupt(`${path}.entries[${i}]`, e, 'not a valid ref'),
-  );
-  const at = num(t['at'], `${path}.at`);
-  if (!Number.isInteger(at) || at < 0 || at >= entries.length) {
-    corrupt(`${path}.at`, at, 'outside the tab history');
-  }
   return {
     id: str(t['id'], `${path}.id`),
-    entries,
-    at,
+    ref: readRef(t['ref'], `${path}.ref`),
     ...(t['pendingSeq'] !== undefined
       ? { pendingSeq: num(t['pendingSeq'], `${path}.pendingSeq`) }
       : {}),
+  };
+}
+
+function decodeWorkspace(v: unknown, path: string): Workspace {
+  const w = rec(v, path);
+  return {
+    id: str(w['id'], `${path}.id`),
+    subject: readRef(w['subject'], `${path}.subject`),
+    tabs: arr(w['tabs'], `${path}.tabs`).map((t, i) => decodeTab(t, `${path}.tabs[${i}]`)),
+    activeId: str(w['activeId'], `${path}.activeId`),
   };
 }
 
@@ -32,15 +49,7 @@ function decodeNode(v: unknown, path: string): Node {
   const n = rec(v, path);
   const id = str(n['id'], `${path}.id`);
   if (n['type'] === 'group') {
-    const tabs = arr(n['tabs'], `${path}.tabs`).map((t, i) => decodeTab(t, `${path}.tabs[${i}]`));
-    const activeId = n['activeId'] === null ? null : str(n['activeId'], `${path}.activeId`);
-    if (
-      (activeId === null) !== (tabs.length === 0) ||
-      (activeId !== null && !tabs.some((t) => t.id === activeId))
-    ) {
-      corrupt(`${path}.activeId`, activeId, "does not name one of the group's tabs");
-    }
-    return { type: 'group', id, tabs, activeId };
+    return { type: 'group', id, workspaceId: str(n['workspaceId'], `${path}.workspaceId`) };
   }
   if (n['type'] === 'split') {
     const dir = n['dir'];
@@ -58,22 +67,57 @@ function decodeNode(v: unknown, path: string): Node {
   return corrupt(`${path}.type`, n['type'], 'expected group or split');
 }
 
-export function decodeLayout(v: unknown): Layout {
-  const l = rec(v, '$');
-  if (l['v'] !== 3) corrupt('$.v', l['v'], 'expected version 3');
-  const root = decodeNode(l['root'], '$.root');
-  const focusedGroupId = str(l['focusedGroupId'], '$.focusedGroupId');
-  const groups: Group[] = [];
-  mapGroups(root, (g) => (groups.push(g), g));
-  if (!groups.some((g) => g.id === focusedGroupId)) {
-    corrupt('$.focusedGroupId', focusedGroupId, 'names no group');
-  }
-  return { root, focusedGroupId };
+function decodeHistory(v: unknown, path: string): History {
+  const h = rec(v, path);
+  return {
+    at: num(h['at'], `${path}.at`),
+    entries: arr(h['entries'], `${path}.entries`).map((e, i): Selection => {
+      const entry = rec(e, `${path}.entries[${i}]`);
+      return {
+        groupId: str(entry['groupId'], `${path}.entries[${i}].groupId`),
+        workspaceId: str(entry['workspaceId'], `${path}.entries[${i}].workspaceId`),
+        tabId: str(entry['tabId'], `${path}.entries[${i}].tabId`),
+        ref: readRef(entry['ref'], `${path}.entries[${i}].ref`),
+      };
+    }),
+  };
 }
 
+export function decodeLayout(v: unknown): Layout {
+  const l = rec(v, '$');
+  if (l['v'] !== 4) corrupt('$.v', l['v'], 'expected version 4');
+  const layout: Layout = {
+    root: decodeNode(l['root'], '$.root'),
+    focusedGroupId: str(l['focusedGroupId'], '$.focusedGroupId'),
+    workspaces: Object.fromEntries(
+      arr(l['workspaces'], '$.workspaces').map((w, i) => {
+        const workspace = decodeWorkspace(w, `$.workspaces[${i}]`);
+        return [workspace.id, workspace];
+      }),
+    ),
+    history: decodeHistory(l['history'], '$.history'),
+  };
+  const broken = violation(layout);
+  return broken === undefined ? layout : corrupt('$', layout, broken);
+}
+
+const storedTab = ({ id, ref, pendingSeq }: Tab): Tab => ({
+  id,
+  ref,
+  ...(pendingSeq !== undefined ? { pendingSeq } : {}),
+});
+
 export function encodeLayout(layout: Layout): string {
-  const root = mapGroups(layout.root, (g) => ({ ...g, tabs: g.tabs.map(forStorage) }));
-  return JSON.stringify({ v: 3, root, focusedGroupId: layout.focusedGroupId });
+  return JSON.stringify({
+    v: 4,
+    root: layout.root,
+    focusedGroupId: layout.focusedGroupId,
+    workspaces: Object.values(layout.workspaces).map((w) => ({
+      ...w,
+      tabs: w.tabs.map(storedTab),
+    })),
+    history: layout.history,
+  });
 }
 
 function parse(text: string): unknown {
@@ -84,12 +128,14 @@ function parse(text: string): unknown {
   }
 }
 
-/** The v3 layout; else the v2 one migrated (v2 is left in place); else one empty group. */
+/** The v4 layout; else the v3 or v2 one converted (left in place); else one new-chat group. */
 export function loadLayout(storage: Storage): Layout {
-  const v3 = storage.getItem(LAYOUT_KEY);
-  if (v3 !== null) return decodeLayout(parse(v3));
+  const v4 = storage.getItem(LAYOUT_KEY);
+  if (v4 !== null) return decodeLayout(parse(v4));
+  const v3 = storage.getItem(LAYOUT_KEY_V3);
+  if (v3 !== null) return fromLegacy(readV3(parse(v3)));
   const v2 = storage.getItem(LAYOUT_KEY_V2);
-  return v2 !== null ? migrateV2(parse(v2)) : emptyLayout();
+  return v2 !== null ? fromLegacy(readV2(parse(v2))) : emptyLayout();
 }
 
 export function saveLayout(storage: Storage, layout: Layout): void {

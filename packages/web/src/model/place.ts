@@ -1,132 +1,81 @@
-// Where an open lands: one pure function from (layout, ref, intent) to a plan, and
-// the pure application of that plan. Rows follow docs/plans/tabs-rework.md §5.
-import { current, newTab, push, sameRef } from './tab.js';
-import { activeTab, chatIdOf, findByRef, focusedGroup } from './select.js';
-import { emptyGroup, insertTab, mapTab, rightNeighbour, splitGroup, updateGroup } from './tree.js';
-import { KINDS, type Edge, type Group, type Layout, type Ref, type Tab } from './types.js';
+// Where an open lands: one pure function from (layout, ref, intent) to the next layout.
+// Rows follow docs/plans/tabs-workspaces.md §6 and §16.
+import { activeTab, focusedGroup, focusedWorkspace } from './select.js';
+import { refKey, sameRef } from './tab.js';
+import { newGroup, splitGroup } from './tree.js';
+import type { Edge, Layout, Ref } from './types.js';
+import {
+  activate,
+  addTab,
+  findSubject,
+  homeOf,
+  navigateTab,
+  put,
+  reveal,
+  showing,
+  workspaceFor,
+} from './workspace.js';
 
 export type Intent =
-  | 'here'
-  | 'tab'
-  | 'side'
+  | 'open'
+  | 'add'
+  | 'group'
   | 'window'
-  | 'tool'
   | { type: 'drop-tab'; groupId: string; index: number }
   | { type: 'drop-edge'; groupId: string; edge: Edge };
 
-/** `seq` is a chat's one-shot jump target; it lands on whichever tab ends up showing the ref. */
-export type Plan = { seq?: number } & (
-  | { op: 'focus'; groupId: string; tabId: string }
-  | { op: 'navigate'; groupId: string; tabId: string; ref: Ref }
-  | { op: 'insert'; groupId: string; index: number; ref: Ref }
-  | { op: 'split'; groupId: string; edge: Edge; ref: Ref }
-  | { op: 'window'; ref: Ref }
-);
-
-const afterActive = (group: Group): number => {
-  const active = activeTab(group);
-  return active ? group.tabs.indexOf(active) + 1 : 0;
-};
-
-/** The tab already showing `ref`: focused as it is, or navigated when `ref` carries different data. */
-function focusOpen(layout: Layout, ref: Ref): Plan | undefined {
-  const open = findByRef(layout, ref);
-  if (!open) return undefined;
-  const base = { groupId: open.group.id, tabId: open.tab.id };
-  return sameRef(current(open.tab), ref)
-    ? { op: 'focus', ...base }
-    : { op: 'navigate', ...base, ref };
+/** Make the focused workspace show `ref`: its subject tab, the tab already on it, or the active tab navigated to it. */
+function showRef(layout: Layout, ref: Ref, seq?: number): Layout {
+  const workspace = focusedWorkspace(layout);
+  if (refKey(ref) === refKey(workspace.subject)) {
+    const tab = workspace.tabs[0]!;
+    if (sameRef(tab.ref, ref) && seq === undefined) return layout;
+    return activate(navigateTab(layout, tab.id, ref, seq), workspace.id, tab.id);
+  }
+  const active = activeTab(workspace);
+  const onIt = workspace.tabs.some((t) => refKey(t.ref) === refKey(ref));
+  return onIt || active.dirty
+    ? addTab(layout, layout.focusedGroupId, ref, seq)
+    : navigateTab(layout, active.id, ref, seq);
 }
 
-function here(ref: Ref, group: Group): Plan {
-  const active = activeTab(group);
-  if (!active || active.dirty)
-    return { op: 'insert', groupId: group.id, index: afterActive(group), ref };
-  return { op: 'navigate', groupId: group.id, tabId: active.id, ref };
+function open(layout: Layout, ref: Ref, seq?: number): Layout {
+  const subject = findSubject(layout, ref) ? ref : homeOf(ref);
+  return showRef(reveal(layout, subject), ref, seq);
 }
 
-function side(layout: Layout, ref: Ref): Plan {
-  const open = focusOpen(layout, ref);
-  if (open) return open;
-  const focused = focusedGroup(layout);
-  const neighbour = rightNeighbour(layout.root, focused.id);
-  return neighbour
-    ? here(ref, neighbour)
-    : { op: 'split', groupId: focused.id, edge: 'right', ref };
+/** A new group beside `groupId` whose subject is `ref`; a group already showing `ref` is focused instead. */
+function group(layout: Layout, ref: Ref, groupId: string, edge: Edge, seq?: number): Layout {
+  const shown = showing(layout, ref);
+  if (shown) return showRef({ ...layout, focusedGroupId: shown.id }, ref, seq);
+  const workspace = workspaceFor(layout, ref);
+  const created = newGroup(workspace.id);
+  return showRef(
+    {
+      ...put(layout, workspace),
+      root: splitGroup(layout.root, groupId, edge, created),
+      focusedGroupId: created.id,
+    },
+    ref,
+    seq,
+  );
 }
 
-function tool(layout: Layout, ref: Ref): Plan {
-  const chatId = chatIdOf(ref);
-  const chat = chatId === null ? undefined : findByRef(layout, { kind: 'chat', chatId });
-  if (chat) return { op: 'insert', groupId: chat.group.id, index: chat.index + 1, ref };
-  const group = focusedGroup(layout);
-  return { op: 'insert', groupId: group.id, index: afterActive(group), ref };
-}
-
-function route(layout: Layout, ref: Ref, intent: Intent): Plan {
+/** `seq` is a chat's one-shot jump target; it lands on whichever tab ends up showing the ref. A `window` intent changes nothing: the caller opens the window. */
+export function place(layout: Layout, ref: Ref, intent: Intent, seq?: number): Layout {
   if (typeof intent === 'object') {
     return intent.type === 'drop-tab'
-      ? { op: 'insert', groupId: intent.groupId, index: intent.index, ref }
-      : { op: 'split', groupId: intent.groupId, edge: intent.edge, ref };
+      ? addTab(layout, intent.groupId, ref, seq, intent.index)
+      : group(layout, ref, intent.groupId, intent.edge, seq);
   }
-  const group = focusedGroup(layout);
   switch (intent) {
-    case 'here':
-      return focusOpen(layout, ref) ?? here(ref, group);
-    case 'tab':
-      return { op: 'insert', groupId: group.id, index: afterActive(group), ref };
-    case 'side':
-      return side(layout, ref);
-    case 'window':
-      return { op: 'window', ref };
-    case 'tool':
-      return focusOpen(layout, ref) ?? tool(layout, ref);
-  }
-}
-
-export function place(layout: Layout, ref: Ref, intent: Intent, seq?: number): Plan {
-  const focusSingleton = 'singleton' in KINDS[ref.kind] && intent !== 'window';
-  const plan = (focusSingleton ? focusOpen(layout, ref) : undefined) ?? route(layout, ref, intent);
-  return seq === undefined ? plan : { ...plan, seq };
-}
-
-const jumpTo = ({ pendingSeq: _, ...tab }: Tab, seq: number | undefined): Tab =>
-  seq === undefined ? tab : { ...tab, pendingSeq: seq };
-
-/** The layout after `plan`. A `window` plan changes nothing: the caller opens the window. */
-export function applyPlan(layout: Layout, plan: Plan): Layout {
-  switch (plan.op) {
+    case 'open':
+      return open(layout, ref, seq);
+    case 'add':
+      return addTab(layout, focusedGroup(layout).id, ref, seq);
+    case 'group':
+      return group(layout, ref, layout.focusedGroupId, 'right', seq);
     case 'window':
       return layout;
-    case 'focus':
-      return {
-        root: updateGroup(layout.root, plan.groupId, (g) => ({
-          ...mapTab(g, plan.tabId, (t) => jumpTo(t, plan.seq ?? t.pendingSeq)),
-          activeId: plan.tabId,
-        })),
-        focusedGroupId: plan.groupId,
-      };
-    case 'navigate':
-      return {
-        root: updateGroup(layout.root, plan.groupId, (g) => ({
-          ...mapTab(g, plan.tabId, (t) => jumpTo(push(t, plan.ref), plan.seq)),
-          activeId: plan.tabId,
-        })),
-        focusedGroupId: plan.groupId,
-      };
-    case 'insert':
-      return {
-        root: updateGroup(layout.root, plan.groupId, (g) =>
-          insertTab(g, jumpTo(newTab(plan.ref), plan.seq), plan.index),
-        ),
-        focusedGroupId: plan.groupId,
-      };
-    case 'split': {
-      const group = insertTab(emptyGroup(), jumpTo(newTab(plan.ref), plan.seq), 0);
-      return {
-        root: splitGroup(layout.root, plan.groupId, plan.edge, group),
-        focusedGroupId: group.id,
-      };
-    }
   }
 }

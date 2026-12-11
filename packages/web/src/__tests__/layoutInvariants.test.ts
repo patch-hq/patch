@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { closeGroup, closeOthers, closeTabs, closeWhere, moveTab } from '../model/close.js';
+import { canGo } from '../model/history.js';
+import { commit, go } from '../model/commit.js';
+import { violation } from '../model/invariants.js';
+import { place, type Intent } from '../model/place.js';
+import { tabsOf } from '../model/select.js';
+import { groupsOf } from '../model/tree.js';
+import type { Layout, Ref } from '../model/types.js';
+import { emptyLayout, findSubject } from '../model/workspace.js';
+
+/** Small deterministic generator, so a failure names its seed. */
+function rng(seed: number): () => number {
+  let s = seed;
+  return () => (s = (s * 1664525 + 1013904223) % 2 ** 32) / 2 ** 32;
+}
+
+const REFS: Ref[] = [
+  ...['a', 'b', 'c', 'd'].flatMap((id): Ref[] => [
+    { kind: 'chat', chatId: id },
+    { kind: 'file', chatId: id, path: '/x' },
+    { kind: 'file', chatId: id, path: '/y' },
+    { kind: 'terminal', chatId: id },
+  ]),
+  { kind: 'jobs' },
+  { kind: 'job', jobId: 'j1' },
+  { kind: 'job', jobId: 'j2' },
+  { kind: 'pads' },
+  { kind: 'newChat', draft: 'd1' },
+  { kind: 'newChat', draft: 'd2' },
+];
+
+function step(l: Layout, r: () => number): Layout {
+  const pick = <T>(xs: T[]): T => xs[Math.floor(r() * xs.length)]!;
+  const ref = pick(REFS);
+  const groups = groupsOf(l.root);
+  const tab = pick(
+    tabsOf(l).filter((t) =>
+      groupsOf(l.root).some((g) => l.workspaces[g.workspaceId]!.tabs.includes(t)),
+    ),
+  );
+  const intents: Intent[] = [
+    'open',
+    'open',
+    'open',
+    'add',
+    'group',
+    { type: 'drop-tab', groupId: pick(groups).id, index: Math.floor(r() * 4) },
+    {
+      type: 'drop-edge',
+      groupId: pick(groups).id,
+      edge: pick(['left', 'right', 'top', 'bottom'] as const),
+    },
+  ];
+  switch (Math.floor(r() * 10)) {
+    case 0:
+      return closeTabs(l, [tab.id]);
+    case 1:
+      return closeGroup(l, pick(groups).id);
+    case 2:
+      return closeOthers(l, tab.id);
+    case 3:
+      return closeWhere(l, (x) => 'chatId' in x && x.chatId === ref['chatId' as never]);
+    case 4: {
+      const home = Object.values(l.workspaces).find((w) => w.tabs[0]!.id === tab.id);
+      if (home) return l;
+      return r() < 0.5 && !findSubject(l, tab.ref)
+        ? moveTab(l, tab.id, { groupId: pick(groups).id, edge: 'right' })
+        : moveTab(l, tab.id, { groupId: pick(groups).id, index: Math.floor(r() * 4) });
+    }
+    case 5: {
+      const delta = r() < 0.5 ? -1 : 1;
+      return canGo(l.history, delta) ? go(l, delta) : l;
+    }
+    default:
+      return place(l, ref, pick(intents), r() < 0.2 ? 3 : undefined);
+  }
+}
+
+describe('any sequence of actions', () => {
+  it.each(Array.from({ length: 40 }, (_, i) => i + 1))(
+    'keeps the layout invariants (seed %i)',
+    (seed) => {
+      const r = rng(seed);
+      let l = emptyLayout();
+      for (let i = 0; i < 150; i++) {
+        const next = step(l, r);
+        l = commit(next, true);
+        expect(violation(l), `seed ${seed} step ${i}`).toBeUndefined();
+      }
+    },
+  );
+});
