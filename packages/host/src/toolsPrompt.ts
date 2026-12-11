@@ -52,6 +52,9 @@ similar:
   larger job — use \`patch_agent\`, not a native subagent tool and not
   \`patch_spawn\` (that makes a chat the user has to deal with). It is a
   Patch-owned child of this chat and returns its result directly to you.
+- If patch restarts your session, every background process you started — shell
+  commands, watchers, \`patch_agent\` children — was killed with it. Do not
+  assume one is still running: check, and start it again if you need it.
 
 Everything else is ordinary: patch does not replace the agent's own file
 editing or process spawning.`;
