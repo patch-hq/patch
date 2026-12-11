@@ -18,9 +18,28 @@ async function seedGoal(page: import('@playwright/test').Page): Promise<void> {
   await page.waitForFunction(() => '__store' in window);
   await page.evaluate(() => {
     const w = window as unknown as {
-      __store: { getState: () => { setGoal: (chatId: string, goal: string | null) => void } };
+      __store: { getState: () => { patchRow: (chatId: string, patch: object) => void } };
     };
-    w.__store.getState().setGoal('chat_md', 'Ship the release by Friday');
+    const goal = {
+      id: 'g1',
+      kind: 'prose',
+      text: 'Ship the release by Friday',
+      title: null,
+      items: [],
+      outcome: null,
+    };
+    w.__store.getState().patchRow('chat_md', {
+      goalSet: {
+        goals: [goal],
+        current: 0,
+        phase: 'working',
+        strictness: 'review',
+        checkInEvery: null,
+        remindEvery: null,
+        checks: 0,
+        startedAt: Date.now(),
+      },
+    });
   });
 }
 

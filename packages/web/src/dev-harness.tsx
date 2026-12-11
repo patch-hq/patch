@@ -3241,9 +3241,9 @@ useChatStore.getState().applyEvent({
   type: 'chat.message',
   chatId: 'chat_furniture',
   role: 'user',
-  content: 'The goal was not met: the tests still fail.',
+  content: 'Goal: the tests pass.',
   seq: 3,
-  goalTrigger: { kind: 'continue', reason: 'the tests still fail' },
+  goalTrigger: { kind: 'started', reason: 'the tests pass' },
 });
 seedGoalChats();
 // `chat_system_context` (spec/02 § System-reminder disclosure): a turn carrying

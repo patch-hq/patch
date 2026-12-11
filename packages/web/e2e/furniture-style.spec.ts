@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// System-role furniture rows ("Turn interrupted", "Goal not met", ...) share one
+// System-role furniture rows ("Turn interrupted", "Goal started", ...) share one
 // style: same font family, size and left indent, and the expanded body is not
 // monospace.
 const HARNESS = '/app/dev-harness.html?chat=chat_furniture';
@@ -8,14 +8,14 @@ const HARNESS = '/app/dev-harness.html?chat=chat_furniture';
 test('furniture rows share font, size and indent', async ({ page }) => {
   await page.goto(HARNESS);
   const notice = page.getByTestId('synthetic-notice').locator('.synthetic-notice-source').first();
-  const goal = page.getByTestId('goal-trigger-summary');
+  const goal = page.getByTestId('goal-event-summary');
   await expect(notice).toBeVisible();
   await expect(goal).toBeVisible();
   const style = (l: typeof notice) =>
     l.evaluate((el) => {
       const cs = getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      const inner = el.closest('[data-testid="synthetic-notice"], [data-testid="goal-trigger"]')!;
+      const inner = el.closest('[data-testid="synthetic-notice"], [data-testid="goal-event"]')!;
       const ir = inner.getBoundingClientRect();
       return { family: cs.fontFamily, size: cs.fontSize, indent: Math.round(r.left - ir.left) };
     });
@@ -25,7 +25,7 @@ test('furniture rows share font, size and indent', async ({ page }) => {
   expect(b.size).toBe(a.size);
 
   await goal.click();
-  const detail = page.getByTestId('goal-trigger-detail');
+  const detail = page.getByTestId('goal-event-detail');
   await expect(detail).toBeVisible();
   const fam = await detail.locator('code').evaluate((el) => getComputedStyle(el).fontFamily);
   expect(fam).toBe(a.family);
