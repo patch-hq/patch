@@ -59,6 +59,33 @@ describe('open a subject', () => {
   });
 });
 
+describe('beside', () => {
+  it('swaps the group to the right, leaving focus and the left group alone', () => {
+    const out = run(two(), chat('z'), 'beside');
+    expect(out.focusedGroupId).toBe('g1');
+    expect(shownBy(out, 'g2').subject).toEqual(chat('z'));
+    expect(shownBy(out, 'g1').id).toBe('wa');
+  });
+
+  it('splits a group to the right when there is none, without taking focus', () => {
+    const out = run(layout(group('g1', 'wa'), 'g1', ws('wa', [chat('a')])), chat('z'), 'beside');
+    expect(groupsOf(out.root)).toHaveLength(2);
+    expect(out.focusedGroupId).toBe('g1');
+    expect(focusedSubject(out)).toEqual(chat('a'));
+    expect(shownBy(out, groupsOf(out.root)[1]!.id).subject).toEqual(chat('z'));
+  });
+
+  it('does not move a chat that is already showing', () => {
+    const l = two();
+    expect(run(l, chat('a'), 'beside').root).toEqual(l.root);
+  });
+
+  it('is not a Back entry', () => {
+    const l = run(two(), chat('p'), 'open');
+    expect(run(l, chat('z'), 'beside').history).toEqual(l.history);
+  });
+});
+
 describe('open something that is not a subject', () => {
   it('goes to its home and navigates the active tab', () => {
     const out = run(two(), file('c', '/z'), 'open');

@@ -24,6 +24,16 @@ export function findGroup(node: Node, id: string): Group | undefined {
   return undefined;
 }
 
+/** The group to the right of `id` within its row split, if any. */
+export function rightNeighbour(node: Node, id: string): Group | undefined {
+  if (node.type === 'group') return undefined;
+  const i = node.children.findIndex((c) => findGroup(c.node, id));
+  if (i < 0) return undefined;
+  const inside = rightNeighbour(node.children[i]!.node, id);
+  const sibling = node.dir === 'row' ? node.children[i + 1] : undefined;
+  return inside ?? (sibling ? groupsOf(sibling.node)[0] : undefined);
+}
+
 /** A split of `children`, restored to the invariants: same-axis child splits are
  *  absorbed, sizes sum to 1, and fewer than two children is no split at all. */
 function build(id: string, dir: Split['dir'], children: Split['children']): Node | null {
