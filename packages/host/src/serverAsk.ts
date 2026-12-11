@@ -13,6 +13,7 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import type { LinkPort } from './linkPort.js';
+import { rows, type FrameTable } from './link/router.js';
 
 export type AccountChat = PatchListChatsResponseEvent['chats'][number];
 
@@ -69,6 +70,13 @@ export function createServerAsk(deps: ServerAskDeps) {
     });
   };
 
+  const answer = (slot: string, event: ServerAnswer): void => {
+    const queue = waiters.get(slot);
+    const next = queue?.shift();
+    if (queue && queue.length === 0) waiters.delete(slot);
+    next?.(event);
+  };
+
   const timersOrScreens = async (
     what: 'timers' | 'screens',
     build: (requestId: string) => WireEvent,
@@ -88,30 +96,16 @@ export function createServerAsk(deps: ServerAskDeps) {
   };
 
   return {
-    /** Feed an inbound link event in; true when it answered one of these asks. */
-    accept(event: WireEvent): boolean {
-      let key: string;
-      switch (event.type) {
-        case 'patch.list_chats.response':
-        case 'patch.search_chats.response':
-        case 'patch.activity.response':
-          key = event.sourceChatId;
-          break;
-        case 'patch.host_log.response':
-        case 'timers.response':
-        case 'screens.response':
-          key = event.requestId;
-          break;
-        default:
-          return false;
-      }
-      const slot = `${event.type}:${key}`;
-      const queue = waiters.get(slot);
-      const next = queue?.shift();
-      if (queue && queue.length === 0) waiters.delete(slot);
-      next?.(event);
-      return true;
-    },
+    /** The link frames that answer these asks, keyed by sourceChatId or requestId. */
+    frames: {
+      ...rows(
+        ['patch.list_chats.response', 'patch.search_chats.response', 'patch.activity.response'],
+        (event) => answer(`${event.type}:${event.sourceChatId}`, event),
+      ),
+      ...rows(['patch.host_log.response', 'timers.response', 'screens.response'], (event) =>
+        answer(`${event.type}:${event.requestId}`, event),
+      ),
+    } satisfies FrameTable,
 
     /** Every chat on the account with the host each lives on. */
     async accountChats(
