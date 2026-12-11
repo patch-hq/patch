@@ -8,23 +8,24 @@ import { hostSecrets, tokenExpiry, refreshOpenAI, refreshClaude } from './provid
 // last `settings.snapshot` it was sent. A host never changes a shared setting
 // itself: a change starts here, is committed here, and is then pushed.
 //
-// Four files under the data dir:
+// Three files under the account's folder:
 //   settings.json        the settings (the account preferences file this grew
 //                        out of, so an old one reads as a partial settings)
 //   settings-state.json  the version
 //   secrets.json         credentials and provider keys, AES-256-GCM
-//   secrets.key          that key: made on first start, nothing to configure
 //
-// The key lives beside what it locks, so it keeps a copy of secrets.json on its
-// own (a backup, a pasted file) unreadable without asking anyone to set it up.
+// The key to secrets.json is not in the data folder: it is made on first start
+// and kept in the Keychain or a systemd credential (`secrets-key/`), so a copy
+// or a backup of the data folder cannot be read.
 //
 // NO FALLBACK, and no refusing to start either: secrets.json that cannot be
-// read (its key gone or wrong) is a PROBLEM the server states in Settings. Until
+// read (its key gone or wrong, or no safe place on this computer to keep it) is
+// a PROBLEM the server states in Settings. Until
 // it is resolved nothing is sent to any host — a snapshot is a whole statement
 // of the accounts, so one sent without them would sign every host out — and no
 // secret can be written over the file that still holds them.
 
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
@@ -77,6 +78,13 @@ import {
 } from '@patch/wire';
 import { generateWebBotAuthKey, parseWebBotAuthKey } from '@patch/wire/web-bot-auth';
 import { AccountStateTracker } from './account-states.js';
+import {
+  decrypt,
+  encrypt,
+  KeyMissing,
+  obtainKey,
+  type AccountKeyStore,
+} from './secrets-key/index.js';
 import { checkProviderKey, type FetchLike } from './provider-key-check.js';
 import { mergeClaudeSettings, mergeMcpServers } from './handoff.js';
 import { validateClaudeOAuthToken, type ClaudeTokenValidation } from '@patch/auth';
@@ -155,35 +163,6 @@ const StoredSecrets = SharedSecrets.extend({
 }).strict();
 type StoredSecrets = z.infer<typeof StoredSecrets>;
 
-function encrypt(key: Buffer, plaintext: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const data = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-  return JSON.stringify({
-    v: 1,
-    iv: iv.toString('base64'),
-    tag: cipher.getAuthTag().toString('base64'),
-    data: data.toString('base64'),
-  });
-}
-
-function decrypt(key: Buffer, stored: string, path: string): string {
-  const parsed = JSON.parse(stored) as { v?: number; iv?: string; tag?: string; data?: string };
-  if (parsed.v !== 1 || !parsed.iv || !parsed.tag || !parsed.data) {
-    throw new Error(`${path} is not a patch secrets file`);
-  }
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(parsed.iv, 'base64'));
-  decipher.setAuthTag(Buffer.from(parsed.tag, 'base64'));
-  try {
-    return Buffer.concat([
-      decipher.update(Buffer.from(parsed.data, 'base64')),
-      decipher.final(),
-    ]).toString('utf8');
-  } catch {
-    throw new Error(`${path} does not decrypt with this server's secrets.key`);
-  }
-}
-
 function writeAtomic(path: string, text: string, mode?: number): void {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
@@ -214,6 +193,8 @@ const validateOpenAIKeyDefault: ValidateOpenAIKey = async (key) => {
 
 export interface SharedSettingsOptions {
   dataDir: string;
+  /** Where this account's secrets key is kept, outside `dataDir`. */
+  keyStore: AccountKeyStore;
   /** Send one frame to one host. */
   sendToHost: (hostId: string, event: WireEvent) => void;
   /** Hosts that are connected right now. */
@@ -280,7 +261,6 @@ export class SharedSettingsService {
   private readonly settingsPath: string;
   private readonly statePath: string;
   private readonly secretsPath: string;
-  private readonly keyPath: string;
   private key: Buffer | undefined;
   /** The one state per account (spec/10 § Account states). */
   private readonly accountStates: AccountStateTracker;
@@ -319,7 +299,6 @@ export class SharedSettingsService {
     this.settingsPath = join(opts.dataDir, 'settings.json');
     this.statePath = join(opts.dataDir, 'settings-state.json');
     this.secretsPath = join(opts.dataDir, 'secrets.json');
-    this.keyPath = join(opts.dataDir, 'secrets.key');
     this.settings = this.loadSettings();
     if (existsSync(this.statePath)) {
       const state = JSON.parse(readFileSync(this.statePath, 'utf8')) as {
@@ -379,43 +358,22 @@ export class SharedSettingsService {
    * never held any secrets. Anything wrong becomes `problem`, never a crash.
    */
   private loadSecrets(): void {
-    const hasSecrets = existsSync(this.secretsPath);
-    const fix = `Put back the secrets.key that goes with it, or delete ${this.secretsPath} and add the accounts and keys again.`;
-    if (!existsSync(this.keyPath)) {
-      if (hasSecrets) {
-        this.problem = `The stored accounts and keys can't be read: ${this.keyPath} is missing. ${fix}`;
-      } else {
-        mkdirSync(dirname(this.keyPath), { recursive: true });
-        // `wx`: two servers starting on one data dir cannot each write a key.
-        try {
-          writeFileSync(this.keyPath, randomBytes(32).toString('base64'), {
-            mode: 0o600,
-            flag: 'wx',
-          });
-          this.opts.logger?.info(
-            { path: this.keyPath },
-            'shared settings: made this server’s secrets key',
-          );
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-        }
-      }
+    const cannot = "The stored accounts and keys can't be read";
+    try {
+      this.key = obtainKey(this.opts.keyStore, this.opts.dataDir);
+    } catch (err) {
+      this.problem =
+        err instanceof KeyMissing
+          ? `${cannot}: this server no longer has the key that locks them. Delete ${this.secretsPath} and add the accounts and keys again.`
+          : `${cannot}: ${(err as Error).message}`;
     }
-    if (this.problem === undefined) {
-      const key = Buffer.from(readFileSync(this.keyPath, 'utf8').trim(), 'base64');
-      if (key.length !== 32) {
-        this.problem = `The stored accounts and keys can't be read: ${this.keyPath} is not a key. ${fix}`;
-      } else {
-        this.key = key;
-      }
-    }
-    if (this.key && hasSecrets) {
+    if (this.key && existsSync(this.secretsPath)) {
       try {
         this.secrets = StoredSecrets.parse(
           JSON.parse(decrypt(this.key, readFileSync(this.secretsPath, 'utf8'), this.secretsPath)),
         );
       } catch (err) {
-        this.problem = `The stored accounts and keys can't be read: ${(err as Error).message}. ${fix}`;
+        this.problem = `${cannot}: ${(err as Error).message}. Sign in again, or delete ${this.secretsPath} and add the accounts and keys again.`;
       }
     }
     if (this.problem) {

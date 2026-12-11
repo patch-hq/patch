@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { attachAccountsRpcBridge } from '../accounts-rpc-bridge.js';
+import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
 import { SharedSettingsService } from '../shared-settings.js';
 import type { CoreArea } from './core.js';
 
@@ -19,6 +20,7 @@ export function buildSettingsArea(
   const { log, registry, accountDir, hostLink, connections, presence, chatRegistry } = core;
   const settings = new SharedSettingsService({
     dataDir: accountDir,
+    keyStore: platformKeyStore({ accountDir, keysDir: defaultKeysDir() }),
     sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
     onlineHostIds: () => hostLink.onlineHostIds(),
     broadcast: (event) => void connections.sendToAll(event),

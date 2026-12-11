@@ -32,6 +32,7 @@ import {
   SharedSettingsService,
   type SharedSettingsOptions,
 } from '../src/shared-settings.js';
+import { forgetKey, memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -71,6 +72,7 @@ describe('SharedSettingsService', () => {
     new SharedSettingsService({
       hostName: (id) => id,
       dataDir: dir,
+      keyStore: memoryKeyStore(dir),
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
       },
@@ -719,13 +721,12 @@ describe('SharedSettingsService', () => {
     expect(statSync(join(dir, 'secrets.json')).mode & 0o777).toBe(0o600);
   });
 
-  it('makes its own key on first start, readable only by the server, and keeps it', () => {
-    const keyPath = join(dir, 'secrets.key');
-    expect(Buffer.from(readFileSync(keyPath, 'utf8'), 'base64')).toHaveLength(32);
-    expect(statSync(keyPath).mode & 0o777).toBe(0o600);
-    const first = readFileSync(keyPath, 'utf8');
+  it('makes its own key on first start, into the key store and not the data folder, and keeps it', () => {
+    const first = memoryKeyStore(dir).get();
+    expect(first).toHaveLength(32);
+    expect(existsSync(join(dir, 'secrets.key'))).toBe(false);
     make();
-    expect(readFileSync(keyPath, 'utf8')).toBe(first);
+    expect(memoryKeyStore(dir).get()).toEqual(first);
     expect(service.changedEvent().problem).toBeUndefined();
   });
 
@@ -743,12 +744,12 @@ describe('SharedSettingsService', () => {
 
   it('starts without the key that locks its secrets, says why, and sends hosts nothing', async () => {
     await service.addClaude(TOKEN_A);
-    rmSync(join(dir, 'secrets.key'));
+    forgetKey(dir);
     service = make();
     expect(service.changedEvent().problem).toMatch(
-      /secrets\.key is missing.*Put back the secrets\.key/,
+      /no longer has the key that locks them.*Delete .*secrets\.json/,
     );
-    expect(existsSync(join(dir, 'secrets.key'))).toBe(false);
+    expect(existsSync(join(dir, 'secrets.json'))).toBe(true);
     online = ['d1'];
     service.hostOnline('d1');
     service.update({ sweepEnabled: false });
@@ -757,7 +758,7 @@ describe('SharedSettingsService', () => {
       status: 503,
       code: 'secrets_unreadable',
     });
-    expect(() => service.setProviderKey('groq', GROQ)).toThrow(/secrets\.key is missing/);
+    expect(() => service.setProviderKey('groq', GROQ)).toThrow(/no longer has the key/);
   });
 
   it('keeps the job default model apart from the new-chat default model', () => {
@@ -771,13 +772,89 @@ describe('SharedSettingsService', () => {
 
   it('starts with the wrong key and says so', async () => {
     await service.addClaude(TOKEN_A);
-    writeFileSync(join(dir, 'secrets.key'), randomBytes(32).toString('base64'));
+    memoryKeyStore(dir).set(randomBytes(32));
     service = make();
-    expect(service.changedEvent().problem).toMatch(
-      /does not decrypt with this server's secrets\.key/,
-    );
-    writeFileSync(join(dir, 'secrets.key'), 'not a key');
-    expect(make().changedEvent().problem).toMatch(/secrets\.key is not a key/);
+    expect(service.changedEvent().problem).toMatch(/does not decrypt with this server's key/);
+  });
+
+  it('starts with a store that cannot keep its key, says why, and leaves the secrets alone', () => {
+    const refusing = {
+      get: () => {
+        throw new Error("This computer's Linux is too old to keep Patch's keys safe.");
+      },
+      set: () => undefined,
+    };
+    const before = readFileSync(join(dir, 'secrets.json'), 'utf8');
+    service = make({ keyStore: refusing });
+    expect(service.changedEvent().problem).toMatch(/too old to keep Patch's keys safe/);
+    expect(readFileSync(join(dir, 'secrets.json'), 'utf8')).toBe(before);
+  });
+
+  describe('a secrets.key left in the data folder by an older server', () => {
+    const legacy = () => join(dir, 'secrets.key');
+
+    it('is wrapped into the key store, checked against secrets.json, then deleted', async () => {
+      await service.addClaude(TOKEN_A, 'Work');
+      const key = memoryKeyStore(dir).get()!;
+      forgetKey(dir);
+      writeFileSync(legacy(), key.toString('base64'), { mode: 0o600 });
+      service = make();
+      expect(service.changedEvent().problem).toBeUndefined();
+      expect(existsSync(legacy())).toBe(false);
+      expect(memoryKeyStore(dir).get()).toEqual(key);
+      expect(service.secretsSummary().claude.map((a) => a.label)).toEqual(['Work']);
+    });
+
+    it('stays, with the problem stated, when the store will not keep the key', async () => {
+      await service.addClaude(TOKEN_A);
+      const key = memoryKeyStore(dir).get()!;
+      forgetKey(dir);
+      writeFileSync(legacy(), key.toString('base64'));
+      service = make({
+        keyStore: {
+          get: () => undefined,
+          set: () => {
+            throw new Error('the Keychain said no');
+          },
+        },
+      });
+      expect(service.changedEvent().problem).toMatch(/stays there: the Keychain said no/);
+      expect(existsSync(legacy())).toBe(true);
+    });
+
+    it('stays when secrets.json does not decrypt with the stored copy', async () => {
+      await service.addClaude(TOKEN_A);
+      forgetKey(dir);
+      writeFileSync(legacy(), randomBytes(32).toString('base64'));
+      service = make();
+      expect(service.changedEvent().problem).toMatch(/does not decrypt/);
+      expect(existsSync(legacy())).toBe(true);
+    });
+
+    it('stays when what the store reads back is not what it was given', async () => {
+      await service.addClaude(TOKEN_A);
+      const key = memoryKeyStore(dir).get()!;
+      writeFileSync(legacy(), key.toString('base64'));
+      service = make({ keyStore: { get: () => undefined, set: () => undefined } });
+      expect(service.changedEvent().problem).toMatch(/did not read back the same/);
+      expect(existsSync(legacy())).toBe(true);
+    });
+
+    it('stays, and the stored key is left alone, when the store already holds a different one', async () => {
+      await service.addClaude(TOKEN_A);
+      const stored = memoryKeyStore(dir).get()!;
+      writeFileSync(legacy(), randomBytes(32).toString('base64'));
+      service = make();
+      expect(service.changedEvent().problem).toMatch(/a different key is already stored/);
+      expect(memoryKeyStore(dir).get()).toEqual(stored);
+      expect(existsSync(legacy())).toBe(true);
+    });
+
+    it('is not a key when it is not 32 bytes', () => {
+      writeFileSync(legacy(), 'not a key');
+      expect(make().changedEvent().problem).toMatch(/not a key/);
+      expect(existsSync(legacy())).toBe(true);
+    });
   });
 
   it('bumps the version and pushes every change to online hosts and every surface', () => {
@@ -913,6 +990,7 @@ describe('SharedSettingsService', () => {
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       dataDir: dir,
+      keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => void sent.push(event.type),
       onlineHostIds: () => online,
       broadcast: () => undefined,
@@ -929,6 +1007,7 @@ describe('SharedSettingsService', () => {
     const first: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       dataDir: dir,
+      keyStore: memoryKeyStore(dir),
       sendToHost: () => undefined,
       onlineHostIds: () => online,
       broadcast: () => undefined,
@@ -944,6 +1023,7 @@ describe('SharedSettingsService', () => {
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       dataDir: dir,
+      keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => {
         if (event.type === 'settings.snapshot') snapshots.push(event.secrets);
       },
@@ -1436,6 +1516,7 @@ describe('provider key rechecks', () => {
       const svc = new SharedSettingsService({
         hostName: (id) => id,
         dataDir: dir,
+        keyStore: memoryKeyStore(dir),
         sendToHost: () => undefined,
         onlineHostIds: () => [],
         broadcast: (e) =>

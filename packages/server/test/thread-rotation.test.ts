@@ -15,6 +15,7 @@ import { ChatRegistry } from '../src/chat-registry.js';
 import { ThreadRotator } from '../src/thread-rotation.js';
 import { DEFAULT_SETTINGS, type AccountSettings } from '../src/settings.js';
 import { SharedSettingsService } from '../src/shared-settings.js';
+import { memoryKeyStore } from './helpers/key-store.js';
 import { turnEnded, turnStarted } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
@@ -164,6 +165,7 @@ describe('ThreadRotator against the real settings store', () => {
     new SharedSettingsService({
       hostName: (id) => id,
       dataDir: dir,
+      keyStore: memoryKeyStore(dir),
       sendToHost: () => {},
       onlineHostIds: () => [],
       broadcast: () => {},

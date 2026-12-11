@@ -108,6 +108,14 @@ export function registerMoveRoutes(
     }),
   );
   app.get(
+    '/api/server-move/keys',
+    hostAuthed(registry, async (req, reply, hostId) => {
+      const q = MoveId.safeParse(req.query);
+      if (!q.success) return bad(reply, q.error);
+      return answering(reply, () => moves.keys(q.data.moveId, hostId))();
+    }),
+  );
+  app.get(
     '/api/server-move/file',
     hostAuthed(registry, async (req, reply, hostId) => {
       const q = Chunk.safeParse(req.query);

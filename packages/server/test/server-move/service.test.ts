@@ -6,6 +6,7 @@ import type { AuthOkHost, ServerMoveRecord, WireEvent } from '@patch/wire';
 import { readMarker } from '../../src/server-move/marker.js';
 import { MoveRefused, MoveService, type MoveHosts } from '../../src/server-move/service.js';
 
+const KEY = Buffer.alloc(32, 7).toString('base64');
 let dir: string;
 let data: string;
 let ids = 0;
@@ -62,6 +63,7 @@ function make(
         }),
     managed: over.managed ?? true,
     machineId: over.machineId,
+    keys: () => ({ main: KEY }),
     releasePublished: () => over.release ?? true,
     lifecycle: {
       freeze: () => calls.push('freeze'),
@@ -296,6 +298,7 @@ describe('frozen', () => {
 
   it('hands over only for the root it computed, and never twice differently', async () => {
     const { svc, root } = await frozen();
+    svc.keys('move-1', 'target');
     expect(() => svc.commit('move-1', 'target', 'f'.repeat(64))).toThrow(MoveRefused);
     expect(readMarker(data)).toMatchObject({ state: 'frozen' });
     expect(svc.commit('move-1', 'target', root)).toEqual({ moveId: 'move-1', rootHash: root });
@@ -313,9 +316,31 @@ describe('frozen', () => {
     expect(() => svc.commit('move-1', 'target', 'f'.repeat(64))).toThrow(MoveRefused);
   });
 
+  it('hands the keys to the target, and hands over only once it has taken them', async () => {
+    const { svc, root } = await frozen();
+    const refused = (() => {
+      try {
+        svc.commit('move-1', 'target', root);
+      } catch (e) {
+        return e as MoveRefused;
+      }
+    })();
+    expect(refused).toMatchObject({ status: 409, code: 'keys_not_taken' });
+    expect(readMarker(data)).toMatchObject({ state: 'frozen' });
+    expect(svc.keys('move-1', 'target')).toEqual({ keys: { main: KEY } });
+    expect(() => svc.commit('move-1', 'target', root)).not.toThrow();
+  });
+
+  it('gives the keys only to the target of a frozen move', async () => {
+    const { svc } = await frozen();
+    expect(() => svc.keys('move-1', 'old')).toThrow(MoveRefused);
+    expect(() => make().keys('move-1', 'target')).toThrow(MoveRefused);
+  });
+
   it('lets go of the relay only after a hand-over', async () => {
     const { svc, root } = await frozen();
     expect(() => svc.release('move-1', 'target')).toThrow(MoveRefused);
+    svc.keys('move-1', 'target');
     svc.commit('move-1', 'target', root);
     svc.release('move-1', 'target').stop();
     expect(calls.at(-1)).toBe('release');
@@ -341,6 +366,7 @@ describe('ending a move before the hand-over', () => {
     const afterRestart = new MoveService({
       dataDir: data,
       managed: true,
+      keys: () => ({}),
       releasePublished: () => true,
       lifecycle: { freeze: () => undefined, resume: () => undefined, release: () => undefined },
       previous: svc.record(),
@@ -357,6 +383,7 @@ describe('ending a move before the hand-over', () => {
 
   it('is too late once the data has been handed over', async () => {
     const { svc, root } = await frozen();
+    svc.keys('move-1', 'target');
     svc.commit('move-1', 'target', root);
     expect(() => svc.end(null, 'cancelled', 'Cancelled.')).toThrow(/too late/);
     expect(readMarker(data)).toMatchObject({ state: 'handed-over' });

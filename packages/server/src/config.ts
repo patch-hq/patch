@@ -1,7 +1,7 @@
 // Server config (spec/01 § Starting with no settings). A server starts with
 // NOTHING set: the port, the data directory and the voice-token secret all have
 // a home of their own, and a secret the server needs it makes itself — into the
-// data directory, next to `secrets.key`, the first time it starts. Anything that
+// data directory, the first time it starts. Anything that
 // IS set is taken at its word: an explicit value that cannot be used (a data
 // directory that does not exist, a token that is too short) stops the boot
 // rather than being quietly replaced by a default.

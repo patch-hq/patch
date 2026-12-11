@@ -72,6 +72,8 @@ export interface MoveServiceOptions {
   managed: boolean;
   /** Salted hash of this machine's id; hosts reporting the same one run on this machine. */
   machineId?: string | undefined;
+  /** The secrets key of every account folder, from the key store (the keys are not in the data folder). */
+  keys: () => Record<string, string>;
   /** Whether this server publishes the release the target installs (`downloads/server-release/`). */
   releasePublished: () => boolean;
   lifecycle: MoveLifecycle;
@@ -101,6 +103,8 @@ export class MoveService {
   private hosts: MoveHosts | null = null;
   private manifest: (Manifest & { byPath: Map<string, ServerMoveManifestEntry> }) | null = null;
   private readonly reconnected = new Set<string>();
+  /** The target has taken the keys; a hand-over without them would leave it unable to read its secrets. */
+  private keysTaken = false;
   private readonly now: () => number;
   private readonly newId: () => string;
   private readonly marker: SourceMarker | ArrivedMarker | null;
@@ -465,6 +469,13 @@ export class MoveService {
     );
   }
 
+  /** The keys the data folder no longer carries, for the target to import and check before it commits. */
+  keys(moveId: string, hostId: string): { keys: Record<string, string> } {
+    this.frozenFor(moveId, hostId);
+    this.keysTaken = true;
+    return { keys: this.o.keys() };
+  }
+
   progress(hostId: string, report: ServerMoveProgressReport): void {
     const rec = this.moveFor(report.moveId, hostId);
     if (!rec.copy) return;
@@ -486,6 +497,13 @@ export class MoveService {
       return { moveId, rootHash };
     }
     const manifest = this.frozenFor(moveId, hostId);
+    if (!this.keysTaken) {
+      throw new MoveRefused(
+        409,
+        'keys_not_taken',
+        'This host did not take the secrets key, so the new server could not read its secrets. It needs updating.',
+      );
+    }
     if (manifest.rootHash !== rootHash) {
       throw new MoveRefused(409, 'frozen', 'The copy does not match the data folder it came from.');
     }

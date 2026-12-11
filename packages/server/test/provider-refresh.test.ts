@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { EMPTY_SHARED_SECRETS } from '@patch/wire';
 import { hostSecrets } from '../src/provider-refresh.js';
 import { SharedSettingsService } from '../src/shared-settings.js';
+import { memoryKeyStore } from './helpers/key-store.js';
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -35,6 +36,7 @@ it('serializes renewal, preserves rotated credentials across restart and repairs
   const options = {
     hostName: (id: string) => id,
     dataDir: dir,
+    keyStore: memoryKeyStore(dir),
     sendToHost: () => {},
     onlineHostIds: () => [],
     broadcast: () => {},
@@ -84,6 +86,7 @@ it('reports renewal failure without losing credentials or allowing an older host
   const service = new SharedSettingsService({
     hostName: (id) => id,
     dataDir: dir,
+    keyStore: memoryKeyStore(dir),
     sendToHost: () => {},
     onlineHostIds: () => [],
     broadcast: () => {},

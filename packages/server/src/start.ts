@@ -23,6 +23,7 @@ import { UpdateControl } from './update-control.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
 import { decideBoot, readEnded } from './server-move/marker.js';
+import { defaultKeysDir, exportKeys, platformKeyStore } from './secrets-key/index.js';
 import { buildFrozen } from './server-move/frozen.js';
 import { MoveService } from './server-move/service.js';
 
@@ -182,6 +183,7 @@ export async function startServer(
           },
         }
       : {}),
+    keys: () => exportKeys(config.dataDir, defaultKeysDir(), platformKeyStore),
     managed: process.env.PATCH_SERVICE_MANAGER !== undefined,
     machineId: hashedMachineId(readMachineId()),
     releasePublished: () =>

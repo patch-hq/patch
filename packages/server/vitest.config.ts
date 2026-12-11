@@ -3,6 +3,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     globalSetup: ['../../scripts/vitest/tmp-global-setup.ts'],
+    setupFiles: ['test/helpers/key-store-setup.ts'],
     include: ['test/**/*.test.ts'],
     // The real-stack checklist is its own run (`pnpm test:realstack`).
     exclude: [...configDefaults.exclude, 'test/realstack/**'],
