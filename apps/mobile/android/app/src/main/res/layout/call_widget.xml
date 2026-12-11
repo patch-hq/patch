@@ -1,14 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/call_widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/call_widget_bg"
-    android:contentDescription="@string/call_widget_label">
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="10dp">
   <ImageView
-      android:layout_width="32dp"
-      android:layout_height="32dp"
-      android:layout_gravity="center"
+      android:layout_width="40dp"
+      android:layout_height="40dp"
+      android:background="@drawable/widget_logo_bg"
+      android:importantForAccessibility="no"
+      android:scaleX="1.1"
+      android:scaleY="1.1"
+      android:src="@mipmap/ic_launcher_monochrome"
+      android:tint="@color/home_green" />
+  <LinearLayout
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_marginStart="10dp"
+      android:layout_weight="1"
+      android:orientation="vertical">
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/call_widget_title"
+        android:textColor="#ffffff"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:alpha="0.8"
+        android:text="@string/call_widget_subtitle"
+        android:textColor="#ffffff"
+        android:textSize="12sp" />
+  </LinearLayout>
+  <ImageView
+      android:layout_width="22dp"
+      android:layout_height="22dp"
+      android:layout_marginEnd="4dp"
       android:importantForAccessibility="no"
       android:src="@drawable/ic_call_widget" />
-</FrameLayout>
+</LinearLayout>

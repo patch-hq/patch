@@ -237,10 +237,10 @@ export function defineHandoverTask(): void {
     }
     const payload = pushPayload(data);
     receiveHandoverPush(payload);
-    // A push about a chat may change what is ready: redraw the status-bar chip
+    // A push about a chat may change what is ready: redraw the ready surfaces
     // (spec/15 § Ready chip). Loaded lazily so this entry module stays small.
     if (isChatPush(payload)) {
-      return import('./readyChip').then((m) => m.refreshReadyChip());
+      return import('./ready/readySurfaces').then((m) => m.refreshReadySurfaces());
     }
     return Promise.resolve();
   });

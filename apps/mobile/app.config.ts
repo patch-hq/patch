@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.2',
+  version: '0.3.3',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -197,7 +197,10 @@ const config: ExpoConfig = {
   // Also in 0.3.2: PatchDirectCallModule streams reply audio (openPcmStream/appendPcm/
   // finishPcmStream) and runs Silero VAD (loadSileroVad/vadProbability/vadReset);
   // a direct call calls them, so this JS must not reach a 0.3.1 APK.
-  runtimeVersion: '0.3.2',
+  // Bumped to 0.3.3 for PatchHomeWidgets (the Unread home-screen widget): the ready
+  // surfaces call setUnread on every change (src/lib/ready/readyWidget.ts, NO
+  // FALLBACK), so this JS must not reach a 0.3.2 APK.
+  runtimeVersion: '0.3.3',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -307,7 +310,7 @@ const config: ExpoConfig = {
     './plugins/withImagePaste',
     './plugins/withCrashCapture',
     './plugins/withReadyChip',
-    './plugins/withCallWidget',
+    './plugins/withHomeScreen',
     './plugins/withPhoneControl',
     './plugins/withSchemeChrome',
     './plugins/withReleaseSigning',

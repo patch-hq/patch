@@ -19,7 +19,7 @@ import com.facebook.react.bridge.ReactMethod
  * The "N ready" chip in the status bar (spec/15 § Ready chip): one ongoing
  * notification asking to be a Live Update (Android 16), whose short critical
  * text is the chip's words. JS decides what it says and when it goes
- * (src/lib/readyChip.ts); this only draws it.
+ * (src/lib/ready/readyChip.ts); this only draws it.
  *
  * The app compiles against API 35, so `setShortCriticalText` (API 36) is
  * called by name. On Android 16+ a missing method is an error, not a quiet

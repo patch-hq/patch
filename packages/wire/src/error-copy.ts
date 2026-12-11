@@ -180,6 +180,7 @@ const TITLES = {
   dictationBusy: 'Still transcribing',
   readyChipOff: 'Live Update off',
   readyChipFailed: 'Ready chip failed',
+  readyWidgetFailed: 'Unread widget failed',
   terminalFailed: 'Terminal failed',
   couldntOpen: 'Couldn’t open page',
   connectionSetupFailed: 'Connection setup failed',

@@ -106,24 +106,37 @@ describe('sections and order', () => {
 describe('streaming', () => {
   const all = ['structure', 'status', 'titles', 'recent', 'ready'] as const;
 
-  it('tells nobody when only a seq, preview or update time moves', () => {
+  it('tells nobody when only a seq, preview or update time moves on a chat that is not ready', () => {
     seed([row('a'), row('b')]);
     const heard = vi.fn();
     const off = all.map((c) => subscribe(c, heard));
-    put(row('a', { lastSeq: 6, lastMessageSeq: 6, readSeq: 5 }));
+    put(row('a', { lastSeq: 6, lastMessageSeq: 6, readSeq: 6 }));
     heard.mockClear();
-    put(row('a', { lastSeq: 7, lastMessageSeq: 7, readSeq: 5, preview: 'more', lastUpdated: 3 }));
+    put(row('a', { lastSeq: 7, lastMessageSeq: 7, readSeq: 7, preview: 'more', lastUpdated: 3 }));
     put(
       row('a', {
         lastSeq: 8,
         lastMessageSeq: 8,
-        readSeq: 5,
+        readSeq: 8,
         preview: 'more words',
         lastUpdated: 4,
       }),
     );
     expect(heard).not.toHaveBeenCalled();
     off.forEach((f) => f());
+  });
+
+  it("tells the ready channel when a ready chat's preview or time moves, and when it stops being ready", () => {
+    seed([row('a', { lastSeq: 6, lastMessageSeq: 6 })]);
+    const heard = vi.fn();
+    const off = subscribe('ready', heard);
+    put(row('a', { lastSeq: 7, lastMessageSeq: 7, preview: 'more', lastUpdated: 3 }));
+    expect(heard).toHaveBeenCalledTimes(1);
+    put(row('a', { lastSeq: 7, lastMessageSeq: 7, readSeq: 7, preview: 'more', lastUpdated: 3 }));
+    expect(heard).toHaveBeenCalledTimes(2);
+    put(row('a', { lastSeq: 8, lastMessageSeq: 8, readSeq: 8, preview: 'x', lastUpdated: 4 }));
+    expect(heard).toHaveBeenCalledTimes(2);
+    off();
   });
 
   it('each channel hears only what it is about', () => {

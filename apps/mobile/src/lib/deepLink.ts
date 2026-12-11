@@ -8,6 +8,7 @@
 //   patch://call?chat=<id>         → start a voice call (Manager when no chat is given)
 //   patch://new-chat               → navigate to the new-chat sheet
 //   patch://chats/<id>             → navigate to a chat detail
+//   patch://chats?view=unread      → the Chats tab on its Unread view
 //   patch://home                   → the tab navigator's root (Chats tab), where the tab bar is painted
 //   patch://settings/<page>        → navigate to a settings page (the emulator smoke reads the running version from updates)
 //
@@ -53,6 +54,9 @@ export function resolveDeepLink(url: string | null | undefined): DeepLinkAction 
     /* v8 ignore next */
     const chatId = rest.split('/')[0] ?? '';
     if (chatId.length > 0) return { kind: 'navigate', route: `/chats/${chatId}` };
+    if (parsed.queryParams?.['view'] === 'unread') {
+      return { kind: 'navigate', route: '/(tabs)/chats?view=unread' };
+    }
   }
   if (head === 'home') {
     return { kind: 'navigate', route: '/(tabs)/chats' };

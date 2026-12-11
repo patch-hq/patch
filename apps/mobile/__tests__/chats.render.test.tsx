@@ -29,7 +29,8 @@ import {
 import ChatsScreen from '../app/(tabs)/chats';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { routerMock, __resetRouterMock } from './stubs/expo-router';
+import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
+import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { lightColors } from '../src/lib/theme';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
@@ -74,6 +75,18 @@ beforeEach(() => {
   releaseVoiceNoteIfHeldSpy.mockClear();
   startVoiceCallSpy.mockClear();
   startCallSpy.mockClear();
+});
+
+describe('ChatsScreen — Unread link', () => {
+  it('opens on the Unread view when a link says view=unread, then drops the param', () => {
+    useUiStore.getState().setAttentionOnly(false);
+    __setLocalSearchParams({ view: 'unread' });
+    renderRN(<ChatsScreen />);
+    expect(useUiStore.getState().attentionOnly).toBe(true);
+    expect(routerMock.setParams).toHaveBeenCalledWith({ view: undefined });
+    __setLocalSearchParams({});
+    useUiStore.getState().setAttentionOnly(false);
+  });
 });
 
 describe('ChatsScreen — header', () => {

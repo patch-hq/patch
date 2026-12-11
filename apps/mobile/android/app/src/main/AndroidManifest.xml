@@ -41,6 +41,7 @@
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_LAUNCH_WAIT_MS" android:value="0"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATE_URL" android:value="https://u.expo.dev/07ef948a-199a-4689-ad8b-24d6b87300c4"/>
     <meta-data android:name="expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY" android:value="{&quot;expo-channel-name&quot;:&quot;preview&quot;}"/>
+    <service android:name="dev.patchhq.app.UnreadRowsService" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false"/>
     <service android:name="io.wazo.callkeep.VoiceConnectionService" android:label="Patch" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE" android:foregroundServiceType="phoneCall|microphone" android:exported="true">
       <intent-filter>
         <action android:name="android.telecom.ConnectionService"/>
@@ -80,6 +81,12 @@
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
       </intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/call_widget_info"/>
+    </receiver>
+    <receiver android:name="dev.patchhq.app.UnreadWidgetProvider" android:exported="true">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/unread_widget_info"/>
     </receiver>
   </application>
 </manifest>

@@ -27,6 +27,7 @@ class MainApplication : Application(), ReactApplication {
           add(PatchPastePackage())
           add(PatchCrashPackage())
           add(PatchReadyChipPackage())
+          add(PatchHomeWidgetsPackage())
           add(PatchMediaKeyPackage())
           // Packages that cannot be autolinked yet can be added manually here, for example:
           // add(MyReactNativePackage())

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="home_green">#3a5e2c</color>
+  <color name="home_cream">#f2efe6</color>
+  <color name="home_cream_light">#fdfaf2</color>
+  <color name="home_ink">#1c1814</color>
+  <color name="home_muted">#857d72</color>
+  <color name="home_rule">#ece7da</color>
+  <color name="status_ready">#4f7a3e</color>
+  <color name="status_waiting">#c46a12</color>
+  <color name="status_failed">#a64a3a</color>
+
+  <string name="call_widget_title" translatable="false">Call</string>
+  <string name="call_widget_subtitle" translatable="false">Manager</string>
+  <string name="call_widget_description" translatable="false">Call the Manager with one tap</string>
+  <string name="unread_widget_description" translatable="false">Chats waiting for you</string>
+  <string name="unread_widget_none" translatable="false">Nothing unread</string>
+  <string name="unread_widget_count" translatable="false">%d unread</string>
+  <string name="shortcut_call_manager" translatable="false">Call Manager</string>
+  <string name="shortcut_manager_voice_note" translatable="false">Manager voice note</string>
+  <string name="shortcut_new_chat" translatable="false">New chat</string>
+</resources>
