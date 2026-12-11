@@ -39,6 +39,15 @@ const ListChatsQuery = z
   })
   .strict();
 
+const HostLogQuery = z
+  .object({
+    host: z.string().min(1).optional(),
+    chatId: z.string().min(1).optional(),
+    lines: z.coerce.number().int().positive().max(2000).optional(),
+    callerChatId: z.string().min(1),
+  })
+  .strict();
+
 const SearchChatsQuery = z
   .object({
     query: z.string().min(1),
@@ -112,6 +121,7 @@ export const peek = route({
     chat_state: z.unknown(),
     events: z.array(z.unknown()),
     truncated: z.boolean(),
+    pending: z.array(z.unknown()),
   }),
 });
 
@@ -120,7 +130,11 @@ export const history = route({
   path: '/internal/history/:id',
   params: IdParams,
   query: HistoryQuery,
-  result: z.object({ events: z.array(z.unknown()), nextFromSeq: z.number().optional() }),
+  result: z.object({
+    events: z.array(z.unknown()),
+    pending: z.array(z.unknown()),
+    nextFromSeq: z.number().optional(),
+  }),
 });
 
 export const listChats = route({
@@ -158,4 +172,11 @@ export const activity = route({
     sessionsTruncated: z.boolean().optional(),
     nextSessionsCursor: z.number().optional(),
   }),
+});
+
+export const hostLog = route({
+  method: 'GET',
+  path: '/internal/host-log',
+  query: HostLogQuery,
+  result: z.object({ hostId: z.string(), path: z.string(), lines: z.array(z.string()) }),
 });

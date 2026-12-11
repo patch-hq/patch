@@ -258,8 +258,6 @@ Separate from history. Built by the server from its chat index, its status and i
 ```typescript
 type ChatState = {
   chatId: string;
-  hostId: string;
-  hostOnline: boolean; // is the chat's host connected right now?
   name: string | null; // sidebar label
   folder: string;
   chatStatus: ChatStatusInfo | null; // the server's status, 12-error-and-offline.md
@@ -278,7 +276,7 @@ type ChatState = {
 };
 ```
 
-Not persisted, and no host is asked for it: a chat whose host is offline returns the same as any other, with `hostOnline: false`. The `events` slice `patch_peek` returns alongside it is the latest page of the server's record.
+Not persisted, and no host is asked for it: a chat whose host is offline returns the same as any other, and its `chatStatus` says `host_offline`. It names no host: an agent reads a chat by its id alone. `patch_peek` and `patch_history` also return `pending`, the requests the chat is waiting on a person for: every open question, and approvals while the chat is waiting for the user, on the chat's active branch. It is the same list the surfaces' history carries. The `events` slice `patch_peek` returns alongside it is the latest page of the server's record.
 
 A chat's status is decided by the server alone, from the facts its host reports, and surfaces display it as sent (`12-error-and-offline.md` owns the statuses and their transitions). A host going silent mid-turn makes the chat "host offline", never a stale running or a false failed; when the host reattaches it reports the turn it kept running, or the turn that was cut off, and the status follows.
 

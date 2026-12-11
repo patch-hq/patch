@@ -3,7 +3,7 @@ import { withSpokenTimes } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import { OPEN_CHATS_PAGE, filterOpen, pageOpenChats } from '../audio/chatLookup.js';
 import type { CrossChatDeps } from './crossChat.js';
-import { activity, history, listChats, peek, searchChats } from './contract/index.js';
+import { activity, history, hostLog, listChats, peek, searchChats } from './contract/index.js';
 import { parse, refuse, relayFailure, type Refusal } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -36,7 +36,12 @@ function peekLimit(raw: string | undefined): number {
 
 type ReadDeps = Pick<
   CrossChatDeps,
-  'peekFromServer' | 'historyFromServer' | 'listAccountChats' | 'searchAccountChats' | 'getActivity'
+  | 'peekFromServer'
+  | 'historyFromServer'
+  | 'listAccountChats'
+  | 'searchAccountChats'
+  | 'getActivity'
+  | 'getHostLog'
 >;
 
 /**
@@ -108,6 +113,23 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
         ({ hostId: _hostId, ...rest }) => rest,
       ),
     });
+  });
+
+  // patch_host_log: a host's daemon log, found by host or by the chat on it, read by the server.
+  kit.route(app, hostLog, async ({ query }) => {
+    const q = parse(hostLog.query, query);
+    if ((q.host === undefined) === (q.chatId === undefined)) {
+      throw refuse(
+        400,
+        'invalid_input',
+        'name either a host or a chatId, not both and not neither',
+      );
+    }
+    const target = q.host !== undefined ? { host: q.host } : { chatId: q.chatId! };
+    return await asked(
+      () => deps.getHostLog(q.callerChatId, target, q.lines),
+      unavailable('host_log_unavailable'),
+    );
   });
 
   // patch_activity: the user's own messages, gathered server-side from every host's chat logs.

@@ -36,11 +36,13 @@ export function createRemoteHost(d: RemoteHostDeps) {
     onUnknownResponse: (requestId) =>
       logger.warn({ requestId }, 'patch.spawn.response for an unknown request; dropping'),
   });
-  const peeks = relay<{ chat_state: unknown; events: unknown[]; truncated: boolean }>(
-    'rpeek',
-    'patch.peek.response',
-  );
-  const histories = relay<{ events: WireEvent[]; nextFromSeq?: number }>(
+  const peeks = relay<{
+    chat_state: unknown;
+    events: unknown[];
+    truncated: boolean;
+    pending: unknown[];
+  }>('rpeek', 'patch.peek.response');
+  const histories = relay<{ events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number }>(
     'rhist',
     'patch.history.response',
   );

@@ -1135,6 +1135,7 @@ describe('C1 Control IPC: GET /chats/:id', () => {
         chat_state: { chatId: req.targetChatId, chatStatus: { state: 'idle' } },
         events: [],
         truncated: false,
+        pending: [],
       };
     },
   });
@@ -1439,7 +1440,7 @@ describe('C1 Control IPC: GET /internal/peek/:id', () => {
         jobs,
         peekFromServer: async (req) => {
           limits.push(req.limit);
-          return { chat_state: {}, events: [], truncated: false };
+          return { chat_state: {}, events: [], truncated: false, pending: [] };
         },
       }),
     );

@@ -17,6 +17,7 @@
 // host is not reachable over this one's socket.
 
 import { Command } from 'commander';
+import { pickHost } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 
@@ -40,33 +41,6 @@ export async function resolveHost(opts: HostsOpts): Promise<string> {
   const t = getTransport({ ...opts, remote: true });
   const { hosts } = await t.get<{ hosts: HostSummary[] }>('/api/hosts');
   return pickHost(hosts, opts.host!);
-}
-
-/** The matching half of `resolveHost`, on a list already fetched. */
-export function pickHost(hosts: HostSummary[], needle: string): string {
-  // An empty needle is a prefix of every id; it names no host at all.
-  if (needle === '') throw new Error('--host must not be empty');
-  // Names are matched exactly first, then ignoring case/surrounding space, so
-  // `--host laptop` finds "Laptop" the way a person typing it expects.
-  const exact = hosts.filter((h) => h.hostName === needle);
-  const folded = needle.trim().toLowerCase();
-  const byName =
-    exact.length > 0 ? exact : hosts.filter((h) => h.hostName?.trim().toLowerCase() === folded);
-  if (byName.length === 1) return byName[0]!.hostId;
-  // Several hosts sharing the name is ambiguous; never fall through to ids.
-  const byPrefix =
-    byName.length > 1 ? [] : hosts.filter((h) => h.hostId.toLowerCase().startsWith(folded));
-  if (byPrefix.length === 1) return byPrefix[0]!.hostId;
-  const candidates = (byName.length > 1 ? byName : byPrefix)
-    .map((h) => `${h.hostId}${h.hostName ? ` (${h.hostName})` : ''}`)
-    .join(', ');
-  throw new Error(
-    candidates.length > 0
-      ? `--host "${needle}" is ambiguous — candidates: ${candidates}`
-      : `--host "${needle}" matches no registered host (known: ${hosts
-          .map((h) => h.hostName ?? h.hostId)
-          .join(', ')})`,
-  );
 }
 
 /**

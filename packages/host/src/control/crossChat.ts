@@ -57,14 +57,14 @@ export interface CrossChatDeps {
     sourceChatId: string;
     targetChatId: string;
     limit?: number;
-  }) => Promise<{ chat_state: unknown; events: unknown[]; truncated: boolean }>;
+  }) => Promise<{ chat_state: unknown; events: unknown[]; truncated: boolean; pending: unknown[] }>;
   /** `patch_history`'s sibling to `peekFromServer`. */
   historyFromServer: (req: {
     sourceChatId: string;
     targetChatId: string;
     fromSeq?: number;
     limit?: number;
-  }) => Promise<{ events: WireEvent[]; nextFromSeq?: number }>;
+  }) => Promise<{ events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number }>;
   /** The account-wide chat list, each entry naming the host it lives on; only the server sees every host's chats. */
   listAccountChats: (
     sourceChatId: string,
@@ -80,6 +80,12 @@ export interface CrossChatDeps {
     truncated: boolean;
     chatsWithoutLog: number;
   }>;
+  /** `patch_host_log`: the last lines of a host's daemon log, read by the server; the host is named or found as a chat's owner. */
+  getHostLog: (
+    sourceChatId: string,
+    target: { host: string } | { chatId: string },
+    lines?: number,
+  ) => Promise<{ hostId: string; path: string; lines: string[] }>;
   /** `patch_activity` (spec/06 § Cross-chat toolset): the user's own messages for `[since, until]`, gathered server-side from every host's chat logs. */
   getActivity: (
     sourceChatId: string,

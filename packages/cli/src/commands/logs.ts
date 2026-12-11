@@ -116,7 +116,7 @@ async function tailThroughHost(
   if (failure !== null) throw new Error(`event stream through the host failed: ${failure}`);
 }
 
-/** Read another host's daemon.log through the server's host-files route. */
+/** Read another host's daemon.log through the server. */
 async function printRemoteDaemonLog(
   opts: CommonOpts,
   host: string,
@@ -125,18 +125,11 @@ async function printRemoteDaemonLog(
   const lines = linesRaw === undefined ? 200 : parseLimit(linesRaw);
   const hostId = await resolveHost({ ...opts, host });
   const t = getTransport({ ...opts, remote: true });
-  const home = await t.get<{ path: string }>(`/api/hosts/${encodeURIComponent(hostId)}/files`);
-  const logPath = `${home.path.replace(/\/$/, '')}/.patch/logs/daemon.log`;
-  // 256 bytes a line is generous for pino JSON; trimmed to N lines below.
-  const res = await t.get<{ content: string }>(
-    `/api/hosts/${encodeURIComponent(hostId)}/files/content?path=${encodeURIComponent(logPath)}&tailBytes=${lines * 512}`,
+  const log = await t.get<{ hostId: string; path: string; lines: string[] }>(
+    `/api/hosts/${encodeURIComponent(hostId)}/log?lines=${lines}`,
   );
-  const tail = res.content
-    .split('\n')
-    .filter((l, i, a) => l !== '' || i < a.length - 1)
-    .slice(-lines);
-  if (opts.json) emitJson({ hostId, path: logPath, lines: tail });
-  else emitText(tail.join('\n'));
+  if (opts.json) emitJson(log);
+  else emitText(log.lines.join('\n'));
 }
 
 function wsUrl(httpUrl: string): string {

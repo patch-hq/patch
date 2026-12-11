@@ -34,12 +34,11 @@ function world(messages = 5) {
       createdAt: 1000 + seq,
     } as WireEvent);
   }
-  const online = new Set<string>();
   return {
     chatRegistry,
     chatLogStore,
-    online,
-    deps: { chatRegistry, chatLogStore, isHostOnline: (h: string) => online.has(h) },
+    online: new Set<string>(),
+    deps: { chatRegistry, chatLogStore },
   };
 }
 
@@ -65,7 +64,6 @@ describe('a patch_agent subagent', () => {
     expect(out.result.chat_state).toMatchObject({
       chatId: 'kid',
       subagentOf: 'c1',
-      hostId: 'host-b',
       lastMessage: 'ok',
     });
   });
@@ -90,8 +88,6 @@ describe('peekChat', () => {
     if (!out.ok) return;
     expect(out.result.chat_state).toMatchObject({
       chatId: 'c1',
-      hostId: 'host-b',
-      hostOnline: false,
       folder: '/work/c1',
       status: 'active',
       lastMessage: 'm3',
@@ -122,10 +118,8 @@ describe('peekChat', () => {
 
   it('says not truncated when the whole record fits', () => {
     const w = world(3);
-    w.online.add('host-b');
     const out = peekChat(w.deps, 'c1');
     expect(out.ok && out.result.truncated).toBe(false);
-    expect(out.ok && out.result.chat_state.hostOnline).toBe(true);
   });
 
   it('refuses a chat the server does not know', () => {

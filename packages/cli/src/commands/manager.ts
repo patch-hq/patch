@@ -12,7 +12,8 @@ import { createInterface } from 'node:readline/promises';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
-import { pickHost, type HostSummary } from './hosts.js';
+import { pickHost } from '@patch/wire';
+import type { HostSummary } from './hosts.js';
 
 interface ManagerHomeOpts extends CommonOpts {
   set?: string;

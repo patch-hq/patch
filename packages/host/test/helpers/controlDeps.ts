@@ -30,6 +30,7 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   listAccountChats: fn('listAccountChats'),
   searchAccountChats: fn('searchAccountChats'),
   getActivity: fn('getActivity'),
+  getHostLog: fn('getHostLog'),
   serverApi: fn('serverApi'),
   jobs: obj('jobs'),
   timers: fn('timers'),

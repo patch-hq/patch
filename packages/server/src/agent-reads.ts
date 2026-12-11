@@ -7,6 +7,7 @@
 import type { ChatErrorCode, WireEvent } from '@patch/wire';
 import type { ChatLogStore, TrackAsk } from './chat-log-store.js';
 import type { ChatRegistry } from './chat-registry.js';
+import { pendingRequests } from './pending-requests.js';
 
 export const PEEK_DEFAULT_LIMIT = 50;
 export const READ_HARD_CAP = 200;
@@ -17,7 +18,6 @@ export const LAST_MESSAGES = 20;
 export interface AgentReadDeps {
   chatRegistry: ChatRegistry;
   chatLogStore: ChatLogStore;
-  isHostOnline: (hostId: string) => boolean;
 }
 
 export type ReadOutcome<T> =
@@ -78,8 +78,6 @@ function peekSubagent(
   const chat_state: Record<string, unknown> = {
     chatId,
     subagentOf: parent.chatId,
-    hostId: parent.hostId,
-    hostOnline: deps.isHostOnline(parent.hostId),
     folder: parent.folder,
     lastMessages,
     lastMessage: [...lastMessages].reverse().find((m) => m.role === 'assistant')?.content,
@@ -87,7 +85,12 @@ function peekSubagent(
   };
   return {
     ok: true,
-    result: stripBinaryPayloads({ chat_state, events: page.entries, truncated: page.more }),
+    result: stripBinaryPayloads({
+      chat_state,
+      events: page.entries,
+      truncated: page.more,
+      pending: pendingRequests(deps.chatLogStore, chatId, undefined),
+    }),
   };
 }
 
@@ -95,7 +98,12 @@ export function peekChat(
   deps: AgentReadDeps,
   chatId: string,
   limit?: number,
-): ReadOutcome<{ chat_state: Record<string, unknown>; events: unknown[]; truncated: boolean }> {
+): ReadOutcome<{
+  chat_state: Record<string, unknown>;
+  events: unknown[];
+  truncated: boolean;
+  pending: WireEvent[];
+}> {
   const row = deps.chatRegistry.get(chatId);
   if (!row) return peekSubagent(deps, chatId, limit);
   const page = deps.chatLogStore.page(chatId, {
@@ -122,8 +130,6 @@ export function peekChat(
   const lastMessage = [...lastMessages].reverse().find((m) => m.role === 'assistant')?.content;
   const chat_state: Record<string, unknown> = {
     chatId: row.chatId,
-    hostId: row.hostId,
-    hostOnline: deps.isHostOnline(row.hostId),
     name: row.name,
     folder: row.folder,
     chatStatus: row.chatStatus ?? null,
@@ -146,7 +152,12 @@ export function peekChat(
   };
   return {
     ok: true,
-    result: stripBinaryPayloads({ chat_state, events: page.entries, truncated: page.more }),
+    result: stripBinaryPayloads({
+      chat_state,
+      events: page.entries,
+      truncated: page.more,
+      pending: pendingRequests(deps.chatLogStore, chatId, row),
+    }),
   };
 }
 
@@ -155,7 +166,7 @@ export function chatHistory(
   chatId: string,
   fromSeq?: number,
   limit?: number,
-): ReadOutcome<{ events: WireEvent[]; nextFromSeq?: number }> {
+): ReadOutcome<{ events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number }> {
   const row = deps.chatRegistry.get(chatId);
   if (!row && !subagentParent(deps, chatId)) return notFound(chatId);
   const from = fromSeq ?? 0;
@@ -164,7 +175,10 @@ export function chatHistory(
     limit: clamp(limit, HISTORY_DEFAULT_LIMIT),
     ...(row ? trackOf(row) : {}),
   });
-  const result: { events: WireEvent[]; nextFromSeq?: number } = { events: page.entries };
+  const result: { events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number } = {
+    events: page.entries,
+    pending: pendingRequests(deps.chatLogStore, chatId, row),
+  };
   if (page.more) {
     let last = from - 1;
     for (const e of page.entries) {

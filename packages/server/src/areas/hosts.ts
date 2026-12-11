@@ -7,6 +7,7 @@ import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
 import { registerHostControlRoutes } from '../host-control-routes.js';
 import { registerHostFilesRoutes } from '../host-files-routes.js';
+import { attachHostLogRelay } from '../host-log.js';
 import { registerMcpAppRoutes } from '../mcp-app-routes.js';
 import { ManagerHomeError } from '../manager-home.js';
 import { configuredPublicUrl } from '../public-url.js';
@@ -251,6 +252,15 @@ export function buildHostsArea(
     hostLink,
     idGenerator,
   });
+  // An agent reads a host's log, or the log of the host a chat is on, through the same reader as the CLI.
+  const detachHostLog = attachHostLogRelay({
+    logger: log.child({ component: 'host-log' }),
+    registry,
+    hostLink,
+    hostFiles,
+    chatRegistry: core.chatRegistry,
+  });
+  app.addHook('onClose', async () => detachHostLog());
   registerMcpAppRoutes(app, {
     logger: log.child({ component: 'mcp-app-routes' }),
     registry,

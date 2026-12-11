@@ -7499,6 +7499,45 @@ export const PatchHistoryResponseEvent = z
   .strict();
 export type PatchHistoryResponseEvent = z.infer<typeof PatchHistoryResponseEvent>;
 
+/**
+ * `patch_host_log`: the last lines of a host's daemon log, read by the server
+ * through its host-files round trip. The log belongs to a host, so it is named
+ * either by the host or by a chat, whose owner the server finds itself.
+ */
+export const PatchHostLogRequestEvent = z
+  .object({
+    type: z.literal('patch.host_log.request'),
+    sourceChatId: z.string().min(1),
+    /** A host's name or `hostId` prefix. Exactly one of `host` and `chatId`. */
+    host: z.string().min(1).optional(),
+    /** A chat whose owning host's log is wanted. */
+    chatId: z.string().min(1).optional(),
+    lines: z.number().int().positive().max(2000).optional(),
+  })
+  .strict();
+export type PatchHostLogRequestEvent = z.infer<typeof PatchHostLogRequestEvent>;
+
+export const PatchHostLogResponseEvent = z
+  .object({
+    type: z.literal('patch.host_log.response'),
+    sourceChatId: z.string().min(1),
+    ok: z.boolean(),
+    /** Present iff `ok`. */
+    result: z
+      .object({ hostId: z.string().min(1), path: z.string().min(1), lines: z.array(z.string()) })
+      .strict()
+      .optional(),
+    error: z
+      .object({
+        code: ChatErrorCode,
+        message: z.string().min(1),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type PatchHostLogResponseEvent = z.infer<typeof PatchHostLogResponseEvent>;
+
 export const PatchListChatsRequestEvent = z
   .object({
     type: z.literal('patch.list_chats.request'),
@@ -11823,6 +11862,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchSpawnResponseEvent,
   PatchHistoryRequestEvent,
   PatchHistoryResponseEvent,
+  PatchHostLogRequestEvent,
+  PatchHostLogResponseEvent,
   PatchListChatsRequestEvent,
   PatchListChatsResponseEvent,
   PatchSearchChatsRequestEvent,
@@ -12183,6 +12224,8 @@ export const EVENT_SCHEMAS = {
   'patch.spawn.response': PatchSpawnResponseEvent,
   'patch.history.request': PatchHistoryRequestEvent,
   'patch.history.response': PatchHistoryResponseEvent,
+  'patch.host_log.request': PatchHostLogRequestEvent,
+  'patch.host_log.response': PatchHostLogResponseEvent,
   'patch.list_chats.request': PatchListChatsRequestEvent,
   'patch.list_chats.response': PatchListChatsResponseEvent,
   'patch.search_chats.request': PatchSearchChatsRequestEvent,

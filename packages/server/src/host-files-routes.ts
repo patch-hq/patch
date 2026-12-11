@@ -9,6 +9,7 @@
 //   GET /api/hosts/:hostId/files?path=<abs>          list (no path = home)
 //   GET /api/hosts/:hostId/files/content?path=<abs>  read
 //   PUT /api/hosts/:hostId/files/content             write {path, content, baseVersion}
+//   GET /api/hosts/:hostId/log?lines=N               the host's daemon log, last N lines
 //
 // Auth is exactly the folder browser's: a live surface credential, and a
 // hostId that names a host this account registered. Each call round-trips
@@ -24,6 +25,7 @@ import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { authed, type AuthedCaller } from './http/authed.js';
+import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
 
 export interface HostFilesRoutesDeps {
   logger: Logger;
@@ -196,6 +198,36 @@ export function registerHostFilesRoutes(
         return reply
           .code(200)
           .send({ path: res.path, content: res.content, size: res.size, version: res.version });
+      },
+    ),
+  );
+
+  app.get(
+    '/api/hosts/:hostId/log',
+    authed<{ Params: { hostId: string }; Querystring: { lines?: string } }>(
+      deps.registry,
+      async (req, reply, auth) => {
+        const lines =
+          req.query?.lines === undefined ? HOST_LOG_DEFAULT_LINES : Number(req.query.lines);
+        if (!Number.isInteger(lines) || lines < 1) {
+          return reply
+            .code(400)
+            .send({ error: 'invalid_input', message: 'lines must be a positive integer' });
+        }
+        const out = await readHostLog(
+          { registry: deps.registry, hostLink: deps.hostLink, hostFiles: { request } },
+          req.params.hostId,
+          lines,
+          auth.surfaceId,
+        );
+        if (out.ok) return reply.code(200).send(out.result);
+        const status =
+          out.error.code === 'host_not_registered'
+            ? UNKNOWN_HOST_STATUS
+            : out.error.code === 'daemon_unavailable'
+              ? 503
+              : 502;
+        return reply.code(status).send({ error: out.error.code, message: out.error.message });
       },
     ),
   );
