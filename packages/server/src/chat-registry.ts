@@ -60,7 +60,8 @@ import type {
   ReminderEvery,
   ChatBranch,
 } from '@patch/wire';
-import { isReservedSpecialThread, type SnoozeRecord } from '@patch/wire';
+import { isReservedSpecialThread, type ChatQuery, type SnoozeRecord } from '@patch/wire';
+import { matches } from './chat-query.js';
 
 export interface ChatSummary {
   chatId: string;
@@ -203,6 +204,16 @@ export interface ChatSummary {
    */
   continuedFrom?: string;
   continuedIn?: string;
+  /**
+   * ms epoch the server saw the chat become archived / deleted (spec/04 § Chat
+   * model). Stamped on a change it observed in a chat it already held and
+   * cleared when the chat leaves that status; absent for a chat that was
+   * already there when the server first saw it, which is not guessed.
+   */
+  archivedAt?: number;
+  deletedAt?: number;
+  /** User and assistant messages in the server's record of the chat; absent where it holds none. */
+  messageCount?: number;
   /**
    * The model this chat is running on: what it resolved to at spawn (spec/04 §
    * Spawn), kept in step with any later change by the `model` the host
@@ -698,6 +709,7 @@ export class ChatRegistry {
         return;
       }
       const existing = this.chats.get(event.chatId);
+      const status = event.status ?? existing?.status ?? 'active';
       const next: ChatSummary = {
         chatId: event.chatId,
         name: event.name ?? existing?.name ?? null,
@@ -755,7 +767,9 @@ export class ChatRegistry {
         hostId: existing?.hostId ?? event.hostId ?? '',
         permissionMode: event.permissionMode,
         folder: event.folder ?? existing?.folder ?? '',
-        status: event.status ?? existing?.status ?? 'active',
+        status,
+        ...lifecycleStamps(existing, status, this.now()),
+        ...(existing?.messageCount !== undefined ? { messageCount: existing.messageCount } : {}),
         pinned: event.pinned ?? existing?.pinned ?? false,
         // Unpinning sends `null`, which is meaningful — only keep the existing
         // value when the field is absent (undefined).
@@ -1107,6 +1121,9 @@ export class ChatRegistry {
       ...(next.createdAt !== undefined ? { createdAt: next.createdAt } : {}),
       ...(next.continuedFrom !== undefined ? { continuedFrom: next.continuedFrom } : {}),
       ...(next.continuedIn !== undefined ? { continuedIn: next.continuedIn } : {}),
+      ...(next.archivedAt !== undefined ? { archivedAt: next.archivedAt } : {}),
+      ...(next.deletedAt !== undefined ? { deletedAt: next.deletedAt } : {}),
+      ...(next.messageCount !== undefined ? { messageCount: next.messageCount } : {}),
     };
   }
 
@@ -1174,82 +1191,32 @@ export class ChatRegistry {
   setDeleted(chatId: string, deleted: boolean): void {
     const existing = this.chats.get(chatId);
     if (!existing) return;
-    this.chats.set(chatId, { ...existing, status: deleted ? 'deleted' : 'active' });
+    const status = deleted ? 'deleted' : 'active';
+    const { archivedAt: _a, deletedAt: _d, ...rest } = existing;
+    this.chats.set(chatId, {
+      ...rest,
+      status,
+      ...lifecycleStamps(existing, status, this.now()),
+    });
+    this.markDirty();
+  }
+
+  /** The record now holds `count` user and assistant messages for the chat. */
+  setMessageCount(chatId: string, count: number): void {
+    const existing = this.chats.get(chatId);
+    if (!existing || existing.messageCount === count) return;
+    this.chats.set(chatId, { ...existing, messageCount: count, feedPos: ++this.feedCounter });
     this.markDirty();
   }
 
   /**
-   * List chats. Default: active only (no archived, no deleted). `archivedOnly`
-   * → only archived; `includeArchived` → active + archived (never deleted);
-   * `includeArchived` + `includeSnoozed` + `includeHidden` → every chat that is not
-   * deleted (what finding a chat by name needs); `deletedOnly` → only soft-deleted (spec/04 § Lifecycle). Sorted: pinned
-   * first (by pinnedAt desc), then most-recent.
+   * The chats a query's section and filters select, unordered (`text` is
+   * matched against the record, not the index). Order them with `rankOf`.
    */
-  list(
-    opts: {
-      includeArchived?: boolean;
-      archivedOnly?: boolean;
-      deletedOnly?: boolean;
-      snoozedOnly?: boolean;
-      includeSnoozed?: boolean;
-      /** Hidden chats too (spec/04 § Hidden), with the rest of the list. */
-      includeHidden?: boolean;
-      /** Only hidden chats (spec/04 § Hidden) — the sidebar's Hidden section. */
-      hiddenOnly?: boolean;
-      /**
-       * Only job-spawned chats (spec/08 § Action), active or archived. This is
-       * ORTHOGONAL to the other lifecycle filters — an automation chat is
-       * usually archived, so it must show here independent of archived
-       * status, alongside wherever else it also sits (spec/14 § Sidebar).
-       */
-      automationsOnly?: boolean;
-      /**
-       * Tiebreak direction for chats that aren't pinned-against-each-other:
-       * `'desc'` (default) is most-recent-first, matching every filter's own
-       * page-one intuition except Hidden/Automations, whose sidebar bucket
-       * displays FIFO oldest-first (`web/src/lib/chatGroups.ts`) — callers
-       * paging those two pass `'asc'` so a page's fetch order already matches
-       * the order it's about to be drawn in, and "scroll down for more" adds
-       * rows at the bottom instead of splicing them in above what's on screen.
-       */
-      order?: 'asc' | 'desc';
-    } = {},
-  ): ChatSummary[] {
-    const all = Array.from(this.chats.values());
-    const filtered = all.filter((c) => {
-      // Special threads (Manager) are pinned UI surfaces,
-      // not inbox chats — the sidebar's Channels section always shows them. They
-      // are never archived/deleted/job-spawned, so include them only in the
-      // active/default list (never in the Archived-only, Deleted-only or
-      // Automations-only views).
-      if (isReservedSpecialThread(c.chatId))
-        return (
-          !opts.archivedOnly &&
-          !opts.deletedOnly &&
-          !opts.snoozedOnly &&
-          !opts.hiddenOnly &&
-          !opts.automationsOnly
-        );
-      // Soft-deleted chats live only in the Deleted view.
-      if (opts.deletedOnly) return c.status === 'deleted';
-      if (c.status === 'deleted') return false;
-      // Automations: every job-spawned chat, whatever its archived/snoozed
-      // state — checked before those filters narrow the set further.
-      if (opts.automationsOnly) return c.jobId !== null;
-      // Hidden chats live only in the Hidden view (spec/04 § Hidden) — before
-      // snooze, so a hidden chat that is also snoozed is drawn once, here.
-      const hidden = c.hidden && c.status === 'active';
-      if (opts.hiddenOnly) return hidden;
-      if (hidden && !opts.includeHidden) return false;
-      // Snoozed chats live only in the Snoozed view until their wake time.
-      if (opts.snoozedOnly) return this.isSnoozed(c);
-      if (opts.archivedOnly) return c.status === 'archived';
-      if (!opts.includeSnoozed && this.isSnoozed(c)) return false;
-      if (opts.includeArchived) return true;
-      return c.status !== 'archived';
-    });
-    filtered.sort((a, b) => compareChatOrder(chatOrderKey(a), chatOrderKey(b), opts.order));
-    return filtered;
+  list(query: ChatQuery): ChatSummary[] {
+    const rows: ChatSummary[] = [];
+    for (const c of this.chats.values()) if (matches(c, query, this)) rows.push(c);
+    return rows;
   }
 
   /**
@@ -1317,45 +1284,26 @@ export class ChatRegistry {
 }
 
 /**
- * The fields `ChatRegistry.list()` sorts on, and what an index-page cursor
- * carries (spec/01 § GET /api/chats). `chatId` is the final tiebreak, so
- * the order is total: two chats never compare equal, and "everything after
- * this key" is well defined even after the row the key came from has moved
- * or gone.
+ * `archivedAt` and `deletedAt` for a row that takes `status`: stamped now when a
+ * chat the server already held enters the status, kept while it stays, absent
+ * otherwise. A row that only `chat.spawned` made (`lastUpdated` 0) has reported
+ * no status yet, so the first it reports is how the server finds the chat, not a
+ * change.
  */
-export interface ChatOrderKey {
-  pinned: boolean;
-  pinnedAt: number | null;
-  lastUpdated: number;
-  chatId: string;
-}
-
-export function chatOrderKey(c: ChatSummary): ChatOrderKey {
-  return { pinned: c.pinned, pinnedAt: c.pinnedAt, lastUpdated: c.lastUpdated, chatId: c.chatId };
-}
-
-/**
- * Sidebar order: pinned first (most-recently pinned at top, unknown pin time
- * last), then by `lastUpdated` in `order` (default most-recent first), then
- * by `chatId` ascending.
- */
-export function compareChatOrder(
-  a: ChatOrderKey,
-  b: ChatOrderKey,
-  order: 'asc' | 'desc' = 'desc',
-): number {
-  if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-  if (a.pinned && b.pinned) {
-    const ap = a.pinnedAt;
-    const bp = b.pinnedAt;
-    if (ap === null && bp !== null) return 1;
-    if (bp === null && ap !== null) return -1;
-    if (ap !== null && bp !== null && ap !== bp) return bp - ap;
-    // Both pinned with no pin time: most-recent first, whatever `order` says.
-    if (ap === null && a.lastUpdated !== b.lastUpdated) return b.lastUpdated - a.lastUpdated;
-  }
-  if (a.lastUpdated !== b.lastUpdated) {
-    return order === 'asc' ? a.lastUpdated - b.lastUpdated : b.lastUpdated - a.lastUpdated;
-  }
-  return a.chatId < b.chatId ? -1 : a.chatId > b.chatId ? 1 : 0;
+function lifecycleStamps(
+  existing: ChatSummary | undefined,
+  status: ChatSummary['status'],
+  now: number,
+): Pick<ChatSummary, 'archivedAt' | 'deletedAt'> {
+  const stamp = (kind: 'archived' | 'deleted', held: number | undefined): number | undefined => {
+    if (status !== kind) return undefined;
+    if (existing === undefined || existing.lastUpdated === 0) return undefined;
+    return existing.status === kind ? held : now;
+  };
+  const archivedAt = stamp('archived', existing?.archivedAt);
+  const deletedAt = stamp('deleted', existing?.deletedAt);
+  return {
+    ...(archivedAt !== undefined ? { archivedAt } : {}),
+    ...(deletedAt !== undefined ? { deletedAt } : {}),
+  };
 }

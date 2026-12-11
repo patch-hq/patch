@@ -13,10 +13,7 @@
 // to hand the client a chatId the host had never received, so an immediate
 // attachment upload failed with 404.
 //
-// `archived` query parameter: `archived=only` (only archived) and
-// `archived=include` (active + archived). Default omitted = active only.
-// Anything else (including the legacy `archived=true` / `archived=all`) →
-// 400 (group 8 docs pass tightened the enum to avoid ambiguity).
+// Listing and counting chats is `chat-query-routes.ts`.
 //
 // NO FALLBACKS — folder-missing → 400; unknown chat → 404.
 
@@ -43,19 +40,13 @@ import type {
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import type { ChatRegistry } from './chat-registry.js';
-import { chatOrderKey, compareChatOrder } from './chat-registry.js';
-import {
-  decodeChatIndexCursor,
-  encodeChatIndexCursor,
-  type ChatIndexCursor,
-} from './chat-index-cursor.js';
 import type { ChatLogStore } from './chat-log-store.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { unknownChatReply } from './unknown-chat.js';
 import { isArchived, readArchived, setArchived } from './artifact-archive.js';
-import { discardComposerDraftAttachments } from './attachments.js';
+import { archiveChat, deleteChat, restoreChat, type Refusal } from './chat-lifecycle.js';
 import { authed } from './http/authed.js';
 
 /**
@@ -231,6 +222,17 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   const sendUnknownChat = (reply: FastifyReply, chatId: string): FastifyReply => {
     const { status, body } = unknownChatReply(chatId);
     return reply.code(status).send(body);
+  };
+
+  /** The single-chat answer to a lifecycle action: 200, or why it was refused. */
+  const sendRefusal = (
+    reply: FastifyReply,
+    chatId: string,
+    refusal: Refusal | null,
+  ): FastifyReply => {
+    if (refusal === null) return reply.code(200).send({ ok: true });
+    if (refusal.reason === 'unknown_chat') return sendUnknownChat(reply, chatId);
+    return reply.code(403).send({ error: refusal.message });
   };
   // chatId → pending POST waiter. Populated when POST /api/chats forwards a
   // spawn; consumed when the host emits a matching `chat.error` (real id,
@@ -462,189 +464,6 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     }),
   );
 
-  // ---- GET /api/chats ----
-  app.get(
-    '/api/chats',
-    authed(deps.registry, async (req, reply) => {
-      const url = new URL(req.url, 'http://_');
-      const archivedParam = url.searchParams.get('archived');
-      let includeArchived = false;
-      let archivedOnly = false;
-      if (archivedParam !== null) {
-        if (archivedParam === 'only') {
-          archivedOnly = true;
-        } else if (archivedParam === 'include') {
-          includeArchived = true;
-        } else {
-          return reply.code(400).send({
-            error: `archived must be 'only' or 'include' (got ${JSON.stringify(archivedParam)})`,
-          });
-        }
-      }
-      // Soft-deleted chats (spec/04 § Lifecycle) — the sidebar's Deleted section
-      // fetches them via `?deleted=only`. Any other value is rejected (NO
-      // FALLBACK), matching the `archived` param's strictness.
-      const deletedParam = url.searchParams.get('deleted');
-      let deletedOnly = false;
-      if (deletedParam !== null) {
-        if (deletedParam === 'only') {
-          deletedOnly = true;
-        } else {
-          return reply.code(400).send({
-            error: `deleted must be 'only' (got ${JSON.stringify(deletedParam)})`,
-          });
-        }
-      }
-      // Snoozed chats (spec/04 § Snooze) — hidden from the default active list
-      // until their wake time; the sidebar's Snoozed section fetches them via
-      // `?snoozed=only`, and `include` returns active + snoozed. Any other value
-      // is rejected (NO FALLBACK), matching the other params' strictness.
-      const snoozedParam = url.searchParams.get('snoozed');
-      let snoozedOnly = false;
-      let includeSnoozed = false;
-      if (snoozedParam !== null) {
-        if (snoozedParam === 'only') {
-          snoozedOnly = true;
-        } else if (snoozedParam === 'include') {
-          includeSnoozed = true;
-        } else {
-          return reply.code(400).send({
-            error: `snoozed must be 'only' or 'include' (got ${JSON.stringify(snoozedParam)})`,
-          });
-        }
-      }
-      // Hidden chats (spec/04 § Hidden) — running out of the active list; the
-      // sidebar's Hidden section fetches them via `?hidden=only`. Any other value
-      // is rejected (NO FALLBACK), matching the other params' strictness.
-      const hiddenParam = url.searchParams.get('hidden');
-      let hiddenOnly = false;
-      if (hiddenParam !== null) {
-        if (hiddenParam === 'only') {
-          hiddenOnly = true;
-        } else {
-          return reply.code(400).send({
-            error: `hidden must be 'only' (got ${JSON.stringify(hiddenParam)})`,
-          });
-        }
-      }
-      // Job-spawned chats (spec/08 § Action) — the sidebar's Automations group
-      // fetches them via `?automations=only`, independent of archived/snoozed
-      // status. Any other value is rejected (NO FALLBACK), matching the other
-      // params' strictness.
-      const automationsParam = url.searchParams.get('automations');
-      let automationsOnly = false;
-      if (automationsParam !== null) {
-        if (automationsParam === 'only') {
-          automationsOnly = true;
-        } else {
-          return reply.code(400).send({
-            error: `automations must be 'only' (got ${JSON.stringify(automationsParam)})`,
-          });
-        }
-      }
-      // Sort direction (spec/14 § Sidebar item 6): `'asc'` is what Hidden and
-      // Automations page in, matching their FIFO oldest-first display. Any
-      // other value is rejected (NO FALLBACK), matching every other param here.
-      const orderParam = url.searchParams.get('order');
-      let order: 'asc' | 'desc' | undefined;
-      if (orderParam !== null) {
-        if (orderParam === 'asc' || orderParam === 'desc') {
-          order = orderParam;
-        } else {
-          return reply
-            .code(400)
-            .send({ error: `order must be 'asc' or 'desc' (got ${JSON.stringify(orderParam)})` });
-        }
-      }
-      // Pagination (spec/14 § Sidebar item 6: "load a limited number... then
-      // load more on scroll"; spec/01 § GET /api/chats). `limit` absent →
-      // every matching chat, as before every existing caller (the default
-      // active list included) relies on. Present, it must be a `1..200` integer
-      // — same bound and NO-FALLBACK strictness as
-      // `GET /api/chats/:id/history`'s own `limit`.
-      let limit: number | undefined;
-      const limitParam = url.searchParams.get('limit');
-      if (limitParam !== null) {
-        const n = Number(limitParam);
-        if (!Number.isInteger(n) || n <= 0 || n > 200) {
-          return reply
-            .code(400)
-            .send({ error: 'limit must be an integer 1..200', got: limitParam });
-        }
-        limit = n;
-      }
-      // The next page starts after a position in the sort order (`cursor`, the
-      // key of the last row the client already holds), not after a count of
-      // rows. A chat that moves or disappears between two page fetches would
-      // shift every later row's index, so an offset skips or repeats rows; a
-      // position does not. `offset` is still accepted for clients released
-      // before the cursor existed — remove it one release after.
-      const cursorParam = url.searchParams.get('cursor');
-      const offsetParam = url.searchParams.get('offset');
-      if (cursorParam !== null && offsetParam !== null) {
-        return reply.code(400).send({ error: 'pass cursor or offset, not both' });
-      }
-      const filterKey = [
-        archivedParam,
-        deletedParam,
-        snoozedParam,
-        hiddenParam,
-        automationsParam,
-        order ?? 'desc',
-      ].join('|');
-      let after: ChatIndexCursor | undefined;
-      if (cursorParam !== null) {
-        const decoded = decodeChatIndexCursor(cursorParam);
-        if (decoded === null) {
-          return reply.code(400).send({ error: 'cursor is not a valid chat index cursor' });
-        }
-        after = decoded;
-        if (after.filter !== filterKey) {
-          return reply
-            .code(400)
-            .send({ error: 'cursor belongs to a different list (filter or order changed)' });
-        }
-      }
-      let offset = 0;
-      if (offsetParam !== null) {
-        const n = Number(offsetParam);
-        if (!Number.isInteger(n) || n < 0) {
-          return reply
-            .code(400)
-            .send({ error: 'offset must be a non-negative integer', got: offsetParam });
-        }
-        offset = n;
-      }
-      const full = deps.chatRegistry.list({
-        includeArchived,
-        archivedOnly,
-        deletedOnly,
-        snoozedOnly,
-        includeSnoozed,
-        hiddenOnly,
-        automationsOnly,
-        order,
-      });
-      let start = offset;
-      if (after !== undefined) {
-        const key = after.key;
-        const idx = full.findIndex((c) => compareChatOrder(chatOrderKey(c), key, order) > 0);
-        start = idx === -1 ? full.length : idx;
-      }
-      const chats = full.slice(start, limit === undefined ? undefined : start + limit);
-      const more = limit !== undefined && start + chats.length < full.length;
-      const last = chats[chats.length - 1];
-      const nextCursor =
-        more && last !== undefined
-          ? encodeChatIndexCursor({ filter: filterKey, key: chatOrderKey(last) })
-          : null;
-      // `nextOffset` is only for pre-cursor clients; its value is only
-      // meaningful when the client paged by offset.
-      const nextOffset = more ? start + chats.length : null;
-      return reply.code(200).send({ chats, nextCursor, nextOffset });
-    }),
-  );
-
   // ---- GET /api/chats/folders ----
   // The folder roster (spec/04 § Folders → Folder roster): one row per distinct
   // folder across every non-deleted chat, archived included.
@@ -663,39 +482,6 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
     '/api/chats/folders',
     authed(deps.registry, async (req, reply) => {
       return reply.code(200).send({ folders: deps.chatRegistry.folders() });
-    }),
-  );
-
-  // ---- GET /api/chats/counts ----
-  // Section counts (spec/04 § Section counts): the size of each lifecycle
-  // section, with no chat rows in the response.
-  //
-  // The sidebar's cold-storage rows are collapsed by default and their lists
-  // load on expand, so a surface cannot measure them from its own chat list —
-  // it holds only the sections already opened, and the cold-start
-  // `GET /api/chats` excludes archived, snoozed and deleted chats entirely.
-  // Serving bare totals is what lets a collapsed row carry a number without
-  // fetching the unbounded lists behind it.
-  //
-  // Each total is `list()` under the SAME filter flag the section's own query
-  // uses, deliberately reusing the predicates rather than restating them: the
-  // number must equal the rows the surface gets on expanding, and sharing one
-  // implementation is what guarantees that instead of merely asserting it.
-  // Counting a filtered array is O(chats) over an in-memory map — the same
-  // work the list route already does, minus serialising the rows.
-  //
-  // Registered BEFORE `/api/chats/:id` for legibility; Fastify's router prefers
-  // the static segment either way (pinned by a test).
-  app.get(
-    '/api/chats/counts',
-    authed(deps.registry, async (req, reply) => {
-      return reply.code(200).send({
-        archived: deps.chatRegistry.list({ archivedOnly: true }).length,
-        snoozed: deps.chatRegistry.list({ snoozedOnly: true }).length,
-        hidden: deps.chatRegistry.list({ hiddenOnly: true }).length,
-        deleted: deps.chatRegistry.list({ deletedOnly: true }).length,
-        automations: deps.chatRegistry.list({ automationsOnly: true }).length,
-      });
     }),
   );
 
@@ -2175,54 +1961,11 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   );
 
   // ---- DELETE /api/chats/:id ----
-  // Recoverable SOFT-DELETE (spec/04 § Lifecycle, spec/14 § Chat lifecycle):
-  // forwards a stop + `chat.delete_request{deleted:true}` to the host and
-  // flips the registry to `deleted` so the chat leaves the active list
-  // and appears under the sidebar's Deleted section. NOT a hard removal — the
-  // on-disk transcript is untouched and the chat can be restored (POST
-  // /api/chats/:id/restore).
+  // Recoverable soft-delete (spec/04 § Lifecycle); see `deleteChat`.
   app.delete(
     '/api/chats/:id',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
-      // Reserved special threads (Manager) are part of the
-      // install's fixed structure and must never be deleted (spec/14 & spec/15:
-      // the "Delete chat" action is hidden for special threads). Enforce
-      // server-side so a hand-crafted DELETE can't remove them.
-      if (isReservedSpecialThread(req.params.id)) {
-        return reply
-          .code(403)
-          .send({ error: `cannot delete reserved special thread: ${req.params.id}` });
-      }
-      if (!deps.chatRegistry.get(req.params.id)) {
-        return sendUnknownChat(reply, req.params.id);
-      }
-      deps.hostLink.send(auth.surfaceId, {
-        type: 'chat.stop_request',
-        chatId: req.params.id,
-      });
-      deps.hostLink.send(auth.surfaceId, {
-        type: 'chat.delete_request',
-        chatId: req.params.id,
-        deleted: true,
-      });
-      deps.chatRegistry.setDeleted(req.params.id, true);
-      // "One draft per chat. Deleting the chat drops it." (spec/14 § Composer) —
-      // a soft-delete is not archiving, so unlike an archived chat this one does
-      // not keep its draft for a restore.
-      // Its still-draft attachments (never sent, so never part of the chat's
-      // real history) are freed too, not just detached: nothing is orphaned on
-      // disk.
-      discardComposerDraftAttachments(
-        {
-          composerAttachments: deps.composerAttachments,
-          attachmentsDir: deps.attachmentsDir,
-          hostLink: deps.hostLink,
-        },
-        req.params.id,
-        auth.surfaceId,
-      );
-      deps.composerDrafts.clear(req.params.id);
-      return reply.code(200).send({ ok: true });
+      return sendRefusal(reply, req.params.id, deleteChat(deps, auth.surfaceId, req.params.id));
     }),
   );
 
@@ -2231,16 +1974,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   app.post(
     '/api/chats/:id/restore',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
-      if (!deps.chatRegistry.get(req.params.id)) {
-        return sendUnknownChat(reply, req.params.id);
-      }
-      deps.hostLink.send(auth.surfaceId, {
-        type: 'chat.delete_request',
-        chatId: req.params.id,
-        deleted: false,
-      });
-      deps.chatRegistry.setDeleted(req.params.id, false);
-      return reply.code(200).send({ ok: true });
+      return sendRefusal(reply, req.params.id, restoreChat(deps, auth.surfaceId, req.params.id));
     }),
   );
 
@@ -2253,27 +1987,11 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      // Reserved special threads hold fixed sidebar slots and have no "off the
-      // home screen" state (spec/06 § Disabled — `setDisabled` is what they use
-      // instead). Enforce here, not just host-side: this route is
-      // fire-and-forget (it 200s before the host processes the forwarded
-      // request), so a host-side-only rejection would still read as success to
-      // the caller — which is exactly how the Manager thread ended up archived
-      // in production.
-      if (parsed.data.archived && isReservedSpecialThread(req.params.id)) {
-        return reply
-          .code(403)
-          .send({ error: `cannot archive reserved special thread: ${req.params.id}` });
-      }
-      if (!deps.chatRegistry.get(req.params.id)) {
-        return sendUnknownChat(reply, req.params.id);
-      }
-      deps.hostLink.send(auth.surfaceId, {
-        type: 'chat.archive_request',
-        chatId: req.params.id,
-        archived: parsed.data.archived,
-      });
-      return reply.code(200).send({ ok: true });
+      return sendRefusal(
+        reply,
+        req.params.id,
+        archiveChat(deps, auth.surfaceId, req.params.id, parsed.data.archived),
+      );
     }),
   );
 

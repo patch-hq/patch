@@ -485,23 +485,36 @@ When a snooze ends, the chats return to their project as before, and the host re
 - Clearing: the first interaction with any chat of the set — opening it (`chat.snooze_back_clear_request`, REST `POST /api/chats/:id/snooze/back-clear`), sending to it, archiving it, or snoozing it again — sets `backCleared` for the whole set on the host and broadcasts `chat.state` for each chat, so every surface drops the lines together. An agent's or a job's message does not clear it.
 - Divider: the transcript carries a permanent centred divider where each snooze began — "Snoozed 19:42 – 08:00", then " · finished 03:52" (or the other outcome's text) once there is one, a weekday before any time not on the wake day. It stays after the Back state clears.
 
-## Section counts
+## Chat query
 
-The lifecycle sections a surface can list — archived, snoozed, deleted and
-automations — are also served as bare totals, one small response carrying a
-number for each, with no chat rows in it. A surface loads it on cold start
-alongside the chat list and refreshes it whenever a chat changes lifecycle
-state, so a section's size is known before its list has ever been fetched.
+Every list of chats a surface draws, every count beside a section, every search and every set a bulk action acts on is one `ChatQuery`, answered by the server from its chat index. No surface keeps its own idea of what a section holds.
 
-Each total is defined as the size of the list that section's own query returns
-— the same filter, not a separately-stated rule — so the number is always
-exactly what expanding the section fetches. Carrying no rows, the response
-stays small however many archived chats accumulate, which is what lets it be
-fetched eagerly when the lists themselves cannot be.
+A query is a `section`, optional `text`, optional `filters`, and an optional `sort` (wire shapes: `03-wire-protocol.md` § Chat query).
+
+- Sections. A chat is in exactly one of `active`, `hidden`, `snoozed`, `archived` and `deleted`, decided in that order (a hidden chat that is also snoozed is Hidden; a snooze lapses on its own, § Snooze). `pinned` is the pinned part of `active`; `automations` is every chat a job spawned, whatever else it is; `all` is every chat that is not deleted. The Manager and the other reserved special threads are in `active` and `all` only. `section` may be a list, which is the union of its sections.
+- Filters narrow the section and all must hold: `folders` (a reserved special thread is in no folder, as in the folder roster), `hostIds`, `pinned`, `statuses` (the chat's status state, `12-error-and-offline.md` § Chat status), `automation` (`any`, `none` or the jobs named), `messages` (a count range), and ranges on `archivedAt`, `deletedAt`, `lastUserActivity` and `createdAt`. A chat with no value for a range or count filter does not match it. There is no read/unread filter: what a person has read is held per device, not by the server, so the server cannot say which chats are unread; a surface applies that to the page it holds.
+- Text: every term, or quoted phrase, must appear in the chat's name, folder, status summary, first-message preview or one message of its record, or the text is a chat id (§ Search). Structured filters are applied first, so only the chats they leave are read from the record.
+- Sort: by `archivedAt`, `deletedAt`, `lastActivity` (the user's last activity), `created`, `name`, `messages`, `project` (then most recent), `updated` or `relevance`, ascending or descending (descending unless said). A chat with no value for the key comes last in either direction, and chat id breaks every tie, so the order is total. `pinnedFirst` puts pinned chats ahead, most recently pinned first. With no sort, a query with `text` is ranked by relevance (a title match above a summary, a folder, a body match; open chats above the rest; then recent) and any other query is pinned first, then most recently updated. A sort given always wins over relevance.
+- Paging: a page is `limit` chats (at most 200) and the `total` the query matches. The cursor it returns is a position in the query's order — the sort key of the last row — so the next page is every row after it, stable while chats move, appear or go in between, and valid only with the query it came from. A page is cut by filtering and sorting the index in memory; nothing is cached between requests. `limit: 0` is a count, and a section's total is that count, so the number beside a collapsed section is exactly what opening it lists.
+
+What the index holds for these, server-owned, never sent by a host, carried across every merge of the chat's state and saved with it:
+
+- `archivedAt` and `deletedAt` — when the server saw the chat become archived or deleted, and cleared when it leaves. Only a change observed on a chat the server already held is stamped; a chat first seen archived (a host announcing its chats, a restart, an import) has no `archivedAt`, which is left unknown rather than guessed. A delete or restore made through the server is stamped when it is made.
+- `messageCount` — the user and assistant messages in the server's record of the chat, kept by the record as it commits them and mirrored on the chat's row; absent where the server holds no record. A chat that predates it is counted from its record once, at start.
+
+### Section counts
+
+The sections a surface can fold away — archived, snoozed, hidden, deleted and automations — are served as bare totals, one small response with no chat rows (`GET /api/chats/counts`). Each is the `limit: 0` total of that section's own query, so the number beside a collapsed section is always what opening it lists. A surface loads it on cold start and refreshes it whenever a chat changes lifecycle state.
+
+### Bulk actions
+
+`archive`, `unarchive`, `delete` and `restore` act on many chats at once (`POST /api/chats/bulk`). The target is chats by id, or a query: every chat it selects except the ones the user deselected (`except`). A query target carries `expectedTotal`, the count the user was shown, and the server acts only if the query still matches exactly that many; otherwise it refuses with `409 {error: 'total_changed', total}` and the surface asks again with the new count. Nothing is acted on that the user did not see.
+
+Each chat goes through the same action its single-chat route runs, so it is refused for the same reasons: a reserved special thread cannot be archived or deleted, an unknown chat is unknown, and a chat the action has nothing to do for (archiving an archived chat) is skipped. The answer is `{done, skipped: [{chatId, reason}]}`. Deleting stops the chat first; archiving stops it if it is running. One `chats.changed {action, count}` goes to every surface when the action is done, in place of a state frame per chat, and a surface refetches the lists it has open.
 
 ## Search
 
-One search covers every chat on every host except deleted ones — active, pinned, snoozed, archived, the special threads and job-created chats alike. A chat matches when every term of the query appears, case-insensitively, in its name, or in a single user or assistant message of its record, or — where the record holds no matching message — in its stored first-message preview. A query that could be a chat id also finds the chat whose id contains it. Tool calls and their output are not searched: they are most of a transcript's bytes, and file dumps and command output would put nearly every chat in every result. A term is a whitespace-separated word; a run in double quotes is one term matched as an exact phrase (internal whitespace of the text, line breaks included, counts as a single space; an unterminated quote runs to the end of the query). A search can be limited to titles: with full text off only chat names are searched — no message, no preview — and no transcript is read. Full text is on by default. A query is at least two characters after trimming.
+One search is a chat query with `text` (§ Chat query) and covers every chat on every host except deleted ones — active, pinned, snoozed, archived, the special threads and job-created chats alike. A chat matches when every term of the query appears, case-insensitively, in its name, or in a single user or assistant message of its record, or — where the record holds no matching message — in its stored first-message preview. A query that could be a chat id also finds the chat whose id contains it. Tool calls and their output are not searched: they are most of a transcript's bytes, and file dumps and command output would put nearly every chat in every result. A term is a whitespace-separated word; a run in double quotes is one term matched as an exact phrase (internal whitespace of the text, line breaks included, counts as a single space; an unterminated quote runs to the end of the query). A search can be limited to titles: with full text off only chat names are searched — no message, no preview — and no transcript is read. Full text is on by default. A query is at least two characters after trimming.
 
 Each chat is one hit. Hits are ordered by date: the most recently active chat first, whether its name or only its messages matched. A hit carries where the chat lives (its host, and the section it is listed under), how many of its messages matched, and a snippet: a window of the most recent matching message with every term occurrence marked, plus that message's `seq` and the time it was written (`createdAt`, from the entry itself). A preview match has neither. Opening a hit opens the chat scrolled to that message.
 

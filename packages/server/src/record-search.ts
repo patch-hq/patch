@@ -8,7 +8,7 @@
 // record (tool calls, results). A chat's file is read once, then only the bytes
 // appended since, so a repeat search costs a stat per chat rather than a parse.
 
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { makeSnippet, type ChatSearchSnippet, type WireEvent } from '@patch/wire';
 
 export interface RecordMessage {
@@ -133,4 +133,26 @@ export class RecordTextIndex {
       closeSync(fd);
     }
   }
+}
+
+/**
+ * How many user and assistant messages a chat's record file holds, counted as
+ * the search counts them: one per seq, the last line at a seq standing.
+ */
+export function countMessagesInFile(path: string): number {
+  const seqs = new Set<number>();
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    if (!line.includes(MESSAGE_MARK)) continue;
+    let event: WireEvent;
+    try {
+      event = JSON.parse(line) as WireEvent;
+    } catch {
+      continue;
+    }
+    const seq = (event as { seq?: unknown }).seq;
+    if (typeof seq !== 'number') continue;
+    if (searchableMessage(event)) seqs.add(seq);
+    else seqs.delete(seq);
+  }
+  return seqs.size;
 }

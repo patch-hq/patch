@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { registerBlobRoutes } from '../blob-routes.js';
 import { registerChatContinueRoutes } from '../chat-continue-routes.js';
+import { registerChatQueryRoutes } from '../chat-query-routes.js';
 import { registerChatRoutes } from '../chat-routes.js';
 import { registerChatSearchRoutes } from '../chat-search-routes.js';
 import { registerLinkPreviewRoutes } from '../link-preview-routes.js';
@@ -45,6 +46,16 @@ export function buildChatsArea(
     // Read per request so a change in Settings reaches the next spawn.
     defaultModel: () => settings.current().defaultModel ?? DEFAULT_SETTINGS.defaultModel,
     ...(opts.spawnErrorWaitMs !== undefined ? { spawnErrorWaitMs: opts.spawnErrorWaitMs } : {}),
+  });
+  registerChatQueryRoutes(app, {
+    registry,
+    hostLink,
+    chatRegistry,
+    chatLogStore,
+    composerDrafts: drafts.composerDrafts,
+    composerAttachments: drafts.composerAttachments,
+    attachmentsDir: drafts.attachmentsDir,
+    broadcast: (event) => void hub.sendToAll(event),
   });
   registerChatSearchRoutes(app, {
     logger: log.child({ component: 'chat-search-routes' }),

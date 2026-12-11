@@ -184,6 +184,10 @@ export class HostIngest {
       logger.error({ type: event.type, chatId }, `host ingest: ${reason}; refused`);
       return { verdict: 'refused', broadcast: false, reason };
     }
+    if (event.type === 'chat.message' && typeof chatId === 'string') {
+      const count = chatLogStore.messageCount(chatId);
+      if (count !== null) chatRegistry.setMessageCount(chatId, count);
+    }
     // A side branch's entry is kept and not broadcast: no surface draws a second
     // track live (spec/04 § Parallel branches); history reads it.
     const live = row === undefined || !offTheLiveTrack(event, row);

@@ -11,6 +11,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { listChats } from './helpers/list-chats.js';
 import { ChatRegistry } from '../src/chat-registry.js';
 
 const T0 = 1_700_000_000_000;
@@ -49,8 +50,8 @@ describe('ChatRegistry snooze filtering', () => {
       snoozedUntil: T0 + 60_000,
     });
     expect(reg.get('c1')?.snoozedUntil).toBe(T0 + 60_000);
-    expect(reg.list().map((c) => c.chatId)).toEqual(['c2']);
-    expect(reg.list({ snoozedOnly: true }).map((c) => c.chatId)).toEqual(['c1']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['c2']);
+    expect(listChats(reg, { section: 'snoozed' }).map((c) => c.chatId)).toEqual(['c1']);
   });
 
   it('a snooze that has LAPSED is listed as active again, with no event needed', () => {
@@ -66,10 +67,10 @@ describe('ChatRegistry snooze filtering', () => {
       folder: '/x',
       snoozedUntil: T0 + 60_000,
     });
-    expect(reg.list().map((c) => c.chatId)).toEqual(['c2']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['c2']);
     now = T0 + 60_001;
-    expect(reg.list().map((c) => c.chatId)).toContain('c1');
-    expect(reg.list({ snoozedOnly: true })).toEqual([]);
+    expect(listChats(reg).map((c) => c.chatId)).toContain('c1');
+    expect(listChats(reg, { section: 'snoozed' })).toEqual([]);
   });
 
   it('a null snoozedUntil on a later chat.state clears the snooze', () => {
@@ -95,7 +96,7 @@ describe('ChatRegistry snooze filtering', () => {
       snoozedUntil: null,
     });
     expect(reg.get('c1')?.snoozedUntil).toBe(null);
-    expect(reg.list().map((c) => c.chatId)).toContain('c1');
+    expect(listChats(reg).map((c) => c.chatId)).toContain('c1');
   });
 
   it('an ABSENT snoozedUntil field never wipes a known snooze (back-compat)', () => {
