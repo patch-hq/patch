@@ -51,7 +51,7 @@ export function sanitizeTitle(raw: string): string | null {
   return t === '' ? null : t;
 }
 
-function buildPrompt(input: GenerateTitleInput): string {
+export function buildPrompt(input: GenerateTitleInput): string {
   return [
     'Name this chat by what the user wants done: the task and its subject, ' +
       'so it is recognisable in a list of chats.',

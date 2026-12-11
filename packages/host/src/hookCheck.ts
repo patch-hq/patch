@@ -159,7 +159,7 @@ function runScriptHook(
   child.unref();
 }
 
-function buildPromptHookQuery(event: HookCheckRequestEvent): string {
+export function buildPromptHookQuery(event: HookCheckRequestEvent): string {
   const prompt = event.prompt;
   const images = event.context.images?.length ?? 0;
   return [

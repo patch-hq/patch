@@ -41,7 +41,7 @@ export function sanitizeGoal(raw: string): string | null {
   return t;
 }
 
-function buildPrompt(input: DraftGoalInput): string {
+export function buildPrompt(input: DraftGoalInput): string {
   return [
     'The user has set this chat aside until its work is finished. Write the goal that says ' +
       'when that is: the outcome the user is waiting for, judged from the conversation below.',

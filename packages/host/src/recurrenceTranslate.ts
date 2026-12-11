@@ -66,7 +66,7 @@ export function sanitizeRecurrenceRule(raw: string): string | null {
   return t === '' ? null : t;
 }
 
-function buildPrompt(phrase: string): string {
+export function buildPrompt(phrase: string): string {
   return [
     'Translate this schedule description into a single RRULE (RFC 5545)',
     'value string for a job scheduler.',

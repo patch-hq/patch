@@ -1545,7 +1545,7 @@ export function detachesFromBashCall(command: unknown): boolean {
   return /(^|[\s;&|(])(nohup|setsid|disown)(\s|$)/.test(command);
 }
 
-function detachDenyMessage(): string {
+export function detachDenyMessage(): string {
   return (
     'nohup/setsid/disown will not make this outlive the turn: the turn runs in a systemd scope that ' +
     'is torn down when the turn ends (a cgroup kill), taking every process in it. Use ' +
@@ -1562,7 +1562,7 @@ function detachDenyMessage(): string {
  * tools guidance, see the comment on `SHARED_OPTS` below) — delivered
  * exactly when it's relevant instead of prepended to every turn.
  */
-function backgroundToolDenyMessage(toolName: string): string {
+export function backgroundToolDenyMessage(toolName: string): string {
   return (
     `${toolName}'s run_in_background is disabled. The SDK spawns that process INSIDE its own ` +
     'process tree, so the host never gets a real pid for it — only an inherited output file it ' +
@@ -1585,13 +1585,13 @@ const SHARED_OPTS = {
  * A five-word label must not pay for a complete Claude Code agent session.
  * Spread last so these invariants override the ordinary one-shot defaults.
  */
-const CLASSIFIER_SYSTEM_PROMPT =
+export const CLASSIFIER_SYSTEM_PROMPT =
   'Follow the user instruction exactly. Return only the requested answer. Do not use tools.';
 
-const RESEARCH_SYSTEM_PROMPT =
+export const RESEARCH_SYSTEM_PROMPT =
   'Follow the user instruction exactly. Use web search to check what you are asked about, then return only the requested answer.';
 
-const INVESTIGATOR_SYSTEM_PROMPT =
+export const INVESTIGATOR_SYSTEM_PROMPT =
   'Follow the user instruction exactly. Use the read-only file tools to check what you are asked about, then return only the requested answer.';
 
 function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {

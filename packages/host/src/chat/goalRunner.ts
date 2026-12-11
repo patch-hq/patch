@@ -313,7 +313,7 @@ const headline = (lines: string[]): string =>
   lines.length === 1 ? lines[0]! : `${count(lines.length, 'thing')} need you`;
 
 /** An off-track check-in is the agent's to act on, not the user's: it rides on the nudge. */
-function notMetMessage(condition: string, reason: string, offTrack?: string): string {
+export function notMetMessage(condition: string, reason: string, offTrack?: string): string {
   const checkIn = offTrack === undefined ? '' : `\n\nCheck-in: off track. ${offTrack}`;
   return `${NOT_MET_PREFIX}\nGoal: ${condition}\n\n${reason}${checkIn}`;
 }
