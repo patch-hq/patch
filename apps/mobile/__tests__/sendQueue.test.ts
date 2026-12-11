@@ -53,6 +53,30 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('sendMessage — how it is sent', () => {
+  it('afterTurn rides to delivery, which puts it on the chat.input', () => {
+    sendMessage('c1', 'later', [], { afterTurn: true });
+    expect(submitSpy.mock.calls[0]![7]).toBe(true);
+  });
+
+  it('a plain send says nothing about afterTurn', () => {
+    sendMessage('c1', 'now', []);
+    expect(submitSpy.mock.calls[0]![7]).toBeFalsy();
+  });
+
+  it('interrupt promotes the turn once it has been handed to delivery', () => {
+    const localId = sendMessage('c1', 'now!', [], { interrupt: true });
+    expect(wsSend).toHaveBeenCalledWith({ type: 'chat.promote_request', chatId: 'c1', localId });
+  });
+
+  it('interrupt on a held turn promotes only when it is released', () => {
+    const localId = sendMessage('c1', 'now!', [], { hold: true, interrupt: true });
+    expect(wsSend).not.toHaveBeenCalled();
+    releaseHeld('c1', localId);
+    expect(wsSend).toHaveBeenCalledWith({ type: 'chat.promote_request', chatId: 'c1', localId });
+  });
+});
+
 describe('sendMessage', () => {
   it('a text-only send is echoed and handed to delivery synchronously, like before', () => {
     const localId = sendMessage('c1', 'hello', []);

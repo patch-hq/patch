@@ -150,7 +150,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
                 onCustom={() => setStep('custom')}
               />
             ) : step === 'custom' ? (
-              <SnoozeCustomStep onSnooze={apply} />
+              <SnoozeCustomStep onPick={apply} />
             ) : single ? (
               <SnoozeGoalStep row={single} name={name} onBack={toList} onDone={close} />
             ) : null}

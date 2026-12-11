@@ -15,6 +15,7 @@ import { adviseNotes, checkHooks } from '../../lib/hookCheck';
 import { enablePushNotifications } from '../../lib/push';
 import { cancelHeld, releaseHeld, sendMessage, type OutgoingFile } from '../../lib/sendQueue';
 import { usePendingConfirm } from '../../lib/usePendingConfirm';
+import { addToTodo } from '../../lib/addToTodo';
 import { runSlashCommand } from '../../lib/slashCommands';
 import { useNow } from '../CallParts';
 import { accountsOutage } from '../../lib/usage';
@@ -31,12 +32,23 @@ import type { MicState } from './useDictation';
 import { toOutgoingFile, type Attachments } from './useAttachments';
 import type { ComposerDraft, ComposerEdit } from './useComposerDraft';
 
+/** How a send differs from a plain one. */
+export interface SendFlags {
+  /** Dictation sent it by itself. */
+  dictated?: boolean;
+  /** Wait for the running turn to end. */
+  afterTurn?: boolean;
+  /** Interrupt the running turn so this one runs next. */
+  interrupt?: boolean;
+}
+
 /** A send the hooks blocked, parked until the user picks Use suggestion / Edit / Send anyway. */
 interface HookBlock {
   text: string;
   pending: PendingAttachment[];
   results: HookRunResult[];
   draftAtSend: string;
+  flags: SendFlags;
 }
 
 interface SendOne {
@@ -48,7 +60,7 @@ interface SendOne {
   draftAtSend?: string;
   /** The hook check still running: the turn is echoed now, delivery waits for the verdict. */
   check?: Promise<HookCheckResponse>;
-  dictated?: boolean;
+  flags: SendFlags;
   /** Hold the busy styling until the host shows the turn running. */
   awaitRunning?: boolean;
 }
@@ -130,13 +142,17 @@ export function useSendPipeline({
     hookResults = [],
     draftAtSend,
     check,
-    dictated,
+    flags,
     awaitRunning,
   }: SendOne): void {
     const sentKeys = pending.map((a) => a.key);
     att.hide(sentKeys);
-    const localId = sendMessage(target, text, files, check ? { hold: true } : {});
-    if (dictated) markDictatedSend(localId);
+    const localId = sendMessage(target, text, files, {
+      ...(check ? { hold: true } : {}),
+      ...(flags.afterTurn ? { afterTurn: true } : {}),
+      ...(flags.interrupt ? { interrupt: true } : {}),
+    });
+    if (flags.dictated) markDictatedSend(localId);
     if (awaitRunning) pendingSend.request(localId);
     // The first message is when a reply you might not be watching for becomes
     // possible: ask for notifications now (once per session).
@@ -177,7 +193,13 @@ export function useSendPipeline({
         att.unhide(sentKeys);
         const typed = d.draftRef.current;
         d.updateDraft(typed.length === 0 ? text : `${text}\n${typed}`);
-        setHookBlock({ text, pending, results: res.results, draftAtSend: draftAtSend ?? text });
+        setHookBlock({
+          text,
+          pending,
+          results: res.results,
+          draftAtSend: draftAtSend ?? text,
+          flags,
+        });
         return;
       }
       settle(res.results);
@@ -191,8 +213,8 @@ export function useSendPipeline({
     pending: PendingAttachment[],
     hookResults: HookRunResult[],
     draftAtSend: string,
+    flags: SendFlags,
     check?: Promise<HookCheckResponse>,
-    dictated?: boolean,
   ): void {
     const files = pending.map((a) =>
       toOutgoingFile(a, a.status === 'uploading' ? att.waitForOwnUpload(a) : undefined),
@@ -205,7 +227,7 @@ export function useSendPipeline({
       hookResults,
       draftAtSend,
       check,
-      dictated,
+      flags,
       // A send with an attachment gets its own feedback from the message's Uploading status.
       awaitRunning: !running && pending.length === 0,
     });
@@ -216,7 +238,7 @@ export function useSendPipeline({
     text: string,
     pending: PendingAttachment[],
     draftAtSend: string,
-    dictated: boolean | undefined,
+    flags: SendFlags,
   ): void {
     setResolving(true);
     void (async () => {
@@ -257,12 +279,12 @@ export function useSendPipeline({
         refPromise.catch(() => {});
         return toOutgoingFile(a, refPromise);
       });
-      sendNow({ target: created, text, files, pending, draftAtSend, dictated });
+      sendNow({ target: created, text, files, pending, draftAtSend, flags });
       onSent?.(created);
     })();
   }
 
-  function sendDraft(opts: { dictated?: boolean } = {}): void {
+  function sendDraft(flags: SendFlags = {}): void {
     if (resolving) return;
     if (edit) {
       edit.onSave(d.draftRef.current.trim());
@@ -274,7 +296,7 @@ export function useSendPipeline({
     const pending = att.all;
     if (!text && pending.length === 0) return;
     if (sendTarget !== undefined) {
-      sendIntoNewChat(text, pending, draftAtSend, opts.dictated);
+      sendIntoNewChat(text, pending, draftAtSend, flags);
       return;
     }
     if (hookChecking) return;
@@ -304,8 +326,8 @@ export function useSendPipeline({
       pending,
       [],
       draftAtSend,
+      flags,
       checkHooks(chatId, command.text, pending),
-      opts.dictated,
     );
   }
 
@@ -357,7 +379,51 @@ export function useSendPipeline({
     sendAnyway(): void {
       const b = hookBlock;
       setHookBlock(null);
-      if (b) deliver(b.text, b.pending, b.results, b.draftAtSend);
+      if (b) deliver(b.text, b.pending, b.results, b.draftAtSend, b.flags);
+    },
+    /** The long-press menu on Send: only an existing chat has a running turn to wait for or interrupt, and a loop and todo list to add to. */
+    menu:
+      !edit && sendTarget === undefined
+        ? {
+            empty: nothingToSend,
+            canInterrupt: modelHasCapability(row?.model, 'interrupt'),
+            canSchedule: att.all.length === 0,
+            canTodo: micState === 'idle',
+          }
+        : null,
+    /** One message at a later time (a one-shot loop). A time already past is refused by the sheet's parser. */
+    async schedule(at: number): Promise<boolean> {
+      const text = d.draftRef.current.trim();
+      if (!text) return false;
+      try {
+        await api.setLoop(chatId, { message: text, at: new Date(at).toISOString() });
+      } catch (e) {
+        useUiStore.getState().pushError(errorCopy.failed('send'), { detail: (e as Error).message });
+        return false;
+      }
+      d.updateDraft('');
+      return true;
+    },
+    async addToTodo(): Promise<void> {
+      const text = d.draftRef.current.trim();
+      const files = att.all;
+      if (!text && files.length === 0) return;
+      try {
+        await addToTodo(chatId, text, files, att.waitForOwnUpload);
+      } catch (e) {
+        useUiStore
+          .getState()
+          .pushError(errorCopy.failed('add task'), { detail: (e as Error).message });
+        return;
+      }
+      d.updateDraft('');
+      const released = att.detach(files.map((a) => a.key));
+      const ready = released.filter((a) => a.status === 'uploaded').map((a) => a.key);
+      if (ready.length > 0) {
+        api.detachAttachments(chatId, ready).catch((err: Error) => {
+          console.error('draft attachment release:', err.message);
+        });
+      }
     },
     /** Stop replaces Send while a turn runs and there is nothing to send. */
     showStop:

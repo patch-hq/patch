@@ -1,4 +1,5 @@
-// "Pick a time…": a typed `YYYY-MM-DD HH:mm` and the one button that snoozes to it.
+// "Pick a time…": a typed `YYYY-MM-DD HH:mm` and the one button that acts on it
+// (snooze, or schedule a send).
 
 import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
@@ -9,9 +10,11 @@ import { parseCustomSnooze } from '../lib/snooze';
 import { radii, space, textMin, typography, useTheme } from '../lib/theme';
 
 export function SnoozeCustomStep({
-  onSnooze,
+  onPick,
+  verb = 'Snooze',
 }: {
-  onSnooze: (until: number) => void;
+  onPick: (at: number) => void;
+  verb?: string;
 }): React.ReactElement {
   const colors = useTheme();
   const [value, setValue] = React.useState('');
@@ -24,7 +27,7 @@ export function SnoozeCustomStep({
 
   const submit = (): void => {
     try {
-      onSnooze(parseCustomSnooze(value));
+      onPick(parseCustomSnooze(value));
     } catch (e) {
       useUiStore
         .getState()
@@ -36,7 +39,7 @@ export function SnoozeCustomStep({
     <View style={{ gap: space.md }}>
       <TextInput
         testID="snooze-sheet-custom-input"
-        accessibilityLabel="Snooze until"
+        accessibilityLabel={`${verb} until`}
         placeholder="YYYY-MM-DD HH:mm"
         placeholderTextColor={colors.ink3}
         value={value}
@@ -74,7 +77,7 @@ export function SnoozeCustomStep({
         >
           <AlarmClock size={15} color={colors.paperRaised} />
           <Text style={{ ...typography.label, fontSize: textMin + 1, color: colors.paperRaised }}>
-            {at === null ? 'Snooze' : `Snooze until ${formatWakeAt(at)}`}
+            {at === null ? verb : `${verb} until ${formatWakeAt(at)}`}
           </Text>
         </Pressable>
       </View>

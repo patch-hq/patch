@@ -590,7 +590,9 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
       undefined,
       expect.any(Function),
       expect.anything(),
-      // An ordinary send is not a retry, so it carries no retryOfSeq.
+      // An ordinary send is not a retry, so it carries no retryOfSeq,
+      undefined,
+      // and does not wait for the running turn to end.
       undefined,
     );
     expect(wsMock.send).not.toHaveBeenCalledWith(

@@ -33,6 +33,8 @@ interface PendingInput {
   disabledTools?: string[];
   /** Fold this turn into the bubble whose original seq this is (spec/12 § Retry in place). */
   retryOfSeq?: number;
+  /** Hold the turn until the running one ends instead of taking it at the next tool boundary. */
+  afterTurn?: boolean;
   attempts: number;
   /** The link has been re-dialled once for this input (see onTimeout). */
   probed: boolean;
@@ -95,6 +97,7 @@ export class DeliveryTracker {
           ? { disabledTools: entry.disabledTools }
           : {}),
         ...(entry.retryOfSeq !== undefined ? { retryOfSeq: entry.retryOfSeq } : {}),
+        ...(entry.afterTurn ? { afterTurn: true } : {}),
       });
     } catch {
       // Not connected right now — held pending; onReconnect / the timer retries.
@@ -152,6 +155,7 @@ export class DeliveryTracker {
     send?: (event: WireEvent) => void,
     disabledTools?: string[],
     retryOfSeq?: number,
+    afterTurn?: boolean,
   ): void {
     const key = this.key(chatId, localId);
     if (this.pending.has(key)) return;
@@ -162,6 +166,7 @@ export class DeliveryTracker {
       attachments,
       ...(disabledTools && disabledTools.length > 0 ? { disabledTools } : {}),
       ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+      ...(afterTurn ? { afterTurn: true } : {}),
       attempts: 0,
       probed: false,
       timer: null,

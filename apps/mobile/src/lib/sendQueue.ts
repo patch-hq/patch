@@ -28,6 +28,7 @@ import { useChatStore } from '../stores/chatStore';
 import { useToolsStore } from '../stores/toolsStore';
 import { useUiStore } from '../stores/uiStore';
 import { deliveryTracker } from './deliveryTracker';
+import { promoteMessage } from './queuedActions';
 import { downscaleImage } from './imageResize';
 import { forgetTurn, rememberTurn, storedTurns } from './outbox';
 import { apiUrl } from '../config';
@@ -72,6 +73,8 @@ interface Outgoing {
   refs: AttachmentRef[] | null;
   /** Echoed but not yet cleared to deliver — a pre-send check is still running. */
   held: boolean;
+  afterTurn?: boolean;
+  interrupt?: boolean;
   /** Withdrawn by `cancelHeld`: an upload still running for it must not touch the chain. */
   cancelled: boolean;
 }
@@ -84,6 +87,16 @@ const failed = new Map<string, Outgoing>();
 let counter = 0;
 const key = (chatId: string, localId: string): string => `${chatId} ${localId}`;
 
+/** How a turn is sent beyond its text. */
+export interface SendOptions {
+  /** Echoed but not delivered until `releaseHeld` (a pre-send check is running), or withdrawn by `cancelHeld`. */
+  hold?: boolean;
+  /** Behind a running turn, wait for it to end instead of joining at the next tool boundary. */
+  afterTurn?: boolean;
+  /** Once delivered, interrupt the running turn so this one runs next. */
+  interrupt?: boolean;
+}
+
 /**
  * Send a turn into `chatId`: echo it now, upload `files` (if any), deliver it
  * once everything ahead of it in the chat has. Returns the turn's localId.
@@ -92,7 +105,7 @@ export function sendMessage(
   chatId: string,
   text: string,
   files: OutgoingFile[],
-  opts: { hold?: boolean } = {},
+  opts: SendOptions = {},
 ): string {
   counter += 1;
   const localId = `m-${Date.now()}-${counter}`;
@@ -109,7 +122,14 @@ export function sendMessage(
 export function restoreOutbox(): void {
   for (const t of storedTurns()) {
     if (chains.get(t.chatId)?.some((i) => i.localId === t.localId)) continue;
-    place(t.chatId, t.localId, t.text, t.files, {}, t.disabledTools);
+    place(
+      t.chatId,
+      t.localId,
+      t.text,
+      t.files,
+      { afterTurn: t.afterTurn, interrupt: t.interrupt },
+      t.disabledTools,
+    );
   }
 }
 
@@ -118,7 +138,7 @@ function place(
   localId: string,
   text: string,
   files: OutgoingFile[],
-  opts: { hold?: boolean },
+  opts: SendOptions,
   disabledTools?: string[],
 ): void {
   // Step 3 of 3 (spec/14 & spec/15 § Composer → Attachments) — every file
@@ -134,6 +154,8 @@ function place(
     disabledTools: disabledTools ?? useToolsStore.getState().disabledFor(chatId),
     refs: files.length === 0 ? [] : allResolved ? files.map((f) => f.ref!) : null,
     held: opts.hold === true,
+    afterTurn: opts.afterTurn,
+    interrupt: opts.interrupt,
     cancelled: false,
   };
   useChatStore.getState().appendLocalUserMessage(
@@ -168,6 +190,8 @@ function remember(item: Outgoing): void {
     // A promise cannot be stored; the file's ref or local copy is what a restart uses.
     files: item.files.map(({ refPromise: _p, ...f }) => f),
     disabledTools: item.disabledTools,
+    ...(item.afterTurn ? { afterTurn: true } : {}),
+    ...(item.interrupt ? { interrupt: true } : {}),
   });
 }
 
@@ -332,7 +356,9 @@ function drain(chatId: string): void {
       (e) => getWs().send(e),
       item.disabledTools,
       item.retryOfSeq,
+      item.afterTurn,
     );
+    if (item.interrupt) promoteMessage(item.chatId, item.localId);
   }
   if (chain.length === 0) chains.delete(chatId);
 }

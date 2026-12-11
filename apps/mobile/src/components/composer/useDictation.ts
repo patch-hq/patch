@@ -24,6 +24,7 @@ import { useDictationSessionStore } from '../../stores/dictationSessionStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useUiStore } from '../../stores/uiStore';
 import type { ComposerDraft } from './useComposerDraft';
+import type { SendFlags } from './useSendPipeline';
 
 export type MicState = 'idle' | 'recording' | 'transcribing';
 
@@ -34,7 +35,7 @@ export type MicState = 'idle' | 'recording' | 'transcribing';
  *
  * Tap toggles, hold talks. The hold commits on the raw touch end, never
  * `onPressOut`: React Native fires that on leaving the press rect too, so a few
- * px of finger drift used to commit the clip mid-word. The recording is
+ * px of finger drift would commit the clip mid-word. The recording is
  * published as a session (stores/dictationSessionStore) so the pill carries it
  * on after this composer has gone, and its words land in the draft they were
  * dictated into. Every no-text outcome names its cause; none is a silent no-op.
@@ -60,7 +61,7 @@ export function useDictation({
   /** The chat's title, shown on the session pill. */
   label: string;
   /** Sends the draft. The ref is read after awaits, so it always sees the latest render. */
-  submitRef: React.RefObject<(opts?: { dictated?: boolean }) => void>;
+  submitRef: React.RefObject<(flags?: SendFlags) => void>;
   dictationFactory?: typeof startDictation;
   dictationModeFactory?: typeof startDictationMode;
 }) {

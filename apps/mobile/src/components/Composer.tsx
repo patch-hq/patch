@@ -25,7 +25,7 @@ import { useChatSettings, type NewChatSetup } from './composer/useChatSettings';
 import { useComposerDraft, type ComposerEdit } from './composer/useComposerDraft';
 import { useDictation } from './composer/useDictation';
 import { useHostLink } from './composer/useHostLink';
-import { useSendPipeline } from './composer/useSendPipeline';
+import { useSendPipeline, type SendFlags } from './composer/useSendPipeline';
 import { useSlashMenu } from './composer/useSlashMenu';
 import { startDictation } from '../lib/dictation';
 import { startDictationMode } from '../lib/dictationMode';
@@ -110,7 +110,7 @@ export function Composer({
     model: row?.model,
     focusInput: () => inputRef.current?.focus(),
   });
-  const submitRef = React.useRef<(opts?: { dictated?: boolean }) => void>(() => {});
+  const submitRef = React.useRef<(flags?: SendFlags) => void>(() => {});
   const dictation = useDictation({
     chatId,
     dictationChatId,

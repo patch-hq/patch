@@ -2,6 +2,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, Text } from 'react-native';
 import { Send, Square } from 'lucide-react-native';
 import { radii, typography, useTheme } from '../../lib/theme';
+import { SendMenu } from './SendMenu';
 import { SEND_SIZE } from './metrics';
 import type { ComposerEdit } from './useComposerDraft';
 import type { SendPipeline } from './useSendPipeline';
@@ -15,6 +16,7 @@ export function SendButton({
   edit: ComposerEdit | undefined;
 }): React.ReactElement {
   const colors = useTheme();
+  const [menuOpen, setMenuOpen] = React.useState(false);
   const circle = {
     width: SEND_SIZE,
     height: SEND_SIZE,
@@ -66,25 +68,36 @@ export function SendButton({
     );
   }
   return (
-    <Pressable
-      onPress={send.submit}
-      disabled={send.sendDisabled}
-      style={({ pressed }) => ({
-        ...circle,
-        backgroundColor: send.looksInactive
-          ? colors.divider
-          : pressed
-            ? colors.leafSoft
-            : colors.leaf,
-      })}
-      accessibilityRole="button"
-      accessibilityLabel={send.sendLabel()}
-    >
-      {send.busy ? (
-        <ActivityIndicator size="small" color={colors.onAccent} />
-      ) : (
-        <Send size={18} color={colors.onAccent} />
-      )}
-    </Pressable>
+    <>
+      <Pressable
+        onPress={send.submit}
+        onLongPress={send.menu ? () => setMenuOpen(true) : undefined}
+        disabled={send.sendDisabled}
+        style={({ pressed }) => ({
+          ...circle,
+          backgroundColor: send.looksInactive
+            ? colors.divider
+            : pressed
+              ? colors.leafSoft
+              : colors.leaf,
+        })}
+        accessibilityRole="button"
+        accessibilityLabel={send.sendLabel()}
+      >
+        {send.busy ? (
+          <ActivityIndicator size="small" color={colors.onAccent} />
+        ) : (
+          <Send size={18} color={colors.onAccent} />
+        )}
+      </Pressable>
+      {send.menu ? (
+        <SendMenu
+          visible={menuOpen}
+          menu={send.menu}
+          send={send}
+          onDismiss={() => setMenuOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }
