@@ -23,7 +23,7 @@ import { ExperimentalPage } from './ExperimentalSection';
 import type { ExperimentalFeatureKey } from '@patch/wire';
 import { AgentIdentityPage } from './AgentIdentitySection';
 
-export type SettingsGroup = 'Setup' | 'Agents' | 'Voice' | 'Advanced' | 'App';
+type SettingsGroup = 'Setup' | 'Agents' | 'Voice' | 'Advanced' | 'App';
 
 /** The groups, in the order the list shows them. */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
@@ -34,7 +34,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   'App',
 ];
 
-export interface SettingsPageEntry {
+interface SettingsPageEntry {
   id: string;
   title: string;
   group: SettingsGroup;
@@ -200,7 +200,7 @@ export function settingsPage(id: string): SettingsPageEntry | null {
 }
 
 /** Pages that only exist while their switch in Settings → Experimental features is on. */
-export const EXPERIMENTAL_PAGE_KEYS: Readonly<Record<string, ExperimentalFeatureKey>> = {
+const EXPERIMENTAL_PAGE_KEYS: Readonly<Record<string, ExperimentalFeatureKey>> = {
   manager: 'experimentalManager',
   voice: 'experimentalCalls',
   computer: 'experimentalComputerUse',

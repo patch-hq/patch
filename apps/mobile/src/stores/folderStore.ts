@@ -11,7 +11,7 @@
 import { create } from 'zustand';
 
 /** One host's published registry (spec/04 § Folders). */
-export interface HostFolders {
+interface HostFolders {
   hostId: string;
   roots: string[];
   recent: string[];

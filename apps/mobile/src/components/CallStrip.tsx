@@ -46,7 +46,7 @@ import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 import { errorCopy } from '@patch/wire';
 
 /** What a direct call's line is doing, when it is not just listening. */
-export function directLine(status: DirectCallStatus, now: number): string {
+function directLine(status: DirectCallStatus, now: number): string {
   if (status.line === 'speaking') return 'Speaking';
   if (status.line === 'sending') return 'Thinking';
   if (status.line === 'working') return agentWorkingLabel(now - (status.workingSince ?? now));
@@ -180,7 +180,14 @@ export function CallStrip(): React.ReactElement | null {
           {failed || mode !== 'call' ? (
             <Text
               testID="call-phase"
-              style={{ color: fixed.stripAccent, fontFamily: fonts.bodyMedium, fontSize: 14 }}
+              numberOfLines={1}
+              style={{
+                flexShrink: 3,
+                minWidth: 0,
+                color: fixed.stripAccent,
+                fontFamily: fonts.bodyMedium,
+                fontSize: 14,
+              }}
             >
               {headLabel}
             </Text>
@@ -195,7 +202,9 @@ export function CallStrip(): React.ReactElement | null {
           {connectedAt !== null && !failed ? (
             <Text
               testID="call-timer"
+              numberOfLines={1}
               style={{
+                flexShrink: 0,
                 color: fixed.stripOn,
                 fontSize: 15,
                 fontVariant: ['tabular-nums'],
@@ -214,7 +223,11 @@ export function CallStrip(): React.ReactElement | null {
             </Text>
           ) : null}
           {paused ? (
-            <Text testID="call-paused" style={{ color: fixed.stripText, fontSize: 14 }}>
+            <Text
+              testID="call-paused"
+              numberOfLines={1}
+              style={{ flexShrink: 0, color: fixed.stripText, fontSize: 14 }}
+            >
               {pauseReason === 'held' ? 'On hold' : 'Paused'}
             </Text>
           ) : reconnecting ? (
@@ -224,18 +237,45 @@ export function CallStrip(): React.ReactElement | null {
           ) : direct && direct.status.line !== 'listening' && direct.status.line !== 'hearing' ? (
             <Text
               testID="call-direct-status"
-              style={{ flex: 1, color: fixed.stripText, fontSize: 15 }}
+              numberOfLines={1}
+              style={{
+                flexGrow: 1,
+                flexShrink: 1,
+                minWidth: 0,
+                color: fixed.stripText,
+                fontSize: 15,
+              }}
             >
               {directLine(direct.status, now)}
             </Text>
           ) : phase === 'thinking' && !failed ? (
-            <Text testID="call-working" style={{ flex: 1, color: fixed.stripText, fontSize: 15 }}>
+            <Text
+              testID="call-working"
+              numberOfLines={1}
+              style={{
+                flexGrow: 1,
+                flexShrink: 1,
+                minWidth: 0,
+                color: fixed.stripText,
+                fontSize: 15,
+              }}
+            >
               Agent working
             </Text>
           ) : failed ? (
             <View style={{ flex: 1 }} />
           ) : mode === 'hands-free' && phase === 'transcribing' ? (
-            <Text testID="call-hearing" style={{ flex: 1, color: fixed.stripAccent, fontSize: 15 }}>
+            <Text
+              testID="call-hearing"
+              numberOfLines={1}
+              style={{
+                flexGrow: 1,
+                flexShrink: 1,
+                minWidth: 0,
+                color: fixed.stripAccent,
+                fontSize: 15,
+              }}
+            >
               {callPhaseLabel('transcribing')}
             </Text>
           ) : (
@@ -245,7 +285,7 @@ export function CallStrip(): React.ReactElement | null {
             <View
               testID="call-follow-up"
               accessibilityLabel={`Reply without saying ${addressWord ?? 'the address word'}: ${followUpLeft} seconds left`}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+              style={{ flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4 }}
             >
               <Timer size={15} color={fixed.stripAccent} />
               <Text
@@ -452,7 +492,13 @@ export function CallStrip(): React.ReactElement | null {
           {cost !== null ? (
             <Text
               testID="call-cost"
-              style={{ color: fixed.stripText, fontSize: textMin, fontVariant: ['tabular-nums'] }}
+              numberOfLines={1}
+              style={{
+                flexShrink: 0,
+                color: fixed.stripText,
+                fontSize: textMin,
+                fontVariant: ['tabular-nums'],
+              }}
             >
               {formatCallCost(cost)}
             </Text>
@@ -460,12 +506,20 @@ export function CallStrip(): React.ReactElement | null {
         </View>
       ) : null}
       {failed ? (
-        <Text testID="call-error" style={{ color: fixed.stripOn, fontSize: textMin }}>
+        <Text
+          testID="call-error"
+          numberOfLines={3}
+          style={{ color: fixed.stripOn, fontSize: textMin }}
+        >
           {error}
         </Text>
       ) : null}
       {warning !== null && !failed ? (
-        <Text testID="call-cost-warning" style={{ color: fixed.stripText, fontSize: textMin }}>
+        <Text
+          testID="call-cost-warning"
+          numberOfLines={2}
+          style={{ color: fixed.stripText, fontSize: textMin }}
+        >
           {costWarningText(warning)}
         </Text>
       ) : null}
@@ -478,6 +532,7 @@ export function CallStrip(): React.ReactElement | null {
                 ? 'call-unaddressed'
                 : 'call-hint'
           }
+          numberOfLines={2}
           style={{
             color: directFailure !== null ? fixed.stripOn : fixed.stripText,
             fontSize: textMin,

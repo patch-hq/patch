@@ -19,7 +19,7 @@ interface DrawerState {
   setOpen(open: boolean): void;
 }
 
-export const useNotificationsDrawerStore = create<DrawerState>((set) => ({
+const useNotificationsDrawerStore = create<DrawerState>((set) => ({
   open: false,
   setOpen: (open) => set({ open }),
 }));

@@ -8,7 +8,7 @@ import { create } from 'zustand';
 import { useExperimental } from './settingsStore';
 import { api, type BatchCheckInChoice, type BatchRecord, type BatchResponse } from '../api/rest';
 
-export type BatchMode = 'regular' | 'batch';
+type BatchMode = 'regular' | 'batch';
 
 interface BatchState {
   mode: BatchMode;

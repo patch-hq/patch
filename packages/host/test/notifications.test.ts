@@ -152,7 +152,7 @@ describe('UDS /internal/notify', () => {
     }
   });
 
-  it('an urgent notify ends the snooze, and says the chat is no longer snoozed', async () => {
+  it('an urgent notify shows a snoozed chat as needing the user and keeps the snooze', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, Date.now() + 3_600_000);
@@ -172,8 +172,13 @@ describe('UDS /internal/notify', () => {
         payload: { message: 'disk full', priority: 'urgent', callerChatId: chatId },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ ok: true });
-      expect(daemon.chatState.get(chatId)?.snoozedUntil).toBeNull();
+      expect(res.json()).toMatchObject({ ok: true, snoozed: true });
+      expect(daemon.chatState.get(chatId)?.snoozedUntil).not.toBeNull();
+      expect(daemon.chatState.get(chatId)?.declaredStatus).toMatchObject({
+        kind: 'report',
+        text: 'disk full',
+      });
+      expect(daemon.stateEvent.build(chatId)?.snoozeShown).toBe(true);
       expect(upstream.some((e) => e.type === 'notify' && e.chatId === chatId)).toBe(true);
     } finally {
       await app.close();

@@ -2363,6 +2363,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   // Before anything starts: a settings file that would override the account refuses the run.
   const settings = sdkFlagSettings(opts);
   const durable = opts.durableTurn ? new DurableTurn(opts.durableTurn) : undefined;
+  await durable?.awaitPreviousRunnerGone();
   const sup = mcpServers === undefined ? undefined : new McpSupervisor({});
   let claudeExit: ProcessExit | undefined;
   // The chat's mode can change while this process is running (the composer's

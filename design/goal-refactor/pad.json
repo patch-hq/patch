@@ -1,0 +1,64 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Desktop \u00b7 now",
+   "path": "index.html"
+  },
+  {
+   "id": "proposed",
+   "name": "Desktop \u00b7 proposed",
+   "path": "proposed.html"
+  },
+  {
+   "id": "proposed-open",
+   "name": "Desktop \u00b7 proposed, goal opened",
+   "path": "proposed-open.html"
+  },
+  {
+   "id": "editor",
+   "name": "Goal editor \u00b7 advanced: goals in order, each with its own checklist",
+   "path": "editor.html"
+  },
+  {
+   "id": "setting-now",
+   "name": "Goal setting \u00b7 the screens now (real captures)",
+   "path": "setting-now.html"
+  },
+  {
+   "id": "slash-goal",
+   "name": "Goal editor \u00b7 simple: /goal confirm on send",
+   "path": "slash-goal.html"
+  },
+  {
+   "id": "snooze",
+   "name": "Goal setting \u00b7 snooze until done, simple",
+   "path": "snooze.html"
+  },
+  {
+   "id": "job",
+   "name": "Goal setting \u00b7 job editor, simple inline",
+   "path": "job.html#goal"
+  },
+  {
+   "id": "phone",
+   "name": "Phone \u00b7 proposed",
+   "path": "phone.html"
+  },
+  {
+   "id": "phone-open",
+   "name": "Phone \u00b7 proposed, goal opened",
+   "path": "phone-open.html"
+  },
+  {
+   "id": "phone-editor",
+   "name": "Phone \u00b7 goal editor, simple",
+   "path": "phone-editor.html"
+  },
+  {
+   "id": "phone-editor-adv",
+   "name": "Phone \u00b7 goal editor, advanced",
+   "path": "phone-editor-adv.html"
+  }
+ ]
+}

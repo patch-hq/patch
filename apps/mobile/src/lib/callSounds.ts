@@ -27,9 +27,9 @@ export type CallSoundName =
   | 'switched'
   | 'failed';
 
-export type LoopingSound = 'connecting' | 'reconnecting' | 'agent-calling' | 'agent-working';
+type LoopingSound = 'connecting' | 'reconnecting' | 'agent-calling' | 'agent-working';
 /** A one-off sound: any call sound that does not loop. */
-export type CallCue = Exclude<CallSoundName, LoopingSound>;
+type CallCue = Exclude<CallSoundName, LoopingSound>;
 
 interface PatchCallSoundsNative {
   preload(name: string, uri: string, loop: boolean): Promise<void>;

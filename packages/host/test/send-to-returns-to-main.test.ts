@@ -1,7 +1,7 @@
-// An agent's `patch_send_to` landing in a chat that is out of the main list —
-// hidden, snoozed or archived — brings it back to the main list (spec/04 §
-// Hidden, § Snooze, § Lifecycle). Host sends that are not an agent writing
-// (a self-wake, a job tick) leave it where it was.
+// An agent's `patch_send_to` landing in a hidden or archived chat brings it
+// back to the main list (spec/04 § Hidden, § Lifecycle); a snoozed chat runs it
+// in the background and stays snoozed (§ Snooze). Host sends that are not an
+// agent writing (a self-wake, a job tick) leave it where it was.
 
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
@@ -59,7 +59,7 @@ describe('patch_send_to returns a chat to the main view', () => {
     expect(metaStore.read(chatId)?.hidden).toBe(true);
   });
 
-  it('ends a snooze', async () => {
+  it('leaves a snooze alone: another agent writing is not the user', async () => {
     const { daemon, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, NOW + 3_600_000);
@@ -71,8 +71,8 @@ describe('patch_send_to returns a chat to the main view', () => {
       fromAgent: true,
     });
     await tick();
-    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBeNull();
-    expect(metaStore.read(chatId)?.snoozedUntil).toBeNull();
+    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(NOW + 3_600_000);
+    expect(metaStore.read(chatId)?.snoozedUntil).toBe(NOW + 3_600_000);
     daemon.shutdown();
   });
 

@@ -21,7 +21,7 @@ interface Pending {
 }
 
 /** Where the Manager works when no folder is set (spec/06 § Where special threads run). */
-export const DEFAULT_MANAGER_FOLDER_LABEL = '~/.patch/threads/manager';
+const DEFAULT_MANAGER_FOLDER_LABEL = '~/.patch/threads/manager';
 
 export function ManagerHomeSection({ folder }: { folder: string }): React.ReactElement {
   const hosts = usePresenceStore((s) => s.hosts);

@@ -119,9 +119,9 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       chatOrRefuse(callerChatId);
       // A notification takes its chat out of Archived only; Hidden is the user's call.
       daemon.lifecycle.unarchiveForNotify(callerChatId);
-      // Urgent means the user must see this now, so it ends the snooze.
+      // Urgent means the user must see this now: a snoozed chat shows as needing them and keeps its snooze.
       if (priority === 'urgent' && isSnoozedNow(daemon.chatState.get(callerChatId))) {
-        await daemon.snooze.set(callerChatId, null, { byAgent: true });
+        await daemon.lifecycle.declareStatus(callerChatId, 'report', message);
       }
       emitWire({
         type: 'notify',

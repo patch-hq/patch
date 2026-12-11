@@ -53,7 +53,7 @@ export function closeTaskSheet(): void {
 }
 
 /** Which open task a chat is filed under, if any. */
-export function taskOfChat(
+function taskOfChat(
   tasks: readonly { id: string; chatIds: readonly string[] }[],
   chatId: string,
 ): string | null {

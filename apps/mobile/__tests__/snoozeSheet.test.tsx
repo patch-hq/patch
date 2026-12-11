@@ -178,13 +178,9 @@ describe('the Snooze sheet', () => {
     expect(toast?.detail).toBeUndefined();
   });
 
-  it.each([
-    ['a goal', { goal: 'ship it' }],
-    ['agents running', { runningAgents: 1, backgroundTasks: 1 }],
-    ['a turn running', { chatStatus: { state: 'running' as const, since: 0 } }],
-  ])('Until done on a chat with %s snoozes at once with the sentinel', (_n, over) => {
+  it('Until done on a chat with a goal snoozes at once with the sentinel', () => {
     seedThree();
-    useChatStore.getState().hydrate([row('a', { name: 'Billing', ...over })]);
+    useChatStore.getState().hydrate([row('a', { name: 'Billing', goal: 'ship it' })]);
     const r = open({ kind: 'chat', chatId: 'a' });
     press(r, 'snooze-sheet-preset-until-done');
     expect(snoozeChatSpy).toHaveBeenCalledWith(
@@ -194,6 +190,19 @@ describe('the Snooze sheet', () => {
       false,
     );
     expect(draftGoalSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['agents running', { runningAgents: 1, backgroundTasks: 1 }],
+    ['a turn running', { chatStatus: { state: 'running' as const, since: 0 } }],
+  ])('Until done on a chat with %s and no goal opens the goal step', (_n, over) => {
+    draftGoalSpy.mockReturnValue(new Promise(() => {}));
+    seedThree();
+    useChatStore.getState().hydrate([row('a', { name: 'Billing', ...over })]);
+    const r = open({ kind: 'chat', chatId: 'a' });
+    press(r, 'snooze-sheet-preset-until-done');
+    expect(textOf(findHost(r.root, byTestId('snooze-sheet-title')))).toBe('Set goal to snooze');
+    expect(snoozeChatSpy).not.toHaveBeenCalled();
   });
 
   it('Until done on an idle chat with no goal opens the goal step: drafting, edit, goal set, then snoozed', async () => {

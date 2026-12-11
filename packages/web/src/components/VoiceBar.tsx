@@ -26,6 +26,7 @@ import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Ear, MicOff, MessageSquare, Pause, PhoneOff, Play, Timer } from 'lucide-react';
 import { callElapsedMs, formatCallCost, formatUsd, type AudioSessionMode } from '@patch/wire/audio';
+import { handsFreeHintText } from '@patch/wire/call-line';
 import { useVoiceStore, type CostWarning } from '../stores/voiceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
@@ -92,7 +93,7 @@ export function VoiceBar(): JSX.Element | null {
   const { state } = describeLine({ ...call, followUp: followUpLeft > 0 }, '', word);
   // Same rows as the phone's call strip: status row, then one quiet note line.
   // A direct call's failed engine is named there, and the call stays open.
-  const note = direct?.status.failure ?? callNote(call, state, word);
+  const note = direct?.status.failure ?? callNote(call, state, addressWord);
   const warning = call.costWarning === null ? null : costWarningText(call.costWarning);
 
   return (
@@ -276,14 +277,14 @@ function ConnectingLabel({ word }: { word: 'Connecting' | 'Lost contact' }): JSX
 function callNote(
   call: { mode: AudioSessionMode; phase: string; transcript: string; unaddressed: string | null },
   state: Line['state'],
-  word: string,
+  addressWord: string,
 ): string | null {
   if (state === 'connecting' || state === 'reconnecting' || state === 'paused') return null;
   if (call.unaddressed !== null) {
     return `Heard “${call.unaddressed}” — not addressed, so not sent`;
   }
   if (call.mode === 'hands-free') {
-    return `Start with “${word}”`;
+    return handsFreeHintText(addressWord);
   }
   return null;
 }

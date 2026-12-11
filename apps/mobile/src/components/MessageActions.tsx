@@ -66,7 +66,7 @@ export const COPIED_TOAST_MS = 1500;
  * `canSideThread` restriction — a tool-call/task-notification row has no
  * persisted seq a side thread could fork from, and nor does a row still in
  * flight). */
-export interface SideThreadOrigin {
+interface SideThreadOrigin {
   chatId: string;
   seq: number;
 }

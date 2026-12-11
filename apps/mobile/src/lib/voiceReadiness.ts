@@ -38,7 +38,7 @@ export function voiceGap(feature: VoiceFeature, hostId?: string): VoiceGap | nul
 }
 
 /** The invitation: what is missing, and a button that opens the fix. */
-export function inviteSetup(gap: VoiceGap): void {
+function inviteSetup(gap: VoiceGap): void {
   const fix = gap.fix;
   useUiStore
     .getState()
@@ -60,7 +60,7 @@ export function ensureVoiceReady(feature: VoiceFeature, hostId?: string): boolea
 }
 
 /** The engine this phone dictates on: its own choice, else the phone's. */
-export function ownDictationEngine(): DictationEngine | null {
+function ownDictationEngine(): DictationEngine | null {
   const config = voiceConfigOrNull();
   if (config === null) return null;
   const settings = useSettingsStore.getState().data;

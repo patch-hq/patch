@@ -64,7 +64,7 @@ import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
 
 /** The route of a chat's full-screen Tools page. */
-export function chatToolsRoute(chatId: string): `/chats/${string}/tools` {
+function chatToolsRoute(chatId: string): `/chats/${string}/tools` {
   return `/chats/${chatId}/tools`;
 }
 

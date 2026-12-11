@@ -1,5 +1,5 @@
 /** A whole tool result left in the blob store, as replay sends it. */
-export interface ToolBlobRef {
+interface ToolBlobRef {
   $blob: string;
   bytes: number;
   preview: string;

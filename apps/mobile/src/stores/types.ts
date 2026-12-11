@@ -322,7 +322,7 @@ export function deriveBadge(row: ChatRow): DisplayBadge {
 }
 
 /** The chat's status as the server sent it, or undefined before its first word. */
-export function statusOf(row: { chatStatus?: { state: string } } | undefined): string | undefined {
+function statusOf(row: { chatStatus?: { state: string } } | undefined): string | undefined {
   return row?.chatStatus?.state;
 }
 

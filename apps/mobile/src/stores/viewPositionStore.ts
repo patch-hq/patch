@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import type { ViewPage } from '@patch/wire';
 
-export interface RemotePosition {
+interface RemotePosition {
   page: ViewPage;
   id?: string;
   seq?: number;
@@ -17,7 +17,7 @@ export interface RemotePosition {
   snapshot: boolean;
 }
 
-export type IncomingPosition = Omit<RemotePosition, 'snapshot'>;
+type IncomingPosition = Omit<RemotePosition, 'snapshot'>;
 
 interface ViewPositionState {
   remote: RemotePosition | null;

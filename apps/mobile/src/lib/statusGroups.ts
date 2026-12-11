@@ -15,7 +15,7 @@ export const SIDEBAR_GROUPINGS: ReadonlyArray<{ value: SidebarGrouping; label: s
 
 export const DEFAULT_SIDEBAR_GROUPING: SidebarGrouping = 'project';
 
-export interface StatusGroup {
+interface StatusGroup {
   key: string;
   label: string;
   rows: ChatRow[];

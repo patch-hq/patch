@@ -103,6 +103,7 @@ describe('voice bar', () => {
     render(<VoiceBar />);
     expect(state()).toBe('waiting');
     expect(note()).toBe('Start with “jarvis”');
+    expect(note()).not.toContain('30');
   });
 
   it('a call at rest shows a live waveform, not the word Listening, and never asks for an address word', () => {

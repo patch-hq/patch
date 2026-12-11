@@ -1,7 +1,7 @@
 // Where dictated words land in the draft: at the caret, not the end, and the
 // caret moves to just after them so the user keeps their place.
 
-export interface DictationInsert {
+interface DictationInsert {
   text: string;
   /** Caret position after the inserted words. */
   caret: number;

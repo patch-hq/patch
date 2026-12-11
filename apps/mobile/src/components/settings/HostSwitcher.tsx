@@ -42,7 +42,7 @@ export function sortedHosts(hosts: Record<string, HostPresence>): HostPresence[]
  * first online host that has reported; else the first that has reported; else the first registered.
  * Null only with no hosts at all.
  */
-export function resolveSettingsHost(
+function resolveSettingsHost(
   hosts: Record<string, HostPresence>,
   chosen: string | null,
 ): HostPresence | null {

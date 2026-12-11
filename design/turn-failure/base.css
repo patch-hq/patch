@@ -1,0 +1,18 @@
+*{box-sizing:border-box}
+body{margin:0;background:#faf8f3;color:#2b2925;font:15px/1.6 -apple-system,system-ui,sans-serif}
+.chat{max-width:700px;margin:0 auto;padding:28px 20px}
+.reply p{margin:0 0 12px}
+.user{display:flex;justify-content:flex-end;margin:20px 0 8px}
+.bubble{background:#e7f0dd;border-radius:14px;padding:8px 14px}
+.fail{margin:10px 0 18px;padding:10px 14px;border:1px solid #e3b8ae;background:#fbefeb;border-radius:10px}
+.fail .row{display:flex;align-items:center;gap:10px}
+.fail .head{color:#a8382a;font-weight:600;flex:1}
+.fail .sub{color:#6b6457;font-size:14px;margin-top:2px}
+.btn{font:inherit;font-size:14px;border:1px solid #d9a89c;background:#fff;color:#a8382a;border-radius:7px;padding:3px 10px;cursor:pointer}
+details{margin-top:6px}
+summary{cursor:pointer;color:#8a8273;font-size:14px}
+pre{margin:6px 0 0;padding:8px 10px;background:#f4f2eb;border-radius:6px;font:12.5px/1.5 ui-monospace,Menlo,monospace;color:#6b6457;white-space:pre-wrap}
+.quiet{color:#8a8273;font-size:14px;text-align:center;margin:14px 0}
+.past{color:#8a8273;font-size:14px;margin:4px 0 12px;display:flex;justify-content:flex-end;gap:8px;align-items:center}
+.past b{color:#a8382a;font-weight:500}
+.pager{color:#b0a898;font-size:13px}

@@ -61,8 +61,6 @@ export const UserEnvState = z.discriminatedUnion('state', [
     .object({
       state: z.literal('resolved'),
       at: z.number().int().nonnegative(),
-      /** Set when the latest refresh failed and the earlier value is still in use. */
-      refreshError: z.string().min(1).optional(),
     })
     .strict(),
   z.object({ state: z.literal('unresolved'), reason: z.string().min(1) }).strict(),
@@ -159,11 +157,9 @@ export function stuckHostReports<R extends HostReport>(
   );
 }
 
-/** What is wrong with the host's PATH, or undefined when it is fine. */
+/** What is wrong with the host's PATH, or undefined when it is fine. A failed refresh is not: the last PATH still works. */
 export function describeUserEnv(env: UserEnvState | undefined): string | undefined {
-  if (!env || env.state === 'resolving') return undefined;
-  if (env.state === 'unresolved') return `couldn’t read your shell’s PATH: ${env.reason}`;
-  return env.refreshError ? `couldn’t refresh your shell’s PATH: ${env.refreshError}` : undefined;
+  return env?.state === 'unresolved' ? `couldn’t read your shell’s PATH: ${env.reason}` : undefined;
 }
 
 /** What is wrong with the sandbox, or undefined when it works. */

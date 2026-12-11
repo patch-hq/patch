@@ -16,7 +16,7 @@
 
 export type ToolCategory = 'native' | 'patch';
 
-export interface ToolCatalogEntry {
+interface ToolCatalogEntry {
   /** Identifier the host gates on (SDK `disallowedTools`). Native tools use
    *  the bare name (`Bash`); Patch MCP tools use the `mcp__patch__…` id. */
   name: string;

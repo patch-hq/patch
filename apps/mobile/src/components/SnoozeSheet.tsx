@@ -23,7 +23,7 @@ import { SnoozeCustomStep } from './SnoozeCustomStep';
 import { SnoozeGoalStep } from './SnoozeGoalStep';
 import { SnoozeList } from './SnoozeList';
 
-export type SnoozeSheetTarget =
+type SnoozeSheetTarget =
   | { kind: 'chat'; chatId: string }
   | { kind: 'project'; folder: string; name: string };
 

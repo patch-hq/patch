@@ -848,5 +848,7 @@ describe('a silent microphone', () => {
     expect(useVoiceStore.getState().callError).toBeNull();
     expect(useVoiceStore.getState().activeSession).not.toBeNull();
     expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
+    // A notice about the mic, never titled as the call having failed.
+    expect(useUiStore.getState().errors.map((e) => e.message)).not.toContain('Call failed');
   });
 });

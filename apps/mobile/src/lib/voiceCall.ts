@@ -97,7 +97,7 @@ import { useChatStore } from '../stores/chatStore';
 import { deriveChatTitle } from './labels';
 import { errorCopy } from '@patch/wire';
 
-export class VoiceAudioConnectError extends Error {
+class VoiceAudioConnectError extends Error {
   override readonly name = 'VoiceAudioConnectError';
   override readonly cause?: Error;
   constructor(message: string, cause?: Error) {
@@ -665,7 +665,7 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
             ask: () => ensurePermission('microphone'),
           })
             .then((t) =>
-              useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: t }),
+              useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: t }),
             )
             .catch((e: unknown) =>
               useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: String(e) }),

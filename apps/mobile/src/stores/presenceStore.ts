@@ -41,7 +41,7 @@ export type DaemonPresence = 'unknown' | 'online' | 'offline';
 export type HostAccount = Omit<HostAccountEvent, 'type'> & { seq: number };
 
 /** Why the last WebSocket closed — a diagnostics input (spec/12 § Connection diagnostics screen). */
-export interface WsCloseInfo {
+interface WsCloseInfo {
   code: number;
   reason: string;
   at: number;
@@ -75,20 +75,6 @@ export function hostNameOf(
   hostId: string,
 ): string {
   return p?.host?.hostName ?? p?.registeredName ?? hostId;
-}
-
-/**
- * One backend's credential state on one host, or `null` when that host has not
- * reported it yet. The ONLY way to ask "is Claude connected?" — the question is
- * meaningless without naming a host, so the answer always takes one.
- */
-export function hostAccount(
-  hosts: Record<string, HostPresence>,
-  hostId: string | null,
-  backendId: string,
-): HostAccount | null {
-  if (hostId === null || hostId === '') return null;
-  return hosts[hostId]?.accounts[backendId] ?? null;
 }
 
 /**

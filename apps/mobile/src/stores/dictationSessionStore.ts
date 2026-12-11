@@ -24,9 +24,9 @@ export interface DictationTarget {
   label: string;
 }
 
-export type DictationPhase = 'listening' | 'transcribing' | 'error';
+type DictationPhase = 'listening' | 'transcribing' | 'error';
 
-export interface DictationControls {
+interface DictationControls {
   /** End the recording and keep the words (they land in the target). */
   stop(): void;
   /** Throw the dictation away. */
@@ -35,7 +35,7 @@ export interface DictationControls {
   retry?(): void;
 }
 
-export interface DictationSession {
+interface DictationSession {
   token: number;
   target: DictationTarget;
   phase: DictationPhase;

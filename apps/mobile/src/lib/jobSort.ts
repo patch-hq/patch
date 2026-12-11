@@ -12,8 +12,6 @@ export const JOB_SORTS: ReadonlyArray<{ value: JobSort; label: string }> = [
   { value: 'last-edited', label: 'Last edited' },
 ];
 
-export const DEFAULT_JOB_SORT: JobSort = 'last-fired';
-
 /** The only fields the ordering looks at — anything Job-shaped will do. */
 export interface SortableJob {
   name: string;

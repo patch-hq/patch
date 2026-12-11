@@ -3,7 +3,7 @@
 // helper text (never bare, parenthesised, or bracketed). Centralised here so
 // the copy is a single source of truth and its plainness is unit-testable.
 
-export interface EmptyStateCopy {
+interface EmptyStateCopy {
   title: string;
   body: string;
 }

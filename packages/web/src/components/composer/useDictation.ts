@@ -168,14 +168,22 @@ export function useDictation({
           if (sessionTokenRef.current !== null)
             useDictationSessionStore.getState().setPartial(sessionTokenRef.current, text);
         },
+        // Live words are optional beside a recording (spec/07 § Dictation into
+        // the composer): only a streaming engine, whose stream is the
+        // transcript, says that it failed.
         onPreviewError: (message: string) => {
-          pushError(errorCopy.title('liveTranscriptOff'), { detail: message });
+          if (streamingEngine(engine))
+            pushError(errorCopy.failed('dictation'), { detail: message });
+          else console.error(`[patch-voice] no live words: ${message}`);
         },
       });
       rec.onPcm((pcm) => previewRef.current?.push(pcm));
     } catch (e) {
       previewRef.current = null;
-      pushError(errorCopy.title('liveTranscriptOff'), { detail: (e as Error).message });
+      const engine = ownDictationEngine(usePreferencesStore.getState().preferences);
+      if (streamingEngine(engine))
+        pushError(errorCopy.failed('dictation'), { detail: (e as Error).message });
+      else console.error(`[patch-voice] no live words: ${(e as Error).message}`);
     }
   }
 
@@ -230,11 +238,7 @@ export function useDictation({
     recordingRef.current = null;
     recGenRef.current++; // invalidate any still-in-flight prepare
     const computerEngine = ownDictationEngine(usePreferencesStore.getState().preferences);
-    const streaming =
-      computerEngine === 'deepgram' ||
-      computerEngine === 'elevenlabs' ||
-      computerEngine === 'host' ||
-      computerEngine === 'local';
+    const streaming = streamingEngine(computerEngine);
     const livePreview = streaming ? previewRef.current : null;
     if (livePreview) previewRef.current = null;
     else stopPreview();
@@ -526,4 +530,11 @@ export function useDictation({
     escape,
     keepDictating: startDictMode,
   };
+}
+
+/** The engines whose live stream is the transcript (spec/07 § Dictation engines). */
+function streamingEngine(engine: string): boolean {
+  return (
+    engine === 'deepgram' || engine === 'elevenlabs' || engine === 'host' || engine === 'local'
+  );
 }

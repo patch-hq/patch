@@ -24,7 +24,14 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
 
 import { createRealSdkBackend, setLiveRunPermissionMode } from '../src/sdkBackend.js';
 
-beforeEach(() => setPermissionMode.mockClear());
+beforeEach(() => {
+  // mockReset drops any unconsumed mockRejectedValueOnce; capturedOptions would
+  // otherwise still hold the previous test's canUseTool and satisfy waitFor
+  // before this test's run has started.
+  setPermissionMode.mockReset();
+  setPermissionMode.mockResolvedValue(undefined);
+  capturedOptions = {};
+});
 
 describe('setLiveRunPermissionMode', () => {
   it('does nothing when the chat has no turn running', async () => {

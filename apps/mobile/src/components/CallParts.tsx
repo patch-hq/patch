@@ -4,7 +4,6 @@
 
 import React from 'react';
 import { Animated, Easing, Text } from 'react-native';
-import type { ThemeColors } from '../lib/theme';
 import { fonts } from '../lib/theme';
 
 /** Re-renders every `intervalMs` while `active`, returning the current time. */
@@ -37,22 +36,15 @@ export function ConnectingLabel({
     return () => clearInterval(t);
   }, []);
   return (
-    <Text testID="call-connecting" style={{ color, fontFamily: fonts.bodyMedium, fontSize: 15 }}>
+    <Text
+      testID="call-connecting"
+      numberOfLines={1}
+      style={{ flexShrink: 0, color, fontFamily: fonts.bodyMedium, fontSize: 15 }}
+    >
       {word}
       {word === 'Connecting' ? '.'.repeat(dots) : ''}
     </Text>
   );
-}
-
-/** What colour the status dot takes — the state at a glance. */
-export function callDotColor(
-  colors: ThemeColors,
-  s: { connecting: boolean; error: boolean; muted: boolean; phase: string },
-): string {
-  if (s.error) return colors.red;
-  if (s.connecting || s.muted) return colors.ink3;
-  if (s.phase === 'thinking') return colors.amber;
-  return colors.leaf;
 }
 
 /** A dot that pulses while the mic is live, and holds still otherwise. */

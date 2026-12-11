@@ -40,7 +40,7 @@ import { TextDetail } from './details/TextDetail';
 import { WakeDetail } from './details/WakeDetail';
 import type { StatusItem } from './types';
 
-export function useGoalItem(row: ChatRow | undefined): StatusItem | null {
+function useGoalItem(row: ChatRow | undefined): StatusItem | null {
   const goal = row?.goal;
   if (!row || goal == null || goal.trim() === '') return null;
   const follow = planOf(row).then.length;
@@ -65,7 +65,7 @@ export function useGoalItem(row: ChatRow | undefined): StatusItem | null {
 }
 
 /** Also shown for an empty list while "Add tasks" has summoned it or a draft is queued. */
-export function useTasksItem(row: ChatRow | undefined): StatusItem | null {
+function useTasksItem(row: ChatRow | undefined): StatusItem | null {
   const chatId = row?.chatId ?? '';
   const saved = useTaskDraftStore((s) => s.drafts[chatId]);
   const summoned = useUiStore((s) => s.taskAddChatId === chatId);
@@ -86,7 +86,7 @@ export function useTasksItem(row: ChatRow | undefined): StatusItem | null {
   };
 }
 
-export function useReminderItem(row: ChatRow | undefined): StatusItem | null {
+function useReminderItem(row: ChatRow | undefined): StatusItem | null {
   const reminder = row?.reminder;
   if (!row || reminder == null || reminder.trim() === '') return null;
   const every = row.reminderEvery;
@@ -110,7 +110,7 @@ export function useReminderItem(row: ChatRow | undefined): StatusItem | null {
 }
 
 /** A pending self-wake is a scheduled future turn, so it is never invisible. */
-export function useWakeItem(row: ChatRow | undefined): StatusItem | null {
+function useWakeItem(row: ChatRow | undefined): StatusItem | null {
   const wake = row?.pendingWake ?? null;
   if (!row || !wake) return null;
   const pause = creditPause(row);
@@ -138,7 +138,7 @@ export function useWakeItem(row: ChatRow | undefined): StatusItem | null {
 }
 
 /** The transcript is paged, so the server's list supplies older artifacts and is refetched on a new one. */
-export function useArtifactsItem(chatId: string): StatusItem | null {
+function useArtifactsItem(chatId: string): StatusItem | null {
   const router = useRouter();
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const live = deriveArtifacts(timeline ?? []);
@@ -180,7 +180,7 @@ export function useArtifactsItem(chatId: string): StatusItem | null {
   };
 }
 
-export function useParentItem(row: ChatRow | undefined): StatusItem | null {
+function useParentItem(row: ChatRow | undefined): StatusItem | null {
   const router = useRouter();
   const parentId = row?.parentChatId ?? null;
   const name = useChatStore((s) =>
@@ -198,7 +198,7 @@ export function useParentItem(row: ChatRow | undefined): StatusItem | null {
 }
 
 /** The job that created this chat. */
-export function useJobItem(row: ChatRow | undefined): StatusItem | null {
+function useJobItem(row: ChatRow | undefined): StatusItem | null {
   const router = useRouter();
   const jobId = row?.jobId ?? null;
   const [label, setLabel] = React.useState('Loading job…');
@@ -230,7 +230,7 @@ export function useJobItem(row: ChatRow | undefined): StatusItem | null {
 }
 
 /** Claude Code's own provider-level context this chat received; its default open state is the account's verbosity. */
-export function useProviderContextItem(chatId: string): StatusItem | null {
+function useProviderContextItem(chatId: string): StatusItem | null {
   const held = useChatStore((s) => s.providerContext[chatId]);
   // A Settings load or edit since boot is newer than the boot-time read.
   const fromSettings = useSettingsStore((s) => s.data?.preferences.providerContextVerbosity);
@@ -261,7 +261,7 @@ export function useProviderContextItem(chatId: string): StatusItem | null {
 }
 
 /** Archived, hidden and snoozed chats still open normally; the chat names its own state. */
-export function useStateItems(row: ChatRow | undefined): Array<StatusItem | null> {
+function useStateItems(row: ChatRow | undefined): Array<StatusItem | null> {
   if (!row) return [null, null, null];
   return [
     row.status === 'archived'

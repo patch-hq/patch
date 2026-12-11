@@ -92,8 +92,8 @@ export function directCallModule(): PatchDirectCallModule | null {
 }
 
 const LANGUAGE = 'en-GB';
-export const ANDROID_STT_MODEL = 'on-device';
-export const ANDROID_TTS_MODEL = 'android-tts';
+const ANDROID_STT_MODEL = 'on-device';
+const ANDROID_TTS_MODEL = 'android-tts';
 const SMART_TURN_LABEL = 'Smart Turn';
 
 function pcmToBase64(pcm: Int16Array): string {
@@ -207,7 +207,7 @@ interface BuildContext {
   meter: DirectCallMeter;
 }
 
-export function buildSpeechToText(call: ResolvedDirectCall, ctx: BuildContext): DirectSpeechToText {
+function buildSpeechToText(call: ResolvedDirectCall, ctx: BuildContext): DirectSpeechToText {
   const { engine, model } = call.stt;
   if ((CLOUD_STT_ENGINES as readonly string[]).includes(engine)) {
     return cloudSpeechToText({
@@ -307,7 +307,7 @@ export function nativeVad(mod: PatchDirectCallModule): DirectVad {
 
 // ---- the call ----
 
-export interface DirectCallDeps {
+interface DirectCallDeps {
   mod?: PatchDirectCallModule;
   post?: DirectCallPost;
   stream?: DirectCallStreamPost;

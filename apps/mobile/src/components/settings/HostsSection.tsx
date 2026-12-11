@@ -884,7 +884,7 @@ export function ServicesPage(): React.ReactElement {
  * every host, each stating whether it is set and its last four characters,
  * never the value. Separate from Secrets (which are injected into chats).
  */
-export function ProviderKeys(): React.ReactElement {
+function ProviderKeys(): React.ReactElement {
   const conn = usePresenceStore((s) => s.connection);
   const hosts = usePresenceStore((s) => s.hosts);
   const shared = useSettingsStore((s) => s.data?.shared ?? null);

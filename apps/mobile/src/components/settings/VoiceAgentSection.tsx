@@ -164,7 +164,7 @@ function CatalogPicker({
 }
 
 /** A slider's value as Settings shows it: `0.7`, `0.95×`. */
-export function sliderText(c: SliderControl, n: number): string {
+function sliderText(c: SliderControl, n: number): string {
   return `${Math.round(n * 100) / 100}${c.suffix ?? ''}`;
 }
 
@@ -286,7 +286,7 @@ export function SoundSlider({
 }
 
 /** Tone: raw text kept per voice. Saved when the field loses focus. */
-export function ToneRow({
+function ToneRow({
   engine,
   voice,
   tones,
@@ -415,11 +415,7 @@ export function SoundControls({
  * model, voice and how it sounds. A list says why it is empty (loading, failed,
  * no key); a good one says nothing.
  */
-export function VoiceAgentRows({
-  preferences,
-}: {
-  preferences: AccountPreferences;
-}): React.ReactElement {
+function VoiceAgentRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
   const hosted = hostedAgent(preferences.voiceAgent);
   return hosted === null ? (
     <LocalAgentRows preferences={preferences} />

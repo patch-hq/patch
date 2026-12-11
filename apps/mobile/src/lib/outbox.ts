@@ -12,7 +12,7 @@ import type { OutgoingFile } from './sendQueue';
 const OUTBOX_KEY = 'patch.outbox.v1';
 
 /** What survives a restart of a turn: everything except the in-flight promise. */
-export interface StoredTurn {
+interface StoredTurn {
   chatId: string;
   localId: string;
   text: string;

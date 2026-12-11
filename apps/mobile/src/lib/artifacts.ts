@@ -30,7 +30,7 @@ export function deriveArtifacts(entries: ChatEventEntry[]): ArtifactRow[] {
 }
 
 /** One artifact as `GET /api/chats/:id/artifacts` returns it. */
-export interface ServerArtifact extends ArtifactRow {
+interface ServerArtifact extends ArtifactRow {
   updatedAt: number;
 }
 

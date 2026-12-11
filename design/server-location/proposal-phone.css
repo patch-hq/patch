@@ -1,0 +1,16 @@
+/* Server location, Android look: only what phone.css does not already have. */
+.p-banner { padding: 10px 16px; background: var(--paper-raised); border-bottom: 1px solid var(--divider); font-size: 15px; color: var(--ink2); }
+.p-val { font-size: 15px; color: var(--ink2); margin-top: 2px; }
+.p-val.mono { font: 14px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
+.p-val.warn { color: var(--red); }
+.p-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--leaf); margin-right: 8px; }
+.p-dot.warn { background: #a86a00; }
+.p-dot.bad { background: var(--red); }
+.p-chips { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.p-chip { font-size: 14px; padding: 3px 10px; border-radius: 999px; background: var(--accent-tint); color: var(--leaf-soft); }
+.p-chip.plain { background: none; border: 1px solid var(--divider); color: var(--ink3); }
+.p-row .sub { font-size: 14px; color: var(--ink3); margin-top: 2px; }
+.p-row.act { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.p-row.act .go { padding: 7px 14px; border: 1px solid var(--divider); border-radius: 10px; font-weight: 500; }
+.p-row.act .go.off { opacity: 0.5; }
+.p-row.state { background: rgba(224,164,58,0.14); display: flex; gap: 8px; align-items: center; }

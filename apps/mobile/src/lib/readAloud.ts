@@ -22,7 +22,7 @@ const READ_ALL_KEY = 'patch.readAll';
 const RATE_KEY = 'patch.readRate';
 
 /** The speeds the speed control cycles through. */
-export const READ_RATES = [1, 1.25, 1.5, 2] as const;
+const READ_RATES = [1, 1.25, 1.5, 2] as const;
 
 function loadRate(): number {
   const saved = store().getNumber(RATE_KEY);
@@ -60,7 +60,8 @@ interface ReadAloudState {
   readAll: boolean;
   /** Playback speed, one of READ_RATES. */
   rate: number;
-  speak(key: string, markdown: string): void;
+  /** `quiet`: a background read (Read everything) that logs a failure instead of showing it. */
+  speak(key: string, markdown: string, opts?: { quiet?: boolean }): void;
   stop(): void;
   setReadAll(on: boolean): void;
   /** Step to the next speed, applying it to a clip already playing. */
@@ -92,7 +93,7 @@ export const useReadAloud = create<ReadAloudState>((set, get) => ({
   loading: false,
   readAll: store().getBoolean(READ_ALL_KEY) === true,
   rate: loadRate(),
-  speak(key, markdown) {
+  speak(key, markdown, opts) {
     const text = plainSpeech(markdown);
     if (text === '') throw new Error('Nothing to read in that message');
     const chatId = chatIdOfKey(key);
@@ -103,7 +104,8 @@ export const useReadAloud = create<ReadAloudState>((set, get) => ({
       if (generation !== mine) return;
       release();
       set({ speaking: null, loading: false });
-      toast(message);
+      if (opts?.quiet === true) console.error(`[read-aloud] background read skipped: ${message}`);
+      else toast(message);
     };
     void (async () => {
       const base64 = await api.ttsClip(chatId, text);

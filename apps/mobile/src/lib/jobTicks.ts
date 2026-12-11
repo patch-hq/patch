@@ -11,7 +11,7 @@ import type { ChatJobTick } from '@patch/wire/jobs';
 import { api } from '../api/rest';
 import { formatWakeCountdown } from './snooze';
 
-export interface JobTickState {
+interface JobTickState {
   jobs: ChatJobTick[];
   error: string | null;
   loaded: boolean;

@@ -1,0 +1,87 @@
+/* Server location — only the parts that are new. Everything else is real.css (settings)
+   or shell.css (the desktop shell's own first-run window). */
+
+/* ---------- First run (shell.css variables) ---------- */
+.cmd { display: flex; align-items: flex-start; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--bg-soft); min-width: 0; }
+.cmd code { flex: 1 1 0; min-width: 0; padding: 4px 0; font: 14px/1.5 ui-monospace, 'JetBrains Mono', monospace;
+  word-break: break-all; user-select: all; }
+.cmd button { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 14px; font-weight: 500;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer; }
+.cmd button.copied { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-tint); }
+.muted { font-size: 14px; color: var(--ink-3); }
+.waiting { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-3); }
+.spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite; box-sizing: border-box; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.found { display: grid; grid-template-columns: 40px 1fr auto; gap: 14px; align-items: center; padding: 12px 12px 12px 16px;
+  border: 1px solid var(--line); border-radius: 12px; }
+.found .name { font-weight: 600; }
+.found .meta { display: block; font-size: 14px; color: var(--ink-3); }
+.stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.stages li { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--ink-3); }
+.stages li.done, .stages li.active { color: var(--ink); }
+.stages .size { margin-left: auto; font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tick { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--accent);
+  color: var(--on-accent); flex: none; }
+.pend { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); box-sizing: border-box; flex: none; }
+.card .choice { width: 100%; }
+@media (max-width: 600px) {
+  body { padding: 0; align-items: start; }
+  .card { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 24px 20px 18px; width: 100%; }
+  .footer { margin: 8px -20px 0; padding: 18px 20px 0; }
+}
+
+/* ---------- Settings (real.css variables) ---------- */
+.srv-val { font-size: 15px; color: var(--ink); text-align: right; display: inline-flex; align-items: center; gap: 8px; }
+.srv-val.warn { color: var(--danger); }
+.srv-mono { font: 14px/1.4 'JetBrains Mono Variable', ui-monospace, monospace; overflow-wrap: anywhere; }
+.srv-chip { display: inline-flex; align-items: center; font-size: 14px; font-weight: 500; line-height: 1; padding: 5px 10px;
+  border-radius: 999px; background: var(--accent-tint); color: var(--accent-strong); white-space: nowrap; }
+.srv-chip.plain { background: none; border: 1px solid var(--line); color: var(--ink-3); padding: 4px 9px; }
+.srv-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.set-dot.warn { background: var(--amber); }
+.set-dot.bad { background: var(--danger); }
+.set-btn[disabled] { opacity: 0.5; cursor: default; }
+.srv-pick { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; cursor: pointer; border-top: 1px solid var(--line); }
+.srv-pick:first-child { border-top: 0; }
+.srv-pick input { margin: 4px 0 0; accent-color: var(--accent); }
+.srv-pick.on { background: var(--accent-tint); }
+.srv-pick.off { opacity: 0.55; cursor: default; }
+.srv-pick .t { font-size: 16px; font-weight: 500; display: block; }
+.srv-pick .s { font-size: 14px; color: var(--ink-3); display: block; margin-top: 2px; }
+.srv-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; }
+.srv-steps { list-style: none; margin: 0; padding: 16px; display: grid; gap: 14px; }
+.srv-steps li { display: grid; grid-template-columns: 16px 1fr auto; gap: 12px; align-items: center; font-size: 15px; color: var(--ink-3); }
+.srv-steps li.done, .srv-steps li.active { color: var(--ink); }
+.srv-steps .n { font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.srv-tick { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.srv-pend { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); box-sizing: border-box; }
+.srv-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent);
+  box-sizing: border-box; animation: srvspin 0.8s linear infinite; }
+@keyframes srvspin { to { transform: rotate(360deg); } }
+.srv-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 0 16px 4px; }
+.srv-bar span { display: block; height: 100%; background: var(--accent); }
+.srv-block { display: grid; gap: 10px; padding: 14px 16px; }
+.srv-wait { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-3); }
+.srv-cmd { display: flex; align-items: flex-start; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--bg-soft); }
+.srv-cmd code { flex: 1 1 0; min-width: 0; padding: 4px 0; font: 14px/1.5 'JetBrains Mono Variable', ui-monospace, monospace; word-break: break-all; }
+.srv-state { padding: 14px 16px; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+.srv-state.warn { background: var(--amber-tint); }
+.srv-done-ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-tint); color: var(--accent-strong); }
+
+/* Phone width: show the content the way the phone does. */
+@media (max-width: 760px) {
+  .sb, .sidebar-backdrop, .sb-resizer, .col-resizer, .col-divider { display: none !important; }
+  .three-col { grid-template-columns: 1fr !important; display: flex !important; }
+  .three-col > :not(.sb) { flex: 1 1 auto; min-width: 0; width: 100%; }
+  .settings-route .set-nav { display: none !important; }
+  .settings-route { grid-template-columns: 1fr !important; }
+  .set-main { padding-left: 14px !important; padding-right: 14px !important; }
+  .set-head { padding-left: 0 !important; }
+  .set-back { display: inline-flex !important; }
+  .srv-actions .set-btn { flex: 1; }
+}
+
+.stages .spin { width: 16px; height: 16px; }

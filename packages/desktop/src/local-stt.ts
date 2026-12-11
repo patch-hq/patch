@@ -14,7 +14,6 @@
 // reason; a phrase whose accurate read failed does not quietly keep its live
 // words.
 
-const SAMPLE_RATE = 16000;
 /** How long a finish waits for the streaming recogniser to hand over its last words. */
 export const LOCAL_FINISH_TIMEOUT_MS = 10_000;
 
@@ -166,5 +165,3 @@ export class LocalDictation {
     this.emit({ type: 'error', message: this.failure });
   }
 }
-
-export const LOCAL_STT_SAMPLE_RATE = SAMPLE_RATE;
