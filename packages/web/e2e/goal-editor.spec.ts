@@ -149,8 +149,12 @@ for (const [name, viewport] of [
 test('sidebar menu opens the editor in place of the one-line prompt', async ({ page }) => {
   const posted = await captureGoalPosts(page);
   await page.goto(chat('chat_goal_none'));
-  await page.getByTestId('chat-row-chat_goal_none').click({ button: 'right' });
-  await page.getByTestId('chat-context-menu-chat_goal_none-set-goal').click();
+  // Open the row menu and pick the item as one retried step: a right-click that
+  // lands while the page is still settling opens nothing.
+  await expect(async () => {
+    await page.getByTestId('chat-row-chat_goal_none').click({ button: 'right' });
+    await page.getByTestId('chat-context-menu-chat_goal_none-set-goal').click({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.getByTestId('goal-editor')).toBeVisible();
   await page.getByTestId('goal-text').fill('From the sidebar');
   await page.getByTestId('goal-confirm').click();
