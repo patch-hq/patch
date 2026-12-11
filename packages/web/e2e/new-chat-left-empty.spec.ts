@@ -76,7 +76,13 @@ test.describe('a new chat left without typing leaves nothing behind', () => {
   }) => {
     const deletes = await stubCreate(page);
     await page.goto(NEW);
-    await page.getByTestId('composer-input').fill('start here');
+    // Text typed while the page is still settling can be wiped by a re-render:
+    // type until it has held for a moment, then press Editor.
+    await expect(async () => {
+      await page.getByTestId('composer-input').fill('start here');
+      await page.waitForTimeout(500);
+      await expect(page.getByTestId('composer-input')).toHaveValue('start here', { timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
     await page.getByTestId('new-chat-action-editor').click();
     await expect(page.getByTestId('new-chat-main')).toHaveCount(0);
     // Editor replaces the view with the new chat's Files tab (spec/14 §
