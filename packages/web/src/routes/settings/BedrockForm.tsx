@@ -239,7 +239,7 @@ export function BedrockForm({
         <span className="set-spacer" />
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="bedrock-cancel"
           onClick={onCancel}
         >
@@ -247,7 +247,7 @@ export function BedrockForm({
         </button>
         <button
           type="submit"
-          className="set-btn primary"
+          className="btn btn-primary"
           data-testid="bedrock-submit"
           disabled={!ready}
         >

@@ -83,7 +83,7 @@ export function ThinkingModelPicker({
     open && rect !== null ? (
       <div
         ref={popupRef}
-        className={`model-popup place-${placement.direction} is-portalled thinking-model-list`}
+        className={`menu model-popup place-${placement.direction} is-portalled thinking-model-list`}
         role="listbox"
         data-testid="voice-local-model-list"
         style={{
@@ -120,7 +120,7 @@ export function ThinkingModelPicker({
                   key={m.id}
                   type="button"
                   role="option"
-                  className={`model-option${on ? ' selected' : ''}`}
+                  className={`menu-item model-option${on ? ' selected' : ''}`}
                   aria-selected={on}
                   data-testid={`voice-local-model-${g.provider}-${m.id}`}
                   onClick={() => {

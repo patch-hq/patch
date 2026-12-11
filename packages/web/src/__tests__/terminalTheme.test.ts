@@ -3,23 +3,18 @@
 // used to hardcode a dark palette in raw hex, so it stayed black at midday.
 //
 // jsdom has no stylesheet cascade, so this is locked against the source of
-// `index.css` (same approach as desktopReviewStyles.test.ts): every colour in
+// the stylesheets (same approach as desktopReviewStyles.test.ts): every colour in
 // the terminal block must be a `--term-*` token, the token must be defined in
 // all three palette blocks, and the light values must clear AA.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss, readStylesheet } from '../styles/readAppCss.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCss();
 
-/** The terminal section — from its banner comment to the next `/* ---` banner. */
+/** The terminal's own stylesheet. */
 function terminalSection(): string {
-  const start = css.indexOf('/* ---- Terminal drawer');
-  expect(start).toBeGreaterThan(-1);
-  const end = css.indexOf('/* ---------- Connection diagnostics', start);
-  expect(end).toBeGreaterThan(start);
-  return css.slice(start, end);
+  return readStylesheet('features/files/terminal.css');
 }
 
 /** The body of a top-level palette block, by its selector. */

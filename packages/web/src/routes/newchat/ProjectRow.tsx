@@ -65,7 +65,7 @@ export function ProjectRow({
                   else quickFolderRefs.current.delete(f);
                 }}
                 type="button"
-                className={`folder-quick ${f === choice.folder ? 'selected' : ''}`}
+                className={`chip folder-quick ${f === choice.folder ? 'selected' : ''}`}
                 data-testid={`folder-quick-${f}`}
                 aria-pressed={f === choice.folder}
                 onClick={() => onChoose(f)}
@@ -76,7 +76,7 @@ export function ProjectRow({
             {folderIsQuick || choice.folder.trim() === '' ? null : (
               <button
                 type="button"
-                className="folder-quick selected"
+                className="chip folder-quick selected"
                 data-testid="new-chat-folder-chosen"
                 aria-pressed
                 onClick={() => onChoose(choice.folder)}
@@ -92,7 +92,7 @@ export function ProjectRow({
             {projectRowEmpty ? null : (
               <button
                 type="button"
-                className="folder-pill"
+                className="chip folder-pill"
                 data-testid="new-chat-folder-pill"
                 aria-haspopup="dialog"
                 aria-expanded={open}

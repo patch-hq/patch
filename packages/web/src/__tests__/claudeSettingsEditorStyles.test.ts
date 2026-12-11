@@ -17,13 +17,9 @@
 // Playwright. This locks the source of `index.css`.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCssResolved } from '../styles/readAppCss.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  '',
-);
+const css = readAppCssResolved().replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Every rule as its selector list (each selector whitespace-normalised) and body. */
 const RULES = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
@@ -128,6 +124,6 @@ describe('Claude Code settings.json editor styling', () => {
     const decls = own('.set-actions');
     expect(decls).toMatch(/display:\s*flex;/);
     expect(decls).toMatch(/justify-content:\s*flex-end;/);
-    expect(own('.set-btn')).toMatch(/display:\s*inline-flex;/);
+    expect(own('.btn')).toMatch(/display:\s*inline-flex;/);
   });
 });

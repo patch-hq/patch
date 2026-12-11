@@ -41,7 +41,7 @@ export function ArchivedBanner({ row }: { row: ChatRow }): JSX.Element | null {
       </span>
       <button
         type="button"
-        className="archived-unarchive-btn"
+        className="chip archived-unarchive-btn"
         data-testid="unarchive-btn"
         onClick={() => void unarchive()}
       >

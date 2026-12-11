@@ -109,7 +109,7 @@ export function ChatGPTSignIn({
         <div className="set-inline">
           <button
             type="button"
-            className={`set-btn${primary ? ' primary' : ''}`}
+            className={`btn${primary ? ' btn-primary' : ''}`}
             data-testid="chatgpt-signin"
             disabled={phase.kind === 'starting'}
             onClick={() => void start()}
@@ -150,7 +150,7 @@ export function ChatGPTSignIn({
       <div className="set-inline">
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           data-testid="chatgpt-login-copy"
           onClick={() => {
             setCopyFailed(false);
@@ -167,7 +167,7 @@ export function ChatGPTSignIn({
           {copied ? 'Copied' : 'Copy code'}
         </button>
         <a
-          className="set-btn ghost"
+          className="btn btn-ghost"
           href={started.url}
           target="_blank"
           rel="noreferrer"
@@ -177,7 +177,7 @@ export function ChatGPTSignIn({
         </a>
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="chatgpt-login-cancel"
           onClick={cancel}
         >

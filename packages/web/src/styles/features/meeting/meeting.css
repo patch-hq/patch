@@ -1,0 +1,734 @@
+.mm-contents {
+  display: contents;
+}
+.mm-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mm-prompts {
+  display: flex;
+  flex-direction: column;
+}
+.mm-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 16px;
+  border-top: 1px solid var(--line-soft);
+}
+.mm-prompt:first-child {
+  border-top: 0;
+}
+.mm-prompt-h {
+  all: unset;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+  font-size: var(--text-min);
+  color: var(--ink);
+}
+.mm-prompt-h > span:first-child {
+  flex: 1;
+}
+.mm-prompt-when {
+  font-size: var(--text-min);
+  color: var(--ink-faint);
+}
+.mm-prompt-fixed {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  background: var(--bg-soft);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+.mm-prompt-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-start;
+}
+.mm-prompt-actions {
+  justify-content: flex-end;
+}
+.mm-wait {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.mm-ln {
+  display: flex;
+  gap: 8px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.mm-ln .tm {
+  flex: none;
+  font-size: var(--text-min);
+  color: var(--ink-faint);
+}
+.mm-ln .mm-voice {
+  all: unset;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+.mm-do {
+  flex: none;
+  border: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: var(--radius-pill);
+  /* One pixel more than .mm-btn's padding stands in for its border: the pair match. */
+  padding: 6px 16px;
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 600;
+  cursor: pointer;
+}
+.mm-act {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: var(--text-min);
+}
+.mm-act-src {
+  margin: 2px 0 6px 26px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  display: grid;
+  gap: 2px;
+}
+.mm-act-src-meta,
+.mm-act-src-at {
+  color: var(--ink-faint);
+}
+.mm-act-src-lines {
+  display: grid;
+  gap: 1px;
+}
+.mm-act-done {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.mm-act-t {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mm-act-t [contenteditable] {
+  outline: none;
+  cursor: text;
+  border-radius: var(--radius-sm);
+  padding: 0 2px;
+}
+.mm-act-t [contenteditable]:focus {
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.mm-act[data-status='done'] .mm-act-t {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+/* The owner reads as a name you can tap to change, not a form field. */
+.mm-act-owner {
+  flex: none;
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 600;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0 2px;
+  background: transparent;
+  color: var(--waiting);
+  cursor: pointer;
+  appearance: none;
+}
+.mm-act-owner[data-kind='agent'] {
+  color: var(--accent-strong);
+}
+.mm-act-owner:hover {
+  background: var(--bg-soft);
+}
+.mm-act-btn.go {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: var(--radius-pill);
+  padding: 1px 10px;
+  font-weight: 600;
+}
+.mm-add {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: var(--text-min);
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+.mm-add:hover {
+  color: var(--ink-2);
+}
+.mm-add-input {
+  font: inherit;
+  font-size: var(--text-min);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+.mm-act-st {
+  font-size: var(--text-min);
+  color: var(--accent-strong);
+}
+.mm-act-btn {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--accent-strong);
+  cursor: pointer;
+  text-decoration: none;
+}
+.mm-act-x {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--ink-3);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.mm-act-x:hover {
+  color: var(--ink-2);
+  background: var(--bg-soft);
+}
+.mm-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--voice);
+  flex: none;
+  animation: mm-pulse 1.6s infinite;
+}
+@keyframes mm-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.mm-error {
+  border: 1px solid var(--voice);
+  color: var(--voice);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  font-size: var(--text-min);
+}
+
+/* The chat on the left, the meeting's panel on its right (design/meeting-mode-v4).
+   One type scale: meta at the floor, 14px body, 15px tabs, Tom's notes and the newest point. */
+.mm-left {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  /* A floor: the composer plus a few messages. The panel (flex-shrink 1) gives way before the
+     chat is squeezed to nothing, however tall it was dragged or short the window. */
+  min-height: 280px;
+  min-width: 0;
+}
+.mm-left .chat-stream {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+/* Across the top of the chat, full width; its height is Tom's, set by the bar under it. */
+.mm-panel {
+  flex: 0 1 auto;
+  height: 60%;
+  min-width: 0;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+}
+.mm-panel > .mm-head {
+  flex: none;
+  padding: 4px 10px;
+  gap: 4px;
+  border-bottom: 1px solid var(--line-soft);
+}
+/* The bar between the meeting and the chat. */
+.mm-resize {
+  flex: none;
+  height: 10px;
+  cursor: row-resize;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  background: var(--bg-app);
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  outline: none;
+}
+.mm-resize::after {
+  content: '';
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.mm-resize:hover::after,
+.mm-resize:focus-visible::after {
+  background: var(--ink-faint);
+}
+.mm-icon.mm-end-icon {
+  color: var(--voice);
+}
+.mm-panel > .mm-head .mm-people {
+  flex: 1;
+}
+.mm-panel .mm-col {
+  max-width: none;
+  margin: 0;
+  padding: 8px 12px 12px;
+}
+/* Errors under the header: one line each, the whole text on click. */
+.mm-alerts {
+  flex: none;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.mm-alert {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: var(--text-min);
+  line-height: 1.4;
+  color: var(--danger);
+  cursor: pointer;
+}
+.mm-alert-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mm-alert[data-open='true'] .mm-alert-t {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mm-alert .mm-btn {
+  padding: 1px 10px;
+  font-size: var(--text-min);
+}
+.mm-bar {
+  flex: none;
+  position: relative;
+  z-index: 5;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  padding: 8px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mm-bar.folded {
+  padding: 5px 18px;
+}
+.mm-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+}
+.mm-sp {
+  flex: 1;
+}
+.mm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  border-radius: var(--radius-pill);
+  padding: 3px 11px;
+  font-weight: 600;
+  font-size: var(--text-min);
+  font-variant-numeric: tabular-nums;
+}
+.mm-pill.ended {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.mm-people {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.mm-icon {
+  all: unset;
+  box-sizing: border-box;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.mm-icon:hover,
+.mm-icon[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--bg-soft);
+}
+.mm-icon[aria-pressed='true'] {
+  border-color: var(--ink);
+}
+.mm-icon:disabled {
+  cursor: default;
+}
+.mm-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.mm-col {
+  /* The chat's reading measure (--measure lives on .chat-stream, which this replaces). */
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 14px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mm-settings {
+  display: flex;
+  flex-direction: column;
+}
+/* Topics, oldest first: a chevron, a one-line summary, when it ran; open, the detail. */
+.mm-feed {
+  gap: 4px;
+}
+.mm-topic {
+  font-size: var(--text-min);
+}
+.mm-topic-h {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.mm-chev {
+  all: unset;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  color: var(--ink-faint);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.mm-chev svg {
+  transition: transform 0.12s;
+}
+.mm-chev[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.mm-chev:hover {
+  color: var(--ink);
+}
+/* A summary that wraps keeps its chevron on the first line, not floating mid-block. */
+.mm-topic-h > .mm-chev {
+  align-self: flex-start;
+  height: 1lh;
+}
+.mm-topic .nm {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.mm-span {
+  all: unset;
+  flex: none;
+  font-size: var(--text-min);
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mm-span:hover,
+.mm-span[aria-pressed='true'] {
+  color: var(--ink-2);
+}
+.mm-topic-b {
+  margin: 2px 0 6px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mm-topic ul {
+  margin: 0;
+  padding-left: 16px;
+  list-style: disc;
+  color: var(--ink-2);
+}
+.mm-topic li {
+  display: list-item;
+}
+.mm-topic .decw {
+  color: var(--accent-strong);
+  font-weight: 700;
+  margin-right: 6px;
+}
+.mm-topic [contenteditable] {
+  outline: none;
+  cursor: text;
+  border-radius: var(--radius-sm);
+}
+.mm-topic [contenteditable]:focus {
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.mm-topic [contenteditable]:empty::before {
+  content: attr(data-placeholder);
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+/* One line for anything raised in a topic: research, a note, an action. Type by the chip. */
+.mm-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+}
+.mm-line-t {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mm-line.mine .mm-line-t {
+  color: var(--ink);
+}
+.mm-line [contenteditable] {
+  outline: none;
+  cursor: text;
+}
+.mm-chip {
+  flex: none;
+  font-size: var(--text-min);
+  font-weight: 600;
+  border-radius: var(--radius-pill);
+  padding: 0 7px;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.mm-chip.act {
+  background: var(--waiting-tint);
+  color: var(--ink);
+}
+.mm-chip.note {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.mm-sect {
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 10px 0 2px;
+}
+.mm-actions {
+  display: flex;
+  flex-direction: column;
+}
+/* What was just said, word for word, at the foot of the feed. */
+/* Speakers in one column, however long the name, so the words line up. */
+.mm-said {
+  display: grid;
+  grid-template-columns: fit-content(40%) 1fr;
+  column-gap: 10px;
+  row-gap: 2px;
+}
+.mm-said > .mm-sect {
+  grid-column: 1 / -1;
+}
+.mm-said .mm-ln {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.mm-said .mm-ln > :first-child {
+  justify-self: start;
+}
+.mm-tx {
+  margin-top: 6px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mm-transcript .mm-ln .tm {
+  width: 44px;
+  font-family: var(--font-mono);
+}
+.mm-transcript {
+  gap: 6px;
+}
+.mm-tx-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 6px;
+  margin-bottom: 4px;
+  background: var(--bg-panel);
+}
+.mm-tx-head .mm-sect {
+  margin: 0;
+}
+/* The write-up that heads Notes once the meeting has ended. */
+.mm-sum {
+  margin: 2px 0 8px 24px;
+}
+.mm-sum * {
+  overflow-wrap: anywhere;
+}
+.mm-sum .body {
+  outline: 0;
+}
+.mm-sum h2 {
+  font-size: var(--text-min);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin: 14px 0 4px;
+}
+.mm-sum ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  list-style: disc;
+}
+.mm-sum li {
+  display: list-item;
+  margin: 3px 0;
+}
+.mm-sum li.mine {
+  color: var(--ink);
+}
+.mm-sum .name-fixed {
+  /* Not `.fixed`: Tailwind's utility of that name is position: fixed, which lifts the word out of the line. */
+  border-bottom: 1px dotted var(--accent);
+}
+
+/* Research cards (meeting mode): one line, opening to the bullets. Type is the chip's colour, never a left bar. */
+.mm-card {
+  font-size: var(--text-min);
+}
+.mm-card-h {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+/* The verdict and chevron follow the title rather than sitting at the far edge. */
+.mm-card-h > .mm-line-t {
+  flex: 0 1 auto;
+}
+.mm-card[data-kind='fact'] .mm-chip {
+  background: var(--waiting-tint);
+  color: var(--ink);
+}
+.mm-card[data-kind='answer'] .mm-chip {
+  background: var(--bg-soft);
+  color: var(--permission);
+}
+.mm-card-chev {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform 0.15s;
+}
+.mm-card[data-open='false'] .mm-card-chev {
+  transform: rotate(-90deg);
+}
+.mm-card-b {
+  margin: 2px 0 4px 8px;
+}
+.mm-card ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+}
+.mm-verdict {
+  font-size: var(--text-min);
+  font-weight: 700;
+  border-radius: var(--radius-pill);
+  padding: 0 7px;
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.mm-verdict[data-verdict='correct'] {
+  background: var(--accent-tint);
+}
+.mm-verdict[data-verdict='off'] {
+  background: var(--waiting-tint);
+}
+.mm-card-src {
+  display: inline-block;
+  font-size: var(--text-min);
+  color: var(--accent-strong);
+  margin-top: 3px;
+}
+.mm-edit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.mm-edit-chip {
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--accent-strong);
+  background: var(--accent-tint);
+  border-radius: var(--radius-pill);
+  padding: 1px 8px;
+}

@@ -34,7 +34,7 @@ export function ParentChatBar({
       </span>
       <OpenableButton
         opens={{ kind: 'chat', chatId: parentChatId }}
-        className="archived-unarchive-btn"
+        className="chip archived-unarchive-btn"
         data-testid="parent-chat-bar-link"
         title="Open chat"
       >
@@ -42,7 +42,7 @@ export function ParentChatBar({
       </OpenableButton>
       <button
         type="button"
-        className="archived-unarchive-btn"
+        className="chip archived-unarchive-btn"
         data-testid="parent-chat-bar-dismiss"
         title="Dismiss"
         aria-label="Dismiss"

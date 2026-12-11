@@ -1,0 +1,272 @@
+/* Toasts (spec/14 § Toasts): bottom right above the composer, a card on the
+   elevated surface, the level in the icon colour. Full width at the top on a phone. */
+.toasts {
+  position: fixed;
+  right: 24px;
+  bottom: 150px;
+  z-index: var(--z-blocking);
+  width: min(380px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 8px 8px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  color: var(--ink);
+  line-height: 1.35;
+}
+.toast .t-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+}
+.toast-error .t-icon {
+  color: var(--danger);
+}
+.toast-ok .t-icon {
+  color: var(--accent);
+}
+.toast .t-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.toast .t-title {
+  font-weight: 600;
+}
+.toast .t-detail {
+  /* Wrapped, not cut to one line: the detail is the part that explains. A long
+     raw message stops at six lines, with the whole of it on hover. */
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.toast .t-act {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  font: inherit;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.toast .t-body .t-act {
+  align-self: flex-start;
+  margin: 4px 0 0 -10px;
+}
+.toast:has(.t-detail) {
+  align-items: flex-start;
+}
+.toast:has(.t-detail) .t-icon {
+  padding-top: 1px;
+}
+.toast .t-act:hover {
+  background: var(--bg-soft);
+}
+.toast .t-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+.toast .t-x:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.toast:not(:has(.t-x)) {
+  padding-right: 14px;
+}
+@media (max-width: 760px) {
+  .toasts {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: auto;
+    top: 12px;
+  }
+}
+
+/* Dev-mode error queue overlay (devErrorQueue.ts / DevErrorOverlay.tsx).
+   Never present in the production bundle — gated on import.meta.env.DEV. */
+.dev-error-badge {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  background: var(--danger);
+  color: var(--on-accent);
+  border: none;
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  font-size: var(--text-min);
+  font-family: var(--font-mono);
+  cursor: pointer;
+  z-index: var(--z-debug);
+}
+.dev-error-overlay {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  width: 480px;
+  max-height: 60vh;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  z-index: var(--z-debug);
+  overflow: hidden;
+}
+.dev-error-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.dev-error-header span {
+  flex: 1;
+}
+.dev-error-clear,
+.dev-error-close {
+  background: none;
+  border: none;
+  padding: 2px 6px;
+  font-size: var(--text-min);
+  cursor: pointer;
+  color: var(--ink-2);
+  font-family: inherit;
+  border-radius: var(--radius-sm);
+}
+.dev-error-clear:hover,
+.dev-error-close:hover {
+  color: var(--ink-2);
+  background: var(--bg-soft);
+}
+.dev-error-empty {
+  padding: 12px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  margin: 0;
+}
+.dev-error-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+}
+.dev-error-entry {
+  display: grid;
+  grid-template-columns: max-content max-content 1fr;
+  gap: 8px;
+  align-items: start;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--text-min);
+  font-family: var(--font-mono);
+}
+.dev-error-type {
+  color: var(--danger);
+  white-space: nowrap;
+}
+.dev-error-time {
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.dev-error-message {
+  color: var(--ink-2);
+  word-break: break-all;
+}
+
+.dev-source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  border: 1px solid var(--accent-soft);
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: default;
+  /* Dev-only chrome, so it is first in line to give room back: it shares the
+     brand row with the sidebar's collapse/new-window controls, and at 280px
+     its natural ~207px was enough on its own to shove them out of the sidebar
+     entirely. The large shrink factor makes it collapse before `.brand-mark`
+     gives up any of the product name. */
+  min-width: 0;
+  flex-shrink: 999;
+  overflow: hidden;
+}
+/* The ellipsis lives on the inner label: `text-overflow` applies to a block
+   container's inline content, and the badge itself is a flex container whose
+   text would just be clipped flush. */
+.dev-source-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Below this the badge has shrunk to its floor — a bare dot and its own
+   padding — and `.brand-row` would slice that stub off mid-border, which reads
+   as a rendering fault. It also stops the stub crowding out the product name.
+   Above it the badge stays put: it is the only signal that you are looking at
+   local-latest rather than production, so the stock 280px width must keep it. */
+@container sidebar (max-width: 250px) {
+  .dev-source-badge {
+    display: none;
+  }
+  /* With the badge gone the wordmark is the only thing left that can yield, and
+     near the 200px floor it genuinely has to: the back/forward controls, the
+     wordmark and the three sidebar controls together want ~226px. Let it
+     ellipsise HERE rather than globally — given a shrink factor at any normal
+     width it loses a fraction of a pixel to the badge and renders `pat…`. */
+  .brand-mark {
+    min-width: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.dev-source-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px var(--accent-tint);
+}

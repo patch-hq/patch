@@ -68,14 +68,14 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
           <div className="set-actions">
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid="tv-add-submit"
               disabled={busy || label.trim().length === 0}
               onClick={() => void add()}
             >
               Add TV
             </button>
-            <button type="button" className="set-btn" data-testid="tv-add-close" onClick={onClose}>
+            <button type="button" className="btn" data-testid="tv-add-close" onClick={onClose}>
               Cancel
             </button>
           </div>
@@ -97,7 +97,7 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
           <div className="set-actions">
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid="tv-setup-copy"
               onClick={() => {
                 void navigator.clipboard.writeText(commands).then(() => setCopied(true));
@@ -105,7 +105,7 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
             >
               {copied ? 'Copied' : 'Copy commands'}
             </button>
-            <button type="button" className="set-btn" data-testid="tv-add-close" onClick={onClose}>
+            <button type="button" className="btn" data-testid="tv-add-close" onClick={onClose}>
               Done
             </button>
           </div>
@@ -164,7 +164,7 @@ export function TvGroup(): JSX.Element {
               >
                 <button
                   type="button"
-                  className="set-btn danger"
+                  className="btn btn-ghost btn-danger"
                   data-testid={`tv-revoke-${t.id}`}
                   onClick={() => {
                     revoke(t.id);
@@ -221,7 +221,7 @@ export function TvGroup(): JSX.Element {
             />
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid="tv-pin-save"
               disabled={pin.length < 4 || pinMut.isPending}
               onClick={() => pinMut.mutate(pin)}
@@ -244,7 +244,7 @@ export function TvGroup(): JSX.Element {
         <Row title="Add a TV">
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid="tv-add-open"
             onClick={() => setAdding(true)}
           >

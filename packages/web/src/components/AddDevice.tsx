@@ -60,19 +60,14 @@ export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
           <div className="set-actions">
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid={`${id}-add-submit`}
               disabled={busy || label.trim().length === 0}
               onClick={() => void add()}
             >
               Add screen
             </button>
-            <button
-              type="button"
-              className="set-btn"
-              data-testid={`${id}-add-close`}
-              onClick={onClose}
-            >
+            <button type="button" className="btn" data-testid={`${id}-add-close`} onClick={onClose}>
               Cancel
             </button>
           </div>
@@ -92,7 +87,7 @@ export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
           ) : null}
           <div className="set-actions">
             <a
-              className="set-btn"
+              className="btn"
               data-testid="screen-open"
               href={secret}
               target="_blank"
@@ -100,20 +95,10 @@ export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
             >
               Open on this device
             </a>
-            <button
-              type="button"
-              className="set-btn"
-              data-testid="screen-address-copy"
-              onClick={copy}
-            >
+            <button type="button" className="btn" data-testid="screen-address-copy" onClick={copy}>
               {copyState === 'copied' ? 'Copied' : 'Copy address'}
             </button>
-            <button
-              type="button"
-              className="set-btn"
-              data-testid="screen-add-close"
-              onClick={onClose}
-            >
+            <button type="button" className="btn" data-testid="screen-add-close" onClick={onClose}>
               Done
             </button>
           </div>

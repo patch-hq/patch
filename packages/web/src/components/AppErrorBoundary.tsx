@@ -45,7 +45,7 @@ export class AppErrorBoundary extends Component<Props, State> {
       >
         <button
           type="button"
-          className="primary-btn"
+          className="btn btn-lg btn-primary"
           data-testid="app-error-reload"
           onClick={() => window.location.reload()}
         >

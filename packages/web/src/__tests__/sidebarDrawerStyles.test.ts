@@ -18,11 +18,10 @@
 // explanatory prose. Same reasoning as scrollbarStyles.test.ts.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCssResolved } from '../styles/readAppCss.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCssResolved();
 
 describe('narrow-width sidebar drawer styles', () => {
   it('turns the sidebar into a drawer at exactly the width the hook auto-collapses at', () => {

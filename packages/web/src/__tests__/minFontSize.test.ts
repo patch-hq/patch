@@ -13,11 +13,11 @@
 // which a rendered page cannot do.
 
 import { describe, it, expect } from 'vitest';
+import { readAppCss, readAppCssResolved, sourceOf } from '../styles/readAppCss.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const CSS_PATH = resolve(process.cwd(), 'src/index.css');
-const css = readFileSync(CSS_PATH, 'utf8');
+const css = readAppCssResolved();
 
 /** The floor, read from the token itself so the two can never disagree. */
 function readFloorPx(): number {
@@ -126,7 +126,7 @@ describe('spec/14 § Legibility — minimum font size is enforced, not aspiratio
     const unlisted = offenders(floorPx).filter((o) => ALLOWED[o.selector] === undefined);
     // Named in the failure so the fix is obvious without opening the file.
     expect(
-      unlisted.map((o) => `index.css:${o.line} ${o.selector} { font-size: ${o.declaration} }`),
+      unlisted.map((o) => `${sourceOf(o.line - 1)} ${o.selector} { font-size: ${o.declaration} }`),
     ).toEqual([]);
   });
 
@@ -142,7 +142,8 @@ describe('spec/14 § Legibility — minimum font size is enforced, not aspiratio
   });
 
   it('the floor is actually used — the token is not decoration', () => {
-    const uses = css.match(/font-size:\s*(var\(--text-min\)|max\([^;]*var\(--text-min\)\))/g) ?? [];
+    const uses =
+      readAppCss().match(/font-size:\s*(var\(--text-min\)|max\([^;]*var\(--text-min\)\))/g) ?? [];
     expect(uses.length).toBeGreaterThan(50);
   });
 });

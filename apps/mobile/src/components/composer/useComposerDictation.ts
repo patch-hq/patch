@@ -24,10 +24,7 @@ import type { ChatRow } from '../../stores/types';
 import { space } from '../../lib/theme';
 import { deriveChatTitle } from '../../lib/labels';
 import { joinQuotes, splitQuotes } from '../../lib/composerQuotes';
-import {
-  COMPOSER_MAX_HEIGHT,
-  dictationMaxHeight,
-} from '../../lib/composerHeight';
+import { COMPOSER_MAX_HEIGHT, dictationMaxHeight } from '../../lib/composerHeight';
 import {
   startDictation,
   transcribeClip,
