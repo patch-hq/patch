@@ -1777,7 +1777,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId: '', message: '' },
+        payload: { chatId: '', message: '', ownedByGoal: false },
       });
       expect(res.statusCode).toBe(400);
     } finally {
@@ -1793,7 +1793,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId: 'nope', message: 'x', in: '10m' },
+        payload: { chatId: 'nope', message: 'x', in: '10m', ownedByGoal: false },
       });
       expect(res.statusCode).toBe(404);
       expect(res.json().error).toBe('chat_not_found');
@@ -1811,7 +1811,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: ' ', in: '10m' },
+        payload: { chatId, message: ' ', in: '10m', ownedByGoal: false },
       });
       expect(whitespace.statusCode).toBe(400);
       expect(whitespace.json().error).toBe('invalid_input');
@@ -1820,7 +1820,13 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: 'x', in: '10m', at: new Date().toISOString() },
+        payload: {
+          chatId,
+          message: 'x',
+          in: '10m',
+          at: new Date().toISOString(),
+          ownedByGoal: false,
+        },
       });
       expect(both.statusCode).toBe(400);
 
@@ -1828,7 +1834,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: 'x' },
+        payload: { chatId, message: 'x', ownedByGoal: false },
       });
       expect(neither.statusCode).toBe(400);
 
@@ -1836,7 +1842,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: 'x', at: 'not-a-date' },
+        payload: { chatId, message: 'x', at: 'not-a-date', ownedByGoal: false },
       });
       expect(badAt.statusCode).toBe(400);
 
@@ -1844,7 +1850,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: 'x', in: '10m', notAfter: 'not-a-date' },
+        payload: { chatId, message: 'x', in: '10m', notAfter: 'not-a-date', ownedByGoal: false },
       });
       expect(badNotAfter.statusCode).toBe(400);
     } finally {
@@ -1861,7 +1867,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: 'ping', in: '10m' },
+        payload: { chatId, message: 'ping', in: '10m', ownedByGoal: false },
       });
       expect(withIn.statusCode).toBe(200);
       expect(typeof withIn.json().fireAtSpoken).toBe('string');
@@ -1870,7 +1876,12 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: 'ping2', at: new Date(Date.now() + 60_000).toISOString() },
+        payload: {
+          chatId,
+          message: 'ping2',
+          at: new Date(Date.now() + 60_000).toISOString(),
+          ownedByGoal: false,
+        },
       });
       expect(withAt.statusCode).toBe(200);
 
@@ -1882,6 +1893,7 @@ describe('C1 Control IPC: POST /internal/wake', () => {
           chatId,
           message: 'ping3',
           in: '5m',
+          ownedByGoal: false,
           notAfter: new Date(Date.now() + 3_600_000).toISOString(),
         },
       });
@@ -1903,14 +1915,14 @@ describe('C1 Control IPC: POST /internal/wake', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: 'one', in: '1m' },
+        payload: { chatId, message: 'one', in: '1m', ownedByGoal: false },
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: 'two', in: '1m' },
+        payload: { chatId, message: 'two', in: '1m', ownedByGoal: false },
       });
       expect(limited.statusCode).toBe(429);
     } finally {
@@ -1945,7 +1957,7 @@ describe('C1 Control IPC: POST /internal/wake/cancel', () => {
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId, message: 'ping', in: '10m' },
+        payload: { chatId, message: 'ping', in: '10m', ownedByGoal: false },
       });
       const cancelled = await app.inject({
         method: 'POST',
@@ -3430,7 +3442,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
         method: 'POST',
         url: '/internal/wake',
         headers: AUTH,
-        payload: { chatId: 'x', message: 'hi', in: '1m' },
+        payload: { chatId: 'x', message: 'hi', in: '1m', ownedByGoal: false },
       });
       expect(res.statusCode).toBe(400);
       expect(res.json().message).toBe('plain wake failure');

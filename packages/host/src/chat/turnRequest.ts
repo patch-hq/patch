@@ -1,4 +1,4 @@
-import type { TurnOrigin } from '@patch/wire';
+import type { GoalTriggerKind, TurnOrigin } from '@patch/wire';
 import type { ChatStateMap } from '../chatState.js';
 import type { TurnPolicy } from './turnRun.js';
 
@@ -9,6 +9,8 @@ export interface HookTriggerInfo {
 
 /** {@link SendInputOptions.goalTrigger} — mirrors the wire's `ChatMessageEvent.goalTrigger`. */
 export interface GoalTriggerInfo {
+  /** Absent on a turn recorded before goals had steps. */
+  kind?: GoalTriggerKind;
   reason: string;
 }
 

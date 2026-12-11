@@ -186,7 +186,7 @@ export function createSendTo(deps: {
       if (goal !== undefined) {
         if (!deps.runsManager() && isReservedSpecialThread(chatId))
           throw new GoalNotLocalError(chatId);
-        await daemon.goals.setGoal(chatId, goal).catch((err: unknown) => {
+        await daemon.goals.setProse(chatId, goal).catch((err: unknown) => {
           throw err instanceof ChatNotFoundError ? new GoalNotLocalError(chatId) : err;
         });
       }

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PhoneCommand } from '@patch/wire';
 import type { WireEvent } from '@patch/wire';
 import type { Daemon } from '../chatRunner.js';
+import { goalOpen } from '../chat/goalSet.js';
 import { parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -40,6 +41,7 @@ const AskHumanBody = z
     task: z.string().min(1),
     why: z.string().min(1).optional(),
     resumeAt: z.number().int().positive().optional(),
+    items: z.array(z.string().min(1)).max(20).optional(),
     ...caller,
   })
   .strict();
@@ -156,11 +158,18 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   // the chat stays visible after the notification has gone; the task is worded as an instruction
   // the user can follow without opening the chat.
   app.post('/internal/ask_human', async (req) => {
-    const { task, why, resumeAt, callerChatId } = parse(AskHumanBody, req.body);
+    const { task, why, resumeAt, items, callerChatId } = parse(AskHumanBody, req.body);
     limit(`ask_human:${callerChatId}`);
     const state = chatOrRefuse(callerChatId);
-    await daemon.lifecycle.declareStatus(callerChatId, 'question', task);
-    daemon.goals.holdForUser(callerChatId, resumeAt);
+    await daemon.lifecycle.declareStatus(callerChatId, 'question', task, items);
+    // An open goal waits for the time the blocker clears by itself, rather than being judged meanwhile.
+    if (resumeAt !== undefined && goalOpen(state.goalSet)) {
+      daemon.wakes.schedule(callerChatId, {
+        message: 'The time you were waiting for has passed. Carry on.',
+        at: new Date(resumeAt).toISOString(),
+        ownedByGoal: true,
+      });
+    }
     emitWire({
       type: 'notify',
       chatId: callerChatId,

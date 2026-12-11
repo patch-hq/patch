@@ -545,7 +545,6 @@ async function startHost(
     seconds: settings.questionExpirySeconds,
     expiredPrompt: settings.questionExpiredPrompt,
   });
-  daemon.goals.setRefusalLimit(settings.goalRefusalLimit);
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   harness.apply();
   void harness.refreshMcpTools();

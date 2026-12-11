@@ -151,9 +151,8 @@ function table(d: SharedSettingsDeps): Entry[] {
       log: ['manager context window changed', 'managerContextWindow'],
     },
     {
-      take: ['goalGuidance', 'goalModel', 'goalRefusalLimit', 'goalStringency'],
-      apply: () => daemon.goals.setRefusalLimit(s.goalRefusalLimit),
-      log: ['goal settings changed', 'goalModel', 'goalRefusalLimit', 'goalStringency'],
+      take: ['goalGuidance', 'goalModel', 'goalStringency'],
+      log: ['goal settings changed', 'goalModel', 'goalStringency'],
     },
     {
       take: ['meetingResearchSeconds'],

@@ -1,6 +1,7 @@
 // spec/07 § The voice agent and the chat's agent — finding and reading other
 // chats from any call: one lookup, server-routed, hidden, snoozed and archived chats included.
 
+import { applyGoalInput, goalSetOf, goalSetView } from '../src/chat/goalSet.js';
 import { describe, test, expect, vi, beforeAll } from 'vitest';
 import { setAccountTimeZone } from '../src/accountTime.js';
 import {
@@ -91,7 +92,15 @@ const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
   chatId,
   hostId: chatId === 'c-remote' ? 'host-laptop' : 'host-here',
   statusSummary: 'Drafting the planting plan',
-  goal: 'A plan for spring',
+  goalSet: goalSetView(
+    applyGoalInput(
+      null,
+      goalSetOf([{ text: 'A plan for spring' }], { strictness: 'review' }),
+      NOW,
+      0,
+    ),
+    'working',
+  ),
   todos: [
     { text: 'order seeds', status: 'pending' },
     { text: 'sow peas', status: 'completed' },

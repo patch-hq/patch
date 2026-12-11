@@ -1,10 +1,11 @@
+import { strictnessFromSetting } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostSettings } from './hostSettings.js';
 import type { AccountService } from './providerAdapters.js';
 import { type SdkBackend } from './sdkBackend.js';
 import { makeGoalDrafter } from './goalDraft.js';
 import { makeTitleGenerator } from './titleGen.js';
-import { makeGoalEvaluator } from './goalEval.js';
+import { makeGoalEvaluator } from './goalEvaluator.js';
 import { makeToolRunSummarizer } from './toolRunGen.js';
 import { makeBranchSendBackSummarizer } from './branchSendBackGen.js';
 import { makeRecurrenceTranslator } from './recurrenceTranslate.js';
@@ -57,10 +58,10 @@ export function createAiJobs(d: AiJobsDeps) {
       settings: () => ({
         guidance: settings.goalGuidance,
         model: settings.goalModel,
-        stringency: settings.goalStringency,
       }),
       logger,
     }),
+    goalStrictness: () => strictnessFromSetting(settings.goalStringency),
     draftGoal: makeGoalDrafter({
       sdkBackend,
       runOnAccountWithCredit: d.runOnBackgroundAccount,

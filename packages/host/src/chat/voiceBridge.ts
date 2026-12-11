@@ -5,6 +5,7 @@ import { noteBlock } from '../notes.js';
 import { readTrack } from '../readTrack.js';
 import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
+import { openGoalTitle } from './goalSet.js';
 
 export type VoiceHost = ChatPart<'chatLog' | 'permissions'>;
 
@@ -164,7 +165,7 @@ export class VoiceBridge {
       name: meta.name ?? null,
       opening: spoken.find((m) => m.role === 'user')?.text ?? null,
       status: state.statusSummary,
-      goal: meta.goal ?? null,
+      goal: openGoalTitle(meta.goalSet),
       openTodos: state.todos.filter((t) => t.status !== 'completed').map((t) => t.text),
       turns: turns.reverse(),
     };
@@ -193,7 +194,7 @@ export class VoiceBridge {
     if (state.declaredStatus?.kind === 'question') questions.push(state.declaredStatus.text);
     return {
       name: meta.name ?? null,
-      goal: meta.goal ?? null,
+      goal: openGoalTitle(meta.goalSet),
       openQuestions: questions,
       recent: messages.slice(Math.max(0, messages.length - recent)),
     };

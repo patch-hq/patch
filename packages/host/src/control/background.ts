@@ -44,6 +44,7 @@ const WakeBody = ChatBody.extend({
   every: z.union([z.string(), z.number()]).optional(),
   /** Drop the wake if it fires past this (ISO 8601). */
   notAfter: z.string().optional(),
+  ownedByGoal: z.boolean(),
 }).strict();
 
 const WatchStartBody = ChatBody.extend({
@@ -54,6 +55,7 @@ const WatchStartBody = ChatBody.extend({
   wakeOnMatch: z.string().min(1).optional(),
   rerunOnReboot: z.boolean().optional(),
   cwd: z.string().min(1).optional(),
+  ownedByGoal: z.boolean(),
 }).strict();
 
 const TimerRequestBody = TimersRequestEvent.omit({ type: true, requestId: true, deviceId: true });
@@ -67,11 +69,20 @@ export function registerBackground(
   const { limit } = kit;
 
   app.post('/internal/wake', async (req) => {
-    const { chatId, message, in: inDelay, at, every, notAfter } = parse(WakeBody, req.body);
+    const {
+      chatId,
+      message,
+      in: inDelay,
+      at,
+      every,
+      notAfter,
+      ownedByGoal,
+    } = parse(WakeBody, req.body);
     limit(`wake:${chatId}`);
     const res = await viaChat(() =>
       daemon.wakes.schedule(chatId, {
         message,
+        ownedByGoal,
         ...(inDelay !== undefined ? { in: inDelay } : {}),
         ...(at !== undefined ? { at } : {}),
         ...(every !== undefined ? { every } : {}),

@@ -343,7 +343,7 @@ export class Startup {
     const ownedIds = owned.map((m) => m.chatId);
     this.host.wake.loadAll(ownedIds);
     this.host.watch.loadAll(ownedIds);
-    this.host.goals.resumeDeferred(owned.map((m) => m.chatId));
+    this.host.goals.resume(owned.map((m) => m.chatId));
   }
 
   /** Chats archived before archiving meant stopped (2026-09-28) may still own work: they move to Hidden (spec/04) before wakes re-arm. Finds nothing on a host that has run since. */
@@ -407,6 +407,7 @@ export class Startup {
             ...(turn.origin ? { origin: turn.origin } : {}),
             ...(turn.retryOfSeq !== undefined ? { retryOfSeq: turn.retryOfSeq } : {}),
             ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
+            ...(turn.goalTrigger ? { goalTrigger: turn.goalTrigger } : {}),
           }),
         ),
       owedTurnNotReattached: (chatId, turn, localId) => {

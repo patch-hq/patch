@@ -6,6 +6,7 @@ import {
   type PendingWake,
 } from '@patch/wire';
 import type { ChatPart } from './context.js';
+import { goalPhase, goalSetView } from './goalSet.js';
 import { makePreviewSnippet } from './prompt.js';
 import { stoppedByField } from './events.js';
 import type { ChatState } from '../chatState.js';
@@ -20,6 +21,7 @@ export type StateEventHost = ChatPart<
   | 'running'
   | 'permissionMode'
   | 'specialThread'
+  | 'pending'
   | 'permissions'
   | 'pump',
   'hostId' | 'accountService'
@@ -176,17 +178,19 @@ export class StateEventBuilder {
   }
 
   private goals(s: ChatState) {
+    const { goalSet } = s;
     return {
-      goal: s.goal,
-      goalQueue: s.goalQueue,
-      goalReminderEvery: s.goalReminderEvery,
-      goalCheckInEvery: s.goalCheckInEvery,
-      // A bare stop holds the goal; the turn control owns that fact, so it is read here, never copied.
-      goalProgress:
-        s.goalProgress && this.host.turnControl.holdsGoal(s.chatId)
-          ? { ...s.goalProgress, pausedByStop: true }
-          : s.goalProgress,
-      lastGoal: s.lastGoal,
+      goalSet: goalSet
+        ? goalSetView(
+            goalSet,
+            goalPhase(goalSet, {
+              // A bare stop holds the goal; the turn control owns that fact, so it is read here, never copied.
+              paused: this.host.turnControl.holdsGoal(s.chatId),
+              declared: s.declaredStatus !== null,
+              awaiting: this.host.pending.awaitingOutside(s.chatId),
+            }),
+          )
+        : null,
       reminder: s.reminder,
       reminderEvery: s.reminderEvery,
       todos: s.todos,
@@ -204,6 +208,7 @@ export class StateEventBuilder {
       statusSummary: s.statusSummary,
       statusKind: s.statusKind,
       statusDeclared: s.declaredStatus !== null,
+      ...(s.declaredStatus?.items ? { statusItems: s.declaredStatus.items } : {}),
       // The closing text of the turn that ended (spec/09 § What the message says).
       turnSummary: s.turnSummary,
       snoozedUntil: s.snoozedUntil,

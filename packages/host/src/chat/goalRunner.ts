@@ -1,714 +1,317 @@
 import { randomUUID } from 'node:crypto';
 import {
-  DEFAULT_GOAL_REFUSAL_LIMIT,
+  DEFAULT_GOAL_STRINGENCY,
+  count,
   isReservedSpecialThread,
-  type ReminderEvery,
+  strictnessFromSetting,
+  type GoalSetInput,
+  type GoalStrictness,
 } from '@patch/wire';
-import type { ChatState } from '../chatState.js';
-import { renderAgentStatement, type GoalAppeal, type GoalEvalResult } from '../goalEval.js';
+import { renderAgentStatement } from '../goalRender.js';
+import { buildGoalNote } from '../todos.js';
 import type { ChatPart } from './context.js';
-import type { JudgeBase } from './goalJudgeInput.js';
+import { GoalLog } from './goalLog.js';
+import { applyRuling, type Ruled, type Ruling } from './goalRuling.js';
+import {
+  applyGoalInput,
+  beginsGoal,
+  currentGoal,
+  goalOpen,
+  goalSetOf,
+  renderGoal,
+  type StoredGoalSet,
+} from './goalSet.js';
 import { KeyedTimers } from './keyedTimers.js';
-import { sameEvery } from './lifecycle.js';
-import { count } from '@patch/wire';
 
-export const DEFAULT_GOAL_CHECK_IN: ReminderEvery = { unit: 'minutes', n: 120 };
-const WATCH_POLL_MS = 15_000;
 const NOT_MET_PREFIX = '[goal: not met]';
 
-/** What surrounds a goal (spec/04 § Goals): the goals after it and its two cadences. */
-export interface GoalPlan {
-  then?: string[];
-  remindEvery?: ReminderEvery | null;
-  checkInEvery?: ReminderEvery | null;
-}
-
-type Plan = Required<GoalPlan>;
-type Ruling = { verdict: string; reason: string };
-type FinalRuling = GoalEvalResult & { verdict: 'met' | 'impossible' };
-type ClaimResult = { accepted: boolean; verdict?: string; reason: string };
-
 export type GoalRunnerHost = ChatPart<
-  | 'pending'
-  | 'goalJudge'
-  | 'lifecycle'
-  | 'snooze'
-  | 'turnControl'
-  | 'recovery'
-  | 'permissions'
-  | 'stateEvent'
-  | 'pump',
-  'evaluateGoal' | 'goalWatchPollMs'
+  'pending' | 'goalJudge' | 'lifecycle' | 'turnControl' | 'pump' | 'chatLog',
+  'evaluateGoal' | 'goalStrictness'
 >;
 
-const sameQueue = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((g, i) => g === b[i]);
-
 /**
- * Goals (spec/04 § Goals): after each settled turn a judge rules on the chat's goal. This
- * orchestrates the rulings: holding the goal, nudging the agent, and moving on to the next goal.
+ * Goals (spec/04 § Goals): when a chat with an open goal has stopped, a judge rules on the goal's
+ * checklist. This starts the judge on that fact, lands its ruling, and sends the agent on to the next
+ * step, the next goal or the user.
  */
 export class GoalRunner {
-  /** Judgements still running per chat: a slow one can overlap the next turn's. */
-  private readonly inFlight = new Map<string, number>();
-  /** Bumped by every ruling that starts or lands, so an older judgement in flight knows it is stale. */
-  private readonly rulingGen = new Map<string, number>();
-  private readonly failures = new Map<string, number>();
-  private readonly lastRuling = new Map<string, Ruling>();
-  private readonly deferLogged = new Set<string>();
-  private readonly pollTimers = new KeyedTimers();
-  private readonly holdTimers = new KeyedTimers();
-  private refusalLimit = DEFAULT_GOAL_REFUSAL_LIMIT;
+  /** The last record a judgement was started for, per chat, and whether it is still out. Stops a second judge for the same record. */
+  private readonly attempt = new Map<string, { seq: number; running: boolean }>();
+  private readonly checkIns = new KeyedTimers();
+  private readonly log: GoalLog;
 
-  constructor(private readonly host: GoalRunnerHost) {}
+  constructor(private readonly host: GoalRunnerHost) {
+    this.log = new GoalLog(host);
+  }
 
   dispose(): void {
-    this.pollTimers.dispose();
-    this.holdTimers.dispose();
-  }
-
-  setRefusalLimit(limit: number): void {
-    this.refusalLimit = limit;
-  }
-
-  /** A judgement is deferred on running background work and a poll will re-check it. */
-  pollArmed(chatId: string): boolean {
-    return this.pollTimers.has(chatId);
+    this.checkIns.dispose();
   }
 
   /** Archiving or deleting the chat: nothing of the goal's may fire into it later. */
   stop(chatId: string): void {
-    this.pollTimers.clear(chatId);
-    this.holdTimers.clear(chatId);
-    this.deferLogged.delete(chatId);
+    this.checkIns.clear(chatId);
+    this.attempt.delete(chatId);
   }
 
-  /** A bare user stop holds the goal until the next turn, so the poll must not restart the chat. */
-  pauseForStop(chatId: string): void {
-    const state = this.host.chatState.get(chatId);
-    if (state?.goal !== null && state?.goalProgress) this.pollTimers.clear(chatId);
-  }
-
-  /** Set (or clear, with `null`) the goal. A new goal starts fresh counters; `lastGoal` is written only when one resolves. */
-  async setGoal(chatId: string, goal: string | null, plan: GoalPlan = {}): Promise<void> {
-    const state = this.host.chatState.require(chatId);
-    const then = goal === null ? [] : (plan.then ?? []);
-    const remindEvery = goal === null ? null : (plan.remindEvery ?? null);
-    const checkInEvery =
-      goal === null
-        ? null
-        : plan.checkInEvery === undefined
-          ? DEFAULT_GOAL_CHECK_IN
-          : plan.checkInEvery;
-    if (
-      state.goal === goal &&
-      sameQueue(state.goalQueue, then) &&
-      sameEvery(state.goalReminderEvery, remindEvery) &&
-      sameEvery(state.goalCheckInEvery, checkInEvery)
-    ) {
-      this.host.emitState(chatId);
-      return;
-    }
-    this.armGoal(chatId, goal, { then, remindEvery, checkInEvery });
-  }
-
-  /** Put `goal` in force with fresh counters, the agent told on its next turn. The old goal's poll goes with it. */
-  private armGoal(chatId: string, goal: string | null, plan: Plan): void {
-    this.pollTimers.clear(chatId);
-    this.host.lifecycle.changeChat(chatId, (state, now) => {
-      this.applyGoal(state, goal, plan, now);
-      state.goalReminderTurnsSince = 0;
-      state.goalReminderLastAt = now;
-      state.goalCheckInTurnsSince = 0;
-      state.goalCheckInLastAt = now;
-      state.goalNotice = { goal };
-      return {
-        ...goalMeta(goal, plan),
-        goalReminderLastAt: now,
-        goalCheckInLastAt: now,
-      };
-    });
-  }
-
-  private applyGoal(state: ChatState, goal: string | null, plan: Plan, now: number): void {
-    state.goal = goal;
-    state.goalQueue = plan.then;
-    state.goalReminderEvery = plan.remindEvery;
-    state.goalCheckInEvery = plan.checkInEvery;
-    state.goalRefusalStreak = 0;
-    state.goalProgress =
-      goal === null
-        ? null
-        : {
-            startedAt: now,
-            turnsEvaluated: 0,
-            tokensSpent: 0,
-            lastVerdict: null,
-            lastReason: null,
-          };
-  }
-
-  /**
-   * The agent asks to end its own goal as `met` or `impossible`. The judge is asked the same
-   * question with the claim in front of it and the goal ends only if it agrees. A judge that
-   * cannot answer refuses the claim.
-   */
-  async claimOutcome(
-    chatId: string,
-    claimed: 'met' | 'impossible',
-    claim: string,
-  ): Promise<ClaimResult> {
-    const ready = this.judgeReady(
-      chatId,
-      'No goal judge is configured, so the goal cannot be ended.',
-    );
-    if (!ready.ok) return ready.refusal;
-    const { state, condition, evaluator } = ready;
-    const base: JudgeBase = {
-      ...this.host.goalJudge.build(chatId, condition),
-      agentStatement:
-        `The agent is asking to end the goal as "${claimed}" and says: ${claim}\n` +
-        'The transcript may not yet include its latest tool calls. Judge the claim yourself: ' +
-        `answer "${claimed}" only if it is really true, otherwise answer not_met.\n\n` +
-        renderAgentStatement(state.lastMessages),
-    };
-    const first = await evaluator({ chatId, ...base });
-    const result = first ? await this.reviewImpossible(chatId, first, base) : null;
-    if (result === null) {
-      return {
-        accepted: false,
-        reason: 'The goal judge gave no answer, so the goal was not ended. Try again.',
-      };
-    }
-    if (claimed === 'impossible' && result.verdict === 'blocked') {
-      this.supersede(chatId);
-      this.settle(chatId, condition, base.turnsEvaluated, result);
-      return {
-        accepted: false,
-        verdict: 'blocked',
-        reason: `The goal is not impossible, it is waiting on the user: ${result.reason}`,
-      };
-    }
-    if (result.verdict !== claimed) {
-      return { accepted: false, verdict: result.verdict, reason: result.reason };
-    }
-    this.supersede(chatId);
-    this.settle(chatId, condition, base.turnsEvaluated, result);
-    return { accepted: true, verdict: result.verdict, reason: result.reason };
-  }
-
-  /**
-   * The agent disputes the latest ruling. The judge checks the evidence and rules again; when it
-   * agrees the verdict is applied as if it had come at a turn's settle. Appeals may repeat.
-   */
-  async appealRuling(chatId: string, appeal: Omit<GoalAppeal, 'previous'>): Promise<ClaimResult> {
-    const ready = this.judgeReady(chatId, 'No goal judge is configured, so nothing was checked.');
-    if (!ready.ok) return ready.refusal;
-    const { condition, evaluator } = ready;
-    const base = this.host.goalJudge.build(chatId, condition);
-    const argued = `The agent argues for "${appeal.verdict}": ${appeal.argument}`;
-    this.host.events.notice(chatId, `[goal appeal: appealed]\n${argued}`, {
-      type: 'goal_appeal',
-      result: 'appealed',
-      reason: argued,
-    });
-    const result = await evaluator({
-      chatId,
-      ...base,
-      appeal: { ...appeal, previous: this.lastRuling.get(chatId) ?? null },
-    });
-    if (result === null) {
-      return {
-        accepted: false,
-        reason: 'The goal judge gave no answer, so the ruling stands. Try the appeal again.',
-      };
-    }
-    const accepted = result.verdict === appeal.verdict;
-    const ruled = accepted ? 'accepted' : 'rejected';
-    this.host.events.notice(chatId, `[goal appeal: ${ruled}]\n${result.reason}`, {
-      type: 'goal_appeal',
-      result: ruled,
-      reason: result.reason,
-    });
-    if (!accepted) {
-      return {
-        accepted: false,
-        verdict: result.verdict,
-        reason: `Appeal rejected (the judge rules ${result.verdict}): ${result.reason}`,
-      };
-    }
-    this.supersede(chatId);
-    this.settle(chatId, condition, base.turnsEvaluated, result);
-    return { accepted: true, verdict: result.verdict, reason: result.reason };
-  }
-
-  /** A newer ruling is starting or has landed: any judgement already in flight is about an older turn. */
-  private supersede(chatId: string): number {
-    const gen = (this.rulingGen.get(chatId) ?? 0) + 1;
-    this.rulingGen.set(chatId, gen);
-    return gen;
-  }
-
-  private judgeReady(chatId: string, noJudge: string) {
-    const state = this.host.chatState.require(chatId);
-    if (state.goal === null) {
-      return { ok: false as const, refusal: refuse('This chat has no goal set.') };
-    }
-    const evaluator = this.host.opts.evaluateGoal;
-    if (!evaluator) return { ok: false as const, refusal: refuse(noJudge) };
-    return { ok: true as const, state, condition: state.goal, evaluator };
-  }
-
-  /**
-   * The agent itself says it needs the user (`patch_ask_human`): the goal is held as if the judge
-   * had said `blocked`. With `resumeAt` the hold also lifts at that time and the agent is sent back to work.
-   */
-  holdForUser(chatId: string, resumeAt?: number): void {
-    const state = this.host.chatState.get(chatId);
-    if (!state || state.goal === null || !state.goalProgress) return;
-    state.goalProgress = { ...state.goalProgress, waitingOnUser: true, waitingOnOthers: false };
-    this.holdTimers.clear(chatId);
-    if (resumeAt !== undefined) {
-      this.holdTimers.set(chatId, resumeAt - this.host.now(), () => {
-        const s = this.host.chatState.get(chatId);
-        if (!s || s.goal === null || !s.goalProgress?.waitingOnUser) return;
-        s.goalProgress = { ...s.goalProgress, waitingOnUser: false };
-        this.host.emitState(chatId);
-        if (this.host.stateEvent.isRunning(chatId)) return;
-        this.nudge(
-          chatId,
-          buildNotMetMessage(s.goal, 'The time you were waiting for has passed. Carry on.'),
-          'The time you were waiting for has passed. Carry on.',
-          'goal timed hold: resume failed to send',
-        );
-      });
-    }
-    this.host.emitState(chatId);
-  }
-
-  /** The ask the goal was held on is answered: the hold lifts even if the answer's turn queues behind a running one. */
-  releaseUserHold(chatId: string): void {
-    this.holdTimers.clear(chatId);
-    const state = this.host.chatState.get(chatId);
-    if (state?.goalProgress?.waitingOnUser) {
-      state.goalProgress = { ...state.goalProgress, waitingOnUser: false };
-    }
-  }
-
-  /** A turn is starting, so a goal held (by a stop, a question or background work) is live again. */
-  turnStarted(chatId: string): void {
-    const state = this.host.chatState.get(chatId);
-    const progress = state?.goalProgress;
-    if (state && progress && (progress.waitingOnUser || progress.waitingOnOthers)) {
-      // The goal's "waiting on you" question is answered once the goal runs again.
-      if (progress.waitingOnUser && state.declaredStatus?.kind === 'question') {
-        state.declaredStatus = null;
-        state.statusKind = null;
-        state.statusSummary = null;
-        this.host.metaStore.update(chatId, (m) => ({
-          ...m,
-          declaredStatus: null,
-          updatedAt: m.updatedAt,
-        }));
-      }
-      state.goalProgress = { ...progress, waitingOnUser: false, waitingOnOthers: false };
-    }
-    this.holdTimers.clear(chatId);
-  }
-
-  /**
-   * A restart loses the poll a deferred judgement relied on, and with the turn long settled
-   * nothing would call `evaluate` again: re-arm it for every active-goal chat waiting on background work.
-   */
-  resumeDeferred(chatIds: string[]): void {
+  /** After a restart: every open goal re-arms its check-in and is looked at once, since the stop that would have judged it may have passed. */
+  resume(chatIds: string[]): void {
     for (const chatId of chatIds) {
-      const state = this.host.chatState.get(chatId);
-      if (!state || state.goal === null || state.status !== 'active') continue;
-      if (this.host.recovery.isOwed(chatId)) continue;
-      if (!this.host.pending.awaitingOutside(chatId)) continue;
-      this.armPoll(chatId);
+      const set = this.host.chatState.get(chatId)?.goalSet;
+      if (!goalOpen(set)) continue;
+      this.armCheckIn(chatId, set!);
+      this.onState(chatId);
     }
   }
 
-  /** Judge the goal against the turn that just settled; fire-and-forget. */
-  evaluate(chatId: string): void {
-    const evaluator = this.host.opts.evaluateGoal;
+  /** The strictness a goal made by the host starts with: Settings → Goals. */
+  defaultStrictness(): GoalStrictness {
+    return this.host.opts.goalStrictness?.() ?? strictnessFromSetting(DEFAULT_GOAL_STRINGENCY);
+  }
+
+  /** One prose goal: what `/goal <text>` and a job's or agent's plain goal text set. `null` clears. */
+  setProse(chatId: string, text: string | null): Promise<void> {
+    return this.set(
+      chatId,
+      text === null ? null : goalSetOf([{ text }], { strictness: this.defaultStrictness() }),
+    );
+  }
+
+  /** Replace the chat's goals with `input`, or clear them with `null`. */
+  async set(chatId: string, input: GoalSetInput | null): Promise<void> {
+    const { host } = this;
+    const state = host.chatState.require(chatId);
+    const prev = state.goalSet;
+    if (input === null) {
+      if (prev === null) return;
+      this.stop(chatId);
+      host.lifecycle.changeChat(chatId, (s) => {
+        s.goalSet = null;
+        s.goalNotice = { goal: null };
+        return { goalSet: null };
+      });
+      return;
+    }
+    const next = applyGoalInput(prev, input, host.now(), -1);
+    const goal = currentGoal(next);
+    const begins = goal !== undefined && beginsGoal(prev, next);
+    if (begins) this.log.started(chatId, next.current, goal, buildGoalNote(renderGoal(goal)));
+    const stored = {
+      ...next,
+      judgedThroughSeq: begins
+        ? host.chatLog.recordedHighWater(chatId)
+        : (prev?.judgedThroughSeq ?? -1),
+    };
+    this.armCheckIn(chatId, stored);
+    host.lifecycle.changeChat(chatId, (s) => {
+      s.goalSet = stored;
+      if (begins) s.goalNotice = { goal: renderGoal(goal) };
+      return { goalSet: stored };
+    });
+  }
+
+  /** The state of a chat changed. If it has stopped with something new unjudged, judge it. */
+  onState(chatId: string): void {
     const state = this.host.chatState.get(chatId);
-    if (!evaluator || !state || state.goal === null || isReservedSpecialThread(chatId)) return;
-    if (this.host.turnControl.holdsGoal(chatId)) return;
-    if (state.status !== 'active') {
-      this.host.logger.warn(
-        { chatId, status: state.status },
-        'goal evaluation skipped: chat is not active',
-      );
-      return;
-    }
-    if (this.deferredOnBackgroundWork(chatId, state)) {
-      this.armPoll(chatId);
-      return;
-    }
-    if (this.deferLogged.delete(chatId)) {
-      this.host.logger.warn({ chatId }, 'goal evaluation unblocked; evaluating now');
-    }
-    const condition = state.goal;
-    const base = this.host.goalJudge.build(chatId, condition);
-    const every = state.goalCheckInEvery;
-    const checkIn =
-      every !== null &&
-      (every.unit === 'turns'
-        ? state.goalCheckInTurnsSince + 1 >= every.n
-        : this.host.now() - state.goalCheckInLastAt >= every.n * 60_000);
-    const gen = this.supersede(chatId);
-    this.inFlight.set(chatId, (this.inFlight.get(chatId) ?? 0) + 1);
+    const set = state?.goalSet;
+    if (!state || !set || !goalOpen(set) || !this.host.opts.evaluateGoal) return;
+    if (isReservedSpecialThread(chatId) || state.status !== 'active') return;
+    // A turn that ended in error is the person's to retry or continue: nothing automatic follows a failure.
+    if (state.activity === 'errored') return;
+    if (this.host.turnControl.holdsGoal(chatId) || !this.host.pending.stopped(chatId)) return;
+    const seq = this.host.chatLog.recordedHighWater(chatId);
+    if (seq <= set.judgedThroughSeq || this.attempt.get(chatId)?.seq === seq) return;
+    this.judge(chatId, set, seq);
+  }
+
+  private judge(chatId: string, set: StoredGoalSet, seq: number): void {
+    const evaluate = this.host.opts.evaluateGoal!;
+    this.attempt.set(chatId, { seq, running: true });
+    const input = this.host.goalJudge.build(chatId, set, { checkIn: this.checkInDue(set) });
     void (async () => {
       try {
-        const result = await evaluator({ chatId, ...base, ...(checkIn ? { checkIn: true } : {}) });
-        const reviewed = result ? await this.reviewImpossible(chatId, result, base) : null;
-        // A later turn settled (or a claim landed) while the judge thought: its ruling stands instead.
-        if (this.rulingGen.get(chatId) !== gen) {
-          this.host.logger.warn({ chatId }, 'goal ruling dropped: a newer turn is being judged');
+        const ruling = await evaluate(input);
+        if (
+          this.host.chatLog.recordedHighWater(chatId) !== seq ||
+          this.host.turnControl.holdsGoal(chatId)
+        ) {
+          this.host.logger.warn(
+            { chatId },
+            'goal ruling dropped: the chat moved on or was stopped while it was judged',
+          );
+          this.attempt.set(chatId, { seq, running: false });
+          this.onState(chatId);
           return;
         }
-        this.settle(chatId, condition, base.turnsEvaluated, reviewed);
+        if (ruling === null) throw new Error('the goal judge gave no answer');
+        this.land(chatId, ruling, true);
       } catch (err) {
         this.host.logger.warn({ chatId, err }, 'goal evaluation failed');
-        this.noteFailure(chatId, err instanceof Error ? err.message : String(err));
+        this.fail(chatId, err instanceof Error ? err.message : String(err));
       } finally {
-        const left = (this.inFlight.get(chatId) ?? 1) - 1;
-        if (left > 0) this.inFlight.set(chatId, left);
-        else this.inFlight.delete(chatId);
+        const a = this.attempt.get(chatId);
+        if (a?.seq === seq) this.attempt.set(chatId, { seq, running: false });
       }
     })();
   }
 
-  /**
-   * A running delegate or watch is work the chat is waiting on: judging now would call an idle
-   * parent done while it is in flight. A due time check-in is not held back by it (a watcher
-   * that never ends must not stop the goal being checked), but a pending permission still is.
-   * A deferral is logged once per episode.
-   */
-  private deferredOnBackgroundWork(chatId: string, state: ChatState): boolean {
-    const { watches, delegates, oneShotWake: wakes } = this.host.pending.describe(chatId);
-    const pendingPermission = this.host.permissions.hasPending(chatId);
-    const every = state.goalCheckInEvery;
-    const checkInDue =
-      every !== null &&
-      every.unit === 'minutes' &&
-      this.host.now() - state.goalCheckInLastAt >= every.n * 60_000;
-    const running = watches > 0 || delegates || wakes;
-    const counts = { runningWatches: watches, runningDelegates: delegates, pendingWake: wakes };
-    if (running && checkInDue && !pendingPermission) {
-      this.host.logger.warn(
-        { chatId, ...counts },
-        'goal check-in due: evaluating despite background work',
-      );
-      return false;
-    }
-    if (!running && !pendingPermission) return false;
-    if (!this.deferLogged.has(chatId)) {
-      this.deferLogged.add(chatId);
-      const waitingOn = [
-        watches > 0 ? 'a running patch_watch task' : null,
-        delegates ? 'a running delegated agent' : null,
-        wakes ? 'a scheduled wake' : null,
-        pendingPermission ? 'a pending permission request' : null,
-      ]
-        .filter(Boolean)
-        .join(' and ');
-      this.host.logger.warn(
-        { chatId, ...counts, pendingPermission },
-        `goal evaluation deferred: waiting on ${waitingOn}; re-checking until it clears`,
-      );
-    }
-    return true;
-  }
-
-  /** An "impossible" verdict is checked a second time: when the only obstacle is the user, it becomes `blocked`. */
-  private async reviewImpossible(
-    chatId: string,
-    result: GoalEvalResult,
-    base: JudgeBase,
-  ): Promise<GoalEvalResult | null> {
-    const evaluator = this.host.opts.evaluateGoal;
-    if (result.verdict !== 'impossible' || !evaluator) return result;
-    const review = await evaluator({
-      chatId,
-      ...base,
-      reviewImpossible: { reason: result.reason },
-    });
-    if (review === null) return null;
-    return review.verdict === 'blocked'
-      ? { ...result, verdict: 'blocked', reason: review.reason }
-      : result;
-  }
-
-  /** A judge that cannot answer must not leave the goal silently unchecked: try once more, and say so if it fails twice running. */
-  private noteFailure(chatId: string, why: string): void {
-    const n = (this.failures.get(chatId) ?? 0) + 1;
-    this.failures.set(chatId, n);
-    if (n === 1) this.armPoll(chatId);
-    if (n !== 2) return;
+  /** A judge that cannot answer must not leave the goal silently unchecked: say so once; the next stop tries again. */
+  private fail(chatId: string, why: string): void {
     this.declare(
       chatId,
       'report',
-      `Goal is not being checked: the goal judge failed ${n} turns running (${why}). The chat may stop without meeting its goal.`,
-      'goal judge failure: declareStatus failed',
-    );
-  }
-
-  /** Re-check once this chat's background work finishes. */
-  private armPoll(chatId: string): void {
-    if (this.pollTimers.has(chatId)) return;
-    this.pollTimers.set(chatId, this.host.opts.goalWatchPollMs ?? WATCH_POLL_MS, () => {
-      if (this.host.chatState.get(chatId)?.goal != null) this.evaluate(chatId);
-    });
-  }
-
-  /** Act on the judge's ruling. A null (failure) leaves the goal as it was; a stale ruling is dropped. */
-  private settle(
-    chatId: string,
-    condition: string,
-    turnsEvaluated: number,
-    result: GoalEvalResult | null,
-  ): void {
-    const state = this.host.chatState.get(chatId);
-    if (!state || state.goal !== condition) return;
-    if (state.status !== 'active') {
-      this.host.logger.warn(
-        { chatId, status: state.status },
-        'goal verdict dropped: chat not active (goal stays set but nothing re-checks until the chat is active and a turn settles)',
-      );
-      return;
-    }
-    if (this.host.turnControl.holdsGoal(chatId)) return;
-    if (result === null) {
-      this.host.logger.warn({ chatId }, 'goal evaluation produced nothing; trying again next turn');
-      this.noteFailure(chatId, 'the judge gave no answer');
-      return;
-    }
-    this.failures.delete(chatId);
-    this.lastRuling.set(chatId, { verdict: result.verdict, reason: result.reason });
-    this.recordProgress(chatId, state, turnsEvaluated, result);
-    switch (result.verdict) {
-      case 'waiting':
-        // Nothing a watch, agent or wake will bring back: the goal is stalled, and the user is asked as for a block.
-        return this.host.pending.awaitingOutside(chatId)
-          ? this.holdWaiting(chatId, state)
-          : this.holdBlocked(chatId, state, result.reason);
-      case 'blocked':
-        return this.holdBlocked(chatId, state, result.reason);
-      case 'refused':
-      case 'not_met':
-        return this.notMet(chatId, state, condition, result);
-      default:
-        return this.finish(chatId, state, condition, turnsEvaluated, result as FinalRuling);
-    }
-  }
-
-  private recordProgress(
-    chatId: string,
-    state: ChatState,
-    turnsEvaluated: number,
-    result: GoalEvalResult,
-  ): void {
-    const now = this.host.now();
-    const progress = state.goalProgress;
-    const open = ['not_met', 'refused', 'blocked', 'waiting'].includes(result.verdict);
-    state.goalProgress = {
-      startedAt: progress?.startedAt ?? now,
-      turnsEvaluated,
-      tokensSpent: progress?.tokensSpent ?? 0,
-      lastVerdict: open ? 'not_met' : null,
-      lastReason: result.reason,
-      ...(progress?.lastCheckIn !== undefined ? { lastCheckIn: progress.lastCheckIn } : {}),
-    };
-    if (state.goalCheckInEvery !== null) state.goalCheckInTurnsSince += 1;
-    if (result.onTrack === undefined || result.onTrackReason === undefined) return;
-    state.goalCheckInTurnsSince = 0;
-    state.goalCheckInLastAt = now;
-    this.host.metaStore.update(chatId, (m) => ({ ...m, goalCheckInLastAt: now }));
-    state.goalProgress.lastCheckIn = {
-      at: now,
-      status: result.onTrack,
-      reason: result.onTrackReason,
-    };
-  }
-
-  /** Waiting on an outside party, not the user: no question, no notification, judged again at the next settle. */
-  private holdWaiting(chatId: string, state: ChatState): void {
-    state.goalRefusalStreak = 0;
-    state.goalProgress = { ...state.goalProgress!, waitingOnOthers: true, waitingOnUser: false };
-    this.host.emitState(chatId);
-  }
-
-  /** The agent needs something only the user can give: hold the goal and put the chat in front of them as a question. */
-  private holdBlocked(chatId: string, state: ChatState, reason: string): void {
-    state.goalRefusalStreak = 0;
-    // A watch, agent or wake the chat set itself will wake it on its own: nothing for the user to do.
-    if (this.host.pending.awaitingOutside(chatId)) {
-      this.host.emitState(chatId);
-      return;
-    }
-    state.goalProgress = { ...state.goalProgress!, waitingOnUser: true };
-    this.host.emitState(chatId);
-    this.declare(
-      chatId,
-      'question',
-      `Goal waiting on you: ${reason}`,
-      'goal waiting on user: declareStatus failed',
-    );
-  }
-
-  private notMet(
-    chatId: string,
-    state: ChatState,
-    condition: string,
-    result: GoalEvalResult,
-  ): void {
-    if (result.verdict === 'refused') {
-      state.goalRefusalStreak += 1;
-      if (state.goalRefusalStreak >= this.refusalLimit) {
-        // Deadlock: the agent keeps declining. Stop pushing and put the chat in front of the user.
-        state.goalRefusalStreak = 0;
-        this.host.emitState(chatId);
-        this.declare(
-          chatId,
-          'report',
-          `Goal deadlocked: the agent declined ${this.refusalLimit} times running. ${result.reason}`,
-          'goal deadlock guard: declareStatus failed',
-        );
-        this.host.logger.warn(
-          { chatId, limit: this.refusalLimit },
-          'goal deadlock guard tripped; chat surfaced instead of pushed',
-        );
-        return;
-      }
-    } else {
-      state.goalRefusalStreak = 0;
-    }
-    this.host.emitState(chatId);
-    // A running turn is not stopping; the goal is re-evaluated when it settles.
-    if (this.host.stateEvent.isRunning(chatId)) return;
-    this.nudge(
-      chatId,
-      buildNotMetMessage(
-        condition,
-        result.reason,
-        result.onTrack === 'off_track' ? result.onTrackReason : undefined,
-      ),
-      result.reason,
-      'goal not-met resubmit failed to send',
+      `Goal is not being checked: the goal judge failed (${why}). The chat may stop without meeting its goal.`,
+      [],
     );
   }
 
   /**
-   * `met` or `impossible` ends the goal: record it for the chat header and add a quiet transcript
-   * marker. `met` starts the next queued goal with the same cadences; `impossible` stops the
-   * sequence. Emits once, after the next goal is armed, so a sequence never shows a goalless
-   * moment and an until-complete snooze does not wake between goals.
+   * Act on a ruling: record it, move the set on, and tell the agent or the user what comes next.
+   * `atStop` is a ruling on a chat that has stopped; an appeal lands while the agent is still running.
    */
-  private finish(
-    chatId: string,
-    state: ChatState,
-    condition: string,
-    turnsEvaluated: number,
-    result: FinalRuling,
-  ): void {
-    const { startedAt, tokensSpent } = state.goalProgress!;
-    const upcoming = result.verdict === 'met' ? state.goalQueue : [];
-    const unstarted = result.verdict === 'met' ? 0 : state.goalQueue.length;
-    const carried = { remindEvery: state.goalReminderEvery, checkInEvery: state.goalCheckInEvery };
-    const now = this.host.now();
-    this.host.lifecycle.changeChat(
+  land(chatId: string, ruling: Ruling, atStop: boolean): Ruled {
+    const { host } = this;
+    const state = host.chatState.require(chatId);
+    const set = state.goalSet;
+    if (!set || !goalOpen(set)) throw new Error('This chat has no open goal.');
+    const ruled = applyRuling(set, ruling, host.now());
+    if ('error' in ruled) throw new Error(ruled.error);
+    const statement = renderAgentStatement(state.lastMessages);
+    if (ruled.outcome.kind !== 'ask') this.log.ruled(chatId, ruled, statement);
+    const saved: StoredGoalSet = {
+      ...ruled.set,
+      judgedThroughSeq: atStop ? host.chatLog.recordedHighWater(chatId) : set.judgedThroughSeq,
+    };
+    host.lifecycle.changeChat(
       chatId,
-      () => {
-        const none: Plan = { then: [], remindEvery: null, checkInEvery: null };
-        this.applyGoal(state, null, none, now);
-        state.lastGoal = {
-          condition,
-          startedAt,
-          endedAt: now,
-          turns: turnsEvaluated,
-          tokens: tokensSpent,
-          outcome: result.verdict,
-          reason: result.reason,
-        };
-        return { ...goalMeta(null, none), lastGoal: state.lastGoal };
+      (s) => {
+        s.goalSet = saved;
+        return { goalSet: saved };
       },
-      { emit: false },
+      { touch: false, emit: false },
     );
-    this.host.events.emit({
-      type: 'chat.message',
-      chatId,
-      role: 'system',
-      content: `[goal: ${result.verdict}]\n${result.reason}`,
-      line: { type: 'goal_outcome', outcome: result.verdict, reason: result.reason },
-      seq: this.host.events.nextSeq(chatId),
-      createdAt: now,
-    });
-    const [next, ...rest] = upcoming;
-    if (next === undefined) this.host.emitState(chatId);
-    if (result.verdict === 'impossible') {
-      const tail =
-        unstarted > 0
-          ? ` The ${count(unstarted, 'goal')} queued after it ${unstarted === 1 ? 'was' : 'were'} not started.`
-          : '';
-      this.declare(
-        chatId,
-        'report',
-        `Goal impossible: ${result.reason}${tail}`,
-        'goal impossible: declareStatus failed',
-      );
+    this.armCheckIn(chatId, saved);
+    this.act(chatId, ruled, ruling, atStop);
+    host.emitState(chatId);
+    return ruled;
+  }
+
+  private act(chatId: string, ruled: Ruled, ruling: Ruling, atStop: boolean): void {
+    const { outcome } = ruled;
+    switch (outcome.kind) {
+      case 'met': {
+        const next = currentGoal(ruled.set);
+        if (next === undefined) return;
+        return this.nudge(
+          chatId,
+          'started',
+          renderGoal(next),
+          'Previous goal met. Starting the next goal in the sequence.',
+        );
+      }
+      case 'impossible': {
+        const unstarted = ruled.set.goals.length - ruled.index - 1;
+        const tail =
+          unstarted > 0
+            ? ` The ${count(unstarted, 'goal')} after it ${unstarted === 1 ? 'was' : 'were'} not started.`
+            : '';
+        return this.declare(chatId, 'report', `Goal impossible: ${outcome.reason}${tail}`, []);
+      }
+      case 'needs_you':
+        return this.declare(chatId, 'question', headline(outcome.lines), outcome.lines);
+      case 'stalled':
+        return this.declare(
+          chatId,
+          'question',
+          `Goal stalled: ${outcome.lines.join('; ')}`,
+          outcome.lines,
+        );
+      case 'ask':
+        return this.nudge(chatId, 'question', outcome.question, outcome.question);
+      case 'continue':
+        if (atStop) {
+          this.nudge(
+            chatId,
+            'continue',
+            notMetMessage(
+              renderGoal(ruled.goal),
+              ruling.reason,
+              ruling.onTrack === 'off_track' ? ruling.onTrackReason : undefined,
+            ),
+            ruling.reason,
+          );
+        }
     }
-    if (next === undefined) return;
-    this.armGoal(chatId, next, { then: rest, ...carried });
-    if (this.host.stateEvent.isRunning(chatId)) return;
-    this.nudge(
-      chatId,
-      next,
-      'Previous goal met. Starting the next goal in the sequence.',
-      'goal sequence: next goal failed to send',
-    );
+  }
+
+  private checkInDue(set: StoredGoalSet): boolean {
+    const every = set.checkInEvery;
+    if (every === null) return false;
+    return every.unit === 'turns'
+      ? set.sinceCheckIn + 1 >= every.n
+      : this.host.now() - set.lastCheckInAt >= every.n * 60_000;
+  }
+
+  /** The one timer: a timed check-in has no event of its own to wait for. It judges a chat that is already stopped; a running one is checked at its next stop. */
+  private armCheckIn(chatId: string, set: StoredGoalSet): void {
+    this.checkIns.clear(chatId);
+    const every = set.checkInEvery;
+    if (!goalOpen(set) || every?.unit !== 'minutes') return;
+    const wait = set.lastCheckInAt + every.n * 60_000 - this.host.now();
+    this.checkIns.set(chatId, wait, () => {
+      const state = this.host.chatState.get(chatId);
+      const current = state?.goalSet;
+      if (!state || !current || !goalOpen(current) || !this.host.opts.evaluateGoal) return;
+      if (state.status !== 'active' || this.host.turnControl.holdsGoal(chatId)) return;
+      if (!this.host.pending.stopped(chatId) || this.attempt.get(chatId)?.running) return;
+      this.judge(chatId, current, this.host.chatLog.recordedHighWater(chatId));
+    });
   }
 
   private declare(
     chatId: string,
     kind: 'question' | 'report',
     text: string,
-    failure: string,
+    items: string[],
   ): void {
     void this.host.lifecycle
-      .declareStatus(chatId, kind, text)
-      .catch((err: unknown) => this.host.events.backgroundFailure(chatId, failure, err));
+      .declareStatus(chatId, kind, text, items)
+      .catch((err: unknown) =>
+        this.host.events.backgroundFailure(chatId, 'goal: declaring the chat status failed', err),
+      );
   }
 
   /** The host continuing the goal on its own behalf, not the user (spec/09). `fromUser` stays unset, so a hidden chat stays hidden. */
-  private nudge(chatId: string, message: string, reason: string, failure: string): void {
+  private nudge(
+    chatId: string,
+    kind: 'started' | 'continue' | 'question',
+    message: string,
+    reason: string,
+  ): void {
     void this.host.pump
       .sendInput({
         chatId,
         message,
         localId: randomUUID(),
         origin: 'machine',
-        goalTrigger: { reason },
+        goalTrigger: { kind, reason },
       })
-      .catch((err: unknown) => this.host.events.backgroundFailure(chatId, failure, err));
+      .catch((err: unknown) =>
+        this.host.events.backgroundFailure(
+          chatId,
+          `goal ${kind}: failed to send to the agent`,
+          err,
+        ),
+      );
   }
 }
 
-const refuse = (reason: string): ClaimResult => ({ accepted: false, reason });
+const headline = (lines: string[]): string =>
+  lines.length === 1 ? lines[0]! : `${count(lines.length, 'thing')} need you`;
 
 /** An off-track check-in is the agent's to act on, not the user's: it rides on the nudge. */
-function buildNotMetMessage(condition: string, reason: string, offTrack?: string): string {
+function notMetMessage(condition: string, reason: string, offTrack?: string): string {
   const checkIn = offTrack === undefined ? '' : `\n\nCheck-in: off track. ${offTrack}`;
   return `${NOT_MET_PREFIX}\nGoal: ${condition}\n\n${reason}${checkIn}`;
-}
-
-function goalMeta(goal: string | null, plan: Plan) {
-  return {
-    goal,
-    goalQueue: plan.then,
-    goalReminderEvery: plan.remindEvery,
-    goalCheckInEvery: plan.checkInEvery,
-  };
 }

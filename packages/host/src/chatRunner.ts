@@ -39,6 +39,7 @@ import { ChatPermissions } from './chat/permissions.js';
 import { ChatLifecycle } from './chat/lifecycle.js';
 import { ChatSnooze } from './chat/snooze.js';
 import { GoalJudgeInput } from './chat/goalJudgeInput.js';
+import { GoalAppeals } from './chat/goalAppeal.js';
 import { GoalRunner } from './chat/goalRunner.js';
 import { ChatTodos } from './chat/todos.js';
 import { AgentResponseHooks } from './chat/agentResponseHooks.js';
@@ -341,6 +342,7 @@ export class Daemon implements ChatContext {
     // turn that might otherwise arm a timer, so the order here is the order that matters.
     this.lifecycle = new ChatLifecycle(this);
     this.goals = new GoalRunner(this);
+    this.goalAppeals = new GoalAppeals(this);
     this.todos = new ChatTodos(this);
     this.agentHooks = new AgentResponseHooks(this);
     // Seed the mutable harness config from the initial opts (Task 3).
@@ -389,6 +391,7 @@ export class Daemon implements ChatContext {
   readonly snooze: ChatSnooze;
   readonly lifecycle: ChatLifecycle;
   readonly goals: GoalRunner;
+  readonly goalAppeals: GoalAppeals;
   readonly todos: ChatTodos;
   readonly agentHooks: AgentResponseHooks;
   readonly goalJudge: GoalJudgeInput;
@@ -731,11 +734,6 @@ export class Daemon implements ChatContext {
     // Stated BEFORE the abort it makes, so whichever settling frame the aborted
     // run produces already carries it (spec/09 § A turn the user stopped).
     const ended = this.turnControl.end(chatId, statedEndOf(by));
-    if (by === 'user') {
-      // A bare stop holds the goal whether or not a turn is running: one
-      // landing while the judge is thinking must not be followed by a resubmit.
-      this.goals.pauseForStop(chatId);
-    }
     if (!ended) {
       // Idle already. Say so again: the server may still believe this chat is
       // running and be holding messages for it, and it releases them only on an
@@ -1136,6 +1134,7 @@ export class Daemon implements ChatContext {
   emitState(chatId: string): void {
     if (!this.stopping) {
       this.snooze.evaluate(chatId);
+      this.goals.onState(chatId);
     }
     this.stateEvent.observe(chatId);
     const ev = this.stateEvent.build(chatId);

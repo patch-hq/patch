@@ -126,9 +126,8 @@ function settleChat(host: RunLoopHost, run: TurnRun): boolean {
   if (policy.broadcast) host.emitState(chatId);
   // A first title that failed every attempt cleared its guard; the settled turn is the next chance.
   host.titles.generate(chatId, run.prompt);
-  // Only once settled idle: the next todo, the response hooks and the goal check each start more work.
+  // Only once settled idle: the next todo and the response hooks each start more work.
   host.todos.advance(chatId);
   if (host.opts.checkAgentResponseHooks === true) host.agentHooks.check(chatId);
-  host.goals.evaluate(chatId);
   return true;
 }

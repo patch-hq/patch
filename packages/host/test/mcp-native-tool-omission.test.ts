@@ -26,13 +26,7 @@ it('Codex keeps its native subagents, so patch_agent goes; wakes, loops and goal
   expect(omitted).toEqual(['patch_agent']);
   const names = await toolNames(omitted);
   expect(names).not.toContain('patch_agent');
-  for (const n of [
-    'patch_wake_me',
-    'patch_loop',
-    'patch_goal_set',
-    'patch_goal_get',
-    'patch_goal_clear',
-  ]) {
+  for (const n of ['patch_wake_me', 'patch_loop', 'patch_goal_set', 'patch_goal_get']) {
     expect(names).toContain(n);
   }
 });

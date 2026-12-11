@@ -77,7 +77,14 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
     ...(event.reveal ? { fromAgent: true } : {}),
     ...(event.drawnAtSeq !== undefined ? { deliverDrawn: event.drawnAtSeq } : {}),
     ...(event.fork ? { fork: event.fork } : {}),
-    ...(event.trigger?.kind === 'goal' ? { goalTrigger: { reason: event.trigger.reason } } : {}),
+    ...(event.trigger?.kind === 'goal'
+      ? {
+          goalTrigger: {
+            ...(event.trigger.goalKind !== undefined ? { kind: event.trigger.goalKind } : {}),
+            reason: event.trigger.reason,
+          },
+        }
+      : {}),
     ...(event.trigger?.kind === 'hook' ? { hookTrigger: { hooks: event.trigger.hooks } } : {}),
     // spec/14 & spec/15 § Composer — attachments ride the chat.input; the host
     // resolves each ref to its stored path and folds it into the turn.
@@ -139,7 +146,13 @@ export function sendOptionsToChatInput(req: SendInputOptions): ChatInputEvent {
         }
       : {}),
     ...(req.goalTrigger
-      ? { trigger: { kind: 'goal' as const, reason: req.goalTrigger.reason } }
+      ? {
+          trigger: {
+            kind: 'goal' as const,
+            ...(req.goalTrigger.kind !== undefined ? { goalKind: req.goalTrigger.kind } : {}),
+            reason: req.goalTrigger.reason,
+          },
+        }
       : {}),
     ...(req.hookTrigger
       ? { trigger: { kind: 'hook' as const, hooks: req.hookTrigger.hooks } }

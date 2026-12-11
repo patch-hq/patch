@@ -29,7 +29,6 @@ export type EnvelopeHost = ChatPart<
   | 'chatLog'
   | 'failures'
   | 'files'
-  | 'goalJudge'
   | 'hostFacts'
   | 'parks'
   | 'permissionMode'
@@ -112,13 +111,6 @@ export class EnvelopeHandler {
     if (!reading) return;
     // One message fans out into several envelopes carrying the same reading.
     if (s.context?.usedTokens === reading.tokens) return;
-    // While a goal is active the readings sum to its running spend (the evaluator's own calls never reach here).
-    if (s.goal !== null && s.goalProgress) {
-      s.goalProgress = {
-        ...s.goalProgress,
-        tokensSpent: s.goalProgress.tokensSpent + reading.tokens,
-      };
-    }
     const previousModel = this.contextModel.get(chatId);
     // Unknown on either side (a restart forgets the model) keeps the persisted window.
     const sameModel =
@@ -185,10 +177,9 @@ export class EnvelopeHandler {
     }
   }
 
-  /** What a tool call sets off in the chat around it: the goal's evidence, todos, plan mode and the file browser. */
+  /** What a tool call sets off in the chat around it: todos, plan mode and the file browser. */
   private watchToolUse(chatId: string, tool: NonNullable<SdkEnvelope['tool']>): void {
     const { host } = this;
-    host.goalJudge.noteToolCall(chatId, tool.callId, tool.args);
     host.hostFacts.emit(chatId);
     host.todos.mirrorWrite(chatId, tool.name, tool.args);
     // The agent's own `EnterPlanMode` is an immediate SDK mode change, not an approval like `ExitPlanMode`: record it, or the composer
@@ -336,7 +327,6 @@ export class EnvelopeHandler {
         const ownTurn = run.policy.settlesChat;
         if (ownTurn) {
           host.hostFacts.emit(chatId);
-          host.goalJudge.noteToolResult(chatId, r);
           host.files.noteEditToolResult(chatId, r.name, r.callId, isError);
         }
         run.events.emit({

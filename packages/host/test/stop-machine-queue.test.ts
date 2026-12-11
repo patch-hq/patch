@@ -71,7 +71,7 @@ describe('who stopped the turn', () => {
     await tick();
     const running = daemon.pump.sendInput({ chatId, message: 'first', localId: 'u1' });
     await tick();
-    await daemon.goals.setGoal(chatId, 'finish the job');
+    await daemon.goals.setProse(chatId, 'finish the job');
     await daemon.stopChat(chatId, by);
     await running;
     const stopped = events.find((e) => e.type === 'chat.stopped') as
@@ -85,7 +85,7 @@ describe('who stopped the turn', () => {
     return {
       stopped,
       lastEnd: facts?.lastEnd as Record<string, unknown> | null | undefined,
-      goalHeld: daemon.stateEvent.build(chatId)?.goalProgress?.pausedByStop === true,
+      goalHeld: daemon.stateEvent.build(chatId)?.goalSet?.phase === 'paused',
     };
   }
 

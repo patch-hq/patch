@@ -75,6 +75,8 @@ export const WatchRecord = z
     wakeOnMatch: z.string().min(1).optional(),
     /** Bytes of the output file already scanned for `wakeOnMatch`. */
     matchOffset: z.number().int().nonnegative().optional(),
+    /** Whether the task is part of the chat's goal, so the goal is not judged while it runs. Absent on records from before the flag: they read as owned. */
+    ownedByGoal: z.boolean().optional(),
     status: z.enum(['running', 'exited', 'stopped', 'failed']),
     /** Set once the task leaves `running`. Undefined = unknown (e.g. a
      *  restart re-attached to the pid and only ever observed it vanish). */
@@ -332,6 +334,8 @@ export class WatchScheduler {
     checkInSec?: number;
     wakeOnMatch?: string;
     rerunOnReboot?: boolean;
+    /** Whether the task is part of the chat's goal. Absent reads as owned, as records from before the flag do. */
+    ownedByGoal?: boolean;
   }): WatchRecord {
     if (opts.wakeOnMatch !== undefined) {
       try {
@@ -370,6 +374,7 @@ export class WatchScheduler {
       ...(opts.checkInSec !== undefined ? { checkInSec: opts.checkInSec } : {}),
       ...(opts.wakeOnMatch !== undefined ? { wakeOnMatch: opts.wakeOnMatch, matchOffset: 0 } : {}),
       ...(opts.rerunOnReboot !== undefined ? { rerunOnReboot: opts.rerunOnReboot } : {}),
+      ...(opts.ownedByGoal !== undefined ? { ownedByGoal: opts.ownedByGoal } : {}),
       status: 'running',
     };
     this.writeRecord(rec);
@@ -441,6 +446,15 @@ export class WatchScheduler {
   count(chatId: string): number {
     let n = 0;
     for (const rec of this.recordsOf(chatId).values()) if (rec.status === 'running') n += 1;
+    return n;
+  }
+
+  /** How many of this chat's running watches belong to its goal. */
+  countOwned(chatId: string): number {
+    let n = 0;
+    for (const rec of this.recordsOf(chatId).values()) {
+      if (rec.status === 'running' && rec.ownedByGoal !== false) n += 1;
+    }
     return n;
   }
 

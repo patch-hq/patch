@@ -98,7 +98,7 @@ export class TurnPump {
     if (isPersonsMessage(req)) {
       const lead = parseLeadingGoal(req.message);
       if (lead !== null) {
-        await this.host.goals.setGoal(req.chatId, lead.goal);
+        await this.host.goals.setProse(req.chatId, lead.goal);
         if (lead.message === '') return;
         req.message = lead.message;
       }
@@ -179,6 +179,7 @@ export class TurnPump {
       ...(req.origin && req.origin !== 'user' ? { origin: req.origin } : {}),
       ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
       ...(req.jobTrigger ? { jobTrigger: true } : {}),
+      ...(req.goalTrigger ? { goalTrigger: req.goalTrigger } : {}),
     });
     // Idle: run THIS turn now, then drain anything that queues up while it (and
     // each subsequent queued turn) runs. Awaiting the full drain preserves the
@@ -190,8 +191,11 @@ export class TurnPump {
     return {
       now: () => this.host.now(),
       rewrite: () => this.host.opts.preprocessInput?.(req),
-      recordGoalReminder: (chatId, at) =>
-        this.host.metaStore.update(chatId, (m) => ({ ...m, goalReminderLastAt: at })),
+      recordGoalReminder: (chatId) =>
+        this.host.metaStore.update(chatId, (m) => ({
+          ...m,
+          goalSet: this.host.chatState.require(chatId).goalSet,
+        })),
       consumeSendBacks: (chatId) =>
         this.host.branches.consumeSendBacks(
           chatId,

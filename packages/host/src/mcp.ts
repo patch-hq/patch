@@ -462,10 +462,19 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         in: z.union([z.string(), z.number()]).optional(),
         at: z.string().optional(),
         notAfter: z.string().optional(),
+        belongsToGoal: z
+          .boolean()
+          .describe(
+            "True if this belongs to the chat's goal, so the goal is not judged while it runs.",
+          ),
       },
     },
-    async ({ message, in: inDelay, at, notAfter }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, message };
+    async ({ message, in: inDelay, at, notAfter, belongsToGoal }) => {
+      const body: Record<string, unknown> = {
+        chatId: callerChatId,
+        message,
+        ownedByGoal: belongsToGoal,
+      };
       if (inDelay !== undefined) body['in'] = inDelay;
       if (at !== undefined) body['at'] = at;
       if (notAfter !== undefined) body['notAfter'] = notAfter;
@@ -486,10 +495,20 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         startIn: z.union([z.string(), z.number()]).optional(),
         startAt: z.string().optional(),
         notAfter: z.string().optional(),
+        belongsToGoal: z
+          .boolean()
+          .describe(
+            "True if this belongs to the chat's goal, so the goal is not judged while it runs.",
+          ),
       },
     },
-    async ({ message, every, startIn, startAt, notAfter }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, message, every };
+    async ({ message, every, startIn, startAt, notAfter, belongsToGoal }) => {
+      const body: Record<string, unknown> = {
+        chatId: callerChatId,
+        message,
+        every,
+        ownedByGoal: belongsToGoal,
+      };
       if (startIn !== undefined) body['in'] = startIn;
       if (startAt !== undefined) body['at'] = startAt;
       if (notAfter !== undefined) body['notAfter'] = notAfter;
@@ -874,18 +893,28 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     'patch_goal_set',
     {
       description:
-        "Set THIS chat's goal — the same mechanism `/goal <condition>` sets from " +
-        'the composer. One per chat; calling this again REPLACES whatever goal was set before. After ' +
-        "each turn settles, Patch's own evaluator judges `condition` against the conversation: not met " +
-        'continues with the reason as guidance, met or impossible clears it. Unlike the composer command, ' +
-        'calling this tool does NOT also send `condition` as a turn — it only arms the evaluator, since ' +
-        'you are already mid-conversation. Visible to the user the whole time, via a bar above the chat. ' +
-        'Optionally `then` queues goals that start, in order, each when the one before is met; ' +
-        '`remindEvery` restates the goal to you every N turns or minutes; `checkInEvery` has the ' +
-        'evaluator also judge whether the work is on track every N turns or minutes (off track is told to the agent, so it corrects course without the user).',
+        "Set THIS chat's goals — the same mechanism the goal editor and `/goal <condition>` set from " +
+        'the composer. One set per chat; calling this again REPLACES whatever goals were set before. ' +
+        'Each goal is text, and a goal with `items` is a checklist whose items are the definition of done; ' +
+        'goals run in order, each starting when the one before is met. When the chat has stopped, ' +
+        "Patch's own judge marks the current goal's items against the conversation: work left continues " +
+        'with its reason as guidance, and when every item is done the next goal starts. Unlike the composer ' +
+        'command, calling this tool does NOT also send the text as a turn — it only arms the judge, since ' +
+        'you are already mid-conversation. Visible to the user the whole time, in a row above the chat. ' +
+        '`strictness` is how far the judge goes (default: the account setting); `remindEvery` restates the ' +
+        'goal to you every N turns or minutes; `checkInEvery` has the judge also say whether the work is on ' +
+        'track every N turns or minutes (off track is told to the agent, so it corrects course without the user).',
       inputSchema: {
-        condition: z.string().min(1),
-        then: z.array(z.string().min(1)).max(50).optional(),
+        goals: z
+          .array(
+            z.object({
+              text: z.string().min(1),
+              items: z.array(z.string().min(1)).max(200).optional(),
+            }),
+          )
+          .min(1)
+          .max(50),
+        strictness: z.enum(['trust', 'review', 'full']).optional(),
         remindEvery: z
           .object({ unit: z.enum(['turns', 'minutes']), n: z.number().int().min(1).max(10000) })
           .optional(),
@@ -894,14 +923,14 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
           .optional(),
       },
     },
-    async ({ condition, then, remindEvery, checkInEvery }) => {
+    async ({ goals, strictness, remindEvery, checkInEvery }) => {
       const res = await uds<unknown>({
         method: 'POST',
         path: '/internal/goal',
         body: {
           chatId: callerChatId,
-          goal: condition,
-          ...(then !== undefined ? { then } : {}),
+          goals,
+          ...(strictness !== undefined ? { strictness } : {}),
           ...(remindEvery !== undefined ? { remindEvery } : {}),
           ...(checkInEvery !== undefined ? { checkInEvery } : {}),
         },
@@ -915,10 +944,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     'patch_goal_get',
     {
       description:
-        "Read THIS chat's goal: the active condition plus live progress (turns evaluated, tokens " +
-        "spent, the evaluator's latest verdict/reason), or — once it has resolved — the most recently " +
-        'finished one (condition, duration, turns, tokens, outcome, reason). Both are `null` if no goal ' +
-        'has ever been set on this chat.',
+        "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, " +
+        'needs_you), which goal is current, and the phase (working, needs_you, waiting, paused, met, ' +
+        'impossible). `null` if no goal has ever been set on this chat.',
       inputSchema: {},
     },
     async () => {
@@ -931,50 +959,23 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
   );
 
-  // ---- patch_goal_clear -----------------------------------------------------
-  server.registerTool(
-    'patch_goal_clear',
-    {
-      description:
-        "Ask to clear THIS chat's goal by claiming it is `met` or `impossible`. You cannot just drop " +
-        'a goal: the goal judge tests your claim against the conversation now, and the goal clears ' +
-        "only if the judge agrees (the outcome it records is the judge's, not yours). If it " +
-        'disagrees the goal stays set and you get its reason back. No-op if no goal is set. To ' +
-        'change direction, ask the user (they can clear it with /goal).',
-      inputSchema: {
-        outcome: z
-          .enum(['met', 'impossible'])
-          .describe('Your claim: the goal is achieved, or cannot be.'),
-        reason: z.string().min(1).describe('The evidence for the claim, for the judge to test.'),
-      },
-    },
-    async ({ outcome, reason }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/goal/finish',
-        body: { chatId: callerChatId, verdict: outcome, reason },
-      });
-      return toolResult(res);
-    },
-  );
-
   // ---- patch_goal_appeal ----------------------------------------------------
   server.registerTool(
     'patch_goal_appeal',
     {
       description:
-        "Dispute the goal judge's latest ruling on THIS chat's goal. Say which verdict you think is right " +
-        '(met, blocked, waiting or impossible), argue why, and give evidence the judge can check itself: a ' +
-        'step of a skill you are following (for example one that says to stop and confirm with the user), ' +
-        'a message from the user, a file, or a tool result. The judge reads the evidence itself and ' +
-        'answers your appeal specifically, accepting or rejecting with a reason; you get that reply back. ' +
-        'If it accepts, the goal moves to that verdict. If it rejects, carry on, or appeal again with ' +
-        'better evidence. Use it when you think the ruling is wrong, not to avoid work you can do yourself.',
+        "Dispute the goal judge's mark on one item of THIS chat's current goal. Name the item (its id is in " +
+        'patch_goal_get), say which mark you think is right (done, needs_you or open), argue why, and give ' +
+        'evidence the judge can check itself: a step of a skill you are following (for example one that ' +
+        'says to stop and confirm with the user), a message from the user, a file, or a tool result. The ' +
+        'judge reads the evidence itself and answers your appeal specifically, accepting or rejecting with ' +
+        'a reason; you get that reply back. If it accepts, the item takes that mark. If it rejects, carry ' +
+        'on, or appeal again with better evidence. Use it when you think the mark is wrong, not to avoid ' +
+        'work you can do yourself.',
       inputSchema: {
-        verdict: z
-          .enum(['met', 'blocked', 'waiting', 'impossible'])
-          .describe('The verdict you say is right.'),
-        argument: z.string().min(1).describe('Why that verdict is right and the ruling is not.'),
+        itemId: z.string().min(1).describe('The id of the item whose mark you dispute.'),
+        mark: z.enum(['open', 'done', 'needs_you']).describe('The mark you say is right.'),
+        argument: z.string().min(1).describe('Why that mark is right and the ruling is not.'),
         evidence: z
           .array(
             z.object({
@@ -993,11 +994,11 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
           .min(1),
       },
     },
-    async ({ verdict, argument, evidence }) => {
+    async ({ itemId, mark, argument, evidence }) => {
       const res = await uds<unknown>({
         method: 'POST',
         path: '/internal/goal/appeal',
-        body: { chatId: callerChatId, verdict, argument, evidence },
+        body: { chatId: callerChatId, itemId, mark, argument, evidence },
       });
       return toolResult(res);
     },
@@ -1055,6 +1056,11 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
             'Default true: if the machine reboots while this runs, the host starts the same command again (same cwd, remaining timeout) and tells you in one line. Set false when running the command twice is not safe.',
           ),
         cwd: z.string().min(1).optional(),
+        belongsToGoal: z
+          .boolean()
+          .describe(
+            "True if this belongs to the chat's goal, so the goal is not judged while it runs.",
+          ),
       },
     },
     async ({
@@ -1065,12 +1071,14 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       wakeOnMatch,
       rerunOnReboot,
       cwd,
+      belongsToGoal,
     }) => {
       const body: Record<string, unknown> = {
         chatId: callerChatId,
         command,
         description,
         timeoutSec,
+        ownedByGoal: belongsToGoal,
         ...(checkInMinutes !== undefined ? { checkInSec: checkInMinutes * 60 } : {}),
         ...(wakeOnMatch !== undefined ? { wakeOnMatch } : {}),
         ...(rerunOnReboot !== undefined ? { rerunOnReboot } : {}),
@@ -1931,6 +1939,11 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         "Say you are BLOCKED until the user does something themselves, in the world: grant a permission the OS will only take by hand, plug something in, sign a form, take a photo. Not for a decision (ask a question) and not for approving a tool (that already prompts) — this is for work only they can do. It pushes to their phone, pulls this chat out of Hidden (or Archived), and leaves the task ON the chat's row until they act on it — so a hidden job cannot sit blocked where nobody is looking, and a missed notification does not lose the request. Say the task as an instruction they could follow without reading the chat ('grant Screen Recording to Foreman Observer in System Settings'), and put the consequence in `why` ('until then I am judging your day from window titles alone'). If this chat has a goal, the goal is held (not judged impossible) until they reply, or until `until` passes. Having called it, decide for yourself whether to wait or carry on with what is still possible. If the result says snoozed:true the chat is snoozed: the user is not watching it, and was still pushed. When you can see the action has happened (the user did it, or you checked), call it again with done:true and no task to clear the request: the chat's row stops waiting and, if it is snoozed, it drops back into its snooze.",
       inputSchema: {
         task: z.string().min(1).optional(),
+        items: z
+          .array(z.string().min(1))
+          .max(20)
+          .optional()
+          .describe('The separate things the user must do, one line each.'),
         done: z.boolean().optional(),
         why: z.string().min(1).optional(),
         until: z
@@ -1939,10 +1952,10 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
           .describe('ISO time the blocker clears by itself; an armed goal resumes then.'),
       },
     },
-    async ({ task, why, until, done }) => {
+    async ({ task, items, why, until, done }) => {
       if (done === true) {
-        if (task !== undefined || why !== undefined || until !== undefined) {
-          throw new Error('patch_ask_human: done:true takes no task, why or until');
+        if (task !== undefined || items !== undefined || why !== undefined || until !== undefined) {
+          throw new Error('patch_ask_human: done:true takes no task, items, why or until');
         }
         const res = await uds<unknown>({
           method: 'POST',
@@ -1954,6 +1967,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       if (task === undefined) throw new Error('patch_ask_human: task is required');
       const body: Record<string, unknown> = { task, callerChatId };
       if (why !== undefined) body['why'] = why;
+      if (items !== undefined) body['items'] = items;
       if (until !== undefined) {
         const at = Date.parse(until);
         if (Number.isNaN(at)) throw new Error('patch_ask_human: until must be an ISO time');

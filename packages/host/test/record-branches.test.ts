@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import WS, { type WebSocket } from 'ws';
-import type { WireEvent } from '@patch/wire';
+import { WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';

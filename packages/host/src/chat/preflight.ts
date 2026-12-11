@@ -319,7 +319,6 @@ export class Preflight {
     run.assistantSeqBefore = lastAssistantMessage(state)?.seq ?? -1;
 
     host.chatState.setActivity(chatId, 'running');
-    host.goals.turnStarted(chatId);
     host.emitState(chatId);
   }
 
@@ -421,7 +420,13 @@ export class Preflight {
             body: userContent,
           }
         : goalTrigger
-          ? { type: 'trigger', source: 'goal', detail: goalTrigger.reason, body: userContent }
+          ? {
+              type: 'trigger',
+              source: 'goal',
+              detail: goalTrigger.reason,
+              ...(goalTrigger.kind !== undefined ? { step: goalTrigger.kind } : {}),
+              body: userContent,
+            }
           : undefined;
       const raw: ChatMessageEvent = {
         type: 'chat.message',
