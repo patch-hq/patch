@@ -14,6 +14,8 @@ import { createInterface } from 'node:readline';
 const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const queue = [];
 let working = false;
+let current;
+let timer;
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
 const text = (m) =>
@@ -27,6 +29,7 @@ function next() {
   const m = queue.shift();
   if (!m) return;
   working = true;
+  current = m;
   say({
     type: 'system',
     subtype: 'session_state_changed',
@@ -42,7 +45,7 @@ function next() {
     session_id: 'sess',
   });
   const word = text(m).split(' ')[0];
-  const timer = setInterval(() => {
+  timer = setInterval(() => {
     if (!existsSync(`release-${word}`)) return;
     clearInterval(timer);
     say({
@@ -91,7 +94,41 @@ createInterface({ input: process.stdin })
     const m = JSON.parse(line);
     if (m.type === 'control_request') {
       const sub = m.request.subtype;
-      if (sub === 'cancel_async_message') {
+      if (sub === 'interrupt') {
+        // The running turn ends in an error result, as the real CLI's does, and its message is cancelled.
+        if (working) {
+          clearInterval(timer);
+          say({
+            type: 'result',
+            subtype: 'error_during_execution',
+            is_error: true,
+            errors: ['interrupted'],
+            session_id: 'sess',
+            usage: {},
+          });
+          say({
+            type: 'command_lifecycle',
+            command_uuid: current.uuid,
+            state: 'cancelled',
+            uuid: id(),
+            session_id: 'sess',
+          });
+          working = false;
+          if (queue.length > 0) next();
+          else
+            say({
+              type: 'system',
+              subtype: 'session_state_changed',
+              state: 'idle',
+              uuid: id(),
+              session_id: 'sess',
+            });
+        }
+        say({
+          type: 'control_response',
+          response: { subtype: 'success', request_id: m.request_id, response: {} },
+        });
+      } else if (sub === 'cancel_async_message') {
         const i = queue.findIndex((q) => q.uuid === m.request.message_uuid);
         if (i >= 0) {
           const [q] = queue.splice(i, 1);

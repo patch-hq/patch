@@ -703,7 +703,9 @@ export class Daemon implements ChatContext {
         chatId,
         localId,
         ...(this.accounts.ranOn.has(chatId) ? { accountId: this.accounts.ranOn.get(chatId) } : {}),
-        ...(surviving !== undefined ? { attach: { consumed: surviving.consumed } } : {}),
+        ...(surviving !== undefined
+          ? { attach: { consumed: surviving.consumed, resendsPrompt: true } }
+          : {}),
         log: this.opts.logger,
       },
     };

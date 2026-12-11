@@ -334,7 +334,10 @@ describe('resuming a turn that outlived the host', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]?.prompt).toBe('job prompt');
     expect(seen[0]?.durableTurn?.localId).toBe(owedId);
-    expect(seen[0]?.durableTurn?.attach).toEqual({ consumed: { offset: 7, envelopes: -1 } });
+    expect(seen[0]?.durableTurn?.attach).toEqual({
+      consumed: { offset: 7, envelopes: -1 },
+      resendsPrompt: true,
+    });
   });
 
   it.each(['live', 'exited'] as const)(

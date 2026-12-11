@@ -103,6 +103,8 @@ export class ClaudeSession implements ProviderSession {
   private readonly costDelta = createResultCostDelta();
   private idleWaiters: (() => void)[] = [];
   private claudeExit: ProcessExit | undefined;
+  /** An interrupt was asked for and the turn it ends has not yet reported. */
+  private interrupted = false;
 
   private constructor(
     private readonly opts: SdkRunOptions,
@@ -157,7 +159,13 @@ export class ClaudeSession implements ProviderSession {
   send(message: SessionMessage): void {
     this.input.push(userMessage(message));
     // `priority: now` queues ahead but does not interrupt a running tool; interrupting keeps what is queued.
-    if (message.mode === 'now') void this.query.interrupt();
+    if (message.mode === 'now') this.interrupt();
+  }
+
+  /** The turn running now ends in an error result of claude's own making; it is not a failure. */
+  private interrupt(): Promise<void> {
+    this.interrupted = true;
+    return this.query.interrupt();
   }
 
   cancel(uuid: string): Promise<boolean> {
@@ -166,7 +174,7 @@ export class ClaudeSession implements ProviderSession {
 
   async stop(): Promise<void> {
     const idle = new Promise<void>((resolve) => this.idleWaiters.push(resolve));
-    await this.query.interrupt();
+    await this.interrupt();
     await idle;
   }
 
@@ -233,8 +241,10 @@ export class ClaudeSession implements ProviderSession {
   }
 
   private onLifecycle(msg: CommandLifecycle): void {
-    if (msg.state === 'started') this.emit({ type: 'started', uuid: msg.command_uuid });
-    else if (msg.state === 'completed') this.emit({ type: 'completed', uuid: msg.command_uuid });
+    if (msg.state === 'started') {
+      this.interrupted = false;
+      this.emit({ type: 'started', uuid: msg.command_uuid });
+    } else if (msg.state === 'completed') this.emit({ type: 'completed', uuid: msg.command_uuid });
     else if (msg.state === 'cancelled') this.emit({ type: 'cancelled', uuid: msg.command_uuid });
   }
 
@@ -262,6 +272,7 @@ export class ClaudeSession implements ProviderSession {
     try {
       this.limitEvents.assertNotAnError(msg);
     } catch (error) {
+      if (this.interrupted) return;
       this.emit({ type: 'failed', failure: { error: error as Error, startedUuids: [] } });
       return;
     }

@@ -56,7 +56,7 @@ export interface DurableTurnRequest {
   /** The account the turn runs on, kept so a reattaching host blames the right one. */
   accountId?: string | undefined;
   /** Set when this run carries on a turn a previous host started. */
-  attach?: { consumed: Consumed | null } | undefined;
+  attach?: { consumed: Consumed | null; resendsPrompt?: boolean } | undefined;
   log: DurableTurnLog;
 }
 

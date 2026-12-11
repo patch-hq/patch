@@ -19,6 +19,7 @@ import {
   detachDurableTurns,
   isAlive,
   resetDurableTurnsForTest,
+  retireTurn,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
 import { ClaudeSession } from '../src/providers/claude/ClaudeSession.js';
@@ -54,9 +55,10 @@ beforeEach(() => {
 
 afterEach(() => {
   resetDurableTurnsForTest();
+  retireTurn(join(config.turnsDir, 'chat1'));
   if (priorPath === undefined) delete process.env['CLAUDE_CODE_PATH'];
   else process.env['CLAUDE_CODE_PATH'] = priorPath;
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 async function until(pred: () => boolean, what: string): Promise<void> {
@@ -262,6 +264,43 @@ describe('a chat session over a real runner', () => {
     await until(() => second.settles === 1, 'settle');
     expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['b']);
     await s2.close('shutdown');
+  }, 30000);
+
+  it('send-now interrupts the running turn, runs first, and the interrupt is not reported as a failure', async () => {
+    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const seen = newSeen();
+    const session = chat(ledger, seen);
+    await session.send({ localId: 'a', content: 'slow please' });
+    await until(() => ledger.in('started').length === 1, 'slow started');
+    await session.send({ localId: 'b', content: 'urgent please' }, 'now');
+    await until(() => ledger.in('started').some((e) => e.localId === 'b'), 'urgent started');
+    release('urgent');
+    await until(() => seen.settles === 1, 'settle');
+    expect(seen.failed).toEqual([]);
+    expect(seen.texts).toEqual(['done urgent']);
+    expect(ledger.in('cancelled').map((e) => e.localId)).toEqual(['a']);
+    await session.close('shutdown');
+  }, 30000);
+
+  it('stop withdraws what is queued, interrupts, and resolves once the agent is idle', async () => {
+    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const seen = newSeen();
+    const session = chat(ledger, seen);
+    await session.send({ localId: 'a', content: 'slow please' });
+    await until(() => ledger.in('started').length === 1, 'slow started');
+    await session.send({ localId: 'b', content: 'queued please' });
+    await until(() => received().length === 2, 'both at claude');
+    await session.stop();
+    await until(() => seen.settles === 1, 'settle');
+    expect(seen.failed).toEqual([]);
+    expect(
+      ledger
+        .in('cancelled')
+        .map((e) => e.localId)
+        .sort(),
+    ).toEqual(['a', 'b']);
+    expect(seen.texts).toEqual([]);
+    await session.close('shutdown');
   }, 30000);
 
   it('hands a message written but not yet delivered to the next process under the same uuid', async () => {

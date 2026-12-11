@@ -136,6 +136,11 @@ export class DurableTurn {
     this.req.log.warn({ chatId: this.chatId, ...fields }, msg);
   }
 
+  /** Whether the caller sends its first prompt again on reattaching, so the copy claude already has is dropped. */
+  get resendsPrompt(): boolean {
+    return this.req.attach?.resendsPrompt === true;
+  }
+
   /** Bytes of agent output on disk for this process. */
   outputBytes(): number {
     return statSync(join(this.dir, RUNNER_OUT)).size;
@@ -309,6 +314,11 @@ export interface AttachState {
   initHooks: HookConfig;
   /** Control requests from claude that a host has already answered. */
   answered: Set<string>;
+  /**
+   * The first host got a turn's prompt to claude (a host killed before that left claude
+   * waiting for it). `unknown` when the runner kept no record: nothing then proves it was not.
+   */
+  promptSent: boolean | 'unknown';
 }
 
 function parseLine(line: string): Record<string, unknown> | undefined {
@@ -327,8 +337,10 @@ export function readAttachState(dir: string): AttachState {
     initRequestId: undefined,
     initHooks: null,
     answered: new Set(),
+    promptSent: 'unknown',
   };
   if (!existsSync(path)) return state;
+  state.promptSent = false;
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (line.length === 0) continue;
     const m = parseLine(line);
@@ -342,6 +354,8 @@ export function readAttachState(dir: string): AttachState {
     } else if (m['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
       if (typeof id === 'string') state.answered.add(id);
+    } else if (m['type'] === 'user') {
+      state.promptSent = true;
     }
   }
   return state;
@@ -412,7 +426,9 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   // Reattach only.
   private hookMap = new Map<string, string>();
   private readonly issued = new Set<string>();
-  private initialised = false;
+  private initRequestId: string | undefined;
+  private initAnswered = false;
+  private promptDropped = false;
 
   constructor(
     private readonly turn: DurableTurn,
@@ -470,23 +486,31 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
     const m = parseLine(line);
     if (m?.['type'] === 'control_request') {
       const r = m as unknown as ControlRequestLine;
-      if (r.request?.subtype === 'initialize' && !this.initialised) {
-        this.initialised = true;
-        // claude is already initialised; its first answer is replayed instead, and
-        // the rest is read from where the previous host last settled.
+      if (r.request?.subtype === 'initialize' && this.initRequestId === undefined) {
+        // claude is already initialised: its first answer is replayed instead. Read from the
+        // start, the stream carries it; read from where the previous host settled, it is
+        // fetched from the head of the output, where it must already be.
+        this.initRequestId = r.request_id;
         this.hookMap = mapHookIds(this.attach?.initHooks ?? null, r.request.hooks ?? null);
-        const stored = readInitializeResponse(this.turn.dir);
-        if (stored === undefined)
-          throw new Error(
-            `durable turn: ${this.turn.dir} holds no answer to its initialize request`,
-          );
-        this.stdout.push(
-          `${JSON.stringify({ ...stored, response: { ...stored.response, request_id: r.request_id } })}\n`,
-        );
+        if (this.turn.link.readOffset > 0) {
+          const stored = readInitializeResponse(this.turn.dir);
+          if (stored === undefined)
+            throw new Error(`durable turn: ${this.turn.dir} holds no answer to its initialize`);
+          this.answerInitialize(stored);
+        }
         this.follow(inspectTurnDir(this.turn.dir)?.state !== 'live');
         return;
       }
       this.issued.add(r.request_id);
+    } else if (
+      m?.['type'] === 'user' &&
+      !this.promptDropped &&
+      this.turn.resendsPrompt &&
+      this.attach?.promptSent === true
+    ) {
+      // claude has had this prompt since the first host sent it.
+      this.promptDropped = true;
+      return;
     } else if (m?.['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
       if (typeof id === 'string') this.attach?.answered.add(id);
@@ -496,12 +520,22 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
 
   // ---- stdout: what claude says ----
 
+  private answerInitialize(stored: ControlResponseLine): void {
+    this.initAnswered = true;
+    this.stdout.push(
+      `${JSON.stringify({ ...stored, response: { ...stored.response, request_id: this.initRequestId } })}\n`,
+    );
+  }
+
   private onOutput(line: string, end: number): void {
     if (this.mode === 'attach') {
       const m = parseLine(line);
       if (m?.['type'] === 'control_response') {
         const resp = (m as unknown as ControlResponseLine).response;
-        if (resp && this.issued.has(resp.request_id)) {
+        if (this.initRequestId !== undefined && !this.initAnswered) {
+          // The first answer claude ever gave was to `initialize`.
+          this.answerInitialize(m as unknown as ControlResponseLine);
+        } else if (resp && this.issued.has(resp.request_id)) {
           this.push(line, end);
         }
         // Any other answer was to a request the previous host made; nothing
