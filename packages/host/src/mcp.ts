@@ -308,9 +308,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string; find: string; replace: string }) => {
-      const res = await uds<{ id: string; status: string }>({
-        method: 'POST',
-        path: '/internal/doc/suggest',
+      const res = await call(contract.docSuggest, {
         body: { chatId: callerChatId, path: args.path, find: args.find, replace: args.replace },
       });
       return toolResult(res);
@@ -330,9 +328,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string; anchor: string; text: string }) => {
-      const res = await uds<{ id: string }>({
-        method: 'POST',
-        path: '/internal/doc/comment',
+      const res = await call(contract.docComment, {
         body: { chatId: callerChatId, path: args.path, anchor: args.anchor, text: args.text },
       });
       return toolResult(res);
@@ -352,9 +348,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string; threadId: string; text: string }) => {
-      const res = await uds<{ id: string }>({
-        method: 'POST',
-        path: '/internal/doc/reply',
+      const res = await call(contract.docReply, {
         body: { chatId: callerChatId, path: args.path, threadId: args.threadId, text: args.text },
       });
       return toolResult(res);
@@ -372,9 +366,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string }) => {
-      const res = await uds<{ mdPath: string; warnings: string[]; reused: boolean }>({
-        method: 'POST',
-        path: '/internal/doc/convert',
+      const res = await call(contract.docConvert, {
         body: { chatId: callerChatId, path: args.path },
       });
       return toolResult(res);
@@ -395,9 +387,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string; format: 'docx' | 'pdf' | 'md' }) => {
-      const res = await uds<{ path: string; warnings: string[] }>({
-        method: 'POST',
-        path: '/internal/doc/export',
+      const res = await call(contract.docExport, {
         body: { chatId: callerChatId, path: args.path, format: args.format },
       });
       return toolResult(res);
@@ -798,13 +788,15 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ jobId, filter, message, until, for: forDur }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId };
-      if (jobId !== undefined) body['jobId'] = jobId;
-      if (filter !== undefined) body['filter'] = filter;
-      if (message !== undefined) body['message'] = message;
-      if (until !== undefined) body['until'] = until;
-      if (forDur !== undefined) body['for'] = forDur;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/webhook-watch', body });
+      const body = definedOnly({
+        chatId: callerChatId,
+        jobId,
+        filter,
+        message,
+        until,
+        for: forDur,
+      });
+      const res = await call(contract.webhookWatch, { body });
       return toolResult(res);
     },
   );
@@ -818,10 +810,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/webhook-watch?chatId=${encodeURIComponent(callerChatId)}`,
-      });
+      const res = await call(contract.webhookWatchList, { query: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -835,9 +824,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { id: z.string().min(1) },
     },
     async ({ id }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/webhook-watch/cancel',
+      const res = await call(contract.webhookWatchCancel, {
         body: { chatId: callerChatId, id },
       });
       return toolResult(res);
@@ -2073,11 +2060,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
     async (args) =>
       toolResult(
-        await uds({
-          method: 'POST',
-          path: '/internal/meeting-notes',
-          body: { callerChatId, edit: definedOnly(args) },
-        }),
+        await call(contract.meetingNotes, { body: { callerChatId, edit: definedOnly(args) } }),
       ),
   );
 
