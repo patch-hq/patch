@@ -1,9 +1,8 @@
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
-import { ChatNotFoundError } from './chat/errors.js';
-import { AccountsRpcError } from './accountsClient.js';
-import type { RateLimiter } from './rate-limit.js';
-import { RemoteRelayError } from './remote-relay.js';
+import { ChatNotFoundError } from '../chat/errors.js';
+import { AccountsRpcError } from '../accountsClient.js';
+import { RemoteRelayError } from '../remote-relay.js';
 
 /** A route's refusal: the status and body the caller is answered with. */
 export class Refusal extends Error {
@@ -67,25 +66,6 @@ export function relayFailure(err: unknown): Refusal {
   return refuse(code === 'chat_not_found' ? 404 : 502, code, err);
 }
 
-export interface ToolLogEntry {
-  tool: string;
-  callerChatId?: string | undefined;
-  targetChatId?: string | undefined;
-  durationMs: number;
-  ok: boolean;
-  err?: string;
-}
-
-/** Who a tool call was for; the handler may fill in `targetChatId` once it knows it. */
-export type LogFields = Omit<ToolLogEntry, 'durationMs' | 'ok' | 'err'>;
-
-export interface RouteKitDeps {
-  /** False while the host has no daemon: every route that needs one answers 503. */
-  ready: () => boolean;
-  toolLog: (entry: ToolLogEntry) => void;
-  limiter: RateLimiter;
-}
-
 /** Answers a thrown `Refusal` with its status and body; anything else is not this module's to answer. */
 export function replyRefusal(err: unknown, reply: FastifyReply): boolean {
   if (!(err instanceof Refusal)) return false;
@@ -93,48 +73,47 @@ export function replyRefusal(err: unknown, reply: FastifyReply): boolean {
   return true;
 }
 
-/** The plumbing every control route shares: the readiness gate, tool logging and rate limiting. */
-export function createRouteKit({ ready, toolLog, limiter }: RouteKitDeps) {
-  return {
-    /** A `preHandler` answering 503 until `isReady`; the daemon's by default. */
-    gate:
-      (isReady: () => boolean = ready, message = 'host not initialised') =>
-      async (_req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | undefined> =>
-        isReady() ? undefined : reply.code(503).send({ error: message }),
+/** A stop refused because the chat's provider does not declare interrupt (spec/02 § Provider adapters). */
+export const INTERRUPT_UNSUPPORTED = {
+  error: 'capability_unsupported',
+  message: "interrupting a turn is not supported by this chat's provider",
+} as const;
 
-    /** Runs `fn` and records the tool call: ok, or the refusal's code. */
-    async logged<T>(entry: LogFields, fn: (entry: LogFields) => T | Promise<T>): Promise<T> {
-      const start = Date.now();
-      try {
-        const value = await fn(entry);
-        toolLog({ ...entry, durationMs: Date.now() - start, ok: true });
-        return value;
-      } catch (err) {
-        if (err instanceof Refusal) {
-          toolLog({ ...entry, durationMs: Date.now() - start, ok: false, err: err.code });
-        }
-        throw err;
-      }
-    },
+/**
+ * A cross-host `patch_spawn` the NAMED host refused (or never answered).
+ * Carries that host's own error code so the tool call fails with the real
+ * reason instead of reporting a chat that was never created.
+ */
+export class RemoteSpawnError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'RemoteSpawnError';
+  }
+}
 
-    /** One slot of `key`'s window, or a 429 saying when the next frees; a refusal inside `logged` is recorded there. */
-    limit(key: string, entry?: LogFields): void {
-      if (limiter.check(key)) return;
-      if (entry) toolLog({ ...entry, durationMs: 0, ok: false, err: 'rate_limited' });
-      const retryAfter = limiter.retryAfterSeconds(key);
-      throw new Refusal(
-        429,
-        {
-          error: 'rate_limited',
-          message: `rate limit exceeded (${limiter.maxPerWindow} calls / ${limiter.windowSeconds}s); retry after ${retryAfter}s`,
-        },
-        {
-          'Retry-After': String(retryAfter),
-          'X-RateLimit-Limit': String(limiter.maxPerWindow),
-          'X-RateLimit-Remaining': '0',
-          'X-RateLimit-Reset': String(retryAfter),
-        },
-      );
-    },
-  };
+/**
+ * Every error answers `{ error, message }` (spec/02 § Control IPC): a stable
+ * machine-readable `error` code plus a human `message`, including fastify's own
+ * (a malformed JSON body) and an unknown route.
+ */
+export function installErrorHandlers(app: FastifyInstance): void {
+  app.setErrorHandler((err: FastifyError, _req, reply) => {
+    if (replyRefusal(err, reply)) return;
+    const statusCode = err.statusCode ?? 500;
+    const slug =
+      err.code === 'FST_ERR_CTP_INVALID_JSON_BODY' || err.code === 'FST_ERR_CTP_EMPTY_JSON_BODY'
+        ? 'invalid_json'
+        : statusCode >= 500
+          ? 'internal_error'
+          : 'bad_request';
+    void reply.code(statusCode).send({ error: slug, message: err.message });
+  });
+  app.setNotFoundHandler((req, reply) => {
+    void reply
+      .code(404)
+      .send({ error: 'not_found', message: `route not found: ${req.method} ${req.url}` });
+  });
 }
