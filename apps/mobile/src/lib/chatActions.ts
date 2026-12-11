@@ -8,6 +8,7 @@ import {
   errorCopy,
   isReservedSpecialThread,
   type ChatMenuItemId,
+  type ChatMenuSection,
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 import { useUiStore } from '../stores/uiStore';
@@ -61,23 +62,24 @@ const HANDLED: ReadonlySet<ChatMenuItemId> = new Set([
 export interface KebabItem {
   id: string;
   label: string;
+  section: ChatMenuSection;
 }
 
 /** The speed item's label; its id is `read-speed`. */
 const readSpeed = (rate: number): string => `Reading speed ${rate}×`;
 
 export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[] {
-  const items: KebabItem[] = [
-    { id: 'new-chat', label: 'New chat' },
+  const reading: KebabItem[] = [
     {
       id: 'read-all',
       label: state.readAll ? 'Stop reading everything' : 'Read everything aloud',
+      section: 'info',
     },
   ];
   if (state.readRate !== undefined) {
-    items.push({ id: 'read-speed', label: readSpeed(state.readRate) });
+    reading.push({ id: 'read-speed', label: readSpeed(state.readRate), section: 'info' });
   }
-  items.push({ id: 'call', label: 'Call' });
+  const items: KebabItem[] = [{ id: 'new-chat', label: 'New chat', section: 'open' }];
   for (const item of chatMenuItems(chatId, {
     pinned: state.pinned,
     snoozed: state.snoozed,
@@ -89,8 +91,11 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
     hasThreads: state.hasThreads ?? false,
   })) {
     if (!HANDLED.has(item.id)) continue;
+    if (item.id === 'copy-id') items.push(...reading);
     items.push(item);
-    if (item.id === 'tools') items.push({ id: 'documents', label: 'Documents' });
+    if (item.id === 'tools') {
+      items.push({ id: 'documents', label: 'Documents', section: 'open' });
+    }
   }
   return items;
 }

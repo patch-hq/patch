@@ -16,12 +16,12 @@ const chatKebabItems = (chatId: string, state: KebabState): string[] =>
   kebabItems(chatId, state).map((i) => i.label);
 
 const LIFECYCLE = [
-  'Pin chat',
-  'Unpin chat',
+  'Pin',
+  'Unpin',
   'Snooze…',
   'Unsnooze',
-  'Archive chat',
-  'Unarchive chat',
+  'Archive',
+  'Unarchive',
   'Move to…',
   'Delete',
 ];

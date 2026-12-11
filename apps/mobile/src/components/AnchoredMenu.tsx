@@ -8,7 +8,15 @@
 // is ticked (`selected`).
 
 import React from 'react';
-import { BackHandler, Modal, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import {
+  BackHandler,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, type LucideIcon } from 'lucide-react-native';
 import { registerOverlay } from '../lib/stallWatchdog';
@@ -134,13 +142,18 @@ export function AnchoredMenu({
     );
   };
 
+  const anchor = placement === 'top' ? insets.top + 52 : insets.bottom + space.xxxl + space.md;
+  // The card stops short of the opposite edge of the window and scrolls, so a
+  // long menu never runs off the screen.
+  const maxHeight =
+    windowHeight - anchor - (placement === 'top' ? insets.bottom : insets.top) - space.md;
   const card = (
     <View
+      testID="anchored-menu-card"
       style={{
         position: 'absolute',
-        ...(placement === 'top'
-          ? { top: insets.top + 52 }
-          : { bottom: insets.bottom + space.xxxl + space.md }),
+        ...(placement === 'top' ? { top: anchor } : { bottom: anchor }),
+        maxHeight,
         right: space.md,
         minWidth: 180,
         maxWidth: 300,
@@ -148,7 +161,7 @@ export function AnchoredMenu({
         borderRadius: radii.md,
         borderWidth: 1,
         borderColor: colors.divider,
-        paddingVertical: space.xs,
+        overflow: 'hidden',
         // Elevation/shadow so it reads as a floating menu.
         elevation: 8,
         shadowColor: fixed.shadow,
@@ -157,29 +170,35 @@ export function AnchoredMenu({
         shadowOffset: { width: 0, height: 4 },
       }}
     >
-      {items.map((entry, index) => {
-        if ('divider' in entry) {
-          return (
-            <View
-              key={`divider-${index}`}
-              style={{
-                borderTopWidth: 1,
-                borderColor: colors.lineSoft,
-                marginVertical: space.xs,
-                marginHorizontal: space.sm,
-              }}
-            />
-          );
-        }
-        if ('row' in entry) {
-          return (
-            <View key={`row-${index}`} style={{ flexDirection: 'row' }}>
-              {entry.row.map((item) => renderItem(item, true))}
-            </View>
-          );
-        }
-        return renderItem(entry, false);
-      })}
+      <ScrollView
+        testID="anchored-menu-scroll"
+        contentContainerStyle={{ paddingVertical: space.xs }}
+        showsVerticalScrollIndicator={false}
+      >
+        {items.map((entry, index) => {
+          if ('divider' in entry) {
+            return (
+              <View
+                key={`divider-${index}`}
+                style={{
+                  borderTopWidth: 1,
+                  borderColor: colors.lineSoft,
+                  marginVertical: space.xs,
+                  marginHorizontal: space.sm,
+                }}
+              />
+            );
+          }
+          if ('row' in entry) {
+            return (
+              <View key={`row-${index}`} style={{ flexDirection: 'row' }}>
+                {entry.row.map((item) => renderItem(item, true))}
+              </View>
+            );
+          }
+          return renderItem(entry, false);
+        })}
+      </ScrollView>
     </View>
   );
 
