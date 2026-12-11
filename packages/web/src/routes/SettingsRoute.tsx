@@ -11,7 +11,7 @@
 // the nav.
 
 import type { JSX } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -23,6 +23,7 @@ import {
   EXPERIMENTAL_SETTINGS_PAGES,
   type SettingsPageId,
 } from './settings/pages.js';
+import { PageFind } from '../components/PageFind.js';
 import { RequestedHostProvider, SettingsNavProvider } from './settings/ui.js';
 import { useBehind } from './settings/UpdatesPage.js';
 import { ChatsPage } from './settings/ChatsPage.js';
@@ -94,6 +95,7 @@ interface SettingsRouteProps {
 export function SettingsRoute({ page, host, tabId }: SettingsRouteProps): JSX.Element {
   if (page !== undefined && !isPageId(page)) throw new Error(`Unknown settings page "${page}"`);
   const current = page ?? null;
+  const mainRef = useRef<HTMLDivElement>(null);
   const show = (next: SettingsPageId | null, nextHost?: string): void =>
     useLayoutStore.getState().navigate(tabId, {
       kind: 'settings',
@@ -137,7 +139,8 @@ export function SettingsRoute({ page, host, tabId }: SettingsRouteProps): JSX.El
           data-page={current ?? 'index'}
         >
           <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={(p) => show(p)} />
-          <div className="set-main" data-testid="settings-main">
+          <PageFind streamRef={mainRef} label="settings" />
+          <div className="set-main" data-testid="settings-main" ref={mainRef}>
             <SecretsProblem />
             <Current />
           </div>

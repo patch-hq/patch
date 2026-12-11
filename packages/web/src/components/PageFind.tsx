@@ -1,21 +1,22 @@
-// Find in this chat (spec/14 § Find in chat). ⌘F over a chat opens this bar;
-// it highlights every match in the transcript, Enter / ⇧Enter step through
-// them, Esc closes. The browser's own find bar cannot be used here: the
-// desktop shell has none, and the transcript is what the user is searching.
+// Find in this page (spec/14 § Find in page). ⌘F over a chat transcript or the
+// Settings pages opens this bar; it highlights every match in the root it is
+// given, Enter / ⇧Enter step through them, Esc closes. The browser's own find
+// bar cannot be used here: the desktop shell has none.
 
 import type { JSX, RefObject } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isEditorFindTarget } from '../lib/searchTarget.js';
 import { clearFind, findRanges, paintFind, revealRange, stepIndex } from '../lib/chatFind.js';
 
-export function ChatFind({
+export function PageFind({
   streamRef,
-  contentVersion,
+  label,
   onOpen,
 }: {
+  /** The scrolling element whose text is searched. */
   streamRef: RefObject<HTMLElement | null>;
-  /** Changes whenever the transcript does, so matches are re-collected. */
-  contentVersion: number;
+  /** What is being searched, e.g. "chat": names the input. */
+  label: string;
   /** Called as the bar opens — the page mounts the whole transcript so every match exists. */
   onOpen?: () => void;
 }): JSX.Element | null {
@@ -23,6 +24,7 @@ export function ChatFind({
   const [query, setQuery] = useState('');
   const [count, setCount] = useState(0);
   const [index, setIndex] = useState(-1);
+  const [contentVersion, setContentVersion] = useState(0);
   const rangesRef = useRef<Range[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const onOpenRef = useRef(onOpen);
@@ -45,6 +47,27 @@ export function ChatFind({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
+
+  // Matches are collected from the live DOM, so any change under the root while
+  // the bar is open (a reply streaming in, a settings page finishing its load)
+  // re-collects them. Bursts of mutations coalesce into one pass per frame.
+  useEffect(() => {
+    const root = streamRef.current;
+    if (!open || root === null) return;
+    let frame = 0;
+    const observer = new MutationObserver(() => {
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        setContentVersion((v) => v + 1);
+      });
+    });
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [open, streamRef]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -92,8 +115,8 @@ export function ChatFind({
         data-testid="chat-find-input"
         className="chat-find-input"
         value={query}
-        aria-label="Find in chat"
-        placeholder="Find in chat"
+        aria-label={`Find in ${label}`}
+        placeholder={`Find in ${label}`}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {

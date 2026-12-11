@@ -12,7 +12,7 @@ import { isHostAway } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { ChatBar } from '../components/ChatBar.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
-import { ChatFind } from '../components/ChatFind.js';
+import { PageFind } from '../components/PageFind.js';
 import { ArchivedBanner } from '../components/ArchivedBanner.js';
 import { SnoozedBanner } from '../components/SnoozedBanner.js';
 import { HiddenBanner } from '../components/HiddenBanner.js';
@@ -181,12 +181,7 @@ export function ChatRoute({
           on the desktop's traffic lights and the header's buttons. Only the
           focused pane draws it, so a split view shows it once. */}
       {focused ? <RemoteCallBanner /> : null}
-      <ChatFind
-        key={chatId}
-        streamRef={streamRef}
-        contentVersion={timeline.length}
-        onOpen={() => expandTo(0, false)}
-      />
+      <PageFind key={chatId} streamRef={streamRef} label="chat" onOpen={() => expandTo(0, false)} />
       <JobTickBar chatId={row.chatId} />
       {row.jobId ? (
         <JobBar chatId={row.chatId} jobId={row.jobId} at={row.lastUserActivity} />
