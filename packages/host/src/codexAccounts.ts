@@ -9,7 +9,6 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { CodexRuntime } from './codexRuntime.js';
 import type { HostAccountEvent, HostBackendAddAccountEvent, SharedCodexAccount } from '@patch/wire';
@@ -124,7 +123,6 @@ interface Account extends EligibleAccount {
   /** The previous reading as OpenAI stated it, to tell a sliding reset from a fixed one. */
   lastRaw?: Partial<Record<CodexWindowKey, CodexRawWindow>>;
   home: string;
-  adopted: boolean;
   /**
    * Where Codex keeps this login. `file` for every account the server sent
    * (spec/01 § Settings): the login is the account's, so it travels as
@@ -196,24 +194,21 @@ export class CodexAccounts {
       );
       this.accounts = stored.map((a) => ({
         ...a,
-        store: a.store ?? (a.adopted ? 'existing' : 'keyring'),
+        store: a.store ?? 'keyring',
         connected: false,
       }));
     }
   }
   private save(): void {
-    const metadata = this.accounts.map(
-      ({ id, label, home, adopted, store, kind, email, identity }) => ({
-        id,
-        label,
-        home,
-        adopted,
-        store,
-        kind,
-        email,
-        identity,
-      }),
-    );
+    const metadata = this.accounts.map(({ id, label, home, store, kind, email, identity }) => ({
+      id,
+      label,
+      home,
+      store,
+      kind,
+      email,
+      identity,
+    }));
     writeFileSync(this.file + '.new', JSON.stringify(metadata), { mode: 0o600 });
     renameSync(this.file + '.new', this.file);
   }
@@ -389,13 +384,11 @@ export class CodexAccounts {
     // Codex does the device flow. Its login is the account's, so it is stored
     // to a file and sent to the server (spec/01 § Settings); an API key and an
     // existing login are added through the server instead.
-    const adopted = false;
     const id = randomUUID();
     const account: Account = {
       id,
       label: event.label ?? 'ChatGPT',
       home: join(this.opts.root, id),
-      adopted,
       store: 'file',
       kind: 'chatgpt',
       connected: false,
@@ -437,10 +430,6 @@ export class CodexAccounts {
         try {
           const result = await client.request('account/read', { refreshToken: false });
           if (!result.account) throw new Error('Codex completed sign-in without an account');
-          if (adopted && result.account.type !== 'chatgpt')
-            throw new Error(
-              'The existing login is not a ChatGPT subscription. Add its API key explicitly.',
-            );
           const identity = await codexIdentity(account.home, true);
           const duplicate = identity
             ? this.accounts.find((a) => a.identity === identity)
@@ -498,7 +487,7 @@ export class CodexAccounts {
         this.pending = undefined;
       }
       if (!success) {
-        if (!adopted && client.alive) {
+        if (client.alive) {
           try {
             await client.request('account/logout');
           } catch {
@@ -551,10 +540,6 @@ export class CodexAccounts {
     }, this.opts.loginDeadlineMs ?? CODEX_LOGIN_DEADLINE_MS);
     this.pending = { account, client, unsubscribe, timer };
     try {
-      if (adopted) {
-        await finish(true);
-        return;
-      }
       const result = await client.request('account/login/start', {
         type: event.authMethod === 'browser' ? 'chatgpt' : 'chatgptDeviceCode',
       });
@@ -628,7 +613,6 @@ export class CodexAccounts {
         id: s.id,
         label: s.label,
         home,
-        adopted: false,
         store: 'file',
         kind: s.kind,
         ...(s.auto !== undefined ? { auto: s.auto } : {}),
@@ -678,46 +662,6 @@ export class CodexAccounts {
       out.push({ accountId: a.id, authJson: current, ...(a.email ? { email: a.email } : {}) });
     }
     return out;
-  }
-
-  /** Every login this host holds, for its one import into the server. */
-  exportAll(): SharedCodexAccount[] {
-    return this.accounts.map((a) => {
-      const authJson = readCodexAuth(a.home);
-      // NO FALLBACK: sending it up without its login would come back in the
-      // snapshot as a disconnected account and sign this host out of it. The
-      // import fails instead, naming it; the host keeps running on its own
-      // logins and the server asks again on the next connect.
-      if (authJson === undefined) {
-        throw new Error(
-          `could not read the Codex login for ${a.label} (${a.store === 'file' ? a.home : `${a.store} store`})`,
-        );
-      }
-      return {
-        id: a.id,
-        label: a.label,
-        kind: a.kind,
-        ...(a.email ? { email: a.email } : {}),
-        ...(a.identity ? { identity: a.identity } : {}),
-        authJson,
-      };
-    });
-  }
-
-  /** This host's own Codex login (`~/.codex`), for adopting as a shared account. */
-  async exportHostLogin(): Promise<SharedCodexAccount> {
-    const home = process.env['CODEX_HOME'] ?? join(homedir(), '.codex');
-    const authJson = readCodexAuth(home);
-    if (!authJson) throw new Error(`No Codex login on this host (${home})`);
-    const identity = await codexIdentity(home, true);
-    const parsed = JSON.parse(authJson) as { auth_mode?: string };
-    return {
-      id: randomUUID(),
-      label: 'ChatGPT',
-      kind: parsed.auth_mode === 'apikey' ? 'apiKey' : 'chatgpt',
-      ...(identity ? { identity } : {}),
-      authJson,
-    };
   }
 
   /**

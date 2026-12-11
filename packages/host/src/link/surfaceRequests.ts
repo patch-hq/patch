@@ -1,7 +1,6 @@
 import { AcpRegistry } from '../acpRegistry.js';
 import { CodexAccounts } from '../codexAccounts.js';
 import { ModelEndpointRegistry } from '../modelEndpoints.js';
-import { statSync } from 'node:fs';
 import { Daemon } from '../chatRunner.js';
 import { ChatMoveError } from '../chatMove.js';
 import type { WireEvent } from '@patch/wire';
@@ -325,54 +324,6 @@ export async function handleFoldersBrowseRequest(
       error: { code, message: (err as Error).message },
     });
   }
-}
-
-/** Retires this host's old copy of a chat moved before linked chats; every outcome is answered. */
-/** The asked folders that are not a directory here. */
-export function answerFoldersCheck(
-  event: import('@patch/wire').PatchFoldersCheckRequestEvent,
-  hostId: string,
-): import('@patch/wire').PatchFoldersCheckResponseEvent {
-  const missing = event.folders.filter((folder) => {
-    try {
-      return !statSync(folder).isDirectory();
-    } catch {
-      return true;
-    }
-  });
-  return { type: 'patch.folders_check.response', requestId: event.requestId, hostId, missing };
-}
-
-/** Takes over each chat from the server's high-water mark; one that cannot be taken is named with why. */
-export function answerChatAdopt(
-  event: import('@patch/wire').PatchChatAdoptRequestEvent,
-  daemon: Daemon,
-  logger: Logger,
-  hostId: string,
-): import('@patch/wire').PatchChatAdoptResponseEvent {
-  const adopted: string[] = [];
-  const refused: Array<{ chatId: string; message: string }> = [];
-  for (const chat of event.chats) {
-    try {
-      daemon.specialThread.adopt(chat);
-      adopted.push(chat.chatId);
-    } catch (err) {
-      const message = (err as Error).message;
-      logger.error({ chatId: chat.chatId, err: message }, 'replace host: chat not taken over');
-      refused.push({ chatId: chat.chatId, message });
-    }
-  }
-  logger.info(
-    { adopted: adopted.length, refused: refused.length },
-    'replace host: chats taken over',
-  );
-  return {
-    type: 'patch.chat_adopt.response',
-    requestId: event.requestId,
-    hostId,
-    adopted,
-    refused,
-  };
 }
 
 export function handleChatMoveRequest(

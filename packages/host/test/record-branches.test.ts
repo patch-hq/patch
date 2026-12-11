@@ -3,6 +3,7 @@
 // branch's entries go to the record only, never out as live events, and a
 // server that does not keep branches is sent neither.
 
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -156,7 +157,7 @@ describe('the server link and entry branches', () => {
       accountId: 'a',
       surfaceId: 'h1',
       hosts: [],
-      protocol: 7,
+      protocol: WIRE_PROTOCOL_VERSION,
       ...greeting,
     });
     s.sent.length = 0;
