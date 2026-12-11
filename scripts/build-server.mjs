@@ -60,10 +60,20 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
   // The server imports @patch/relay (and its /host entry) too, and tsc needs its
   // built declarations; a deploy builds everything first and so never noticed
   // that this script, run on its own, did not.
-  log('release → building @patch/wire + @patch/auth + @patch/relay');
+  log('release → building @patch/wire + @patch/auth + @patch/relay + @patch/outbox');
   sh(
     'pnpm',
-    ['--filter', '@patch/wire', '--filter', '@patch/auth', '--filter', '@patch/relay', 'build'],
+    [
+      '--filter',
+      '@patch/wire',
+      '--filter',
+      '@patch/auth',
+      '--filter',
+      '@patch/relay',
+      '--filter',
+      '@patch/outbox',
+      'build',
+    ],
     { cwd: root },
   );
   // Every surface's direct call runs Smart Turn and Silero VAD on the device, from
