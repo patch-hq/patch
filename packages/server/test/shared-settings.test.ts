@@ -19,12 +19,7 @@ import {
   mintSurfaceCredential,
   type ClaudeTokenValidation,
 } from '@patch/auth';
-import {
-  DEFAULT_SHARED_SETTINGS,
-  EMPTY_SHARED_SECRETS,
-  SettingsChangedEvent,
-  type WireEvent,
-} from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, SettingsChangedEvent, type WireEvent } from '@patch/wire';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import {
