@@ -4,6 +4,7 @@
 import type { JSX } from 'react';
 import {
   SORT_FIELDS,
+  sortLabel,
   sortOfView,
   type ChatQuery,
   type ChatSortKey,
@@ -11,13 +12,6 @@ import {
   SECTION_VIEWS,
 } from '@patch/wire';
 import { QueryMenu } from './QueryMenu.js';
-
-export function sortLabel(kind: ViewKind, q: ChatQuery): string {
-  const sort = sortOfView(kind, q);
-  if (sort.by === 'relevance') return 'Relevance';
-  const f = SORT_FIELDS[sort.by];
-  return `${f.label}, ${f.dirLabels[sort.dir].toLowerCase()}`;
-}
 
 export function SortMenu({
   kind,

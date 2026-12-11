@@ -12,15 +12,16 @@ import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { serveQuery } from './helpers/chatQueryServer';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-const { listChatsPageSpy } = vi.hoisted(() => ({ listChatsPageSpy: vi.fn() }));
+const { queryChatsSpy } = vi.hoisted(() => ({ queryChatsSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    listChatsPage: listChatsPageSpy,
+    queryChats: queryChatsSpy,
     listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
   },
 }));
@@ -54,21 +55,16 @@ function wireRow(chatId: string, over: object = {}) {
   };
 }
 
-function servedHidden(): (o: { limit: number; cursor?: string }) => Promise<unknown> {
-  const all = Array.from({ length: HIDDEN_TOTAL }, (_, i) => wireRow(`x${i}`, { hidden: true }));
-  return ({ limit, cursor }) => {
-    const start = cursor === undefined ? 0 : all.findIndex((c) => c.chatId === cursor) + 1;
-    const chats = all.slice(start, start + limit);
-    return Promise.resolve({ chats, nextCursor: chats[chats.length - 1]?.chatId ?? null });
-  };
-}
+const servedHidden = serveQuery(() =>
+  Array.from({ length: HIDDEN_TOTAL }, (_, i) => wireRow(`x${i}`, { hidden: true })),
+);
 
 const titles = (r: ReturnType<typeof renderRN>): number =>
   findAllHost(r.root, byType('Text')).length;
 
 beforeEach(() => {
   __clearAllMmkv();
-  listChatsPageSpy.mockReset().mockImplementation((_filter, opts) => servedHidden()(opts));
+  queryChatsSpy.mockReset().mockImplementation((req) => servedHidden(req));
   useChatStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
@@ -91,16 +87,19 @@ describe('Chats tab on an account of 8,500 chats', () => {
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
     expect(titles(r)).toBeLessThan(400);
-    expect(listChatsPageSpy).not.toHaveBeenCalled();
+    expect(queryChatsSpy).not.toHaveBeenCalled();
   });
 
   it('the Hidden screen fetches one page, not the 7,156 hidden chats', async () => {
     __setLocalSearchParams({ kind: 'hidden' });
     const r = renderRN(<LifecycleScreen />);
     await actAsync(async () => {});
-    expect(listChatsPageSpy).toHaveBeenCalledTimes(1);
-    expect(listChatsPageSpy).toHaveBeenCalledWith('hidden=only', { limit: 30 });
-    expect(Object.keys(useChatStore.getState().chats)).toHaveLength(30);
+    expect(queryChatsSpy).toHaveBeenCalledTimes(1);
+    expect(queryChatsSpy.mock.lastCall![0]).toMatchObject({
+      query: { section: 'hidden' },
+      limit: 50,
+    });
+    expect(Object.keys(useChatStore.getState().chats)).toHaveLength(0);
     expect(titles(r)).toBeLessThan(400);
   });
 
@@ -113,7 +112,7 @@ describe('Chats tab on an account of 8,500 chats', () => {
     expect(search).toBeDefined();
     actSync(() => search!.props.onPress());
     await actAsync(async () => {});
-    expect(listChatsPageSpy).not.toHaveBeenCalled();
+    expect(queryChatsSpy).not.toHaveBeenCalled();
   });
 
   it('a streamed message redraws its own row and a reorder only the rows whose place in a card changed', async () => {

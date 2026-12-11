@@ -3,6 +3,7 @@
 // menus, chips and group headings agree everywhere. Pure data and helpers; no
 // surface draws anything here.
 import { CHAT_STATUS_STATES } from './events.js';
+import { isSnoozeUntilComplete } from './snooze.js';
 import type {
   BulkAction,
   ChatQuery,
@@ -43,7 +44,7 @@ export const FILTER_OPTIONS: Partial<
 };
 
 /** How a sort key's values are bucketed under group headings. */
-export type GroupRule = 'month' | 'letter' | 'project' | 'none';
+export type GroupRule = 'month' | 'letter' | 'project' | 'wake' | 'none';
 
 export const SORT_FIELDS: Record<
   Exclude<ChatSortKey, 'relevance'>,
@@ -65,6 +66,12 @@ export const SORT_FIELDS: Record<
     group: 'month',
     firstDir: 'desc',
     dirLabels: { desc: 'Newest', asc: 'Oldest' },
+  },
+  snoozedUntil: {
+    label: 'Wakes',
+    group: 'wake',
+    firstDir: 'asc',
+    dirLabels: { desc: 'Latest', asc: 'Soonest' },
   },
   updated: {
     label: 'Updated',
@@ -124,6 +131,15 @@ export const DATE_QUICK_PICKS: readonly DateQuickPick[] = [
   },
 ];
 
+export const BULK_ACTION_LABELS: Record<BulkAction, string> = {
+  archive: 'Archive',
+  unarchive: 'Unarchive',
+  delete: 'Delete',
+  restore: 'Restore',
+  hide: 'Hide',
+  show: 'Show',
+};
+
 export type ViewKind = 'hidden' | 'archived' | 'snoozed' | 'deleted' | 'automations';
 
 export interface SectionView {
@@ -177,10 +193,10 @@ export const SECTION_VIEWS: Record<ViewKind, SectionView> = {
   snoozed: {
     title: 'Snoozed',
     section: 'snoozed',
-    defaultSort: { by: 'updated', dir: 'desc' },
+    defaultSort: { by: 'snoozedUntil', dir: 'asc' },
     bulk: [],
     filters: COMMON_FILTERS,
-    sorts: COMMON_SORTS,
+    sorts: ['snoozedUntil', ...COMMON_SORTS],
   },
   automations: {
     title: 'Automations',
@@ -212,6 +228,14 @@ export function isViewKind(v: string | undefined): v is ViewKind {
 export function sortOfView(kind: ViewKind, q: ChatQuery): { by: ChatSortKey; dir: 'asc' | 'desc' } {
   if (q.sort !== undefined) return { by: q.sort.by, dir: q.sort.dir ?? 'desc' };
   return q.text !== undefined ? { by: 'relevance', dir: 'desc' } : SECTION_VIEWS[kind].defaultSort;
+}
+
+/** The sort in force as one phrase: "Archived, newest". */
+export function sortLabel(kind: ViewKind, q: ChatQuery): string {
+  const sort = sortOfView(kind, q);
+  if (sort.by === 'relevance') return 'Relevance';
+  const f = SORT_FIELDS[sort.by];
+  return `${f.label}, ${f.dirLabels[sort.dir].toLowerCase()}`;
 }
 
 /** `q` as the server is asked it: the view's default order written out when the user has not chosen one. */
@@ -297,6 +321,7 @@ export function activeFilters(
 export interface GroupableRow {
   archivedAt?: number;
   deletedAt?: number;
+  snoozedUntil?: number | null;
   lastUpdated: number;
   lastUserActivity?: number;
   createdAt?: number;
@@ -319,8 +344,14 @@ function timeOf(row: GroupableRow, by: ChatSortKey): number | undefined {
   }
 }
 
+const WAKE_GROUPS = ['Today', 'Tomorrow', 'Later', 'Until done'] as const;
+
 /** The group a row sits under when the list is sorted by `by`; `null` is a row with no value. `''` when the sort has no groups. */
-export function groupKey(row: GroupableRow, by: ChatSortKey): string | null {
+export function groupKey(
+  row: GroupableRow,
+  by: ChatSortKey,
+  now: number = Date.now(),
+): string | null {
   const rule = by === 'relevance' ? 'none' : SORT_FIELDS[by].group;
   switch (rule) {
     case 'none':
@@ -332,6 +363,17 @@ export function groupKey(row: GroupableRow, by: ChatSortKey): string | null {
     }
     case 'project':
       return row.folder;
+    case 'wake': {
+      const until = row.snoozedUntil;
+      if (until === undefined || until === null) return null;
+      if (isSnoozeUntilComplete(until)) return WAKE_GROUPS[3];
+      const day = startOfDay(now);
+      return until < day + DAY_MS
+        ? WAKE_GROUPS[0]
+        : until < day + 2 * DAY_MS
+          ? WAKE_GROUPS[1]
+          : WAKE_GROUPS[2];
+    }
     case 'month': {
       const t = timeOf(row, by);
       if (t === undefined) return null;

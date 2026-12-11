@@ -15,6 +15,7 @@ import {
   hasText,
   textOf,
   touchRows,
+  actAsync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
 import LifecycleScreen from '../app/lifecycle/[kind]';
@@ -28,12 +29,14 @@ vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-const { snoozeChatSpy } = vi.hoisted(() => ({
+const { snoozeChatSpy, queryChatsSpy } = vi.hoisted(() => ({
   snoozeChatSpy: vi.fn().mockResolvedValue(undefined),
+  queryChatsSpy: vi.fn(),
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
     snoozeChat: snoozeChatSpy,
+    queryChats: queryChatsSpy,
     listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
   },
 }));
@@ -61,9 +64,17 @@ const TOMORROW = NOW + 24 * HOUR;
 const NEXT_WEEK = NOW + 4 * 24 * HOUR;
 const AN_HOUR_AGO = NOW - HOUR;
 
-const snoozedScreen = (): ReturnType<typeof renderRN> => {
+/** The Snoozed screen, the server answering with `rows`. */
+const snoozedScreen = async (rows: HydrateRow[] = []): Promise<ReturnType<typeof renderRN>> => {
+  queryChatsSpy.mockResolvedValue({
+    chats: rows.map((r) => ({ hostId: 'd1', permissionMode: 'default', pendingWake: null, ...r })),
+    total: rows.length,
+    nextCursor: null,
+  });
   __setLocalSearchParams({ kind: 'snoozed' });
-  return renderRN(<LifecycleScreen />);
+  const r = renderRN(<LifecycleScreen />);
+  await actAsync(async () => {});
+  return r;
 };
 
 beforeEach(() => {
@@ -86,16 +97,13 @@ afterEach(() => {
 });
 
 describe('Snoozed — membership', () => {
-  it('draws a snoozed chat on its screen and takes it out of its project', () => {
+  it('takes a snoozed chat out of its project', () => {
     useChatStore
       .getState()
       .hydrate([
         row({ chatId: 'c1', name: 'Sleeping chat', folder: '/work', snoozedUntil: IN_AN_HOUR }),
         row({ chatId: 'c2', name: 'Awake chat', folder: '/work' }),
       ]);
-    const screen = snoozedScreen();
-    expect(hasText(screen.root, 'Sleeping chat')).toBe(true);
-    expect(hasText(screen.root, 'Awake chat')).toBe(false);
     const tab = renderRN(<ChatsScreen />);
     expect(hasText(tab.root, 'Sleeping chat')).toBe(false);
     expect(hasText(tab.root, 'Awake chat')).toBe(true);
@@ -109,7 +117,6 @@ describe('Snoozed — membership', () => {
       ]);
     const tab = renderRN(<ChatsScreen />);
     expect(hasText(tab.root, 'Pinned')).toBe(false);
-    expect(hasText(snoozedScreen().root, 'Sleepy favourite')).toBe(true);
   });
 
   it('a lapsed snoozedUntil puts the chat straight back in its project, with no event', () => {
@@ -118,27 +125,22 @@ describe('Snoozed — membership', () => {
       .hydrate([
         row({ chatId: 'c1', name: 'Woken chat', folder: '/work', snoozedUntil: AN_HOUR_AGO }),
       ]);
-    expect(hasText(snoozedScreen().root, 'Woken chat')).toBe(false);
     expect(hasText(renderRN(<ChatsScreen />).root, 'Woken chat')).toBe(true);
   });
 
-  it('shows the snooze empty state when nothing is snoozed', () => {
-    useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Awake chat', folder: '/work' })]);
-    expect(hasText(snoozedScreen().root, 'Nothing snoozed')).toBe(true);
+  it('shows the snooze empty state when nothing is snoozed', async () => {
+    expect(hasText((await snoozedScreen()).root, 'Nothing snoozed')).toBe(true);
   });
 });
 
 describe('Snoozed — grouped by when it wakes', () => {
-  it('lists Today, Tomorrow, Later and Until done, each with its wake time', () => {
-    useChatStore
-      .getState()
-      .hydrate([
-        row({ chatId: 'a', name: 'Alpha', snoozedUntil: IN_AN_HOUR }),
-        row({ chatId: 'b', name: 'Bravo', snoozedUntil: TOMORROW }),
-        row({ chatId: 'c', name: 'Charlie', snoozedUntil: NEXT_WEEK }),
-        row({ chatId: 'd', name: 'Delta', snoozedUntil: SNOOZE_UNTIL_COMPLETE }),
-      ]);
-    const screen = snoozedScreen();
+  it('lists Today, Tomorrow, Later and Until done, each with its wake time', async () => {
+    const screen = await snoozedScreen([
+      row({ chatId: 'a', name: 'Alpha', snoozedUntil: IN_AN_HOUR }),
+      row({ chatId: 'b', name: 'Bravo', snoozedUntil: TOMORROW }),
+      row({ chatId: 'c', name: 'Charlie', snoozedUntil: NEXT_WEEK }),
+      row({ chatId: 'd', name: 'Delta', snoozedUntil: SNOOZE_UNTIL_COMPLETE }),
+    ]);
     const headers = ['Today', 'Tomorrow', 'Later', 'Until done'];
     const text = textOf(screen.root);
     expect(headers.map((h) => text.indexOf(h))).toEqual(
@@ -151,18 +153,14 @@ describe('Snoozed — grouped by when it wakes', () => {
     expect(findAllHost(screen.root, byTestId('row-time-d'))).toHaveLength(0);
   });
 
-  it("Unsnooze is on the row's swipe tray, and clears the snooze locally and on the server", () => {
-    useChatStore
-      .getState()
-      .hydrate([
-        row({ chatId: 'c1', name: 'Sleeping chat', folder: '/work', snoozedUntil: IN_AN_HOUR }),
-      ]);
-    const screen = snoozedScreen();
+  it("Unsnooze is on the row's swipe tray, and clears the snooze on the server", async () => {
+    const screen = await snoozedScreen([
+      row({ chatId: 'c1', name: 'Sleeping chat', folder: '/work', snoozedUntil: IN_AN_HOUR }),
+    ]);
     touchRows(screen.root);
     const tray = findHost(screen.root, byTestId('swipe-tray-left'));
     findHost(tray, (i) => i.props['accessibilityLabel'] === 'Unsnooze chat').props['onPress']();
 
     expect(snoozeChatSpy).toHaveBeenCalledWith('c1', null);
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBeNull();
   });
 });

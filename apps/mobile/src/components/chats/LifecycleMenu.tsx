@@ -4,7 +4,8 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { LIFECYCLE_KINDS, LIFECYCLE_SCREENS } from '../../lib/lifecycleScreens';
+import { SECTION_VIEWS, VIEW_KINDS } from '@patch/wire';
+import { LIFECYCLE_SCREENS } from '../../lib/lifecycleScreens';
 import { fixed, radii, space, typography, useTheme } from '../../lib/theme';
 import { HEADER_HEIGHT } from './ChatsHeader';
 
@@ -42,8 +43,9 @@ export function LifecycleMenu({ onClose }: { onClose: () => void }): React.React
           borderRadius: radii.lg,
         }}
       >
-        {LIFECYCLE_KINDS.map((kind) => {
-          const { title, icon: Icon } = LIFECYCLE_SCREENS[kind];
+        {VIEW_KINDS.map((kind) => {
+          const { title } = SECTION_VIEWS[kind];
+          const { icon: Icon } = LIFECYCLE_SCREENS[kind];
           return (
             <Pressable
               key={kind}

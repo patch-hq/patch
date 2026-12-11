@@ -33,6 +33,10 @@ import type {
   StatusKind,
   TodoItem,
   BedrockRegionPrefix,
+  BulkRequest,
+  BulkResponse,
+  ChatQueryRequest,
+  ChatQueryResponse,
 } from '@patch/wire';
 import type { Hook, HookCreateBody, HookPatchBody } from '@patch/wire/hooks';
 import { loadCredential } from '../lib/credential';
@@ -186,9 +190,6 @@ async function uploadMultipart(
   return parsed as { ok: true; ref: UploadedAttachment };
 }
 
-/** The query a paged lifecycle list asks the server for. */
-export type PagedChatFilter = 'archived=only' | 'hidden=only' | 'deleted=only' | 'automations=only';
-
 export interface ChatListEntry {
   chatId: string;
   name: string | null;
@@ -210,6 +211,10 @@ export interface ChatListEntry {
    * to `lastUpdated`.
    */
   lastUserActivity?: number;
+  /** Times and counts a lifecycle view groups and sorts by; only a chat query's rows carry them. */
+  createdAt?: number;
+  archivedAt?: number;
+  deletedAt?: number;
   /** The chat's pending self-wake (spec/02 § Self-wake), for cold-start (§ chatStore). */
   pendingWake: PendingWake | null;
   /**
@@ -544,15 +549,18 @@ export const api = {
   // opened from a push or a link is found this way; a 404 means the server has
   // no record of it.
   getChat: (chatId: string) => request<ChatListEntry>(`/api/chats/${encodeURIComponent(chatId)}`),
-  // GET /api/chats?<filter>=only — one lifecycle screen's own list (spec/15 ##
-  // Lifecycle screens). The cold-start roster above excludes all four and each is
-  // unbounded, so each is paged by position (spec/01 § GET /api/chats): `cursor`
-  // is the previous page's `nextCursor`, opaque here.
-  listChatsPage: (filter: PagedChatFilter, opts: { limit: number; cursor?: string }) =>
-    request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
-      `/api/chats?${filter}&limit=${opts.limit}` +
-        (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
-    ),
+  // POST /api/chats/query — one page of the chats a query selects (spec/04 § Chat query);
+  // `limit: 0` is the count alone.
+  queryChats: (req: ChatQueryRequest, signal?: AbortSignal) =>
+    request<ChatQueryResponse<ChatListEntry>>('/api/chats/query', {
+      method: 'POST',
+      body: req,
+      ...(signal !== undefined ? { signal } : {}),
+    }),
+  // POST /api/chats/bulk (spec/04 § Bulk actions) — a stale `expectedTotal` is an ApiError 409
+  // whose body carries the current `total`.
+  bulkChats: (req: BulkRequest) =>
+    request<BulkResponse>('/api/chats/bulk', { method: 'POST', body: req }),
   // GET /api/chats/folders — every folder holding a non-deleted chat, archived
   // included (spec/04 § Folder roster): O(folders), so the Recent folders list
   // survives archiving a project's last chat.

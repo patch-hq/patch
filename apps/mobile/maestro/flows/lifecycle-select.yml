@@ -1,0 +1,43 @@
+# Maestro flow for selecting on a lifecycle screen (spec/15 ## Lifecycle screens §
+# Selecting): a long press starts it, Select all selects the query, Clear ends it.
+# Needs an account with at least one archived chat.
+#
+# Usage (local):
+#   maestro test apps/mobile/maestro/flows/lifecycle-select.yml \
+#     --env CRED=eyJhbGciOiJFZERTQSJ9... --env SERVER=<origin>
+
+appId: dev.patchhq.app
+---
+- launchApp:
+    clearState: true
+- openLink: 'patch://?credential=${CRED}&server=${SERVER}'
+- assertVisible: 'patch'
+
+- tapOn:
+    id: 'chats-menu-button'
+- tapOn:
+    id: 'lifecycle-tile-archived'
+- assertVisible: 'Archived'
+
+# A long press on the first row starts a selection; the bar offers the view's actions.
+- longPressOn:
+    id: 'chat-row-surface'
+- assertVisible:
+    id: 'selection-bar'
+- assertVisible: '1 selected'
+- assertVisible: 'Unarchive'
+- assertVisible: 'Delete'
+- takeScreenshot: 04-archived-select
+
+# Select all selects the query, not the rows loaded.
+- tapOn:
+    id: 'select-all'
+- assertVisible: 'selected'
+- takeScreenshot: 05-archived-select-all
+
+- tapOn:
+    id: 'selection-clear'
+- assertNotVisible:
+    id: 'selection-bar'
+- tapOn: 'Back'
+- assertVisible: 'patch'

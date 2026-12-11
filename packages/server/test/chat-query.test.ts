@@ -2,7 +2,7 @@
 // The golden test holds them to what the six-flag `list()` they replaced
 // returned for every combination a client could ask for.
 import { describe, it, expect } from 'vitest';
-import { isReservedSpecialThread, type ChatQuery } from '@patch/wire';
+import { isReservedSpecialThread, SNOOZE_UNTIL_COMPLETE, type ChatQuery } from '@patch/wire';
 import { ChatRegistry, type ChatSummary } from '../src/chat-registry.js';
 import { ordered, rankOf, rankRows } from '../src/chat-query.js';
 import { parseListParams } from '../src/chat-list-params.js';
@@ -312,6 +312,19 @@ describe('order', () => {
       'old',
       'never',
     ]);
+  });
+
+  it('sorts by wake time, with an until-done snooze and an unsnoozed chat last either way', () => {
+    const r = rows([
+      ['done', { snoozedUntil: SNOOZE_UNTIL_COMPLETE }],
+      ['later', { snoozedUntil: 20 }],
+      ['soon', { snoozedUntil: 10 }],
+      ['awake', { snoozedUntil: null }],
+    ]);
+    const asc: ChatQuery = { section: 'all', sort: { by: 'snoozedUntil', dir: 'asc' } };
+    const desc: ChatQuery = { section: 'all', sort: { by: 'snoozedUntil', dir: 'desc' } };
+    expect(idsOf(r, asc).slice(0, 2)).toEqual(['soon', 'later']);
+    expect(idsOf(r, desc).slice(0, 2)).toEqual(['later', 'soon']);
   });
 
   it('puts pinned first only when asked, most recently pinned first', () => {

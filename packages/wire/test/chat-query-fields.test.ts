@@ -3,6 +3,7 @@ import {
   DATE_QUICK_PICKS,
   FILTER_FIELDS,
   SECTION_VIEWS,
+  SNOOZE_UNTIL_COMPLETE,
   SORT_FIELDS,
   VIEW_KINDS,
   activeFilters,
@@ -101,6 +102,16 @@ describe('groupKey', () => {
     expect(groupKey({ ...row, name: '9 lives' }, 'name')).toBe('#');
     expect(groupKey({ ...row, name: null }, 'name')).toBeNull();
     expect(groupKey({ ...row, archivedAt: undefined }, 'archivedAt')).toBeNull();
+  });
+  it('groups a snooze by when it wakes, an until-done one apart', () => {
+    const at = (day: number, hour: number): number => new Date(2026, 11, day, hour).getTime();
+    const key = (snoozedUntil: number | null): string | null =>
+      groupKey({ ...row, snoozedUntil }, 'snoozedUntil', NOW);
+    expect(key(at(9, 18))).toBe('Today');
+    expect(key(at(10, 9))).toBe('Tomorrow');
+    expect(key(at(22, 9))).toBe('Later');
+    expect(key(SNOOZE_UNTIL_COMPLETE)).toBe('Until done');
+    expect(key(null)).toBeNull();
   });
   it('groups projects by folder and has no groups for message counts', () => {
     expect(groupKey(row, 'project')).toBe('/home/p/patch');

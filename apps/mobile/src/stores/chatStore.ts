@@ -359,7 +359,7 @@ function emptyRow(chatId: string, folder: string): ChatRow {
  * keeps the known value rather than being wiped — the same "omitted is
  * unchanged" rule `chat.state` follows.
  */
-function mergeListRow(prior: ChatRow | undefined, rosterRow: ChatListRow): ChatRow {
+export function mergeListRow(prior: ChatRow | undefined, rosterRow: ChatListRow): ChatRow {
   const { lastMessagePreview, lastSeq: rosterSeq, ...r } = rosterRow;
   const base = prior ?? emptyRow(r.chatId, r.folder);
   return {
