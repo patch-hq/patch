@@ -283,7 +283,7 @@ The relative time and the row's action icons share ONE top-right slot on the row
 
 The row tools are hidden until row hover for regular chats, and always visible for the Manager row — there the tools own the slot outright, so the time is not drawn under them. A deleted row is the one exception to the overlay: it has no tools, so it keeps its time and shows a hover-revealed Restore next to it.
 
-One row is highlighted: the chat the focused tab belongs to, the Manager included. A chat showing in another group is not, so the highlight always names the one place you are working. Clicking a row opens its chat (§ Opening things); right-click offers the same four choices as everything else openable, and a row can be dragged onto a tab row or a group edge like a tab.
+One row is highlighted: the subject of the focused group's workspace, the Manager included (a chat's file or terminal tab keeps its chat lit). A chat showing in another group is not, so the highlight always names the one place you are working. Clicking a row opens its chat (§ Opening things); right-click offers the same four choices as everything else openable, and a row can be dragged onto a tab row or a group edge like a tab.
 
 Archiving a chat with an open goal (§ Goal row) asks first, in the app's own confirm — `Archive with an open goal?`, "Archiving stops the goal and its watches." — on the row's chip, the header, the menu, a folder's archive buttons and a selection alike (the project and selection confirms carry the sentence). Archiving from a row's archive chip takes effect at once: the row leaves its slot immediately and is listed under Archived. There is no held row and no Undo chip; restoring is done from Archived.
 
@@ -810,14 +810,13 @@ its own chat; the user archives with the ✕ on a row of the opened Artifacts ba
 
 In the chat. A published artifact appears in the transcript as its own
 card — title, the source filename, and nothing else (§ Copy — no helper
-text). Clicking the card, or an Artifact bar chip, opens the artifact as a tab to
-the side of the chat (§ Opening things), the same on desktop and web: not the
+text). Clicking the card, or an Artifact bar chip, opens the artifact as a tab of the
+chat's workspace (§ Opening things), the same on desktop and web: not the
 native side panel and not a new browser tab. An artifact already open is
 focused, not duplicated. The tab has a slim address row: reload, the
 artifact's title and file, and open in the real browser. The page sits in a
-sandboxed frame; the top bar's Back and Forward act inside it (§ Back and
-Forward) and are disabled until the page reports it can move, and
-the tab reloads itself when the artifact is republished. Plain external links
+sandboxed frame; Back and Forward (§ Back and Forward) do not
+step inside it, and the tab reloads itself when the artifact is republished. Plain external links
 keep their § Links and the web panel behaviour. The panel no longer follows the
 chat: no rule ties it to the chat in view for artifacts. Republishing updates
 the existing card's timestamp rather than adding a second one for the same
@@ -849,7 +848,7 @@ The page fits a phone width: cards run edge to edge with 8px margins, and the co
 
 The phone app keeps its earlier one-at-a-time Triage screen (`/triage`, from a Triage button on the Jobs tab); that button shows only while Show Triage is on.
 
-The sidebar's lower navigation lights the row for the tab on screen. On a route that replaces the tab area (New chat), nothing in it is lit, whatever tab is focused behind.
+The sidebar's lower navigation lights the row for the focused group's subject (Jobs while a job's page is open in a Jobs workspace). When the subject is a chat or a new chat, nothing in it is lit.
 
 ## Pads
 
@@ -868,7 +867,7 @@ The editor.
 - Send. Send draws a picture of every pending change — its screen opened at the size Tom was viewing, his other pending edits applied, scrolled to the change and marked (a move shows where it came from, a deletion is hatched, notes and drawings as he left them) and numbered to match — and delivers one message into the owning chat as a user turn: the changes grouped by screen, each with its picture's link, its selector and a plain description, and how to act and reply. The batch stays pending if the pictures cannot be drawn or the chat no longer exists, with the reason shown. Sent changes show under Sent with the pictures and, once the agent replies, the reply; until then they read Waiting for the chat. The design reloads itself when the agent updates its files.
 - Dictating a note. A note box has a mic, and the dictate chord (⌘⇧D unless rebound in Settings → Dictation) works with focus in the frame: with a note box open it dictates into that box exactly as its mic does, and the chord again keeps the words; with none open it does what it does everywhere else. A Pad that is open but does not hold focus (beside the chat, say) never takes the chord: it dictates into the chat in focus. The frame is its own document, so it reports its ⌘/Ctrl chords to the pane, and the pane tells the frame the dictate chord so that the frame's own shortcuts (⌘D duplicates the selection) never also act on it. Ending the note (Enter, a click elsewhere) while words are still being read does not drop them: the recording stops, the box waits, and the note is saved once the words are in it. Only Esc discards a dictation. The recording belongs to the app, not to the pane (`07-voice-app.md` § Dictation into the composer — When the input is off screen): leaving the Pad does not end it, its live words show in the dictation pop-up (§ Dictation pop-up), and words that land with no box to take them open as a note, to be edited and saved like any other, so nothing said is lost.
 
-Starting a Pad. Two ways, both ending with the Pad open beside its chat.
+Starting a Pad. Two ways, both ending with the Pad added as a tab of its chat's workspace.
 
 - An agent creates one with `patch_pad_create` (`06-threads-manager-speakers.md`); a card appears in its chat.
 - New Pad. A name; Based on Blank or an app, then which of that app's real screens to start from; Desktop or Phone; the owning chat; Create. For Patch the screens are Patch's own pages (New chat, Jobs, Settings, Pads), each photographed live at the chosen device's size when Create is pressed. For any app, earlier captures are offered as pictures to pick. Blank starts with one empty screen.
@@ -1521,7 +1520,7 @@ It sits bottom-centre, 168px above the window's lower edge, over the app and nev
 | `⌘ ⇧ A`          | Toggle archived view                                                                                                                                                                              | Chat view                          |
 | `⌘ J`            | Jump to oldest unread chat                                                                                                                                                                        | Chat view                          |
 | `⌘ ⌥ ← / ⌘ ⌥ →`  | Previous / next tab in the active pane (§ Panes and tabs), wrapping at the ends. Reads past a focused text field — see that section's own § Keyboard                                              | Anywhere                           |
-| `⌘ \`            | Split the active pane, moving its active tab into the new one (§ Panes and tabs). Reads past a focused text field                                                                                 | Anywhere                           |
+| `⌘ \`            | Split the active tab into a group of its own (§ Panes and tabs); on a workspace's first tab it adds a new group instead. Reads past a focused text field                                          | Anywhere                           |
 | `` ⌃ ` ``        | Toggle the chat's Terminal tab (§ Terminal, § Panes and tabs)                                                                                                                                     | Chat focused                       |
 | `⌥ E`            | Toggle the chat's Files tab (§ Editor — two surfaces § File browser, § Panes and tabs)                                                                                                            | Chat view                          |
 | `⌘ P`            | Go-to-file — the chat's folder, or quick open on the host when no chat is focused; a typed absolute path jumps straight there (§ File browser — Open anywhere)                                    | Editor open                        |
