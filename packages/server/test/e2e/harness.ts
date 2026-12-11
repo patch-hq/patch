@@ -373,7 +373,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           dropNextInputLocalIds.delete(event.localId);
           return;
         }
-        routeInboundFrame(event, hostDaemon, transcribe, send, id);
+        routeInboundFrame(event, hostDaemon, transcribe, send);
       },
       onDisconnected: () => {
         /* nothing — the server resolves in-flight chats on its own onStatus */
@@ -501,7 +501,6 @@ function routeInboundFrame(
   daemon: Daemon,
   transcribe: (audio: Buffer, format: string) => Promise<string>,
   send: (e: WireEvent) => void,
-  selfHostId: string,
 ): void {
   switch (event.type) {
     case 'patch.attachment.store_request':

@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { EMPTY_SHARED_SECRETS, type AwsProfileInfo, type WireEvent } from '@patch/wire';
+import type { AwsProfileInfo, WireEvent } from '@patch/wire';
 import { SharedSettingsService, type BedrockAccountInput } from '../src/shared-settings.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
