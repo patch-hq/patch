@@ -25,7 +25,6 @@ import type { CommonOpts } from './_common.js';
 import {
   emitJson,
   emitText,
-  errorMessage,
   getTransport,
   parseBoolFlag,
   pickPath,
@@ -477,6 +476,3 @@ export function registerChatsCommands(program: Command): void {
       });
     });
 }
-
-// Re-export for tests that drive command bodies directly (without commander).
-export const _internals = { errorMessage };
