@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
 import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
 import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
-import { WAITING_BUBBLE_TEXT } from '@patch/wire';
+import { WAITING_BUBBLE_TEXT, type TrackNav } from '@patch/wire';
 import { attemptPager } from '@patch/wire/rows';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
@@ -52,7 +52,6 @@ import {
   midTurnPositionLabel,
   retriedLabel,
 } from './messageParts.js';
-import { TrackNav } from './trackNav.js';
 import { openPath } from '../../lib/open.js';
 
 /** One message turn. */

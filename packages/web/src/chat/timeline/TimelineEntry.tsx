@@ -6,6 +6,7 @@ import {
   isTurnFailureCode,
   parseChatSend,
   ASK_USER_QUESTION,
+  type TrackNav,
 } from '@patch/wire';
 import { jobSpawnLine } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
@@ -21,7 +22,6 @@ import { PermissionCard } from './PermissionCard.js';
 import { SystemLines } from './SystemLine.js';
 import { ToolCall } from './tools/ToolCall.js';
 import { ToolResult } from './tools/toolResult.js';
-import { TrackNav } from './trackNav.js';
 
 // One transcript entry is one memoised render unit: the store keeps the identity of untouched entries.
 export const TimelineEntry = memo(function TimelineEntry({

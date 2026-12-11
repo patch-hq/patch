@@ -2,7 +2,7 @@ import React from 'react';
 import type { ChatRow } from '../../stores/types';
 import { type ChatEventEntry, isLocalIdSettled, useChatStore } from '../../stores/chatStore';
 import { NO_TIMELINE } from './shared';
-import { branchPointsOf } from '@patch/wire';
+import { branchPointsOf, buildTrackNav, placeTrackNav } from '@patch/wire';
 import { deriveBadge } from '../../stores/types';
 import { editQueuedMessage, takeSentEdit } from '../../lib/queuedActions';
 import { queueRefusedCopy, errorCopy } from '@patch/wire';
@@ -94,6 +94,20 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
     const held = getComposerDraft(chatId);
     setComposerDraft(chatId, held.length > 0 ? `${held}\n${text}` : text);
   }, [queueRefusal, chatId]);
+  const graph = useChatStore((s) => s.branchGraphs[chatId]);
+  // The switcher of each fork point, on the turn that carries it in the track shown.
+  const trackNav = React.useMemo(
+    () =>
+      graph
+        ? placeTrackNav(
+            buildTrackNav(graph.branches, graph.activeBranchId),
+            graph.branches,
+            graph.activeBranchId,
+            timeline,
+          )
+        : null,
+    [graph, timeline],
+  );
   const chatModelForRows = row?.model;
   const rows = React.useMemo((): TimelineRow[] => {
     // spec/04 § Forking — edit and side thread only where the fork would succeed.
@@ -104,11 +118,17 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
         if (r.kind !== 'entry') return r;
         const point = points.get(r.entry.seq);
         const pager = attemptPager(r.entry, attemptSel.get(r.entry.seq));
-        return point || pager
-          ? { ...r, ...(point ? { branchPoint: point } : {}), ...(pager ? { pager } : {}) }
+        const tracks = trackNav?.get(r.entry.seq);
+        return point || pager || tracks
+          ? {
+              ...r,
+              ...(point ? { branchPoint: point } : {}),
+              ...(pager ? { pager } : {}),
+              ...(tracks ? { tracks } : {}),
+            }
           : r;
       }) as TimelineRow[];
-  }, [paged, attemptSel, liveTimeline, chatModelForRows]);
+  }, [paged, attemptSel, trackNav, liveTimeline, chatModelForRows]);
   // FlatList `inverted` wants newest-first; `rows` stays chronological for everything else.
   const invertedRows = React.useMemo(() => [...rows].reverse(), [rows]);
   // The agent is composing a reply: show the typing indicator until the turn produces its first

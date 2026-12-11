@@ -8,6 +8,7 @@ import { SnoozeDivider } from '../SnoozeDivider';
 import { SystemLines } from './timeline/SystemLine';
 import { AttemptPager } from './timeline/AttemptPager';
 import { TimelineItem } from './timeline/TimelineItem';
+import { TrackSwitcher } from './timeline/TrackSwitcher';
 import type { TimelineRow } from '../../lib/transcriptRows';
 import { ToolGroupItem } from './timeline/ToolGroupItem';
 import { TranscriptScroll } from './useTranscriptScroll';
@@ -104,6 +105,7 @@ export function Transcript({
               {...(item.handoff ? { handoff: item.handoff } : {})}
               {...(item.branchPoint ? { branchPoint: item.branchPoint } : {})}
             />
+            {item.tracks ? <TrackSwitcher chatId={chatId} tracks={item.tracks} /> : null}
             {item.pager ? (
               <AttemptPager seq={item.entry.seq} pager={item.pager} onAttemptAt={onAttemptAt} />
             ) : null}
