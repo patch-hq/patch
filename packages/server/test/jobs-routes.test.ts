@@ -1105,7 +1105,11 @@ describe('jobs REST routes', () => {
       action,
     });
     store.disable(off.id);
-    const hook = store.create({ name: 'hook', trigger: { type: 'webhook' }, action });
+    const hook = store.create({
+      name: 'hook',
+      trigger: { type: 'webhook', scheme: 'none' },
+      action,
+    });
     const list = async (withScheduler: boolean) => {
       const app = Fastify();
       registerJobRoutes(app, {
