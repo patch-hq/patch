@@ -1,0 +1,120 @@
+import React from 'react';
+import { Text, View } from 'react-native';
+import type { ChatEventEntry } from '../../../stores/chatStore';
+import { copyableText } from '../../../lib/messageText';
+import { editSource, editTurn, retrySource, retryTurn } from '../../../lib/sendQueue';
+import { fonts, radii, space, useTheme } from '../../../lib/theme';
+import { ChatMarkdown } from '../../ChatMarkdown';
+import { Composer } from '../../Composer';
+import { MessageLongPress } from '../../MessageActions';
+import { MessageAttachments } from './MessageAttachments';
+
+/** The words of one message: the user's in a tinted bubble, the assistant's as plain text at full width. */
+export function MessageBody({
+  chatId,
+  entry,
+  isUser,
+  hostOnline,
+  folder,
+  branchPoint,
+  queuedDraft,
+  onQueuedDraft,
+  onEditQueued,
+}: {
+  chatId: string;
+  entry: ChatEventEntry;
+  isUser: boolean;
+  hostOnline: boolean;
+  folder: string | undefined;
+  /** Whether an edit or a side thread here would fork. */
+  branchPoint: { edit: boolean; side: boolean } | undefined;
+  /** The text in this queued message's open editor. */
+  queuedDraft: string | undefined;
+  onQueuedDraft: ((localId: string, text: string | null) => void) | undefined;
+  onEditQueued: ((entry: ChatEventEntry, text: string) => void) | undefined;
+}): React.ReactElement {
+  const colors = useTheme();
+  const hasText = (entry.content ?? '').length > 0;
+  const settled = entry.localId === undefined;
+  // A voice reply's words not yet said: muted, after the words that were heard.
+  const unspoken = entry.voice && !isUser && entry.unspoken ? entry.unspoken : undefined;
+  const waiting = entry.deliveryPending && !entry.queued && !hostOnline;
+  const opacity = entry.queued
+    ? 0.85
+    : waiting
+      ? 0.62
+      : entry.deliveryPending || entry.upload
+        ? 0.72
+        : 1;
+  const editing = queuedDraft !== undefined && entry.localId !== undefined;
+  return (
+    <MessageLongPress
+      text={copyableText(entry)}
+      messageAt={entry.messageAt}
+      // A side thread forks a settled message: a localId is an optimistic echo with no fork point.
+      {...(settled && branchPoint?.side === true ? { sideThread: { chatId, seq: entry.seq } } : {})}
+      // A settled turn re-runs its user message (an assistant reply re-runs the one it answered).
+      {...(settled && !entry.queued && retrySource(chatId, entry) !== null
+        ? { retry: () => retryTurn(chatId, entry) }
+        : {})}
+      {...(settled &&
+      !entry.queued &&
+      branchPoint?.edit === true &&
+      editSource(chatId, entry) !== null
+        ? { edit: (next: string) => editTurn(chatId, entry.seq, next) }
+        : {})}
+      // A tap on a queued message opens it for editing in place.
+      {...(entry.queued && entry.localId !== undefined && onQueuedDraft && queuedDraft === undefined
+        ? { onPress: () => onQueuedDraft(entry.localId!, entry.content ?? '') }
+        : {})}
+      {...(!isUser && settled && hasText ? { readKey: `${chatId}:${entry.seq}` } : {})}
+      testID={isUser ? 'message-body-user' : 'message-body-assistant'}
+      style={{
+        backgroundColor: isUser ? colors.accentTint : undefined,
+        paddingHorizontal: isUser ? space.lg : 0,
+        paddingVertical: isUser ? space.md : space.xs,
+        borderRadius: isUser ? radii.lg : 0,
+        flexShrink: 1,
+        flexGrow: isUser ? 0 : 1,
+        opacity,
+      }}
+    >
+      {editing ? (
+        <View style={{ minWidth: 280 }}>
+          <Composer
+            chatId={chatId}
+            {...(folder !== undefined ? { folder } : {})}
+            edit={{
+              initial: queuedDraft,
+              onChange: (t) => onQueuedDraft?.(entry.localId!, t),
+              onSave: (t) => onEditQueued?.(entry, t),
+              onCancel: () => onQueuedDraft?.(entry.localId!, null),
+            }}
+          />
+        </View>
+      ) : unspoken !== undefined ? (
+        <Text
+          testID="message-unspoken"
+          selectable={false}
+          style={{ color: colors.ink, fontFamily: fonts.body, fontSize: 16, lineHeight: 24 }}
+        >
+          {entry.content ?? ''}
+          <Text style={{ color: colors.inkFaint }}>{unspoken}</Text>
+        </Text>
+      ) : hasText ? (
+        /* v8 ignore next */
+        <ChatMarkdown content={entry.content ?? ''} color={colors.ink} selectable={false} />
+      ) : null}
+      {entry.localAttachments && entry.localAttachments.length > 0 ? (
+        <MessageAttachments
+          chatId={chatId}
+          attachments={entry.localAttachments}
+          refs={entry.attachments}
+          onGreen={false}
+        />
+      ) : entry.attachments && entry.attachments.length > 0 ? (
+        <MessageAttachments chatId={chatId} attachments={entry.attachments} onGreen={false} />
+      ) : null}
+    </MessageLongPress>
+  );
+}

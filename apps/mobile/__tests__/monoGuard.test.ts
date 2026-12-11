@@ -28,13 +28,13 @@ const ALLOWED: Record<string, [number, string]> = {
     "a tool call's raw args and a patch_delegate row's own raw-args fallback before its ack lands",
   ],
   'src/components/chat/timeline/ToolResultBody.tsx': [1, "a tool call's folded result"],
-  'src/components/chat/timeline/SystemLine.tsx': [1, "a line's raw text body"],
+  'src/components/chat/timeline/LineRow.tsx': [1, "a line's raw text body"],
   'src/components/chat/timeline/AskHumanCard.tsx': [1, "a patch_ask_human card's device code"],
   'src/components/chat/status/details/BackgroundTaskDetail.tsx': [
     2,
     "a background task's shell command and its output log",
   ],
-  'src/components/chat/status/StatusSheet.tsx': [
+  'src/components/chat/status/StatusRow.tsx': [
     1,
     'the shell command of a background process the chat left running',
   ],
