@@ -88,7 +88,10 @@ test('a clean `expo prebuild` of apps/mobile reproduces the committed Android pr
     const mobile = resolve(MOBILE);
     cpSync(mobile, work, {
       recursive: true,
-      filter: (src) => !/(^|\/)(node_modules|android|\.expo|coverage|__tests__|src|app|maestro)$/.test(src),
+      filter: (src) =>
+        !/^(node_modules|android|\.expo|coverage|__tests__|src|app|maestro)$/.test(
+          relative(mobile, src),
+        ),
     });
     symlinkSync(join(mobile, 'node_modules'), join(work, 'node_modules'));
     const run = spawnSync(
