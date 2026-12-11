@@ -2808,6 +2808,17 @@ export const LimitBehaviour = z.enum(['resume_at_reset', 'other_account', 'switc
 export type LimitBehaviour = z.infer<typeof LimitBehaviour>;
 export const DEFAULT_LIMIT_BEHAVIOUR: LimitBehaviour = 'other_account';
 
+/** How open a chat's provider context notes start; stored as `off`, `summary` or `full`. */
+export const ContextNotesVerbosity = z.enum(['off', 'summary', 'full']);
+export type ContextNotesVerbosity = z.infer<typeof ContextNotesVerbosity>;
+
+/** How Settings names each, the same on every surface. */
+export const CONTEXT_NOTES_LABELS: Record<ContextNotesVerbosity, string> = {
+  off: 'Hidden',
+  summary: 'Collapsed',
+  full: 'Open',
+};
+
 /** How Settings names each behaviour, the same on every surface. */
 export const LIMIT_BEHAVIOUR_LABELS: Record<LimitBehaviour, string> = {
   resume_at_reset: 'Resume when the limit resets',
@@ -3005,7 +3016,7 @@ export const SharedSettings = z
     rotationEnabled: z.boolean(),
     rotationTime: TimeOfDay,
     suppressProviderSwitchWarning: z.boolean(),
-    providerContextVerbosity: z.enum(['off', 'summary', 'full']),
+    providerContextVerbosity: ContextNotesVerbosity,
     /**
      * Text prepended to every job's first user-turn unless the job carries its
      * own `autonomyPrompt` (spec/08 § Autonomy prompt). Read by the server per

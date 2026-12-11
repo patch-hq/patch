@@ -744,16 +744,15 @@ describe('Voice calls: key status', () => {
 });
 
 describe('Manager page', () => {
-  it('draws its two groups in order, with the redesign’s labels', () => {
+  it('draws its groups in order, with the redesign’s labels', () => {
     seedSettings();
     const r = renderRN(<ManagerPage />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Manager');
     const manager = findHost(r.root, byTestId('settings-manager'));
     expect(textOf(manager)).not.toContain('Enabled');
     expect(textOf(manager)).toContain('Quiet hours');
-    expect(textOf(manager)).toContain('Address word');
-    const threads = findHost(r.root, byTestId('settings-special-threads'));
-    expect(textOf(threads)).toContain('Start a fresh session daily');
+    expect(textOf(manager)).toContain('Start a fresh session daily');
+    expect(textOf(findHost(r.root, byTestId('settings-manager-calls')))).toContain('Address word');
     // No host switcher: nothing here belongs to one host.
     reportHost('other', { hostName: 'mac' });
     expect(queryHost(renderRN(<ManagerPage />).root, byTestId('host-switcher'))).toBeNull();

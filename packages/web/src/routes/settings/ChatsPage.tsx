@@ -10,7 +10,6 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { CHAT_SORTS, type GroupSort } from '../../lib/chatGroups.js';
 import {
   accountsForBackend,
-  AUTO_JOB_HELP,
   AUTO_JOB_LABEL,
   AUTO_JOB_SWITCHES,
   BACKGROUND_ACCOUNT_AUTO,
@@ -47,10 +46,10 @@ function SmallJobModelsRow(): JSX.Element {
     });
   }
   return (
-    <Row title="Models for small jobs" testid="small-job-models">
+    <Row title="Models" testid="small-job-models">
       <input
         type="text"
-        aria-label="Models for small jobs"
+        aria-label="Models"
         value={draft}
         disabled={!loaded}
         data-testid="small-job-models-input"
@@ -79,18 +78,13 @@ export function ChatsPage(): JSX.Element {
   const setGroupSort = useUiStore((s) => s.setGroupSort);
   return (
     <SettingsPage
-      intro="The AI jobs Patch runs on its own, clean-up, and how the sidebar is ordered."
+      intro="Automatic jobs, clean-up and sidebar order."
       title="Chats"
       testid="settings-chats"
     >
-      <Group>
+      <Group label="Automatic jobs">
         {AUTO_JOB_SWITCHES.map((job) => (
-          <Row
-            key={job}
-            title={AUTO_JOB_LABEL[job]}
-            sub={AUTO_JOB_HELP[job]}
-            testid={`auto-job-${job}`}
-          >
+          <Row key={job} title={AUTO_JOB_LABEL[job]} testid={`auto-job-${job}`}>
             <Toggle
               checked={autoJobs[job]}
               disabled={!loaded}
@@ -102,14 +96,14 @@ export function ChatsPage(): JSX.Element {
           </Row>
         ))}
         {/* Which Claude account the automatic jobs run on (spec/10 § Choosing an account). */}
-        <Row title="Account for automatic jobs" testid="background-account">
+        <Row title="Account" testid="background-account">
           <select
-            aria-label="Account for automatic jobs"
+            aria-label="Account"
             value={backgroundAccount}
             disabled={!loaded}
             data-testid="background-account-select"
             onChange={(e) =>
-              void patchShared('account for automatic jobs', {
+              void patchShared('account', {
                 backgroundAccount: e.target.value,
               })
             }
@@ -125,19 +119,7 @@ export function ChatsPage(): JSX.Element {
         <SmallJobModelsRow />
       </Group>
       <Group label="Cleanup" testid="settings-cleanup">
-        <Row title="Never delete chats or agent worktrees" testid="cleanup-never">
-          <Toggle
-            checked={cleanupDays === 0}
-            disabled={!loaded}
-            onChange={(never) =>
-              void patchShared('cleanup period', {
-                cleanupPeriodDays: never ? 0 : DEFAULT_CLEANUP_PERIOD_DAYS,
-              })
-            }
-            testid="cleanup-never-toggle"
-          />
-        </Row>
-        <Row title="Delete chats and stale agent worktrees after" testid="cleanup-period">
+        <Row title="Delete old chats and worktrees after" testid="cleanup-period">
           <input
             type="number"
             min={1}
@@ -154,6 +136,17 @@ export function ChatsPage(): JSX.Element {
             }}
           />
           <span className="set-unit">days</span>
+          <span className="set-unit">Never</span>
+          <Toggle
+            checked={cleanupDays === 0}
+            disabled={!loaded}
+            onChange={(never) =>
+              void patchShared('cleanup period', {
+                cleanupPeriodDays: never ? 0 : DEFAULT_CLEANUP_PERIOD_DAYS,
+              })
+            }
+            testid="cleanup-never-toggle"
+          />
         </Row>
       </Group>
       <Group label="Sidebar" testid="settings-sidebar">
@@ -173,8 +166,8 @@ export function ChatsPage(): JSX.Element {
           </select>
         </Row>
       </Group>
-      <Group label="Snooze defaults" testid="settings-snooze">
-        <Row title="Morning wake time (Tomorrow, Next Monday)" testid="snooze-morning">
+      <Group label="Snooze wake times" testid="settings-snooze">
+        <Row title="Morning" testid="snooze-morning">
           <HourSelect
             label="Snooze morning hour"
             value={morning}
@@ -183,7 +176,7 @@ export function ChatsPage(): JSX.Element {
             onChange={(h) => void patchShared('snooze morning hour', { snoozeMorningHour: h })}
           />
         </Row>
-        <Row title="Evening wake time (same day)" testid="snooze-evening">
+        <Row title="Evening" testid="snooze-evening">
           <HourSelect
             label="Snooze evening hour"
             value={evening}

@@ -152,9 +152,7 @@ export function ManagerOptions(): React.ReactElement {
             <ContextWindowRow value={data.preferences.managerContextWindow} />
           </SettingsSection>
           <SettingsSection title="Manager" testID="settings-manager">
-            <ManagerControls preferences={data.preferences} />
-          </SettingsSection>
-          <SettingsSection title="Manager thread" testID="settings-special-threads">
+            <QuietHoursRow preferences={data.preferences} />
             <ModelChoice
               label="Model"
               testID="special-thread-model"
@@ -179,6 +177,9 @@ export function ManagerOptions(): React.ReactElement {
               }
             />
           </SettingsSection>
+          <SettingsSection title="Calls" testID="settings-manager-calls">
+            <CallControls preferences={data.preferences} />
+          </SettingsSection>
         </>
       )}
     </WithSettings>
@@ -193,33 +194,38 @@ export function ManagerPage(): React.ReactElement {
   );
 }
 
-function ManagerControls({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
+function QuietHoursRow({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
+  return (
+    <Row
+      title="Quiet hours"
+      right={
+        <>
+          <TimeField
+            testID="manager-quiet-start"
+            label="Quiet hours start"
+            value={preferences.quietHoursStart}
+            onCommit={(v) => writePreferences({ quietHoursStart: v })}
+          />
+          <Muted>–</Muted>
+          <TimeField
+            testID="manager-quiet-end"
+            label="Quiet hours end"
+            value={preferences.quietHoursEnd}
+            onCommit={(v) => writePreferences({ quietHoursEnd: v })}
+          />
+        </>
+      }
+    />
+  );
+}
+
+function CallControls({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
   const [addressWord, setAddressWord] = React.useState(preferences.addressWord);
   // Track the server's value until the field is edited, so a later load is not
   // left showing a stale word.
   React.useEffect(() => setAddressWord(preferences.addressWord), [preferences.addressWord]);
   return (
     <>
-      <Row
-        title="Quiet hours"
-        right={
-          <>
-            <TimeField
-              testID="manager-quiet-start"
-              label="Quiet hours start"
-              value={preferences.quietHoursStart}
-              onCommit={(v) => writePreferences({ quietHoursStart: v })}
-            />
-            <Muted>–</Muted>
-            <TimeField
-              testID="manager-quiet-end"
-              label="Quiet hours end"
-              value={preferences.quietHoursEnd}
-              onCommit={(v) => writePreferences({ quietHoursEnd: v })}
-            />
-          </>
-        }
-      />
       <Row
         title="Address word"
         right={
