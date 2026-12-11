@@ -78,7 +78,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       ? undefined
       : {
           code: 'host_not_registered',
-          message: `the computer that owns ${subject} was removed from this account, so it cannot be reached`,
+          message: `${subject} was removed from this account`,
         };
 
   const reach = (hostId: string, subject: string): Refusal | undefined =>
@@ -87,7 +87,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       ? undefined
       : {
           code: 'host_not_registered',
-          message: `host ${hostId}, which owns ${subject}, is offline`,
+          message: `${subject} is offline`,
         });
 
   const answer = (toHostId: string, frame: WireEvent): void => {
@@ -137,7 +137,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       });
       return;
     }
-    const gone = removed(ownerId, `chat ${event.targetChatId}`);
+    const gone = removed(ownerId, `the computer chat ${event.targetChatId} is on`);
     if (gone) {
       refuse(gone);
       return;
@@ -173,13 +173,13 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       });
     const ownerId = ownerOf(event.targetChatId);
     if (ownerId === null) return deny(notFound(event.targetChatId));
-    const refusal = reach(ownerId, `chat ${event.targetChatId}`);
+    const refusal = reach(ownerId, `the computer chat ${event.targetChatId} is on`);
     if (refusal) return deny(refusal);
     forward(event, fromHostId, ownerId);
   };
 
   const spawn = (event: PatchSpawnEvent, fromHostId: string): void => {
-    const refusal = reach(event.hostId, `host ${event.hostId}`);
+    const refusal = reach(event.hostId, `computer ${event.hostId}`);
     if (refusal) {
       logger.warn(
         { from: fromHostId, target: event.hostId },

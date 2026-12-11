@@ -19,7 +19,7 @@ export function registerHostLogTool(
     'patch_host_log',
     {
       description:
-        "Read the end of a host's daemon log, from the Patch server. Name the chat you are debugging with chatId and the log of the host it runs on comes back, with no need to know which host that is; or name a host (its name or id prefix) when no chat is involved, such as finding out why a machine is offline. Give exactly one of the two. Returns { hostId, path, lines } with the last `lines` lines (default 200, up to 2000), oldest first. An offline host cannot be read: the call says so.",
+        "Read the end of a computer's daemon log, from the Patch server. Pass the chat you are debugging as `chatId` to get the log of the computer it runs on, or pass `host` (name or id prefix) when no chat is involved, such as finding out why a computer is offline. Give exactly one. Returns { hostId, path, lines } with the last `lines` lines (default 200, up to 2000), oldest first. An offline computer cannot be read: the call says so.",
       inputSchema: {
         chatId: z.string().min(1).optional(),
         host: z.string().min(1).optional(),
