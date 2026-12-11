@@ -85,7 +85,6 @@
 @import './styles/features/settings/hosts.css';
 @import './styles/features/settings/server.css';
 @import './styles/features/settings/memories.css';
-@import './styles/features/settings/move.css';
 
 @import './styles/features/onboarding/pairing.css';
 @import './styles/features/onboarding/setup.css';
