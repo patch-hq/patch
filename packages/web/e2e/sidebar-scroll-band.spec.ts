@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test';
 import { insideBand, openReportedState } from './sidebarBand.js';
 
 // spec/14 § Sidebar → Scroll regions. The band that carries the sidebar's
-// overflow used to clip it silently: with two drafts and one chat in an 800px
-// window the band measured 211px against 329px of content, and nothing said so.
+// overflow clipped it silently: with two drafts and one chat in a short
+// window the content outgrew the band and nothing said so.
 // A freshly saved draft vanished the same way whenever the band had been
 // scrolled off its top.
 //
