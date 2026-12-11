@@ -155,6 +155,14 @@ describe('describeLine', () => {
     expect(view.body !== undefined).toBe(want.body === true);
   });
 
+  it('draws a line of an unknown type as a plain note', () => {
+    expect(d({ type: 'from_the_future' } as unknown as DescribableLine)).toEqual({
+      icon: 'note',
+      label: 'from_the_future',
+      tone: 'neutral',
+    });
+  });
+
   it('clips a long detail to one line', () => {
     const view = d({ type: 'trigger', source: 'wake', detail: `a\n${'b'.repeat(200)}`, body: 'x' });
     expect(view.detail!.length).toBeLessThanOrEqual(80);

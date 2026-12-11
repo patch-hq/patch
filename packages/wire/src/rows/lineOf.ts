@@ -1,6 +1,6 @@
 import type { ChatMessageEvent } from '../events.js';
 import type { SystemLine } from '../line.js';
-import { legacyLine } from './legacyLine.js';
+import { legacyLine, storedLine } from './legacyLine.js';
 import { firstLine } from './lineText.js';
 
 /**
@@ -9,7 +9,7 @@ import { firstLine } from './lineText.js';
  * what older records say through their separate fields and text.
  */
 export function lineOf(e: ChatMessageEvent): SystemLine | null {
-  return e.line ?? legacyLine(e);
+  return e.line ? storedLine(e.line) : legacyLine(e);
 }
 
 /** The opening prompt a job's spawn action gave its chat: the record does not mark it, the chat's job link does. */

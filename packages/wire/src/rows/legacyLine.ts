@@ -92,6 +92,31 @@ function fromTypedFields(e: ChatMessageEvent): SystemLine | null {
   return null;
 }
 
+type GoalOutcome = 'met' | 'impossible';
+
+function goalOutcomeLine(outcome: GoalOutcome, reason: string): SystemLine {
+  return {
+    type: 'goal',
+    kind: outcome,
+    index: 0,
+    title: '',
+    done: 0,
+    total: 0,
+    reason: reason.trim(),
+  };
+}
+
+/**
+ * A line stored on a record before the `goal` line replaced `goal_outcome`: the `goal` line it
+ * became. Every other stored line is current and passes through.
+ */
+export function storedLine(line: SystemLine): SystemLine {
+  const stored = line as
+    | SystemLine
+    | { type: 'goal_outcome'; outcome: GoalOutcome; reason: string };
+  return stored.type === 'goal_outcome' ? goalOutcomeLine(stored.outcome, stored.reason) : stored;
+}
+
 function fromSystemText(content: string): SystemLine {
   if (content.startsWith(CALL_PREFIX)) {
     const text = content.slice(CALL_PREFIX.length);
@@ -100,16 +125,7 @@ function fromSystemText(content: string): SystemLine {
   const task = backgroundTask(content);
   if (task) return task;
   const outcome = OUTCOME_LINE.exec(content);
-  if (outcome)
-    return {
-      type: 'goal',
-      kind: outcome[1] as 'met' | 'impossible',
-      index: 0,
-      title: '',
-      done: 0,
-      total: 0,
-      reason: (outcome[2] ?? '').trim(),
-    };
+  if (outcome) return goalOutcomeLine(outcome[1] as GoalOutcome, outcome[2] ?? '');
   const appeal = APPEAL_LINE.exec(content);
   if (appeal)
     return {
