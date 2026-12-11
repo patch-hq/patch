@@ -183,14 +183,28 @@ describe('the status-bar chip', () => {
 });
 
 describe('the Unread widget', () => {
+  it('lists the chats the user touched most recently first', async () => {
+    setChats(
+      unread('old', { lastUserActivity: 100 }),
+      unread('new', { lastUserActivity: 300 }),
+      unread('mid', { lastUserActivity: 200 }),
+    );
+    await syncReadySurfaces();
+    expect((lastWidget() as { chatId: string }[]).map((r) => r.chatId)).toEqual([
+      'new',
+      'mid',
+      'old',
+    ]);
+  });
+
   it('is handed every ready chat with its title, preview, state and time', async () => {
     setChats(
-      unread('a', { name: 'Alpha', preview: 'all done', lastUpdated: 200 }),
+      unread('a', { name: 'Alpha', preview: 'all done', lastUserActivity: 200 }),
       row({
         chatId: 'b',
         name: 'Beta',
         chatStatus: { state: 'waiting_for_user', since: 0 },
-        lastUpdated: 100,
+        lastUserActivity: 100,
       }),
       row({
         chatId: 'c',
