@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { resolveAccountRef } from '../accountsClient.js';
 import type { SpawnChatOptions } from '../sendOptions.js';
 import type { CrossChatDeps } from './crossChat.js';
-import { spawn, type SpawnBody } from './contract/index.js';
+import { spawn, type SpawnBody } from '@patch/wire/control';
 import { RemoteRelayError } from '../remote-relay.js';
 import { RemoteSpawnError, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';

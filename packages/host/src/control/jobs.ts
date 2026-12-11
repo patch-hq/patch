@@ -1,13 +1,19 @@
 import type { FastifyInstance } from 'fastify';
-import {
-  JobNotFoundError,
-  JobCreate as JobCreateSchema,
-  JobUpdate as JobUpdateSchema,
-  JobsLinkOfflineError,
-  type JobsStore,
-} from '../jobs-interface.js';
+import { JobNotFoundError, JobsLinkOfflineError, type JobsStore } from '../jobs-interface.js';
 import { planWebhookWatch } from '../webhookWatch.js';
-import { webhookWatch, webhookWatchCancel, webhookWatchList } from './contract/index.js';
+import {
+  jobCreate,
+  jobDelete,
+  jobDisable,
+  jobEnable,
+  jobPatch,
+  jobRuns,
+  jobsList,
+  jobWebhooks,
+  webhookWatch,
+  webhookWatchCancel,
+  webhookWatchList,
+} from '@patch/wire/control';
 import { parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -16,7 +22,7 @@ export interface JobsDeps {
   jobs: JobsStore;
 }
 
-function parseRunsLimit(raw: string | undefined): number {
+function parseRunsLimit(raw: string | number | undefined): number {
   if (raw === undefined) return 50;
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) {
@@ -44,28 +50,26 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       throw jobFailure(err);
     }
   };
-  app.get('/internal/jobs', async () => ({
-    jobs: await jobCall(() => deps.jobs.list()),
-  }));
-  app.post('/internal/jobs', async (req) => {
-    const job = await jobCall(() => deps.jobs.create(parse(JobCreateSchema, req.body)));
+  kit.cliRoute(app, jobsList, async () => ({ jobs: await jobCall(() => deps.jobs.list()) }));
+  kit.route(app, jobCreate, async ({ body }) => {
+    const job = await jobCall(() => deps.jobs.create(body));
     return { jobId: job.id, job };
   });
-  app.patch<{ Params: { id: string } }>('/internal/jobs/:id', async (req) => {
-    const patch = parse(JobUpdateSchema, req.body);
-    return { job: await jobCall(() => deps.jobs.patch(req.params.id, patch)) };
-  });
-  app.delete<{ Params: { id: string } }>('/internal/jobs/:id', async (req) => {
+  kit.route(app, jobPatch, async ({ params, body }) => ({
+    job: await jobCall(() => deps.jobs.patch(params.id, body)),
+  }));
+  kit.cliRoute(app, jobDelete, async ({ params }) => {
     await jobCall(async () => {
-      if (!(await deps.jobs.delete(req.params.id))) throw refuse(404, 'job_not_found');
+      if (!(await deps.jobs.delete(params.id))) throw refuse(404, 'job_not_found');
     });
     return { ok: true };
   });
-  for (const action of ['enable', 'disable'] as const) {
-    app.post<{ Params: { id: string } }>(`/internal/jobs/:id/${action}`, async (req) => ({
-      job: await jobCall(() => deps.jobs[action](req.params.id)),
-    }));
-  }
+  kit.cliRoute(app, jobEnable, async ({ params }) => ({
+    job: await jobCall(() => deps.jobs.enable(params.id)),
+  }));
+  kit.cliRoute(app, jobDisable, async ({ params }) => ({
+    job: await jobCall(() => deps.jobs.disable(params.id)),
+  }));
   // patch_watch_webhook*: a job that belongs to the calling chat.
   kit.route(app, webhookWatch, async ({ body }) => {
     let plan: ReturnType<typeof planWebhookWatch>;
@@ -113,19 +117,11 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     return { ok: true };
   });
   // The run and webhook history are read from stores that keep it (the server's).
-  for (const [what, key] of [
-    ['runs', 'runs'],
-    ['webhooks', 'webhooks'],
-  ] as const) {
-    app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
-      `/internal/jobs/:id/${what}`,
-      async (req) => {
-        // A malformed limit is a client error whichever store backs the route.
-        const runsLimit = parseRunsLimit(req.query?.limit);
-        return {
-          [what]: await jobCall(() => deps.jobs[key](req.params.id, runsLimit)),
-        };
-      },
-    );
-  }
+  // A malformed limit is a client error whichever store backs the route.
+  kit.cliRoute(app, jobRuns, async ({ params, query }) => ({
+    runs: await jobCall(() => deps.jobs.runs(params.id, parseRunsLimit(query?.limit))),
+  }));
+  kit.cliRoute(app, jobWebhooks, async ({ params, query }) => ({
+    webhooks: await jobCall(() => deps.jobs.webhooks(params.id, parseRunsLimit(query?.limit))),
+  }));
 }

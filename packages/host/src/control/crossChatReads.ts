@@ -3,7 +3,7 @@ import { withSpokenTimes } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import { OPEN_CHATS_PAGE, filterOpen, pageOpenChats } from '../audio/chatLookup.js';
 import type { CrossChatDeps } from './crossChat.js';
-import { activity, history, hostLog, listChats, peek, searchChats } from './contract/index.js';
+import { activity, history, hostLog, listChats, peek, searchChats } from '@patch/wire/control';
 import { parse, refuse, relayFailure, type Refusal } from './errors.js';
 import type { RouteKit } from './kit.js';
 

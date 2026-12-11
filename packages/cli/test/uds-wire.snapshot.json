@@ -1,0 +1,438 @@
+{
+  "chats list": [
+    {
+      "method": "GET",
+      "path": "/internal/chats?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    }
+  ],
+  "chats list --archived only": [
+    {
+      "method": "GET",
+      "path": "/internal/chats?scope=archived&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    }
+  ],
+  "chats list --archived include": [
+    {
+      "method": "GET",
+      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    }
+  ],
+  "chats peek 01ARZ3NDEKTSV4RRFFQ69G5FAV --limit 5": [
+    {
+      "method": "GET",
+      "path": "/internal/peek/01ARZ3NDEKTSV4RRFFQ69G5FAV?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY&limit=5"
+    }
+  ],
+  "chats history 01ARZ3NDEKTSV4RRFFQ69G5FAV --from-seq 3 --limit 4": [
+    {
+      "method": "GET",
+      "path": "/internal/history/01ARZ3NDEKTSV4RRFFQ69G5FAV?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY&fromSeq=3&limit=4"
+    }
+  ],
+  "chats get 01ARZ3NDEKTSV4RRFFQ69G5FAV": [
+    {
+      "method": "GET",
+      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    }
+  ],
+  "chats peek 01ARZ3": [
+    {
+      "method": "GET",
+      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    },
+    {
+      "method": "GET",
+      "path": "/internal/peek/01ARZ3NDEKTSV4RRFFQ69G5FAV?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    }
+  ],
+  "chats spawn /tmp --prompt hi --name n --hidden --account acc --model m --dangerously-skip-permissions": [
+    {
+      "method": "POST",
+      "path": "/internal/spawn",
+      "body": {
+        "folder": "/tmp",
+        "prompt": "hi",
+        "name": "n",
+        "model": "m",
+        "permissionMode": "bypassPermissions",
+        "account": "acc",
+        "hidden": true
+      }
+    }
+  ],
+  "chats send-to 01ARZ3NDEKTSV4RRFFQ69G5FAV hello --confirm-archived": [
+    {
+      "method": "POST",
+      "path": "/internal/send-to",
+      "body": {
+        "chatId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "message": "hello",
+        "callerChatId": "01BX5ZZKBKACTAV9WEVGEMMVRY",
+        "confirmArchived": true
+      }
+    }
+  ],
+  "chats stop 01ARZ3NDEKTSV4RRFFQ69G5FAV": [
+    {
+      "method": "POST",
+      "path": "/chats/01ARZ3NDEKTSV4RRFFQ69G5FAV/stop"
+    }
+  ],
+  "chats resume-now 01ARZ3NDEKTSV4RRFFQ69G5FAV": [
+    {
+      "method": "POST",
+      "path": "/chats/01ARZ3NDEKTSV4RRFFQ69G5FAV/resume-now"
+    }
+  ],
+  "chats continue 01ARZ3NDEKTSV4RRFFQ69G5FAV": [
+    {
+      "method": "POST",
+      "path": "/chats/01ARZ3NDEKTSV4RRFFQ69G5FAV/continue-turn"
+    }
+  ],
+  "chats archive 01ARZ3NDEKTSV4RRFFQ69G5FAV --archived false": [
+    {
+      "method": "POST",
+      "path": "/chats/01ARZ3NDEKTSV4RRFFQ69G5FAV/archive",
+      "body": {
+        "archived": false
+      }
+    }
+  ],
+  "chats set-model 01ARZ3NDEKTSV4RRFFQ69G5FAV some-model": [
+    {
+      "method": "POST",
+      "path": "/chats/01ARZ3NDEKTSV4RRFFQ69G5FAV/model",
+      "body": {
+        "model": "some-model"
+      }
+    }
+  ],
+  "chats disable 01ARZ3NDEKTSV4RRFFQ69G5FAV --disabled false": [
+    {
+      "method": "POST",
+      "path": "/chats/01ARZ3NDEKTSV4RRFFQ69G5FAV/disable",
+      "body": {
+        "disabled": false
+      }
+    }
+  ],
+  "list --active": [
+    {
+      "method": "GET",
+      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    }
+  ],
+  "send 01ARZ3NDEKTSV4RRFFQ69G5FAV hello": [
+    {
+      "method": "POST",
+      "path": "/internal/send-to",
+      "body": {
+        "chatId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "message": "hello",
+        "callerChatId": "01BX5ZZKBKACTAV9WEVGEMMVRY"
+      }
+    }
+  ],
+  "history 01ARZ3NDEKTSV4RRFFQ69G5FAV --limit 2": [
+    {
+      "method": "GET",
+      "path": "/internal/history/01ARZ3NDEKTSV4RRFFQ69G5FAV?callerChatId=cli"
+    }
+  ],
+  "stop 01ARZ3NDEKTSV4RRFFQ69G5FAV": [
+    {
+      "method": "POST",
+      "path": "/chats/01ARZ3NDEKTSV4RRFFQ69G5FAV/stop"
+    }
+  ],
+  "__complete-folder": [
+    {
+      "method": "GET",
+      "path": "/chats/folders"
+    }
+  ],
+  "__complete-folder /tmp/x y": [
+    {
+      "method": "GET",
+      "path": "/chats/folders?path=%2Ftmp%2Fx+y"
+    }
+  ],
+  "threads list": [
+    {
+      "method": "GET",
+      "path": "/internal/chats?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    }
+  ],
+  "threads send-to manager hello": [
+    {
+      "method": "POST",
+      "path": "/internal/send-to",
+      "body": {
+        "chatId": "thread_manager",
+        "message": "hello",
+        "callerChatId": "01BX5ZZKBKACTAV9WEVGEMMVRY"
+      }
+    }
+  ],
+  "activity --since 1000 --until 2000 --messages-cursor 5 --sessions --sessions-cursor 6 --limit 7": [
+    {
+      "method": "GET",
+      "path": "/internal/activity?since=1000&until=2000&messagesCursor=5&includeSessions=true&sessionsCursor=6&limit=7&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    }
+  ],
+  "jobs list": [
+    {
+      "method": "GET",
+      "path": "/internal/jobs"
+    }
+  ],
+  "jobs get j1": [
+    {
+      "method": "GET",
+      "path": "/internal/jobs"
+    }
+  ],
+  "jobs create @JOBFILE": [
+    {
+      "method": "POST",
+      "path": "/internal/jobs",
+      "body": {
+        "name": "n"
+      }
+    }
+  ],
+  "jobs create --script ./run.sh --cron 0 3 * * * --utc": [
+    {
+      "method": "GET",
+      "path": "/host"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/jobs",
+      "body": {
+        "name": "job-NOW",
+        "enabled": true,
+        "trigger": {
+          "type": "cron",
+          "expression": "0 3 * * *"
+        },
+        "filter": null,
+        "action": {
+          "type": "script",
+          "command": "./run.sh",
+          "folder": "<cwd>",
+          "hostId": "h1"
+        }
+      }
+    }
+  ],
+  "jobs update j1 @JOBFILE": [
+    {
+      "method": "PATCH",
+      "path": "/internal/jobs/j1",
+      "body": {
+        "name": "n"
+      }
+    }
+  ],
+  "jobs delete j1": [
+    {
+      "method": "DELETE",
+      "path": "/internal/jobs/j1"
+    }
+  ],
+  "jobs enable j1": [
+    {
+      "method": "POST",
+      "path": "/internal/jobs/j1/enable"
+    }
+  ],
+  "jobs disable j1": [
+    {
+      "method": "POST",
+      "path": "/internal/jobs/j1/disable"
+    }
+  ],
+  "jobs runs j1 --limit 7": [
+    {
+      "method": "GET",
+      "path": "/internal/jobs/j1/runs?limit=7"
+    }
+  ],
+  "jobs hooks j1 --limit 8": [
+    {
+      "method": "GET",
+      "path": "/internal/jobs/j1/webhooks?limit=8"
+    }
+  ],
+  "hooks list": [
+    {
+      "method": "GET",
+      "path": "/internal/jobs"
+    }
+  ],
+  "hooks tail --id j1 --limit 9": [
+    {
+      "method": "GET",
+      "path": "/internal/jobs/j1/webhooks?limit=9"
+    }
+  ],
+  "hooks tail": [
+    {
+      "method": "GET",
+      "path": "/internal/jobs"
+    },
+    {
+      "method": "GET",
+      "path": "/internal/jobs/j1/webhooks?limit=20"
+    }
+  ],
+  "hosts get": [
+    {
+      "method": "GET",
+      "path": "/host"
+    }
+  ],
+  "hosts folders list": [
+    {
+      "method": "GET",
+      "path": "/folders"
+    }
+  ],
+  "hosts folders add /srv/x": [
+    {
+      "method": "POST",
+      "path": "/folders/add",
+      "body": {
+        "path": "/srv/x"
+      }
+    }
+  ],
+  "hosts folders remove /srv/x": [
+    {
+      "method": "POST",
+      "path": "/folders/remove",
+      "body": {
+        "path": "/srv/x"
+      }
+    }
+  ],
+  "hosts backends": [
+    {
+      "method": "GET",
+      "path": "/backends"
+    }
+  ],
+  "hosts models": [
+    {
+      "method": "GET",
+      "path": "/models"
+    }
+  ],
+  "hosts install comp": [
+    {
+      "method": "POST",
+      "path": "/components/install",
+      "body": {
+        "componentId": "comp"
+      }
+    }
+  ],
+  "hosts uninstall comp": [
+    {
+      "method": "POST",
+      "path": "/components/remove",
+      "body": {
+        "componentId": "comp"
+      }
+    }
+  ],
+  "hosts update": [
+    {
+      "method": "POST",
+      "path": "/update",
+      "body": {}
+    }
+  ],
+  "host status": [
+    {
+      "method": "GET",
+      "path": "/healthz"
+    }
+  ],
+  "host clean": [
+    {
+      "method": "POST",
+      "path": "/clean"
+    }
+  ],
+  "host list": [
+    {
+      "method": "GET",
+      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+    }
+  ],
+  "accounts list": [
+    {
+      "method": "GET",
+      "path": "/accounts"
+    }
+  ],
+  "accounts order claude a1 a2": [
+    {
+      "method": "PUT",
+      "path": "/accounts/claude-code/order",
+      "body": {
+        "accountIds": ["a1", "a2"]
+      }
+    }
+  ],
+  "accounts strategy claude round-robin": [
+    {
+      "method": "PUT",
+      "path": "/accounts/claude-code/strategy",
+      "body": {
+        "strategy": "round-robin"
+      }
+    }
+  ],
+  "doctor": [
+    {
+      "method": "GET",
+      "path": "/healthz"
+    },
+    {
+      "method": "POST",
+      "path": "/server-api",
+      "body": {
+        "method": "GET",
+        "path": "/api/hosts"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/server-api",
+      "body": {
+        "method": "GET",
+        "path": "/api/chats"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/chats/unreadable"
+    },
+    {
+      "method": "GET",
+      "path": "/folder-access"
+    },
+    {
+      "method": "POST",
+      "path": "/server-api",
+      "body": {
+        "method": "GET",
+        "path": "/api/auth/me"
+      }
+    }
+  ]
+}

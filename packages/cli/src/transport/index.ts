@@ -9,6 +9,7 @@
 // NO FALLBACK between paths: at instantiation we pick exactly one and stick
 // with it. A failing UDS call surfaces; we don't silently retry over REST.
 
+import { buildPath, type RouteDef, type RouteInput, type RouteResult } from '@patch/wire/control';
 import { RestClient } from './rest.js';
 import { UdsClient, UdsError } from './uds.js';
 import { RestError } from './rest.js';
@@ -24,6 +25,15 @@ export interface Transport {
   patch<T>(path: string, body?: unknown): Promise<T>;
   put<T>(path: string, body?: unknown): Promise<T>;
   delete<T>(path: string): Promise<T>;
+  /** One call of a host control route from the shared route list; only the host socket serves them. */
+  call<D extends RouteDef>(entry: D, input: RouteInput<D>): Promise<RouteResult<D>>;
+}
+
+/** The server's API is not the host's control API: a control route over REST is a caller error, not a path to guess at. */
+function notOnHostSocket(): never {
+  throw new Error(
+    'this needs the host socket (PATCH_DAEMON_SOCKET + PATCH_DAEMON_LOCAL_KEY); not available in remote/REST mode',
+  );
 }
 
 export interface BuildTransportOptions {
@@ -61,6 +71,8 @@ export function buildTransport(
       patch: <T>(p: string, b?: unknown): Promise<T> => uds.patch<T>(p, b),
       put: <T>(p: string, b?: unknown): Promise<T> => uds.put<T>(p, b),
       delete: <T>(p: string): Promise<T> => uds.delete<T>(p),
+      call: (entry, input) =>
+        uds.request(entry.method, buildPath(entry, input), (input as { body?: unknown }).body),
     };
   }
 
@@ -98,6 +110,7 @@ export function buildTransport(
       patch: <T>(p: string, b?: unknown): Promise<T> => call<T>('PATCH', p, b),
       put: <T>(p: string, b?: unknown): Promise<T> => call<T>('PUT', p, b),
       delete: <T>(p: string): Promise<T> => call<T>('DELETE', p),
+      call: notOnHostSocket,
     };
   }
 
@@ -117,6 +130,7 @@ export function buildTransport(
     patch: <T>(p: string, b?: unknown): Promise<T> => rest.patch<T>(p, b),
     put: <T>(p: string, b?: unknown): Promise<T> => rest.put<T>(p, b),
     delete: <T>(p: string): Promise<T> => rest.delete<T>(p),
+    call: notOnHostSocket,
   };
 }
 

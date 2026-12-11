@@ -12,6 +12,11 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./control": {
+      "types": "./dist/control/index.d.ts",
+      "import": "./dist/control/index.js",
+      "default": "./dist/control/index.js"
+    },
     "./test-client": {
       "types": "./dist/test-client.d.ts",
       "import": "./dist/test-client.js",

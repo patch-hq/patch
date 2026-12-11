@@ -3,12 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  accountChatsPath,
-  errorMessage,
-  parseLimit,
-  setArchivedParam,
-} from '../src/commands/_common.js';
+import { buildPath } from '@patch/wire/control';
+import { errorMessage, listAccountChats, parseLimit } from '../src/commands/_common.js';
 import { RestError } from '../src/transport/rest.js';
 
 // Single shared --limit contract across every command that accepts --limit
@@ -53,18 +49,35 @@ test('errorMessage: RestError with only body.message returns message', () => {
   assert.equal(errorMessage(err), 'oops');
 });
 
-test('archived filter: the host socket takes scope, REST takes archived, junk is refused', () => {
-  const uds = { kind: 'uds' } as never;
-  const rest = { kind: 'rest' } as never;
-  const q = (t: never, v: string) => {
-    const p = new URLSearchParams();
-    setArchivedParam(p, t, v);
-    return p.toString();
-  };
-  assert.equal(q(uds, 'only'), 'scope=archived');
-  assert.equal(q(uds, 'include'), 'scope=all');
-  assert.equal(q(rest, 'only'), 'archived=only');
-  assert.equal(q(rest, 'include'), 'archived=include');
-  assert.throws(() => q(uds, 'all'), /--archived must be 'only' or 'include'/);
-  assert.match(accountChatsPath(uds, 'include'), /^\/internal\/chats\?scope=all/);
+test('archived filter: the host socket takes scope, REST takes archived, junk is refused', async () => {
+  const asked: string[] = [];
+  const uds = {
+    kind: 'uds',
+    call: async (
+      entry: Parameters<typeof buildPath>[0],
+      input: Parameters<typeof buildPath>[1],
+    ) => {
+      asked.push(buildPath(entry, input));
+      return { chats: [] };
+    },
+  } as never;
+  const rest = {
+    kind: 'rest',
+    get: async (path: string) => {
+      asked.push(path);
+      return { chats: [] };
+    },
+  } as never;
+  delete process.env['PATCH_CHAT_ID'];
+  await listAccountChats(uds, 'only');
+  await listAccountChats(uds, 'include');
+  await listAccountChats(rest, 'only');
+  await listAccountChats(rest, 'include');
+  assert.deepEqual(asked, [
+    '/internal/chats?scope=archived',
+    '/internal/chats?scope=all',
+    '/api/chats?archived=only',
+    '/api/chats?archived=include',
+  ]);
+  await assert.rejects(listAccountChats(uds, 'all'), /--archived must be 'only' or 'include'/);
 });

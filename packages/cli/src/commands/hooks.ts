@@ -6,7 +6,8 @@
 
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, parseLimit, pickPath, run } from './_common.js';
+import { emitJson, emitText, getTransport, parseLimit, run } from './_common.js';
+import { jobWebhookRows, listJobs } from './jobsApi.js';
 import { loadConfig } from '../config.js';
 
 interface JobShape {
@@ -56,15 +57,16 @@ export function registerHooksCommands(program: Command): void {
       await run(opts, async () => {
         const t = getTransport(opts);
         const serverUrl = loadConfig().serverUrl;
-        const res = await t.get<{ jobs: JobShape[] }>(pickPath(t, '/internal/jobs', '/api/jobs'));
+        const res = await listJobs(t);
         // Every ingress-bearing trigger (webhook / todoist) has a
         // discoverable POST URL; cron jobs do not. Compute the URL from the
         // server base + the route prefix for the trigger type so `hooks list`
         // actually emits the URL its description promises (spec/17 'List
         // webhook URLs by trigger').
-        const hooks = res.jobs
-          .map((j) => ({ ...j, hookUrl: ingressUrl(serverUrl, j) }))
-          .filter((j): j is JobShape & { hookUrl: string } => j.hookUrl !== null);
+        const hooks = res.jobs.flatMap((j) => {
+          const hookUrl = ingressUrl(serverUrl, j);
+          return hookUrl === null ? [] : [{ ...j, hookUrl }];
+        });
         if (opts.json) {
           emitJson({ hooks });
           return;
@@ -91,18 +93,12 @@ export function registerHooksCommands(program: Command): void {
         if (opts.id) {
           ids.push(opts.id);
         } else {
-          const list = await t.get<{ jobs: JobShape[] }>(
-            pickPath(t, '/internal/jobs', '/api/jobs'),
-          );
-          for (const j of list.jobs) if (j.trigger?.type === 'webhook') ids.push(j.id);
+          for (const j of (await listJobs(t)).jobs)
+            if (j.trigger?.type === 'webhook') ids.push(j.id);
         }
         const out: Record<string, unknown[]> = {};
         for (const id of ids) {
-          const path =
-            pickPath(t, `/internal/jobs/${id}/webhooks`, `/api/jobs/${id}/webhooks`) +
-            `?limit=${limit}`;
-          const res = await t.get<{ webhooks: unknown[] }>(path);
-          out[id] = res.webhooks;
+          out[id] = (await jobWebhookRows(t, id, limit)).webhooks;
         }
         if (opts.json) emitJson(out);
         else

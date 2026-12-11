@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import * as contract from '../control/contract/index.js';
-import type { RouteInput } from '../control/contract/index.js';
+import * as contract from '@patch/wire/control';
+import type { RouteInput } from '@patch/wire/control';
 import { definedOnly, isoToMs, type ToolCtx } from './ctx.js';
 
 export function registerScreens(ctx: ToolCtx): void {

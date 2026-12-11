@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PhoneCommand } from '@patch/wire';
+import { PhoneCommand } from '../events.js';
 import { route } from './route.js';
 
 const NOTIFY_MESSAGE_MAX = 4096;

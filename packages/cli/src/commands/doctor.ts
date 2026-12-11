@@ -28,6 +28,7 @@ import {
 } from '../config.js';
 import { healthz } from '../healthz.js';
 import { bearerToken } from '../auth.js';
+import { chatsUnreadable, folderAccess, hostHealthz } from '@patch/wire/control';
 import { RestClient, RestError } from '../transport/rest.js';
 import { buildTransport } from '../transport/index.js';
 
@@ -133,7 +134,7 @@ export function registerDoctorCommand(program: Command): void {
         if (config.hostSocket !== null && config.daemonLocalKey !== null) {
           try {
             const t = buildTransport(config, { forceUds: true });
-            await t.get<{ ok: boolean }>('/healthz');
+            await t.call(hostHealthz, {});
             hostOnline = true;
             checks['hostProbe'] = 'uds:/healthz';
           } catch (err) {
@@ -219,10 +220,7 @@ export function registerDoctorCommand(program: Command): void {
         if (config.hostSocket !== null && config.daemonLocalKey !== null) {
           try {
             const t = buildTransport(config, { forceUds: true });
-            const res = await t.get<{
-              unreadable: Array<{ chatId: string; path: string; error: string }>;
-            }>('/chats/unreadable');
-            checks['unreadableChats'] = res.unreadable;
+            checks['unreadableChats'] = (await t.call(chatsUnreadable, {})).unreadable;
           } catch (err) {
             checks['unreadableChats'] = `error: ${(err as Error).message}`;
           }
@@ -237,7 +235,7 @@ export function registerDoctorCommand(program: Command): void {
         if (config.hostSocket !== null && config.daemonLocalKey !== null) {
           try {
             const t = buildTransport(config, { forceUds: true });
-            checks['folderAccess'] = await t.get<unknown>('/folder-access');
+            checks['folderAccess'] = await t.call(folderAccess, {});
           } catch (err) {
             checks['folderAccess'] = `error: ${(err as Error).message}`;
           }

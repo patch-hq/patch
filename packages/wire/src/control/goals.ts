@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { GoalMark, GoalStrictness, ReminderEvery } from '@patch/wire';
+import { GoalMark, GoalStrictness, ReminderEvery } from '../goals.js';
 import { route } from './route.js';
 
 /** The MCP child bakes `chatId` from PATCH_CHAT_ID, so a tool call only ever acts on its OWN chat. A goal is prose, or a checklist when it has `items`; the host gives every goal and item its id. */

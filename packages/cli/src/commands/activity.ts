@@ -9,7 +9,8 @@
 
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, parseLimit, run } from './_common.js';
+import { activity } from '@patch/wire/control';
+import { emitJson, emitText, getTransport, parseLimit, requireCallerChat, run } from './_common.js';
 
 interface ActivityMessage {
   chatId: string;
@@ -95,29 +96,29 @@ export function registerActivityCommands(program: Command): void {
               ? parseTimestamp(opts.since, '--since')
               : until - 24 * 60 * 60 * 1000;
           const t = getTransport(opts);
-          const params = new URLSearchParams();
-          params.set('since', String(since));
-          params.set('until', String(until));
           // Validated client-side like every other --limit (parseLimit's
           // contract), never forwarded as typed.
-          if (opts.messagesCursor !== undefined) {
-            params.set('messagesCursor', String(parseCursor(opts.messagesCursor)));
-          }
-          if (opts.sessions) params.set('includeSessions', 'true');
-          if (opts.sessionsCursor !== undefined) params.set('sessionsCursor', opts.sessionsCursor);
-          if (opts.limit !== undefined) params.set('limit', String(parseLimit(opts.limit)));
-          if (t.kind === 'uds') {
-            const callerChatId = process.env['PATCH_CHAT_ID'];
-            if (!callerChatId) {
-              throw new Error(
-                'patch activity over the host socket needs PATCH_CHAT_ID (run it inside a chat), or sign in with patch auth login to use the server',
-              );
-            }
-            params.set('callerChatId', callerChatId);
-          }
-          const res = await t.get<ActivityResult>(
-            `${t.kind === 'uds' ? '/internal/activity' : '/api/activity'}?${params.toString()}`,
-          );
+          const query = {
+            since,
+            until,
+            ...(opts.messagesCursor !== undefined
+              ? { messagesCursor: parseCursor(opts.messagesCursor) }
+              : {}),
+            ...(opts.sessions ? { includeSessions: 'true' as const } : {}),
+            ...(opts.sessionsCursor !== undefined
+              ? { sessionsCursor: Number(opts.sessionsCursor) }
+              : {}),
+            ...(opts.limit !== undefined ? { limit: parseLimit(opts.limit) } : {}),
+          };
+          const res = (
+            t.kind === 'uds'
+              ? await t.call(activity, {
+                  query: { ...query, callerChatId: requireCallerChat('patch activity') },
+                })
+              : await t.get<ActivityResult>(
+                  `/api/activity?${new URLSearchParams(Object.fromEntries(Object.entries(query).map(([k, v]) => [k, String(v)])))}`,
+                )
+          ) as ActivityResult;
           if (opts.json) {
             emitJson(res);
             return;

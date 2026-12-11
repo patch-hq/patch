@@ -9,3 +9,5 @@ export * from './docs.js';
 export * from './artifacts.js';
 export * from './voice.js';
 export * from './browser.js';
+export * from './chats.js';
+export * from './host.js';

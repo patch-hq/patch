@@ -10,32 +10,20 @@
 // They share the same transport seam as the resource commands (UDS-preferred
 // when daemon-local, REST when remote). NO FALLBACK: errors surface via run().
 
-import type { ChatStatusInfo } from '@patch/wire';
+import { chatsFolders, chatStop, history, sendTo } from '@patch/wire/control';
 import { statusText } from './status-text.js';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
 import {
-  accountChatsPath,
   emitJson,
   emitText,
   getTransport,
+  listAccountChats,
   parseLimit,
-  pickPath,
+  requireCallerChat,
   run,
 } from './_common.js';
 import { resolveChatId } from './chatId.js';
-
-interface ChatSummary {
-  chatId: string;
-  name?: string;
-  folder?: string;
-  status?: string;
-  /** The chat's status as the server decided it (spec/12 § Chat status). */
-  chatStatus?: ChatStatusInfo;
-  hostId?: string;
-  pinned?: boolean;
-  lastUpdated?: number;
-}
 
 const ACTIVE_STATES = new Set(['running', 'waiting_for_user']);
 
@@ -49,7 +37,7 @@ export function registerManageCommands(program: Command): void {
     .action(async (opts: CommonOpts & { active?: boolean }) => {
       await run(opts, async () => {
         const t = getTransport(opts);
-        const res = await t.get<{ chats: ChatSummary[] }>(accountChatsPath(t, 'include'));
+        const res = await listAccountChats(t, 'include');
         const chats = opts.active
           ? res.chats.filter(
               (c) => c.chatStatus !== undefined && ACTIVE_STATES.has(c.chatStatus.state),
@@ -93,10 +81,8 @@ export function registerManageCommands(program: Command): void {
           const t = getTransport(opts);
           const id = await resolveChatId(t, rawId);
           if (t.kind === 'uds') {
-            const res = await t.post<{ ok: true; queued: boolean }>('/internal/send-to', {
-              chatId: id,
-              message,
-              callerChatId: process.env['PATCH_CHAT_ID'],
+            const res = await t.call(sendTo, {
+              body: { chatId: id, message, callerChatId: requireCallerChat('send') },
             });
             if (opts.json) emitJson(res);
             else emitText('queued');
@@ -126,18 +112,19 @@ export function registerManageCommands(program: Command): void {
         const id = await resolveChatId(t, rawId);
         // The host and server both page forward from a seq (and cap a page), so
         // the most-recent N means walking every page and keeping the tail.
-        const fromParam = t.kind === 'uds' ? 'fromSeq' : 'since';
         const events: unknown[] = [];
         let from: number | undefined;
         for (;;) {
-          const qs = from !== undefined ? `?${fromParam}=${from}` : '';
-          const path = pickPath(
-            t,
-            // callerChatId lets the host relay a chat owned by another host.
-            `/internal/history/${encodeURIComponent(id)}${qs}${qs ? '&' : '?'}callerChatId=cli`,
-            `/api/chats/${encodeURIComponent(id)}/history${qs}`,
-          );
-          const page = await t.get<{ events: unknown[]; nextFromSeq?: number }>(path);
+          const page =
+            t.kind === 'uds'
+              ? await t.call(history, {
+                  params: { id },
+                  // callerChatId lets the host relay a chat owned by another host.
+                  query: { ...(from !== undefined ? { fromSeq: from } : {}), callerChatId: 'cli' },
+                })
+              : await t.get<{ events: unknown[]; nextFromSeq?: number }>(
+                  `/api/chats/${encodeURIComponent(id)}/history${from !== undefined ? `?since=${from}` : ''}`,
+                );
           events.push(...page.events);
           if (page.nextFromSeq === undefined) break;
           from = page.nextFromSeq;
@@ -164,8 +151,10 @@ export function registerManageCommands(program: Command): void {
       await run(opts, async () => {
         const t = getTransport(opts);
         const id = await resolveChatId(t, rawId);
-        const path = pickPath(t, `/chats/${id}/stop`, `/api/chats/${id}/stop`);
-        const res = await t.post<{ ok: true }>(path);
+        const res =
+          t.kind === 'uds'
+            ? await t.call(chatStop, { params: { id } })
+            : await t.post<{ ok: true }>(`/api/chats/${id}/stop`);
         if (opts.json) emitJson(res);
         else emitText('stopped');
       });
@@ -195,11 +184,11 @@ export function registerManageCommands(program: Command): void {
               '(PATCH_DAEMON_SOCKET + PATCH_DAEMON_LOCAL_KEY); not available in remote/REST mode',
           );
         }
-        const qs = partial ? `?path=${encodeURIComponent(partial)}` : '';
-        const res = await t.get<{ recents: string[]; completions: string[] }>(
-          `/chats/folders${qs}`,
+        emitFolders(
+          opts,
+          partial,
+          await t.call(chatsFolders, { query: { path: partial || undefined } }),
         );
-        emitFolders(opts, partial, res);
       });
     });
 }

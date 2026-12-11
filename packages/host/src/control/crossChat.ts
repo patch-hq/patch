@@ -5,7 +5,7 @@ import type { Daemon } from '../chatRunner.js';
 import { createChatDelivery, createSendTo } from '../chatDelivery.js';
 import type { RemoteHost } from '../link/remoteHost.js';
 import { RemoteRelayError } from '../remote-relay.js';
-import { sendBack, sendTo, stop } from './contract/index.js';
+import { sendBack, sendTo, stop } from '@patch/wire/control';
 import { Refusal, parse, refuse, relayFailure } from './errors.js';
 import type { RouteKit } from './kit.js';
 import { registerCrossChatReads } from './crossChatReads.js';

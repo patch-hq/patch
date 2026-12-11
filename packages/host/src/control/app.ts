@@ -6,6 +6,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { HealthzResponse } from '@patch/wire';
+import { hostHealthz } from '@patch/wire/control';
 import { processLoopLag } from '@patch/wire/loop-lag';
 import { RateLimiter } from '../rate-limit.js';
 import { GIT_SHA, VERSION } from '../version.js';
@@ -36,9 +37,16 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   const limiter = deps.rateLimiter ?? new RateLimiter({ windowMs: 60_000, max: 60 });
   const kit = createRouteKit({ limiter });
 
-  app.get('/healthz', async (): Promise<HealthzResponse> => {
-    return { ok: true, version: VERSION, gitSha: GIT_SHA, loopLag: processLoopLag.summary() };
-  });
+  kit.route(
+    app,
+    hostHealthz,
+    (): HealthzResponse => ({
+      ok: true,
+      version: VERSION,
+      gitSha: GIT_SHA,
+      loopLag: processLoopLag.summary(),
+    }),
+  );
 
   function checkAuth(req: FastifyRequest): { ok: true } | { ok: false; reason: string } {
     if (!deps.localKey) return { ok: false, reason: 'local-key not configured' };

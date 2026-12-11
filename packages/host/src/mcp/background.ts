@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import * as contract from '../control/contract/index.js';
+import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerBackground(ctx: ToolCtx): void {

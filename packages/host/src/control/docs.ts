@@ -11,7 +11,7 @@ import {
   type RouteDef,
   type RouteParts,
   type RouteResult,
-} from './contract/index.js';
+} from '@patch/wire/control';
 import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
