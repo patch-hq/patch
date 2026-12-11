@@ -474,6 +474,19 @@ describe('search — clearing and closing', () => {
     expect(hasText(r.root, 'Archived pancakes')).toBe(false);
   });
 
+  it('Escape in the search field closes the search', () => {
+    hydrateEverySection();
+    const r = renderRN(<ChatsScreen />);
+    openSearch(r);
+    type(r, 'pancakes');
+    actSync(() =>
+      findHost(r.root, byLabel('chats-search')).props.onKeyPress({
+        nativeEvent: { key: 'Escape' },
+      }),
+    );
+    expect(queryHost(r.root, byLabel('chats-search'))).toBeNull();
+  });
+
   it('closing the search drops the query, so reopening starts clean', async () => {
     hydrateEverySection();
     const r = renderRN(<ChatsScreen />);
