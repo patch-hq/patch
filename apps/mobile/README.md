@@ -133,8 +133,8 @@ release we hand the resulting URI to the server's voice-note endpoint.
 4.  We persist the JWT via MMKV (`saveCredential`) and replace into the
     Chats tab.
 
-For tests / dev a `patch://?credential=<jwt>` deep link is accepted by
-`bootstrap.ts → maybeAcceptDevCredential`.
+Test rigs pair with a credential link instead,
+`patch://pair?credential=<jwt>&server=<origin>` (`src/lib/credentialLink.ts`).
 
 ## ConnectionService (Manager incoming-call)
 

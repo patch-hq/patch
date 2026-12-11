@@ -13,8 +13,7 @@
 // opens only from Scan code; its sheet says where the code is and offers a
 // pasted code instead.
 //
-// For tests / dev, also accepts a `?credential=<jwt>` deep link via
-// expo-linking (handled in bootstrap.ts on first launch).
+// Test rigs pair with a credential link instead (src/lib/credentialLink.ts).
 //
 // NO FALLBACK: any error from pairComplete is surfaced to the user. We
 // don't accept arbitrary opaque tokens.

@@ -30,7 +30,7 @@ appId: dev.patchhq.app
       microphone: allow
       notifications: allow
 
-- openLink: 'patch://?credential=${CRED}&server=${SERVER}'
+- openLink: 'patch://pair?credential=${CRED}&server=${SERVER}'
 - assertVisible: 'patch'
 
 # Dictation only exists inside a chat's composer.

@@ -512,6 +512,7 @@ test('the pairing link names the server — the app has none built in, so a bare
   const link = pairingLink('a.b.c', 'https://patch.example.test/api/download/patch.apk');
   const u = new URL(link);
   assert.equal(u.protocol, 'patch:');
+  assert.equal(u.host, 'pair');
   assert.equal(u.searchParams.get('credential'), 'a.b.c');
   assert.equal(u.searchParams.get('server'), 'https://patch.example.test');
 });

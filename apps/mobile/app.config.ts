@@ -283,7 +283,8 @@ const config: ExpoConfig = {
   plugins: [
     ['expo-font', { fonts: APP_FONTS }],
     ['expo-video', { supportsBackgroundPlayback: true, supportsPictureInPicture: false }],
-    'expo-router',
+    // No developer sitemap in a shipped app; unknown links get app/+not-found.tsx.
+    ['expo-router', { sitemap: false }],
     [
       'expo-build-properties',
       // R8 stays off for this jump (callkeep, onnxruntime and Core-Telecom need keep

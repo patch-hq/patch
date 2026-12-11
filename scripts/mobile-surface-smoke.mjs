@@ -897,7 +897,7 @@ export function pairingLink(credential, apk, server) {
     }
   }
   const bare = origin.replace(/\/$/, '');
-  return `patch://x?credential=${credential}&server=${encodeURIComponent(bare)}`;
+  return `patch://pair?credential=${credential}&server=${encodeURIComponent(bare)}`;
 }
 
 async function run({ apk, sha, avd, credential, server }) {

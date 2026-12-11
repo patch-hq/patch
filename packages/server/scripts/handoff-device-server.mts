@@ -35,7 +35,7 @@ const jwt = await mintSurfaceCredential({
   surfaceKind: 'mobile',
   label: 'emulator',
 });
-console.log(`LINK patch://x?credential=${jwt}&server=${encodeURIComponent(`http://localhost:${port}`)}`);
+console.log(`LINK patch://pair?credential=${jwt}&server=${encodeURIComponent(`http://localhost:${port}`)}`);
 
 let handedOff = false;
 const emitFrame = (data: string): void =>

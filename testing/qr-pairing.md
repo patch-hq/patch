@@ -32,7 +32,7 @@ Both `linkedClient` and `newClient` are real WebSocket clients against the test 
 
 - **Web** — open the web app at `/app/pair`, dump the QR's encoded payload via `mcp__chrome-devtools__evaluate_script` reading the canvas data attribute.
 - **Desktop (Electron)** — same as web, since the QR view is part of the SPA.
-- **Mobile** — `apps/mobile` exposes `__DEV__`-only deep link `patch://pair?nonce=<nonce>` for tests; `adb shell am start -d 'patch://pair?nonce=...'` short-circuits the camera scan.
+- **Mobile** — skip the camera with a minted credential: `adb shell am start -a android.intent.action.VIEW -d 'patch://pair?credential=<jwt>&server=<origin>'` (`apps/mobile/src/lib/credentialLink.ts`).
 - **Terminal CLI** — `patch auth pair --nonce <nonce>` skips the QR display and accepts the nonce directly.
 - **Voice device** — initial pairing happens once via USB-flashed credentials. For tests, the mock harness reads its credential from a fixture file.
 

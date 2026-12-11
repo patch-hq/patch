@@ -88,8 +88,8 @@ describe('resolveDeepLink (launcher long-press shortcuts + patch:// links)', () 
     expect(resolveDeepLink('patch://chats?view=nope')).toBeNull();
   });
 
-  it('ignores a bare credential deep link (handled by bootstrap)', () => {
-    expect(resolveDeepLink('patch://?credential=abc.def.ghi')).toBeNull();
+  it('ignores a credential link (paired before routing, app/+native-intent.tsx)', () => {
+    expect(resolveDeepLink('patch://pair?credential=abc.def.ghi')).toBeNull();
   });
 
   it('returns null for null/empty/unknown links', () => {
