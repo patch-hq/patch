@@ -90,10 +90,10 @@ describe('ChatsScreen — Unread link', () => {
 });
 
 describe('ChatsScreen — header', () => {
-  it('is one fixed 44dp row: the wordmark on the left, the search button on the right', () => {
+  it('is one fixed 48dp row: the wordmark on the left, the search button on the right', () => {
     const r = renderRN(<ChatsScreen />);
     const header = findHost(r.root, (i) => i.props.testID === 'chats-header');
-    expect((header.props.style as { height: number }).height).toBe(44);
+    expect((header.props.style as { height: number }).height).toBe(48);
     expect(hasText(header, 'patch')).toBe(true);
     expect(findHost(header, byLabel('Search chats'))).toBeDefined();
   });
@@ -108,7 +108,10 @@ describe('ChatsScreen — header', () => {
       usePresenceStore.setState({ connection: conn });
       const r = renderRN(<ChatsScreen />);
       const dot = findHost(r.root, byLabel('connection state'));
-      expect((dot.props.style as { backgroundColor: string }).backgroundColor).toBe(expected[conn]);
+      const fill = dot.findAll((n) => typeof n.type === 'string' && n.type === 'View')[0]!;
+      expect((fill.props.style as { backgroundColor: string }).backgroundColor).toBe(
+        expected[conn],
+      );
     }
   });
 
