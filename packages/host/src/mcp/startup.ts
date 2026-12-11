@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import * as contract from '../control/contract/index.js';
+import * as contract from '@patch/wire/control';
 import { buildPatchToolsServer } from './assembly.js';
 import { routeRequest } from './transport.js';
 

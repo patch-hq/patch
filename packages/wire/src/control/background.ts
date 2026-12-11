@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TimersRequestEvent } from '@patch/wire';
+import { TimersRequestEvent } from '../events.js';
 import { route } from './route.js';
 
 /** The MCP child bakes `chatId` from PATCH_CHAT_ID, so a wake or watch always belongs to the calling chat. */

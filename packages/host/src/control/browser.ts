@@ -42,7 +42,7 @@ import {
   type RouteDef,
   type RouteParts,
   type RouteResult,
-} from './contract/index.js';
+} from '@patch/wire/control';
 import type { RouteKit } from './kit.js';
 
 export interface BrowserDeps {

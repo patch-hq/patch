@@ -1,10 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { BACKEND_IDS } from '@patch/wire';
 import type { ScreenRequest } from '@patch/wire';
 import type { AccountsRpc, ServerApiRpc } from '../accountsClient.js';
 import type { ServerEventsClient } from '../serverEventsClient.js';
-import { accounts, screens, toolPrompts } from './contract/index.js';
+import {
+  accounts,
+  accountsList,
+  accountsOrder,
+  accountsStrategy,
+  screens,
+  toolPrompts,
+} from '@patch/wire/control';
 import { linkFailure, parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -31,12 +37,6 @@ const ServerApiBody = z
     body: z.unknown().optional(),
   })
   .strict();
-const AccountsBackendParams = z.object({ backendId: z.enum(BACKEND_IDS) }).strict();
-const AccountsOrderBody = z.object({ accountIds: z.array(z.string().min(1)).min(1) }).strict();
-const AccountsStrategyBody = z
-  .object({ strategy: z.enum(['priority', 'round-robin', 'soonest-reset', 'least-used']) })
-  .strict();
-
 export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: AccountDeps): void {
   // `/accounts*` is the host's own CLI, `/internal/accounts` the MCP child. Both go to the server,
   // which owns the order and strategy.
@@ -87,19 +87,15 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
     raw.write('');
     req.raw.on('close', finish);
   });
-  app.get('/accounts', async () => accountsCall({ op: 'list' }));
+  kit.route(app, accountsList, () => accountsCall({ op: 'list' }));
   kit.route(app, toolPrompts, () => deps.toolPromptOverrides());
   kit.route(app, accounts, () => accountsCall({ op: 'list' }));
-  app.put('/accounts/:backendId/order', async (req) => {
-    const { backendId } = parse(AccountsBackendParams, req.params);
-    const { accountIds } = parse(AccountsOrderBody, req.body);
-    return accountsCall({ op: 'order', backendId, accountIds });
-  });
-  app.put('/accounts/:backendId/strategy', async (req) => {
-    const { backendId } = parse(AccountsBackendParams, req.params);
-    const { strategy } = parse(AccountsStrategyBody, req.body);
-    return accountsCall({ op: 'strategy', backendId, strategy });
-  });
+  kit.route(app, accountsOrder, ({ params: { backendId }, body: { accountIds } }) =>
+    accountsCall({ op: 'order', backendId, accountIds }),
+  );
+  kit.route(app, accountsStrategy, ({ params: { backendId }, body: { strategy } }) =>
+    accountsCall({ op: 'strategy', backendId, strategy }),
+  );
 
   kit.route(app, screens, async ({ body }) => {
     try {

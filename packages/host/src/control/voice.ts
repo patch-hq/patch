@@ -11,7 +11,7 @@ import {
   notify,
   phone,
   surface,
-} from './contract/index.js';
+} from '@patch/wire/control';
 import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';

@@ -1,10 +1,5 @@
 import { request as httpRequest } from 'node:http';
-import {
-  buildPath,
-  type RouteDef,
-  type RouteInput,
-  type RouteResult,
-} from '../control/contract/index.js';
+import { buildPath, type RouteDef, type RouteInput, type RouteResult } from '@patch/wire/control';
 
 interface UdsRequestOptions {
   method: RouteDef['method'];

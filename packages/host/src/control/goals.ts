@@ -9,7 +9,7 @@ import {
   goalAppeal,
   goalGet,
   goalSet,
-} from './contract/index.js';
+} from '@patch/wire/control';
 import { parse, refuse, viaChat } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import type { RouteKit } from './kit.js';

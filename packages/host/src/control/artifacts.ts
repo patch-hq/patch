@@ -21,7 +21,7 @@ import {
   linkFile,
   pad,
   viewFile,
-} from './contract/index.js';
+} from '@patch/wire/control';
 import { Refusal, errorMessage, linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 

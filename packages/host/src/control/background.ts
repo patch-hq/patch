@@ -12,7 +12,7 @@ import {
   watchList,
   watchOutput,
   watchStop,
-} from './contract/index.js';
+} from '@patch/wire/control';
 import { refuse, viaChat } from './errors.js';
 import type { RouteKit } from './kit.js';
 

@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { RouteDef, RouteInput, RouteResult } from '../control/contract/index.js';
+import type { RouteDef, RouteInput, RouteResult } from '@patch/wire/control';
 
 export const CHAT_ID_PARAM = "The target chat's id (from patch_list_chats).";
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import * as contract from '../control/contract/index.js';
-import type { RouteDef, RouteInput } from '../control/contract/index.js';
+import * as contract from '@patch/wire/control';
+import type { RouteDef, RouteInput } from '@patch/wire/control';
 import { definedOnly, screenshotResult, type ToolCtx } from './ctx.js';
 
 const TAB_ID_PARAM = 'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).';
