@@ -1,6 +1,7 @@
 // This host's `host.host` self-description, rebuilt from live state each time so a surface
 // never renders a stale backend or component list, and published after anything it reports changes.
 
+import { hashedMachineId, readMachineId } from '@patch/wire/machine-id';
 import {
   type HostInfoEvent,
   type SandboxState,
@@ -55,6 +56,7 @@ export interface HostDescriptionParts {
 }
 
 export function createHostDescription(settings: HostSettings, parts: () => HostDescriptionParts) {
+  const machineId = hashedMachineId(readMachineId());
   const describe = (): HostInfoEvent => {
     const p = parts();
     const plan = p.elevenLabsPlan();
@@ -74,6 +76,7 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       runsManager: settings.runsManager,
       scriptPayload: true,
       serverMove: true,
+      machineId,
       managerFinished: true,
       managerClear: true,
       audioRelayHost: p.audioRelayHost,

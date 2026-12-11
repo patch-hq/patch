@@ -30,7 +30,7 @@ const preflight = (over: Record<string, unknown> = {}): Record<string, unknown> 
   dataFiles: 300,
   largeCopyBytes: 2 * GB,
   targets: [
-    { hostId: 'd1', name: 'Mac mini', online: true, eligible: true },
+    { hostId: 'd1', name: 'Mac mini', online: true, eligible: true, current: true },
     { hostId: 'd2', name: 'mac', online: true, eligible: true },
     {
       hostId: 'd3',

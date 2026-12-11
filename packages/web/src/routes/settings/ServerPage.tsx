@@ -20,7 +20,7 @@ export function ServerPage(): JSX.Element {
   });
   const tooOld = error instanceof ApiError && error.status === 404;
   if (move) return <MoveProgress move={move} />;
-  if (choosing) return <MoveChoose machine={data?.machine} onClose={() => setChoosing(false)} />;
+  if (choosing) return <MoveChoose onClose={() => setChoosing(false)} />;
   return (
     <SettingsPage title="Server" testid="settings-server">
       {tooOld ? (
