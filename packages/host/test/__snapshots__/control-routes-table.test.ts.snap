@@ -2285,6 +2285,76 @@ exports[`control route table > a wired host answers every route the same way 1`]
     },
     "status": 400,
   },
+  "POST /internal/switch_call empty": {
+    "body": {
+      "error": "invalid_input",
+      "message": "[
+  {
+    "code": "invalid_type",
+    "expected": "string",
+    "received": "undefined",
+    "path": [
+      "chat"
+    ],
+    "message": "Required"
+  },
+  {
+    "code": "invalid_type",
+    "expected": "string",
+    "received": "undefined",
+    "path": [
+      "callerChatId"
+    ],
+    "message": "Required"
+  }
+]",
+    },
+    "status": 400,
+  },
+  "POST /internal/switch_call junk": {
+    "body": {
+      "error": "invalid_input",
+      "message": "[
+  {
+    "code": "invalid_type",
+    "expected": "string",
+    "received": "undefined",
+    "path": [
+      "chat"
+    ],
+    "message": "Required"
+  },
+  {
+    "code": "invalid_type",
+    "expected": "string",
+    "received": "number",
+    "path": [
+      "chatId"
+    ],
+    "message": "Expected string, received number"
+  },
+  {
+    "code": "invalid_type",
+    "expected": "string",
+    "received": "undefined",
+    "path": [
+      "callerChatId"
+    ],
+    "message": "Required"
+  },
+  {
+    "code": "unrecognized_keys",
+    "keys": [
+      "path",
+      "unknownField"
+    ],
+    "path": [],
+    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+  }
+]",
+    },
+    "status": 400,
+  },
   "POST /internal/timers empty": {
     "body": {
       "error": "invalid_input",
@@ -3106,95 +3176,99 @@ exports[`control route table > a wired host answers the routes with real handler
     "body": "{"ok":true,"ended":false}",
     "status": 200,
   },
-  "45 GET /internal/jobs": {
+  "45 POST /internal/switch_call": {
+    "body": "{"ok":true,"moved":false}",
+    "status": 200,
+  },
+  "46 GET /internal/jobs": {
     "body": "{"jobs":[]}",
     "status": 200,
   },
-  "46 POST /internal/jobs/nope/enable": {
+  "47 POST /internal/jobs/nope/enable": {
     "body": "{"error":"job_not_found","message":"job not found: nope"}",
     "status": 404,
   },
-  "47 DELETE /internal/jobs/nope": {
+  "48 DELETE /internal/jobs/nope": {
     "body": "{"error":"job_not_found"}",
     "status": 404,
   },
-  "48 GET /internal/jobs/nope/runs": {
+  "49 GET /internal/jobs/nope/runs": {
     "body": "{"runs":[]}",
-    "status": 200,
-  },
-  "49 GET /internal/files/<chat>": {
-    "body": "{"path":"","entries":[]}",
     "status": 200,
   },
   "5 POST /internal/doc/convert": {
     "body": "{"error":"not_found","message":"no such file: a.docx"}",
     "status": 404,
   },
-  "50 GET /internal/files/<chat>?path=..": {
+  "50 GET /internal/files/<chat>": {
+    "body": "{"path":"","entries":[]}",
+    "status": 200,
+  },
+  "51 GET /internal/files/<chat>?path=..": {
     "body": "{"error":"path_escape","message":"path escapes the chat folder"}",
     "status": 400,
   },
-  "51 GET /accounts": {
+  "52 GET /accounts": {
     "body": "{"accounts":[]}",
     "status": 200,
   },
-  "52 PUT /accounts/claude/order": {
+  "53 PUT /accounts/claude/order": {
     "body": "{"error":"invalid_input","message":"[\\n  {\\n    \\"received\\": \\"claude\\",\\n    \\"code\\": \\"invalid_enum_value\\",\\n    \\"options\\": [\\n      \\"claude-code\\",\\n      \\"codex\\"\\n    ],\\n    \\"path\\": [\\n      \\"backendId\\"\\n    ],\\n    \\"message\\": \\"Invalid enum value. Expected 'claude-code' | 'codex', received 'claude'\\"\\n  }\\n]"}",
     "status": 400,
   },
-  "53 POST /server-api": {
+  "54 POST /server-api": {
     "body": "{"ok":true}",
     "status": 200,
   },
-  "54 GET /internal/diag/link": {
+  "55 GET /internal/diag/link": {
     "body": "{"connected":true}",
     "status": 200,
   },
-  "55 POST /internal/diag/drop-link": {
+  "56 POST /internal/diag/drop-link": {
     "body": "{"dropped":true}",
     "status": 200,
   },
-  "56 POST /internal/diag/flood-buffer": {
+  "57 POST /internal/diag/flood-buffer": {
     "body": "{"bufferSize":5}",
     "status": 200,
   },
-  "57 POST /chats/<chat>/disable": {
+  "58 POST /chats/<chat>/disable": {
     "body": "{"error":"internal_error","message":"setDisabled: <chat> is not a special thread"}",
     "status": 500,
   },
-  "58 POST /chats/<chat>/model": {
+  "59 POST /chats/<chat>/model": {
     "body": "{"error":"model is required"}",
-    "status": 400,
-  },
-  "59 POST /chats/<chat>/snooze": {
-    "body": "{"error":"snoozedUntil is required (number ms epoch or null)"}",
     "status": 400,
   },
   "6 POST /internal/doc/export": {
     "body": "{"error":"not_found","message":"no such file: a.md"}",
     "status": 404,
   },
-  "60 POST /chats/nope/resume-now": {
+  "60 POST /chats/<chat>/snooze": {
+    "body": "{"error":"snoozedUntil is required (number ms epoch or null)"}",
+    "status": 400,
+  },
+  "61 POST /chats/nope/resume-now": {
     "body": "{"error":"not found"}",
     "status": 404,
   },
-  "61 POST /stop-chat": {
+  "62 POST /stop-chat": {
     "body": "{"ok":true}",
     "status": 200,
   },
-  "62 POST /stop-chat": {
+  "63 POST /stop-chat": {
     "body": "{"error":"chat_not_found","message":"chat not found: nope"}",
     "status": 404,
   },
-  "63 POST /spawn-chat": {
+  "64 POST /spawn-chat": {
     "body": "{"chatId":"<id>"}",
     "status": 200,
   },
-  "64 POST /spawn-chat": {
+  "65 POST /spawn-chat": {
     "body": "{"error":"folder_not_found","message":"folder does not exist or is not a directory: /nonexistent-folder-xyz"}",
     "status": 400,
   },
-  "65 POST /clean": {
+  "66 POST /clean": {
     "body": "{"removed":["<chat>"]}",
     "status": 200,
   },
