@@ -336,6 +336,17 @@ describe('NewChat — setup quick picks', () => {
     expect(loadLastNewChat()).toBeNull();
   });
 
+  it('opens on the model it was handed, and sends it with the first message', async () => {
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/here', model: 'claude-sonnet-5' });
+    const r = await renderReady();
+    expect(modelPillText(r)).toContain('Sonnet 5');
+    typeText(r, 'go');
+    await send(r);
+    expect((api.createChat.mock.calls[0]![0] as Record<string, unknown>)['model']).toBe(
+      'claude-sonnet-5',
+    );
+  });
+
   it('opens on the host + folder it was handed (chat detail ⋯ → New chat), creating nothing', async () => {
     useChatStore.setState({
       chats: { b: chat({ chatId: 'b', folder: '/p/latest', lastUpdated: 5 }) },

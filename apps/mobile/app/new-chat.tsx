@@ -92,11 +92,13 @@ export default function NewChat(): React.ReactElement {
   const here = useLocalSearchParams<{
     hostId?: string;
     folder?: string;
+    model?: string;
     draftId?: string;
     taskId?: string;
   }>();
   const hereHostId = typeof here.hostId === 'string' && here.hostId ? here.hostId : null;
   const hereFolder = typeof here.folder === 'string' && here.folder ? here.folder : null;
+  const hereModel = typeof here.model === 'string' && here.model ? here.model : null;
   // spec/15 § Tasks grouping: opened from a task's +, the new chat is filed under it.
   const [pickedTaskId, setPickedTaskId] = React.useState<string | null>(
     typeof here.taskId === 'string' && here.taskId ? here.taskId : null,
@@ -165,7 +167,9 @@ export default function NewChat(): React.ReactElement {
   // The explicit choice, or null while there is none — only an explicit
   // choice rides on the spawn, so this is never seeded from `hostModel`.
   const [model, setModel] = React.useState<string | null>(
-    reopened ? (openedDraft?.model ?? null) : hereHostId ? null : (last?.model ?? null),
+    reopened
+      ? (openedDraft?.model ?? null)
+      : (hereModel ?? (hereHostId ? null : (last?.model ?? null))),
   );
   // The account default moves to the first model whose provider has an account
   // that can run it on this host — the same rule the server applies when a

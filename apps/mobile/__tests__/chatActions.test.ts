@@ -3,9 +3,11 @@
 // only where it applies. The raw wire event log is NOT reachable from the
 // chat view.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { chatKebabItems as kebabItems } from '../src/lib/chatActions';
+import { chatKebabItems as kebabItems, openNewChatHere } from '../src/lib/chatActions';
+import { useUiStore } from '../src/stores/uiStore';
+import type { ChatRow } from '../src/stores/types';
 
 type KebabState = Parameters<typeof kebabItems>[1];
 const chatKebabItems = (chatId: string, state: KebabState): string[] =>
@@ -130,5 +132,36 @@ describe('chatKebabItems', () => {
     for (const id of ['01HXREGULARCHATID', SPECIAL_THREAD_IDS.manager]) {
       expect(chatKebabItems(id, PLAIN)).not.toContain('View event log');
     }
+  });
+});
+
+describe('openNewChatHere', () => {
+  const row = { hostId: 'h1', folder: '/p/one' } as ChatRow;
+
+  it("opens the new-chat screen on the chat's host and folder, with the model when given", () => {
+    const router = { push: vi.fn() };
+    openNewChatHere(router, 'c1', row);
+    openNewChatHere(router, 'c1', row, 'openai/gpt-5');
+    expect(router.push).toHaveBeenNthCalledWith(1, {
+      pathname: '/new-chat',
+      params: { hostId: 'h1', folder: '/p/one' },
+    });
+    expect(router.push).toHaveBeenNthCalledWith(2, {
+      pathname: '/new-chat',
+      params: { hostId: 'h1', folder: '/p/one', model: 'openai/gpt-5' },
+    });
+  });
+
+  it('a special thread opens the screen on its usual default', () => {
+    const router = { push: vi.fn() };
+    openNewChatHere(router, SPECIAL_THREAD_IDS.manager, row);
+    expect(router.push).toHaveBeenCalledWith('/new-chat');
+  });
+
+  it('a chat with no host yet says so instead of guessing one', () => {
+    const router = { push: vi.fn() };
+    openNewChatHere(router, 'c1', { hostId: '', folder: '/p/one' } as ChatRow);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(useUiStore.getState().errors).toHaveLength(1);
   });
 });

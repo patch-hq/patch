@@ -470,6 +470,29 @@ describe('Signed out (chat waiting for sign-in)', () => {
   });
 });
 
+describe('Retired local-model chat', () => {
+  it('says it cannot continue, and New chat opens the new-chat screen on its folder, host and successor model', () => {
+    accounts([true]);
+    seed({ model: 'local/qwen3:8b' });
+    const r = renderRN(<Harness />);
+    expect(hasText(findHost(r.root, byTestId('status-retired-model')), 'cannot continue')).toBe(
+      true,
+    );
+    findHost(r.root, byTestId('status-retired-model-action')).props.onPress();
+    expect(routerMock.push).toHaveBeenCalledWith({
+      pathname: '/new-chat',
+      params: { hostId: 'd1', folder: '/home/tom/p', model: expect.stringContaining('qwen3:8b') },
+    });
+  });
+
+  it('is absent on a chat on a current model', () => {
+    accounts([true]);
+    seed({ model: 'claude-sonnet-5' });
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-retired-model'))).toBeNull();
+  });
+});
+
 describe('Usage limit', () => {
   it('is a waiting line; Continue re-sends the owed turn only where the user has to act', () => {
     seed({

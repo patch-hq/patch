@@ -2,7 +2,15 @@
 // chat, read aloud, Call, Documents) around the shared chat menu from
 // @patch/wire, which decides what applies to a given chat.
 
-import { chatMenuItems, type ChatMenuItemId } from '@patch/wire';
+import type { Href } from 'expo-router';
+import {
+  chatMenuItems,
+  errorCopy,
+  isReservedSpecialThread,
+  type ChatMenuItemId,
+} from '@patch/wire';
+import type { ChatRow } from '../stores/types';
+import { useUiStore } from '../stores/uiStore';
 
 interface ChatMenuState {
   pinned: boolean;
@@ -85,4 +93,29 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
     if (item.id === 'tools') items.push({ id: 'documents', label: 'Documents' });
   }
   return items;
+}
+
+/**
+ * Open the new-chat screen set to this chat's folder on its host — "another
+ * one here", optionally on `model`. Nothing is created until the first send.
+ * A special thread's folder is its own working dir, so it opens on the default.
+ */
+export function openNewChatHere(
+  router: { push(href: Href): void },
+  chatId: string,
+  row: ChatRow | undefined,
+  model?: string,
+): void {
+  if (isReservedSpecialThread(chatId)) {
+    router.push('/new-chat');
+    return;
+  }
+  if (!row || row.hostId === '' || row.folder === '') {
+    useUiStore.getState().pushError(errorCopy.title('hostNotFound'));
+    return;
+  }
+  router.push({
+    pathname: '/new-chat',
+    params: { hostId: row.hostId, folder: row.folder, ...(model ? { model } : {}) },
+  });
 }

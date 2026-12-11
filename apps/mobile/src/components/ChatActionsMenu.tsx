@@ -40,7 +40,7 @@ import {
   Video,
   Volume2,
 } from 'lucide-react-native';
-import { SPECIAL_THREAD_IDS, isReservedSpecialThread, errorCopy } from '@patch/wire';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
 import {
   hideChat,
@@ -52,7 +52,7 @@ import {
 } from './ChatLongPressSheet';
 import { CHAT_MENU_ICONS } from './chatMenuIcons';
 import { copyMessageText } from './MessageActions';
-import { chatKebabItems } from '../lib/chatActions';
+import { chatKebabItems, openNewChatHere } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
 import { startCall, startVoiceCall } from '../lib/voiceCall';
@@ -172,23 +172,6 @@ export function ChatActionsMenu({
   }
   items.push(...rest);
 
-  const newChatHere = (): void => {
-    if (isReservedSpecialThread(chatId)) {
-      router.push('/new-chat');
-      return;
-    }
-    // No fallback to the picker: a chat whose host is not known yet (not yet
-    // spawned) has no "here" to start another in, and saying so is honest.
-    if (!row || row.hostId === '' || row.folder === '') {
-      useUiStore.getState().pushError(errorCopy.title('hostNotFound'));
-      return;
-    }
-    router.push({
-      pathname: '/new-chat',
-      params: { hostId: row.hostId, folder: row.folder },
-    });
-  };
-
   // AnchoredMenu dismisses itself before calling this.
   const onSelect = (id: string): void => {
     switch (id) {
@@ -196,7 +179,7 @@ export function ChatActionsMenu({
         useReadAloud.getState().cycleRate();
         return;
       case 'new-chat':
-        newChatHere();
+        openNewChatHere(router, chatId, row);
         return;
       case 'read-all':
         useReadAloud.getState().setReadAll(!readAll);
