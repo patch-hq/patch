@@ -47,6 +47,18 @@ describe('lifecycle table', () => {
 });
 
 describe('the ⋯ menu', () => {
+  it('a label that does not fit shrinks to fit rather than being cut short', () => {
+    const r = renderRN(<ChatsScreen />);
+    open(r);
+    for (const kind of VIEW_KINDS) {
+      const tile = findHost(r.root, byTestId(`lifecycle-tile-${kind}`));
+      const label = tile.findAll(
+        (n) => n.type === 'Text' && n.props['children'] === SECTION_VIEWS[kind].title,
+      )[0];
+      expect(label?.props).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true });
+    }
+  });
+
   it('is closed until the header’s ⋯ is pressed, and draws five labelled tiles, no counts', () => {
     const r = renderRN(<ChatsScreen />);
     expect(findAllHost(r.root, byTestId('lifecycle-menu'))).toHaveLength(0);
