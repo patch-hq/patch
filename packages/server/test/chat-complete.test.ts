@@ -9,6 +9,7 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { ChatRegistry } from '../src/chat-registry.js';
 import { ChatCompletionNotifier } from '../src/notifications/chat-complete.js';
 import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
+import { goalSet } from './support/goal-set.js';
 import { withStatus } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
@@ -795,14 +796,14 @@ describe('ChatCompletionNotifier', () => {
 
     test('rings when the goal is met, though no further turn runs', () => {
       seedRunning('c1');
-      feed(state('c1', { activity: 'idle', turnOrigin: 'user', goal: 'ship it' }));
+      feed(state('c1', { activity: 'idle', turnOrigin: 'user', goalSet: goalSet() }));
       expect(routed).toEqual([]);
 
-      feed(state('c1', { activity: 'running', turnOrigin: 'machine', goal: 'ship it' }));
-      feed(state('c1', { activity: 'idle', turnOrigin: 'machine', goal: 'ship it' }));
+      feed(state('c1', { activity: 'running', turnOrigin: 'machine', goalSet: goalSet() }));
+      feed(state('c1', { activity: 'idle', turnOrigin: 'machine', goalSet: goalSet() }));
       expect(routed).toEqual([]);
 
-      feed(state('c1', { activity: 'idle', turnOrigin: 'machine', goal: null }));
+      feed(state('c1', { activity: 'idle', turnOrigin: 'machine', goalSet: goalSet('met') }));
       expect(routed).toHaveLength(1);
     });
 

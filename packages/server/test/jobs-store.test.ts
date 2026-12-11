@@ -211,6 +211,52 @@ describe('JobStore', () => {
     }
   });
 
+  describe('a job stored with a legacy goal string', () => {
+    function storeLegacyJob(): string {
+      const first = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
+      const job = first.create(sampleBody('legacy'));
+      const path = join(dir, 'jobs', `${job.id}.json`);
+      const stored = JSON.parse(readFileSync(path, 'utf8'));
+      stored.action.goal = 'Ship the release by Friday';
+      writeFileSync(path, JSON.stringify(stored), 'utf8');
+      return job.id;
+    }
+
+    it('is read as one prose goal with the account strictness and no check-in or reminder', async () => {
+      const id = storeLegacyJob();
+      const store = new JobStore({
+        dataDir: dir,
+        logger: silentLogger,
+        watch: false,
+        goalStrictness: () => 'full',
+      });
+      try {
+        const action = store.get(id)?.action;
+        expect(action).not.toHaveProperty('goal');
+        expect(action).toMatchObject({
+          goals: {
+            goals: [{ kind: 'prose', text: 'Ship the release by Friday', items: [] }],
+            strictness: 'full',
+            checkInEvery: null,
+            remindEvery: null,
+          },
+        });
+      } finally {
+        await store.close();
+      }
+    });
+
+    it('is skipped, not guessed at, when there is no strictness to migrate it with', async () => {
+      storeLegacyJob();
+      const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
+      try {
+        expect(store.list()).toEqual([]);
+      } finally {
+        await store.close();
+      }
+    });
+  });
+
   it('skips a load-time file whose JSON is simply malformed (not just schema-invalid)', async () => {
     const { mkdirSync } = await import('node:fs');
     mkdirSync(join(dir, 'jobs'), { recursive: true });

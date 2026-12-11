@@ -17,7 +17,7 @@ import type {
   ManagerFinishedStatus,
   WireEvent,
 } from '@patch/wire';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { goalSetOpen, SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import type { AccountSettings } from './settings.js';
 import { turnPhase, type TurnPhase } from './chat-status.js';
@@ -97,8 +97,8 @@ export class ManagerFinishedCollector {
   /** Chats that finished since the last delivery, in the order they finished. */
   private pending = new Set<string>();
   private readonly lastActivity = new Map<string, TurnPhase>();
-  /** Each chat's goal as last seen, so a goal being cleared on an idle chat is noticed. */
-  private readonly lastGoal = new Map<string, string | null>();
+  /** Whether each chat's goals were open as last seen, so one ending on an idle chat is noticed. */
+  private readonly lastGoalOpen = new Map<string, boolean>();
   /** When the first chat joined an empty batch; the batched interval runs from here. */
   private windowStartedAt: number | null = null;
   private lastSent: { at: number; chats: number } | null = null;
@@ -220,8 +220,8 @@ export class ManagerFinishedCollector {
     const previous = this.lastActivity.get(chatId);
     const phase = turnPhase(event.chatStatus);
     if (phase !== undefined) this.lastActivity.set(chatId, phase);
-    const previousGoal = this.lastGoal.get(chatId);
-    if (event.goal !== undefined) this.lastGoal.set(chatId, event.goal);
+    const wasGoalOpen = this.lastGoalOpen.get(chatId);
+    if (event.goalSet !== undefined) this.lastGoalOpen.set(chatId, goalSetOpen(event.goalSet));
     if (SPECIAL_IDS.has(chatId)) return;
     // It started working again before the delivery went: it has not finished.
     if (phase === 'running') {
@@ -231,12 +231,12 @@ export class ManagerFinishedCollector {
     // Off means nothing is collected, so no backlog floods in when it is turned on.
     if (this.isOff()) return;
     const wentIdle = phase === 'idle' && previous === 'running' && event.stoppedBy === undefined;
-    // A goal met or given up ends the chat's work as surely as a turn does:
-    // the host clears it in a later frame, with the chat already idle.
+    // Goals met, given up or cleared end the chat's work as surely as a turn
+    // does, in a later frame with the chat already idle.
     const goalEnded =
-      event.goal === null &&
-      previousGoal !== undefined &&
-      previousGoal !== null &&
+      wasGoalOpen === true &&
+      event.goalSet !== undefined &&
+      !goalSetOpen(event.goalSet) &&
       this.lastActivity.get(chatId) === 'idle';
     if (!wentIdle && !goalEnded) return;
     if (!this.eligible(chatId)) return;
@@ -260,7 +260,7 @@ export class ManagerFinishedCollector {
     if (this.deps.chats.isSnoozed(chat)) return false;
     if (chat.hidden) return false;
     // A goal keeps the chat working on its own; it is not finished yet.
-    if (chat.goal !== null) return false;
+    if (goalSetOpen(chat.goalSet)) return false;
     return true;
   }
 

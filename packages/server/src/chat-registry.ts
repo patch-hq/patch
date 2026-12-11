@@ -54,10 +54,8 @@ import type {
   StatusKind,
   WireEvent,
   ChatContextUsage,
-  GoalProgress,
+  GoalSetView,
   HostChatFacts,
-  FinishedGoal,
-  ReminderEvery,
   ChatBranch,
 } from '@patch/wire';
 import { isReservedSpecialThread, type ChatQuery, type SnoozeRecord } from '@patch/wire';
@@ -83,20 +81,8 @@ export interface ChatSummary {
   lastSeq?: number;
   /** The seq of the latest agent message; the unread dot reads this, not `lastSeq`. */
   lastMessageSeq?: number;
-  /**
-   * The chat's goal (patch/todo.md — `/goal`), mirrored from the host's
-   * `chat.state`. `null` when unset. Lets REST surfaces show the goal at the top
-   * of the chat on cold-start without waiting for a live WS.
-   */
-  goal: string | null;
-  /** Live progress on the chat's active goal, mirrored from the host's `chat.state`. */
-  goalProgress: GoalProgress | null;
-  /** Goals that start in order once the active one is met, mirrored from `chat.state`. */
-  goalQueue: string[];
-  goalReminderEvery: ReminderEvery | null;
-  goalCheckInEvery: ReminderEvery | null;
-  /** The chat's most recently finished goal, mirrored from the host's `chat.state`. */
-  lastGoal: FinishedGoal | null;
+  /** The chat's goals, mirrored from the host's `chat.state`. `null` when none is set. */
+  goalSet: GoalSetView | null;
   /**
    * The chat's reminder (patch/todo.md — Reminders), mirrored from the host's
    * `chat.state`. `null` when unset. Lets REST surfaces show the reminder at the
@@ -117,6 +103,8 @@ export interface ChatSummary {
    * call) rather than a generated guess — see `wire/events.ts` § statusDeclared.
    */
   statusDeclared: boolean | null;
+  /** What the declared question or report asks of the user, one line each. */
+  statusItems: string[];
   /**
    * The chat's pending self-wake (spec/02 § Self-wake), mirrored from the
    * host's `chat.state`. `null` when nothing is armed. Lets a surface render
@@ -661,16 +649,12 @@ export class ChatRegistry {
         chatId: event.chatId,
         name: null,
         preview: null,
-        goal: null,
-        goalProgress: null,
-        goalQueue: [],
-        goalReminderEvery: null,
-        goalCheckInEvery: null,
-        lastGoal: null,
+        goalSet: null,
         reminder: null,
         statusSummary: null,
         statusKind: null,
         statusDeclared: null,
+        statusItems: [],
         pendingWake: null,
         todos: [],
         hostId: event.hostId,
@@ -742,23 +726,8 @@ export class ChatRegistry {
         ...(Math.max(existing?.lastMessageSeq ?? -1, event.lastMessageSeq ?? -1) >= 0
           ? { lastMessageSeq: Math.max(existing?.lastMessageSeq ?? -1, event.lastMessageSeq ?? -1) }
           : {}),
-        // Goal CAN be cleared (set to null), so `null` is a meaningful value —
-        // only fall back to the existing goal when the field is absent (undefined).
-        goal: event.goal !== undefined ? event.goal : (existing?.goal ?? null),
-        goalProgress:
-          event.goalProgress !== undefined ? event.goalProgress : (existing?.goalProgress ?? null),
-        lastGoal: event.lastGoal !== undefined ? event.lastGoal : (existing?.lastGoal ?? null),
-        goalQueue: event.goalQueue !== undefined ? event.goalQueue : (existing?.goalQueue ?? []),
-        goalReminderEvery:
-          event.goalReminderEvery !== undefined
-            ? event.goalReminderEvery
-            : (existing?.goalReminderEvery ?? null),
-        goalCheckInEvery:
-          event.goalCheckInEvery !== undefined
-            ? event.goalCheckInEvery
-            : (existing?.goalCheckInEvery ?? null),
-        // Reminder CAN be cleared (set to null), so `null` is meaningful — only
-        // fall back to the existing reminder when the field is absent (undefined).
+        // A cleared goal set is `null`; only an absent field keeps the known one.
+        goalSet: event.goalSet !== undefined ? event.goalSet : (existing?.goalSet ?? null),
         reminder: event.reminder !== undefined ? event.reminder : (existing?.reminder ?? null),
         // A status summary CAN clear, so `null` is meaningful — only keep the
         // existing value when the field is absent (undefined).
@@ -772,6 +741,11 @@ export class ChatRegistry {
           event.statusDeclared !== undefined
             ? event.statusDeclared
             : (existing?.statusDeclared ?? null),
+        // The items belong to the summary they came with: a new summary replaces them.
+        statusItems:
+          event.statusSummary !== undefined
+            ? (event.statusItems ?? [])
+            : (existing?.statusItems ?? []),
         // A pending wake CAN clear (fired / cancelled), so `null` is meaningful —
         // only keep the existing value when the field is absent (undefined).
         pendingWake:
@@ -1113,16 +1087,12 @@ export class ChatRegistry {
       hidden: next.hidden,
       ...(next.chatStatus ? { chatStatus: next.chatStatus } : {}),
       ...(next.feedPos !== undefined ? { feedPos: next.feedPos } : {}),
-      goal: next.goal,
-      goalProgress: next.goalProgress,
-      lastGoal: next.lastGoal,
-      goalQueue: next.goalQueue,
-      goalReminderEvery: next.goalReminderEvery,
-      goalCheckInEvery: next.goalCheckInEvery,
+      goalSet: next.goalSet,
       reminder: next.reminder,
       statusSummary: next.statusSummary,
       statusKind: next.statusKind,
       statusDeclared: next.statusDeclared,
+      statusItems: next.statusItems,
       todos: next.todos,
       pendingWake: next.pendingWake,
       ...(next.model ? { model: next.model } : {}),
