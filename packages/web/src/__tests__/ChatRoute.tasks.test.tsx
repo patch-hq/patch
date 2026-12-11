@@ -280,7 +280,7 @@ describe('ChatRoute — task bar (spec/02 § Task list)', () => {
   });
 });
 
-describe('ChatRoute — goal bar edits in place (spec/14 § Goal bar)', () => {
+describe('ChatRoute — goal chip edits in place (spec/14 § Goal bar)', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
@@ -298,25 +298,12 @@ describe('ChatRoute — goal bar edits in place (spec/14 § Goal bar)', () => {
     setActiveWs(null);
   });
 
-  it('rewrites the goal from the banner without retyping the command', async () => {
-    seed([], 'Ship the release by Friday');
-    renderChat();
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
-    const input = screen.getByTestId('goal-edit-input');
-    fireEvent.change(input, { target: { value: 'Ship the release by Monday' } });
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-
-    await waitFor(() => {
-      expect(api.setGoal).toHaveBeenCalledWith('c1', 'Ship the release by Monday');
-    });
-    expect(screen.getByTestId('goal-banner')).toHaveTextContent('Ship the release by Monday');
-  });
-
   it('reverts the edited goal + surfaces a toast when the write fails', async () => {
     vi.mocked(api.setGoal).mockRejectedValueOnce(new Error('network down'));
     seed([], 'Ship the release by Friday');
     renderChat();
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
+    fireEvent.click(screen.getByTestId('goal-chip'));
+    fireEvent.click(screen.getByTestId('goal-edit-link'));
     const input = screen.getByTestId('goal-edit-input');
     fireEvent.change(input, { target: { value: 'Ship it whenever' } });
     fireEvent.click(screen.getByTestId('goal-edit-save'));
@@ -327,12 +314,13 @@ describe('ChatRoute — goal bar edits in place (spec/14 § Goal bar)', () => {
     expect(useUiStore.getState().errors[0]?.message).toContain('goal');
   });
 
-  it('still clears the goal from the × control', async () => {
+  it('still clears the goal from the chip’s controls', async () => {
     seed([], 'Ship the release by Friday');
     renderChat();
+    fireEvent.click(screen.getByTestId('goal-chip'));
     fireEvent.click(screen.getByTestId('goal-clear-btn'));
 
     await waitFor(() => expect(api.setGoal).toHaveBeenCalledWith('c1', null));
-    expect(screen.queryByTestId('goal-banner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('goal-chip')).not.toBeInTheDocument();
   });
 });

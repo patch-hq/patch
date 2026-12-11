@@ -2,13 +2,12 @@ import { type JSX, type KeyboardEvent, type MouseEvent } from 'react';
 import { LoaderCircle, X } from 'lucide-react';
 import { KIND_WORD, activeNote, formatRunElapsed, isLive, type RunningItem } from '@patch/wire';
 import { formatClock } from '../../lib/formatDateTime.js';
-import { StatusRow } from '../StatusRow.js';
 
 export interface RunningRowProps {
   item: RunningItem;
   now: number;
-  /** Under a folded group: no icon or label word, the kind sits muted before the label. */
-  nested?: boolean;
+  /** Name the kind (Agent, Task…) before the label; off when every row is the same kind. */
+  showKind: boolean;
   onOpen?: () => void;
   onStop: () => void;
   onEditCheckIn: () => void;
@@ -94,50 +93,52 @@ function Meta({
 export function RunningRow({
   item,
   now,
-  nested,
+  showKind,
   onOpen,
   onStop,
   onEditCheckIn,
 }: RunningRowProps): JSX.Element {
   const live = isLive(item);
-  const word = KIND_WORD[item.kind];
-  return (
-    <StatusRow
-      nested={nested}
-      icon={
-        live && !nested ? <LoaderCircle className="status-spinner" size={16} aria-hidden /> : null
+  const activate = onOpen
+    ? {
+        role: 'button',
+        tabIndex: 0,
+        title: `Show ${item.label}`,
+        'aria-label': `Show ${item.label}`,
+        onClick: onOpen,
+        onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          onOpen();
+        },
       }
-      label={nested ? undefined : word}
-      className={`${live ? '' : 'status-row-ended'} ${nested ? '' : 'status-row-solo'}`}
-      testId="running-item"
+    : {};
+  return (
+    <div
+      className={`prow${live ? '' : ' prow-ended'}`}
+      data-testid="running-item"
       data-kind={item.kind}
       data-ended={live ? 'false' : 'true'}
-      onActivate={onOpen}
-      activateLabel={onOpen ? `Show ${item.label}` : undefined}
-      meta={<Meta item={item} now={now} onEditCheckIn={onEditCheckIn} />}
-      action={
-        item.canStop ? (
-          <InlineButton testId="running-stop" label={`Stop ${item.label}`} onPress={onStop}>
-            <X size={14} aria-hidden />
-          </InlineButton>
-        ) : null
-      }
+      {...activate}
     >
-      <>
-        {nested ? <span className="status-muted">{word}</span> : null}
-        <span className="status-grow" title={item.label}>
-          {item.label}
+      {live ? <LoaderCircle className="status-spinner" size={14} aria-hidden /> : null}
+      {showKind ? <span className="muted">{KIND_WORD[item.kind]}</span> : null}
+      <span className="pn" title={item.label}>
+        {item.label}
+      </span>
+      {item.detail ? (
+        <span className="pn muted" data-testid="running-detail" title={item.detail}>
+          {`· ${item.detail}`}
         </span>
-        {item.detail ? (
-          <span
-            className="status-muted status-grow"
-            data-testid="running-detail"
-            title={item.detail}
-          >
-            {`· ${item.detail}`}
-          </span>
-        ) : null}
-      </>
-    </StatusRow>
+      ) : null}
+      <span className="pt">
+        <Meta item={item} now={now} onEditCheckIn={onEditCheckIn} />
+      </span>
+      {item.canStop ? (
+        <InlineButton testId="running-stop" label={`Stop ${item.label}`} onPress={onStop}>
+          <X size={14} aria-hidden />
+        </InlineButton>
+      ) : null}
+    </div>
   );
 }

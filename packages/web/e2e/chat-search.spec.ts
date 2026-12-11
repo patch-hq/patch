@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { searchField } from './sidebarView';
 import type { Page, Route } from '@playwright/test';
 
 // The sidebar's global chat search (spec/03 § Chat search) in a real browser,
@@ -81,14 +82,16 @@ test.describe('sidebar chat search', () => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
     const pill = (await page.getByTestId('sidebar-view-trigger').boundingBox())!;
-    const field = (await page.getByTestId('chat-search').boundingBox())!;
+    const field = (await (await searchField(page)).boundingBox())!;
     const row = (await page.locator('.sb-scroll .sb-row').first().boundingBox())!;
     // Its own row, the top of the fixed header, above the view pill.
     expect(pill.y).toBeGreaterThanOrEqual(field.y + field.height);
     // Filling to the rows' shared right edge.
     expect(Math.abs(field.x + field.width - (row.x + row.width))).toBeLessThanOrEqual(1);
     // Wide enough to show its placeholder in full.
-    const fits = await page.getByTestId('chat-search').evaluate((el) => {
+    const fits = await (
+      await searchField(page)
+    ).evaluate((el) => {
       const input = el as HTMLInputElement;
       const cs = getComputedStyle(input);
       const probe = document.createElement('span');
@@ -118,7 +121,7 @@ test.describe('sidebar chat search', () => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
 
-    await page.getByTestId('chat-search').fill('lorem');
+    await (await searchField(page)).fill('lorem');
     const hits = page.getByTestId('chat-search-hit');
     await expect(hits).toHaveCount(2);
     // The chat list is gone from the band while searching; lifecycle stays.
@@ -149,7 +152,7 @@ test.describe('sidebar chat search', () => {
     await expect(page.getByTestId('chat-search-host-d1')).toHaveCount(0);
 
     // Clearing the field brings the list back.
-    await page.getByTestId('chat-search').fill('');
+    await (await searchField(page)).fill('');
     await expect(page.getByTestId('chat-row-chat_bus')).toBeVisible();
   });
 
@@ -163,7 +166,7 @@ test.describe('sidebar chat search', () => {
     );
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
-    await page.getByTestId('chat-search').fill('lorem');
+    await (await searchField(page)).fill('lorem');
     const hit = page.locator('[data-testid="chat-search-hit"][data-chat-id="chat_scroll"]');
     await expect(hit.locator('a')).toHaveAttribute('href', /\/chats\/chat_scroll\?seq=5$/);
     await hit.locator('a').click();
@@ -171,7 +174,7 @@ test.describe('sidebar chat search', () => {
     const target = page.locator('.chat-stream [data-testid="msg"][data-seq="5"]');
     await expect(target).toHaveClass(/msg-jump-target/);
     // Pressing a result leaves the search as it was.
-    await expect(page.getByTestId('chat-search')).toHaveValue('lorem');
+    await expect(await searchField(page)).toHaveValue('lorem');
     await expect(page.getByTestId('chat-search-results')).toHaveCount(1);
 
     // Positioned in the middle of the stream, not left at the latest message.
@@ -217,7 +220,7 @@ test.describe('sidebar chat search', () => {
     );
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
-    await page.getByTestId('chat-search').fill('lorem');
+    await (await searchField(page)).fill('lorem');
     await expect(page.getByTestId('chat-search-error')).toContainText('bad gateway');
     await expect(page.getByTestId('chat-search-hit')).toHaveCount(0);
   });
@@ -245,7 +248,7 @@ test.describe('sidebar chat search', () => {
     });
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
-    const field = page.getByTestId('chat-search');
+    const field = await searchField(page);
     await field.fill('lor');
     await expect.poll(() => releaseFirst !== null).toBe(true);
     await field.fill('lorem');
@@ -273,7 +276,7 @@ test.describe('sidebar chat search', () => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
 
-    await page.getByTestId('chat-search').fill('"lorem ipsum"');
+    await (await searchField(page)).fill('"lorem ipsum"');
     await expect(page.getByTestId('chat-search-hit')).toHaveCount(2);
     const box = page.getByTestId('chat-search-fulltext');
     await expect(box).not.toBeChecked();
@@ -297,7 +300,7 @@ test.describe('sidebar chat search', () => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
 
-    await page.getByTestId('chat-search').fill('"lorem ipsum"');
+    await (await searchField(page)).fill('"lorem ipsum"');
     await expect(page.getByTestId('chat-search-hit')).toHaveCount(2);
     const box = page.getByTestId('chat-search-hidden');
     await expect(box).not.toBeChecked();

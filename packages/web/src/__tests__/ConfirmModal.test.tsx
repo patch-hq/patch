@@ -9,7 +9,12 @@ import type { ChatRow } from '../stores/types.js';
 import { api } from '../api/rest.js';
 
 vi.mock('../api/rest.js', () => ({
-  api: { deleteChat: vi.fn(), pinChat: vi.fn(), archiveChat: vi.fn() },
+  api: {
+    deleteChat: vi.fn(),
+    pinChat: vi.fn(),
+    archiveChat: vi.fn(),
+    getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+  },
 }));
 
 vi.mock('../lib/voiceController.js', () => ({

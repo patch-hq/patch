@@ -116,7 +116,6 @@ test.describe('narrow-width layout', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(375);
     await expect(page.getByTestId('action-archive')).toBeVisible();
     await expect(page.getByTestId('action-more')).toBeVisible();
-    await expect(page.locator('.group-tool-label').first()).not.toBeVisible();
   });
 });
 

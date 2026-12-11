@@ -79,7 +79,7 @@ test.describe('sidebar brand-row overflow', () => {
     expect(clusterBox.x + clusterBox.width).toBeLessThanOrEqual(sbBox.x + sbBox.width);
   });
 
-  test('the collapse chevron and new-window button are really clickable, not just laid out', async ({
+  test('the collapse chevron and bell are really clickable, not just laid out', async ({
     page,
   }) => {
     await page.goto(HARNESS);
@@ -88,7 +88,7 @@ test.describe('sidebar brand-row overflow', () => {
     // Hit-testing is the assertion that matters: `overflow: hidden` means an
     // out-of-bounds button can still report a bounding box while receiving no
     // pointer events at all.
-    expect(await hitTestId(page, 'sidebar-open-window')).toBe('sidebar-open-window');
+    expect(await hitTestId(page, 'notif-bell')).toBe('notif-bell');
     expect(await hitTestId(page, 'sidebar-collapse')).toBe('sidebar-collapse');
 
     // And the click round-trips, without `force`.
@@ -139,10 +139,10 @@ test.describe('sidebar brand-row overflow', () => {
 
     // Still hit-testable at the narrowest the user can drag to.
     expect(await hitTestId(page, 'sidebar-collapse')).toBe('sidebar-collapse');
-    expect(await hitTestId(page, 'sidebar-open-window')).toBe('sidebar-open-window');
+    expect(await hitTestId(page, 'notif-bell')).toBe('notif-bell');
     expect(await hitTestId(page, 'conn-dot')).toBe('conn-dot');
 
-    // The cluster is never the thing that shrinks: all three controls keep
+    // The cluster is never the thing that shrinks: both controls keep
     // their full size at the minimum width.
     const collapseBox = (await page.getByTestId('sidebar-collapse').boundingBox())!;
     expect(collapseBox.width).toBeGreaterThanOrEqual(26);

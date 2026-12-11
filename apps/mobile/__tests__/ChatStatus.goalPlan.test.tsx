@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderRN, findHost, queryHost, byTestId, hasText, actSync } from './testUtils/render';
+import { renderRN, findHost, byTestId, hasText, actSync } from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { openRow, openSheet } from './testUtils/status';
@@ -58,8 +58,6 @@ describe('Goal — the plan', () => {
     const r = renderRN(<Harness />);
     openSheet(r);
     expect(hasText(findHost(r.root, byTestId('status-goal-open')), '2 to follow')).toBe(true);
-    expect(queryHost(r.root, byTestId('goal-then-0'))).toBeNull();
-    open(r);
     expect(hasText(findHost(r.root, byTestId('goal-then-0')), 'Then 1: Write notes')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('goal-then-1')), 'Then 2: Tag it')).toBe(true);
   });

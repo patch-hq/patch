@@ -99,37 +99,34 @@
 
 /* Getting started: the sidebar card and the panel it opens. */
 .gs-card {
-  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--bg-elevated);
-  display: grid;
+  display: flex;
+  align-items: center;
   gap: 8px;
+  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 6px 4px 6px 10px;
+  border-radius: var(--radius);
+  font-size: var(--text-min);
+  color: var(--ink-2);
   cursor: pointer;
 }
-.gs-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: var(--text-min);
-  font-weight: 600;
+.gs-card:hover {
+  background: var(--bg-soft);
 }
-.gs-head {
-  gap: 8px;
+.gs-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gs-count {
-  display: flex;
-  align-items: center;
-  gap: 4px;
   /* "2 of 5" never splits across lines in a narrow sidebar. */
   white-space: nowrap;
   flex-shrink: 0;
-  font-weight: 400;
   color: var(--ink-3);
-  font-size: var(--text-min);
 }
 .gs-bar {
+  flex: 0 0 44px;
   height: 4px;
   border-radius: 2px;
   background: var(--line);

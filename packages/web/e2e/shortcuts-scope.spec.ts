@@ -168,6 +168,7 @@ test.describe('chat-view chords fire in a chat view', () => {
     page,
   }) => {
     await page.goto('/app/dev-harness.html?chat=chat_bus');
+    await page.getByTestId('sb-search-open').click();
     const search = page.getByTestId('chat-search');
     await expect(search).toBeVisible();
     await search.click();

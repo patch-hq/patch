@@ -1,5 +1,5 @@
 // The "About this chat" tier (spec/15 § Chat detail → Status): wake, snooze, parent chat, job and
-// provider context, each one icon on the line and one row in the sheet.
+// provider context, each one chip on the strip and one row in the sheet.
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -81,7 +81,7 @@ describe('wake', () => {
   it('no icon without a pending wake', () => {
     seed();
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-icon-wake'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-wake'))).toBeNull();
   });
 
   it('the row shows the message and a live countdown, and reads "now" once overdue', () => {
@@ -182,10 +182,10 @@ describe('snoozed', () => {
   it('is quiet when not snoozed, or once the wake time has passed (derived from the clock)', () => {
     seed();
     const none = renderRN(<Harness />);
-    expect(queryHost(none.root, byTestId('status-icon-snoozed'))).toBeNull();
+    expect(queryHost(none.root, byTestId('status-chip-snoozed'))).toBeNull();
     seed({ snoozedUntil: Date.now() - 1 });
     const past = renderRN(<Harness />);
-    expect(queryHost(past.root, byTestId('status-icon-snoozed'))).toBeNull();
+    expect(queryHost(past.root, byTestId('status-chip-snoozed'))).toBeNull();
   });
 
   it('names the wake time; Unsnooze clears it locally and on the server', () => {
@@ -224,7 +224,7 @@ describe('parent chat', () => {
   it('nothing for a chat no other chat launched', () => {
     seed();
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-icon-parent'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-parent'))).toBeNull();
   });
 
   it('names the launching chat and opens it, leaving the sheet', () => {
@@ -262,7 +262,7 @@ describe('job that created the chat', () => {
   it('nothing for a chat no job created', () => {
     seed();
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-icon-job'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-job'))).toBeNull();
   });
 
   it('names the job and opens it', async () => {
@@ -280,10 +280,9 @@ describe('job that created the chat', () => {
     seed({ jobId: 'j_bus' });
     const r = renderRN(<Harness />);
     await flush();
-    openSheet(r);
-    expect(hasText(findHost(r.root, byTestId('status-job')), 'Failed to load job: gone')).toBe(
-      true,
-    );
+    expect(
+      hasText(findHost(r.root, byTestId('status-job-error')), 'Failed to load job: gone'),
+    ).toBe(true);
   });
 });
 
@@ -307,7 +306,7 @@ describe('provider context', () => {
 
   it('one row per category in first-seen order, counting repeats, collapsed by default', () => {
     const r = renderRN(<Harness />);
-    expect(hasText(findHost(r.root, byTestId('status-icon-context')), '2')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-context')), '2')).toBe(true);
     openRow(r, 'status-context');
     const summaries = findAllHost(r.root, byTestId('provider-context-summary'));
     expect(summaries).toHaveLength(2);
@@ -324,13 +323,13 @@ describe('provider context', () => {
     useChatStore.getState()._reset();
     seed();
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-icon-context'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-context'))).toBeNull();
   });
 
   it('off hides it; full opens every row and a tap still closes one', () => {
     verbosity('off');
     const off = renderRN(<Harness />);
-    expect(queryHost(off.root, byTestId('status-icon-context'))).toBeNull();
+    expect(queryHost(off.root, byTestId('status-chip-context'))).toBeNull();
     off.unmount();
     verbosity('full');
     const full = renderRN(<Harness />);

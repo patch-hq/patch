@@ -48,6 +48,7 @@
 @import './styles/shell/menubar.css';
 
 @import './styles/features/chat/header.css';
+@import './styles/features/chat/chips.css';
 @import './styles/features/chat/timeline.css';
 @import './styles/features/chat/empty.css';
 @import './styles/features/chat/messages.css';

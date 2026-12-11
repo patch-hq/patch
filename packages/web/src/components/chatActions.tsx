@@ -13,20 +13,22 @@ import {
   Pencil,
   Power,
   Target,
+  Volume2,
   Wrench,
 } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { leaveChats } from '../lib/leaveChats.js';
+import { useReadAloud } from '../lib/readAloud.js';
 import { snoozeUntilDone } from '../lib/snoozeApply.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { isHidden, isSnoozed, type ChatRow } from '../stores/types.js';
+import { isHidden, isSnoozed, type ChatRow, type GoalPlan } from '../stores/types.js';
 import type { ContextMenuItem } from './ContextMenu.js';
 import { DeleteIcon, YinYangIcon } from './icons.js';
-import { GoalEditor, planOf, type GoalDraft } from './GoalEditor.js';
+import { GoalEditor, planOf } from './GoalEditor.js';
 import { MoveChatModal } from './MoveChatModal.js';
 import { WakeEditModal } from './WakeEditModal.js';
 
@@ -77,9 +79,25 @@ async function change(
   }
 }
 
+/** Sets or clears the chat's goal at once, putting the old one back if the host refuses. */
+export function writeGoal(row: ChatRow, goal: string | null, plan: GoalPlan = {}): void {
+  const previous = row.goal ?? null;
+  const previousPlan = planOf(row);
+  useChatStore.getState().setGoal(row.chatId, goal, plan);
+  const send =
+    Object.keys(plan).length === 0
+      ? api.setGoal(row.chatId, goal)
+      : api.setGoal(row.chatId, goal, plan);
+  void send.catch((err) => {
+    useChatStore.getState().setGoal(row.chatId, previous, previousPlan);
+    fail(goal === null ? 'clear goal' : 'set goal', err);
+  });
+}
+
 export function useChatMenu(row: ChatRow): {
   items: ContextMenuItem[];
   dialogs: JSX.Element | null;
+  editGoal: () => void;
 } {
   const [dialog, setDialog] = useState<'goal' | 'wake' | 'move' | null>(null);
   const graph = useChatStore((s) => s.branchGraphs[row.chatId]);
@@ -88,20 +106,9 @@ export function useChatMenu(row: ChatRow): {
   const { chatId } = row;
   const snoozed = isSnoozed(row);
   const ui = useUiStore.getState();
+  const readAll = useReadAloud((s) => s.readAll);
 
-  const saveGoal = (d: GoalDraft): void => {
-    const previous = row.goal ?? null;
-    const previousPlan = planOf(row);
-    useChatStore.getState().setGoal(chatId, d.goal, d.plan);
-    const send =
-      Object.keys(d.plan).length === 0
-        ? api.setGoal(chatId, d.goal)
-        : api.setGoal(chatId, d.goal, d.plan);
-    void send.catch((err) => {
-      useChatStore.getState().setGoal(chatId, previous, previousPlan);
-      fail('set goal', err);
-    });
-  };
+  const editGoal = (): void => setDialog('goal');
 
   const openThread = (): void => {
     const target = branches.some((b) => b.branchId === activeThread)
@@ -113,10 +120,14 @@ export function useChatMenu(row: ChatRow): {
   const doing: Partial<Record<ChatMenuItemId, Omit<ContextMenuItem, 'id' | 'label'>>> = {
     rename: { icon: <Pencil size={ICON} aria-hidden />, run: () => void renameChat(chatId) },
     tools: { icon: <Wrench size={ICON} aria-hidden />, run: () => ui.setToolsPanelChatId(chatId) },
-    goal: { icon: <Target size={ICON} aria-hidden />, run: () => setDialog('goal') },
+    goal: { icon: <Target size={ICON} aria-hidden />, run: editGoal },
     wake: { icon: <Clock size={ICON} aria-hidden />, run: () => setDialog('wake') },
     tasks: { icon: <ListPlus size={ICON} aria-hidden />, run: () => ui.setTaskAddChatId(chatId) },
     threads: { icon: <GitFork size={ICON} aria-hidden />, run: openThread },
+    'read-all': {
+      icon: <Volume2 size={ICON} aria-hidden />,
+      run: () => useReadAloud.getState().setReadAll(!readAll),
+    },
     zen: { icon: <YinYangIcon size={ICON} />, run: () => ui.setZenMode(true) },
     'copy-id': {
       icon: <Copy size={ICON} aria-hidden />,
@@ -178,11 +189,12 @@ export function useChatMenu(row: ChatRow): {
     disabled: row.disabled ?? false,
     noTasks: row.todos.length === 0,
     hasThreads: branches.length > 0,
+    readAll,
   }).flatMap(({ id, label }) => {
     const action = doing[id];
     return action ? [{ id, label, ...action }] : [];
   });
-  return { items, dialogs: dialogs() };
+  return { items, dialogs: dialogs(), editGoal };
 
   function dialogs(): JSX.Element | null {
     const close = (): void => setDialog(null);
@@ -190,7 +202,12 @@ export function useChatMenu(row: ChatRow): {
     if (dialog === 'wake') return <WakeEditModal chatId={chatId} onClose={close} />;
     if (dialog !== 'goal') return null;
     return (
-      <GoalEditor goal={row.goal ?? null} plan={planOf(row)} onSave={saveGoal} onClose={close} />
+      <GoalEditor
+        goal={row.goal ?? null}
+        plan={planOf(row)}
+        onSave={(d) => writeGoal(row, d.goal, d.plan)}
+        onClose={close}
+      />
     );
   }
 }

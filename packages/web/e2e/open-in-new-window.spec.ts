@@ -97,10 +97,9 @@ test.describe('sidebar — New chat in new window (split button)', () => {
 });
 
 test.describe('sidebar — Open sidebar in new window', () => {
-  test('the brand-row icon is visible and opens /app/sidebar-window in a new window', async ({
-    page,
-  }) => {
+  test('the New chat menu item opens /app/sidebar-window in a new window', async ({ page }) => {
     await page.goto(CHAT);
+    await page.getByTestId('new-chat-split-toggle').click();
     const btn = page.getByTestId('sidebar-open-window');
     await expect(btn).toBeVisible();
     const [popup] = await Promise.all([page.waitForEvent('popup'), btn.click()]);
@@ -114,6 +113,7 @@ test.describe('sidebar — Open sidebar in new window', () => {
   test('the new window opens at a sidebar width, not the opener\u2019s', async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.goto(CHAT);
+    await page.getByTestId('new-chat-split-toggle').click();
     const [popup] = await Promise.all([
       page.waitForEvent('popup'),
       page.getByTestId('sidebar-open-window').click(),

@@ -1,20 +1,13 @@
 /* The slim bar at the top of a chat tab: where it runs on the left, its tools on the right. */
 .chat-bar {
+  position: relative;
+  container: chat-bar / inline-size;
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 44px;
   padding: 0 12px 0 20px;
   border-bottom: 1px solid var(--line);
-}
-.chat-bar-where {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-min);
-  color: var(--ink-3);
 }
 .chat-bar-actions {
   display: flex;
@@ -540,11 +533,6 @@
 .group-tool.on {
   background: var(--accent-tint);
   color: var(--accent-strong);
-}
-@container group (max-width: 640px) {
-  .group-tool-label {
-    display: none;
-  }
 }
 
 /* A slim strip under the chat header (ChatRoute / NewChatRoute), never across

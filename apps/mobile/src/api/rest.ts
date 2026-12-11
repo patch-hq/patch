@@ -711,7 +711,7 @@ export const api = {
     request<{ events: Array<Record<string, unknown>>; nextFromSeq?: number }>(
       `/api/chats/${chatId}/history?branchId=${encodeURIComponent(opts.branchId)}`,
     ),
-  getChatArtifacts: (chatId: string) =>
+  getChatArtifacts: (chatId: string, archived = false) =>
     request<{
       artifacts: {
         artifactId: string;
@@ -721,7 +721,7 @@ export const api = {
         seq: number;
         updatedAt: number;
       }[];
-    }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts`),
+    }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts${archived ? '?archived=true' : ''}`),
   // spec/15 § Chat detail — Delegate tool row: the pushed read-only
   // transcript screen. A subagent is never in the chat registry (spec/02 §
   // Native subagent dispatch), so this reads its history through the PARENT.

@@ -516,8 +516,7 @@ describe('/chats/new', () => {
     fireEvent.change(composer, { target: { value: 'first message' } });
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
 
-    await waitFor(() => expect(screen.getByTestId('chat-bar-where').textContent).toContain('x'));
-    expect(screen.getByTestId('chat-head')).toContainElement(screen.getByTestId('chat-bar-where'));
+    await waitFor(() => expect(screen.getByTestId('chat-head')).toBeInTheDocument());
     expect(screen.queryByTestId('new-chat-setup')).toBeNull();
   });
 

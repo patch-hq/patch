@@ -5,12 +5,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import { GoalEditor } from '../components/GoalEditor.js';
-import { GoalBanner } from '../components/GoalBanner.js';
+import { ChatBar } from '../components/ChatBar.js';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 
-vi.mock('../api/rest.js', () => ({ api: { setGoal: vi.fn(async () => undefined) } }));
+vi.mock('../api/rest.js', () => ({
+  api: {
+    setGoal: vi.fn(async () => undefined),
+    getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+  },
+}));
 
 const emptyPlan = { then: [], remindEvery: null, checkInEvery: null };
 
@@ -90,7 +95,7 @@ describe('GoalEditor', () => {
   });
 });
 
-describe('GoalBanner — the plan', () => {
+describe('goal chip — the plan', () => {
   function row(): ChatRow {
     useChatStore.getState().hydrate([
       {
@@ -123,9 +128,9 @@ describe('GoalBanner — the plan', () => {
   }
 
   it('shows how many goals follow, and the plan and latest check-in when opened', () => {
-    render(<GoalBanner row={row()} />);
-    expect(screen.getByTestId('goal-banner')).toHaveTextContent('2 to follow');
-    fireEvent.click(screen.getByTestId('goal-pill'));
+    render(<ChatBar row={row()} />);
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('2 to follow');
+    fireEvent.click(screen.getByTestId('goal-chip'));
     expect(screen.getByTestId('goal-banner-plan')).toHaveTextContent(
       'Then: Write the notes → Tag it. Reminds every 4 turns. Checks in every 1 minute.',
     );
@@ -135,8 +140,9 @@ describe('GoalBanner — the plan', () => {
   });
 
   it('editing the plan posts it with the goal', async () => {
-    render(<GoalBanner row={row()} />);
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
+    render(<ChatBar row={row()} />);
+    fireEvent.click(screen.getByTestId('goal-chip'));
+    fireEvent.click(screen.getByTestId('goal-edit-link'));
     fireEvent.click(screen.getByTestId('goal-then-remove-1'));
     fireEvent.click(screen.getByTestId('goal-edit-save'));
     await waitFor(() =>
@@ -151,8 +157,9 @@ describe('GoalBanner — the plan', () => {
 
   it('puts the plan back, and says so, when the save fails', async () => {
     (api.setGoal as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('offline'));
-    render(<GoalBanner row={row()} />);
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
+    render(<ChatBar row={row()} />);
+    fireEvent.click(screen.getByTestId('goal-chip'));
+    fireEvent.click(screen.getByTestId('goal-edit-link'));
     fireEvent.click(screen.getByTestId('goal-then-remove-0'));
     fireEvent.click(screen.getByTestId('goal-edit-save'));
     await waitFor(() =>

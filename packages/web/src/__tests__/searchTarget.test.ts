@@ -2,8 +2,8 @@
 // for ⌘K / ⌘F. The marker is an attribute, not a route list, so these tests
 // build the DOM by hand: that IS the contract every search field opts into.
 
-import { describe, it, expect, afterEach } from 'vitest';
-import { findPageSearchInput, focusPageSearch } from '../lib/searchTarget.js';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { findPageSearchInput, focusPageSearch, runSearchChord } from '../lib/searchTarget.js';
 
 function mount(html: string): void {
   document.body.innerHTML = html;
@@ -106,5 +106,29 @@ describe('the global chat search field', () => {
     );
     expect(findPageSearchInput('k')?.id).toBe('rail-filter');
     expect(findPageSearchInput('f')?.id).toBe('rail-filter');
+  });
+});
+
+describe('runSearchChord', () => {
+  it('focuses a field on screen and opens nothing', () => {
+    mount('<main><input id="a" data-search-input /></main>');
+    const open = vi.fn();
+    expect(runSearchChord('k', open)).toBe(true);
+    expect(document.activeElement?.id).toBe('a');
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('⌘K with no field on screen opens the sidebar search', () => {
+    mount('<main></main>');
+    const open = vi.fn();
+    expect(runSearchChord('k', open)).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('⌘F with no field on screen is left to the browser', () => {
+    mount('<main></main>');
+    const open = vi.fn();
+    expect(runSearchChord('f', open)).toBe(false);
+    expect(open).not.toHaveBeenCalled();
   });
 });

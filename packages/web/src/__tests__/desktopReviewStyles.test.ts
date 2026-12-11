@@ -109,42 +109,6 @@ describe('DESKTOP-REVIEW styles', () => {
     expect(/flex-shrink:\s*0/.test(blocksMentioning('.head-action').join('\n'))).toBe(true);
   });
 
-  // The Manager row needs a visually distinct treatment (todo: "Manager needs a
-  // more distinct design to show its special status"). The special row reads as
-  // an accent-tinted card with an accent border — not a bare bold row.
-  it('the Manager (.sb-row.special) row is an accent-tinted, bordered card', () => {
-    const blocks = blocksMentioning('.sb-row.special');
-    expect(blocks.length).toBeGreaterThan(0);
-    const joined = blocks.join('\n');
-    // A visible border keyed to the accent (distinct from ordinary borderless rows).
-    expect(/border:\s*1px solid var\(--accent/.test(joined)).toBe(true);
-    // An accent-tinted background so the row stands out as special.
-    expect(/background:\s*var\(--accent/.test(joined)).toBe(true);
-  });
-
-  // The Manager identity glyph is accent-coloured so its special status reads at
-  // a glance.
-  it('the Manager identity glyph (.manager-glyph) is accent-coloured', () => {
-    const blocks = blocksMentioning('.manager-glyph');
-    expect(blocks.length).toBeGreaterThan(0);
-    expect(blocks.join('\n')).toMatch(/color:\s*var\(--accent/);
-  });
-
-  // spec/14 § Manager: the Manager row's Voice note, Call and Hands-free
-  // controls share one prominent, enlarged, accent-tinted variant — bigger
-  // than the 24px hover mic and coloured with the accent.
-  it('.mic-btn--manager-ctl enlarges + accent-tints the Manager row trio', () => {
-    const blocks = blocksMentioning('.mic-btn--manager-ctl');
-    expect(blocks.length).toBeGreaterThan(0);
-    const joined = blocks.join('\n');
-    // Taller than the base 24px mic, a plain 34px square icon button (no
-    // text label, so no content-driven width) shared by all three controls.
-    expect(/height:\s*34px/.test(joined)).toBe(true);
-    expect(/width:\s*34px/.test(joined)).toBe(true);
-    // Accent-coloured (not the base ink-3 grey).
-    expect(/color:\s*var\(--accent-strong\)/.test(joined)).toBe(true);
-  });
-
   // A narrow file-editor tab must wrap the meta strip's controls under the path
   // instead of clipping them off the right edge.
   it('file editor meta strip wraps in a narrow editor column', () => {

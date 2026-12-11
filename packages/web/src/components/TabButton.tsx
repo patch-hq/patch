@@ -7,18 +7,21 @@ import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import { chatIdOf } from '../model/select.js';
 import { current } from '../model/tab.js';
 import type { Ref, Tab } from '../model/types.js';
+import { chatWhere } from '../lib/chatWhere.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useActionGlyphs, shortcutTitle } from '../lib/shortcuts.js';
+import { isSpecialThread } from './chatActions.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
 import { CloseIcon } from './icons.js';
 import { dragSource } from './useTabDrag.js';
 
 const behaviour = (ref: Ref): KindBehaviour<Ref> => TAB_KINDS[ref.kind] as KindBehaviour<Ref>;
 
-function Label({ text }: { text: string }): JSX.Element {
+function Label({ text, hover = text }: { text: string; hover?: string }): JSX.Element {
   return (
-    <span className="pane-tab-title" title={text}>
+    <span className="pane-tab-title" title={hover}>
       {text}
     </span>
   );
@@ -41,6 +44,15 @@ function StoreTitle({ tabRef }: { tabRef: Ref }): JSX.Element {
     }),
   );
   return <Label text={text} />;
+}
+
+/** A chat's tab says in its tooltip where the chat runs. */
+function ChatTitle({ tabRef }: { tabRef: Ref & { kind: 'chat' } }): JSX.Element {
+  const row = useChatStore((s) => s.chats[tabRef.chatId]);
+  const host = usePresenceStore((s) => s.hosts[row?.hostId ?? '']?.host?.hostName ?? row?.hostId);
+  const label = behaviour(tabRef).title(tabRef, { name: () => row?.name || undefined });
+  const where = row ? chatWhere(row.folder, (host ?? '').trim(), isSpecialThread(row.chatId)) : '';
+  return <Label text={label} hover={where === '' ? label : `${label}\n${where}`} />;
 }
 
 type JobRef = Ref & { kind: 'job' | 'jobRuns' | 'jobPrompt' | 'jobSequence' };
@@ -66,6 +78,7 @@ function PadTitle({ tabRef }: { tabRef: Ref & { kind: 'pad' } }): JSX.Element {
 }
 
 function Title({ tabRef }: { tabRef: Ref }): JSX.Element {
+  if (tabRef.kind === 'chat') return <ChatTitle tabRef={tabRef} />;
   if (
     tabRef.kind === 'job' ||
     tabRef.kind === 'jobRuns' ||

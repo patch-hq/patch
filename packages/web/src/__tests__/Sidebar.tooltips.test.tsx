@@ -143,15 +143,6 @@ describe('Sidebar — tooltip copy', () => {
     expectSentenceCase(screen.getByTestId('row-call'), 'Call');
   });
 
-  // "Working — stays open and quiet until it has something to say" described
-  // the session mode instead of naming the button; it is a Hands-free session
-  // (spec/07 § Session modes), the same name mobile's own button uses.
-  it('names the Manager hands-free control "Hands-free"', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'thread_manager', name: 'manager' })]);
-    renderInRouter();
-    expectSentenceCase(screen.getByTestId('row-handsfree'), 'Hands-free');
-  });
-
   // The two folder-header archive buttons are icon-only and adjacent, so each
   // needs a name — but "Archive all in this project (including pinned and
   // snoozed)" was a parenthetical spec note, not a name.

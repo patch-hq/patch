@@ -11,21 +11,17 @@ import { renameChat, deleteChat } from './chatActions.js';
 import { bulkContextItems } from './SidebarSelection.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import type { DragEvent, JSX, MouseEvent as ReactMouseEvent } from 'react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   Pin,
-  Mic,
   Archive,
   Copy,
   Pencil,
   PackageOpen,
   RotateCcw,
-  Compass,
   Clock,
   Eye,
   EyeOff,
-  Ear,
-  Phone,
   Target,
   MailOpen,
   Check,
@@ -38,14 +34,12 @@ import {
   formatWakeAt,
   rowBack,
   snoozeStateLine,
-  SPECIAL_THREAD_IDS,
 } from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { filesFromDataTransfer } from '../lib/dropFiles.js';
 import { api, ApiError } from '../api/rest.js';
@@ -59,14 +53,7 @@ import { chatName, snooze, snoozeUntilDone } from '../lib/snoozeApply.js';
 import { chosenNow, currentChoices } from '../lib/snoozePresets.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
-import {
-  startVoiceNote,
-  sendVoiceNote,
-  promoteNoteToToggle,
-  startCall,
-  startVoiceCall,
-  endVoiceCall,
-} from '../lib/voiceController.js';
+import { VoiceNoteButton } from './sidebar/VoiceNoteButton.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
 import { useChatBadge } from './ChatStatusBadge.js';
 
@@ -95,7 +82,6 @@ function useSettledBadge(row: ChatRow): DisplayBadge {
 export const ChatRowView = memo(function ChatRowView({
   row,
   pinned,
-  special,
   archived,
   deleted,
   snoozed,
@@ -116,7 +102,6 @@ export const ChatRowView = memo(function ChatRowView({
   /** Project name shown under the title when rows are grouped by status. */
   project?: string;
   pinned?: boolean;
-  special?: boolean;
   /** Expanded archived rows are NOT greyed (spec/14 ## Greying rules). */
   archived?: boolean;
   /** Rows in the Deleted section — show a Restore action instead of archive. */
@@ -149,7 +134,6 @@ export const ChatRowView = memo(function ChatRowView({
   // sits under the Failed heading, so the row doesn't say it again.
   const statusLabel =
     serverLabel &&
-    !special &&
     !archived &&
     !deleted &&
     !(project !== undefined && serverLabel.kind === 'failed')
@@ -162,21 +146,15 @@ export const ChatRowView = memo(function ChatRowView({
   // Stable and context-free: a row must not re-render just because the location changed.
   const menu = useContextMenu();
   // Multi-select (spec/14 § Sidebar → Selecting multiple rows). Only ordinary
-  // list rows take part: special threads, and the Archived/Deleted/Automations
+  // list rows take part, not the Archived/Deleted/Automations
   // sections, aren't things you bulk-archive.
-  const selectable = !special && !archived && !deleted && !snoozed && !hidden && !automations;
-  // A working-mode session open ON THIS ROW's chat — the control then ends it.
-  const handsFreeOpen = useVoiceStore(
-    (s) => s.call !== null && s.call.chatId === row.chatId && s.call.mode === 'hands-free',
-  );
+  const selectable = !archived && !deleted && !snoozed && !hidden && !automations;
   const isSelected = useSelectionStore((s) => s.selected.includes(row.chatId));
   // spec/04 § Name: title is the AI-generated name; until it lands, the folder
   // basename, then "New chat" (never the raw ULID or first message).
   // The sidebar shows PLAIN text — strip markdown so a reply full of `**`, `|`,
   // `#` etc. doesn't render as raw syntax in the title/preview.
-  // The Manager special row always reads as a clean, capitalized "Manager"
-  // rather than the host's lowercase folder-name, so its identity is legible.
-  const title = special ? 'Manager' : stripMarkdown(deriveChatTitle(row.name));
+  const title = stripMarkdown(deriveChatTitle(row.name));
   // Updates/todo: the message-snippet preview is dropped from the main chat
   // list — ordinary rows read as the AI title alone. The snippet is only kept
   // where a row would otherwise be unidentifiable: archived rows, which have no
@@ -191,11 +169,7 @@ export const ChatRowView = memo(function ChatRowView({
   const cls = [
     'sb-row',
     pinned ? 'pinned' : '',
-    special ? 'special' : '',
-    // spec/06 § Disabled — a turned-off special thread greys out in the
-    // sidebar the same way an archived row does, so it reads as "off" at a
-    // glance rather than looking like every other live thread.
-    row.disabled && row.chatId !== SPECIAL_THREAD_IDS.manager ? 'is-thread-disabled' : '',
+    row.disabled ? 'is-thread-disabled' : '',
     // A deleted row has no `.row-tools` (its only action is the inline Restore
     // inside `.row-when`), so it opts OUT of the hover overlay that hides the
     // time under the tools — spec/14 § Row tools.
@@ -207,15 +181,6 @@ export const ChatRowView = memo(function ChatRowView({
   ]
     .filter(Boolean)
     .join(' ');
-
-  // Voice-note gesture disambiguation (spec/07 ## Voice-input modes — mode 1):
-  // a quick TAP and a press-and-HOLD share the same control but mean different
-  // things. We start a PTT note on press; on release within TAP_MS it was a tap
-  // → promote to a sustained toggle session (⏎ sends / Esc cancels). A longer
-  // hold stays PTT → release sends. A second tap while already in a toggle
-  // session sends it.
-  const TAP_MS = 250;
-  const pressAt = useRef<number | null>(null);
 
   // The row's management actions. Each is a plain no-argument function so the
   // hover tool and the right-click menu item run exactly the same code — the
@@ -528,13 +493,12 @@ export const ChatRowView = memo(function ChatRowView({
   // as the row's tooltip. That is a VALUE, not an explanation, and it is the
   // only tooltip a row gets.
   const manualSort = useUiStore((s) => s.chatSort === 'manual');
-  const reorderable =
-    (manualSort || pinned) && !special && !archived && !deleted && !snoozed && !hidden;
+  const reorderable = (manualSort || pinned) && !archived && !deleted && !snoozed && !hidden;
   const [dropOver, setDropOver] = useState(false);
   // A manually sorted or pinned row takes drops from its siblings.
   // A file dragged from the desktop onto a row attaches to that chat's draft
   // without opening it (same upload path as the composer's own drop).
-  const fileDroppable = !special && !deleted;
+  const fileDroppable = !deleted;
   const tabDrag = refDragSource(ref);
   const dragProps = {
     draggable: true,
@@ -590,20 +554,14 @@ export const ChatRowView = memo(function ChatRowView({
         onClick={handleRowClick}
         onAuxClick={clicks.onAuxClick}
         {...(selectable ? { 'aria-selected': isSelected } : {})}
-        {...(special
-          ? {}
-          : {
-              onContextMenu: (e: ReactMouseEvent) => {
-                // A right-click outside the selection is about that row alone.
-                if (!isSelected) useSelectionStore.getState().clear();
-                menu.openAt(e);
-              },
-            })}
+        onContextMenu={(e: ReactMouseEvent) => {
+          // A right-click outside the selection is about that row alone.
+          if (!isSelected) useSelectionStore.getState().clear();
+          menu.openAt(e);
+        }}
         title={title}
       >
-        {special ? (
-          <Compass className="manager-glyph" data-testid="manager-glyph" size={16} aria-hidden />
-        ) : badge === 'signin' ? (
+        {badge === 'signin' ? (
           // Waiting for sign-in carries its Sign in action on the row too
           // (spec/05 § Chat status): the badge itself goes to the sign-in,
           // so the row keeps its three-column shape.
@@ -681,12 +639,12 @@ export const ChatRowView = memo(function ChatRowView({
             {stateLine}
           </span>
         ) : null}
-        {hostLabel && !special ? (
+        {hostLabel ? (
           <span className="preview" data-testid={`row-host-${row.chatId}`}>
             {hostLabel}
           </span>
         ) : null}
-        {/* Deleted rows show a Restore action; every other non-special row shows
+        {/* Deleted rows show a Restore action; every other row shows
           the relative time that swaps to an archive button on hover
           (spec/14 ## Chat lifecycle → Manual archive). */}
         {snoozed ? (
@@ -735,7 +693,7 @@ export const ChatRowView = memo(function ChatRowView({
               <RotateCcw size={14} aria-hidden />
             </button>
           </span>
-        ) : !special ? (
+        ) : (
           <span className="row-when" data-testid={`row-when-${row.chatId}`}>
             {/* spec/14 § Sidebar §3 — a pinned row marks its state at rest
               with a small grey pin beside the time, in the slot the pin BUTTON
@@ -756,175 +714,44 @@ export const ChatRowView = memo(function ChatRowView({
               {archived ? formatArchivedAt(row.lastUpdated) : formatWhen(row.lastUpdated)}
             </span>
           </span>
-        ) : null}
+        )}
         {deleted || snoozed || hidden ? null : (
           <span className="row-tools">
-            {/* Archive (spec/14 ## Chat lifecycle → Manual archive). Grouped with
-            the other row actions top-right; special threads can't be archived. */}
-            {special ? null : (
-              <button
-                type="button"
-                className="pin-btn archive-btn"
-                data-testid={`archive-btn-${row.chatId}`}
-                onClick={handleArchive}
-                title={archived ? 'Unarchive' : 'Archive'}
-                aria-label={archived ? 'Unarchive chat' : 'Archive chat'}
-              >
-                {archived ? (
-                  <PackageOpen size={14} aria-hidden />
-                ) : (
-                  <Archive size={14} aria-hidden />
-                )}
-              </button>
-            )}
-            {/* E4: pin/unpin toggle. Special threads have fixed slots and can't be
-            pinned (spec/04 § Pinning), so the control is hidden for them. */}
-            {special ? null : (
-              <button
-                type="button"
-                className={`pin-btn ${row.pinned ? 'is-pinned' : ''}`}
-                data-testid={`pin-btn-${row.chatId}`}
-                onClick={handlePin}
-                title={row.pinned ? 'Unpin' : 'Pin'}
-                aria-label={row.pinned ? 'Unpin chat' : 'Pin chat'}
-                aria-pressed={row.pinned}
-              >
-                <Pin size={14} aria-hidden />
-              </button>
-            )}
-            {/* spec/06 ## Voice-note shortcuts on every chat row: press-and-hold
-            the mic to open the voice-note overlay targeted at THIS row's chat
-            (without opening it); release sends. A bare click must not navigate
-            into the chat. */}
             <button
               type="button"
-              // On the Manager row this sits in a trio with Call and Hands-free
-              // (spec/14 § Manager) — same accent-tinted, always-visible size as
-              // those two, rather than the small grey hover-tool ordinary rows use.
-              className={`mic-btn${special ? ' mic-btn--manager-ctl' : ''}`}
-              title="Voice note"
-              aria-label="voice note"
-              data-testid={`row-mic-${row.chatId}`}
-              onMouseDown={(e) => {
-                // Left button only: a right-click on the mic is a request for the
-                // row's context menu, and starting a recording from it would be a
-                // hidden side effect of opening a menu.
-                if (e.button !== 0) return;
-                e.preventDefault();
-                e.stopPropagation();
-                const note = useVoiceStore.getState().note;
-                // Second tap while already in a sustained toggle session → send.
-                if (note && note.chatId === row.chatId && note.gesture === 'toggle') {
-                  sendVoiceNote();
-                  pressAt.current = null;
-                  return;
-                }
-                pressAt.current = Date.now();
-                void startVoiceNote(row.chatId, 'ptt');
-              }}
-              onMouseUp={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const started = pressAt.current;
-                pressAt.current = null;
-                if (started === null) return; // release of the send-tap above
-                const note = useVoiceStore.getState().note;
-                if (!note || note.gesture !== 'ptt') return;
-                if (Date.now() - started < TAP_MS) {
-                  // Tap, not hold → enter persistent Superwhisper-style toggle mode.
-                  promoteNoteToToggle();
-                } else {
-                  sendVoiceNote();
-                }
-              }}
-              onMouseLeave={() => {
-                // Pointer left while holding: commit the PTT note (it was a hold,
-                // not a tap). A toggle session is unaffected — it persists.
-                const started = pressAt.current;
-                if (started === null) return;
-                pressAt.current = null;
-                const note = useVoiceStore.getState().note;
-                if (note && note.gesture === 'ptt' && Date.now() - started >= TAP_MS) {
-                  sendVoiceNote();
-                } else if (note && note.gesture === 'ptt') {
-                  // Left before the tap threshold elapsed — treat as a tap.
-                  promoteNoteToToggle();
-                }
-              }}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
+              className="pin-btn archive-btn"
+              data-testid={`archive-btn-${row.chatId}`}
+              onClick={handleArchive}
+              title={archived ? 'Unarchive' : 'Archive'}
+              aria-label={archived ? 'Unarchive chat' : 'Archive chat'}
             >
-              <Mic size={14} aria-hidden />
+              {archived ? <PackageOpen size={14} aria-hidden /> : <Archive size={14} aria-hidden />}
             </button>
-            {/* Call — a live voice call with the Manager (spec/07 § Session modes,
-              mode 'call'). Same control, icon and behaviour as the composer's own
-              Call button (Composer.tsx `call-btn`, spec/14 § Composer): it opens
-              the session; ending it is the open session's own control (VoiceBar),
-              not a toggle here. Manager-only — ordinary rows reach calls by
-              opening the chat. */}
-            {special ? (
-              <button
-                type="button"
-                className="mic-btn mic-btn--manager-ctl"
-                title="Call"
-                aria-label="call"
-                data-testid="row-call"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  void startCall(row.chatId);
-                }}
-              >
-                <Phone size={14} aria-hidden />
-              </button>
-            ) : null}
-            {/* Hands-free — the same sustained session as Call, opened in
-              continuous mode (spec/07 § Session modes, mode 'hands-free'). It sits
-              open for hours while the user is plastering a wall or driving, and
-              only speaks when the Manager decides something is worth the
-              interruption. Clicking it while one is open ends it, so a single
-              control both starts and stops. */}
-            {special ? (
-              <button
-                type="button"
-                className={`mic-btn mic-btn--manager-ctl${handsFreeOpen ? ' active' : ''}`}
-                title={handsFreeOpen ? 'End hands-free session' : 'Hands-free'}
-                aria-label={handsFreeOpen ? 'end hands-free session' : 'start hands-free session'}
-                data-testid="row-handsfree"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (handsFreeOpen) {
-                    endVoiceCall();
-                    return;
-                  }
-                  void startVoiceCall(row.chatId, 'hands-free');
-                }}
-              >
-                <Ear size={14} aria-hidden />
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className={`pin-btn ${row.pinned ? 'is-pinned' : ''}`}
+              data-testid={`pin-btn-${row.chatId}`}
+              onClick={handlePin}
+              title={row.pinned ? 'Unpin' : 'Pin'}
+              aria-label={row.pinned ? 'Unpin chat' : 'Pin chat'}
+              aria-pressed={row.pinned}
+            >
+              <Pin size={14} aria-hidden />
+            </button>
+            <VoiceNoteButton chatId={row.chatId} />
           </span>
         )}
       </a>
-      {/* spec/14 § Row context menu. Portalled to the body, so it is drawn
-          outside the row's clipped, scrolling ancestors — and rendered as the
-          row's SIBLING, not its child: a portal still bubbles its events
-          through the REACT tree, so a menu item inside the <a> would reach
-          the row's own click handler and navigate into the chat. Special
-          threads get no menu at all — none of its actions applies to them, so
-          the browser keeps its own. */}
-      {special ? null : (
-        <ContextMenu
-          anchor={menu.anchor}
-          items={menu.anchor === null ? [] : contextItems()}
-          onClose={menu.close}
-          label="Chat actions"
-          testId={`chat-context-menu-${row.chatId}`}
-        />
-      )}
+      {/* Rendered as the row's sibling, not its child: a portal still bubbles
+          its events through the React tree, so a menu item inside the <a>
+          would reach the row's click handler and navigate into the chat. */}
+      <ContextMenu
+        anchor={menu.anchor}
+        items={menu.anchor === null ? [] : contextItems()}
+        onClose={menu.close}
+        label="Chat actions"
+        testId={`chat-context-menu-${row.chatId}`}
+      />
     </>
   );
 });
