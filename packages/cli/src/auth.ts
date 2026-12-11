@@ -10,17 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { generateUserKeypair, loadUserIdentity, type UserKeypair } from '@patch/auth';
-import {
-  configHomeDir,
-  credentialFilePath,
-  identityFilePath,
-  type ResolvedConfig,
-} from './config.js';
-
-export interface CliIdentity {
-  keypair: UserKeypair;
-  credential: string | null;
-}
+import { configHomeDir, credentialFilePath, identityFilePath } from './config.js';
 
 export class MissingIdentityError extends Error {
   constructor() {
@@ -145,17 +135,4 @@ export function bearerToken(): string {
     }
   }
   return raw;
-}
-
-/** Convenience: pull identity + credential together. */
-export function loadCliIdentity(): CliIdentity {
-  return {
-    keypair: readIdentity(),
-    credential: existsSync(credentialFilePath()) ? readCredential() : null,
-  };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function _typeAnchor(_cfg: ResolvedConfig): void {
-  // keep the ResolvedConfig import edge so consumers see the type re-exported.
 }
