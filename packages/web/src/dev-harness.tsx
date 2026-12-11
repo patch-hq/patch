@@ -3754,6 +3754,23 @@ const fileStubParam = params.get('fileStub');
 // views can be exercised at scale in a real browser.
 const chatsParam = Number(new URLSearchParams(window.location.search).get('chats') ?? 0);
 if (chatsParam > 0) installChatQueryStub(chatsParam);
+else if (params.get('counts') !== 'route') {
+  // An account with no lifecycle chats. `&counts=route` leaves the counts to the
+  // spec's own `page.route`, for the specs about the counts themselves.
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url, window.location.origin).pathname !== '/api/chats/counts') {
+      return prevFetch(input, init);
+    }
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({ hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 }),
+        { headers: { 'content-type': 'application/json' } },
+      ),
+    );
+  }) as typeof window.fetch;
+}
 // A spec says what the server's `chats.moved` hint says.
 (window as unknown as { __chatsMoved: () => void }).__chatsMoved = announceChatsMoved;
 // The harness is its own server for read marks: reading moves a chat's mark to its newest message.

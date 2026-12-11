@@ -9,7 +9,7 @@ import { chordLabel } from './support/keyboard.js';
 // real browser can prove the tooltip attribute is what a user actually gets
 // on hover/focus — jsdom sees the attribute too, but can't tell an attribute
 // from a rendered label the way `toBeVisible`/computed-style checks here can.
-const HARNESS = '/app/dev-harness.html?chat=chat_bus';
+const HARNESS = '/app/dev-harness.html?chat=chat_bus&counts=route';
 
 const COUNTS = { hidden: 5, archived: 12, snoozed: 3, deleted: 1, automations: 7 } as const;
 
