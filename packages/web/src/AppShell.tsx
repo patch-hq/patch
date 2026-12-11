@@ -20,7 +20,7 @@ import {
 } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
-import { loadSnoozedChats } from './lib/snoozedRows.js';
+import { loadSnoozedChats } from './lib/queryRows.js';
 import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
 import { resumeOutbox } from './lib/outbox.js';
 import { MiniSidebar } from './components/MiniSidebar.js';
@@ -152,7 +152,6 @@ export function AppShell(): JSX.Element {
   const sidebarMini = useUiStore((s) => s.sidebarMini);
   const setSidebarWidth = useUiStore((s) => s.setSidebarWidth);
   const resetSidebarWidth = useUiStore((s) => s.resetSidebarWidth);
-  const setArchivedOpen = useUiStore((s) => s.setArchivedOpen);
   const setCheatSheetOpen = useUiStore((s) => s.setCheatSheetOpen);
   // Optional component downloads and agent CLI installs on any host show in the bell (spec/09).
   useEffect(() => startComponentTaskSync(), []);
@@ -605,10 +604,7 @@ export function AppShell(): JSX.Element {
         const ui = useUiStore.getState();
         ui.setZenMode(!ui.zenMode);
       },
-      onToggleArchived: () => {
-        const cur = useUiStore.getState().archivedOpen;
-        setArchivedOpen(!cur);
-      },
+      onToggleArchived: () => toggleRef({ kind: 'lifecycle', section: 'archived' }),
       onPrevChat: () => {
         if (!useUiStore.getState().zenMode) navigateChat(-1);
       },

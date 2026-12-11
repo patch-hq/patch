@@ -103,11 +103,12 @@ test.describe('Sidebar section counts, icon row', () => {
     );
   });
 
-  test('the count refreshes when a chat is archived, without a reload', async ({ page }) => {
+  test('the count refreshes when the server says chats moved, without a reload', async ({
+    page,
+  }) => {
     // Freshness is the point: a total fetched once at boot is wrong the moment
-    // the user archives anything, and a stale tooltip is worse than none because it
-    // is confidently wrong. The refetch is driven off the chat store, so it
-    // covers both the optimistic local update and the server's WS echo.
+    // anything is archived, and a stale tooltip is worse than none because it
+    // is confidently wrong. The refetch is driven by the server's `chats.moved`.
     let served = 0;
     await page.route('**/api/chats/counts', (route) => {
       served += 1;
@@ -129,17 +130,8 @@ test.describe('Sidebar section counts, icon row', () => {
       `Archived · 12 (${chordLabel('A', { shift: true })})`,
     );
 
-    // Archive a chat the way the app does — through the store, which is where
-    // every archive path (menu action, hotkey, WS echo) lands.
-    await page.evaluate(() => {
-      const w = window as unknown as {
-        __store?: {
-          getState: () => { patchRow: (id: string, patch: { status: 'archived' }) => void };
-        };
-      };
-      if (w.__store === undefined) throw new Error('harness store handle missing');
-      w.__store.getState().patchRow('chat_bus', { status: 'archived' });
-    });
+    // The server says chats moved, whichever surface moved them.
+    await page.evaluate(() => (window as unknown as { __chatsMoved: () => void }).__chatsMoved());
 
     await expect(page.getByTestId('archived-toggle')).toHaveAttribute(
       'title',
@@ -162,9 +154,9 @@ test.describe('Sidebar section counts, icon row', () => {
         expectedTitle(id, null),
       );
     }
-    // The row itself is untouched and still opens.
+    // The row itself is untouched and still opens its view.
     await page.getByTestId('archived-toggle').click();
-    await expect(page.getByTestId('archived-section')).toBeAttached();
+    await expect(page.getByTestId('lifecycle-route-archived')).toBeVisible();
   });
 
   test('a malformed body is treated as no answer, not as zero', async ({ page }) => {

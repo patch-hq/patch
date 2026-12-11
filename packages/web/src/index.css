@@ -62,6 +62,7 @@
 
 @import './styles/features/usage.css';
 @import './styles/features/snooze.css';
+@import './styles/features/lifecycle-views.css';
 @import './styles/features/side-panels.css';
 @import './styles/features/attention.css';
 @import './styles/features/voice.css';

@@ -506,11 +506,15 @@ What the index holds for these, server-owned, never sent by a host, carried acro
 
 The sections a surface can fold away — archived, snoozed, hidden, deleted and automations — are served as bare totals, one small response with no chat rows (`GET /api/chats/counts`). Each is the `limit: 0` total of that section's own query, so the number beside a collapsed section is always what opening it lists. A surface loads it on cold start and refreshes it whenever a chat changes lifecycle state.
 
+### Section change hints
+
+The registry notices every write that moves a chat into or out of Hidden, Archived, Snoozed, Deleted or a job's chats, whichever way it came (an action here or on another surface, a host report, a snooze), and sends one `chats.moved {count}` to every surface per tick, `count` being the chats that moved. A new plain active chat, or one that changes in any other way, is not a move. A snooze that lapses by the clock is not a write and sends nothing. A surface refetches what it has open: its lists and its counts.
+
 ### Bulk actions
 
 `archive`, `unarchive`, `delete` and `restore` act on many chats at once (`POST /api/chats/bulk`). The target is chats by id, or a query: every chat it selects except the ones the user deselected (`except`). A query target carries `expectedTotal`, the count the user was shown, and the server acts only if the query still matches exactly that many; otherwise it refuses with `409 {error: 'total_changed', total}` and the surface asks again with the new count. Nothing is acted on that the user did not see.
 
-Each chat goes through the same action its single-chat route runs, so it is refused for the same reasons: a reserved special thread cannot be archived or deleted, an unknown chat is unknown, and a chat the action has nothing to do for (archiving an archived chat) is skipped. The answer is `{done, skipped: [{chatId, reason}]}`. Deleting stops the chat first; archiving stops it if it is running. One `chats.changed {action, count}` goes to every surface when the action is done, in place of a state frame per chat, and a surface refetches the lists it has open.
+Each chat goes through the same action its single-chat route runs, so it is refused for the same reasons: a reserved special thread cannot be archived or deleted, an unknown chat is unknown, and a chat the action has nothing to do for (archiving an archived chat) is skipped. The answer is `{done, skipped: [{chatId, reason}]}`. Deleting stops the chat first; archiving stops it if it is running. The action is `archive`, `unarchive`, `delete`, `restore`, `hide` or `show`; hide and show take the same refusals as `POST /api/chats/:id/hide` (only an active chat is hidden, never a reserved special thread). Surfaces learn what moved from the section change hint below, not from the bulk answer.
 
 ## Search
 

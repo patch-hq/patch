@@ -99,16 +99,12 @@ describe('putting the open chat away moves on', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setArchivedOpen(false);
-    useUiStore.getState().setDeletedOpen(false);
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.setState({ forgottenFolders: [], errors: [], snoozeSheet: null });
     useUiStore.getState().setSearchQuery('');
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });
     vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
     vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
     seedThree();
   });
 

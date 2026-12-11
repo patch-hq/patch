@@ -67,14 +67,8 @@ test.describe('sidebar row edges', () => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
 
-    // 5 of the 6 selectors render in this seed (`.sb .empty-hint` needs an
-    // open, empty lifecycle view).
+    // 5 of the 6 selectors render in this seed (`.sb .empty-hint` needs an empty list).
     expectOneColumn(await edges(page, ROW_SELECTORS), 5);
-
-    // An open lifecycle view replaces the chat list; its rows keep the column.
-    await page.getByTestId('archived-toggle').click();
-    await expect(page.getByTestId('archived-section')).toBeVisible();
-    expectOneColumn(await edges(page, ['.sb-row', '.sb-top-row', '.nav-tabs', '.new-chat-row']), 3);
   });
 
   test('the edges hold once the scroll band grows a scrollbar', async ({ page }) => {

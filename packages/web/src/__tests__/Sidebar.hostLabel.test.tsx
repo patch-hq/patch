@@ -14,7 +14,6 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useBatchStore } from '../stores/batchStore.js';
-import { api } from '../api/rest.js';
 import { reportHost } from './presenceHelpers.js';
 import type { ChatRow } from '../stores/types.js';
 
@@ -63,8 +62,6 @@ describe('Sidebar host label on ambiguous titles', () => {
     useUiStore.getState().setAttentionOnly(false);
     reportHost('d1', { hostName: 'Hetzner' });
     reportHost('d2', { hostName: 'Mac' });
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
   });
   afterEach(() => {
     cleanup();

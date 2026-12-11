@@ -729,27 +729,6 @@ interface UiState {
   snoozeSheet: SnoozeSheetTarget | null;
   openSnoozeSheet(target: SnoozeSheetTarget): void;
   closeSnoozeSheet(): void;
-  /** Hidden section expanded? Collapsed by default (spec/04 § Hidden). */
-  hiddenOpen: boolean;
-  archivedOpen: boolean;
-  /** Deleted (soft-delete) section expanded? Collapsed by default (spec/14). */
-  deletedOpen: boolean;
-  /** Snoozed section expanded? Collapsed by default (spec/04 § Snooze). */
-  snoozedOpen: boolean;
-  /** Automations section expanded? Collapsed by default (spec/14 § Sidebar). */
-  automationsOpen: boolean;
-  /**
-   * Bumped once per near-bottom scroll of a lifecycle list's scroll region —
-   * the sidebar's shared `.sb-lifecycle` band (every open cold-storage panel)
-   * or `/lifecycle/:kind`'s `.lifecycle-route` (spec/14 § Sidebar item 6:
-   * "load a limited number... then load more on scroll"). A plain counter
-   * rather than a per-section flag: several panels can be open in the same
-   * shared band at once, and it's simpler for every open section's own
-   * pagination hook to just re-check itself on any bump than to work out
-   * which one the user was actually looking at.
-   */
-  lifecycleScrollTick: number;
-  bumpLifecycleScrollTick(): void;
   /**
    * Jobs view's expired one-off section expanded? Collapsed by default
    * (spec/14 § Jobs view) — retired jobs are kept for their history and would
@@ -932,11 +911,6 @@ interface UiState {
   forgottenFolders: string[];
   /** Projects collapsed in the sidebar's Folders list, by full path (§4). */
   collapsedFolders: string[];
-  setHiddenOpen(v: boolean): void;
-  setArchivedOpen(v: boolean): void;
-  setDeletedOpen(v: boolean): void;
-  setSnoozedOpen(v: boolean): void;
-  setAutomationsOpen(v: boolean): void;
   setExpiredJobsOpen(v: boolean): void;
   setArchivedJobsOpen(v: boolean): void;
   setJobsSort(v: JobSort): void;
@@ -1058,26 +1032,7 @@ interface UiState {
 let pendingConfirmResolve: ((result: boolean) => void) | null = null;
 let pendingPromptResolve: ((value: string | null) => void) | null = null;
 
-/**
- * The sidebar's lifecycle icons (Hidden, Archived, Snoozed, Deleted,
- * Automations) are one-at-a-time toggles: opening one closes the others.
- */
-const NO_LIFECYCLE_OPEN = {
-  hiddenOpen: false,
-  archivedOpen: false,
-  snoozedOpen: false,
-  deletedOpen: false,
-  automationsOpen: false,
-};
-
 export const useUiStore = create<UiState>((set, get) => ({
-  hiddenOpen: false,
-  archivedOpen: false,
-  deletedOpen: false,
-  snoozedOpen: false,
-  automationsOpen: false,
-  lifecycleScrollTick: 0,
-  bumpLifecycleScrollTick: () => set({ lifecycleScrollTick: get().lifecycleScrollTick + 1 }),
   expiredJobsOpen: false,
   archivedJobsOpen: false,
   jobsSort: DEFAULT_JOB_SORT,
@@ -1132,21 +1087,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   errors: [],
   confirmDialog: null,
   promptDialog: null,
-  setArchivedOpen(v) {
-    set(v ? { ...NO_LIFECYCLE_OPEN, archivedOpen: true } : { archivedOpen: false });
-  },
-  setDeletedOpen(v) {
-    set(v ? { ...NO_LIFECYCLE_OPEN, deletedOpen: true } : { deletedOpen: false });
-  },
-  setSnoozedOpen(v) {
-    set(v ? { ...NO_LIFECYCLE_OPEN, snoozedOpen: true } : { snoozedOpen: false });
-  },
-  setHiddenOpen(v) {
-    set(v ? { ...NO_LIFECYCLE_OPEN, hiddenOpen: true } : { hiddenOpen: false });
-  },
-  setAutomationsOpen(v) {
-    set(v ? { ...NO_LIFECYCLE_OPEN, automationsOpen: true } : { automationsOpen: false });
-  },
   setExpiredJobsOpen(v) {
     set({ expiredJobsOpen: v });
   },

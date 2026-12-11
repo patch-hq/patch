@@ -1,115 +1,94 @@
-// LifecycleRoute: one of the sidebar's cold-storage sections (Hidden / Archived /
-// Snoozed / Deleted / Automations) in the main panel, with its room rather than
-// the sidebar's capped, scrolling band (spec/14 § Sidebar → Scroll regions).
-//
-// Reuses the exact section components the sidebar renders inline: same
-// fetch-on-mount, same rows, same actions, so there is one implementation of
-// "what an Archived row looks like".
-
-import type { JSX } from 'react';
-import { useMemo, useState } from 'react';
-import { useChatStore } from '../stores/chatStore.js';
-import { useUiStore } from '../stores/uiStore.js';
-import { ChatSearchResults } from '../components/ChatSearch.js';
-import { searchableQuery } from '../lib/chatSearch.js';
-import { groupChats } from '../lib/chatGroups.js';
-import { isNearScrollBottom } from '../lib/scrollPaging.js';
+// /lifecycle/:kind — Hidden, Archived, Snoozed, Deleted or Automations as a
+// view of the chat query (spec/14 § Lifecycle views): search, filters and sort
+// in the toolbar, the server's pages under group headings, bulk actions where
+// the section has them. What each view offers is the table in `@patch/wire`.
+import { useEffect, useRef, useState, type JSX } from 'react';
 import {
-  HiddenSection,
-  ArchivedSection,
-  SnoozedSection,
-  DeletedSection,
-  AutomationsSection,
-} from '../components/Sidebar.js';
+  SECTION_VIEWS,
+  isViewKind,
+  sortOfView,
+  viewQuery,
+  type ChatQuery,
+  type ViewKind,
+} from '@patch/wire';
+import { BulkBar } from '../components/chat-query/BulkBar.js';
+import { QueryList } from '../components/chat-query/QueryList.js';
+import { QueryToolbar } from '../components/chat-query/QueryToolbar.js';
+import { NO_SELECTION, toggle, type Selection } from '../lib/chatQuerySelection.js';
+import { isNearScrollBottom } from '../lib/scrollPaging.js';
+import { useChatQuery } from '../lib/useChatQuery.js';
 
-const LABELS = {
-  hidden: 'Hidden',
-  archived: 'Archived',
-  snoozed: 'Snoozed',
-  deleted: 'Deleted',
-  automations: 'Automations',
-} as const;
-
-type Kind = keyof typeof LABELS;
-
-// Sections the chat search can place a hit in; Deleted and Automations are not
-// among them, so those pages carry no search field.
-const SEARCHABLE = ['hidden', 'archived', 'snoozed'] as const;
-
-function isKind(v: string | undefined): v is Kind {
-  return v !== undefined && v in LABELS;
-}
-
-export function LifecycleRoute({ section: kind }: { section: string }): JSX.Element {
-  const chats = useChatStore((s) => s.chats);
-  const folderRoster = useChatStore((s) => s.folderRoster);
-  const sectionCount = useChatStore((s) =>
-    s.sectionCounts && isKind(kind) ? s.sectionCounts[kind] : null,
-  );
-  const bumpLifecycleScrollTick = useUiStore((s) => s.bumpLifecycleScrollTick);
-  const [query, setQuery] = useState('');
-  const grouped = useMemo(
-    () => groupChats(Object.values(chats), folderRoster),
-    [chats, folderRoster],
-  );
-
-  if (!isKind(kind)) {
+export function LifecycleRoute({ section }: { section: string }): JSX.Element {
+  if (!isViewKind(section)) {
     return (
       <div className="route-error" data-testid="lifecycle-route-error">
-        Unknown section: {kind}
+        Unknown section: {section}
       </div>
     );
   }
+  return <LifecycleView key={section} kind={section} />;
+}
 
-  const searchSection = (SEARCHABLE as readonly string[]).includes(kind)
-    ? (kind as (typeof SEARCHABLE)[number])
-    : null;
-  const searched = searchSection === null ? null : searchableQuery(query);
+function LifecycleView({ kind }: { kind: ViewKind }): JSX.Element {
+  const view = SECTION_VIEWS[kind];
+  const [chosen, setChosen] = useState<ChatQuery>({ section: view.section });
+  const [selection, setSelection] = useState<Selection>(NO_SELECTION);
+  const state = useChatQuery(viewQuery(kind, chosen));
+  const host = useRef<HTMLElement | null>(null);
+
+  // What was selected was selected under another query.
+  useEffect(() => setSelection(NO_SELECTION), [state.query]);
+  // A page that does not reach the bottom of the window would never be scrolled for the next.
+  useEffect(() => {
+    if (host.current && isNearScrollBottom(host.current) && state.hasMore) state.loadMore();
+  }, [state]);
 
   return (
     <main
       className="lifecycle-route"
       data-testid="lifecycle-route"
       data-scroll-host
+      ref={host}
       onScroll={(e) => {
-        if (isNearScrollBottom(e.currentTarget)) bumpLifecycleScrollTick();
+        if (isNearScrollBottom(e.currentTarget) && state.hasMore) state.loadMore();
       }}
     >
       <header className="route-head">
         <div className="route-head-title">
-          <h1 className="display">{LABELS[kind]}</h1>
+          <h1 className="display">{view.title}</h1>
         </div>
-        {searchSection !== null && (
-          <input
-            type="search"
-            className="jobs-search"
-            data-testid="lifecycle-search"
-            data-search-input
-            placeholder={`Search ${LABELS[kind].toLowerCase()} chats`}
-            aria-label={`Search ${LABELS[kind].toLowerCase()} chats`}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+      </header>
+      <div className="lifecycle-route-body" data-testid={`lifecycle-route-${kind}`}>
+        <QueryToolbar kind={kind} query={chosen} total={state.total} onChange={setChosen} />
+        {view.bulk.length > 0 ? (
+          <BulkBar
+            query={state.query}
+            actions={view.bulk}
+            total={state.total}
+            selection={selection}
+            onChange={setSelection}
+          />
+        ) : null}
+        {state.error !== null ? (
+          <div className="empty-hint" data-testid="lifecycle-load-error">
+            Failed to load {view.title.toLowerCase()} chats: {state.error}
+          </div>
+        ) : null}
+        {state.total === 0 && !state.loading ? (
+          <div className="empty-hint" data-testid="lifecycle-route-empty">
+            No {view.title.toLowerCase()} chats
+          </div>
+        ) : (
+          <QueryList
+            kind={kind}
+            rows={state.rows}
+            by={sortOfView(kind, state.query).by}
+            selection={selection}
+            selectable={view.bulk.length > 0}
+            onToggle={(id) => setSelection((s) => toggle(s, id))}
           />
         )}
-      </header>
-      {searched !== null && searchSection !== null ? (
-        <div className="lifecycle-route-body" data-testid="lifecycle-search-results">
-          <ChatSearchResults query={searched} section={searchSection} />
-        </div>
-      ) : (
-        <div className="lifecycle-route-body" data-testid={`lifecycle-route-${kind}`}>
-          {sectionCount === 0 && (
-            <div className="empty-hint" data-testid="lifecycle-route-empty">
-              No {LABELS[kind].toLowerCase()} chats
-            </div>
-          )}
-          {kind === 'hidden' && <HiddenSection hidden={grouped.hidden} />}
-          {kind === 'archived' && <ArchivedSection archived={grouped.archived} />}
-          {kind === 'snoozed' && <SnoozedSection snoozed={grouped.snoozed} />}
-          {kind === 'deleted' && <DeletedSection deleted={grouped.deleted} />}
-          {kind === 'automations' && <AutomationsSection automations={grouped.automations} />}
-        </div>
-      )}
+      </div>
     </main>
   );
 }

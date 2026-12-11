@@ -46,7 +46,7 @@ import type { DraftAttachmentStore } from './draft-attachments.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { unknownChatReply } from './unknown-chat.js';
 import { isArchived, readArchived, setArchived } from './artifact-archive.js';
-import { archiveChat, deleteChat, restoreChat, type Refusal } from './chat-lifecycle.js';
+import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from './chat-lifecycle.js';
 import { authed } from './http/authed.js';
 
 /**
@@ -2224,25 +2224,12 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const chat = deps.chatRegistry.get(req.params.id);
-      if (!chat) {
-        return sendUnknownChat(reply, req.params.id);
+      const refusal = hideChat(deps, auth.surfaceId, req.params.id, parsed.data.hidden);
+      if (refusal?.reason === 'unknown_chat') return sendUnknownChat(reply, req.params.id);
+      if (refusal?.reason === 'reserved_special_thread') {
+        return reply.code(403).send({ error: refusal.message });
       }
-      if (parsed.data.hidden && chat.status !== 'active') {
-        return reply
-          .code(409)
-          .send({ error: `only an active chat can be hidden (this one is ${chat.status})` });
-      }
-      if (parsed.data.hidden && isReservedSpecialThread(req.params.id)) {
-        return reply
-          .code(403)
-          .send({ error: `special threads cannot be hidden: ${req.params.id}` });
-      }
-      deps.hostLink.send(auth.surfaceId, {
-        type: 'chat.hide_request',
-        chatId: req.params.id,
-        hidden: parsed.data.hidden,
-      });
+      if (refusal) return reply.code(409).send({ error: refusal.message });
       return reply.code(200).send({ ok: true });
     }),
   );

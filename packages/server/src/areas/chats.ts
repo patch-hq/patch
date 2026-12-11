@@ -55,8 +55,8 @@ export function buildChatsArea(
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
-    broadcast: (event) => void hub.sendToAll(event),
   });
+  chatRegistry.onSectionsMoved((count) => void hub.sendToAll({ type: 'chats.moved', count }));
   registerChatSearchRoutes(app, {
     logger: log.child({ component: 'chat-search-routes' }),
     registry,

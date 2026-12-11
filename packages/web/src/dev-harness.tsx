@@ -92,6 +92,8 @@ import { useShortcuts, isChatViewPath, type ShortcutHandlers } from './lib/short
 import { composerHotkeyDown, composerHotkeyUp } from './lib/composerMic.js';
 import { useShiftClickGuard } from './lib/shiftClickGuard.js';
 import { useResponsiveShell } from './lib/responsiveShell.js';
+import { installChatQueryStub } from './dev-harness-chats.js';
+import { announceChatsMoved } from './lib/chatsMoved.js';
 import { useSectionCounts } from './lib/sectionCounts.js';
 import { useDocumentTitleSync } from './lib/documentTitle.js';
 import { installDevErrorQueue } from './lib/devErrorQueue.js';
@@ -3749,9 +3751,12 @@ const editorParam = params.get('editor');
 // test actually came to look at (the composer, a transcript link) — the
 // skill-autocomplete specs need the file real, not the tab open.
 const fileStubParam = params.get('fileStub');
-// `?archive=N` — answer the paged archived listing with N synthetic chats, so
-// the windowed Archived view can be exercised at scale in a real browser.
-const archiveSize = Number(new URLSearchParams(window.location.search).get('archive') ?? 0);
+// `?chats=N` — N archived chats answered through the chat query, so the lifecycle
+// views can be exercised at scale in a real browser.
+const chatsParam = Number(new URLSearchParams(window.location.search).get('chats') ?? 0);
+if (chatsParam > 0) installChatQueryStub(chatsParam);
+// A spec says what the server's `chats.moved` hint says.
+(window as unknown as { __chatsMoved: () => void }).__chatsMoved = announceChatsMoved;
 // Scheduled-job ticks for the job tick bar (`job-tick-bar.spec.ts`): only
 // `chat_job_ticks` has a job; every other chat has none.
 {
@@ -3822,41 +3827,6 @@ if (new URLSearchParams(window.location.search).get('route') === '/waiting') {
     };
     return Promise.resolve(
       new Response(JSON.stringify({ jobs: [job] }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-  }) as typeof window.fetch;
-}
-
-if (archiveSize > 0) {
-  const prevFetch = window.fetch.bind(window);
-  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (!url.includes('/api/chats?archived=only')) return prevFetch(input, init);
-    const q = new URL(url, window.location.origin).searchParams;
-    const limit = Number(q.get('limit') ?? 30);
-    // The cursor is opaque to the client; this stub encodes its position as a number.
-    const offset = Number(q.get('cursor') ?? 0);
-    const end = Math.min(offset + limit, archiveSize);
-    const chats = Array.from({ length: end - offset }, (_, k) => ({
-      chatId: `arch-${offset + k}`,
-      name: `Archived chat ${offset + k}`,
-      preview: null,
-      folder: '~/proj',
-      chatStatus: { state: 'idle', since: 0 },
-      status: 'archived',
-      pinned: false,
-      pinnedAt: null,
-      lastUpdated: Date.now() - (offset + k) * 3_600_000,
-      hostId: 'h1',
-      permissionMode: 'default',
-      jobId: null,
-      statusSummary: null,
-      statusKind: null,
-    }));
-    return Promise.resolve(
-      new Response(JSON.stringify({ chats, nextCursor: end < archiveSize ? String(end) : null }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),

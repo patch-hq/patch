@@ -407,6 +407,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'notifications.changed': { type: 'notifications.changed', unread: 2 },
   'chats.changed': { type: 'chats.changed', action: 'archive', count: 3 },
+  'chats.moved': { type: 'chats.moved', count: 3 },
   'timers.changed': {
     type: 'timers.changed',
     timers: [

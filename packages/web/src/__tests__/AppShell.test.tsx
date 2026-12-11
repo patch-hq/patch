@@ -223,9 +223,8 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
     // The folder roster the sidebar seeds Recent projects from (spec/04
     // § Folders → Folder roster) — loaded at boot alongside GET /api/chats.
     if (u === '/api/chats/folders') return json({ folders: [] });
-    // The lifecycle lists (snoozed at boot, archived/hidden when their section
-    // opens) — none in these fixtures.
-    if (/^\/api\/chats\?\w+=only/.test(u)) return json({ chats: [], nextCursor: null });
+    // The snoozed chats loaded at boot, as a chat query — none in these fixtures.
+    if (u === '/api/chats/query') return json({ chats: [], total: 0, nextCursor: null });
     // The section totals the collapsed sidebar rows badge (spec/04 § Section
     // counts) — also loaded at boot. Cold storage is empty in these fixtures.
     if (u === '/api/chats/counts') {
@@ -290,7 +289,6 @@ describe('AppShell', () => {
       pendingDiffByChat: {},
       fileDiff: null,
       filePickerOpen: false,
-      archivedOpen: false,
       cheatSheetOpen: false,
       errors: [],
     });
@@ -932,10 +930,13 @@ describe('AppShell', () => {
     expect(head.compareDocumentPosition(expand) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('⌘⇧A toggles Archived', async () => {
+  it('⌘⇧A opens the Archived view', async () => {
     await renderShell('/');
     fireEvent.keyDown(window, { key: 'a', metaKey: true, shiftKey: true });
-    expect(useUiStore.getState().archivedOpen).toBe(true);
+    expect(focusedRef(useLayoutStore.getState())).toEqual({
+      kind: 'lifecycle',
+      section: 'archived',
+    });
   });
 
   it('⌘? toggles the cheat sheet', async () => {

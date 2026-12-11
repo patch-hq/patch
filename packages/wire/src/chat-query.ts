@@ -140,7 +140,7 @@ export interface ChatQueryResponse<Row = unknown> {
   nextCursor: string | null;
 }
 
-export const BULK_ACTIONS = ['archive', 'unarchive', 'delete', 'restore'] as const;
+export const BULK_ACTIONS = ['archive', 'unarchive', 'delete', 'restore', 'hide', 'show'] as const;
 export const BulkAction = z.enum(BULK_ACTIONS);
 export type BulkAction = z.infer<typeof BulkAction>;
 
@@ -183,9 +183,6 @@ export interface BulkTotalMismatch {
   error: 'total_changed';
   total: number;
 }
-
-/** What `chats.changed` says was done, so a surface can refetch what it has open. */
-export type ChatsChangedAction = BulkAction;
 
 /** Canonical form of a query: the same description always yields the same string. */
 export function canonicalQuery(q: ChatQuery): string {

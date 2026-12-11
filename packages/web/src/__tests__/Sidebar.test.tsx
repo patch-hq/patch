@@ -144,8 +144,6 @@ describe('Sidebar', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.setState({ hostOnline: true });
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setArchivedOpen(false);
-    useUiStore.getState().setDeletedOpen(false);
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.setState({ forgottenFolders: [] });
     useUiStore.setState({ toolsPanelChatId: null });
@@ -155,8 +153,6 @@ describe('Sidebar', () => {
     useUiStore.getState().resolveConfirm(false);
     // The Archived/Deleted sections lazily fetch on expand; default them to an
     // empty merge so tests that seed the store directly aren't disturbed.
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
   });
 
   afterEach(() => {
@@ -752,28 +748,6 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('chat-row-r1')).toBeInTheDocument();
   });
 
-  it('hides archived chats by default and reveals them when expanded', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'a1',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'old',
-        folder: '~/proj',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'archived',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 1,
-      },
-    ]);
-    renderInRouter();
-    expect(screen.queryByTestId('chat-row-a1')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    expect(screen.getByTestId('chat-row-a1')).toBeInTheDocument();
-  });
-
   // G2-d4: two unnamed archived chats in the SAME folder must still be
   // individually identifiable — the daemon-captured first-message preview
   // becomes each row's title so they don't both collapse to the folder basename.
@@ -781,52 +755,6 @@ describe('Sidebar', () => {
   // user message is never the title). The host's `preview` snippet still
   // renders as a distinct SECONDARY line so rows sharing a folder are
   // distinguishable until the AI title lands.
-  it('titles unnamed archived rows "New chat", with the preview as a secondary line', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'a-tmp-1',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: null,
-        preview: 'fix the sidebar ordering bug',
-        folder: '/private/tmp',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'archived',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 2,
-      },
-      {
-        chatId: 'a-tmp-2',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: null,
-        preview: 'add a dark mode toggle',
-        folder: '/private/tmp',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'archived',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 1,
-      },
-    ]);
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    const r1 = screen.getByTestId('chat-row-a-tmp-1');
-    const r2 = screen.getByTestId('chat-row-a-tmp-2');
-    // Neither is titled by the folder (that made every chat in a project look
-    // identically named) and neither is titled by the first message.
-    expect(r1.querySelector('.name')?.textContent).toBe('New chat');
-    expect(r2.querySelector('.name')?.textContent).toBe('New chat');
-    // The preview snippet renders as the distinct secondary line.
-    const p1 = r1.querySelector('.preview')?.textContent;
-    const p2 = r2.querySelector('.preview')?.textContent;
-    expect(p1).toBe('fix the sidebar ordering bug');
-    expect(p2).toBe('add a dark mode toggle');
-    expect(p1).not.toBe(p2);
-  });
 
   // Updates/todo: "Remove the preview text of each chat (the last message)."
   // Ordinary rows in the main chat list show the AI title only — the message
@@ -866,23 +794,6 @@ describe('Sidebar', () => {
     const row = screen.getByTestId('chat-row-pin-1');
     expect(screen.queryByTestId('row-preview-pin-1')).toBeNull();
     expect(row.querySelector('.preview')).toBeNull();
-  });
-
-  it('archived rows still show their own preview as the secondary line', () => {
-    useChatStore.getState().hydrate([
-      rowFixture({
-        chatId: 'a-prev',
-        name: null,
-        preview: 'Help me write an essay about the sea',
-        folder: '~/proj',
-        status: 'archived',
-      }),
-    ]);
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    expect(screen.getByTestId('row-preview-a-prev')).toHaveTextContent(
-      'Help me write an essay about the sea',
-    );
   });
 
   it('renders folder groups with the project basename as the header and full path on hover', () => {
@@ -1189,20 +1100,6 @@ describe('Sidebar', () => {
       expect(useChatStore.getState().chats['ghost1']).toBeUndefined();
     });
     expect(useUiStore.getState().errors).toHaveLength(0);
-  });
-
-  it('archive button un-archives an already-archived row', async () => {
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatId: 'arch2', folder: '~/proj', status: 'archived' })]);
-    vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    const btn = screen.getByTestId('archive-btn-arch2');
-    // An open box for the way back, not the closed Archive glyph.
-    expect(btn.querySelector('svg')?.getAttribute('class')).toContain('lucide-package-open');
-    fireEvent.click(btn);
-    expect(useChatStore.getState().chats['arch2']?.status).toBe('active');
   });
 
   it('archive-project archives every chat in the folder (after confirming the custom modal)', async () => {
@@ -1668,19 +1565,6 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('row-when-w-zero').querySelector('.when-time')?.textContent).toBe('');
   });
 
-  it('archived rows label their time as the archive time, not a bare relative age', () => {
-    const at = new Date(2026, 9, 12, 10, 5).getTime();
-    useChatStore
-      .getState()
-      .hydrate([
-        rowFixture({ chatId: 'a-when', folder: '~/w', status: 'archived', lastUpdated: at }),
-      ]);
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    const when = screen.getByTestId('row-when-a-when');
-    expect(when.querySelector('.when-time')?.textContent).toBe('Archived 12 Oct 10:05');
-  });
-
   it('strips markdown syntax from titles/previews so the sidebar shows plain text', () => {
     useChatStore.getState().hydrate([
       rowFixture({
@@ -1699,45 +1583,6 @@ describe('Sidebar', () => {
     expect(name).toContain('Bold');
     expect(name).toContain('code');
     expect(name).toContain('link');
-  });
-
-  it('archived section: a load failure is reported under the toggle', async () => {
-    vi.restoreAllMocks();
-    vi.spyOn(api, 'listChatsArchived').mockRejectedValue(new Error('db down'));
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    await waitFor(() => {
-      expect(screen.getByTestId('archived-load-error')).toHaveTextContent('db down');
-    });
-  });
-
-  it('folds real archived rows returned by the lazy GET /api/chats?archived=only fetch into the store', async () => {
-    vi.restoreAllMocks();
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({
-      chats: [
-        {
-          chatId: 'lazy-archived-1',
-          hostId: 'd1',
-          permissionMode: 'bypassPermissions' as const,
-          name: 'old thing',
-          preview: 'a snippet',
-          folder: '~/proj',
-          chatStatus: { state: 'idle', since: 0 },
-          status: 'archived',
-          pinned: false,
-          pinnedAt: null,
-          disabled: false,
-          lastUpdated: 5,
-        },
-      ],
-      nextCursor: null,
-    });
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    await waitFor(() => {
-      expect(screen.getByTestId('chat-row-lazy-archived-1')).toBeInTheDocument();
-    });
-    expect(useChatStore.getState().chats['lazy-archived-1']?.preview).toBe('a snippet');
   });
 
   // spec/14 §6: an empty lifecycle section costs the sidebar nothing — the count
@@ -1820,51 +1665,8 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('automations-toggle')).toHaveAttribute('title', 'Automations');
   });
 
-  it('archived section: a populated section counts its rows and has no search field of its own', () => {
-    useChatStore
-      .getState()
-      .hydrate([
-        rowFixture({ chatId: 'a-count-1', folder: '~/proj', status: 'archived' }),
-        rowFixture({ chatId: 'a-count-2', folder: '~/proj', status: 'archived' }),
-      ]);
-    seedCounts({ archived: 2 });
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    // The tooltip and the rows agree — the server count is the size of the
-    // very list the section expands into (spec/04 § Section counts).
-    expect(screen.getByTestId('archived-toggle')).toHaveAttribute(
-      'title',
-      'Archived · 2 (Ctrl+Shift+A)',
-    );
-    expect(
-      screen.getByTestId('archived-section').querySelectorAll('[data-testid^="chat-row-"]'),
-    ).toHaveLength(2);
-    // Archived chats are found through the sidebar's one global search field,
-    // which lives in the top band, not inside the section.
-    expect(screen.queryByTestId('archived-search')).toBeNull();
-    expect(screen.getByTestId('archived-section').querySelector('input')).toBeNull();
-    expect(screen.getByTestId('chat-search')).toBeInTheDocument();
-  });
-
   // The opened section is a view that replaces the chat list, headed by the
   // server's total and closed by its ×.
-  it('an opened section replaces the list, headed by the server count, and × returns to the list', () => {
-    useChatStore
-      .getState()
-      .hydrate([
-        rowFixture({ chatId: 'a-open-1', folder: '~/proj', status: 'archived' }),
-        rowFixture({ chatId: 'live-1', folder: '~/proj' }),
-      ]);
-    seedCounts({ archived: 2148 });
-    renderInRouter();
-    expect(screen.getByTestId('chat-row-live-1')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    expect(screen.getByTestId('lifecycle-view-count')).toHaveTextContent('2,148');
-    expect(screen.queryByTestId('chat-row-live-1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('chat-row-a-open-1')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('lifecycle-view-close'));
-    expect(screen.getByTestId('chat-row-live-1')).toBeInTheDocument();
-  });
 
   it('marks the active chat row + a read row with is-read (both class branches)', () => {
     useChatStore.getState().hydrate([rowFixture({ chatId: 'active1', folder: '~/proj' })]);
@@ -1897,134 +1699,7 @@ describe('Sidebar', () => {
     expect(() => fireEvent.mouseUp(mic)).not.toThrow();
   });
 
-  it('the archived-section fetch effect is cancelled cleanly on unmount (no state-after-unmount error)', () => {
-    let resolveList!: (v: { chats: unknown[]; nextCursor: string | null }) => void;
-    vi.spyOn(api, 'listChatsArchived').mockReturnValue(
-      new Promise((r) => {
-        resolveList = r;
-      }),
-    );
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    cleanup();
-    expect(() => resolveList({ chats: [], nextCursor: null })).not.toThrow();
-  });
-
   // ---- E5: soft-delete + Deleted section + restore ----
-
-  it('deleted chats are hidden from the active list and shown under Deleted (collapsed by default)', () => {
-    useChatStore
-      .getState()
-      .hydrate([
-        rowFixture({ chatId: 'd1', folder: '~/proj', status: 'deleted' }),
-        rowFixture({ chatId: 'active1', folder: '~/proj', status: 'active' }),
-      ]);
-    renderInRouter();
-    // Active row visible; deleted row not (Deleted section collapsed).
-    expect(screen.getByTestId('chat-row-active1')).toBeInTheDocument();
-    expect(screen.queryByTestId('chat-row-d1')).not.toBeInTheDocument();
-    // Expand Deleted → the deleted row appears with a restore control.
-    fireEvent.click(screen.getByTestId('deleted-toggle'));
-    expect(screen.getByTestId('chat-row-d1')).toBeInTheDocument();
-    expect(screen.getByTestId('restore-btn-d1')).toBeInTheDocument();
-  });
-
-  it('deleting a chat via the store moves it out of the active list into Deleted, and restore brings it back', async () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'x1', folder: '~/proj' })]);
-    const restoreSpy = vi.spyOn(api, 'restoreChat').mockResolvedValue({ ok: true });
-    renderInRouter();
-    // Starts active.
-    expect(screen.getByTestId('chat-row-x1')).toBeInTheDocument();
-    // Soft-delete it (as the chat-header kebab does).
-    act(() => {
-      useChatStore.getState().patchRow('x1', { status: 'deleted' });
-    });
-    // Left the active list.
-    expect(screen.queryByTestId('chat-row-x1')).not.toBeInTheDocument();
-    // Appears under Deleted.
-    fireEvent.click(screen.getByTestId('deleted-toggle'));
-    expect(screen.getByTestId('chat-row-x1')).toBeInTheDocument();
-    // Restore → REST call + returns to active list.
-    fireEvent.click(screen.getByTestId('restore-btn-x1'));
-    expect(restoreSpy).toHaveBeenCalledWith('x1');
-    expect(useChatStore.getState().chats['x1']?.status).toBe('active');
-    fireEvent.click(screen.getByTestId('lifecycle-view-close'));
-    await waitFor(() => {
-      expect(screen.getByTestId('chat-row-x1')).toBeInTheDocument();
-    });
-    restoreSpy.mockRestore();
-  });
-
-  it('restore reverts + toasts when the REST call fails', async () => {
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatId: 'x2', folder: '~/proj', status: 'deleted' })]);
-    vi.spyOn(api, 'restoreChat').mockRejectedValueOnce(new Error('offline'));
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('deleted-toggle'));
-    fireEvent.click(screen.getByTestId('restore-btn-x2'));
-    expect(useChatStore.getState().chats['x2']?.status).toBe('active');
-    await waitFor(() => {
-      expect(useChatStore.getState().chats['x2']?.status).toBe('deleted');
-    });
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('Restore failed'))).toBe(
-      true,
-    );
-  });
-
-  it('Deleted section: lazily folds soft-deleted chats into the store on expand', async () => {
-    vi.restoreAllMocks();
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({
-      chats: [
-        {
-          chatId: 'lazy-del-1',
-          hostId: 'd1',
-          permissionMode: 'bypassPermissions' as const,
-          name: 'gone',
-          preview: 'a snippet',
-          folder: '~/proj',
-          chatStatus: { state: 'idle', since: 0 },
-          status: 'deleted',
-          pinned: false,
-          pinnedAt: null,
-          disabled: false,
-          lastUpdated: 5,
-        },
-      ],
-      nextCursor: null,
-    });
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('deleted-toggle'));
-    await waitFor(() => {
-      expect(screen.getByTestId('chat-row-lazy-del-1')).toBeInTheDocument();
-    });
-    expect(useChatStore.getState().chats['lazy-del-1']?.status).toBe('deleted');
-  });
-
-  it('Deleted section: surfaces a load-failure error', async () => {
-    vi.restoreAllMocks();
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockRejectedValue(new Error('db down'));
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('deleted-toggle'));
-    await waitFor(() => {
-      expect(screen.getByTestId('deleted-load-error')).toHaveTextContent('db down');
-    });
-  });
-
-  it('the Deleted-section fetch effect is cancelled cleanly on unmount', () => {
-    let resolveList!: (v: { chats: unknown[]; nextCursor: string | null }) => void;
-    vi.spyOn(api, 'listChatsDeleted').mockReturnValue(
-      new Promise((r) => {
-        resolveList = r;
-      }),
-    );
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('deleted-toggle'));
-    cleanup();
-    expect(() => resolveList({ chats: [], nextCursor: null })).not.toThrow();
-  });
 
   // ---- E6: recent folders ----
 

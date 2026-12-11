@@ -7,7 +7,6 @@ import { Sidebar } from '../components/Sidebar.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { api } from '../api/rest.js';
 import { clearSharedAccounts, setSharedAccounts } from './presenceHelpers.js';
 
 function renderSidebar(): ReturnType<typeof render> {
@@ -25,8 +24,6 @@ describe('Sidebar with no chats', () => {
     useChatStore.setState({ hydrated: true });
     usePresenceStore.getState().setConnection('connected');
     useUiStore.getState().setAttentionOnly(false);
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
   });
   afterEach(() => {
     cleanup();

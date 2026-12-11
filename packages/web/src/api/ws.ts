@@ -8,6 +8,7 @@
 //   - exposes `send(event)` for outbound (chat.input, chat.permission_response,
 //     chat.archive_request, chat.pin_request, call.command, etc.)
 
+import { announceChatsMoved } from '../lib/chatsMoved.js';
 import { deviceIdentity } from '../lib/deviceIdentity.js';
 import { reloadForCurrentBundle, __resetReloadGuardForTests } from '../lib/clientTooOld.js';
 import {
@@ -1002,6 +1003,10 @@ export class PatchWs {
       void import('../stores/preferencesStore.js').then((m) =>
         m.usePreferencesStore.getState().apply(state),
       );
+      return;
+    }
+    if (event.type === 'chats.moved') {
+      announceChatsMoved();
       return;
     }
     // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.

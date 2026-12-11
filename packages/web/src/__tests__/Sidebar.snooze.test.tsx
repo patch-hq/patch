@@ -5,13 +5,15 @@
 // because "snoozed" is derived from `snoozedUntil > now`.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { focusedRef } from '../model/select.js';
 import { api } from '../api/rest.js';
 
 const NOW = 1_700_000_000_000;
@@ -62,15 +64,9 @@ describe('Sidebar — snoozed chats', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setArchivedOpen(false);
-    useUiStore.getState().setDeletedOpen(false);
-    useUiStore.getState().setSnoozedOpen(false);
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.setState({ forgottenFolders: [], errors: [] });
     useUiStore.getState().setSearchQuery('');
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsSnoozed').mockResolvedValue({ chats: [], nextCursor: null });
     vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
   });
@@ -86,26 +82,17 @@ describe('Sidebar — snoozed chats', () => {
     expect(screen.getByTestId('chat-row-c2')).toBeInTheDocument();
   });
 
-  it('lists it under the Snoozed section, with its wake time and an Unsnooze', async () => {
-    seed(NOW + 60_000);
-    renderSidebar();
-    fireEvent.click(screen.getByTestId('snoozed-toggle'));
-    const section = await screen.findByTestId('snoozed-section');
-    expect(section).toContainElement(screen.getByTestId('chat-row-c1'));
-    expect(screen.getByTestId('snooze-when-c1')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('unsnooze-btn-c1'));
-    await waitFor(() => expect(api.snoozeChat).toHaveBeenCalledWith('c1', null));
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBe(null);
-  });
-
-  it('names the project’s snoozed chats on one row under it, which opens the Snoozed section', () => {
+  it('names the project’s snoozed chats on one row under it, which opens the Snoozed view', () => {
     seed(NOW + 3_600_000);
     renderSidebar();
     const projectRow = screen.getByTestId('folder-snoozed-~/proj');
     expect(projectRow).toHaveTextContent('1 snoozed');
     expect(projectRow).toHaveTextContent(/back \d\d:\d\d|back [A-Z][a-z]{2} /);
     fireEvent.click(projectRow);
-    expect(useUiStore.getState().snoozedOpen).toBe(true);
+    expect(focusedRef(useLayoutStore.getState())).toEqual({
+      kind: 'lifecycle',
+      section: 'snoozed',
+    });
   });
 
   it('says "back when done" when every snoozed chat is until done, and keeps a fully snoozed project', () => {
@@ -149,19 +136,6 @@ describe('Sidebar — snoozed chats', () => {
     seed(NOW - 1);
     renderSidebar();
     expect(screen.getByTestId('chat-row-c1')).toBeInTheDocument();
-  });
-
-  it('an un-snoozed chat is not in the Snoozed section', async () => {
-    seed(null);
-    // The count is the server's total (spec/04 § Section counts), not a
-    // measurement of the rendered list. Another snoozed chat keeps the icon.
-    useChatStore
-      .getState()
-      .setSectionCounts({ hidden: 0, archived: 0, snoozed: 1, deleted: 0, automations: 0 });
-    renderSidebar();
-    fireEvent.click(screen.getByTestId('snoozed-toggle'));
-    const section = await screen.findByTestId('snoozed-section');
-    expect(section.querySelector('[data-testid="chat-row-c1"]')).toBeNull();
   });
 });
 
