@@ -9,7 +9,6 @@ const host = (hostId: string, name: string, online: boolean): HostPresence => ({
   host: null,
   registeredName: name,
   accounts: {},
-  claudeSettings: null,
   folders: null,
 });
 

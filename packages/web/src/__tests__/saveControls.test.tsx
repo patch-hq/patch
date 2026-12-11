@@ -16,7 +16,6 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { HostsPage } from '../routes/settings/HostsPage.js';
-import { useSettingsHostStore } from '../routes/settings/hostScope.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
@@ -102,7 +101,6 @@ describe('the host rename commits from the field', () => {
   beforeEach(() => {
     clearHosts();
     vi.restoreAllMocks();
-    useSettingsHostStore.setState({ selected: null });
     usePresenceStore.getState().setConnection('connected');
     useUiStore.getState().clearToasts();
     sent = [];

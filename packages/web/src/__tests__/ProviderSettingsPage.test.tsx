@@ -1,21 +1,24 @@
-// Settings → Providers → a provider's own settings (spec/10 § Provider settings).
-import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+// Settings → Provider settings: a provider's own settings (spec/10 § Provider settings) and
+// Claude Code's settings.json, one text for the account (spec/02 § Provider settings).
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { ProviderOwnSettings } from '../routes/settings/ServicesPage.js';
+import {
+  ClaudeSettingsEditor,
+  ProviderOwnSettings,
+} from '../routes/settings/ProviderSettingsPage.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import * as write from '../routes/settings/sharedWrite.js';
-import { reportClaudeSettings } from './presenceHelpers.js';
 
 const ROW = 'provider-setting-claude-cleanupPeriodDays';
 
-function load(chosen?: number): void {
+function load(chosen?: number, claudeSettingsJson = ''): void {
   const prefs = usePreferencesStore.getState().preferences;
   usePreferencesStore.setState({
     loaded: true,
     preferences: {
       ...prefs,
+      claudeSettingsJson,
       providerSettings: chosen === undefined ? {} : { claude: { cleanupPeriodDays: chosen } },
     },
   });
@@ -30,41 +33,29 @@ function show(): void {
 }
 
 describe("Settings → Providers → a provider's own settings", () => {
-  beforeEach(() => {
-    usePresenceStore.setState({ hosts: {} });
-  });
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
   });
 
-  it("shows Claude Code's own default when nothing is chosen and no host sets one", () => {
+  it("shows Claude Code's own default when nothing is chosen and the account's settings do not set one", () => {
     load();
     show();
     expect((screen.getByTestId(`${ROW}-input`) as HTMLInputElement).value).toBe('30');
     expect(screen.getByTestId(ROW).textContent).toContain("Claude's own default");
   });
 
-  it("shows what a host's own settings.json holds rather than Patch's default", () => {
-    load();
-    reportClaudeSettings('h1', [], '{"cleanupPeriodDays": 365}');
+  it("shows what the account's Claude Code settings hold rather than the default", () => {
+    load(undefined, '{"cleanupPeriodDays": 365}');
     show();
     expect((screen.getByTestId(`${ROW}-input`) as HTMLInputElement).value).toBe('365');
-    expect(screen.getByTestId(ROW).textContent).toContain('own settings.json');
+    expect(screen.getByTestId(ROW).textContent).toContain('Claude Code settings below');
   });
 
-  it('shows the chosen value over the host file', () => {
-    load(14);
-    reportClaudeSettings('h1', [], '{"cleanupPeriodDays": 365}');
+  it('shows the chosen value over the settings text', () => {
+    load(14, '{"cleanupPeriodDays": 365}');
     show();
     expect((screen.getByTestId(`${ROW}-input`) as HTMLInputElement).value).toBe('14');
-  });
-
-  it('says so when a host file cannot be read, instead of showing a default', () => {
-    load();
-    reportClaudeSettings('h1', [], '{broken');
-    show();
-    expect(screen.getByTestId(ROW).textContent).toContain('not valid JSON');
   });
 
   it('writes a whole number on commit, nothing on a partial keystroke or an unchanged value', () => {
@@ -138,5 +129,61 @@ describe("Settings → Providers → a provider's own settings", () => {
     });
     show();
     expect(screen.queryByTestId('provider-settings-acp:gemini')).toBeNull();
+  });
+});
+
+describe('Settings → Provider settings → Claude Code settings.json', () => {
+  const ID = 'claude-settings';
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+  function edit(text = '{"model":"opus"}'): void {
+    load(undefined, text);
+    render(<ClaudeSettingsEditor />);
+    fireEvent.click(screen.getByTestId(`${ID}-edit`));
+  }
+
+  it('says whether the account customises it, and offers no per-host or keep/discard controls', () => {
+    load(undefined, '{"model":"opus"}');
+    render(<ClaudeSettingsEditor />);
+    expect(screen.getByTestId(ID)).toHaveTextContent('Customised');
+    expect(screen.queryByText('Discard')).toBeNull();
+    cleanup();
+    load();
+    render(<ClaudeSettingsEditor />);
+    expect(screen.getByTestId(ID)).toHaveTextContent('Using defaults');
+  });
+
+  it('opens with the account text and sends an edit to the server as a shared setting', async () => {
+    const patch = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
+    edit();
+    const box = screen.getByTestId(`${ID}-json`) as HTMLTextAreaElement;
+    expect(box.value).toBe('{"model":"opus"}');
+    expect(screen.getByTestId(`${ID}-save`)).toBeDisabled();
+    fireEvent.change(box, { target: { value: '{"model":"haiku"}' } });
+    fireEvent.click(screen.getByTestId(`${ID}-save`));
+    expect(patch).toHaveBeenCalledWith('Claude Code settings', {
+      claudeSettingsJson: '{"model":"haiku"}',
+    });
+    await waitFor(() => expect(screen.queryByTestId(`${ID}-json`)).toBeNull());
+  });
+
+  it('stays open with the text when the server refuses it', async () => {
+    const patch = vi.spyOn(write, 'patchShared').mockResolvedValue(false);
+    edit();
+    fireEvent.change(screen.getByTestId(`${ID}-json`), { target: { value: '[1]' } });
+    fireEvent.click(screen.getByTestId(`${ID}-save`));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect((screen.getByTestId(`${ID}-json`) as HTMLTextAreaElement).value).toBe('[1]');
+  });
+
+  it('Cancel closes without sending', () => {
+    const patch = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
+    edit('{}');
+    fireEvent.change(screen.getByTestId(`${ID}-json`), { target: { value: '{"a":1}' } });
+    fireEvent.click(screen.getByTestId(`${ID}-cancel`));
+    expect(screen.queryByTestId(`${ID}-json`)).toBeNull();
+    expect(patch).not.toHaveBeenCalled();
   });
 });

@@ -236,7 +236,6 @@ describe('Sidebar', () => {
           lastSeenAt: null,
           host: null,
           accounts: {},
-          claudeSettings: null,
           folders: null,
         },
         'd-box': {
@@ -245,7 +244,6 @@ describe('Sidebar', () => {
           lastSeenAt: null,
           host: null,
           accounts: {},
-          claudeSettings: null,
           folders: null,
         },
       },
@@ -264,7 +262,6 @@ describe('Sidebar', () => {
       lastSeenAt,
       host: null,
       accounts: {},
-      claudeSettings: null,
       folders: null,
     });
 

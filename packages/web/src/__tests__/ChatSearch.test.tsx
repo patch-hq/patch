@@ -330,7 +330,6 @@ describe('sidebar chat search', () => {
           lastSeenAt: null,
           host: { hostName: 'Mac' } as never,
           accounts: {},
-          claudeSettings: null,
           folders: null,
         },
       },

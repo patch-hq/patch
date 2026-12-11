@@ -1,64 +1,46 @@
-// Settings → Memories: Claude Code's own memory on one host — whether it is on
-// for chats there, and every entry it has written, to read, edit or delete.
+// Settings → Memories: what Claude Code remembers between chats, one list for
+// the whole account (spec/02 § Memories). A memory written on any host is here,
+// and an edit or a delete here reaches every host.
 //
-// Entries arrive whole in the host's `claude_settings.list` / `.updated`
-// report and are never patched locally: an edit or a delete goes to the host
-// (`host.claude_memory_set` / `_delete`) and the list settles on its answer. A
-// host older than the entry text sends no `body`, which is said, not shown as
-// an empty memory.
+// The list lives on the server and is read a page at a time, so a thousand
+// memories cost one page on screen. A memory's text is read when it is opened.
+// Nothing is patched locally: a change goes to the server, and the list is read
+// again when the server says memories changed.
 
 import { formatDay } from '../../lib/formatDateTime.js';
 import type { JSX } from 'react';
-import { useMemo, useState } from 'react';
-import type { ClaudeMemoryEntry } from '@patch/wire';
+import { useDeferredValue, useEffect, useState } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ACCOUNT_MEMORY_SCOPE, errorCopy, type MemorySummary } from '@patch/wire';
+import { api } from '../../api/rest.js';
+import { MEMORIES_CHANGED_EVENT } from '../../api/ws.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import type { HostPresence } from '../../stores/presenceStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { Markdown } from '../../components/Markdown.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
-import { hostLabel } from './hostScope.js';
-import { sendToHost } from './hostWrite.js';
-import { patchShared } from './sharedWrite.js';
+import { patchShared, problemText } from './sharedWrite.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { Group, Note, Row, SettingsPage, useHostGate } from './ui.js';
+import { Group, Note, Row, SettingsPage } from './ui.js';
 
 const TYPES = ['user', 'feedback', 'project', 'reference'] as const;
 type Filter = 'All' | (typeof TYPES)[number];
+const ALL_PROJECTS = '';
 
-/** A memory's project, as a person names it: the folder's last segment. */
-export function projectLabel(m: ClaudeMemoryEntry): string {
-  if (m.projectDir) {
-    const parts = m.projectDir.replace(/\/+$/, '').split('/');
-    return parts[parts.length - 1] || m.projectDir;
-  }
-  return m.project;
+/** A memory's project as a person names it: the repository or folder, or "About you" for the account's own. */
+export function scopeLabel(scope: string): string {
+  return scope === ACCOUNT_MEMORY_SCOPE ? 'About you' : (scope.split('/').at(-1) ?? scope);
 }
-
-const key = (m: ClaudeMemoryEntry): string => `${m.project}/${m.file}`;
 
 export function MemoriesPage(): JSX.Element {
-  const { host, gate } = useHostGate();
-  return (
-    <SettingsPage
-      intro="What Claude Code remembers between chats on each host."
-      title="Memories"
-      testid="settings-memories"
-      hostSwitch
-      fill
-    >
-      {gate ?? (host ? <HostMemories host={host} /> : null)}
-    </SettingsPage>
-  );
-}
-
-function HostMemories({ host }: { host: HostPresence }): JSX.Element {
-  // Whether Claude Code keeps memory at all is shared (spec/01 § Settings); the
-  // entries it wrote live on each host, under that host's project paths.
   const enabled = usePreferencesStore((s) => s.preferences.harnessMemoryEnabled);
   const loaded = usePreferencesStore((s) => s.loaded);
-  const cs = host.claudeSettings;
   return (
-    <>
+    <SettingsPage
+      intro="What Claude Code remembers between chats, on every host."
+      title="Memories"
+      testid="settings-memories"
+      fill
+    >
       <Group>
         <Row title="Memory">
           <Toggle
@@ -69,53 +51,56 @@ function HostMemories({ host }: { host: HostPresence }): JSX.Element {
           />
         </Row>
       </Group>
-      {cs === null ? (
-        <Group>
-          <Note testid={`host-${host.hostId}-memory-unreported`}>
-            {hostLabel(host)} hasn’t sent its memories yet
-          </Note>
-        </Group>
-      ) : (
-        <MemoryBrowser host={host} memories={cs.memories} />
-      )}
-    </>
+      <MemoryBrowser />
+    </SettingsPage>
   );
 }
 
-function MemoryBrowser({
-  host,
-  memories,
-}: {
-  host: HostPresence;
-  memories: ClaudeMemoryEntry[];
-}): JSX.Element {
+function MemoryBrowser(): JSX.Element {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
+  const [scope, setScope] = useState(ALL_PROJECTS);
   const [selected, setSelected] = useState<string | null>(null);
+  const q = useDeferredValue(query.trim());
+  const client = useQueryClient();
 
-  const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const shown = memories.filter(
-      (m) =>
-        (filter === 'All' || m.memoryType === filter) &&
-        (q === '' ||
-          [m.name, m.description, m.body ?? '', projectLabel(m), m.file].some((s) =>
-            s.toLowerCase().includes(q),
-          )),
+  useEffect(() => {
+    const reload = (): void => void client.invalidateQueries({ queryKey: ['memories'] });
+    window.addEventListener(MEMORIES_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(MEMORIES_CHANGED_EVENT, reload);
+  }, [client]);
+
+  const list = useInfiniteQuery({
+    queryKey: ['memories', 'list', q, filter, scope],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api.memories({
+        q,
+        type: filter === 'All' ? undefined : filter,
+        scope: scope === ALL_PROJECTS ? undefined : scope,
+        offset: pageParam,
+      }),
+    getNextPageParam: (last, pages) => {
+      const read = pages.reduce((n, p) => n + p.entries.length, 0);
+      return read < last.total ? read : undefined;
+    },
+  });
+
+  const pages = list.data?.pages ?? [];
+  const entries = pages.flatMap((p) => p.entries);
+  const total = pages[0]?.total ?? 0;
+  const scopes = pages[0]?.scopes ?? [];
+  const current = entries.find((m) => m.id === selected) ?? entries[0] ?? null;
+  const groups = new Map<string, MemorySummary[]>();
+  for (const m of entries) groups.set(m.scope, [...(groups.get(m.scope) ?? []), m]);
+
+  if (list.error) {
+    return (
+      <Group>
+        <Note testid="memory-error">Could not read the memories: {problemText(list.error)}</Note>
+      </Group>
     );
-    const byProject = new Map<string, ClaudeMemoryEntry[]>();
-    for (const m of shown) {
-      const label = projectLabel(m);
-      byProject.set(label, [...(byProject.get(label) ?? []), m]);
-    }
-    return [...byProject.entries()].sort(
-      (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]),
-    );
-  }, [memories, query, filter]);
-
-  const visible = groups.flatMap(([, ms]) => ms);
-  const current = visible.find((m) => key(m) === selected) ?? visible[0] ?? null;
-
+  }
   return (
     <>
       <div className="set-mem-filter">
@@ -123,10 +108,23 @@ function MemoryBrowser({
           type="search"
           aria-label="Search memories"
           data-testid="memory-search"
-          placeholder={`Search ${memories.length} memories`}
+          placeholder="Search memories"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <select
+          aria-label="Project"
+          data-testid="memory-project"
+          value={scope}
+          onChange={(e) => setScope(e.target.value)}
+        >
+          <option value={ALL_PROJECTS}>All projects</option>
+          {scopes.map((s) => (
+            <option key={s.scope} value={s.scope}>
+              {scopeLabel(s.scope)} ({s.count})
+            </option>
+          ))}
+        </select>
         <div className="set-pills" role="group" aria-label="Memory type">
           {(['All', ...TYPES] as Filter[]).map((t) => (
             <button
@@ -142,27 +140,30 @@ function MemoryBrowser({
           ))}
         </div>
       </div>
-      {memories.length === 0 ? (
+      {list.isPending ? null : total === 0 ? (
         <Group>
-          <Note testid={`host-${host.hostId}-memory-empty`}>No memories on {hostLabel(host)}</Note>
+          <Note testid="memory-empty">
+            {q === '' && filter === 'All' && scope === ALL_PROJECTS
+              ? 'No memories yet'
+              : 'No matches'}
+          </Note>
         </Group>
       ) : (
-        <div className="set-mem" data-testid={`host-${host.hostId}-memory-list`}>
+        <div className="set-mem" data-testid="memory-list">
           <div className="set-mem-list">
-            {groups.length === 0 ? <Note testid="memory-no-match">No matches</Note> : null}
-            {groups.map(([label, ms]) => (
-              <div key={label} className="set-mem-project">
+            {[...groups.entries()].map(([groupScope, ms]) => (
+              <div key={groupScope} className="set-mem-project">
                 <div className="set-mem-proj">
-                  <span className="set-label">{label}</span>
+                  <span className="set-label">{scopeLabel(groupScope)}</span>
                   <span className="set-chip">{ms.length}</span>
                 </div>
                 {ms.map((m) => (
                   <button
                     type="button"
-                    key={key(m)}
-                    className={`set-mem-item${current && key(current) === key(m) ? ' on' : ''}`}
-                    data-testid={`host-${host.hostId}-memory-${m.project}-${m.file}`}
-                    onClick={() => setSelected(key(m))}
+                    key={m.id}
+                    className={`set-mem-item${current?.id === m.id ? ' on' : ''}`}
+                    data-testid={`memory-${m.id}`}
+                    onClick={() => setSelected(m.id)}
                   >
                     <b>{m.name || m.file}</b>
                     {m.description ? <small>{m.description}</small> : null}
@@ -170,13 +171,20 @@ function MemoryBrowser({
                 ))}
               </div>
             ))}
+            {list.hasNextPage ? (
+              <button
+                type="button"
+                className="set-btn"
+                data-testid="memory-more"
+                disabled={list.isFetchingNextPage}
+                onClick={() => void list.fetchNextPage()}
+              >
+                Show more ({total - entries.length} left)
+              </button>
+            ) : null}
           </div>
           {current ? (
-            <MemoryDetail
-              key={`${key(current)}@${current.updatedAt ?? 0}`}
-              host={host}
-              memory={current}
-            />
+            <MemoryDetail key={`${current.id}@${current.updatedAt}`} memory={current} />
           ) : null}
         </div>
       )}
@@ -184,48 +192,46 @@ function MemoryBrowser({
   );
 }
 
-function MemoryDetail({
-  host,
-  memory,
-}: {
-  host: HostPresence;
-  memory: ClaudeMemoryEntry;
-}): JSX.Element {
-  const [draft, setDraft] = useState(memory.body ?? '');
-  const [editing, setEditing] = useState(false);
-  const id = `host-${host.hostId}-memory-${memory.project}-${memory.file}`;
+function MemoryDetail({ memory }: { memory: MemorySummary }): JSX.Element {
+  const client = useQueryClient();
+  const detail = useQuery({
+    queryKey: ['memories', 'one', memory.id, memory.updatedAt],
+    queryFn: () => api.memory(memory.id),
+  });
+  const [draft, setDraft] = useState<string | null>(null);
+  const body = detail.data?.body;
   const meta = [
     memory.memoryType || 'unknown',
-    projectLabel(memory),
-    memory.updatedAt !== undefined ? formatDay(memory.updatedAt) : null,
-  ].filter((x): x is string => x !== null);
+    scopeLabel(memory.scope),
+    formatDay(memory.updatedAt),
+  ];
 
-  function save(): void {
-    setEditing(false);
-    if (memory.body === undefined || draft === memory.body) return;
-    sendToHost(host, {
-      type: 'host.claude_memory_set',
-      hostId: host.hostId,
-      project: memory.project,
-      file: memory.file,
-      body: draft,
-    });
+  async function save(): Promise<void> {
+    const next = draft;
+    setDraft(null);
+    if (next === null || next === body) return;
+    try {
+      await api.editMemory(memory.id, next);
+      void client.invalidateQueries({ queryKey: ['memories'] });
+    } catch (e) {
+      useUiStore.getState().pushError(errorCopy.failed('save'), { detail: problemText(e) });
+    }
   }
 
   async function remove(): Promise<void> {
     const ok = await useUiStore.getState().confirm({
       title: 'Delete memory',
-      message: `Delete “${memory.name || memory.file}” from ${hostLabel(host)}?`,
+      message: `Delete “${memory.name || memory.file}” from every host?`,
       confirmLabel: 'Delete',
       danger: true,
     });
     if (!ok) return;
-    sendToHost(host, {
-      type: 'host.claude_memory_delete',
-      hostId: host.hostId,
-      project: memory.project,
-      file: memory.file,
-    });
+    try {
+      await api.deleteMemory(memory.id);
+      void client.invalidateQueries({ queryKey: ['memories'] });
+    } catch (e) {
+      useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: problemText(e) });
+    }
   }
 
   return (
@@ -234,14 +240,9 @@ function MemoryDetail({
       <div className="set-sub" data-testid="memory-meta">
         {meta.join(' · ')}
       </div>
-      {memory.body === undefined ? (
-        <>
-          {memory.description ? <p className="set-mem-body">{memory.description}</p> : null}
-          <p className="set-sub" data-testid="memory-body-unsupported">
-            Update {hostLabel(host)} to read this memory
-          </p>
-        </>
-      ) : editing ? (
+      {body === undefined ? (
+        <p className="set-sub">{detail.error ? problemText(detail.error) : 'Reading…'}</p>
+      ) : draft !== null ? (
         <textarea
           className="set-mem-body"
           aria-label="Memory text"
@@ -249,25 +250,25 @@ function MemoryDetail({
           autoFocus
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={save}
+          onBlur={() => void save()}
           onKeyDown={(e) => {
             if (!isSubmitChord(e)) return;
             e.preventDefault();
-            save();
+            void save();
           }}
         />
       ) : (
         <div className="set-mem-body set-mem-md" data-testid="memory-rendered">
-          <Markdown content={draft} />
+          <Markdown content={body} />
         </div>
       )}
       <div className="set-actions start">
-        {memory.body !== undefined && !editing ? (
+        {body !== undefined && draft === null ? (
           <button
             type="button"
             className="set-btn"
             data-testid="memory-edit"
-            onClick={() => setEditing(true)}
+            onClick={() => setDraft(body)}
           >
             Edit
           </button>
@@ -275,7 +276,7 @@ function MemoryDetail({
         <button
           type="button"
           className="set-btn danger"
-          data-testid={`${id}-remove`}
+          data-testid={`memory-${memory.id}-remove`}
           onClick={() => void remove()}
         >
           Delete

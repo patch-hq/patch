@@ -6,7 +6,7 @@
 // per-chat banner per spec/14 ## Offline / error states.
 
 import { create } from 'zustand';
-import type { AuthOkHost, ClaudeMemoryEntry, HostAccountEvent, HostInfoEvent } from '@patch/wire';
+import type { AuthOkHost, HostAccountEvent, HostInfoEvent } from '@patch/wire';
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'offline';
 
@@ -42,12 +42,6 @@ export interface HostPresence {
   registeredName?: string | null;
   /** Per-backend credential state, keyed by backendId. */
   accounts: Record<string, HostAccount>;
-  /**
-   * That host's Claude Code settings.json + memory entries
-   * (`claude_settings.list` / `.updated`, spec/02 § Claude Code settings);
-   * null until the host has reported it.
-   */
-  claudeSettings: { settingsJson: string; memories: ClaudeMemoryEntry[] } | null;
   /**
    * That host's folder registry (`folders.list` / `folders.updated`, spec/04 §
    * Folders): its designated project `roots` and the folders `recent` chats ran
@@ -156,8 +150,6 @@ interface PresenceState {
   setHostReport(report: HostInfoEvent): void;
   /** One backend's credential state on one host (`host.account`). */
   setHostAccount(report: HostAccountEvent): void;
-  /** One host's Claude Code settings + memory snapshot (`claude_settings.list` / `.updated`). */
-  setClaudeSettings(hostId: string, settingsJson: string, memories: ClaudeMemoryEntry[]): void;
   /** One host's folder registry, replaced whole (`folders.list` / `.updated`). */
   setHostFolders(hostId: string, roots: string[], recent: string[]): void;
   /** A socket reached OPEN: clears the failure counters. */
@@ -209,7 +201,6 @@ function blankHost(hostId: string): HostPresence {
     lastSeenAt: null,
     host: null,
     accounts: {},
-    claudeSettings: null,
     folders: null,
   };
 }
@@ -249,7 +240,6 @@ export const usePresenceStore = create<PresenceState>((set) => ({
         host: h.host,
         registeredName: h.registeredName ?? null,
         accounts,
-        claudeSettings: null,
         folders: null,
       };
     }
@@ -303,19 +293,6 @@ export const usePresenceStore = create<PresenceState>((set) => ({
         [report.hostId]: {
           ...prev,
           accounts: { ...prev.accounts, [report.backendId]: { ...account, seq } },
-        },
-      };
-      return { hosts };
-    });
-  },
-  setClaudeSettings(hostId, settingsJson, memories) {
-    set((s) => {
-      const prev = s.hosts[hostId] ?? blankHost(hostId);
-      const hosts = {
-        ...s.hosts,
-        [hostId]: {
-          ...prev,
-          claudeSettings: { settingsJson, memories },
         },
       };
       return { hosts };

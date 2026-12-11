@@ -1,33 +1,23 @@
 // Settings → Connected services: the account's provider keys and secrets. Both are shared
-// by every host, so the page has no host switch. Claude Code's own settings.json
-// is a per-host file and is edited on that host's page (HostsPage).
+// by every host, so the page has no host switch.
 
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  PROVIDERS,
-  ownSettingsGroups,
-  type OwnSettingsGroup,
   providerKeyCheckText,
   voiceLimitFor,
   voiceLimitStatus,
   knownProviderKeys,
   providerKeyInfo,
   type ProviderKeyId,
-  type ProviderDescriptor,
-  type ProviderSettingDescriptor,
   errorCopy,
 } from '@patch/wire';
-import { isSubmitChord } from '../../lib/submitChord.js';
-import { shortcutLabel } from '../../lib/shortcuts.js';
-import { sendToHost } from './hostWrite.js';
 import { api, type SharedState } from '../../api/rest.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
+import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { hostLabel, sortHosts } from './hostScope.js';
-import { patchShared, problemText, writeShared } from './sharedWrite.js';
+import { problemText, writeShared } from './sharedWrite.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';
 
 export function ServicesPage(): JSX.Element {
@@ -43,235 +33,8 @@ export function ServicesPage(): JSX.Element {
         </div>
         <ProviderKeys />
       </section>
-      <ProviderOwnSettings />
       <Secrets />
     </SettingsPage>
-  );
-}
-
-/**
- * Each provider's own settings (spec/10 § Provider settings), from the
- * provider registry: a provider with none shows no group, unless it carries a
- * note saying it has none (Codex keeps its sessions until they are deleted). The value shown is
- * the user's choice if there is one, else what a host's own configuration for
- * the provider holds, else the provider's default; Patch writes nothing until
- * the user chooses.
- */
-export function ProviderOwnSettings(): JSX.Element {
-  const acpAgents = usePreferencesStore((s) => s.preferences.acpAgents);
-  return (
-    <>
-      {ownSettingsGroups(acpAgents).map((g) => (
-        <Group key={g.id} label={`${g.label} settings`} testid={`provider-settings-${g.id}`}>
-          {g.settings.map((setting) => (
-            <ProviderSettingRow key={setting.key} group={g} setting={setting} />
-          ))}
-          {g.note !== undefined ? (
-            <Note testid={`provider-settings-note-${g.id}`}>{g.note}</Note>
-          ) : null}
-        </Group>
-      ))}
-    </>
-  );
-}
-
-/** A dotted path's number in a JSON document, or undefined. */
-function numberAt(doc: unknown, key: string): number | undefined {
-  let at = doc;
-  for (const part of key.split('.')) {
-    if (at === null || typeof at !== 'object') return undefined;
-    at = (at as Record<string, unknown>)[part];
-  }
-  return typeof at === 'number' ? at : undefined;
-}
-
-function ProviderSettingRow({
-  group,
-  setting,
-}: {
-  group: OwnSettingsGroup;
-  setting: ProviderSettingDescriptor;
-}): JSX.Element {
-  const chosen = usePreferencesStore(
-    (s) => s.preferences.providerSettings[group.id]?.[setting.key],
-  );
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const hosts = usePresenceStore((s) => s.hosts);
-  const reportedByHost = (PROVIDERS as readonly ProviderDescriptor[]).some(
-    (p) => p.id === group.id && p.ownSettingsReportedByHost,
-  );
-  let value: number | null = setting.providerDefault;
-  let source = `${group.label}'s own default`;
-  let problem: string | null = null;
-  if (chosen !== undefined) {
-    value = chosen;
-    source = 'Chosen here';
-  } else if (reportedByHost) {
-    // The provider's own configuration file, as the hosts report it.
-    for (const h of sortHosts(Object.values(hosts))) {
-      const text = h.claudeSettings?.settingsJson ?? '';
-      if (text.trim() === '') continue;
-      try {
-        const own = numberAt(JSON.parse(text), setting.key);
-        if (own !== undefined) {
-          value = own;
-          source = `Set in ${hostLabel(h)}'s own settings.json`;
-          break;
-        }
-      } catch {
-        problem = `${hostLabel(h)}'s settings.json is not valid JSON, so its value cannot be shown.`;
-      }
-    }
-  }
-  function commit(n: number): void {
-    if (!Number.isInteger(n) || n === value) return;
-    void patchShared(setting.label.toLowerCase(), {
-      providerSettings: {
-        ...usePreferencesStore.getState().preferences.providerSettings,
-        [group.id]: {
-          ...usePreferencesStore.getState().preferences.providerSettings[group.id],
-          [setting.key]: n,
-        },
-      },
-    });
-  }
-  const id = `provider-setting-${group.id}-${setting.key}`;
-  const label = `${group.label}: ${setting.label}`;
-  return (
-    <Row title={setting.label} sub={problem ?? `${source}. ${setting.description}`} testid={id}>
-      {setting.kind === 'toggle' ? (
-        <input
-          type="checkbox"
-          className="set-check"
-          aria-label={label}
-          data-testid={`${id}-input`}
-          checked={value === 1}
-          disabled={!loaded}
-          onChange={(e) => commit(e.target.checked ? 1 : 0)}
-        />
-      ) : (
-        <>
-          <input
-            type="number"
-            min={setting.min}
-            max={setting.max}
-            className="set-num"
-            aria-label={label}
-            data-testid={`${id}-input`}
-            key={value ?? 'none'}
-            defaultValue={value ?? ''}
-            placeholder={value === null ? 'No limit' : undefined}
-            disabled={!loaded}
-            onBlur={(e) => {
-              if (e.target.value !== '') commit(Number(e.target.value));
-            }}
-            onKeyDown={(e) => {
-              const raw = (e.target as HTMLInputElement).value;
-              if (e.key === 'Enter' && raw !== '') commit(Number(raw));
-            }}
-          />
-          <span className="set-unit">{setting.kind === 'days' ? 'days' : 'MB'}</span>
-        </>
-      )}
-    </Row>
-  );
-}
-
-/**
- * That host's Claude Code `settings.json`, as the host holds it. Save sends
- * the text to the host, which writes the file or refuses text that is not a
- * JSON object; the editor closes when the host's report shows the file changed,
- * and stays open with the text while it has not.
- */
-export function ClaudeSettingsEditor({ host }: { host: HostPresence }): JSX.Element {
-  const report = host.claudeSettings;
-  const [draft, setDraft] = useState<string | null>(null);
-  const [sentOver, setSentOver] = useState<string | null>(null);
-  const id = `host-${host.hostId}-claude-settings`;
-  const value = report?.settingsJson;
-
-  if (sentOver !== null && value !== sentOver) {
-    setSentOver(null);
-    setDraft(null);
-  }
-
-  function save(): void {
-    if (draft === null || value === undefined) return;
-    if (sendToHost(host, { type: 'host.claude_settings_set', hostId: host.hostId, text: draft })) {
-      setSentOver(value);
-    }
-  }
-
-  return (
-    <Group testid={id}>
-      <div className={`set-row${draft === null ? '' : ' stack'}`} data-testid={`${id}-row`}>
-        <div className="set-row-head">
-          <div className="set-row-text">
-            <span className="set-row-title">Claude Code advanced settings</span>
-            <span className="set-sub">
-              {report === null
-                ? 'Not reported yet'
-                : value?.trim() === ''
-                  ? 'Using defaults'
-                  : 'Customised'}
-            </span>
-          </div>
-          {draft === null ? (
-            <button
-              type="button"
-              className="set-btn"
-              data-testid={`${id}-edit`}
-              disabled={value === undefined}
-              onClick={() => setDraft(value ?? '')}
-            >
-              Edit
-            </button>
-          ) : null}
-        </div>
-        {draft !== null ? (
-          <>
-            <textarea
-              className="claude-settings-json"
-              aria-label="Claude Code settings.json"
-              data-testid={`${id}-json`}
-              rows={14}
-              placeholder="{}"
-              value={draft}
-              autoFocus
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (!isSubmitChord(e)) return;
-                e.preventDefault();
-                save();
-              }}
-            />
-            <div className="set-actions">
-              <button
-                type="button"
-                className="set-btn ghost"
-                data-testid={`${id}-cancel`}
-                onClick={() => {
-                  setSentOver(null);
-                  setDraft(null);
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="set-btn primary"
-                data-testid={`${id}-save`}
-                disabled={draft === value || sentOver !== null}
-                title={shortcutLabel('⌘↵')}
-                onClick={save}
-              >
-                Save
-              </button>
-            </div>
-          </>
-        ) : null}
-      </div>
-    </Group>
   );
 }
 
