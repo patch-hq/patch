@@ -90,6 +90,10 @@ runs:
             "$mirror" "$codename" "$codename" "$codename" "$codename" \
             | sudo tee /etc/apt/sources.list.d/ci-ubuntu.sources >/dev/null
         fi
+        # The runner image's Microsoft package repo is not used here, and when it answers 403
+        # (2026-12-11) apt-get update fails on it and takes every job's setup down too.
+        sudo find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \) \
+          -exec grep -lE 'packages\.microsoft\.com' {} + | xargs -r sudo rm -f
         # Refresh the index from the new mirror; a failure here is the failure.
         sudo apt-get update -qq
         # And the index must now carry Playwright's fonts, or fail here with the reason.
