@@ -10,13 +10,13 @@ vi.mock('../lib/browserView.js', async (orig) => ({
 import { SignInCard } from '../components/SignInCard.js';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { findByRef } from '../model/select.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { findTab } from '../model/select.js';
+import { chat, single } from './layoutFixtures.js';
 
 beforeEach(() => {
   useBrowserHandoffStore.getState().reset();
   sendBrowser.mockReset();
-  useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
+  useLayoutStore.getState().load(single([chat('c1')]));
 });
 afterEach(cleanup);
 
@@ -48,7 +48,7 @@ describe('SignInCard', () => {
     expect(screen.getByTestId('signin-site')).toHaveTextContent('portal.acmesupply.com');
     expect(screen.getByTestId('signin-reason')).toHaveTextContent(handoff.reason);
     fireEvent.click(screen.getByTestId('signin-open'));
-    expect(findByRef(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
+    expect(findTab(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
     fireEvent.click(screen.getByTestId('signin-done'));
     expect(sendBrowser).toHaveBeenCalledWith({
       type: 'patch.browser_handoff.control',

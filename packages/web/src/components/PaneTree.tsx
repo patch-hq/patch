@@ -8,7 +8,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { GroupView } from './GroupView.js';
 import { PaneDivider } from './PaneDivider.js';
 import { TabHosts } from './TabHost.js';
-import { TopBar } from './TopBar.js';
+import { NavButtons } from './NavButtons.js';
 
 /** A group narrower than this is not squeezed further: its row scrolls sideways. */
 export const MIN_GROUP_WIDTH_PX = 360;
@@ -39,16 +39,17 @@ const NodeView = memo(function NodeView({ node }: { node: Node }): JSX.Element {
   );
 });
 
-export function PaneTree({ ws }: { ws: PatchWs | null }): JSX.Element {
+/** `navSlot`: no full sidebar shows Back and Forward, so this area does. */
+export function PaneTree({ ws, navSlot }: { ws: PatchWs | null; navSlot: boolean }): JSX.Element {
   const root = useLayoutStore((s) => s.root);
   const focusedGroupId = useLayoutStore((s) => s.focusedGroupId);
   const zen = useUiStore((s) => s.zenMode);
   return (
-    <div className="pane-area" data-testid="pane-area">
+    <div className={`pane-area${navSlot ? ' nav-slot' : ''}`} data-testid="pane-area">
       {zen ? <GroupView groupId={focusedGroupId} /> : <NodeView node={root} />}
-      {zen ? null : (
+      {zen || !navSlot ? null : (
         <div className="nav-fixed">
-          <TopBar />
+          <NavButtons />
         </div>
       )}
       <TabHosts ws={ws} />

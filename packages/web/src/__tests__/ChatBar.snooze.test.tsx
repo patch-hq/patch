@@ -20,7 +20,7 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedRef } from '../model/select.js';
 import { api } from '../api/rest.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { chat, single } from './layoutFixtures.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -104,7 +104,7 @@ describe('ChatBar — snooze', () => {
   beforeEach(() => {
     HTMLInputElement.prototype.showPicker = vi.fn();
     useChatStore.getState()._reset();
-    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
+    useLayoutStore.getState().load(single([chat('c1')]));
     useUiStore.getState().clearToasts();
     useUiStore.getState().closeSnoozeSheet();
     vi.mocked(api.snoozeChat)

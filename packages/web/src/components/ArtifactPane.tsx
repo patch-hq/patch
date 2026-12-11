@@ -10,7 +10,6 @@
 import { useEffect, useRef } from 'react';
 import type { JSX } from 'react';
 import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
-import { useArtifactNavStore } from '../stores/artifactNavStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import { useQuery } from '@tanstack/react-query';
@@ -71,28 +70,14 @@ function ArtifactFrame({
       if (e.source !== frameRef.current?.contentWindow) return;
       const d = e.data as {
         type?: string;
-        canGoBack?: boolean;
-        canGoForward?: boolean;
         x?: number;
         y?: number;
       };
-      if (d?.type === 'patch:artifact-scroll') {
+      if (d?.type === 'patch:artifact-scroll')
         savedScroll.set(artifactId, { x: d.x ?? 0, y: d.y ?? 0 });
-        return;
-      }
-      if (d?.type !== 'patch:artifact-nav') return;
-      useArtifactNavStore.getState().set(artifactId, {
-        canGoBack: d.canGoBack === true,
-        canGoForward: d.canGoForward === true,
-        go: (dir) =>
-          frameRef.current?.contentWindow?.postMessage({ type: 'patch:artifact-go', dir }, '*'),
-      });
     }
     window.addEventListener('message', onMessage);
-    return () => {
-      window.removeEventListener('message', onMessage);
-      useArtifactNavStore.getState().set(artifactId, null);
-    };
+    return () => window.removeEventListener('message', onMessage);
   }, [artifactId]);
 
   const restoreScroll = (): void => {

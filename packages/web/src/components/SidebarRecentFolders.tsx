@@ -1,6 +1,7 @@
 // Recent projects: an entry point to start a new chat in a folder.
 
 import { openRef } from '../lib/open.js';
+import { newDraft } from '../model/workspace.js';
 import type { JSX } from 'react';
 import { FolderPlus } from 'lucide-react';
 import { CloseIcon } from './icons.js';
@@ -56,7 +57,7 @@ export function RecentFolders({
             className="recent-folder-start"
             data-testid={`recent-folder-start-${folder}`}
             title={`New chat in ${folder}`}
-            onClick={() => openRef({ kind: 'newChat', folder, host: hostId })}
+            onClick={() => openRef({ ...newDraft(), folder, host: hostId })}
           >
             <FolderPlus size={14} aria-hidden />
             <span className="recent-folder-name">{labels[i]}</span>

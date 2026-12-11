@@ -12,7 +12,6 @@ import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
 import { useExperimental } from '../stores/preferencesStore.js';
 import { openRef } from '../lib/open.js';
-import { MIN_GROUP_WIDTH_PX } from './PaneTree.js';
 import {
   lastAssistantMessage,
   loadHandled,
@@ -30,16 +29,6 @@ import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
 import { HookBlockCard } from './HookBlockCard.js';
 import type { PatchWs } from '../api/ws.js';
-
-/**
- * Show a chat in the group to the right of the Triage page, so the list stays
- * on screen while you read. Where there is no room for two groups side by side
- * the chat simply takes over, as a sidebar click would.
- */
-export function openBesideTriage(chatId: string): void {
-  const room = window.innerWidth >= SIDEBAR_AUTO_COLLAPSE_WIDTH + MIN_GROUP_WIDTH_PX;
-  openRef({ kind: 'chat', chatId }, room ? 'side' : 'here');
-}
 
 function TriageCard({
   row,
@@ -118,7 +107,7 @@ function TriageCard({
           data-testid="triage-open"
           aria-label="Open chat"
           title="Open chat"
-          onClick={() => openBesideTriage(chatId)}
+          onClick={() => openRef({ kind: 'chat', chatId })}
         >
           <ArrowUpRight size={16} aria-hidden="true" />
         </button>

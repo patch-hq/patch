@@ -23,7 +23,7 @@ export function ArtifactsPopover({
         <div key={a.artifactId} className="prow">
           <OpenableButton
             opens={artifactRef(a.url, chatId)}
-            intent="side"
+            intent="add"
             className="prow-main"
             data-testid="artifact-row"
             title={a.path}

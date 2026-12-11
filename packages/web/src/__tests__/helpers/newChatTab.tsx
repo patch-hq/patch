@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { PatchWs } from '../../api/ws.js';
 import { openRef } from '../../lib/open.js';
 import { focusedTab } from '../../model/select.js';
-import { current } from '../../model/tab.js';
+import { newDraft } from '../../model/workspace.js';
 import type { RefOf } from '../../model/types.js';
 import { ChatRoute } from '../../routes/ChatRoute.js';
 import { NewChatRoute } from '../../routes/NewChatRoute.js';
@@ -25,16 +25,16 @@ export function NewChatTab({
   chat = 'marker',
   children,
 }: NewChatTabProps): JSX.Element {
-  useState(() => openRef({ kind: 'newChat', ...start }));
+  useState(() => openRef({ ...newDraft(), ...start }));
   const tab = useLayoutStore((s) => focusedTab(s));
-  const ref = tab && current(tab);
+  const ref = tab.ref;
   return (
     <MemoryRouter>
-      {ref?.kind === 'newChat' ? <NewChatRoute tabRef={ref} tabId={tab!.id} ws={ws} /> : null}
-      {ref?.kind === 'chat' && chat === 'route' ? (
+      {ref.kind === 'newChat' ? <NewChatRoute tabRef={ref} tabId={tab.id} ws={ws} /> : null}
+      {ref.kind === 'chat' && chat === 'route' ? (
         <ChatRoute ws={ws} chatId={ref.chatId} focused initialSeq={null} />
       ) : null}
-      {ref?.kind === 'chat' && chat === 'marker' ? (
+      {ref.kind === 'chat' && chat === 'marker' ? (
         <div data-testid="navigated" data-chat-id={ref.chatId} />
       ) : null}
       {children}

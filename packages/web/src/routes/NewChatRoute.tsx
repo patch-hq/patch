@@ -56,9 +56,7 @@ export function NewChatRoute({ tabRef, tabId, ws }: NewChatRouteProps): JSX.Elem
   // Pin the resolved draft to the ref so a reload or Back lands on the SAME draft.
   useEffect(() => {
     if (tabRef.draft !== draftId) {
-      useLayoutStore
-        .getState()
-        .navigate(tabId, { kind: 'newChat', draft: draftId }, { replace: true });
+      useLayoutStore.getState().promote(tabId, { kind: 'newChat', draft: draftId });
     }
   }, [tabRef.draft, draftId, tabId]);
 
@@ -181,7 +179,7 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
               aria-label="Editor"
               title="Editor"
               onClick={() =>
-                void send.createThenRun((chatId) => openRef({ kind: 'files', chatId }, 'tool'))
+                void send.createThenRun((chatId) => openRef({ kind: 'files', chatId }, 'add'))
               }
             >
               <Edit3 size={HEAD_ICON} aria-hidden />

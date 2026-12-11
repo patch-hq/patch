@@ -6,8 +6,7 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { TAB_KINDS } from '../layout/tabKinds.js';
 import { openRef } from '../lib/open.js';
 import { chatIdOf, activeTab } from '../model/select.js';
-import { current } from '../model/tab.js';
-import type { Group, Ref, Tab } from '../model/types.js';
+import type { Ref, Tab, Workspace } from '../model/types.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePadsStore } from '../stores/padsStore.js';
@@ -15,7 +14,6 @@ import { useExperimental } from '../stores/preferencesStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { renameChat } from './chatActions.js';
-import { ChatStatusBadge } from './ChatStatusBadge.js';
 import type { ContextMenuItem } from './ContextMenu.js';
 import { CloseIcon } from './icons.js';
 
@@ -29,12 +27,11 @@ const iconOf = (ref: Ref): JSX.Element => {
 
 /**
  * The + menu: the active tab's chat's things (its tools, artifacts and Pads), then
- * the other chats, then the app's pages. Everything opens as a new tab in the
- * group the + belongs to; searching filters across all three.
+ * the app's pages. Everything is added as a tab of the workspace the + belongs to;
+ * searching filters across both.
  */
-export function useNewTabItems(group: Group, open: boolean): ContextMenuItem[] {
-  const active = activeTab(group);
-  const chatId = active ? chatIdOf(current(active)) : null;
+export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenuItem[] {
+  const chatId = chatIdOf(activeTab(workspace).ref);
   const chats = useChatStore((s) => s.chats);
   const timeline = useChatStore((s) => (chatId ? s.timelines[chatId] : undefined));
   const pads = usePadsStore((s) => s.pads);
@@ -49,7 +46,7 @@ export function useNewTabItems(group: Group, open: boolean): ContextMenuItem[] {
       id,
       label,
       icon: iconOf(ref),
-      run: () => openRef(ref, 'tab'),
+      run: () => openRef(ref, 'add'),
       section,
     });
     const out: ContextMenuItem[] = [];
@@ -86,18 +83,6 @@ export function useNewTabItems(group: Group, open: boolean): ContextMenuItem[] {
         }
       }
     }
-    const others = Object.values(chats)
-      .filter((r) => r.chatId !== chatId && r.status === 'active' && r.hidden !== true)
-      .sort((a, b) => b.lastUpdated - a.lastUpdated);
-    for (const r of others) {
-      out.push({
-        id: `chat-${r.chatId}`,
-        label: chatTitle(r.chatId, r.name),
-        icon: <ChatStatusBadge row={r} />,
-        run: () => openRef({ kind: 'chat', chatId: r.chatId }, 'here'),
-        section: 'Chats',
-      });
-    }
     out.push(
       ...(triageOn ? [entry('new-triage', 'Triage', { kind: 'triage' }, 'Pages')] : []),
       ...(waitingOn ? [entry('new-waiting', 'Waiting', { kind: 'waiting' }, 'Pages')] : []),
@@ -110,9 +95,9 @@ export function useNewTabItems(group: Group, open: boolean): ContextMenuItem[] {
   }, [open, chatId, chats, timeline, pads, terminalOn, filesOn, triageOn, waitingOn, inboxOn]);
 }
 
-/** A tab's right-click menu: Rename (a chat), Open in new window, Close tab, Close other tabs. */
-export function tabMenuItems(tab: Tab, group: Group): ContextMenuItem[] {
-  const ref = current(tab);
+/** A tab's right-click menu: Rename (a chat), Open in new window, Close tab (group, for the subject), Close other tabs. */
+export function tabMenuItems(tab: Tab, workspace: Workspace): ContextMenuItem[] {
+  const ref = tab.ref;
   const layout = useLayoutStore.getState();
   return [
     ...(ref.kind === 'chat' && ref.chatId !== SPECIAL_THREAD_IDS.manager
@@ -133,11 +118,11 @@ export function tabMenuItems(tab: Tab, group: Group): ContextMenuItem[] {
     },
     {
       id: 'close',
-      label: 'Close tab',
+      label: tab === workspace.tabs[0] ? 'Close group' : 'Close tab',
       icon: <CloseIcon size={14} />,
       run: () => layout.closeTab(tab.id),
     },
-    ...(group.tabs.length > 1
+    ...(workspace.tabs.some((t) => t !== tab && t !== workspace.tabs[0])
       ? [
           {
             id: 'close-others',

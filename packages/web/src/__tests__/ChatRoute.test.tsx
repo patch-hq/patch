@@ -23,8 +23,8 @@ import type { ChatEventEntry } from '../stores/chatStore.js';
 import { SPECIAL_THREAD_IDS, type ChatStatusInfo, type WireEvent } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { findByRef } from '../model/select.js';
-import { chat, group, layout, shownPath } from './layoutFixtures.js';
+import { findTab } from '../model/select.js';
+import { chat, shownPath, single } from './layoutFixtures.js';
 
 // G3-1/G3-4: opening the diff for a tool-call line fetches the FULL current
 // on-disk file content (modified side) from the host so Save commits a whole
@@ -3384,10 +3384,10 @@ describe('ChatRoute regression', () => {
   it('opens a file inside the chat folder in a tab, and offers nothing for one outside it', () => {
     seedFileCard('c-file-tab', { absPath: 'foo/docs/spec.md', name: 'spec.md' });
     renderChat('c-file-tab');
-    useLayoutStore.getState().load(layout(group('g1', [chat('c-file-tab')]), 'g1'));
+    useLayoutStore.getState().load(single([chat('c-file-tab')]));
     fireEvent.click(screen.getByTestId('view-file-open-tab'));
     expect(
-      findByRef(useLayoutStore.getState(), {
+      findTab(useLayoutStore.getState(), {
         kind: 'file',
         chatId: 'c-file-tab',
         path: 'docs/spec.md',

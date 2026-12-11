@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { showBrowserNotification } from '../lib/browserNotifications.js';
 import { useBatchStore } from '../stores/batchStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { chat, group, layout, shownPath } from './layoutFixtures.js';
+import { chat, shownPath, single } from './layoutFixtures.js';
 
 const made: { onclick: (() => void) | null }[] = [];
 
@@ -21,7 +21,7 @@ beforeEach(() => {
     close(): void {}
   }
   vi.stubGlobal('Notification', FakeNotification);
-  useLayoutStore.getState().load(layout(group('g1', [chat('somewhere')]), 'g1'));
+  useLayoutStore.getState().load(single([chat('somewhere')]));
 });
 
 afterEach(() => vi.unstubAllGlobals());

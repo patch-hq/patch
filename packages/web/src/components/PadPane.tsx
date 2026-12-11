@@ -239,7 +239,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
             data-testid="pad-open-chat"
             aria-label="Open chat"
             title="Open chat"
-            onClick={() => openRef({ kind: 'chat', chatId: pad.chatId }, 'here')}
+            onClick={() => openRef({ kind: 'chat', chatId: pad.chatId }, 'open')}
           >
             <MessageSquare size={16} aria-hidden />
           </button>

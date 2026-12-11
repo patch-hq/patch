@@ -39,7 +39,8 @@ import {
 } from '../lib/browserHandoff.js';
 import { useBrowserWatch, useNow } from '../lib/browserView.js';
 import { dismissBrowser, expandBrowser } from '../lib/browserLayout.js';
-import { findByRef } from '../model/select.js';
+import { visibleRefs } from '../model/select.js';
+import { refKey } from '../model/tab.js';
 import { CHIP_LABEL, DriveAction, DriveChip, SiteTile } from './BrowserView.js';
 
 /** A press that moves further than this is a drag of the preview, not a tap on it. */
@@ -54,10 +55,9 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
   const setView = useBrowserHandoffStore((s) => s.setView);
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const summaries = useChatStore((s) => s.toolRunSummaries[chatId]);
-  const paneShowing = useLayoutStore((s) => {
-    const found = findByRef(s, { kind: 'browser', chatId });
-    return found !== undefined && found.group.activeId === found.tab.id;
-  });
+  const paneShowing = useLayoutStore((s) =>
+    visibleRefs(s).some((r) => refKey(r) === refKey({ kind: 'browser', chatId })),
+  );
 
   const open = Boolean(status) || Boolean(handoff);
   const now = useNow(open && !paneShowing);

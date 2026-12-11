@@ -63,7 +63,10 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  background: var(--bg-soft);
+  box-sizing: border-box;
+  padding: 8px;
+  --bg-recessed: color-mix(in srgb, var(--bg-soft) 80%, var(--line));
+  background: var(--bg-recessed);
 }
 .pane-split {
   display: flex;
@@ -87,8 +90,7 @@
 }
 
 .pane-divider {
-  flex: 0 0 1px;
-  background: var(--line);
+  flex: 0 0 8px;
   position: relative;
   z-index: 5;
 }
@@ -105,7 +107,7 @@
   background: transparent;
   transition: background 0.12s ease;
 }
-.pane-divider-row::after {
+.-divider-row::after {
   inset: 0 -3px;
 }
 .pane-divider-column::after {
@@ -126,6 +128,9 @@
   min-height: 0;
   container-type: inline-size;
   container-name: group;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
 }
 .group-content {
   position: relative;
@@ -136,11 +141,6 @@
   min-height: 0;
   background: var(--bg-elevated);
   overflow: hidden;
-}
-.group-empty {
-  flex: 1;
-  display: grid;
-  place-items: center;
 }
 
 /* Chrome-style tab row: filled tabs on the recessed row, the active one white and
@@ -172,29 +172,25 @@
   --nav-width: 59px;
   --nav-slot: calc(var(--row-start) + var(--nav-width));
 }
-/* Back / Forward stay put while a row of groups scrolls: they sit over the start of the
-   first group's tab row, which leaves room for them. */
+/* With the sidebar collapsed or a rail, Back / Forward sit over the start of the first
+   group's tab row, which leaves room for them. */
 .nav-fixed {
   position: absolute;
-  top: 0;
-  left: 0;
+  top: 8px;
+  left: 8px;
   z-index: 6;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   box-sizing: border-box;
   width: var(--nav-slot);
   height: 56px;
   padding-left: var(--row-start);
-  background: var(--bg-soft);
-}
-.nav-fixed {
   pointer-events: none;
 }
 .nav-fixed .nav-history {
-  height: 36px;
   pointer-events: auto;
 }
-.tab-row-origin {
+.nav-slot .tab-row-origin {
   padding-left: var(--nav-slot);
 }
 .pane-tab {
@@ -208,7 +204,7 @@
   height: 36px;
   padding: 0 8px 0 12px;
   box-sizing: border-box;
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   color: var(--ink-3);
   background: var(--bg-panel);
   border-radius: 10px 10px 0 0;
@@ -282,6 +278,30 @@
 }
 .tab-plus:hover {
   color: var(--ink);
+}
+.new-group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  align-self: center;
+  margin-left: auto;
+  padding: 4px 10px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.new-group-btn:hover {
+  color: var(--ink);
+  background: var(--bg-elevated);
+}
+@media (width < 768px) {
+  .new-group-btn {
+    display: none;
+  }
 }
 .tab-drop-marker {
   align-self: stretch;

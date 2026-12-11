@@ -11,8 +11,8 @@ type ClickHandlers = {
   onAuxClick(e: MouseEvent): void;
 };
 
-/** Click opens with `intent`; ⌘/Ctrl-click opens a window, middle-click a new tab. */
-export const openClicks = (ref: Ref, intent: Intent = 'here', seq?: number): ClickHandlers => ({
+/** Click opens with `intent`; ⌘/Ctrl-click opens a window, middle-click adds a tab. */
+export const openClicks = (ref: Ref, intent: Intent = 'open', seq?: number): ClickHandlers => ({
   onClick: (e) => {
     e.preventDefault();
     openRef(ref, e.metaKey || e.ctrlKey ? 'window' : intent, seq);
@@ -20,7 +20,7 @@ export const openClicks = (ref: Ref, intent: Intent = 'here', seq?: number): Cli
   onAuxClick: (e) => {
     if (e.button !== 1) return;
     e.preventDefault();
-    openRef(ref, 'tab', seq);
+    openRef(ref, 'add', seq);
   },
 });
 
@@ -28,13 +28,18 @@ export const openClicks = (ref: Ref, intent: Intent = 'here', seq?: number): Cli
 export function openItems(ref: Ref, seq?: number): ContextMenuItem[] {
   const open = (intent: Intent) => () => openRef(ref, intent, seq);
   return [
-    { id: 'here', label: 'Open', icon: <FolderOpen size={14} aria-hidden />, run: open('here') },
-    { id: 'tab', label: 'Open in new tab', icon: <Plus size={14} aria-hidden />, run: open('tab') },
+    { id: 'open', label: 'Open', icon: <FolderOpen size={14} aria-hidden />, run: open('open') },
     {
-      id: 'side',
-      label: 'Open to the side',
+      id: 'add',
+      label: 'Add to this group',
+      icon: <Plus size={14} aria-hidden />,
+      run: open('add'),
+    },
+    {
+      id: 'group',
+      label: 'Open in new group',
       icon: <PanelRightOpen size={14} aria-hidden />,
-      run: open('side'),
+      run: open('group'),
     },
     {
       id: 'window',
@@ -47,11 +52,11 @@ export function openItems(ref: Ref, seq?: number): ContextMenuItem[] {
 
 /**
  * Handlers and context menu for anything that opens a ref. Click opens with
- * `intent` (links inside content pass 'side'); right-click offers all four.
+ * `intent` (links inside content pass 'add'); right-click offers all four.
  */
 export function useOpenable(
   ref: Ref,
-  intent: Intent = 'here',
+  intent: Intent = 'open',
   seq?: number,
 ): ClickHandlers & {
   onContextMenu(e: MouseEvent): void;

@@ -10,11 +10,12 @@ import {
   type Layout,
   type Node,
   type Ref,
+  type RefOf,
   type Tab,
   type Workspace,
 } from './types.js';
 
-export const newDraft = (): Ref => ({ kind: 'newChat', draft: crypto.randomUUID() });
+export const newDraft = (): RefOf<'newChat'> => ({ kind: 'newChat', draft: crypto.randomUUID() });
 
 export function emptyLayout(): Layout {
   const workspace = newWorkspace(newDraft());

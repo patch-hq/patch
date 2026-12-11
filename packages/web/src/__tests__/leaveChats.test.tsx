@@ -16,12 +16,10 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { focusedChatId, focusedTab } from '../model/select.js';
-import { current } from '../model/tab.js';
-import { groupsOf } from '../model/tree.js';
+import { focusedChatId } from '../model/select.js';
 import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
-import { chat, file, group, layout } from './layoutFixtures.js';
+import { chat, file, group, groupRefs, layout, single, split, ws } from './layoutFixtures.js';
 
 vi.mock('../lib/voiceController.js', () => ({
   startVoiceCall: vi.fn(async () => {}),
@@ -75,11 +73,18 @@ const store = () => useLayoutStore.getState();
 
 /** What is open, as `chatId` or `kind:path`, in reading order. */
 const open = (): string[] =>
-  groupsOf(store().root).flatMap((g) =>
-    g.tabs.map((t) => {
-      const r = t.entries[t.at]!;
-      return r.kind === 'chat' ? r.chatId : r.kind === 'file' ? `file:${r.path}` : r.kind;
-    }),
+  groupRefs().flatMap((refs) =>
+    refs.map((r) => (r.kind === 'chat' ? r.chatId : r.kind === 'file' ? `file:${r.path}` : r.kind)),
+  );
+
+/** r1, r2 and r3 each in a group of their own, r2 focused. */
+const three = () =>
+  layout(
+    split('s', 'row', group('g1'), group('g2'), group('g3')),
+    'g2',
+    ws('g1', [chat('r1')]),
+    ws('g2', [chat('r2')]),
+    ws('g3', [chat('r3')]),
   );
 
 function mount(...ui: JSX.Element[]): void {
@@ -94,7 +99,7 @@ function mount(...ui: JSX.Element[]): void {
 
 describe('putting the open chat away moves on', () => {
   beforeEach(() => {
-    store().load(layout(group('g1', [chat('r1'), chat('r2'), chat('r3')], 1), 'g1'));
+    store().load(three());
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
@@ -120,14 +125,20 @@ describe('putting the open chat away moves on', () => {
     expect(useChatStore.getState().chats['r2']?.status).toBe('archived');
   });
 
-  it('opens the next chat in the same tab when it is not already open, and Back skips the archived one', () => {
-    store().load(layout(group('g1', [chat('r1'), chat('r2')], 1), 'g1'));
+  it('swaps the group to the next chat when it is not already shown, and Back skips the archived one', () => {
+    store().load(
+      layout(
+        split('s', 'row', group('g1'), group('g2')),
+        'g2',
+        ws('g1', [chat('r1')]),
+        ws('g2', [chat('r2')]),
+      ),
+    );
     mount(<ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
     expect(open()).toEqual(['r1', 'r3']);
-    const tab = focusedTab(store())!;
-    expect(tab.entries.map((e) => (e.kind === 'chat' ? e.chatId : e.kind))).toEqual(['r3']);
-    expect(current(tab)).toEqual(chat('r3'));
+    expect(focusedChatId(store())).toBe('r3');
+    expect(store().history.entries.map((e) => e.ref)).not.toContainEqual(chat('r2'));
   });
 
   it('a chat that is not the one shown closes without moving the focused tab', () => {
@@ -139,7 +150,12 @@ describe('putting the open chat away moves on', () => {
 
   it("closes the chat's tool and file tabs with it, and no other chat's", () => {
     store().load(
-      layout(group('g1', [chat('r1'), file('r1', 'a.ts'), chat('r2'), file('r2', 'b.ts')]), 'g1'),
+      layout(
+        split('s', 'row', group('g1'), group('g2')),
+        'g1',
+        ws('g1', [chat('r1'), file('r1', 'a.ts')]),
+        ws('g2', [chat('r2'), file('r2', 'b.ts')]),
+      ),
     );
     mount(<ChatBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
@@ -148,7 +164,7 @@ describe('putting the open chat away moves on', () => {
 
   it('archiving the only chat opens the new-chat screen', () => {
     useChatStore.getState().hydrate([row({ chatId: 'r1', lastUpdated: 300 })]);
-    store().load(layout(group('g1', [chat('r1')]), 'g1'));
+    store().load(single([chat('r1')]));
     mount(<ChatBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
     expect(open()).toEqual(['newChat']);
@@ -171,7 +187,7 @@ describe('putting the open chat away moves on', () => {
   });
 
   it('archiving a chat that is not open leaves what is open alone', () => {
-    store().load(layout(group('g1', [chat('r1')]), 'g1'));
+    store().load(single([chat('r1')]));
     mount(<Sidebar />);
     fireEvent.click(screen.getByTestId('archive-btn-r3'));
     expect(open()).toEqual(['r1']);
@@ -200,7 +216,7 @@ describe('putting the open chat away moves on', () => {
 
   it('snoozing the only chat leaves you on a new chat', () => {
     useChatStore.getState().hydrate([row({ chatId: 'r1' })]);
-    store().load(layout(group('g1', [chat('r1')]), 'g1'));
+    store().load(single([chat('r1')]));
     mount(<ChatBar row={row({ chatId: 'r1' })} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze'));
@@ -231,14 +247,14 @@ describe('putting the open chat away moves on', () => {
     });
 
     it('a chat that is not open changes nothing', () => {
-      store().load(layout(group('g1', [chat('r2')]), 'g1'));
+      store().load(single([chat('r2')]));
       mount(<Shell />);
       act(() => archivedElsewhere('r1'));
       expect(open()).toEqual(['r2']);
     });
 
     it('an archived chat opened from its URL stays open when its row arrives', () => {
-      store().load(layout(group('g1', [chat('gone')]), 'g1'));
+      store().load(single([chat('gone')]));
       mount(<Shell />);
       act(() => useChatStore.getState().mergeChats([row({ chatId: 'gone', status: 'archived' })]));
       expect(open()).toEqual(['gone']);

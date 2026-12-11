@@ -80,7 +80,7 @@ import { useTerminalStore } from './stores/terminalStore.js';
 import { isBarePath } from './layout/boot.js';
 import { loadLayout, saveLayout } from './layout/persist.js';
 import { openPath, openRef, toggleRef } from './lib/open.js';
-import { focusedChatId, focusedRef, focusedTab } from './model/select.js';
+import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs, type PatchWs } from './api/ws.js';
@@ -4792,8 +4792,7 @@ function recordingHandlers(): ShortcutHandlers {
     // was recognised. Mirrors `AppShell.tsx`'s own wiring exactly.
     onCloseTab: () => {
       record('closeTab')();
-      const tab = focusedTab(useLayoutStore.getState());
-      if (tab) useLayoutStore.getState().closeTab(tab.id);
+      void useLayoutStore.getState().closeTab(focusedTab(useLayoutStore.getState()).id);
     },
     onPrevTab: () => {
       record('prevTab')();
@@ -4805,10 +4804,10 @@ function recordingHandlers(): ShortcutHandlers {
     },
     onSplitPane: () => {
       record('splitPane')();
-      const layout = useLayoutStore.getState();
-      const ref = focusedRef(layout);
-      if (ref) layout.place({ op: 'split', groupId: layout.focusedGroupId, edge: 'right', ref });
+      useLayoutStore.getState().split();
     },
+    onBack: record('back'),
+    onForward: record('forward'),
   };
 }
 
@@ -4980,7 +4979,7 @@ function Harness(): JSX.Element {
         )}
         {/* Mirrors AppShell; it links, so it sits inside the router. Null until a host's update is stuck. */}
         <HostUpdateStuckBanner />
-        <PaneTree ws={harnessWs} />
+        <PaneTree ws={harnessWs} navSlot={false} />
         {params.get('viewsync') === '1' ? <ViewPositionSync ws={harnessWs} /> : null}
         {/* Mirrors AppShell: after the tab tree, so its no-drag hole is folded
             in after the first tab row's drag region (spec/05 § Window chrome). */}

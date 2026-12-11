@@ -2,6 +2,7 @@ import { useState, type DragEvent, type JSX } from 'react';
 import { Archive, Boxes, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import type { FolderGroup, StatusGroup } from '../../lib/chatGroups.js';
 import { openRef } from '../../lib/open.js';
+import { newDraft } from '../../model/workspace.js';
 import { folderName, projectLabel } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ProjectSnoozeMenu } from '../ProjectSnoozeMenu.js';
@@ -159,7 +160,7 @@ export function ProjectSection({
             data-testid={`folder-new-chat-${folder}`}
             title={`New chat in ${folder}`}
             aria-label={`New chat in project ${name}`}
-            onClick={() => openRef({ kind: 'newChat', folder, host: hostId })}
+            onClick={() => openRef({ ...newDraft(), folder, host: hostId })}
           >
             <Plus size={13} aria-hidden />
           </button>

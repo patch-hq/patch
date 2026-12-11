@@ -1,8 +1,10 @@
-// A group's row of tabs (scrolling sideways rather than squeezing), and a + as a small
-// tab at the end. The top-left group's row leaves room at its start for Back and Forward.
+// A group's row of tabs (scrolling sideways rather than squeezing), a + as a small
+// tab at the end, and, on the top-right group's row, the New group button.
 import { Fragment, useCallback, useState, type JSX, type MouseEvent } from 'react';
 import { Plus } from 'lucide-react';
-import type { Group, Tab } from '../model/types.js';
+import type { Group, Tab, Workspace } from '../model/types.js';
+import { groupsOf } from '../model/tree.js';
+import { topRightGroup } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { ContextMenu, useContextMenu } from './ContextMenu.js';
@@ -14,18 +16,20 @@ const Marker = (): JSX.Element => <span className="tab-drop-marker" aria-hidden 
 
 export function TabRow({
   group,
+  workspace,
   focused,
-  origin,
 }: {
   group: Group;
+  workspace: Workspace;
   focused: boolean;
-  origin: boolean;
 }): JSX.Element {
+  const origin = useLayoutStore((s) => groupsOf(s.root)[0]!.id === group.id);
+  const last = useLayoutStore((s) => topRightGroup(s.root).id === group.id);
   const { marker, props } = useRowDrop(group.id);
   const tabMenu = useContextMenu();
   const plusMenu = useContextMenu();
   const [menuTab, setMenuTab] = useState<Tab | null>(null);
-  const newItems = useNewTabItems(group, plusMenu.anchor !== null);
+  const newItems = useNewTabItems(workspace, plusMenu.anchor !== null);
   const { openAt } = tabMenu;
   const onTabMenu = useCallback(
     (e: MouseEvent, tab: Tab) => {
@@ -41,18 +45,19 @@ export function TabRow({
       {...props}
     >
       <div className="tab-scroll" role="tablist" aria-label="Tabs">
-        {group.tabs.map((tab, i) => (
+        {workspace.tabs.map((tab, i) => (
           <Fragment key={tab.id}>
             {marker === i ? <Marker /> : null}
             <TabButton
               tab={tab}
               groupId={group.id}
-              active={tab.id === group.activeId}
+              active={tab.id === workspace.activeId}
+              subject={i === 0}
               onContextMenu={onTabMenu}
             />
           </Fragment>
         ))}
-        {marker === group.tabs.length ? <Marker /> : null}
+        {marker === workspace.tabs.length ? <Marker /> : null}
       </div>
       <button
         type="button"
@@ -78,7 +83,7 @@ export function TabRow({
       />
       <ContextMenu
         anchor={tabMenu.anchor}
-        items={menuTab ? tabMenuItems(menuTab, group) : []}
+        items={menuTab ? tabMenuItems(menuTab, workspace) : []}
         onClose={() => {
           tabMenu.close();
           setMenuTab(null);
@@ -86,6 +91,17 @@ export function TabRow({
         label="Tab actions"
         testId={`tab-menu-${group.id}`}
       />
+      {last ? (
+        <button
+          type="button"
+          className="new-group-btn"
+          data-testid="new-group"
+          onClick={() => useLayoutStore.getState().newGroup()}
+        >
+          <Plus size={14} aria-hidden />
+          New group
+        </button>
+      ) : null}
     </div>
   );
 }
