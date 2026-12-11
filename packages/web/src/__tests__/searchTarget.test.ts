@@ -100,6 +100,18 @@ describe('the global chat search field', () => {
     expect(focusPageSearch('f')).toBe(false);
   });
 
+  it('is where ⌘⇧F always lands, even when the view offers a field of its own', () => {
+    mount(`${GLOBAL}<main><input id="page" data-search-input /></main>`);
+    expect(findPageSearchInput('chats')?.id).toBe('global');
+  });
+
+  it('⌘⇧F with the sidebar search hidden opens it', () => {
+    mount('<main><input id="page" data-search-input /></main>');
+    const open = vi.fn();
+    expect(runSearchChord('chats', open)).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it('loses ⌘K to any field the view offers, even one in a rail', () => {
     mount(
       `${GLOBAL}<main></main><aside id="rail"><input id="rail-filter" data-search-input /></aside>`,

@@ -37,7 +37,7 @@ import { isEditorFindTarget, type SearchChord } from './searchTarget.js';
 export interface ShortcutHandlers {
   /** ⌘K / ⌘F — focus the page's search field. Returns false when the page has
    *  none, which is what lets ⌘F leave the chord to the browser. `chord` says
-   *  which: only ⌘K may land on the sidebar's global chat search. */
+   *  which: ⌘F never lands on the sidebar's global chat search, ⌘⇧F only does. */
   onSearch(chord: SearchChord): boolean;
   onNewChat(): void;
   /** ⌘⇧N — new chat with the folder picker focused (spec/14 keyboard table). */
@@ -58,8 +58,6 @@ export interface ShortcutHandlers {
    * browser — open without a chat).
    */
   onFileBrowser(): void;
-  /** ⌘⇧F — search in files under the host browser's current folder (spec/14 § File browser). */
-  onSearchInFiles(): void;
   /** `at`: the keydown's `timeStamp`, the clock every hold is measured on. */
   onVoiceHoldStart(at: number): void;
   /** `heldMs` is how long the chord was down — a tap and a press-and-hold are
@@ -269,12 +267,7 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
   },
   { keys: '⌘ \\', ids: ['splitPane'], action: 'Split pane', scope: ANYWHERE },
   { keys: '⌘ P', ids: ['filePicker'], action: 'File picker (project-wide)', scope: ANYWHERE },
-  {
-    keys: '⌘ ⇧ F',
-    ids: ['searchInFiles'],
-    action: 'Search in files',
-    scope: other('File browser open'),
-  },
+  { keys: '⌘ ⇧ F', ids: ['searchChats'], action: 'Search all chats', scope: ANYWHERE },
   {
     keys: '⌃ G',
     action: 'Go to line',
@@ -406,9 +399,9 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
         if (handlers.onSearch('f')) e.preventDefault();
         return;
       }
-      if (is('searchInFiles')) {
+      if (is('searchChats')) {
         e.preventDefault();
-        handlers.onSearchInFiles();
+        handlers.onSearch('chats');
         return;
       }
       if (is('toggleZen')) {

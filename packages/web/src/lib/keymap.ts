@@ -45,7 +45,7 @@ export type ActionId =
   | 'toggleArchived'
   | 'archiveCurrent'
   | 'filePicker'
-  | 'searchInFiles'
+  | 'searchChats'
   | 'diffViewer'
   | 'fileBrowser'
   | 'toggleTerminal'
@@ -127,7 +127,7 @@ export const ACTIONS: ActionDef[] = [
   def('nextTab', 'Next tab', '⌘⌥→'),
   def('splitPane', 'Split pane', '⌘\\'),
   def('filePicker', 'File picker (project-wide)', '⌘P'),
-  def('searchInFiles', 'Search in files', '⌘⇧F'),
+  def('searchChats', 'Search all chats', '⌘⇧F'),
   def('globalVoice', 'Voice note to Manager', '⌃Space'),
 ];
 

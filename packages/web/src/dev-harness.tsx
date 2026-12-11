@@ -4745,7 +4745,6 @@ function recordingHandlers(): ShortcutHandlers {
       const chatId = focusedChatId(useLayoutStore.getState());
       openRef(chatId ? { kind: 'files', chatId } : { kind: 'hostFiles' });
     },
-    onSearchInFiles: record('searchInFiles'),
     // Recorded, and routed to the open composer exactly as AppShell does.
     onVoiceHoldStart: (at: number) => {
       record('voiceHoldStart')();
