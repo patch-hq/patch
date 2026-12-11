@@ -9961,17 +9961,18 @@ export type HostAccountSpendEvent = z.infer<typeof HostAccountSpendEvent>;
 // ---------------------------------------------------------------------------
 // Chat search (spec/03 § Chat search, spec/04 § Search)
 //
-// `GET /api/chats/search?q=` searches every chat on every host — names, the
-// stored first-message preview and the full text of what was said — from the
-// server's own chat index and record, whether or not a chat's host is online.
-// No host is asked.
+// `GET /api/chats/search?q=&exclude=` searches every chat on every host —
+// names and the full text of what was said — from the server's search index,
+// whether or not a chat's host is online. Every chat is searched; `exclude`
+// leaves out whole filter groups, and `counts` says how many matches each group
+// holds whatever was excluded, so a surface can show a count on every filter.
 
 /** Shortest query (after trimming) a search accepts. */
 export const CHAT_SEARCH_MIN_QUERY = 2;
 /** Results per page when the caller names no `limit`. */
 export const CHAT_SEARCH_DEFAULT_LIMIT = 20;
 /** The most results one page may ask for. */
-export const CHAT_SEARCH_MAX_LIMIT = 50;
+export const CHAT_SEARCH_MAX_LIMIT = 200;
 /**
  * The deepest a caller may page (`offset + limit`).
  */
@@ -9994,6 +9995,25 @@ export const ChatSearchSection = z.enum([
   'archived',
 ]);
 export type ChatSearchSection = z.infer<typeof ChatSearchSection>;
+
+/**
+ * The groups a search can leave out (`exclude`). The Manager is never a search
+ * result; pinned and folder chats are `active`.
+ */
+export const ChatSearchFilter = z.enum(['active', 'snoozed', 'archived', 'hidden']);
+export type ChatSearchFilter = z.infer<typeof ChatSearchFilter>;
+
+export function searchFilterOf(section: ChatSearchSection): ChatSearchFilter | null {
+  switch (section) {
+    case 'manager':
+      return null;
+    case 'pinned':
+    case 'folders':
+      return 'active';
+    default:
+      return section;
+  }
+}
 
 /** The matched message, cut down to a window around the match. */
 export const ChatSearchSnippet = z
@@ -10088,6 +10108,15 @@ export const ChatSearchResponse = z
     total: z.number().int().nonnegative(),
     /** The `offset` of the next page, or `null` when this is the last. */
     nextOffset: z.number().int().nonnegative().nullable(),
+    /** Matches in each filter group, counted before `exclude` is applied. */
+    counts: z
+      .object({
+        active: z.number().int().nonnegative(),
+        snoozed: z.number().int().nonnegative(),
+        archived: z.number().int().nonnegative(),
+        hidden: z.number().int().nonnegative(),
+      })
+      .strict(),
     hosts: z.array(ChatSearchHostResult),
   })
   .strict();
