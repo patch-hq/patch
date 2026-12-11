@@ -389,7 +389,7 @@ export class TurnPump {
           const t = setTimeout(done, WAKE_POLL_MS);
           signal.addEventListener('abort', done);
         });
-        if (!signal.aborted && watch.isFullyAwake()) break;
+        if (!signal.aborted && (await watch.isFullyAwake())) break;
       }
     } finally {
       this.waitingForWakeSince.delete(chatId);

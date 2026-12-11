@@ -61,7 +61,11 @@ describe('the wake gate', () => {
   it('holds a turn through a dark wake, visibly, and runs it on a full wake', async () => {
     const awake = { v: false };
     const { backend, calls } = countingBackend();
-    const { daemon, folder, events } = makeHost(backend, { isFullyAwake: () => awake.v }, 'dark');
+    const { daemon, folder, events } = makeHost(
+      backend,
+      { isFullyAwake: async () => awake.v },
+      'dark',
+    );
     void daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(calls()).toBe(0);
@@ -76,7 +80,11 @@ describe('the wake gate', () => {
   it('a stop while the turn is held ends it, and it never runs', async () => {
     const awake = { v: false };
     const { backend, calls } = countingBackend();
-    const { daemon, folder, events } = makeHost(backend, { isFullyAwake: () => awake.v }, 'stop');
+    const { daemon, folder, events } = makeHost(
+      backend,
+      { isFullyAwake: async () => awake.v },
+      'stop',
+    );
     void daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(30_000);
     const chatId = states(events).at(-1)!.chatId;
@@ -95,20 +103,20 @@ describe('darkWake', () => {
     'Current System Capabilities are: CPU Graphics Audio Network \nCurrent Power State: 4\n';
   const DARK = 'Current System Capabilities are: CPU Network Disk \nCurrent Power State: 4\n';
 
-  it('reads a full wake from Graphics being among the capabilities', () => {
+  it('reads a full wake from Graphics being among the capabilities', async () => {
     let out = FULL;
     const w = createDarkWake({
       logger: silent,
       platform: 'darwin',
-      readSystemState: () => out,
-      readSleepHold: () => "Now drawing from 'Battery Power'\n",
+      readSystemState: async () => out,
+      readSleepHold: async () => "Now drawing from 'Battery Power'\n",
     });
-    expect(w.isFullyAwake()).toBe(true);
+    expect(await w.isFullyAwake()).toBe(true);
     out = DARK;
-    expect(w.isFullyAwake()).toBe(false);
+    expect(await w.isFullyAwake()).toBe(false);
   });
 
-  it('treats a dark wake held on mains power by PreventSystemSleep as awake', () => {
+  it('treats a dark wake held on mains power by PreventSystemSleep as awake', async () => {
     const HELD = 'Assertion status system-wide:\n   PreventSystemSleep             1\n';
     const FREE = 'Assertion status system-wide:\n   PreventSystemSleep             0\n';
     const AC = "Now drawing from 'AC Power'\n";
@@ -117,49 +125,49 @@ describe('darkWake', () => {
     const w = createDarkWake({
       logger: silent,
       platform: 'darwin',
-      readSystemState: () => DARK,
-      readSleepHold: () => hold,
+      readSystemState: async () => DARK,
+      readSleepHold: async () => hold,
     });
-    expect(w.isFullyAwake()).toBe(true);
+    expect(await w.isFullyAwake()).toBe(true);
     hold = HELD + BATT;
-    expect(w.isFullyAwake()).toBe(false);
+    expect(await w.isFullyAwake()).toBe(false);
     hold = FREE + AC;
-    expect(w.isFullyAwake()).toBe(false);
+    expect(await w.isFullyAwake()).toBe(false);
   });
 
-  it('holds a dark wake, loudly, when it cannot read the sleep assertions', () => {
+  it('holds a dark wake, loudly, when it cannot read the sleep assertions', async () => {
     const error = vi.fn();
     const logger = { ...silent, error, info: vi.fn() } as unknown as pino.Logger;
     const w = createDarkWake({
       logger,
       platform: 'darwin',
-      readSystemState: () => DARK,
-      readSleepHold: () => {
+      readSystemState: async () => DARK,
+      readSleepHold: async () => {
         throw new Error('pmset missing');
       },
     });
-    expect(w.isFullyAwake()).toBe(false);
+    expect(await w.isFullyAwake()).toBe(false);
     expect(error).toHaveBeenCalledOnce();
   });
 
-  it('is always awake off macOS', () => {
-    const read = vi.fn(() => DARK);
+  it('is always awake off macOS', async () => {
+    const read = vi.fn(async () => DARK);
     const w = createDarkWake({ logger: silent, platform: 'linux', readSystemState: read });
-    expect(w.isFullyAwake()).toBe(true);
+    expect(await w.isFullyAwake()).toBe(true);
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('says so loudly when it cannot read the wake state, and does not hold turns on it', () => {
+  it('says so loudly when it cannot read the wake state, and does not hold turns on it', async () => {
     const error = vi.fn();
     const logger = { ...silent, error, info: vi.fn() } as unknown as pino.Logger;
     const w = createDarkWake({
       logger,
       platform: 'darwin',
-      readSystemState: () => {
+      readSystemState: async () => {
         throw new Error('pmset missing');
       },
     });
-    expect(w.isFullyAwake()).toBe(true);
+    expect(await w.isFullyAwake()).toBe(true);
     expect(error).toHaveBeenCalledOnce();
   });
 });

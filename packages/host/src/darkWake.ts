@@ -13,8 +13,15 @@
 // started there is not cut short by sleep, so it counts as awake. On battery
 // the assertion is ignored and the dark wake still holds turns.
 
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { Logger } from 'pino';
+
+const run = promisify(execFile);
+
+async function pmset(arg: string): Promise<string> {
+  return (await run('/usr/bin/pmset', ['-g', arg], { encoding: 'utf8', timeout: 5_000 })).stdout;
+}
 
 export interface DarkWake {
   /**
@@ -22,16 +29,16 @@ export interface DarkWake {
    * a dark wake pinned on mains power by a PreventSystemSleep assertion.
    * Always true off macOS.
    */
-  isFullyAwake(): boolean;
+  isFullyAwake(): Promise<boolean>;
 }
 
 export interface DarkWakeOptions {
   logger: Logger;
   platform?: NodeJS.Platform;
   /** The output of `pmset -g systemstate`. */
-  readSystemState?: () => string;
+  readSystemState?: () => Promise<string>;
   /** The output of `pmset -g assertions` followed by `pmset -g ps`. */
-  readSleepHold?: () => string;
+  readSleepHold?: () => Promise<string>;
 }
 
 const CAPABILITIES = /Current System Capabilities are:(.*)/;
@@ -40,21 +47,15 @@ const ON_AC = /Now drawing from 'AC Power'/;
 
 export function createDarkWake(opts: DarkWakeOptions): DarkWake {
   const platform = opts.platform ?? process.platform;
-  const readSystemState =
-    opts.readSystemState ??
-    (() =>
-      execFileSync('/usr/bin/pmset', ['-g', 'systemstate'], { encoding: 'utf8', timeout: 5_000 }));
+  const readSystemState = opts.readSystemState ?? (() => pmset('systemstate'));
   const readSleepHold =
-    opts.readSleepHold ??
-    (() =>
-      execFileSync('/usr/bin/pmset', ['-g', 'assertions'], { encoding: 'utf8', timeout: 5_000 }) +
-      execFileSync('/usr/bin/pmset', ['-g', 'ps'], { encoding: 'utf8', timeout: 5_000 }));
+    opts.readSleepHold ?? (async () => (await pmset('assertions')) + (await pmset('ps')));
 
-  const isFullyAwake = (): boolean => {
+  const isFullyAwake = async (): Promise<boolean> => {
     if (platform !== 'darwin') return true;
     let out: string;
     try {
-      out = readSystemState();
+      out = await readSystemState();
     } catch (err) {
       opts.logger.error(
         { err },
@@ -73,7 +74,7 @@ export function createDarkWake(opts: DarkWakeOptions): DarkWake {
     if (/\bGraphics\b/.test(caps)) return true;
     let hold: string;
     try {
-      hold = readSleepHold();
+      hold = await readSleepHold();
     } catch (err) {
       opts.logger.error(
         { err },
