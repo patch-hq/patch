@@ -8,6 +8,8 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { ErrorPage } from './ErrorPage.js';
+import { reloadNow } from '../lib/liveUpdate.js';
+import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 
 interface Props {
   resetKey: string;
@@ -36,20 +38,27 @@ export class AppErrorBoundary extends Component<Props, State> {
   override render(): ReactNode {
     const { error } = this.state;
     if (error === null) return this.props.children;
+    // A deploy that landed while this window was open removes the old hashed
+    // chunks, so a screen crashing while an update is staged is the stale page.
+    const updateStaged = useWebUpdateStore.getState().bundle !== null;
     return (
       <ErrorPage
         testId="app-error"
-        title="Something broke"
-        sentence="This screen hit an error. Reload to try again."
+        title={updateStaged ? 'Patch has updated' : 'Something broke'}
+        sentence={
+          updateStaged
+            ? 'This screen belongs to the previous version. Restart to load the new one.'
+            : 'This screen hit an error. Reload to try again.'
+        }
         detail={error.stack ?? error.message}
       >
         <button
           type="button"
           className="btn btn-lg btn-primary"
           data-testid="app-error-reload"
-          onClick={() => window.location.reload()}
+          onClick={() => reloadNow()}
         >
-          Reload
+          {updateStaged ? 'Restart' : 'Reload'}
         </button>
       </ErrorPage>
     );
