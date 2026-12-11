@@ -1,0 +1,48 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hosts</title>
+<link rel="stylesheet" href="real.css">
+<style>
+body{margin:0;background:var(--bg-panel);color:var(--ink);padding:32px 28px 64px}
+.hs-head{display:flex;justify-content:space-between;align-items:center}
+.hs-host{border-top:1px solid var(--line-soft)}
+.hs-host:first-child{border-top:0}
+.hs-sum{display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer}
+.hs-dot{width:8px;height:8px;border-radius:50%;background:var(--accent,#46802f);flex:none}
+.hs-dot.off{background:#bdb6aa}
+.hs-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.hs-chev{color:var(--ink-3);font-size:14px;transition:transform .15s}
+.hs-host.open .hs-chev{transform:rotate(90deg)}
+.hs-warn{color:#9a5a12;font-size:var(--text-min)}
+.hs-body{padding:0 16px 6px 36px}
+.hs-body .set-row{padding-left:0;padding-right:0}
+.hs-actions{display:flex;gap:8px;justify-content:flex-end;padding:12px 0 10px}
+.hs-name{width:180px;font-family:inherit;border:1px solid var(--line);background:var(--bg-elevated);color:var(--ink);padding:7px 10px;border-radius:8px;font-size:14px}
+.set-btn.danger{color:#a64a3a}
+@media (max-width:520px){body{padding:20px 14px 48px}.hs-body{padding-left:16px}.hs-name{width:130px}}
+</style></head><body>
+<div class="set-page">
+<div class="set-head hs-head"><h1 class="display">Hosts</h1><button type="button" class="set-btn primary">Add a host</button></div>
+<p class="set-intro">The computers that run your chats.</p>
+<section class="set-group"><div class="set-card">
+
+<div class="hs-host"><div class="hs-sum"><span class="hs-dot"></span><div class="hs-txt"><span class="set-row-title">homeserver</span><span class="set-sub">Linux · online</span></div><span class="hs-chev">›</span></div></div>
+
+<div class="hs-host open"><div class="hs-sum"><span class="hs-dot"></span><div class="hs-txt"><span class="set-row-title">Mac</span><span class="set-sub">macOS · online</span></div><span class="hs-chev">›</span></div>
+<div class="hs-body">
+<div class="set-row"><div class="set-row-text"><span class="set-row-title">Name</span></div><div class="set-row-ctrl"><input class="hs-name" value="Mac"></div></div>
+<div class="set-row"><div class="set-row-text"><span class="set-row-title">Keep awake when plugged in</span><span class="set-sub">So your phone can reach it</span></div><div class="set-row-ctrl"><label class="toggle" style="margin:0;padding:0"><input type="checkbox" class="toggle-input" role="switch" checked><span class="toggle-track"><span class="toggle-knob"></span></span></label></div></div>
+<div class="set-row"><div class="set-row-text"><span class="set-row-title">Version</span><span class="set-sub">1.1.3110 · Apple Silicon</span></div></div>
+<div class="hs-actions"><button type="button" class="set-btn ghost danger">Remove</button></div>
+</div></div>
+
+<div class="hs-host open"><div class="hs-sum"><span class="hs-dot"></span><div class="hs-txt"><span class="set-row-title">Netcup</span><span class="set-sub">Linux · online</span></div><span class="hs-chev">›</span></div>
+<div class="hs-body">
+<div class="set-row"><div class="set-row-text"><span class="set-row-title">Claude Code couldn't install</span><span class="set-sub">No network connection</span></div><div class="set-row-ctrl"><button type="button" class="set-btn">Try again</button></div></div>
+<div class="set-row"><div class="set-row-text"><span class="set-row-title">Name</span></div><div class="set-row-ctrl"><input class="hs-name" value="Netcup"></div></div>
+<div class="set-row"><div class="set-row-text"><span class="set-row-title">Version</span><span class="set-sub">1.1.3110 · x64</span></div></div>
+<div class="hs-actions"><button type="button" class="set-btn ghost danger">Remove</button></div>
+</div></div>
+
+<div class="hs-host"><div class="hs-sum"><span class="hs-dot off"></span><div class="hs-txt"><span class="set-row-title">work mac</span><span class="set-sub">macOS · offline since 14:02</span></div><span class="hs-chev">›</span></div></div>
+
+</div></section>
+</div></body></html>
