@@ -34,12 +34,16 @@ function answer(chats: unknown[], total = chats.length, nextCursor: string | nul
   return { chats, total, nextCursor } as never;
 }
 
-function renderAt(kind: string): void {
-  render(
+function view(kind: string, project: { folder?: string; host?: string } = {}) {
+  return (
     <MemoryRouter>
-      <LifecycleRoute section={kind} />
-    </MemoryRouter>,
+      <LifecycleRoute section={kind} {...project} />
+    </MemoryRouter>
   );
+}
+
+function renderAt(kind: string): void {
+  render(view(kind));
 }
 
 const lastQuery = () => vi.mocked(api.queryChats).mock.calls.at(-1)![0];
@@ -199,6 +203,24 @@ describe('LifecycleRoute', () => {
     expect(screen.getByTestId('cq-toolbar')).toBeInTheDocument();
     expect(screen.queryByTestId('cq-check')).toBeNull();
     expect(within(screen.getByTestId('cq-toolbar')).getByTestId('lifecycle-search')).toBeVisible();
+  });
+
+  it('opens filtered to the project its ref names, and follows the ref to another', async () => {
+    const { rerender } = render(view('snoozed', { folder: '/p/a', host: 'h1' }));
+    await waitFor(() =>
+      expect(lastQuery().query).toMatchObject({ filters: { folders: ['/p/a'], hostIds: ['h1'] } }),
+    );
+    expect(screen.getByTestId('cq-chip-folders')).toBeInTheDocument();
+    rerender(view('snoozed', { folder: '/p/b', host: 'h2' }));
+    await waitFor(() =>
+      expect(lastQuery().query).toMatchObject({ filters: { folders: ['/p/b'], hostIds: ['h2'] } }),
+    );
+  });
+
+  it('names each row’s project', async () => {
+    vi.mocked(api.queryChats).mockResolvedValue(answer([chat('a1', { folder: '/p/patch' })]));
+    renderAt('archived');
+    expect(await screen.findByTestId('chat-row-a1')).toHaveTextContent('patch');
   });
 
   it('a failed load says so', async () => {

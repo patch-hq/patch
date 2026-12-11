@@ -448,7 +448,7 @@ describe('what an event adds to an entry', () => {
       call(3, 'b'),
       user(4, 'wait', { midTurn: true }),
     ]);
-    expect(rowsOf(state)[2]).toMatchObject({ entry: { midTurn: true, midTurnStep: 2 } });
+    expect(rowsOf(state)[2]).toMatchObject({ entry: { midTurn: true } });
   });
 
   it('keeps the approval a person gave when an interrupt then denies it', () => {

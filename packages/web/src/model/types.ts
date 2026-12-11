@@ -24,7 +24,7 @@ export const KINDS = {
   inbox: { id: [], data: [], singleton: true },
   waiting: { id: [], data: [], singleton: true },
   artifact: { id: ['chatId', 'artifactId'], data: [] },
-  lifecycle: { id: ['section'], data: [] },
+  lifecycle: { id: ['section'], data: ['folder?', 'host?'] },
 } as const satisfies Record<
   string,
   {

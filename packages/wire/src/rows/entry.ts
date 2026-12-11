@@ -81,9 +81,8 @@ export interface Entry {
   queued?: boolean;
   queuedOwnTurn?: boolean;
   delivery?: QueueDelivery;
-  /** Reached the agent at a tool boundary of the running turn; `midTurnStep` is the calls made by then. */
+  /** Reached the agent at a tool boundary of the running turn. */
   midTurn?: boolean;
-  midTurnStep?: number;
   /** On a user message: delivered and started, then failed. On an `error` row: the failure that row draws, after the turn's last output. */
   turnFailure?: TurnFailure;
   /** On a turn-failure `error` row: the seq of the user message whose turn failed. */

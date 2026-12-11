@@ -324,11 +324,6 @@ export function retriedLabel(retries: number): string {
   return `Retried ${retries} times`;
 }
 
-/** Where in the running turn a mid-turn message reached the agent. */
-export function midTurnPositionLabel(step: number | undefined): string {
-  return step === undefined || step === 0 ? 'at the start' : `after step ${step}`;
-}
-
 /** The real time a message arrived, for the per-message meta strip. */
 export function formatMessageTime(at: number, now: number = Date.now()): string {
   return formatWhen(at, now);

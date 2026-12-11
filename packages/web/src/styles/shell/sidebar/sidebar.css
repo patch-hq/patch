@@ -159,6 +159,7 @@
      fixed chrome outside `.sb-scroll`, so it has no scrollbar to clear, and the
      collapse chevron is the last thing before the sidebar's edge. */
   padding: 18px var(--sb-inset) 14px 20px;
+  gap: 8px;
   border-bottom: 1px solid var(--line-soft);
 }
 

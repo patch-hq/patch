@@ -30,6 +30,7 @@ const samples: Ref[] = [
   { kind: 'waiting' },
   { kind: 'artifact', chatId: 'c1', artifactId: 'art 1' },
   { kind: 'lifecycle', section: 'archived' },
+  { kind: 'lifecycle', section: 'snoozed', folder: '/p/a', host: 'h1' },
 ];
 
 describe('URL round trip', () => {
@@ -70,6 +71,10 @@ describe('addresses that already exist keep working', () => {
     ['/inbox', { kind: 'inbox' }],
     ['/waiting', { kind: 'waiting' }],
     ['/lifecycle/hidden', { kind: 'lifecycle', section: 'hidden' }],
+    [
+      '/lifecycle/snoozed?folder=%2Fp%2Fa&host=h1',
+      { kind: 'lifecycle', section: 'snoozed', folder: '/p/a', host: 'h1' },
+    ],
   ])('%s', (url, ref) => {
     expect(parseUrl(url)).toEqual(ref);
   });

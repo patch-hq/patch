@@ -5,6 +5,7 @@ import { memo, useMemo, type JSX } from 'react';
 import { groupKey, groupLabel, type ChatSortKey, type ViewKind } from '@patch/wire';
 import type { QueryRow } from '../../lib/useChatQuery.js';
 import { isSelected, type Selection } from '../../lib/chatQuerySelection.js';
+import { useProjectLabel } from '../../lib/useProjectLabel.js';
 import { ChatRowView } from '../SidebarChatRow.js';
 import { WindowedRows } from '../WindowedRows.js';
 
@@ -37,6 +38,7 @@ const SelectableRow = memo(function SelectableRow({
   onToggle: (chatId: string) => void;
 }): JSX.Element {
   const flag = { [kind]: true };
+  const projectOf = useProjectLabel();
   return (
     <div className="cq-row" data-testid="cq-row">
       {checked === null ? null : (
@@ -49,7 +51,12 @@ const SelectableRow = memo(function SelectableRow({
           onChange={() => onToggle(row.chat.chatId)}
         />
       )}
-      <ChatRowView row={row.chat} archivedAt={row.archivedAt} {...flag} />
+      <ChatRowView
+        row={row.chat}
+        archivedAt={row.archivedAt}
+        project={projectOf(row.chat.folder, row.chat.hostId)}
+        {...flag}
+      />
     </div>
   );
 });

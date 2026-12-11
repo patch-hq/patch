@@ -118,3 +118,7 @@
   color: var(--ink-3);
   cursor: default;
 }
+/* The wordmark row's own height, so opening search moves nothing below it. */
+.sb-brand .chat-search {
+  height: 38px;
+}

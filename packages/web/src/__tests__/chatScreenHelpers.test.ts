@@ -1,11 +1,7 @@
 // Pins the pure helpers the chat-screen refactor moves between files. Only the
 // two import lines change when they move.
 import { describe, it, expect } from 'vitest';
-import {
-  formatMessageTime,
-  midTurnPositionLabel,
-  retriedLabel,
-} from '../chat/timeline/messageParts.js';
+import { formatMessageTime, retriedLabel } from '../chat/timeline/messageParts.js';
 import { turnStartOf } from '@patch/wire';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 
@@ -23,15 +19,6 @@ describe('chat screen helpers', () => {
     [10, 'Retried 10 times'],
   ])('retriedLabel(%s)', (n, label) => {
     expect(retriedLabel(n)).toBe(label);
-  });
-
-  it.each([
-    [undefined, 'at the start'],
-    [0, 'at the start'],
-    [1, 'after step 1'],
-    [7, 'after step 7'],
-  ])('midTurnPositionLabel(%s)', (step, label) => {
-    expect(midTurnPositionLabel(step)).toBe(label);
   });
 
   it('formatMessageTime: clock today, date and clock on another day', () => {

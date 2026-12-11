@@ -1,8 +1,7 @@
-import { useMemo, type JSX } from 'react';
+import type { JSX } from 'react';
 import { MessageSquare } from 'lucide-react';
-import { projectLabel } from '@patch/wire';
 import { useChatStore } from '../../stores/chatStore.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
+import { useHostNames, useProjectLabel } from '../../lib/useProjectLabel.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ChatRowView } from '../SidebarChatRow.js';
 import { DraftsSection } from '../SidebarDrafts.js';
@@ -46,18 +45,8 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
   const forgotten = useUiStore((s) => s.forgottenFolders);
   const forgetFolder = useUiStore((s) => s.forgetFolder);
   const toggleCollapsed = useUiStore((s) => s.toggleFolderCollapsed);
-  const presenceHosts = usePresenceStore((s) => s.hosts);
-  const hostNames = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(presenceHosts).flatMap(([id, h]) =>
-          h.host?.hostName ? [[id, h.host.hostName]] : [],
-        ),
-      ),
-    [presenceHosts],
-  );
-  const projectOf = (c: { folder: string; hostId: string }): string =>
-    projectLabel(c.folder, c.hostId, view.folders, hostNames);
+  const hostNames = useHostNames();
+  const projectOf = useProjectLabel();
 
   return (
     <>
@@ -99,7 +88,9 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
           collapsedFolders={collapsed}
           toggleCollapsed={toggleCollapsed}
           renderRow={(c) => <ChatRowView key={c.chatId} row={c} />}
-          renderUnsortedRow={(c) => <ChatRowView key={c.chatId} row={c} project={projectOf(c)} />}
+          renderUnsortedRow={(c) => (
+            <ChatRowView key={c.chatId} row={c} project={projectOf(c.folder, c.hostId)} />
+          )}
         />
       ) : null}
       {!loading && grouping === 'project'
