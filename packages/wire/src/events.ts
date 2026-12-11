@@ -2912,6 +2912,8 @@ export const SharedSettings = z
     experimentalTriage: z.boolean().default(false),
     /** Whether the Tasks grouping is shown (spec/04 § Tasks); Settings → Experimental features. */
     experimentalTasks: z.boolean().default(false),
+    /** Whether Screens and TV are offered; Settings → Experimental features. */
+    experimentalScreens: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3369,6 +3371,11 @@ export const EXPERIMENTAL_FEATURES = [
     label: 'Tasks',
     description: 'Group chats under your own areas and tasks, and tick tasks off.',
   },
+  {
+    key: 'experimentalScreens',
+    label: 'Screens and TV',
+    description: 'Screens and TVs on the Devices page, and the tools an agent uses to drive them.',
+  },
 ] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
@@ -3387,6 +3394,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalInbox: false,
   experimentalTriage: false,
   experimentalTasks: false,
+  experimentalScreens: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {
