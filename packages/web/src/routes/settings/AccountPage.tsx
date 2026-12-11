@@ -57,8 +57,20 @@ export function AccountPage(): JSX.Element {
       title="Account"
       testid="settings-account"
     >
+      <Group testid="settings-session">
+        <Row title="This device" sub={me?.surface?.label ?? '—'} testid="device-name">
+          <button
+            type="button"
+            className="btn btn-ghost btn-danger"
+            data-testid="deactivate-surface"
+            onClick={() => void handleDeactivateSurface()}
+          >
+            Deactivate
+          </button>
+        </Row>
+        <OpenAtLoginRow />
+      </Group>
       <Group testid="settings-build">
-        <Row title="This device" sub={me?.surface?.label ?? '—'} testid="device-name" />
         <details className="set-details" data-testid="account-details">
           <summary className="set-row-title">Details</summary>
           <Row
@@ -108,7 +120,7 @@ export function AccountPage(): JSX.Element {
       <Group testid="settings-timezone">
         <Row
           title="Time zone"
-          sub="Every time an agent or the voice is told is in this zone."
+          sub="Agents and voice give times in this zone."
           testid="timezone-row"
         >
           <select
@@ -125,19 +137,6 @@ export function AccountPage(): JSX.Element {
               </option>
             ))}
           </select>
-        </Row>
-      </Group>
-      <Group label="This device" testid="settings-session">
-        <OpenAtLoginRow />
-        <Row title="Deactivate this device">
-          <button
-            type="button"
-            className="btn btn-ghost btn-danger"
-            data-testid="deactivate-surface"
-            onClick={() => void handleDeactivateSurface()}
-          >
-            Deactivate
-          </button>
         </Row>
       </Group>
     </SettingsPage>
