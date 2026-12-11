@@ -5,6 +5,7 @@
 
 import { JobCreateBody, JobPatchBody, type Job } from '@patch/wire/jobs';
 import type { JobDraft } from './draft.js';
+import { scheduleUnreadable } from './schedule.js';
 import { toBody } from './toBody.js';
 
 export type FieldKey =
@@ -25,6 +26,8 @@ export type FieldKey =
   | 'concurrency'
   | 'timeout'
   | 'queueing'
+  | 'loop'
+  | 'wakeHost'
   | 'form';
 
 /** The part of a schema issue this file reads. */
@@ -53,6 +56,7 @@ const FIELD_BY_PATH: ReadonlyArray<readonly [prefix: string, key: FieldKey]> = [
   ['concurrency', 'concurrency'],
   ['timeoutMinutes', 'timeout'],
   ['queueing', 'queueing'],
+  ['wakeHost', 'wakeHost'],
   ['action.hostId', 'folder'],
   ['action.folder', 'folder'],
   ['action.chatId', 'chat'],
@@ -62,6 +66,7 @@ const FIELD_BY_PATH: ReadonlyArray<readonly [prefix: string, key: FieldKey]> = [
   ['action.command', 'command'],
   ['action.timeoutMs', 'command'],
   ['action.model', 'model'],
+  ['action.loop', 'loop'],
 ];
 
 function fieldOf(issue: Issue, draft: JobDraft): FieldKey {
@@ -103,6 +108,10 @@ function extraProblems(draft: JobDraft, jobs: ReadonlyArray<TriggerOf>): Problem
     out.queueing = 'Append needs a chat that is kept between runs';
   }
   const { trigger } = draft;
+  if (draft.wakeHost && trigger.type !== 'cron') {
+    out.wakeHost = 'Wake host needs a cron schedule';
+  }
+  if (scheduleUnreadable(draft)) out.schedule = 'Not a schedule I can read';
   if (trigger.type === 'follows') {
     const selfId = draft.base?.id;
     if (!jobs.some((j) => j.id === trigger.jobId)) out.follows = 'Job not found';

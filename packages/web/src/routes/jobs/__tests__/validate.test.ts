@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { JobAction } from '@patch/wire/jobs';
 import { draftFromJob, newDraft } from '../model/draft.js';
 import { validateDraft } from '../model/validate.js';
 import { follows, makeJob } from './fixtures.js';
@@ -55,6 +56,33 @@ describe('validateDraft', () => {
     const p = validateDraft(d, []);
     expect(p.dates).toBeDefined();
     expect(p.queueing).toBeDefined();
+  });
+
+  it('refuses wake host on anything but a cron schedule', () => {
+    const hook = { type: 'webhook' as const, scheme: 'none' as const };
+    expect(validateDraft({ ...good, wakeHost: true, trigger: hook }, []).wakeHost).toBeDefined();
+    expect(validateDraft({ ...good, wakeHost: true }, []).wakeHost).toBeUndefined();
+    expect(validateDraft({ ...good, trigger: hook }, []).wakeHost).toBeUndefined();
+  });
+
+  it('refuses queueing limits the wire rejects', () => {
+    const queue = { mode: 'queue' as const, concurrency: 0 };
+    expect(validateDraft({ ...good, queueing: queue }, []).queueing).toBeDefined();
+    const append = { mode: 'append' as const, idleTimeoutMs: 0 };
+    const continues = { ...good, action: { ...good.action, type: 'continue' } as JobAction };
+    expect(validateDraft({ ...continues, queueing: append }, []).queueing).toBeDefined();
+    expect(validateDraft({ ...good, queueing: { mode: 'queue', concurrency: 2 } }, [])).toEqual({});
+  });
+
+  it('refuses a cron schedule whose text does not parse', () => {
+    expect(validateDraft({ ...good, schedule: { text: 'whenever' } }, []).schedule).toBeDefined();
+    expect(
+      validateDraft({ ...good, schedule: { text: 'every day at 9am' } }, []).schedule,
+    ).toBeUndefined();
+    const rule = { type: 'recurrence' as const, rrule: 'FREQ=WEEKLY;BYDAY=MO', timezone: 'UTC' };
+    expect(
+      validateDraft({ ...good, trigger: rule, schedule: { text: 'whenever' } }, []).schedule,
+    ).toBeDefined();
   });
 
   it('refuses append without a continue action', () => {

@@ -6,6 +6,7 @@
 
 import type { Job, JobAction, JobGate, JobTrigger, Queueing, RunWindow } from '@patch/wire/jobs';
 import { parseDateRangeFromFilter } from '../../../lib/jobDateRangeFilter.js';
+import { scheduleUnreadable } from './schedule.js';
 
 export interface JobDates {
   /** ISO 8601, or null for no lower bound. */
@@ -14,7 +15,7 @@ export interface JobDates {
 }
 
 /** Fields a copy of a job carries into create without the editor ever showing them. */
-export type JobCarry = Partial<Pick<Job, 'autonomyPrompt' | 'oneOff' | 'wakeHost'>>;
+export type JobCarry = Partial<Pick<Job, 'autonomyPrompt'>>;
 
 export interface JobDraft {
   /** The job this draft was loaded from; null for a job that does not exist yet. */
@@ -35,6 +36,10 @@ export interface JobDraft {
   concurrency: number | null;
   timeoutMinutes: number | null;
   queueing: Queueing | null;
+  /** Disable after the first successful fire. */
+  oneOff: boolean;
+  /** Cron only: wake the host ahead of each fire. */
+  wakeHost: boolean;
   carry: JobCarry;
 }
 
@@ -57,6 +62,8 @@ export function draftFromJob(job: Job): JobDraft {
     concurrency: job.concurrency ?? null,
     timeoutMinutes: job.timeoutMinutes ?? null,
     queueing: job.queueing ?? null,
+    oneOff: job.oneOff ?? false,
+    wakeHost: job.wakeHost ?? false,
     carry: {},
   };
 }
@@ -78,6 +85,8 @@ export function newDraft(
     concurrency: null,
     timeoutMinutes: null,
     queueing: null,
+    oneOff: false,
+    wakeHost: false,
     carry: {},
     ...init,
   };
@@ -85,16 +94,11 @@ export function newDraft(
 
 /** A new job that starts as a copy of `job`. */
 export function duplicateDraft(job: Job): JobDraft {
-  const { autonomyPrompt, oneOff, wakeHost } = job;
   return {
     ...draftFromJob(job),
     base: null,
     name: `${job.name} copy`,
-    carry: {
-      ...(autonomyPrompt !== undefined ? { autonomyPrompt } : {}),
-      ...(oneOff !== undefined ? { oneOff } : {}),
-      ...(wakeHost !== undefined ? { wakeHost } : {}),
-    },
+    carry: job.autonomyPrompt !== undefined ? { autonomyPrompt: job.autonomyPrompt } : {},
   };
 }
 
@@ -110,8 +114,9 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   );
 }
 
-/** Unsaved changes. The schedule text is a view of the trigger, not data. */
+/** Unsaved changes. The schedule text is a view of the trigger, not data, unless it is not yet one. */
 export function isDirty(draft: JobDraft, fresh?: JobDraft): boolean {
+  if (scheduleUnreadable(draft)) return true;
   const from = draft.base ? draftFromJob(draft.base) : fresh;
   if (!from) throw new Error('isDirty: a new job needs the draft it started from');
   const { schedule: _a, ...mine } = draft;

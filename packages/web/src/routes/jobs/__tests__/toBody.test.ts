@@ -67,8 +67,21 @@ describe('toBody for a new job', () => {
     expect(JobCreateBody.safeParse(out.body).success).toBe(true);
   });
 
-  it('carries the hidden fields of a duplicate', () => {
-    const d = newDraft({ name: 'N', action: makeJob({ id: 'x' }).action, carry: { oneOff: true } });
-    expect(toBody(d).body).toMatchObject({ oneOff: true });
+  it('sends one-off and wake host only when on', () => {
+    const action = makeJob({ id: 'x' }).action;
+    expect(toBody(newDraft({ name: 'N', action })).body).not.toHaveProperty('oneOff');
+    expect(
+      toBody(newDraft({ name: 'N', action, oneOff: true, wakeHost: true })).body,
+    ).toMatchObject({
+      oneOff: true,
+      wakeHost: true,
+    });
+  });
+
+  it('sends one-off and wake host on an existing job only when changed', () => {
+    const d = draftFromJob(makeJob({ id: 'a', oneOff: true, wakeHost: true }));
+    expect(toBody({ ...d, oneOff: false }).body).toEqual({ oneOff: false });
+    expect(toBody({ ...d, wakeHost: false }).body).toEqual({ wakeHost: false });
+    expect(toBody(draftFromJob(makeJob({ id: 'a' }))).body).toEqual({});
   });
 });

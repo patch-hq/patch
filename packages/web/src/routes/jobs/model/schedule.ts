@@ -71,3 +71,16 @@ export function triggerFromText(text: string, timezone: string): JobTrigger | nu
   if (expression === null) return null;
   return { type: 'cron', expression, ...(timezone !== 'UTC' ? { timezone } : {}) };
 }
+
+/** A schedule box holding words the local parser cannot read: an edit that is not yet a trigger. */
+export function scheduleUnreadable(draft: {
+  schedule: { text: string };
+  trigger: JobTrigger;
+}): boolean {
+  const { trigger, schedule } = draft;
+  return (
+    (trigger.type === 'cron' || trigger.type === 'recurrence') &&
+    schedule.text !== '' &&
+    triggerFromText(schedule.text, trigger.timezone ?? 'UTC') === null
+  );
+}

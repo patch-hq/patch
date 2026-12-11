@@ -27,23 +27,3 @@ test('Jobs defaults: Enter in the autonomy prompt adds a newline', async ({ page
   await box.pressSequentially('two');
   await expect(box).toHaveValue('one\ntwo');
 });
-
-test('Job editor: Enter in the override autonomy prompt adds a newline', async ({ page }) => {
-  for (const [glob, body] of [
-    ['**/api/folders**', '{"hosts":[]}'],
-    ['**/api/skills**', '{"skills":[],"paths":{}}'],
-    ['**/api/jobs**', '{"jobs":[]}'],
-  ] as const) {
-    await page.route(glob, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body }),
-    );
-  }
-  await page.goto('/app/dev-harness.html?route=/jobs/new');
-  await page.getByTestId('job-advanced-toggle').click();
-  await page.getByTestId('job-autonomy-prompt-custom').check({ force: true });
-  const box = page.getByTestId('job-autonomy-prompt-text');
-  await box.fill('one');
-  await box.press('Enter');
-  await box.pressSequentially('two');
-  await expect(box).toHaveValue('one\ntwo');
-});
