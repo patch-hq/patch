@@ -15,6 +15,8 @@ import { loadCredential, saveCredential } from '../src/lib/credential';
 import { clearRoute, getRoute, setRoute } from '../src/config';
 import { LINK_CHECK_TIMEOUT_MS, openCredentialLink } from '../src/lib/credentialLink';
 import { useUiStore } from '../src/stores/uiStore';
+import { usePresenceStore } from '../src/stores/presenceStore';
+import { PatchWs, resetWs } from '../src/api/ws';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 
 const boot = vi.hoisted(() => ({ bootstrap: vi.fn(async () => undefined), teardown: vi.fn() }));
@@ -59,6 +61,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetWs();
   restoreWebSocket();
   FakeWebSocket.reset();
   vi.useRealTimers();
@@ -189,5 +192,60 @@ describe('credential link', () => {
     );
     expect(loadCredential()).toBeNull();
     expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+});
+
+// Checking a good link retires the phone's old surface on the server ("merged
+// into the same device"), which reaches the live connection as a refusal —
+// before or after the check's own answer. That refusal is the link working,
+// not the phone being signed out.
+describe('the live connection while a link is checked', () => {
+  /** The phone's live connection, on its working credential. */
+  function liveConnection(): FakeWebSocket {
+    saveCredential('working.cred.x');
+    setRoute({ kind: 'direct', url: 'https://home.test' });
+    usePresenceStore.getState().setConnection('connected');
+    new PatchWs('ws://home.test/ws').connect();
+    const sock = FakeWebSocket.last();
+    sock.emitOpen();
+    return sock;
+  }
+
+  it('a retired old surface is not "signed out" when the link is adopted', async () => {
+    const live = liveConnection();
+    redirectSystemPath({ path: documentedLink('new.cred.y'), initial: false });
+    const check = FakeWebSocket.last();
+    live.emitMessage(
+      JSON.stringify({ type: 'auth.revoked', reason: 'surface merged into the same device' }),
+    );
+    live.emitClose(4401, 'surface merged into the same device');
+    check.emitOpen();
+    check.emitMessage(JSON.stringify({ type: 'auth.ok' }));
+    await settle();
+    expect(loadCredential()).toBe('new.cred.y');
+    expect(toasts()).toEqual([]);
+    expect(usePresenceStore.getState().connection).not.toBe('unauthenticated');
+    expect(boot.bootstrap).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refusal held during a check that fails still signs the phone out', async () => {
+    const live = liveConnection();
+    redirectSystemPath({ path: documentedLink('used.cred.y'), initial: false });
+    const check = FakeWebSocket.last();
+    live.emitMessage(JSON.stringify({ type: 'auth.revoked', reason: 'surface revoked' }));
+    expect(loadCredential()).toBe('working.cred.x');
+    check.emitOpen();
+    check.emitMessage(JSON.stringify({ type: 'auth.revoked', reason: 'surface revoked' }));
+    await settle();
+    expect(toasts().map((t) => t.message)).toEqual(['Pairing link already used', 'Signed out']);
+    expect(loadCredential()).toBeNull();
+    expect(usePresenceStore.getState().connection).toBe('unauthenticated');
+  });
+
+  it('with no link being checked, a refusal signs the phone out at once', () => {
+    const live = liveConnection();
+    live.emitMessage(JSON.stringify({ type: 'auth.revoked', reason: 'surface revoked' }));
+    expect(loadCredential()).toBeNull();
+    expect(toasts().map((t) => t.message)).toEqual(['Signed out']);
   });
 });

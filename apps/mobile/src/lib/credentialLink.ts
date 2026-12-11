@@ -13,7 +13,8 @@
 // pairing again from the same phone revokes the surface it named — and adopting
 // it first threw away the pairing that was working and left the phone signed
 // out. Now a refused link changes nothing and says so; only a link the server
-// accepts replaces the pairing.
+// accepts replaces the pairing. While the check runs, a refusal of the
+// credential the phone holds waits for its outcome (holdRefusalWhileCheckingLink).
 
 import * as Linking from 'expo-linking';
 import { errorCopy } from '@patch/wire';
@@ -95,6 +96,24 @@ export function checkCredential(server: string, credential: string): Promise<Cre
   });
 }
 
+/** Whether a link is being checked now. */
+let checking = false;
+/** What the live connection was told while a link was being checked, held for the outcome. */
+let heldRefusal: (() => void) | null = null;
+
+/**
+ * The live connection's credential was refused while a link is being checked:
+ * hold what the refusal would do until the check is over. The check itself is
+ * the usual cause — the server retires the phone's old surface as soon as the
+ * new credential says hello — so an adopted link drops it, and a link that is
+ * not adopted lets it stand. False when no link is being checked.
+ */
+export function holdRefusalWhileCheckingLink(apply: () => void): boolean {
+  if (!checking) return false;
+  heldRefusal = apply;
+  return true;
+}
+
 /** Say why a link was not taken. The pairing the phone had is still the one it uses. */
 function sayRefused(reason: string): void {
   const detail = 'Make a new one on your computer.';
@@ -125,17 +144,26 @@ export async function openCredentialLink(url: string, adopted: () => void): Prom
       .pushError(errorCopy.title('pairingLinkUnchecked'), { detail: 'The link names no server.' });
     return true;
   }
-  let verdict: CredentialVerdict;
+  let verdict: CredentialVerdict | Error;
+  checking = true;
   try {
     verdict = await checkCredential(server, link.credential);
   } catch (e) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('pairingLinkUnchecked'), { detail: (e as Error).message });
-    return true;
+    verdict = e as Error;
+  } finally {
+    checking = false;
   }
-  if (verdict.kind === 'refused') {
-    sayRefused(verdict.reason);
+  const held = heldRefusal;
+  heldRefusal = null;
+  if (verdict instanceof Error || verdict.kind === 'refused') {
+    if (verdict instanceof Error) {
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('pairingLinkUnchecked'), { detail: verdict.message });
+    } else {
+      sayRefused(verdict.reason);
+    }
+    held?.();
     return true;
   }
   saveCredential(link.credential);
