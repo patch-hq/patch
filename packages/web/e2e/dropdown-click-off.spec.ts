@@ -58,7 +58,9 @@ test.describe('dropdowns close on click-off', () => {
     // catalogue has loaded, so the comparison below is about click-off, not timing.
     const chosen = page.getByTestId('new-chat-quick-models').locator('[aria-pressed="true"]');
     await expect(chosen).toHaveCount(1);
-    const label = await chosen.innerText();
+    // textContent, not innerText: the chip's "default" tag is laid out by CSS, which
+    // changes innerText's line breaks but not the text itself.
+    const label = await chosen.textContent();
 
     // Inside the list but not on an option — still open.
     await popup.click({ position: { x: 2, y: 2 } });
@@ -68,7 +70,7 @@ test.describe('dropdowns close on click-off', () => {
     await expect(popup).toBeHidden();
     await expect(pill).toHaveAttribute('aria-expanded', 'false');
     // Click-off selects nothing.
-    await expect(chosen).toHaveText(label);
+    await expect(chosen).toHaveText(label ?? '');
   });
 
   test('composer skill autocomplete closes on click-off and keeps the typed text', async ({
