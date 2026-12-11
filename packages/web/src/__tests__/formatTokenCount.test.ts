@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatTokenCount } from '../components/GoalBanner';
+import { formatTokenCount } from '../lib/goalFormat.js';
 
 describe('formatTokenCount', () => {
   it('humanises counts', () => {

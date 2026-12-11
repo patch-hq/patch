@@ -101,15 +101,15 @@ test.describe('⌘F focuses the page search field', () => {
     await expect.poll(() => focusedTestId(page)).toBe('chat-find-input');
   });
 
-  test('over a chat, ⌘K lands on the sidebar chat search but ⌘F opens find-in-chat', async ({
+  test('over a chat, ⌘K opens the sidebar chat search but ⌘F opens find-in-chat', async ({
     page,
   }) => {
-    // The global chat search is on screen on every chat. It answers ⌘K; ⌘F over
-    // the transcript opens find-in-chat (spec/14 § Find in chat).
+    // The global chat search answers ⌘K, opening if it is closed; ⌘F over the
+    // transcript opens find-in-chat (spec/14 § Find in chat).
     await page.goto('/app/dev-harness.html?chat=chat_md');
     const prose = page.locator('.msg-assistant .content p').first();
     await expect(prose).toBeVisible();
-    await expect(page.getByTestId('chat-search')).toBeVisible();
+    await expect(page.getByTestId('chat-search')).toHaveCount(0);
     await watchChord(page);
     await prose.click();
 
@@ -118,7 +118,7 @@ test.describe('⌘F focuses the page search field', () => {
     expect(await focusedTestId(page)).not.toBe('chat-search');
 
     // While the find bar is open it is the view's own field and ⌘K prefers it;
-    // closed, ⌘K falls to the sidebar's global search.
+    // closed, ⌘K opens the sidebar's global search.
     await page.keyboard.press('Escape');
     await page.keyboard.press(`${MOD}+k`);
     await expect.poll(() => focusedTestId(page)).toBe('chat-search');

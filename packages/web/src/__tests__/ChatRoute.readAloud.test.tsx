@@ -150,10 +150,11 @@ describe('read aloud', () => {
     clearCalls();
   });
 
-  it('header toggle turns read everything on', () => {
+  it('the ⋯ menu turns read everything on', () => {
     seedChat(TURNS);
     renderChat();
-    fireEvent.click(screen.getByTestId('action-read-all'));
+    fireEvent.click(screen.getByTestId('action-more'));
+    fireEvent.click(screen.getByTestId('head-menu-read-all'));
     expect(useReadAloud.getState().readAll).toBe(true);
   });
 });

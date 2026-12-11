@@ -116,7 +116,7 @@ describe('sidebar chat search', () => {
     useChatStore.getState()._reset();
     useLayoutStore.getState()._reset();
     usePresenceStore.setState({ hosts: {} });
-    useUiStore.getState().setSearchQuery('');
+    useUiStore.setState({ searchOpen: true, searchQuery: '' });
     useUiStore.getState().setSearchFullText(false);
     useUiStore.getState().setAttentionOnly(false);
     search = vi.spyOn(api, 'searchChats');
@@ -126,21 +126,21 @@ describe('sidebar chat search', () => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    useUiStore.getState().setSearchQuery('');
+    useUiStore.getState().closeSearch();
   });
 
-  it('is one field in its own fixed top-band row, marked for ⌘K/⌘F', () => {
-    // The view menu is hidden until there is a chat to filter.
+  it('opens from the search button as one focused field in place of the New chat row, marked for ⌘K/⌘F', () => {
+    useUiStore.getState().closeSearch();
     useChatStore.getState().hydrate([chat({ chatId: 'c0', name: 'a chat' })]);
     renderSidebar();
+    expect(screen.queryByTestId('chat-search')).toBeNull();
+    fireEvent.click(screen.getByTestId('sb-search-open'));
     const field = screen.getByTestId('chat-search');
+    expect(field).toHaveFocus();
     expect(field).toHaveAttribute('type', 'search');
     expect(field).toHaveAttribute('data-search-input');
-    expect(field).toHaveAttribute('placeholder', 'Search chats…');
-    const topRow = screen.getByTestId('sb-top-row');
-    expect(topRow).toContainElement(field);
-    // Filtering moved to the sidebar's own view dropdown, above this row.
-    expect(screen.getByTestId('sidebar-view-menu')).toBeInTheDocument();
+    expect(field).toHaveAttribute('placeholder', 'Search chats');
+    expect(screen.queryByTestId('new-chat-fab')).toBeNull();
     // Not inside the scrolling band, so it never scrolls away.
     expect(screen.getByTestId('sb-scroll')).not.toContainElement(field);
     expect(document.querySelectorAll('[data-search-input]')).toHaveLength(1);
@@ -433,7 +433,7 @@ describe('sidebar chat search', () => {
     expect(screen.getByTestId('chat-search-more')).not.toBeDisabled();
   });
 
-  it('clearing the field brings the chat list back', async () => {
+  it('Escape closes the field, clears the query and brings the chat list back', async () => {
     search.mockResolvedValue(response());
     useChatStore.getState().hydrate([chat({ chatId: 'c1', name: 'kept' })]);
     renderSidebar();
@@ -441,20 +441,17 @@ describe('sidebar chat search', () => {
     await settle();
     expect(screen.queryByTestId('chat-row-c1')).toBeNull();
     fireEvent.keyDown(screen.getByTestId('chat-search'), { key: 'Escape' });
-    expect(screen.getByTestId('chat-search')).toHaveValue('');
+    expect(screen.queryByTestId('chat-search')).toBeNull();
+    expect(useUiStore.getState().searchQuery).toBe('');
     expect(screen.getByTestId('chat-row-c1')).toBeInTheDocument();
+    expect(screen.getByTestId('new-chat-fab')).toBeInTheDocument();
   });
-  it('always shows a clear button, and it empties the field', async () => {
-    search.mockResolvedValue(response());
+
+  it('the × closes the field even with nothing typed', () => {
     useChatStore.getState().hydrate([chat({ chatId: 'c1', name: 'kept' })]);
     renderSidebar();
-    const clear = screen.getByTestId('chat-search-clear');
-    expect(clear).toBeVisible();
-    type('bus');
-    await settle();
-    expect(screen.getByTestId('chat-search-clear')).toBeVisible();
     fireEvent.click(screen.getByTestId('chat-search-clear'));
-    expect(screen.getByTestId('chat-search')).toHaveValue('');
+    expect(screen.queryByTestId('chat-search')).toBeNull();
     expect(screen.getByTestId('chat-row-c1')).toBeInTheDocument();
   });
 });

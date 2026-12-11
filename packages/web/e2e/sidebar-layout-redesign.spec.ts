@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 // spec/14 § Sidebar §1 and § Layout — the approved sidebar layout redesign
-// (design/search-redesign): the search field and the view/sort controls are one
-// fixed, opaque header with a hard bottom edge; the bottom nav is a single row
+// (design/chat-page-refactor): the filter and the list options are one fixed
+// header with a hard top edge above the list; the bottom nav is a single row
 // of compact tabs with Files among them; the sidebar divider shows a grab
 // handle, drags wider (max 600) and resets on double-click.
 // Measured layout — jsdom cannot answer any of it.
@@ -16,17 +16,12 @@ test.describe('sidebar layout redesign', () => {
     await expect(page.getByTestId('sidebar')).toBeVisible();
   });
 
-  test('search and controls share one opaque header with a hard bottom edge', async ({ page }) => {
-    const header = page.getByTestId('sb-header');
-    await expect(header.getByTestId('sb-top-row')).toBeVisible();
-    await expect(header.locator('.sidebar-controls')).toBeVisible();
-    const style = await header.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      return { bg: cs.backgroundColor, edge: cs.borderBottomWidth, z: cs.zIndex };
-    });
-    expect(style.bg).not.toBe('rgba(0, 0, 0, 0)');
-    expect(parseFloat(style.edge)).toBeGreaterThanOrEqual(1);
-    expect(Number(style.z)).toBeGreaterThan(0);
+  test('the list header is one band with a hard top edge above the list', async ({ page }) => {
+    const header = page.locator('.sidebar-controls');
+    await expect(header.getByTestId('sidebar-view-menu')).toBeVisible();
+    await expect(header.getByTestId('list-options-menu')).toBeVisible();
+    const edge = await header.evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth));
+    expect(edge).toBeGreaterThanOrEqual(1);
     const h = (await header.boundingBox())!;
     const list = (await page.getByTestId('sb-scroll').boundingBox())!;
     expect(list.y).toBeGreaterThanOrEqual(h.y + h.height - 0.5);

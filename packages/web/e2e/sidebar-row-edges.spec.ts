@@ -21,14 +21,7 @@ const HARNESS = '/app/dev-harness.html';
  *  icons and the sidebar collapse chevron — a toolbar, not a text row, so its
  *  individual buttons don't carry the column's edges. `sidebar-lifecycle-icons.spec.ts`
  *  owns its geometry instead. */
-const ROW_SELECTORS = [
-  '.sb-row',
-  '.sb-row.special',
-  '.sb-top-row',
-  '.sb .empty-hint',
-  '.nav-tabs',
-  '.new-chat-row',
-];
+const ROW_SELECTORS = ['.sb-row', '.sb-manager', '.sb-new', '.sb .empty-hint', '.nav-tabs'];
 
 type Edge = { sel: string; left: number; right: number };
 
@@ -126,9 +119,9 @@ test.describe('sidebar row edges', () => {
         '.batch-panel > .toggle',
         '.batch-row',
         '.sb .empty-hint',
-        '.sb-row.special',
+        '.sb-manager',
         '.nav-tabs',
-        '.new-chat-row',
+        '.sb-new',
       ]),
       4,
     );

@@ -10,6 +10,8 @@
 // A host that could not be searched is always named under the results.
 
 import type { JSX } from 'react';
+import { Search } from 'lucide-react';
+import { CloseIcon } from './icons.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOpenable } from '../lib/useOpenable.js';
 import { hrefOf } from '../layout/url.js';
@@ -37,48 +39,50 @@ export const SEARCH_DEBOUNCE_MS = 250;
 const PAGE = 20;
 
 /**
- * The sidebar's search field. The query lives in `uiStore.searchQuery` and
- * stays put when a result is opened, so the results remain to pick the next
- * one from; the clear button or Escape ends the search. Carries `data-search-input`, so ⌘K lands
- * here (lib/searchTarget.ts); and `data-search-global`, so ⌘F does not — over
- * a transcript that chord is the browser's find bar (spec/14 § Reserved OS
- * chords).
+ * The sidebar's search field, shown while `uiStore.searchOpen`. It takes focus
+ * on mount; × or Escape closes it and clears the query. The query lives in
+ * `uiStore.searchQuery`, so it stays put when a result is opened. Carries
+ * `data-search-input`, so ⌘K re-focuses it (lib/searchTarget.ts); and
+ * `data-search-global`, so ⌘F does not — over a transcript that chord is the
+ * browser's find bar (spec/14 § Reserved OS chords).
  */
 export function ChatSearchField({
-  placeholder = 'Search chats…',
+  placeholder = 'Search chats',
 }: {
   placeholder?: string;
 }): JSX.Element {
   const query = useUiStore((s) => s.searchQuery);
   const setQuery = useUiStore((s) => s.setSearchQuery);
+  const close = useUiStore((s) => s.closeSearch);
   return (
     <div className="chat-search-wrap">
+      <Search size={15} aria-hidden className="chat-search-icon" />
       <input
         type="search"
         className="chat-search"
         data-testid="chat-search"
         data-search-input
         data-search-global
+        autoFocus
         placeholder={placeholder}
         aria-label={placeholder}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && query !== '') {
-            e.preventDefault();
-            e.stopPropagation();
-            setQuery('');
-          }
+          if (e.key !== 'Escape') return;
+          e.preventDefault();
+          e.stopPropagation();
+          close();
         }}
       />
       <button
         type="button"
         className="chat-search-clear"
         data-testid="chat-search-clear"
-        aria-label="Clear search"
-        onClick={() => setQuery('')}
+        aria-label="Close search"
+        onClick={close}
       >
-        ×
+        <CloseIcon size={15} />
       </button>
     </div>
   );

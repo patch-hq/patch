@@ -10,8 +10,8 @@ export const SEARCH_INPUT_ATTR = 'data-search-input';
 
 export const SEARCH_INPUT_SELECTOR = `input[${SEARCH_INPUT_ATTR}]`;
 
-/** Carried, alongside the marker, by the sidebar's global chat search. It is on
- *  screen on nearly every view, so it answers ⌘K — but not ⌘F: find-in-page
+/** Carried, alongside the marker, by the sidebar's global chat search. While it is
+ *  open it answers ⌘K — but not ⌘F: find-in-page
  *  over a transcript belongs to the browser (spec/14 § Reserved OS chords), and
  *  a field that is always there would take that chord from every chat. */
 export const SEARCH_GLOBAL_ATTR = 'data-search-global';
@@ -63,6 +63,15 @@ export function focusPageSearch(chord: SearchChord = 'k'): boolean {
   if (el === null) return false;
   el.focus();
   el.select();
+  return true;
+}
+
+/** The ⌘K / ⌘F handler: focus the page's search; with none on screen ⌘K opens
+ *  the sidebar's own. ⌘F with none is left to the browser (returns false). */
+export function runSearchChord(chord: SearchChord, openSidebarSearch: () => void): boolean {
+  if (focusPageSearch(chord)) return true;
+  if (chord === 'f') return false;
+  openSidebarSearch();
   return true;
 }
 

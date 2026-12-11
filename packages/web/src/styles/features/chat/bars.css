@@ -90,6 +90,12 @@
   border-radius: var(--radius-sm);
 }
 .goal-then-add {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -367,35 +373,6 @@
   height: 100%;
   background: var(--ink-3);
 }
-/* spec/14 § Artifacts — Artifact bar. Drawn through the shared StatusRow: the
-   artifacts are plain text links, 16px apart, each ellipsised past ~260px. */
-.artifact-links {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-  overflow: hidden;
-}
-.artifact-link {
-  flex: none;
-  max-width: 260px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-color: var(--line);
-  text-underline-offset: 3px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.artifact-link:hover {
-  text-decoration-color: var(--ink-3);
-}
 .task-attachments {
   flex: none;
   display: inline-flex;
@@ -412,189 +389,7 @@
   white-space: nowrap;
   text-decoration: none;
 }
-/* One container under the header for Goal, Agents, Tasks and Artifacts. Every
-   row shares one grid: 16px icon | label word | content | meta | action. */
-.status-list {
-  padding: 6px 0;
-  background: var(--bg-elevated);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-min);
-  line-height: 20px;
-  color: var(--ink);
-  /* An opened Artifacts or Agents list can run to dozens of rows: cap it so the
-     transcript keeps room, and scroll inside it rather than overflowing. */
-  flex: 0 1 auto;
-  max-height: 45%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.status-list:empty {
-  display: none;
-}
-.status-row {
-  display: grid;
-  /* The action column grows for a worded action ("Reset" beside the close
-     cross); a fixed 20px made it spill left over the time. */
-  grid-template-columns: 16px 72px minmax(0, 1fr) auto minmax(20px, auto);
-  column-gap: 12px;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 28px;
-}
-.status-row:hover {
-  background: var(--bg-soft);
-}
-.status-row-icon {
-  display: flex;
-  color: var(--ink-3);
-}
-.status-row-icon.run {
-  color: var(--accent);
-}
-.status-row-label,
-.status-row-meta {
-  color: var(--ink-3);
-}
-.status-row-meta {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-align: right;
-}
-.status-row-content {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.status-row-content > .status-grow {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-.status-row-wrap .status-row-content {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  align-items: flex-start;
-}
-/* An opened row keeps its icon, time and actions on the first line instead of
-   floating halfway down a long wrapped goal. */
-.status-row-wrap {
-  align-items: start;
-  padding-top: 6px;
-}
-.status-row-wrap .status-row-icon {
-  padding-top: 2px;
-}
-.status-row-wrap .status-row-content > .status-grow {
-  white-space: normal;
-}
-.status-row-action {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  color: var(--ink-3);
-}
-.status-row-action button,
-.status-row-action [role='button'] {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: var(--ink-3);
-  padding: 0;
-  cursor: pointer;
-}
-.status-row-action button:hover,
-.status-row-action [role='button']:hover {
-  color: var(--danger);
-}
-.status-row-action [aria-disabled='true'] {
-  opacity: 0.5;
-  cursor: default;
-}
-.status-pill {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  background: var(--bg-soft);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-pill);
-  padding: 0 8px 0 10px;
-  font: inherit;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--ink);
-  cursor: pointer;
-}
-.status-link {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.status-link-underline {
-  text-decoration: underline;
-  text-decoration-color: var(--line);
-  text-underline-offset: 3px;
-}
-.status-row-sub {
-  grid-column: 3 / 5;
-  color: var(--ink-3);
-  padding: 0 0 8px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 600px) {
-  .status-row {
-    grid-template-columns: 16px minmax(0, 1fr) auto minmax(20px, auto);
-    padding: 0 16px;
-  }
-  .status-row-label,
-  .status-row-meta-quiet {
-    display: none;
-  }
-  .status-row-sub {
-    grid-column: 2 / 4;
-  }
-  /* Opened on a phone, the long text takes the full width beneath the time
-     and actions instead of a narrow column between them. */
-  .status-row-wrap .status-row-content {
-    grid-column: 2 / -1;
-    grid-row: 2;
-    padding-bottom: 6px;
-  }
-  .status-row-wrap .status-row-sub {
-    grid-column: 2 / -1;
-  }
-  /* With the text moved down, pin the time and actions to their own columns,
-     or auto-placement slides them one column left. */
-  .status-row-wrap .status-row-meta {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .status-row-wrap .status-row-action {
-    grid-column: 4;
-    grid-row: 1;
-  }
-}
-.status-links .status-link {
-  flex: 0 1 auto;
-  max-width: 260px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 /* Slim running-agent pill above the composer: matches the input's width and
    corner radius, muted so it never competes with it. */
 /* The Needs you bar keeps to the composer's column, not the full panel width. */

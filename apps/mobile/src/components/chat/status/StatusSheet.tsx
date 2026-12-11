@@ -1,47 +1,99 @@
-import React, { useState, type ReactElement } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useRef, useState, type ReactElement } from 'react';
+import { Modal, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { ArtifactRef } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../../../lib/theme';
 import { useNow } from '../../CallParts';
 import { Group } from '../../ui/Group';
 import { SectionHeader } from '../../ui/SectionHeader';
+import { ArtifactsSection } from './ArtifactsSection';
+import { Paged } from './Paged';
 import { SheetProvider } from './sheetContext';
 import { StatusRow } from './StatusRow';
 import type { StatusItem } from './types';
 
-/** Everything the slim line summarises, in full: Running first, then About this chat. */
+const TITLE: Record<string, string> = {
+  goal: 'Goal',
+  tasks: 'Tasks',
+  reminder: 'Reminder',
+  wake: 'Wake',
+  parent: 'Started by',
+  job: 'Job',
+  context: 'Provider context',
+};
+const titleOf = (id: string): string => TITLE[id] ?? 'State';
+
+/** Consecutive items under one title share a section. */
+function sectionsOf(items: StatusItem[]): Array<{ title: string; items: StatusItem[] }> {
+  const out: Array<{ title: string; items: StatusItem[] }> = [];
+  for (const item of items) {
+    const title = titleOf(item.id);
+    const last = out[out.length - 1];
+    if (last?.title === title) last.items.push(item);
+    else out.push({ title, items: [item] });
+  }
+  return out;
+}
+
+/** One section of the sheet; the one the sheet was opened at is scrolled to the top. */
+function Section({
+  scrollTo,
+  focused,
+  children,
+}: {
+  scrollTo: (y: number) => void;
+  focused: boolean;
+  children: React.ReactNode;
+}): ReactElement {
+  return (
+    <View
+      style={{ marginBottom: space.md }}
+      onLayout={focused ? (e) => scrollTo(e.nativeEvent.layout.y) : undefined}
+    >
+      {children}
+    </View>
+  );
+}
+
+/** Everything the strip summarises, in full: Running, Artifacts, then one section per thing about the chat. */
 export function StatusSheet({
   running,
   about,
-  initialExpanded,
+  artifacts,
+  focus,
+  onOpenArtifact,
   onClose,
 }: {
   running: StatusItem[];
   about: StatusItem[];
-  initialExpanded: string | null;
+  artifacts: ArtifactRef[];
+  /** The kind of the chip that opened the sheet; an about item of that id starts expanded. */
+  focus: string;
+  onOpenArtifact: (a: ArtifactRef) => void;
   onClose: () => void;
 }): ReactElement {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const now = useNow(true);
-  const [expandedId, setExpandedId] = useState<string | null>(initialExpanded);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(focus);
   const [showEnded, setShowEnded] = useState(false);
   const live = running.filter((i) => i.ended !== true);
   const ended = running.filter((i) => i.ended === true);
   const shown = showEnded ? running : live;
   const stoppable = live.filter((i) => i.kind === 'command' && i.stop !== undefined);
+  const scrollTo = (y: number): void => scroll.current?.scrollTo({ y, animated: false });
 
-  const rows = (items: StatusItem[]): ReactElement[] =>
-    items.map((item) => (
-      <StatusRow
-        key={item.id}
-        item={item}
-        now={now}
-        expanded={item.expanded ?? expandedId === item.id}
-        onToggle={() => setExpandedId(expandedId === item.id ? null : item.id)}
-        onClose={onClose}
-      />
-    ));
+  const renderRow = (item: StatusItem): ReactElement => (
+    <StatusRow
+      key={item.id}
+      item={item}
+      now={now}
+      expanded={item.expanded ?? expandedId === item.id}
+      onToggle={() => setExpandedId(expandedId === item.id ? null : item.id)}
+      onClose={onClose}
+    />
+  );
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -75,9 +127,9 @@ export function StatusSheet({
             }}
           />
           <SheetProvider value={{ close: onClose }}>
-            <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+            <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
               {shown.length > 0 ? (
-                <View style={{ marginBottom: space.md }}>
+                <Section scrollTo={scrollTo} focused={focus === 'agents'}>
                   <SectionHeader
                     title="Running"
                     meta={String(live.length)}
@@ -103,8 +155,8 @@ export function StatusSheet({
                       ) : undefined
                     }
                   />
-                  <Group>{rows(shown)}</Group>
-                </View>
+                  <Paged key={String(showEnded)} items={shown} render={renderRow} />
+                </Section>
               ) : null}
               {ended.length > 0 ? (
                 <Pressable
@@ -118,12 +170,28 @@ export function StatusSheet({
                   </Text>
                 </Pressable>
               ) : null}
-              {about.length > 0 ? (
-                <View style={{ marginBottom: space.md }}>
-                  <SectionHeader title="About this chat" />
-                  <Group>{rows(about)}</Group>
-                </View>
+              {artifacts.length > 0 ? (
+                <Section scrollTo={scrollTo} focused={focus === 'artifact'}>
+                  <SectionHeader title="Artifacts" meta={String(artifacts.length)} />
+                  <ArtifactsSection
+                    artifacts={artifacts}
+                    onOpen={(a) => {
+                      onClose();
+                      onOpenArtifact(a);
+                    }}
+                  />
+                </Section>
               ) : null}
+              {sectionsOf(about).map((section) => (
+                <Section
+                  key={section.title}
+                  scrollTo={scrollTo}
+                  focused={section.items.some((i) => i.id === focus)}
+                >
+                  <SectionHeader title={section.title} />
+                  <Group>{section.items.map(renderRow)}</Group>
+                </Section>
+              ))}
             </ScrollView>
           </SheetProvider>
         </Pressable>

@@ -83,7 +83,11 @@ function typeAndSend(text: string): void {
   fireEvent.keyDown(input, { key: 'Enter' });
 }
 
-describe('ChatRoute — /goal command + goal banner', () => {
+const openGoal = (): void => {
+  fireEvent.click(screen.getByTestId('goal-chip'));
+};
+
+describe('ChatRoute — /goal command + goal chip', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
@@ -100,12 +104,12 @@ describe('ChatRoute — /goal command + goal banner', () => {
     setActiveWs(null);
   });
 
-  it('shows the goal banner with the goal text when the chat has a goal', () => {
+  it('shows the goal chip with the goal text when the chat has a goal', () => {
     seed('Ship the release by Friday');
     renderChat();
-    const banner = screen.getByTestId('goal-banner');
-    expect(banner).toBeInTheDocument();
-    expect(banner).toHaveTextContent('Ship the release by Friday');
+    const chip = screen.getByTestId('goal-chip');
+    expect(chip).toHaveTextContent('Working');
+    expect(chip).toHaveTextContent('Ship the release by Friday');
   });
 
   it('shows the goal as paused when the user stopped the chat', () => {
@@ -118,13 +122,11 @@ describe('ChatRoute — /goal command + goal banner', () => {
       pausedByStop: true,
     });
     renderChat();
-    const banner = screen.getByTestId('goal-banner');
-    expect(banner).toHaveAttribute('data-paused', 'true');
-    // The note needs the user, so it shows while the row is folded.
-    expect(screen.getByTestId('goal-banner-paused-note')).toHaveTextContent(
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('Paused');
+    openGoal();
+    expect(screen.getByTestId('goal-banner-note')).toHaveTextContent(
       'Paused because you stopped the chat',
     );
-    expect(screen.getByTestId('goal-pill')).toHaveTextContent('Paused');
   });
 
   // The server's `lastEnd` decides when it states one; the goal's own flag is
@@ -141,7 +143,7 @@ describe('ChatRoute — /goal command + goal banner', () => {
       },
     }));
     renderChat();
-    expect(screen.getByTestId('goal-banner')).toHaveAttribute('data-paused', 'true');
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('Paused');
     cleanup();
     useChatStore.setState((s) => ({
       chats: {
@@ -153,7 +155,7 @@ describe('ChatRoute — /goal command + goal banner', () => {
       },
     }));
     renderChat();
-    expect(screen.getByTestId('goal-banner')).not.toHaveAttribute('data-paused', 'true');
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('Working');
   });
 
   it('says the goal needs the user when the agent is blocked on them', () => {
@@ -166,11 +168,11 @@ describe('ChatRoute — /goal command + goal banner', () => {
       waitingOnUser: true,
     });
     renderChat();
-    expect(screen.getByTestId('goal-banner')).toHaveAttribute('data-paused', 'true');
-    expect(screen.getByTestId('goal-banner-paused-note')).toHaveTextContent(
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('Needs you');
+    openGoal();
+    expect(screen.getByTestId('goal-banner-note')).toHaveTextContent(
       'Needs you: Needs the prod password.',
     );
-    expect(screen.getByTestId('goal-pill')).toHaveTextContent('Needs you');
     expect(screen.getByTestId('goal-done-btn')).toHaveTextContent("I've done it");
   });
 
@@ -183,6 +185,7 @@ describe('ChatRoute — /goal command + goal banner', () => {
       lastReason: null,
     });
     renderChat();
+    openGoal();
     expect(screen.queryByTestId('goal-done-btn')).not.toBeInTheDocument();
   });
 
@@ -199,9 +202,10 @@ describe('ChatRoute — /goal command + goal banner', () => {
       chats: { ...s.chats, c1: { ...s.chats['c1']!, status: 'archived' } },
     }));
     renderChat();
-    expect(screen.getByTestId('goal-pill')).toHaveTextContent('Paused');
-    expect(screen.getByTestId('goal-pill')).not.toHaveTextContent('Working');
-    expect(screen.getByTestId('goal-banner-paused-note')).toHaveTextContent('archived');
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('Paused');
+    expect(screen.getByTestId('goal-chip')).not.toHaveTextContent('Working');
+    openGoal();
+    expect(screen.getByTestId('goal-banner-note')).toHaveTextContent('archived');
   });
 
   it('does not show the goal as paused while it is running', () => {
@@ -214,15 +218,15 @@ describe('ChatRoute — /goal command + goal banner', () => {
       pausedByStop: false,
     });
     renderChat();
-    expect(screen.getByTestId('goal-banner')).toHaveAttribute('data-paused', 'false');
-    expect(screen.queryByTestId('goal-banner-paused-note')).not.toBeInTheDocument();
-    expect(screen.getByTestId('goal-pill')).toHaveTextContent('Working');
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('Working');
+    openGoal();
+    expect(screen.queryByTestId('goal-banner-note')).not.toBeInTheDocument();
   });
 
-  it('does NOT show the goal banner when the chat has no goal', () => {
+  it('does NOT show the goal chip when the chat has no goal', () => {
     seed(null);
     renderChat();
-    expect(screen.queryByTestId('goal-banner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('goal-chip')).not.toBeInTheDocument();
   });
 
   it('`/goal <text>` sets the goal via the API AND starts a turn with the condition as the directive', async () => {
@@ -236,7 +240,7 @@ describe('ChatRoute — /goal command + goal banner', () => {
     await waitFor(() => {
       expect(api.setGoal).toHaveBeenCalledWith('c1', 'Ship the release by Friday');
     });
-    expect(screen.getByTestId('goal-banner')).toHaveTextContent('Ship the release by Friday');
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('Ship the release by Friday');
 
     // Unlike the bare-clear case below, setting a NEW goal starts a turn with
     // the condition as the directive (Claude Code's own `/goal`) — the goal
@@ -251,7 +255,7 @@ describe('ChatRoute — /goal command + goal banner', () => {
   it('a bare `/goal` clears the goal', async () => {
     seed('an old goal');
     renderChat();
-    expect(screen.getByTestId('goal-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('goal-chip')).toBeInTheDocument();
     typeAndSend('/goal');
     // The first Enter completes the `/goal` autocomplete row into a chip; the
     // second sends it.
@@ -261,7 +265,7 @@ describe('ChatRoute — /goal command + goal banner', () => {
     await waitFor(() => {
       expect(api.setGoal).toHaveBeenCalledWith('c1', null);
     });
-    expect(screen.queryByTestId('goal-banner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('goal-chip')).not.toBeInTheDocument();
   });
 
   it('reverts the goal + surfaces a toast on API failure (NO FALLBACK)', async () => {
@@ -280,7 +284,7 @@ describe('ChatRoute — /goal command + goal banner', () => {
     expect(useUiStore.getState().errors[0]?.message).toContain('goal');
   });
 
-  it('shows live progress — running time, turns, tokens — once the evaluator has judged a turn', () => {
+  it('shows live progress — running time, checks, tokens — once the evaluator has judged a turn', () => {
     seed('Ship the release by Friday', {
       startedAt: Date.now() - 9 * 60_000,
       turnsEvaluated: 3,
@@ -289,25 +293,23 @@ describe('ChatRoute — /goal command + goal banner', () => {
       lastReason: 'Tests are still red',
     });
     renderChat();
-    const banner = screen.getByTestId('goal-banner');
-    expect(banner).toHaveTextContent(/9m 0\ds · 3 checks/);
-    // Tokens and the evaluator's reason are behind the pill.
+    // Time, checks, tokens and the evaluator's reason are behind the chip.
     expect(screen.queryByTestId('goal-banner-reason')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('goal-pill'));
+    openGoal();
+    expect(screen.getByTestId('goal-banner-meta')).toHaveTextContent(/9m 0\ds · 3 checks/);
     expect(screen.getByTestId('goal-banner-reason')).toHaveTextContent(
       '8.2k tokens · Not met: Tests are still red',
     );
   });
 
-  it('opens from the pill and offers Edit goal; no bordered state badge', () => {
+  it('opens from the chip and offers Edit goal', () => {
     seed('Ship the release by Friday');
     renderChat({ send: vi.fn(), requestHistory: vi.fn() });
-    expect(screen.queryByText('Goal active')).not.toBeInTheDocument();
-    const pill = screen.getByTestId('goal-pill');
-    expect(pill).toHaveAttribute('aria-expanded', 'false');
+    const chip = screen.getByTestId('goal-chip');
+    expect(chip).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('goal-edit-link')).not.toBeInTheDocument();
-    fireEvent.click(pill);
-    expect(pill).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByTestId('goal-edit-link'));
     expect(screen.getByTestId('goal-edit-modal')).toBeInTheDocument();
   });
@@ -321,14 +323,15 @@ describe('ChatRoute — /goal command + goal banner', () => {
       lastReason: null,
     });
     renderChat();
-    fireEvent.click(screen.getByTestId('goal-pill'));
+    openGoal();
     expect(screen.queryByTestId('goal-banner-reason')).not.toBeInTheDocument();
   });
 
   it('editing the goal text in the bar saves the new text via the API', async () => {
     seed('Ship the release by Friday');
     renderChat({ send: vi.fn(), requestHistory: vi.fn() });
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
+    openGoal();
+    fireEvent.click(screen.getByTestId('goal-edit-link'));
     const input = screen.getByTestId('goal-edit-input');
     fireEvent.change(input, { target: { value: 'Ship the release by Monday' } });
     fireEvent.click(screen.getByTestId('goal-edit-save'));
@@ -338,13 +341,14 @@ describe('ChatRoute — /goal command + goal banner', () => {
     await waitFor(() => {
       expect(api.setGoal).toHaveBeenCalledWith('c1', 'Ship the release by Monday');
     });
-    expect(screen.getByTestId('goal-banner')).toHaveTextContent('Ship the release by Monday');
+    expect(screen.getByTestId('goal-chip')).toHaveTextContent('Ship the release by Monday');
   });
 
   it('cancelling the goal modal changes nothing', () => {
     seed('Ship the release by Friday');
     renderChat({ send: vi.fn(), requestHistory: vi.fn() });
-    fireEvent.click(screen.getByTestId('goal-banner-text'));
+    openGoal();
+    fireEvent.click(screen.getByTestId('goal-edit-link'));
     fireEvent.change(screen.getByTestId('goal-edit-input'), { target: { value: 'nope' } });
     fireEvent.click(screen.getByTestId('goal-edit-cancel'));
     expect(screen.queryByTestId('goal-edit-modal')).not.toBeInTheDocument();

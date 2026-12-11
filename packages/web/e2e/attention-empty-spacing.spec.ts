@@ -61,7 +61,7 @@ test.describe('needs-attention empty state spacing', () => {
     await expect(empty).toHaveText('Nothing needs attention.');
 
     const emptyBox = (await empty.boundingBox())!;
-    const toggleBox = (await page.locator('.sb-row.special').first().boundingBox())!;
+    const toggleBox = (await page.locator('.sb-manager').first().boundingBox())!;
 
     // Left edge lines up with the toggle above it (both share the sidebar's
     // ~8px control inset), not the raw edge of the scroll region — the bug
