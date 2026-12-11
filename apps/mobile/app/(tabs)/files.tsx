@@ -11,7 +11,7 @@ import { useRouter } from 'expo-router';
 import { filesRoute } from '../../src/lib/hostFiles';
 import { fonts, space, useTheme } from '../../src/lib/theme';
 import { usePresenceStore } from '../../src/stores/presenceStore';
-import { hostName, NoticeRow, sortedHosts } from '../../src/components/settings/HostSwitcher';
+import { hostName, NoticeRow, sortedHosts } from '../../src/components/settings/hostText';
 import { hostSubtitle } from '../../src/lib/hostLabels';
 import { SettingsSection } from '../../src/components/SettingsSection';
 import { Chevron, Dot } from '../../src/components/settings/ui';

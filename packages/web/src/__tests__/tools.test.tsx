@@ -585,8 +585,8 @@ describe('ToolsPanel — a tool group off for every agent (Settings → Tools)',
     useChatStore.setState({
       chats: { c1: { chatId: 'c1', hostId: 'h1' } as never },
     });
-    usePresenceStore.setState({
-      hosts: { h1: { host: { agentToolGroupsOff: ['timers'] } } as unknown as HostPresence },
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_PREFERENCES, agentToolGroupsOff: ['timers'] },
     });
   });
   afterEach(() => {

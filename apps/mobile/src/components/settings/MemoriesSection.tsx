@@ -1,286 +1,316 @@
-// Settings → Memories (design/settings-redesign): the picked host's Claude Code
-// memory. Whether memory is on for its chats; then its entries — searchable,
-// filtered by type, grouped by project with counts. Tapping an entry opens it
-// (MemoryDetail, app/settings/memory.tsx): its name, type · project · date,
-// its text to edit (`host.claude_memory_set`), and Delete
-// (`host.claude_memory_delete`), asked first.
+// Settings → Memories (design/settings-redesign): Claude Code's memories, one
+// list for the whole account (spec/02 § Memories). Whether memory is on; then
+// the memories — searchable, filtered by type and project, grouped by project.
+// Tapping one opens it (MemoryDetail, app/settings/memory.tsx): its text to
+// edit, and Delete, asked first.
 //
-// The list is the host's `claude_settings.*` snapshot, sent whole on connect
-// and after every edit, so it settles on what the host actually holds. A
-// refused edit comes back as the host's own sentence (hostRefusalStore).
+// The list lives on the server and is read a page at a time; a memory's text is
+// read when it is opened. Nothing is patched locally: a change goes to the
+// server and the list is read again when it says memories changed.
 
 import React from 'react';
 import { Alert, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import type { ClaudeMemoryEntry } from '@patch/wire';
+import type { MemoryDetail as MemoryText, MemoryList } from '@patch/wire';
+import { api } from '../../api/rest';
 import {
-  filterMemories,
-  groupMemories,
+  groupByScope,
   memoryMeta,
   memoryTitle,
   MEMORY_TYPES,
+  scopeLabel,
   type MemoryTypeFilter,
 } from '../../lib/memories';
 import { radii, space, typography, useTheme } from '../../lib/theme';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore';
-import { SettingsSection } from '../SettingsSection';
-import { sendToHost } from './hostSend';
-import { patchShared } from './sharedWrite';
+import { useMemoriesStore } from '../../stores/memoriesStore';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { NoticeRow, hostName, unreportedText, useSettingsHost } from './HostSwitcher';
+import { SettingsSection } from '../SettingsSection';
+import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { useSettledEdit } from './useSettledEdit';
+import { patchShared, problemText } from './sharedWrite';
 import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, SettingsButton, ToggleRow } from './ui';
 import { Row } from '../ui/Row';
 
-export function MemoriesPage(): React.ReactElement {
-  const host = useSettingsHost();
-  const gap = unreportedText(host);
-  return (
-    <SettingsPage title="Memories" testID="settings-page-memories" hostSwitcher>
-      {host === null || gap !== null ? (
-        <SettingsSection>
-          <NoticeRow text={gap ?? ''} />
-        </SettingsSection>
-      ) : (
-        <HostMemories host={host} />
-      )}
-    </SettingsPage>
+const ALL_PROJECTS = '';
+
+/** The memories matching the filters, a page at a time; read again whenever the server says they changed. */
+function useMemories(query: string, type: MemoryTypeFilter, scope: string) {
+  const version = useMemoriesStore((s) => s.version);
+  const [pages, setPages] = React.useState<MemoryList[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [more, setMore] = React.useState(false);
+  const key = `${query}|${type}|${scope}|${version}`;
+  const read = React.useCallback(
+    async (offset: number): Promise<MemoryList> =>
+      api.memories({
+        q: query.trim(),
+        type: type === 'all' ? undefined : type,
+        scope: scope === ALL_PROJECTS ? undefined : scope,
+        offset,
+      }),
+    [query, type, scope],
   );
+  React.useEffect(() => {
+    let live = true;
+    setError(null);
+    read(0).then(
+      (first) => live && setPages([first]),
+      (e: unknown) => live && setError(problemText(e)),
+    );
+    return () => {
+      live = false;
+    };
+    // `key` carries the filters and the server's change signal.
+  }, [key]);
+  const entries = (pages ?? []).flatMap((p) => p.entries);
+  const total = pages?.[0]?.total ?? 0;
+  const loadMore = async (): Promise<void> => {
+    setMore(true);
+    try {
+      const next = await read(entries.length);
+      setPages((p) => [...(p ?? []), next]);
+    } catch (e) {
+      setError(problemText(e));
+    } finally {
+      setMore(false);
+    }
+  };
+  return {
+    loaded: pages !== null,
+    entries,
+    total,
+    scopes: pages?.[0]?.scopes ?? [],
+    error,
+    more,
+    loadMore,
+  };
 }
 
-function HostMemories({ host }: { host: HostPresence }): React.ReactElement {
+export function MemoriesPage(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const [query, setQuery] = React.useState('');
   const [type, setType] = React.useState<MemoryTypeFilter>('all');
-  const hostId = host.hostId;
-  // Whether Claude Code keeps memory is shared (spec/01 § Settings); the
-  // entries live on each host.
+  const [scope, setScope] = React.useState(ALL_PROJECTS);
   const enabled = useSettingsStore((st) => st.data?.preferences.harnessMemoryEnabled);
-  const memories = host.claudeSettings?.memories ?? null;
-  const groups = memories ? groupMemories(filterMemories(memories, query, type)) : [];
+  const list = useMemories(query, type, scope);
+  const groups = groupByScope(list.entries);
+  const filtered = query.trim() !== '' || type !== 'all' || scope !== ALL_PROJECTS;
 
   return (
-    <>
-      <SettingsSection testID={`harness-memory-${hostId}`}>
+    <SettingsPage title="Memories" testID="settings-page-memories">
+      <SettingsSection testID="harness-memory">
         {enabled === undefined ? (
           <NoticeRow text="Settings haven’t loaded yet" />
         ) : (
           <ToggleRow
-            label="Memory"
+            label="Remember between chats"
             testID="harness-memory-enabled"
             value={enabled}
             onChange={(next) => void patchShared('Memory', { harnessMemoryEnabled: next })}
           />
         )}
       </SettingsSection>
-      {memories === null ? (
-        <SettingsSection>
-          <NoticeRow
-            testID="memories-unreported"
-            text={`${hostName(host)} hasn’t sent its memories yet`}
+      <View style={{ gap: space.sm, marginBottom: space.md }}>
+        <Field
+          testID="memories-search"
+          accessibilityLabel="Search memories"
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search memories"
+          style={{ backgroundColor: colors.paperRaised, borderRadius: radii.md }}
+        />
+        <Chips
+          options={MEMORY_TYPES}
+          selected={type}
+          labelOf={(t) => (t === 'all' ? 'All' : t)}
+          testIDPrefix="memories-type"
+          labelPrefix="Show"
+          onSelect={setType}
+        />
+        {list.scopes.length > 1 ? (
+          <Chips
+            options={[ALL_PROJECTS, ...list.scopes.map((s) => s.scope)]}
+            selected={scope}
+            labelOf={(s) => (s === ALL_PROJECTS ? 'All projects' : scopeLabel(s))}
+            testIDPrefix="memories-project"
+            labelPrefix="Show project"
+            onSelect={setScope}
           />
+        ) : null}
+      </View>
+      {list.error ? (
+        <ErrorLine testID="memories-error" message={`Could not read the memories: ${list.error}`} />
+      ) : !list.loaded ? null : list.total === 0 ? (
+        <SettingsSection>
+          <NoticeRow testID="memories-empty" text={filtered ? 'No matches' : 'No memories yet'} />
         </SettingsSection>
       ) : (
         <>
-          <View style={{ gap: space.sm, marginBottom: space.md }}>
-            <Field
-              testID="memories-search"
-              accessibilityLabel="Search memories"
-              value={query}
-              onChangeText={setQuery}
-              placeholder={`Search ${memories.length} memories`}
-              style={{ backgroundColor: colors.paperRaised, borderRadius: radii.md }}
-            />
-            <Chips
-              options={MEMORY_TYPES}
-              selected={type}
-              labelOf={(t) => (t === 'all' ? 'All' : t)}
-              testIDPrefix="memories-type"
-              labelPrefix="Show"
-              onSelect={setType}
-            />
-          </View>
-          {groups.length === 0 ? (
-            <SettingsSection>
-              <NoticeRow
-                testID="memories-empty"
-                text={memories.length === 0 ? 'No memories' : 'No matches'}
-              />
-            </SettingsSection>
-          ) : (
-            groups.map((g) => (
-              <View key={g.label} testID={`memories-group-${g.label}`}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-                  <GroupLabel>{g.label}</GroupLabel>
-                  <Text
-                    testID={`memories-group-${g.label}-count`}
-                    style={{
-                      ...typography.meta,
-                      color: colors.ink3,
-                      backgroundColor: colors.bgSoft,
-                      borderColor: colors.lineSoft,
-                      borderWidth: 1,
-                      borderRadius: radii.pill,
-                      paddingHorizontal: space.sm,
-                      marginBottom: space.sm,
-                    }}
-                  >
-                    {g.entries.length}
-                  </Text>
-                </View>
-                <SettingsSection>
-                  {g.entries.map((m) => (
-                    <Row
-                      key={`${m.project}/${m.file}`}
-                      testID={`memory-${m.project}-${m.file}`}
-                      accessibilityLabel={memoryTitle(m)}
-                      title={memoryTitle(m)}
-                      subtitle={m.description}
-                      onPress={() =>
-                        router.push({
-                          pathname: '/settings/memory',
-                          params: { hostId, project: m.project, file: m.file },
-                        })
-                      }
-                    />
-                  ))}
-                </SettingsSection>
+          {groups.map((g) => (
+            <View key={g.scope} testID={`memories-group-${g.scope}`}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <GroupLabel>{g.label}</GroupLabel>
+                <Text
+                  testID={`memories-group-${g.scope}-count`}
+                  style={{
+                    ...typography.meta,
+                    color: colors.ink3,
+                    backgroundColor: colors.bgSoft,
+                    borderColor: colors.lineSoft,
+                    borderWidth: 1,
+                    borderRadius: radii.pill,
+                    paddingHorizontal: space.sm,
+                    marginBottom: space.sm,
+                  }}
+                >
+                  {g.entries.length}
+                </Text>
               </View>
-            ))
-          )}
+              <SettingsSection>
+                {g.entries.map((m) => (
+                  <Row
+                    key={m.id}
+                    testID={`memory-${m.id}`}
+                    accessibilityLabel={memoryTitle(m)}
+                    title={memoryTitle(m)}
+                    subtitle={m.description}
+                    onPress={() =>
+                      router.push({ pathname: '/settings/memory', params: { id: m.id } })
+                    }
+                  />
+                ))}
+              </SettingsSection>
+            </View>
+          ))}
+          {list.entries.length < list.total ? (
+            <ButtonRow>
+              <SettingsButton
+                testID="memories-more"
+                label={`Show more (${list.total - list.entries.length} left)`}
+                variant="quiet"
+                disabled={list.more}
+                onPress={() => void list.loadMore()}
+              />
+            </ButtonRow>
+          ) : null}
         </>
       )}
-    </>
+    </SettingsPage>
   );
 }
 
 /**
- * One memory entry: name, type · project · date, its text to edit and Save,
- * and Delete. An entry from a host that predates sending the text shows its
- * description and says to update the host. Save and Delete wait for the host's
- * fresh snapshot — or its refusal, shown here.
+ * One memory: name, type · project · date, its text to edit and Save, and
+ * Delete. Both go to the server and return once it has answered, a refusal
+ * shown here in its own words.
  */
-export function MemoryDetail({
-  hostId,
-  project,
-  file,
-}: {
-  hostId: string;
-  project: string;
-  file: string;
-}): React.ReactElement {
+export function MemoryDetail({ id }: { id: string }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const host = usePresenceStore((s) => s.hosts[hostId] ?? null);
-  const settings = host?.claudeSettings ?? null;
-  const entry: ClaudeMemoryEntry | null =
-    settings?.memories.find((m) => m.project === project && m.file === file) ?? null;
-  const [draft, setDraft] = React.useState(entry?.body ?? '');
-  const name = host ? hostName(host) : hostId;
-  const { waiting, problem, start, clearProblem } = useSettledEdit<'save' | 'delete'>(
-    settings,
-    name,
-    (action) => {
-      if (action === 'delete') router.back();
-    },
-  );
+  const version = useMemoriesStore((s) => s.version);
+  const [memory, setMemory] = React.useState<MemoryText | null>(null);
+  const [draft, setDraft] = React.useState('');
+  const edited = React.useRef(false);
+  const [gone, setGone] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState<'save' | 'delete' | null>(null);
+  const [problem, setProblem] = React.useState<string | null>(null);
 
-  if (entry === null) {
+  React.useEffect(() => {
+    let live = true;
+    api.memory(id).then(
+      (m) => {
+        if (!live) return;
+        setMemory(m);
+        if (!edited.current) setDraft(m.body);
+      },
+      (e: unknown) => live && setGone(problemText(e)),
+    );
+    return () => {
+      live = false;
+    };
+    // The text is read again when the server says memories changed.
+  }, [id, version]);
+
+  if (memory === null) {
     return (
       <SettingsPage title="Memory" testID="settings-memory-detail">
-        <SettingsSection>
-          <NoticeRow testID="memory-gone" text={`This memory is no longer on ${name}`} />
-        </SettingsSection>
+        {gone !== null ? (
+          <SettingsSection>
+            <NoticeRow testID="memory-gone" text={gone} />
+          </SettingsSection>
+        ) : null}
       </SettingsPage>
     );
   }
 
-  const save = (): void => {
-    clearProblem();
-    if (
-      sendToHost(
-        hostId,
-        { type: 'host.claude_memory_set', hostId, project, file, body: draft },
-        'Save memory',
-      )
-    ) {
-      start('save');
+  const run = async (what: 'save' | 'delete', call: () => Promise<unknown>): Promise<void> => {
+    setBusy(what);
+    setProblem(null);
+    try {
+      await call();
+      edited.current = false;
+      if (what === 'delete') router.back();
+    } catch (e) {
+      setProblem(problemText(e));
+    } finally {
+      setBusy(null);
     }
   };
   const remove = (): void =>
-    Alert.alert(`Delete ${memoryTitle(entry)}?`, `It is removed from ${name}.`, [
+    Alert.alert(`Delete ${memoryTitle(memory)}?`, 'It is removed from every host.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: () => {
-          clearProblem();
-          if (
-            sendToHost(
-              hostId,
-              { type: 'host.claude_memory_delete', hostId, project, file },
-              'Delete memory',
-            )
-          ) {
-            start('delete');
-          }
-        },
+        onPress: () => void run('delete', () => api.deleteMemory(id)),
       },
     ]);
 
-  const hasBody = entry.body !== undefined;
   return (
     <SettingsPage
-      title={memoryTitle(entry)}
+      title={memoryTitle(memory)}
       testID="settings-memory-detail"
       right={
-        hasBody ? (
-          <SettingsButton
-            testID="memory-save"
-            label={waiting === 'save' ? 'Saving…' : 'Save'}
-            disabled={waiting !== null || draft === entry.body}
-            onPress={save}
-          />
-        ) : null
+        <SettingsButton
+          testID="memory-save"
+          label={busy === 'save' ? 'Saving…' : 'Save'}
+          disabled={busy !== null || draft === memory.body}
+          onPress={() => void run('save', () => api.editMemory(id, draft))}
+        />
       }
     >
       <Text
         testID="memory-meta"
         style={{ ...typography.secondary, color: colors.ink3, marginBottom: space.md }}
       >
-        {memoryMeta(entry)}
+        {memoryMeta(memory)}
       </Text>
-      {hasBody ? (
-        <Field
-          testID="memory-body"
-          accessibilityLabel="Memory text"
-          multiline
-          value={draft}
-          onChangeText={setDraft}
-          style={{
-            minHeight: 240,
-            textAlignVertical: 'top',
-            backgroundColor: colors.paperRaised,
-            borderColor: colors.lineSoft,
-            borderRadius: radii.md,
-            padding: space.md,
-          }}
-        />
-      ) : (
-        <SettingsSection>
-          {entry.description ? <Row title={entry.description} /> : null}
-          <NoticeRow testID="memory-update" text={`Update ${name} to read this memory`} />
-        </SettingsSection>
-      )}
+      <Field
+        testID="memory-body"
+        accessibilityLabel="Memory text"
+        multiline
+        value={draft}
+        onChangeText={(t) => {
+          edited.current = true;
+          setDraft(t);
+        }}
+        style={{
+          minHeight: 240,
+          textAlignVertical: 'top',
+          backgroundColor: colors.paperRaised,
+          borderColor: colors.lineSoft,
+          borderRadius: radii.md,
+          padding: space.md,
+        }}
+      />
       {problem ? <ErrorLine testID="memory-error" message={problem} /> : null}
       <ButtonRow>
         <SettingsButton
           testID="memory-delete"
-          label={waiting === 'delete' ? 'Deleting…' : 'Delete'}
+          label={busy === 'delete' ? 'Deleting…' : 'Delete'}
           variant="danger"
-          disabled={waiting !== null}
+          disabled={busy !== null}
           onPress={remove}
         />
       </ButtonRow>

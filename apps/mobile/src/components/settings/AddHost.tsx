@@ -6,9 +6,9 @@ import { Text, View } from 'react-native';
 import { api } from '../../api/rest';
 import { fonts, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { NoticeRow } from './HostSwitcher';
-import { Row } from '../ui/Row';
+import { NoticeRow } from './hostText';
 import { ErrorLine, Muted, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 /** The server's refusal, said in words rather than as a code. */
 function installCommandProblem(message: string): string {

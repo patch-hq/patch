@@ -15,7 +15,7 @@ import { usePresenceStore } from '../../stores/presenceStore';
 import { space } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { OptionPicker } from '../OptionPicker';
-import { NoticeRow } from './HostSwitcher';
+import { NoticeRow } from './hostText';
 import { writeShared } from './sharedWrite';
 import { Row } from '../ui/Row';
 import { ButtonRow, ErrorLine, Field, SettingsButton } from './ui';

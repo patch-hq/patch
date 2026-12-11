@@ -1106,15 +1106,15 @@ Voice is initiated per-chat from the row's mic button (tap-and-hold) for one-sho
 
 ## Routes
 
-| Route              | View                                                                                                                                                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/chats/:chatId`   | Chat detail (default view for "new message received")                                                                                                                                                                                |
-| `/jobs`            | Job list with search                                                                                                                                                                                                                 |
-| `/jobs/:id`        | Job editor (form + raw JSON tab)                                                                                                                                                                                                     |
-| `/jobs/new`        | New job flow (wizard: pick trigger → filter → action)                                                                                                                                                                                |
-| `/lifecycle/:kind` | Main-window view of one cold-storage section (`hidden` \| `archived` \| `snoozed` \| `deleted` \| `automations`), reached from the sidebar icon row's "Open in main window" link (§ Sidebar item 6)                                  |
-| `/settings`        | Build (connected origin + server SHA), account, linked devices, push tokens, shared settings (`01-server.md` § Settings), hosts (per-host status, settings version, components, folders, Claude Code memory and drift) + add-host QR |
-| `/sidebar-window`  | The sidebar alone, no pane area — only reached by opening the sidebar in a new window (§ New windows)                                                                                                                                |
+| Route              | View                                                                                                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/chats/:chatId`   | Chat detail (default view for "new message received")                                                                                                                                                                       |
+| `/jobs`            | Job list with search                                                                                                                                                                                                        |
+| `/jobs/:id`        | Job editor (form + raw JSON tab)                                                                                                                                                                                            |
+| `/jobs/new`        | New job flow (wizard: pick trigger → filter → action)                                                                                                                                                                       |
+| `/lifecycle/:kind` | Main-window view of one cold-storage section (`hidden` \| `archived` \| `snoozed` \| `deleted` \| `automations`), reached from the sidebar icon row's "Open in main window" link (§ Sidebar item 6)                         |
+| `/settings`        | Build (connected origin + server SHA), account, linked devices, push tokens, shared settings (`01-server.md` § Settings), hosts (per-host status, settings version, components, folders, components, folders) + add-host QR |
+| `/sidebar-window`  | The sidebar alone, no pane area — only reached by opening the sidebar in a new window (§ New windows)                                                                                                                       |
 
 Every route above the bare windows is a deep link, not a view: it is read once, at load, and opens the tab it names as a plain click does (§ Opening things). The address bar afterwards only reflects the focused tab. A tab's address is its kind and what identifies it (`/chats/<id>`, `/jobs/<id>`, `/settings/<page>`, …); `/jobs` and `/jobs/<id>` differ because each names a distinct job, while Settings is one tab whose page is data on the tab, so choosing a page adds a history entry to that tab (§ Back and Forward) rather than opening another. A detached tab window (§ New windows) is the same app with one group holding the one thing it was opened for. React Router serves only the bare windows (`/menubar`, `/voice-overlay`, `/sidebar-window`, `/welcome`, `/connect`).
 
@@ -1124,7 +1124,7 @@ Voice features are checked when the user engages with them (`07-voice-app.md` §
 
 ### `/settings` details
 
-Settings is a nav of pages in five groups, in this order: **Setup** (AI accounts, Server, Hosts, Linked devices, Connected services, Notifications), **Agents** (Agent, Chats, Goals, Memories, Manager), **Voice** (Voice calls, Dictation, Meetings), **Advanced**, folded until opened (Tools (MCP), Hooks, Computer use, Agent identity, Activity log), and **App** (Shortcuts, Updates, Experimental features, Bug reports, Account). Each page opens with one line saying what it is for, and nothing more: below it, every row shows only its title, live value and control(s). The user reads the state, not paragraphs about it. A page that only exists while its experimental switch is on carries an `Experimental` tag on the page and a dot beside it in the nav.
+Settings is a nav of pages in five groups, in this order: **Setup** (AI accounts, Server, Hosts, Linked devices, Connected services, Notifications), **Agents** (Agent, Chats, Goals, Memories, Manager), **Voice** (Voice calls, Dictation, Meetings), **Advanced**, folded until opened (Tools (MCP), Hooks, Provider settings, Computer use, Agent identity), and **App** (Shortcuts, Updates, Experimental features, Bug reports, Account). Each page opens with one line saying what it is for, and nothing more: below it, every row shows only its title, live value and control(s). The user reads the state, not paragraphs about it. A page that only exists while its experimental switch is on carries an `Experimental` tag on the page and a dot beside it in the nav.
 
 Every prompt Patch sends lives once, on the page for the feature it drives: the agent's (question timeout, background-task check-in and its interval, job autonomy, link summary, Patch tools guidance, system prompt) on Agent; the goal judge on Goals; the Manager prompt and the Manager voice on Manager; voice instructions and speaking aloud on Voice calls; the three meeting prompts on Meetings. Each shows the text in force, folded to a few lines with Show all, and says whether it is the Default or a Custom version. Custom opens an editor seeded with the text in force; a custom prompt has Edit to open it again; Save writes the shared setting; Default writes the built-in text back (`null` for tools guidance, `''` for the system prompt). The old `/settings/prompts` address opens Agent.
 
@@ -1357,11 +1357,6 @@ A host whose update is stuck (`02-host.md` § A stuck update is said out loud) i
     (`03-wire-protocol.md` § Host events) and settling when its
     `folders.updated` arrives. A path the host does not have is reported as
     that, and an edit aimed at an offline host is refused up front naming it.
-  - Claude Code — that host's memory entries, each showing name, type and
-    description with a remove control, a debugging view of the raw files on
-    that host distinct from the Memory switch in Agent behavior. Remove
-    writes through to that host and settles when its `claude_settings.updated`
-    arrives; aimed at an offline host it is refused up front naming it.
   - Remove host — confirmed, naming how many chats live on it
     (`10-auth.md` § Revocation). The Manager's home is not removed while
     another host remains: Remove says so and offers Choose new home, which

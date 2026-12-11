@@ -3,7 +3,7 @@
 // host's Permission mode), Questions (expiry, per host), Chats (Warn before
 // switching provider, account-wide) and the three Layers added to Claude Code,
 // each opened in a full-screen LayerEditor. Per-host writes go to THAT host
-// with `host.settings` (or `host.claude_settings_set`); a host that cannot hear
+// with `host.settings`; a host that cannot hear
 // them is refused up front, naming it.
 
 import React from 'react';
@@ -15,6 +15,7 @@ import {
   promptSummary,
   toolsPromptSummary,
 } from '../src/components/settings/AgentBehaviorSection';
+import { ProviderSettingsPage } from '../src/components/settings/ProviderSettingsSection';
 import {
   renderRN,
   findHost,
@@ -27,7 +28,6 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { useHostRefusalStore } from '../src/stores/hostRefusalStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import {
   reportHost,
@@ -74,6 +74,12 @@ async function pick(r: R, picker: string, id: string): Promise<void> {
   });
 }
 
+async function renderProviderSettings(): Promise<R> {
+  const r = mount(<ProviderSettingsPage />);
+  await flush();
+  return r;
+}
+
 /** Render the Agent page and let the model catalogue settle. */
 async function renderAgent(): Promise<R> {
   const r = mount(<AgentPage />);
@@ -85,7 +91,6 @@ beforeEach(() => {
   send.mockReset();
   __clearLastAlert();
   __resetRouterMock();
-  useHostRefusalStore.getState()._reset();
   useSettingsStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences)
@@ -126,7 +131,7 @@ describe('Agent page: frame', () => {
     expect(get(r, 'default-model')).toBeTruthy();
     expect(get(r, 'permission-default')).toBeTruthy();
     expect(get(r, 'question-expiry-toggle')).toBeTruthy();
-    expect(get(r, 'harness-config')).toBeTruthy();
+    expect(query(r, 'harness-config')).toBeNull();
     expect(query(r, 'host-switcher')).toBeNull();
   });
 
@@ -312,12 +317,12 @@ describe('Agent page: Chats', () => {
   });
 });
 
-describe('Agent page: Layers added to Claude Code', () => {
+describe('Provider settings page: Layers added to Claude Code', () => {
   it('summarises each layer, reading the built-in tools text from a host', async () => {
-    const r = await renderAgent();
+    const r = await renderProviderSettings();
     expect(textOf(get(r, 'tools-summary'))).toBe('Built-in default');
     expect(textOf(get(r, 'system-summary'))).toBe('None');
-    // settings.json is each host's own file, under Providers — not a layer.
+    // settings.json is the account's own text, a row of its own — not a layer.
     expect(queryHost(r.root, byTestId('claude-shared-summary'))).toBeNull();
     expect(queryHost(r.root, byTestId('claude-darwin-edit'))).toBeNull();
   });
@@ -330,13 +335,13 @@ describe('Agent page: Layers added to Claude Code', () => {
         harnessSystemPrompt: 'Be terse.\nAlways.',
       },
     });
-    const r = await renderAgent();
+    const r = await renderProviderSettings();
     expect(textOf(get(r, 'tools-summary'))).toBe('Off');
     expect(textOf(get(r, 'system-summary'))).toBe('Be terse.');
   });
 
   it('each Edit opens that layer’s editor', async () => {
-    const r = await renderAgent();
+    const r = await renderProviderSettings();
     await actAsync(() => get(r, 'system-edit').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
       pathname: '/settings/layer',

@@ -14,7 +14,7 @@ import { hostSubtitle } from '../../lib/hostLabels';
 import { SettingsSection } from '../SettingsSection';
 import { AddHost } from './AddHost';
 import { HostDetails } from './HostDetails';
-import { NoticeRow, hostName, sortedHosts } from './HostSwitcher';
+import { NoticeRow, hostName, sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
 import { Row } from '../ui/Row';
 import { Dot, SettingsButton } from './ui';

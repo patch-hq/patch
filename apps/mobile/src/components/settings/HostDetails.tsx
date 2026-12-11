@@ -12,7 +12,7 @@ import { usePresenceStore, type HostPresence } from '../../stores/presenceStore'
 import { archLabel } from '../../lib/hostLabels';
 import { filesRoute, formatSize, terminalRoute } from '../../lib/hostFiles';
 import { useTheme } from '../../lib/theme';
-import { hostName } from './HostSwitcher';
+import { hostName } from './hostText';
 import { sendHostSettings, sendToHost } from './hostSend';
 import { Row } from '../ui/Row';
 import { Chevron, Field, SettingsButton, ToggleRow } from './ui';

@@ -20,7 +20,7 @@ import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
 import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { agoLabel } from './hostSend';
-import { NoticeRow } from './HostSwitcher';
+import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
 import { Disclosure, Dot, ErrorLine, Field, Muted, SettingsButton, WithSettings } from './ui';
 import { Row } from '../ui/Row';

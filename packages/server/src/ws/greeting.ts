@@ -12,7 +12,7 @@ import type { CallRelay } from './call-relay.js';
 
 export interface GreetingDeps {
   hostLink: Pick<HostLink, 'isOnline'>;
-  reports: Pick<HostReports, 'roster' | 'registeredHostIds' | 'foldersOf' | 'claudeSettingsFor'>;
+  reports: Pick<HostReports, 'roster' | 'registeredHostIds' | 'foldersOf'>;
   hostPresence: Pick<HostPresence, 'offlineEvent'>;
   calls: Pick<CallRelay, 'snapshot'>;
   composerDrafts?: Pick<ComposerDraftStore, 'list'>;
@@ -95,8 +95,6 @@ export function sendGreeting(
     // A host emits these only on its own link auth, so a later surface is replayed the cache.
     const folders = deps.reports.foldersOf(hostId);
     if (folders) send(folders);
-    const claudeSettings = deps.reports.claudeSettingsFor(hostId);
-    if (claudeSettings) send(claudeSettings);
   }
   for (const event of deps.calls.snapshot()) send(event);
   const shared = deps.sharedSettings?.();

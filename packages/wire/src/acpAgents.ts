@@ -104,8 +104,7 @@ export const BUILTIN_ACP_AGENTS: readonly AcpAgentConfig[] = [
         {
           key: 'general.sessionRetention.enabled',
           label: 'Delete old sessions',
-          description:
-            'Gemini CLI deletes its own saved sessions once they are older than the age below.',
+          description: 'Remove old Gemini CLI sessions.',
           kind: 'toggle',
           min: 0,
           max: 1,
@@ -115,8 +114,7 @@ export const BUILTIN_ACP_AGENTS: readonly AcpAgentConfig[] = [
         {
           key: 'general.sessionRetention.maxAge',
           label: 'Delete sessions after',
-          description:
-            "Gemini CLI deletes a saved session once it is this old. Patch's record of the chat is kept.",
+          description: "Gemini CLI's saved sessions go after this long. Patch keeps the chat.",
           kind: 'days',
           min: 1,
           max: 3650,

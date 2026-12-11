@@ -64,44 +64,41 @@ export function registerBackground(
   deps: BackgroundDeps,
 ): void {
   const { daemon } = deps;
-  const { logged, limit } = kit;
+  const { limit } = kit;
 
   app.post('/internal/wake', async (req) => {
     const { chatId, message, in: inDelay, at, every, notAfter } = parse(WakeBody, req.body);
-    const tool = every !== undefined ? 'patch_loop' : 'patch_wake_me';
-    return logged({ tool, callerChatId: chatId }, async () => {
-      limit(`wake:${chatId}`);
-      const res = await viaChat(() =>
-        daemon.wakes.schedule(chatId, {
-          message,
-          ...(inDelay !== undefined ? { in: inDelay } : {}),
-          ...(at !== undefined ? { at } : {}),
-          ...(every !== undefined ? { every } : {}),
-          ...(notAfter !== undefined ? { notAfter } : {}),
-        }),
-      );
-      const fireAtSpoken = spoken(res.fireAt);
-      if (res.unchanged) {
-        return {
-          ok: true,
-          fireAt: res.fireAt,
-          fireAtSpoken,
-          unchanged: true,
-          note: `An identical loop was already pending; kept its schedule (next fire ${fireAtSpoken}). Re-arming is unnecessary.`,
-        };
-      }
+    limit(`wake:${chatId}`);
+    const res = await viaChat(() =>
+      daemon.wakes.schedule(chatId, {
+        message,
+        ...(inDelay !== undefined ? { in: inDelay } : {}),
+        ...(at !== undefined ? { at } : {}),
+        ...(every !== undefined ? { every } : {}),
+        ...(notAfter !== undefined ? { notAfter } : {}),
+      }),
+    );
+    const fireAtSpoken = spoken(res.fireAt);
+    if (res.unchanged) {
       return {
         ok: true,
         fireAt: res.fireAt,
         fireAtSpoken,
-        ...(res.replaced
-          ? {
-              replaced: wakeSummary(res.replaced),
-              note: `Replaced a pending ${res.replaced.every !== undefined ? 'loop' : 'wake'} that was due ${spoken(res.replaced.fireAt)}; next fire is now ${fireAtSpoken}.`,
-            }
-          : {}),
+        unchanged: true,
+        note: `An identical loop was already pending; kept its schedule (next fire ${fireAtSpoken}). Re-arming is unnecessary.`,
       };
-    });
+    }
+    return {
+      ok: true,
+      fireAt: res.fireAt,
+      fireAtSpoken,
+      ...(res.replaced
+        ? {
+            replaced: wakeSummary(res.replaced),
+            note: `Replaced a pending ${res.replaced.every !== undefined ? 'loop' : 'wake'} that was due ${spoken(res.replaced.fireAt)}; next fire is now ${fireAtSpoken}.`,
+          }
+        : {}),
+    };
   });
 
   // Reads the chat's pending self-wake without re-arming it.
@@ -121,13 +118,11 @@ export function registerBackground(
       WatchStartBody,
       req.body,
     );
-    return logged({ tool: 'patch_watch', callerChatId: chatId }, async () => {
-      limit(`watch:${chatId}`);
-      const rec = await viaChat(() =>
-        daemon.watches.start(chatId, { command, description, timeoutSec, ...optional }),
-      );
-      return { ok: true, taskId: rec.taskId };
-    });
+    limit(`watch:${chatId}`);
+    const rec = await viaChat(() =>
+      daemon.watches.start(chatId, { command, description, timeoutSec, ...optional }),
+    );
+    return { ok: true, taskId: rec.taskId };
   });
 
   // Every watch this chat has running or recently ended.

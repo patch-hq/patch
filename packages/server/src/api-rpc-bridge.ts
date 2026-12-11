@@ -18,6 +18,8 @@ const BRIDGE_SURFACE_ID = 'api-rpc-bridge';
 /** Management endpoints a host's own CLI may call. */
 const ALLOWED_PREFIXES = [
   '/api/settings',
+  // `patch memories` — the account's memories.
+  '/api/memories',
   '/api/accounts',
   '/api/providers',
   '/api/hosts',

@@ -25,7 +25,6 @@ export interface LocalHostControlsDeps {
   emit: (event: WireEvent) => void;
   folderRegistry: Pick<FolderRegistry, 'split'>;
   hostOps: HostOps;
-  claudeSettingsSnapshot: HostControls['claudeSettings']['snapshot'];
   claudeAccounts: Pick<ClaudeAccounts, 'buildReport'>;
   modelCatalog: ModelCatalog;
   codexAccounts: CodexAccounts;
@@ -47,11 +46,6 @@ export function localHostControls(d: LocalHostControlsDeps): HostControls {
       snapshot: () => d.folderRegistry.split(),
       add: (path) => d.hostOps.folders.add(path, d.emit, LOCAL_FOLDER_POLICY),
       remove: (path) => d.hostOps.folders.remove(path, d.emit, LOCAL_FOLDER_POLICY),
-    },
-    claudeSettings: {
-      snapshot: d.claudeSettingsSnapshot,
-      set: (text) => d.hostOps.claude.setSettings(text, d.emit),
-      deleteMemory: (project, file) => d.hostOps.claude.deleteMemory(project, file, d.emit),
     },
     backends: {
       list: () => d.describe().backends,

@@ -46,12 +46,6 @@ describe('host control routes', () => {
     ['/api/hosts/components/remove', { componentId: 'whisper' }, 'host.component_remove'],
     ['/api/folders/add', { path: '/srv/work' }, 'host.folder_add'],
     ['/api/folders/remove', { path: '/srv/work' }, 'host.folder_remove'],
-    ['/api/hosts/claude-settings', { text: '{}' }, 'host.claude_settings_set'],
-    [
-      '/api/hosts/claude-settings/memory/delete',
-      { project: 'p', file: 'f.md' },
-      'host.claude_memory_delete',
-    ],
   ] as const;
 
   for (const [url, body, type] of cases) {
@@ -157,22 +151,6 @@ describe('host control routes', () => {
       });
       expect(anon.statusCode).toBe(401);
       expect(link.sent.filter((f) => f.event.type.startsWith('host.'))).toEqual([]);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('GET /api/hosts/claude-settings needs a host and a published snapshot', async () => {
-    const { app, headers } = await boot();
-    try {
-      const url = '/api/hosts/claude-settings';
-      expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(400);
-      expect(
-        (await app.inject({ method: 'GET', url: `${url}?hostId=nope`, headers })).statusCode,
-      ).toBe(404);
-      const none = await app.inject({ method: 'GET', url: `${url}?hostId=host-b`, headers });
-      expect(none.statusCode).toBe(404);
-      expect(none.json().error).toBe('no_snapshot');
     } finally {
       await app.close();
     }

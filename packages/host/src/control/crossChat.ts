@@ -158,7 +158,7 @@ function stopFailure(err: unknown): Refusal {
 
 export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: CrossChatDeps): void {
   const { daemon, emitWire } = deps;
-  const { logged, limit } = kit;
+  const { limit } = kit;
   const chats = createChatCommands(daemon, app.log);
   // The delivery is shared with the Manager call's send_to_chat.
   const sendTo = createSendTo({
@@ -179,50 +179,43 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   app.post('/internal/send-to', async (req) => {
     const body = parse(SendToBody, req.body);
     const { chatId, callerChatId } = body;
-    return logged({ tool: 'patch_send_to', callerChatId, targetChatId: chatId }, async () => {
-      let outcome: Awaited<ReturnType<typeof sendTo>>;
-      try {
-        outcome = await sendTo(body, () => limit(`send_to:${callerChatId}`));
-      } catch (err) {
-        throw err instanceof Refusal ? err : sendToFailure(err, chatId);
-      }
-      if (outcome.duplicate) return { ok: true, queued: true, duplicate: true };
-      if (outcome.targetWasArchived) {
-        return {
+    let outcome: Awaited<ReturnType<typeof sendTo>>;
+    try {
+      outcome = await sendTo(body, () => limit(`send_to:${callerChatId}`));
+    } catch (err) {
+      throw err instanceof Refusal ? err : sendToFailure(err, chatId);
+    }
+    if (outcome.duplicate) return { ok: true, queued: true, duplicate: true };
+    if (outcome.targetWasArchived) {
+      return {
+        ok: true,
+        queued: outcome.queued,
+        targetWasArchived: true,
+        note: 'The target chat was archived. The message un-archived it and it is running again.',
+      };
+    }
+    return outcome.held
+      ? {
           ok: true,
-          queued: outcome.queued,
-          targetWasArchived: true,
-          note: 'The target chat was archived. The message un-archived it and it is running again.',
-        };
-      }
-      return outcome.held
-        ? {
-            ok: true,
-            queued: true,
-            note: `The computer that chat ${chatId} lives on is offline. The message is held and the chat will get it, in order, when the computer is back.`,
-          }
-        : { ok: true, queued: outcome.queued };
-    });
+          queued: true,
+          note: `The computer that chat ${chatId} lives on is offline. The message is held and the chat will get it, in order, when the computer is back.`,
+        }
+      : { ok: true, queued: outcome.queued };
   });
 
   // patch_send_back.
   app.post('/internal/send-back', async (req) => {
     const { chatId, branchId } = parse(SendBackBody, req.body);
-    return logged(
-      { tool: 'patch_send_back', callerChatId: chatId, targetChatId: chatId },
-      async () => {
-        try {
-          const result = await daemon.branches.sendBackToParent(chatId, branchId);
-          if (!result.ok) throw refuse(409, 'refused', result.error);
-          return { ok: true };
-        } catch (err) {
-          if (err instanceof Refusal) throw err;
-          throw err instanceof ChatNotFoundError
-            ? refuse(404, 'chat_not_found', err)
-            : refuse(500, 'sdk_error', err);
-        }
-      },
-    );
+    try {
+      const result = await daemon.branches.sendBackToParent(chatId, branchId);
+      if (!result.ok) throw refuse(409, 'refused', result.error);
+      return { ok: true };
+    } catch (err) {
+      if (err instanceof Refusal) throw err;
+      throw err instanceof ChatNotFoundError
+        ? refuse(404, 'chat_not_found', err)
+        : refuse(500, 'sdk_error', err);
+    }
   });
 
   // patch_stop.
@@ -230,23 +223,21 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
     const { id } = parse(IdParams, req.params);
     const body = req.body as { callerChatId?: unknown } | undefined;
     const callerChatId = typeof body?.callerChatId === 'string' ? body.callerChatId : undefined;
-    return logged({ tool: 'patch_stop', callerChatId, targetChatId: id }, async () => {
-      limit(`stop:${callerChatId ?? 'anonymous'}`);
-      try {
-        if (!daemon.chatState.has(id)) {
-          // The owner's refusal, or its silence, comes back as the error: no fallback.
-          if (!callerChatId) throw new ChatNotFoundError(id);
-          await deps.stopRemoteChat({ sourceChatId: callerChatId, targetChatId: id });
-          return { ok: true };
-        }
-        await stopOrRefuse(chats, id);
-        if (callerChatId) {
-          emitWire({ type: 'patch.stop', sourceChatId: callerChatId, targetChatId: id });
-        }
+    limit(`stop:${callerChatId ?? 'anonymous'}`);
+    try {
+      if (!daemon.chatState.has(id)) {
+        // The owner's refusal, or its silence, comes back as the error: no fallback.
+        if (!callerChatId) throw new ChatNotFoundError(id);
+        await deps.stopRemoteChat({ sourceChatId: callerChatId, targetChatId: id });
         return { ok: true };
-      } catch (err) {
-        throw err instanceof Refusal ? err : stopFailure(err);
       }
-    });
+      await stopOrRefuse(chats, id);
+      if (callerChatId) {
+        emitWire({ type: 'patch.stop', sourceChatId: callerChatId, targetChatId: id });
+      }
+      return { ok: true };
+    } catch (err) {
+      throw err instanceof Refusal ? err : stopFailure(err);
+    }
   });
 }

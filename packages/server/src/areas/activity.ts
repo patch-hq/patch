@@ -3,7 +3,6 @@ import { ActivityLog } from '../activity-log.js';
 import { type ActivityReader, createActivityReader } from '../activity.js';
 import { createBrowserUseReader, HostOfflineError } from '../browser-use.js';
 import { authedOrHost } from '../http/authed.js';
-import { ToolLog } from '../tool-log.js';
 import type { CoreArea } from './core.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -16,23 +15,17 @@ export interface ActivityArea {
 }
 
 /**
- * What the account has been doing, for Settings → Activity and for an agent's
- * own `patch_activity`: the user's messages and sessions, every cross-chat tool
- * call, usage across hosts, and whether an agent is driving a host's browser.
+ * What the account has been doing, for an agent's own `patch_activity`: the user's
+ * messages and sessions, and whether an agent is driving a host's browser.
  */
 export function buildActivityArea(app: FastifyInstance, core: CoreArea): ActivityArea {
-  const { log, registry, accountDir, hostLink, chatLogStore, chatRegistry } = core;
+  const { registry, accountDir, hostLink, chatLogStore, chatRegistry } = core;
   const activityLog = new ActivityLog(accountDir);
   const reader = createActivityReader({ chatLogStore, chatRegistry, log: activityLog });
   const browserUse = createBrowserUseReader({
     hostLink,
     hostName: (id) => registry.hostName(id),
   });
-  const toolLog = new ToolLog({
-    dataDir: accountDir,
-    logger: log.child({ component: 'tool-log' }),
-  });
-  hostLink.onEvent((event, fromHostId) => toolLog.observe(event, fromHostId));
   app.addHook('onClose', async () => {
     browserUse.close();
   });
@@ -97,35 +90,6 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
       } catch (err) {
         return reply.code(502).send(unavailable('activity_unavailable', err));
       }
-    }),
-  );
-
-  // Every cross-chat tool call, account-wide (Settings → Activity), paged like `/api/activity`.
-  app.get(
-    '/api/tool-log',
-    authedOrHost(registry, async (req, reply) => {
-      const q = req.query as Record<string, string | undefined>;
-      const until = q.until !== undefined ? Number(q.until) : Date.now();
-      const since = q.since !== undefined ? Number(q.since) : until - DAY_MS;
-      const cursor = q.cursor !== undefined ? Number(q.cursor) : undefined;
-      const limit = q.limit !== undefined ? Number(q.limit) : undefined;
-      if (
-        !Number.isFinite(since) ||
-        !Number.isFinite(until) ||
-        (cursor !== undefined && !Number.isFinite(cursor)) ||
-        (limit !== undefined && !Number.isFinite(limit))
-      ) {
-        return reply.code(400).send({
-          error: 'invalid_input',
-          message: 'since/until/cursor/limit must be numbers',
-        });
-      }
-      return toolLog.query({
-        since,
-        until,
-        ...(cursor !== undefined ? { cursor } : {}),
-        ...(limit !== undefined ? { limit } : {}),
-      });
     }),
   );
 

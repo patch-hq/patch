@@ -8,7 +8,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { SettingsSection } from '../../src/components/SettingsSection';
 import { isExperimentalPage, settingsPage } from '../../src/components/settings/pages';
 import { SettingsPageContext } from '../../src/components/settings/pageContext';
-import { NoticeRow } from '../../src/components/settings/HostSwitcher';
+import { NoticeRow } from '../../src/components/settings/hostText';
 import { SettingsPage } from '../../src/components/settings/SettingsPage';
 
 export default function SettingsPageScreen(): React.ReactElement {

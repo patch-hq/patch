@@ -8,7 +8,6 @@ import type { createRemoteHost } from '../link/remoteHost.js';
 import type { createServerAsk } from '../serverAsk.js';
 import type { ServerApiClient } from '../accountsClient.js';
 import type { createServerLink } from '../serverLink.js';
-import { toolLogEvent } from '../toolLog.js';
 import type { assembleAccounts } from './accounts.js';
 import type { assembleLink } from './link.js';
 import type { ClaudeAccounts, HostSettings, Lifecycle } from './types.js';
@@ -29,7 +28,6 @@ export interface ControlDeps {
   describeHost: Host['describe'];
   folderRegistry: Host['folderRegistry'];
   hostOps: Host['hostOps'];
-  claudeSettingsSnapshot: Host['claudeSettingsSnapshot'];
   components: Host['components'];
   selfUpdate: Host['selfUpdate'];
   claudeAccounts: ClaudeAccounts;
@@ -47,7 +45,7 @@ export interface ControlDeps {
 /** The control area: the agent-tool HTTP server on the local socket, over everything the host built. */
 export async function assembleControl(d: ControlDeps) {
   const { hostId: selfHostId, socketPath, logger, lifecycle, settings, localKey, daemon, emit } = d;
-  const { describeHost, folderRegistry, hostOps, claudeSettingsSnapshot, components } = d;
+  const { describeHost, folderRegistry, hostOps, components } = d;
   const { selfUpdate, claudeAccounts, greeting, remote, serverAsk, serverApiClient } = d;
   const { codexAccounts, modelCatalog, modelEndpoints, accountService, acp } = d.accounts;
   const { jobs, artifactPublisher, padClient, accountsClient, serverEventsClient } = d.linked;
@@ -68,7 +66,6 @@ export async function assembleControl(d: ControlDeps) {
       emit,
       folderRegistry,
       hostOps,
-      claudeSettingsSnapshot,
       claudeAccounts,
       modelCatalog,
       codexAccounts,
@@ -114,10 +111,6 @@ export async function assembleControl(d: ControlDeps) {
     // Live link diagnostics + spec/12 link-drop control on the control UDS.
     serverLink: link,
     onShutdown: d.onShutdown,
-    toolLogger: (entry) => {
-      logger.info(entry, 'cross-chat tool call');
-      link.send(toolLogEvent({ ts: Date.now(), ...entry }));
-    },
   });
   lifecycle.own('control socket', 'transport', () => app.close());
   await listenOnSocket(app, socketPath, logger);

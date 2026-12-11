@@ -30,7 +30,6 @@ export interface AccountsDeps {
   /** Tell the surfaces this host's description changed. */
   publishHost: () => void;
   /** Tell the surfaces Claude Code's settings changed. */
-  announceClaudeSettings: () => void;
   /** The model catalogue was refreshed (the Manager's model may now resolve). */
   onModelsRefreshed: () => void;
 }
@@ -74,7 +73,6 @@ export function assembleAccounts(d: AccountsDeps) {
       sdkBackend: d.sdkBackend,
       modelEndpoints,
       claudeHome: d.claudeHome,
-      announceSettings: d.announceClaudeSettings,
     }),
     codex: codexProvider({
       codexAccounts,

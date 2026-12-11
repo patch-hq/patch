@@ -100,7 +100,9 @@ export function SignInContextPanel({
           >
             {signInPlaceName(place)}
           </Text>
-          <Text style={{ color: fixed.onShade2, fontSize: textMin }}>Approximate, from the address</Text>
+          <Text style={{ color: fixed.onShade2, fontSize: textMin }}>
+            Approximate, from the address
+          </Text>
         </>
       ) : (
         <Text testID="signin-place-note" style={{ color: fixed.onShade2 }}>
@@ -111,7 +113,9 @@ export function SignInContextPanel({
         {signInFacts(context, now).map((f) => (
           <View key={f.label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Text style={{ color: fixed.onShade2, fontSize: textMin }}>{f.label}</Text>
-            <Text style={{ color: fixed.onShade, fontSize: textMin, flexShrink: 1, textAlign: 'right' }}>
+            <Text
+              style={{ color: fixed.onShade, fontSize: textMin, flexShrink: 1, textAlign: 'right' }}
+            >
               {f.value}
             </Text>
           </View>

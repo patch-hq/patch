@@ -1,31 +1,34 @@
-// Claude Code's settings.json on one host (Settings → Hosts → a host), a plain file
-// edited where it lives (spec/02 § Claude Code settings). The row says whether
-// the host has one; Edit opens it full screen (app/settings/claude-json.tsx).
-// Save sends the text to that host, which writes the file or refuses text that
-// is not a JSON object, in its own words (hostRefusalStore); the editor closes
-// when the host's fresh snapshot shows the file changed.
+// Claude Code's settings.json for the account (Settings → Provider settings), one
+// text every host lays over its own file (spec/02 § Provider settings). The row
+// says whether it is customised; Edit opens it full screen
+// (app/settings/claude-json.tsx). Save sends the text to the server, which
+// refuses text that is not a JSON object, in its own words, and the editor
+// closes when it is accepted.
 
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { radii, space, useTheme } from '../../lib/theme';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
-import { NoticeRow, hostName } from './HostSwitcher';
-import { sendToHost } from './hostSend';
+import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { useSettledEdit } from './useSettledEdit';
+import { problemText } from './sharedWrite';
 import { ErrorLine, Field, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 
-export function ClaudeSettingsRow({ host }: { host: HostPresence }): React.ReactElement {
+export function ClaudeSettingsRow(): React.ReactElement {
   const router = useRouter();
-  const report = host.claudeSettings;
+  const text = useSettingsStore((s) => s.data?.preferences.claudeSettingsJson);
   return (
-    <SettingsSection title="Claude Code settings.json" testID={`host-${host.hostId}-claude-json`}>
+    <SettingsSection title="Claude Code settings.json" testID="claude-json">
       <Row
-        title={hostName(host)}
+        title="Advanced settings"
         subtitle={
-          report == null ? 'Not reported yet' : report.settingsJson.trim() === '' ? 'None' : 'Set'
+          text === undefined
+            ? 'Settings haven’t loaded yet'
+            : text.trim() === ''
+              ? 'Using defaults'
+              : 'Customised'
         }
         subtitleTestID="claude-json-summary"
         right={
@@ -33,10 +36,8 @@ export function ClaudeSettingsRow({ host }: { host: HostPresence }): React.React
             testID="claude-json-edit"
             label="Edit"
             variant="quiet"
-            disabled={report == null}
-            onPress={() =>
-              router.push({ pathname: '/settings/claude-json', params: { hostId: host.hostId } })
-            }
+            disabled={text === undefined}
+            onPress={() => router.push({ pathname: '/settings/claude-json' })}
           />
         }
       />
@@ -44,37 +45,34 @@ export function ClaudeSettingsRow({ host }: { host: HostPresence }): React.React
   );
 }
 
-export function ClaudeSettingsEditor({ hostId }: { hostId: string }): React.ReactElement {
+export function ClaudeSettingsEditor(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const host = usePresenceStore((s) => s.hosts[hostId] ?? null);
-  const report = host?.claudeSettings ?? null;
-  const name = host ? hostName(host) : hostId;
-  const [draft, setDraft] = React.useState(report?.settingsJson ?? '');
-  const { waiting, problem, start, clearProblem } = useSettledEdit<'save'>(report, name, () =>
-    router.back(),
-  );
+  const saved = useSettingsStore((s) => s.data?.preferences.claudeSettingsJson);
+  const [draft, setDraft] = React.useState(saved ?? '');
+  const [saving, setSaving] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
 
-  if (report === null) {
+  if (saved === undefined) {
     return (
       <SettingsPage title="settings.json" testID="settings-claude-json">
         <SettingsSection>
-          <NoticeRow testID="claude-json-unreported" text={`${name} hasn’t reported yet`} />
+          <NoticeRow testID="claude-json-unloaded" text="Settings haven’t loaded yet" />
         </SettingsSection>
       </SettingsPage>
     );
   }
 
-  const save = (): void => {
-    clearProblem();
-    if (
-      sendToHost(
-        hostId,
-        { type: 'host.claude_settings_set', hostId, text: draft },
-        'Save settings.json',
-      )
-    ) {
-      start('save');
+  const save = async (): Promise<void> => {
+    setSaving(true);
+    setProblem(null);
+    try {
+      await useSettingsStore.getState().updatePreferences({ claudeSettingsJson: draft });
+      router.back();
+    } catch (e) {
+      setProblem(problemText(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -85,15 +83,15 @@ export function ClaudeSettingsEditor({ hostId }: { hostId: string }): React.Reac
       right={
         <SettingsButton
           testID="claude-json-save"
-          label={waiting === 'save' ? 'Saving…' : 'Save'}
-          disabled={waiting !== null || draft === report.settingsJson}
-          onPress={save}
+          label={saving ? 'Saving…' : 'Save'}
+          disabled={saving || draft === saved}
+          onPress={() => void save()}
         />
       }
     >
       <Field
         testID="claude-json-text"
-        accessibilityLabel={`settings.json on ${name}`}
+        accessibilityLabel="Claude Code settings.json"
         multiline
         code
         value={draft}

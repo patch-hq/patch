@@ -16,7 +16,6 @@
 // `--host` names another host and forces the REST path, since another
 // host is not reachable over this one's socket.
 
-import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
@@ -243,62 +242,6 @@ export function registerHostsCommands(program: Command): void {
           () => '/api/hosts/components/remove',
         );
         emitJson(await t.post<unknown>(path, withHost({ componentId: component }, hostId)));
-      });
-    });
-
-  const claudeSettings = hosts
-    .command('claude-settings')
-    .description("That host's Claude Code settings.json and memory entries");
-
-  claudeSettings
-    .command('get', { isDefault: true })
-    .description('Show settings.json text and memory entries')
-    .option('--host <h>', 'host name or hostId prefix (default: this host)')
-    .option('--json', 'JSON output')
-    .action(async (opts: HostsOpts) => {
-      await run(opts, async () => {
-        const { t, path } = await hostRoute(
-          opts,
-          '/claude-settings',
-          (id) => `/api/hosts/claude-settings?hostId=${encodeURIComponent(id)}`,
-        );
-        emitJson(await t.get<unknown>(path));
-      });
-    });
-
-  claudeSettings
-    .command('set <file>')
-    .description("Replace that host's settings.json from a file")
-    .option('--host <h>', 'host name or hostId prefix (default: this host)')
-    .option('--json', 'JSON output')
-    .action(async (file: string, opts: HostsOpts) => {
-      await run(opts, async () => {
-        const { t, path, hostId } = await hostRoute(
-          opts,
-          '/claude-settings',
-          () => '/api/hosts/claude-settings',
-        );
-        emitJson(
-          await t.post<unknown>(path, withHost({ text: readFileSync(file, 'utf8') }, hostId)),
-        );
-      });
-    });
-
-  const memory = hosts.command('memory').description("That host's Claude Code memory entries");
-
-  memory
-    .command('remove <project> <file>')
-    .description('Delete one memory entry')
-    .option('--host <h>', 'host name or hostId prefix (default: this host)')
-    .option('--json', 'JSON output')
-    .action(async (project: string, file: string, opts: HostsOpts) => {
-      await run(opts, async () => {
-        const { t, path, hostId } = await hostRoute(
-          opts,
-          '/claude-settings/memory/delete',
-          () => '/api/hosts/claude-settings/memory/delete',
-        );
-        emitJson(await t.post<unknown>(path, withHost({ project, file }, hostId)));
       });
     });
 

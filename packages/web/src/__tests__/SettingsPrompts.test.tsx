@@ -88,9 +88,9 @@ describe('Settings prompts', () => {
     }
   });
 
-  it('the agent page also holds the Claude Code layers', async () => {
+  it('the provider settings page holds the Claude Code layers', async () => {
     serve();
-    renderSettings('/settings/agent');
+    renderSettings('/settings/provider-settings');
     expect(await screen.findByTestId('prompt-tools')).toBeTruthy();
     expect(screen.getByTestId('prompt-system-shown').textContent).toBe(
       "Claude Code's own system prompt.",
@@ -100,7 +100,7 @@ describe('Settings prompts', () => {
   it('an emptied tools guidance can be saved, and reads as Off', async () => {
     const server = serve();
     reportHost('d1', { harnessToolsPromptDefault: 'Use the patch tools.' });
-    renderSettings('/settings/agent');
+    renderSettings('/settings/provider-settings');
     fireEvent.click(await screen.findByTestId('prompt-tools-edit'));
     fireEvent.change(screen.getByTestId('prompt-tools-text'), { target: { value: '' } });
     fireEvent.click(screen.getByTestId('prompt-tools-save'));

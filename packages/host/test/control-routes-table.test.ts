@@ -46,9 +46,6 @@ const ROUTES: Array<[string, string]> = [
   ['GET', '/folders'],
   ['POST', '/folders/add'],
   ['POST', '/folders/remove'],
-  ['GET', '/claude-settings'],
-  ['POST', '/claude-settings'],
-  ['POST', '/claude-settings/memory/delete'],
   ['POST', '/server-api'],
   ['GET', '/server-events'],
   ['GET', '/accounts'],
@@ -208,11 +205,6 @@ function wiredDeps(daemon: Daemon) {
       backends: { list: () => [], accounts: () => [] },
       models: async () => ({ models: [] }),
       components: { install: () => undefined, remove: () => undefined },
-      claudeSettings: {
-        snapshot: () => ({ settingsJson: '{}', memories: [] }),
-        set: () => undefined,
-        deleteMemory: () => undefined,
-      },
       update: async () => ({ applied: false, message: 'none' }),
     },
   });

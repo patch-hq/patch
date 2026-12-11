@@ -14,6 +14,7 @@ import { buildDevicesArea } from './areas/devices.js';
 import { buildDownloadsArea } from './areas/downloads.js';
 import { buildDraftsArea } from './areas/drafts.js';
 import { buildHostsArea } from './areas/hosts.js';
+import { buildMemoriesArea } from './areas/memories.js';
 import { buildHubArea } from './areas/hub.js';
 import { buildJobsArea, openJobStore } from './areas/jobs.js';
 import { buildManagerArea } from './areas/manager.js';
@@ -194,6 +195,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const web = await buildWebArea(app, opts);
   const drafts = buildDraftsArea(app, opts, core, settings);
   const activity = buildActivityArea(app, core);
+  buildMemoriesArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core);
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs, (chatId) =>

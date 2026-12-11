@@ -9,7 +9,7 @@ import { api } from '../../api/rest';
 import { removeSecret, upsertSecret, validateSecret } from '../../lib/secretsEditor';
 import { radii, space, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { NoticeRow } from './HostSwitcher';
+import { NoticeRow } from './hostText';
 import { ButtonRow, ErrorLine, Field, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 

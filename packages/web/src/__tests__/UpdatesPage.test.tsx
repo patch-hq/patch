@@ -15,7 +15,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { VersionReport } from '@patch/wire';
 import { AUTO_ON_HINT, UPDATE_ALL_HINT, UpdatesPage } from '../routes/settings/UpdatesPage.js';
 import { SettingsRoute } from '../routes/SettingsRoute.js';
-import { useSettingsHostStore } from '../routes/settings/hostScope.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import type { DesktopUpdaterState } from '../lib/desktopBridge.js';
 import { setActiveWs } from '../api/ws.js';
@@ -159,7 +158,6 @@ async function loaded(): Promise<void> {
 
 beforeEach(() => {
   clearHosts();
-  useSettingsHostStore.setState({ selected: null });
   useUiStore.getState().clearToasts();
   useUiStore.getState().resolveConfirm(false);
   usePresenceStore.getState().setConnection('connected');

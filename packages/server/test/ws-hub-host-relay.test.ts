@@ -11,9 +11,7 @@
 // UI's pending state then has nothing to resolve it, so the action appears to do
 // nothing at all and nothing says why. That is how `host.backend_add_account`
 // shipped: Settings → Add another account sent the frame, the host knew how to
-// handle it, and the server dropped it — along with `host.claude_settings_set`
-// and `host.claude_memory_delete`, which were broken the same way and had not
-// been noticed.
+// handle it, and the server dropped it.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -30,7 +28,7 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
  * A new one belongs here as well as in the hub — that is the point of the file.
  */
 const HOST_FRAMES: { type: string; frame: Record<string, unknown> }[] = [
-  { type: 'host.settings', frame: { hostId: 'd1', harnessMcpServers: [] } },
+  { type: 'host.settings', frame: { hostId: 'd1', keepAwakeOnAc: true } },
   { type: 'host.folder_add', frame: { hostId: 'd1', path: '/srv/work' } },
   { type: 'host.folder_remove', frame: { hostId: 'd1', path: '/srv/work' } },
   { type: 'host.update', frame: { hostId: 'd1' } },
@@ -40,16 +38,6 @@ const HOST_FRAMES: { type: string; frame: Record<string, unknown> }[] = [
   {
     type: 'host.backend_add_account',
     frame: { hostId: 'd1', backendId: 'codex', authMethod: 'device', requestId: 'openai-login' },
-  },
-  { type: 'host.claude_settings_set', frame: { hostId: 'd1', text: '{}' } },
-  {
-    type: 'host.claude_memory_delete',
-    frame: { hostId: 'd1', project: 'proj', file: 'entry.md' },
-  },
-  // Settings redesign.
-  {
-    type: 'host.claude_memory_set',
-    frame: { hostId: 'd1', project: 'proj', file: 'entry.md', body: 'text' },
   },
 ];
 

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { ClaudeMemoryEntry, HostAccountEvent, HostBackend, HostInfoEvent } from '@patch/wire';
+import type { HostAccountEvent, HostBackend, HostInfoEvent } from '@patch/wire';
 import { probeFolderAccess } from '../folderAccess.js';
 import { parseCli, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
@@ -33,14 +33,6 @@ export interface HostControls {
     install: (componentId: string) => void;
     remove: (componentId: string) => void;
   };
-  /** This host's Claude Code settings.json and memory entries (spec/02 § Claude Code settings). */
-  claudeSettings: {
-    snapshot: () => { settingsJson: string; memories: ClaudeMemoryEntry[] };
-    /** Replace settings.json. Throws InvalidSettingsJsonError, named. */
-    set: (text: string) => void;
-    /** Throws InvalidMemoryRefError / MemoryNotFoundError, named. */
-    deleteMemory: (project: string, file: string) => void;
-  };
   /** Apply an available host update (spec/02 § Self-update). */
   update: () => Promise<{ applied: boolean; message: string; deferred?: boolean }>;
 }
@@ -53,8 +45,6 @@ export interface HostSettingsDeps {
 
 const PathBody = z.object({ path: z.string().min(1) }).strict();
 const ComponentBody = z.object({ componentId: z.string().min(1) }).strict();
-const SettingsTextBody = z.object({ text: z.string() }).strict();
-const MemoryBody = z.object({ project: z.string().min(1), file: z.string().min(1) }).strict();
 
 /** Runs a host control that throws for input it refuses, answering that as a 400 with `code`. */
 function refusing<T>(code: string, fn: () => T): T {
@@ -87,20 +77,6 @@ export function registerHostSettings(
       throw refuse(404, 'folder_not_registered', `not a project root: ${path}`);
     }
     return { ok: true, ...host.folders.snapshot() };
-  });
-
-  app.get('/claude-settings', async () => host.claudeSettings.snapshot());
-
-  app.post('/claude-settings', async (req) => {
-    const { text } = parseCli(SettingsTextBody, req.body);
-    refusing('claude_settings_invalid', () => host.claudeSettings.set(text));
-    return { ok: true, ...host.claudeSettings.snapshot() };
-  });
-
-  app.post('/claude-settings/memory/delete', async (req) => {
-    const { project, file } = parseCli(MemoryBody, req.body);
-    refusing('claude_settings_invalid', () => host.claudeSettings.deleteMemory(project, file));
-    return { ok: true, ...host.claudeSettings.snapshot() };
   });
 
   app.get('/backends', async () => ({

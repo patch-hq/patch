@@ -4,6 +4,8 @@
 import {
   assertVersionReport,
   type ManagerFinishedStatus,
+  type MemoryDetail,
+  type MemoryList,
   type RecentVoice,
   type SignInContext,
   type TimerRequest,
@@ -503,6 +505,21 @@ export const api = {
   // `/settings` details).
   settings: (signal?: AbortSignal) =>
     request<SettingsResponse>('/api/settings', signal ? { signal } : {}),
+  // spec/02 § Memories — the account's Claude Code memories, a page at a time.
+  memories: (query: { scope?: string; type?: string; q?: string; offset?: number }) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query))
+      if (v !== undefined && v !== '') params.set(k, String(v));
+    return request<MemoryList>(`/api/memories?${params}`);
+  },
+  memory: (id: string) => request<MemoryDetail>(`/api/memories/${encodeURIComponent(id)}`),
+  editMemory: (id: string, body: string) =>
+    request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { body },
+    }),
+  deleteMemory: (id: string) =>
+    request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   // GET /api/healthz — the server this surface is actually talking to and its
   // commit, for Settings → Connection (spec/14 § Account & connection).
   healthz: () => request<{ ok: boolean; version: string; gitSha: string }>('/api/healthz'),

@@ -1,6 +1,5 @@
 import type {
   AuthOkHost,
-  ClaudeSettingsListEvent,
   FoldersListEvent,
   HostAccountEvent,
   HostInfoEvent,
@@ -27,7 +26,6 @@ export class HostReports {
   private readonly accounts = new Map<string, Map<string, HostAccountEvent>>();
   private readonly lastSeenAt = new Map<string, number>();
   private readonly folders = new Map<string, FoldersListEvent>();
-  private readonly claudeSettings = new Map<string, ClaudeSettingsListEvent>();
 
   constructor(private readonly deps: HostReportsDeps) {}
 
@@ -108,27 +106,12 @@ export class HostReports {
     });
   }
 
-  noteClaudeSettings(
-    event: ClaudeSettingsListEvent | Extract<WireEvent, { type: 'claude_settings.updated' }>,
-  ): void {
-    this.claudeSettings.set(event.hostId, {
-      type: 'claude_settings.list',
-      hostId: event.hostId,
-      settingsJson: event.settingsJson,
-      memories: event.memories,
-    });
-  }
-
   noteSeen(hostId: string): void {
     this.lastSeenAt.set(hostId, Date.now());
   }
 
   foldersOf(hostId: string): FoldersListEvent | undefined {
     return this.folders.get(hostId);
-  }
-
-  claudeSettingsFor(hostId: string): ClaudeSettingsListEvent | undefined {
-    return this.claudeSettings.get(hostId);
   }
 
   accountReport(hostId: string, backendId: string): HostAccountEvent | undefined {
@@ -168,7 +151,6 @@ export class HostReports {
     this.accounts.delete(hostId);
     this.lastSeenAt.delete(hostId);
     this.folders.delete(hostId);
-    this.claudeSettings.delete(hostId);
   }
 
   /** Tell every surface a host's self-description after a server-owned field of it changed. */

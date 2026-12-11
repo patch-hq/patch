@@ -43,7 +43,6 @@ function setup(remote: Partial<ControlDeps> = {}) {
 describe('patch_peek — read from the server, whichever host owns the chat', () => {
   it('calls peekFromServer with the caller + target + limit, and returns its result verbatim', async () => {
     const calls: unknown[] = [];
-    const logged: unknown[] = [];
     const serverResult = {
       chat_state: { chatId: 'chat-on-host-b', chatStatus: { state: 'idle' } },
       events: [{ type: 'chat.message' }],
@@ -59,7 +58,6 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
           calls.push(req);
           return serverResult;
         },
-        toolLogger: (entry) => logged.push(entry),
       }),
     );
     try {
@@ -71,9 +69,6 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual(serverResult);
       expect(calls).toEqual([{ sourceChatId: 'mgr', targetChatId: 'chat-on-host-b', limit: 10 }]);
-      expect(logged).toMatchObject([
-        { tool: 'patch_peek', callerChatId: 'mgr', targetChatId: 'chat-on-host-b', ok: true },
-      ]);
     } finally {
       await app.close();
     }
