@@ -42,6 +42,9 @@ test.describe('new chat — which host', () => {
 
   test('the host row sits above the project row, each with its label', async ({ page }) => {
     await page.goto(NEW);
+    // The pill only renders once a folder is chosen, which lands after first paint.
+    await expect(page.getByTestId('new-chat-hosts')).toBeVisible();
+    await expect(page.getByTestId('new-chat-folder-pill')).toBeVisible();
     const hosts = (await page.getByTestId('new-chat-hosts').boundingBox())!;
     const pill = (await page.getByTestId('new-chat-folder-pill').boundingBox())!;
     expect(hosts.y + hosts.height).toBeLessThanOrEqual(pill.y + 1);
