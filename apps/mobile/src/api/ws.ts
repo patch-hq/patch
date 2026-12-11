@@ -7,6 +7,7 @@
 // bad/missing JWT throws at hello-time.
 
 import { helloFrame, verdictOfClose, verdictOfFrame } from '../lib/hello';
+import { holdRefusalWhileCheckingLink } from '../lib/credentialLink';
 import { handlePhoneControl } from '../lib/phoneControl';
 import { createSpeechEngineReporter, type SpeechEngineReporter } from '@patch/wire/direct-call';
 import { currentSpeechEngines } from '../lib/directCall';
@@ -765,6 +766,16 @@ export class PatchWs {
       // already gone
     }
     this.ws = null;
+    // A link being checked can be the cause: the server retires this phone's
+    // old surface the moment the new credential says hello. The link check
+    // decides — an adopted link makes this refusal moot, a failed one lets it
+    // stand (src/lib/credentialLink.ts).
+    if (holdRefusalWhileCheckingLink(() => this.sayUnauthenticated(reason, opts))) return;
+    this.sayUnauthenticated(reason, opts);
+  }
+
+  /** Drop the refused credential and say so; the app goes back to pairing. */
+  private sayUnauthenticated(reason: string, opts: { clear?: boolean }): void {
     // A REFUSED credential is dropped — keeping it would send the app straight
     // back into the same refusal next launch. A device that never had one has
     // nothing to drop, and saying "signed out" would be a lie.
