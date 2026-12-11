@@ -85,6 +85,32 @@ describe('ws permission-during-voice', () => {
     ws.close();
   });
 
+  it('does NOT raise the voice banner for a permission request in a different chat than the call', async () => {
+    useVoiceStore.getState().startCall('c1');
+    const ws = new PatchWs('ws://test/ws');
+    ws.connect();
+    await Promise.resolve();
+    FakeWS.instances[0]!.receive({ ...PERM, chatId: 'c2' });
+    expect(useVoiceStore.getState().permission).toBeNull();
+    ws.close();
+  });
+
+  it('does NOT raise the voice banner for AskUserQuestion, even in the call chat', async () => {
+    useVoiceStore.getState().startCall('c1');
+    const ws = new PatchWs('ws://test/ws');
+    ws.connect();
+    await Promise.resolve();
+    FakeWS.instances[0]!.receive({
+      ...PERM,
+      request: {
+        tool: 'AskUserQuestion',
+        args: { questions: [{ header: 'h', question: 'q?', options: [], multiSelect: false }] },
+      },
+    });
+    expect(useVoiceStore.getState().permission).toBeNull();
+    ws.close();
+  });
+
   it('clears the banner when the chat leaves awaiting-permission (spoken answer parsed)', async () => {
     useVoiceStore.getState().startCall('c1');
     const ws = new PatchWs('ws://test/ws');
