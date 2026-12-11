@@ -154,8 +154,9 @@ test.describe('sidebar chat name width', () => {
     await page.goto(HARNESS);
     const manager = page.getByTestId('chat-row-thread_manager');
     await expect(manager).toBeVisible();
-    const title = await manager.getAttribute('title');
-    expect(title).toBe(await manager.locator('.name').innerText());
+    const link = manager.getByRole('link');
+    const title = await link.getAttribute('title');
+    expect(title).toBe(await link.innerText());
     expect(title).not.toContain('—');
   });
 });

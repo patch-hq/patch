@@ -14,7 +14,8 @@ test('a lone chat is a tab row over the chat bar', async ({ page }) => {
   await expect(tabs(page)).toHaveCount(1);
   const content = page.locator('.group-content').first();
   await expect(content.getByTestId('chat-head')).toHaveCount(1);
-  await expect(content.getByTestId('chat-bar-where')).toBeVisible();
+  // Where the chat runs is the tab's tooltip, not text in the bar.
+  await expect(tabs(page).first().locator('.pane-tab-title')).toHaveAttribute('title', /.+\n.+/);
   // The tab names the chat; the bar does not repeat it.
   await expect(tabs(page).first()).toHaveText(/\S/);
   await expect(page.getByTestId('chat-title')).toHaveCount(0);
@@ -43,21 +44,14 @@ test('tabs are Chrome-shaped: rounded top, accent on the active tab of the focus
   expect(plus.x).toBeGreaterThan(last.x + last.width - 1);
 });
 
-test('the chat bar’s tools collapse to icons when the group is narrow', async ({ page }) => {
+test('the chat bar’s tools are icon-only, named by label and tooltip', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.goto(HARNESS);
   const tool = page.getByTestId('chat-tool-browser');
-  const label = tool.locator('.group-tool-label');
-  await expect(label).toBeVisible();
-  await page
-    .locator('.group-view')
-    .first()
-    .evaluate((el) => {
-      (el as HTMLElement).style.width = '520px';
-      (el as HTMLElement).style.flex = '0 0 520px';
-    });
-  await expect(label).toBeHidden();
   await expect(tool).toBeVisible();
+  await expect(tool).toHaveAttribute('aria-label', 'Browser');
+  await expect(tool).toHaveAttribute('title', 'Browser');
+  await expect(tool).toHaveText('');
 });
 
 test('with room to spare, tabs keep their full width instead of squeezing the names', async ({
@@ -74,24 +68,20 @@ test('with room to spare, tabs keep their full width instead of squeezing the na
   for (const w of widths) expect(w).toBeGreaterThanOrEqual(190);
 });
 
-test('the chat bar’s tools each fit their own label and sit clear of each other', async ({
-  page,
-}) => {
+test('the chat bar’s tools sit clear of each other', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.goto(HARNESS);
   const tools = page.locator('.chat-bar .group-tool');
   await expect(tools.first()).toBeVisible();
   expect(await tools.count()).toBeGreaterThan(1);
-  const fit = await tools.evaluateAll((els) =>
+  const edges = await tools.evaluateAll((els) =>
     els.map((el) => {
       const box = el.getBoundingClientRect();
-      const label = el.querySelector('.group-tool-label')!.getBoundingClientRect();
-      return { left: box.left, right: box.right, labelRight: label.right };
+      return { left: box.left, right: box.right };
     }),
   );
-  fit.forEach((t, i) => {
-    expect(t.labelRight).toBeLessThanOrEqual(t.right);
-    if (i > 0) expect(t.left).toBeGreaterThanOrEqual(fit[i - 1].right);
+  edges.forEach((t, i) => {
+    if (i > 0) expect(t.left).toBeGreaterThanOrEqual(edges[i - 1].right);
   });
 });
 

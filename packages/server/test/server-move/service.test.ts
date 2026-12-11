@@ -13,7 +13,10 @@ const sent: Array<{ hostId: string; event: WireEvent }> = [];
 const published: Array<ServerMoveRecord | null> = [];
 const calls: string[] = [];
 
-const host = (hostId: string, over: { online?: boolean; serverMove?: boolean } = {}): AuthOkHost =>
+const host = (
+  hostId: string,
+  over: { online?: boolean; serverMove?: boolean; machineId?: string } = {},
+): AuthOkHost =>
   ({
     hostId,
     online: over.online ?? true,
@@ -21,6 +24,7 @@ const host = (hostId: string, over: { online?: boolean; serverMove?: boolean } =
     host: {
       hostName: `Host ${hostId}`,
       ...(over.serverMove === false ? {} : { serverMove: true }),
+      ...(over.machineId ? { machineId: over.machineId } : {}),
     },
     accounts: [],
   }) as unknown as AuthOkHost;
@@ -37,7 +41,13 @@ const hosts: MoveHosts = {
 };
 
 function make(
-  over: { relay?: boolean; managed?: boolean; release?: boolean; connected?: boolean } = {},
+  over: {
+    relay?: boolean;
+    managed?: boolean;
+    release?: boolean;
+    connected?: boolean;
+    machineId?: string;
+  } = {},
 ): MoveService {
   const svc = new MoveService({
     dataDir: data,
@@ -51,6 +61,7 @@ function make(
           },
         }),
     managed: over.managed ?? true,
+    machineId: over.machineId,
     releasePublished: () => over.release ?? true,
     lifecycle: {
       freeze: () => calls.push('freeze'),
@@ -103,6 +114,26 @@ describe('preflight', () => {
     expect(by['target']).toMatchObject({ eligible: true, online: true });
     expect(by['old']?.reason).toMatch(/needs updating/);
     expect(by['asleep']?.reason).toMatch(/offline/);
+  });
+
+  it('marks the host on the same machine as current, from the machine id and nothing else', async () => {
+    roster = [
+      host('same', { machineId: 'M1' }),
+      host('other', { machineId: 'M2' }),
+      host('unreported'),
+    ];
+    const by = Object.fromEntries(
+      (await make({ machineId: 'M1' }).preflight()).targets.map((t) => [t.hostId, t]),
+    );
+    expect(by['same']?.current).toBe(true);
+    expect(by['other']?.current).toBeUndefined();
+    expect(by['unreported']?.current).toBeUndefined();
+  });
+
+  it('marks nobody current when the server cannot read its machine id, even if names match', async () => {
+    roster = [host('same', { machineId: 'M1' })];
+    const p = await make().preflight();
+    expect(p.targets.every((t) => t.current === undefined)).toBe(true);
   });
 
   it('says why a server reached by its own address cannot move', async () => {

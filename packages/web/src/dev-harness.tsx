@@ -87,7 +87,7 @@ import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
 import { outbox, resumeOutbox } from './lib/outbox.js';
 import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
-import { focusPageSearch } from './lib/searchTarget.js';
+import { runSearchChord } from './lib/searchTarget.js';
 import { useZenMode } from './lib/zenMode.js';
 import { useShortcuts, isChatViewPath, type ShortcutHandlers } from './lib/shortcuts.js';
 import { composerHotkeyDown, composerHotkeyUp } from './lib/composerMic.js';
@@ -4684,12 +4684,12 @@ function recordingHandlers(): ShortcutHandlers {
   };
   return {
     // The one handler whose behaviour is pure DOM and route-independent:
-    // ⌘K/⌘F focus resolution (`lib/searchTarget.ts`). Record it AND run the
+    // ⌘K/⌘F resolution (`lib/searchTarget.ts`). Record it AND run the
     // real thing, so an e2e can assert where focus actually landed and whether
     // the chord was taken — recording alone could not tell them apart.
     onSearch: (chord) => {
       calls.push('search');
-      return focusPageSearch(chord);
+      return runSearchChord(chord, useUiStore.getState().openSearch);
     },
     onNewChat: record('newChat'),
     onNewChatPicker: record('newChatPicker'),

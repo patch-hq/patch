@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { chooseListOption } from './sidebarView';
 
 // Manual sort: dropping a chat on a sibling moves it at once, while the pointer
 // is still over the list (the list otherwise holds its order until the pointer
@@ -7,7 +8,7 @@ const HARNESS = '/app/dev-harness.html';
 
 test('a drag-reorder moves the row immediately', async ({ page }) => {
   await page.goto(HARNESS);
-  await page.getByTestId('sidebar-chat-sort-manual').click();
+  await chooseListOption(page, 'chat-sort', 'manual');
   const order = async (): Promise<string[]> =>
     page
       .locator('[data-testid^="chat-row-"]')

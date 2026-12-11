@@ -176,7 +176,7 @@ export function GoalEditor({
         ))}
         <button
           type="button"
-          className="status-link goal-then-add"
+          className="goal-then-add"
           data-testid="goal-then-add"
           onClick={() => setThen([...then, ''])}
         >

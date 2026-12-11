@@ -77,6 +77,8 @@ export interface HostDescriptionInput {
   scriptPayload?: boolean | undefined;
   /** This host can take a server over and repoint itself when the server says where it is. */
   serverMove?: boolean | undefined;
+  /** Salted hash of the OS's machine id (`host.host.machineId`). */
+  machineId?: string | undefined;
   managerFinished?: boolean | undefined;
   managerClear?: boolean | undefined;
   /**
@@ -182,6 +184,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     runsManager: input.runsManager,
     ...(input.scriptPayload !== undefined ? { scriptPayload: input.scriptPayload } : {}),
     ...(input.serverMove !== undefined ? { serverMove: input.serverMove } : {}),
+    ...(input.machineId !== undefined ? { machineId: input.machineId } : {}),
     ...(input.managerFinished !== undefined ? { managerFinished: input.managerFinished } : {}),
     ...(input.managerClear !== undefined ? { managerClear: input.managerClear } : {}),
     ...(input.audioRelayHost !== undefined ? { audioRelayHost: input.audioRelayHost } : {}),

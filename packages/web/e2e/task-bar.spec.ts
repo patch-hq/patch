@@ -118,10 +118,11 @@ test.describe('task bar', () => {
   test('the goal above it is editable in a modal', async ({ page }) => {
     await acceptWrites(page);
     await page.goto(HARNESS);
-    await page.getByTestId('goal-banner-text').click();
+    await page.getByTestId('goal-chip').click();
+    await page.getByTestId('goal-edit-link').click();
     await page.getByTestId('goal-edit-input').fill('Get the search index rebuilding hourly');
     await page.getByTestId('goal-edit-save').click();
-    await expect(page.getByTestId('goal-banner')).toContainText(
+    await expect(page.getByTestId('goal-chip')).toContainText(
       'Get the search index rebuilding hourly',
     );
   });

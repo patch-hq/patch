@@ -64,7 +64,7 @@ import { ConnectRoute } from './routes/ConnectRoute.js';
 import { MenubarRoute, AUTO_CALL_KEY } from './routes/MenubarRoute.js';
 import { VoiceOverlayRoute } from './routes/VoiceOverlayRoute.js';
 import { SidebarWindowRoute } from './routes/SidebarWindowRoute.js';
-import { focusPageSearch } from './lib/searchTarget.js';
+import { runSearchChord } from './lib/searchTarget.js';
 import { useShortcuts } from './lib/shortcuts.js';
 import { PaneTree } from './components/PaneTree.js';
 import { isBarePath } from './layout/boot.js';
@@ -466,7 +466,7 @@ export function AppShell(): JSX.Element {
   });
   useShortcuts(
     {
-      onSearch: (chord) => focusPageSearch(chord),
+      onSearch: (chord) => runSearchChord(chord, useUiStore.getState().openSearch),
       onNewChat: () => openRef({ kind: 'newChat' }),
       onNewChatPicker: () => {
         // ⌘⇧N — same new-chat panel, but focus the editable folder pill so the

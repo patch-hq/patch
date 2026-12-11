@@ -6,7 +6,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SidebarViewMenu } from '../components/SidebarViewMenu.js';
-import { SidebarSortMenu } from '../components/SidebarSortMenu.js';
 import { BatchPanel } from '../components/BatchPanel.js';
 import { useBatchStore } from '../stores/batchStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
@@ -171,7 +170,7 @@ describe('SidebarViewMenu', () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByTestId('sidebar-view-popup')).toBeNull();
     open();
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('sidebar-view-popup')).toBeNull();
   });
 
@@ -234,63 +233,5 @@ describe('SidebarViewMenu', () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId('batch-row-a')).toBeTruthy();
-  });
-});
-
-describe('SidebarSortMenu (outside the view dropdown)', () => {
-  beforeEach(() => {
-    usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
-    });
-    localStorage.clear();
-    useUiStore.setState({ chatSort: 'recent', groupSort: 'same-as-chats' });
-  });
-  afterEach(() => cleanup());
-  it('is not part of the view dropdown', () => {
-    render(
-      <MemoryRouter>
-        <SidebarViewMenu />
-      </MemoryRouter>,
-    );
-    fireEvent.click(screen.getByTestId('sidebar-view-trigger'));
-    expect(screen.queryByTestId('sidebar-chat-sort')).toBeNull();
-  });
-
-  it('shows every order at once with the current one checked', () => {
-    render(
-      <MemoryRouter>
-        <SidebarSortMenu />
-      </MemoryRouter>,
-    );
-    expect(screen.getByTestId('sidebar-chat-sort-recent')).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByTestId('sidebar-chat-sort-created')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('sidebar-chat-sort-name'));
-    expect(screen.getByTestId('sidebar-chat-sort-name')).toHaveAttribute('aria-checked', 'true');
-    expect(useUiStore.getState().chatSort).toBe('name');
-    expect(localStorage.getItem('patch.sidebar.chatSort')).toBe('name');
-    expect(useUiStore.getState().groupSort).toBe('same-as-chats');
-  });
-});
-
-describe('SidebarSortMenu grouping switch', () => {
-  beforeEach(() => {
-    usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
-    });
-    localStorage.clear();
-    useUiStore.setState({ grouping: 'project' });
-  });
-  afterEach(() => cleanup());
-  it('defaults to project, switches to status and persists', () => {
-    render(
-      <MemoryRouter>
-        <SidebarSortMenu />
-      </MemoryRouter>,
-    );
-    expect(screen.getByTestId('sidebar-grouping-project')).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(screen.getByTestId('sidebar-grouping-status'));
-    expect(screen.getByTestId('sidebar-grouping-status')).toHaveAttribute('aria-checked', 'true');
-    expect(useUiStore.getState().grouping).toBe('status');
-    expect(localStorage.getItem('patch.sidebar.grouping')).toBe('status');
   });
 });

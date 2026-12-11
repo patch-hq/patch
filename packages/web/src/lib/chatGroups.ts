@@ -116,12 +116,11 @@ export type ChatSort = 'recent' | 'created' | 'name' | 'manual';
 /** Projects normally follow the chat sort; choosing a concrete value decouples them. */
 export type GroupSort = ChatSort | 'same-as-chats';
 
-/** `short` is the sidebar switch's text; `label` is its full name. */
-export const CHAT_SORTS: ReadonlyArray<{ value: ChatSort; label: string; short: string }> = [
-  { value: 'recent', label: 'Recent', short: 'Recent' },
-  { value: 'created', label: 'Created', short: 'Created' },
-  { value: 'name', label: 'Name', short: 'Name' },
-  { value: 'manual', label: 'Manual', short: 'Manual' },
+export const CHAT_SORTS: ReadonlyArray<{ value: ChatSort; label: string }> = [
+  { value: 'recent', label: 'Recent' },
+  { value: 'created', label: 'Created' },
+  { value: 'name', label: 'Name' },
+  { value: 'manual', label: 'Manual' },
 ];
 
 export const DEFAULT_CHAT_SORT: ChatSort = 'recent';
@@ -450,9 +449,9 @@ export function needsAttention(row: ChatRow): boolean {
 export type SidebarGrouping = 'project' | 'status' | 'tasks';
 
 export const SIDEBAR_GROUPINGS: ReadonlyArray<{ value: SidebarGrouping; label: string }> = [
-  { value: 'project', label: 'Group by project' },
-  { value: 'status', label: 'Group by status' },
-  { value: 'tasks', label: 'Group by task' },
+  { value: 'project', label: 'Project' },
+  { value: 'status', label: 'Status' },
+  { value: 'tasks', label: 'Tasks' },
 ];
 
 /**

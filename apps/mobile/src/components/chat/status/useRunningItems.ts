@@ -8,6 +8,7 @@ import {
   activeNote,
   formatRunElapsed,
   isLive,
+  type LiveItem,
   watchTailCommand,
   type RunningItem,
 } from '@patch/wire';
@@ -190,12 +191,18 @@ function useJobTickItems(chatId: string): StatusItem[] {
   }));
 }
 
-export function useRunningItems(chatId: string): Array<StatusItem | null> {
+/** `live` is everything running, the host's list and the rows only the phone knows, for the status model. */
+export function useRunningItems(chatId: string): {
+  running: StatusItem[];
+  aware: StatusItem[];
+  live: LiveItem[];
+} {
   const router = useRouter();
   const row = useChatStore((s) => s.chats[chatId]);
   const { items, problems } = useRunning(chatId);
   const browser = useBrowserItem(chatId);
-  return [
+  const ticks = useJobTickItems(chatId);
+  const all = [
     ...problems.map((p, i) =>
       errorItem(
         i === 0 ? 'strays-error' : `strays-error-${i}`,
@@ -203,7 +210,16 @@ export function useRunningItems(chatId: string): Array<StatusItem | null> {
       ),
     ),
     ...items.map((item) => runningToStatusItem(chatId, item, row, router)),
-    browser,
-    ...useJobTickItems(chatId),
+    ...(browser ? [browser] : []),
+    ...ticks,
   ];
+  return {
+    running: all.filter((i) => i.tier === 'running'),
+    aware: all.filter((i) => i.tier === 'aware'),
+    live: [
+      ...items,
+      ...(browser ? [{ kind: 'browser' as const }] : []),
+      ...ticks.filter((i) => i.tier === 'running').map(() => ({ kind: 'job' as const })),
+    ],
+  };
 }

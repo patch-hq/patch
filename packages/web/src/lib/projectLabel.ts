@@ -8,7 +8,7 @@
 export function projectLabel(
   folder: string,
   hostId: string,
-  groups: Array<{ folder: string; hostId: string }>,
+  groups: ReadonlyArray<{ folder: string; hostId: string }>,
   hostNames: Record<string, string>,
 ): string {
   const base = folderBasename(folder);
