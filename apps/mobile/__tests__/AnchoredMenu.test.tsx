@@ -20,6 +20,7 @@ import {
   update,
 } from './testUtils/render';
 import { AnchoredMenu, type AnchoredMenuItem } from '../src/components/AnchoredMenu';
+import { Check } from 'lucide-react-native';
 import { lightColors as colors } from '../src/lib/theme';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import { __pressBack, __backListenerCount, __setWindowDimensions } from './stubs/react-native';
@@ -239,5 +240,34 @@ describe('AnchoredMenu — nonModal (composer padlock)', () => {
       />,
     );
     expect(__backListenerCount()).toBe(0);
+  });
+});
+
+describe('AnchoredMenu — label alignment', () => {
+  const widthOf = (r: ReturnType<typeof renderRN>, label: string): unknown[] =>
+    findAllHost(r.root, byLabel(label))[0]!
+      .findAll((n) => (n.props.style as { width?: number } | undefined)?.width === 18)
+      .map((n) => n.props.style);
+
+  it('an item without an icon reserves the icon column when its neighbours have one', () => {
+    const r = renderRN(
+      <AnchoredMenu
+        visible
+        items={[
+          { id: 'a', label: 'With', icon: Check },
+          { id: 'b', label: 'Without' },
+        ]}
+        onSelect={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(widthOf(r, 'Without').length).toBeGreaterThan(0);
+  });
+
+  it('adds no spacer when no item has an icon', () => {
+    const r = renderRN(
+      <AnchoredMenu visible items={items} onSelect={() => {}} onDismiss={() => {}} />,
+    );
+    expect(widthOf(r, 'Archive chat')).toEqual([]);
   });
 });

@@ -96,6 +96,8 @@ export function AnchoredMenu({
     return () => sub.remove();
   }, [nonModal, visible, onDismiss]);
 
+  // Items without an icon keep their label in the icon column of the others.
+  const hasLeadingIcon = items.some((e) => 'icon' in e && e.icon !== undefined && !e.iconAfter);
   const renderItem = (item: AnchoredMenuItem, half: boolean): React.ReactElement => {
     const Icon = item.icon;
     const icon = Icon ? (
@@ -130,6 +132,7 @@ export function AnchoredMenu({
         }}
       >
         {Icon && !item.iconAfter ? icon : null}
+        {!Icon && hasLeadingIcon && !half ? <View style={{ width: 18 }} /> : null}
         <View style={half ? undefined : { flex: 1 }}>
           <Text style={{ color: ink, fontSize: 15, fontFamily: fonts.bodyMedium }}>
             {item.label}
