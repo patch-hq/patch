@@ -5,7 +5,7 @@ import { newTab, newWorkspace, refKey } from '../model/tab.js';
 import { normalise, removeGroup } from '../model/tree.js';
 import { isRef, type Layout, type Node, type Tab, type Workspace } from '../model/types.js';
 import { homeOf, newDraft } from '../model/workspace.js';
-import { arr, corrupt, num, rec, str } from './read.js';
+import { arr, corrupt, num, readTree, rec, str, type Tree } from './read.js';
 
 export interface LegacyGroup {
   type: 'group';
@@ -13,13 +13,7 @@ export interface LegacyGroup {
   tabs: Tab[];
   activeId: string | null;
 }
-export interface LegacySplit {
-  type: 'split';
-  id: string;
-  dir: 'row' | 'column';
-  children: { node: LegacyNode; size: number }[];
-}
-export type LegacyNode = LegacyGroup | LegacySplit;
+export type LegacyNode = Tree<LegacyGroup>;
 export interface LegacyLayout {
   root: LegacyNode;
   focusedGroupId: string;
@@ -40,31 +34,13 @@ function readTab(v: unknown, path: string): Tab {
   };
 }
 
-function readNode(v: unknown, path: string): LegacyNode {
-  const n = rec(v, path);
-  const id = str(n['id'], `${path}.id`);
-  if (n['type'] === 'group') {
-    return {
-      type: 'group',
-      id,
-      tabs: arr(n['tabs'], `${path}.tabs`).map((t, i) => readTab(t, `${path}.tabs[${i}]`)),
-      activeId: n['activeId'] === null ? null : str(n['activeId'], `${path}.activeId`),
-    };
-  }
-  if (n['type'] === 'split') {
-    const dir = n['dir'];
-    if (dir !== 'row' && dir !== 'column') corrupt(`${path}.dir`, dir, 'expected row or column');
-    const children = arr(n['children'], `${path}.children`).map((c, i) => {
-      const child = rec(c, `${path}.children[${i}]`);
-      return {
-        node: readNode(child['node'], `${path}.children[${i}].node`),
-        size: num(child['size'], `${path}.children[${i}].size`),
-      };
-    });
-    return { type: 'split', id, dir, children };
-  }
-  return corrupt(`${path}.type`, n['type'], 'expected group or split');
-}
+const readNode = (v: unknown, path: string): LegacyNode =>
+  readTree<LegacyGroup>(v, path, (n, id, at) => ({
+    type: 'group',
+    id,
+    tabs: arr(n['tabs'], `${at}.tabs`).map((t, i) => readTab(t, `${at}.tabs[${i}]`)),
+    activeId: n['activeId'] === null ? null : str(n['activeId'], `${at}.activeId`),
+  }));
 
 export function readV3(raw: unknown): LegacyLayout {
   const l = rec(raw, '$');

@@ -47,6 +47,19 @@ function openStartPath(path: string): void {
   }
 }
 
+/** Save the layout whenever anything that persists changes. */
+export const persistOnChange = (): (() => void) =>
+  useLayoutStore.subscribe((state, prev) => {
+    if (
+      state.root !== prev.root ||
+      state.focusedGroupId !== prev.focusedGroupId ||
+      state.workspaces !== prev.workspaces ||
+      state.history !== prev.history
+    ) {
+      saveLayout(localStorage, state);
+    }
+  });
+
 /**
  * Install the layout and open the URL's page into it. A tab window (`tabWindow=1`)
  * starts empty and never saves. Returns what stops the outputs.
@@ -64,20 +77,7 @@ export function bootLayout(loc: Pick<Location, 'pathname' | 'search'> = location
   if (migrating) saveLayout(localStorage, useLayoutStore.getState());
   if (pathname !== '/') openStartPath(path);
   const stops = [startUrlOutput()];
-  if (!tabWindow) {
-    stops.push(
-      useLayoutStore.subscribe((state, prev) => {
-        if (
-          state.root !== prev.root ||
-          state.focusedGroupId !== prev.focusedGroupId ||
-          state.workspaces !== prev.workspaces ||
-          state.history !== prev.history
-        ) {
-          saveLayout(localStorage, state);
-        }
-      }),
-    );
-  }
+  if (!tabWindow) stops.push(persistOnChange());
   return () => stops.forEach((stop) => stop());
 }
 

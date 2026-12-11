@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { groups, openInNewTab, splitRight, tabs } from './support/layout';
+import { groups, newGroup, openInNewTab, tabs } from './support/layout';
 
-// spec/14 § Panes and tabs — the look: every group has a Chrome-shaped tab row
-// above its content, and a chat's content starts with the chat bar (tools that
+// spec/14 § Groups and § Panes and tabs — the look: every group is a card with a
+// Chrome-shaped tab row above its content, and a chat's content starts with the chat bar (tools that
 // collapse to icons when the group is narrow).
 
 const HARNESS = '/app/dev-harness.html?chat=chat_bus';
@@ -88,13 +88,61 @@ test('the chat bar’s tools sit clear of each other', async ({ page }) => {
 test('only the focused group’s tab row carries the accent', async ({ page }) => {
   await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto(HARNESS);
-  await openInNewTab(page, 'nav-jobs');
-  await splitRight(page);
+  await newGroup(page);
   await expect(page.locator('.tab-row-focused')).toHaveCount(1);
   await expect(page.locator('.tab-row')).toHaveCount(2);
 });
 
-test('at phone width the tab row keeps the sidebar chevron, Back / Forward, the tab and + clear of each other', async ({
+test('groups are cards, and focus is the accent line only', async ({ page }) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.goto(HARNESS);
+  await newGroup(page);
+  await newGroup(page);
+  const style = (i: number) =>
+    groups(page)
+      .nth(i)
+      .evaluate((el) => {
+        const s = getComputedStyle(el);
+        return {
+          border: s.borderTopWidth,
+          color: s.borderTopColor,
+          radius: s.borderTopLeftRadius,
+          outline: s.outlineStyle,
+          shadow: s.boxShadow,
+        };
+      });
+  const [a, b, c] = [await style(0), await style(1), await style(2)];
+  expect(a).toMatchObject({ border: '1px', radius: '12px', outline: 'none', shadow: 'none' });
+  expect(b).toEqual(a);
+  expect(c).toEqual(a);
+
+  const boxes = await groups(page).evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect()).map((r) => ({ l: r.left, r: r.right })),
+  );
+  for (const [i, x] of boxes.entries()) {
+    if (i > 0) expect(x.l - boxes[i - 1]!.r, `gap before group ${i}`).toBeGreaterThanOrEqual(8);
+  }
+});
+
+test('tab titles are 15px', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto(HARNESS);
+  await expect(tabs(page).first().locator('.pane-tab-title')).toHaveCSS('font-size', '15px');
+});
+
+test('New group ends only the top-right group’s tab row', async ({ page }) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.goto(HARNESS);
+  await newGroup(page);
+  await newGroup(page);
+  await expect(page.getByTestId('new-group')).toHaveCount(1);
+  const button = (await page.getByTestId('new-group').boundingBox())!;
+  const last = (await groups(page).last().boundingBox())!;
+  expect(button.x + button.width).toBeLessThanOrEqual(last.x + last.width);
+  expect(button.x).toBeGreaterThan(last.x + last.width / 2);
+});
+
+test('at phone width the nav slot keeps the sidebar chevron, Back / Forward, the tab and + clear of each other', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 800 });
@@ -104,11 +152,12 @@ test('at phone width the tab row keeps the sidebar chevron, Back / Forward, the 
   const back = await box(page.getByTestId('nav-back'));
   const forward = await box(page.getByTestId('nav-forward'));
   const tab = await box(tabs(page));
-  const plus = await box(page.locator('.tab-row-origin .tab-plus'));
+  const plus = await box(page.locator('.tab-row .tab-plus'));
   expect(back.x).toBeGreaterThanOrEqual(expand.x + expand.width);
   expect(forward.x).toBeGreaterThanOrEqual(back.x + back.width);
   expect(tab.x).toBeGreaterThanOrEqual(forward.x + forward.width);
   expect(plus.x).toBeGreaterThanOrEqual(tab.x + tab.width);
   expect(plus.x + plus.width).toBeLessThanOrEqual(390);
+  await expect(page.getByTestId('new-group')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
