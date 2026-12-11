@@ -86,6 +86,11 @@ export default defineConfig({
       '/audio': { target: audioProxy, ws: true },
     },
   },
+  // Pre-bundled at startup. Left to be discovered when a page first imports it (Smart
+  // Turn, loaded lazily), the dev server re-optimizes and reloads every open page
+  // mid-run — in CI that resets whatever a test has just set up (CI log:
+  // "new dependencies optimized: onnxruntime-web/wasm ... reloading").
+  optimizeDeps: { include: ['onnxruntime-web/wasm'] },
   worker: { rollupOptions: { output: { entryFileNames: workerFileNames() } } },
   build: {
     outDir: 'dist',
