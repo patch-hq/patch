@@ -285,7 +285,11 @@ export class CodexClient {
       if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, signal);
       else child.kill(signal);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      // macOS answers EPERM, not ESRCH, for a process group whose only members are
+      // zombies, which is what the group of a child that has already exited is.
+      const gone = child.exitCode !== null || child.signalCode !== null;
+      if (code !== 'ESRCH' && !(code === 'EPERM' && gone)) throw error;
     }
   }
   async descendants(): Promise<number[]> {
