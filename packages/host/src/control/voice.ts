@@ -114,8 +114,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     if (spoken !== undefined && priority !== 'urgent') {
       throw refuse(400, 'invalid_input', "spoken is only read out with importance 'urgent'");
     }
-    return logged({ tool: 'patch_notify', callerChatId }, async () => {
-      limit(`notify:${callerChatId}`);
+    limit(`notify:${callerChatId}`);
       chatOrRefuse(callerChatId);
       // A notification takes its chat out of Archived only; Hidden is the user's call.
       daemon.lifecycle.unarchiveForNotify(callerChatId);
@@ -137,7 +136,6 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
         ...(spoken !== undefined ? { spoken } : {}),
       });
       return alertAnswer(daemon.chatState.get(callerChatId));
-    });
   });
 
   app.post('/internal/phone', async (req) => {
@@ -159,8 +157,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   // the user can follow without opening the chat.
   app.post('/internal/ask_human', async (req) => {
     const { task, why, resumeAt, callerChatId } = parse(AskHumanBody, req.body);
-    return logged({ tool: 'patch_ask_human', callerChatId }, async () => {
-      limit(`ask_human:${callerChatId}`);
+    limit(`ask_human:${callerChatId}`);
       const state = chatOrRefuse(callerChatId);
       await daemon.lifecycle.declareStatus(callerChatId, 'question', task);
       daemon.goals.holdForUser(callerChatId, resumeAt);
@@ -173,29 +170,25 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       });
       app.log.info({ chatId: callerChatId, task, why }, 'patch_ask_human: blocked on the user');
       return alertAnswer(state);
-    });
   });
 
   // The agent saw the action happen, so it clears its own ask: the user's Done without the turn.
   app.post('/internal/ask_human_done', async (req) => {
     const { callerChatId } = parse(CallerBody, req.body);
-    return logged({ tool: 'patch_ask_human', callerChatId }, async () => {
-      chatOrRefuse(callerChatId);
+    chatOrRefuse(callerChatId);
       try {
         await daemon.lifecycle.resolveAsk(callerChatId, 'agent');
       } catch (e) {
         throw refuse(409, 'no_pending_ask', e);
       }
       return { ok: true };
-    });
   });
 
   // The one way into the sidebar an agent elects for itself: a judgement that this is worth the
   // user's morning, not a blocked request or a question.
   app.post('/internal/surface', async (req) => {
     const { summary, callerChatId } = parse(SurfaceBody, req.body);
-    return logged({ tool: 'patch_surface', callerChatId }, async () => {
-      limit(`report:${callerChatId}`);
+    limit(`report:${callerChatId}`);
       const state = chatOrRefuse(callerChatId);
       await daemon.lifecycle.declareStatus(callerChatId, 'report', summary);
       emitWire({
@@ -206,14 +199,12 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       });
       app.log.info({ chatId: callerChatId, summary }, 'patch_surface: worth the user seeing');
       return { ok: true };
-    });
   });
 
   app.post('/internal/call', async (req) => {
     const { callerChatId, chatId, message } = parse(CallBody, req.body);
     const targetChatId = chatId ?? callerChatId;
-    return logged({ tool: 'patch_call', callerChatId, targetChatId }, () => {
-      limit(`call:${callerChatId}`);
+    limit(`call:${callerChatId}`);
       chatOrRefuse(targetChatId);
       if (!deps.agentsCanCall()) {
         return {
@@ -236,15 +227,14 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
         });
       }
       return { ok: true, spokenIntoOpenCall };
-    });
   });
 
   app.post('/internal/end_call', async (req) => {
     const { callerChatId, chatId, message } = parse(EndCallBody, req.body);
     const targetChatId = chatId ?? callerChatId;
-    return logged({ tool: 'patch_end_call', callerChatId, targetChatId }, async () => ({
+    return ({
       ok: true,
       ended: await deps.endOpenCall(targetChatId, message),
-    }));
+    });
   });
 }

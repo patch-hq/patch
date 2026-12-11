@@ -116,8 +116,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   app.post('/internal/artifact', async (req) => {
     const { path, title, callerChatId } = parse(ArtifactBody, req.body);
     const state = callerChat(callerChatId);
-    return logged({ tool: 'patch_artifact', callerChatId }, async () => {
-      let source: ReturnType<typeof readArtifactSource>;
+    let source: ReturnType<typeof readArtifactSource>;
       try {
         source = readArtifactSource(state.folder, path);
       } catch (err) {
@@ -147,7 +146,6 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         path: relPath,
       });
       return { ok: true, artifactId, url, title: resolvedTitle, path: relPath };
-    });
   });
 
   // The server owns the list and the archived state; these relay its REST routes for the caller's own chat.
@@ -157,8 +155,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     call: Parameters<ServerApiRpc>[0],
   ): Promise<unknown> => {
     callerChat(callerChatId);
-    return logged({ tool, callerChatId }, async () => {
-      let ans;
+    let ans;
       try {
         ans = await deps.serverApi(call);
       } catch (err) {
@@ -171,7 +168,6 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         });
       }
       return ans.body;
-    });
   };
   app.post('/internal/artifact-list', async (req) => {
     const { archived, callerChatId } = parse(ArtifactListBody, req.body);
@@ -195,8 +191,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   app.post('/internal/pad', async (req) => {
     const { callerChatId, ...input } = parse(PadBody, req.body);
     const state = callerChat(callerChatId);
-    return logged({ tool: `patch_pad_${input.op}`, callerChatId }, async () => {
-      let result: unknown;
+    let result: unknown;
       try {
         result = await runPadOp(deps.padRequest, state.folder, { ...input, chatId: callerChatId });
       } catch (err) {
@@ -214,7 +209,6 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         });
       }
       return result;
-    });
   });
 
   // view_file puts a file on the USER's screen: the bytes are published to the server and the
@@ -223,8 +217,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   app.post('/internal/view_file', async (req) => {
     const { file_path: filePath, callerChatId } = parse(FileBody, req.body);
     const state = callerChat(callerChatId);
-    return logged({ tool: 'view_file', callerChatId }, async () => {
-      let file: ReturnType<typeof readViewFile>;
+    let file: ReturnType<typeof readViewFile>;
       try {
         const configDir = daemon.chatConfigDir(callerChatId);
         file = readViewFile(state.folder, filePath, configDir ? [configDir] : []);
@@ -266,7 +259,6 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         ...(file.imageSize ?? {}),
         ...(file.fileBytes !== undefined ? { size: file.fileBytes } : {}),
       };
-    });
   });
 
   // link_file points the USER at a file on this host's disk: nothing is read, copied or
@@ -274,8 +266,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   app.post('/internal/link_file', async (req) => {
     const { file_path: filePath, callerChatId } = parse(FileBody, req.body);
     callerChat(callerChatId);
-    return logged({ tool: 'link_file', callerChatId }, async () => {
-      const expanded =
+    const expanded =
         filePath === '~' || filePath.startsWith('~/')
           ? join(homedir(), filePath.slice(1))
           : filePath;
@@ -310,6 +301,5 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         ...(stat.isFile() ? { size: stat.size } : {}),
         ...preview,
       };
-    });
   });
 }

@@ -16,7 +16,6 @@ export type SettingsPageId =
   | 'voice'
   | 'hooks'
   | 'computer'
-  | 'activity'
   | 'server'
   | 'hosts'
   | 'identity'
@@ -51,7 +50,6 @@ export const SETTINGS_PAGES: { id: SettingsPageId; title: string; group: string 
   { id: 'hooks', title: 'Hooks', group: ADVANCED_GROUP },
   { id: 'computer', title: 'Computer use', group: ADVANCED_GROUP },
   { id: 'identity', title: 'Agent identity', group: ADVANCED_GROUP },
-  { id: 'activity', title: 'Activity log', group: ADVANCED_GROUP },
   { id: 'shortcuts', title: 'Shortcuts', group: 'App' },
   { id: 'updates', title: 'Updates', group: 'App' },
   { id: 'experimental', title: 'Experimental features', group: 'App' },

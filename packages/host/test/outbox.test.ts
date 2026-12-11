@@ -11,7 +11,6 @@ import { join } from 'node:path';
 import { WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
 import { Outbox } from '../src/outbox.js';
 import { createServerLink, type ServerLink } from '../src/serverLink.js';
-import { toolLogEvent } from '../src/toolLog.js';
 import { InboxCursor } from '../src/inboxCursor.js';
 import { EventBuffer } from '../src/eventBuffer.js';
 
@@ -317,11 +316,11 @@ describe('server link with an outbox and an inbox', () => {
     ]);
   });
 
-  it('sends tool-log entries, subagent entries and voice hand-offs through the outbox', () => {
+  it('sends subagent entries and spend reports through the outbox', () => {
     link.start();
     const s = connect();
     s.sent.length = 0;
-    const log = toolLogEvent({ ts: 1, tool: 'patch_peek' } as never);
+    const log = { type: 'host.account_spend', accountId: 'a', usd: 1, at: 1 } as never;
     link.send(log);
     expect(s.sent).toEqual([{ type: 'host.outbox', position: 0, event: log }]);
   });

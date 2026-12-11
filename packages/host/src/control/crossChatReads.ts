@@ -103,8 +103,7 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
     async (req) => {
       const limit = peekLimit(req.query.limit);
       const { callerChatId } = req.query;
-      return logged({ tool: 'patch_peek', callerChatId, targetChatId: req.params.id }, async () =>
-        spoken(
+      return spoken(
           await asked(
             () =>
               deps.peekFromServer({
@@ -114,8 +113,7 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
               }),
             relayFailure,
           ),
-        ),
-      );
+        );
     },
   );
 
@@ -123,10 +121,7 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   app.get<{ Params: { id: string } }>('/internal/history/:id', async (req) => {
     const { id } = parse(IdParams, req.params);
     const q = parse(HistoryQuery, req.query);
-    return logged(
-      { tool: 'patch_history', callerChatId: q.callerChatId, targetChatId: id },
-      async () =>
-        spoken(
+    return spoken(
           await asked(
             () =>
               deps.historyFromServer({
@@ -137,15 +132,13 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
               }),
             relayFailure,
           ),
-        ),
-    );
+        );
   });
 
   // patch_list_chats: every host's chats, each carrying the server's status.
   app.get('/internal/chats', async (req) => {
     const q = parse(ListChatsQuery, req.query);
-    return logged({ tool: 'patch_list_chats', callerChatId: q.callerChatId }, async () => {
-      const chats = await asked(
+    const chats = await asked(
         () => deps.listAccountChats(q.callerChatId ?? 'cli', q.scope),
         unavailable('server_unreachable'),
       );
@@ -154,14 +147,12 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
         v === undefined ? undefined : v === 'true';
       const narrowed = filterOpen(chats, { hidden: wanted(q.hidden), jobs: wanted(q.jobs) });
       return spoken(pageOpenChats(narrowed, q.offset ?? 0, q.limit ?? OPEN_CHATS_PAGE));
-    });
   });
 
   // patch_search_chats: the whole account, from the server's chat index.
   app.get('/internal/search-chats', async (req) => {
     const q = parse(SearchChatsQuery, req.query);
-    return logged({ tool: 'patch_search_chats', callerChatId: q.callerChatId }, async () => {
-      const answer = await asked(
+    const answer = await asked(
         () => deps.searchAccountChats(q.callerChatId, q.query, q.limit),
         unavailable('search_unavailable'),
       );
@@ -173,14 +164,12 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
           ({ hostId: _hostId, ...rest }) => rest,
         ),
       });
-    });
   });
 
   // patch_activity: the user's own messages, gathered server-side from every host's chat logs.
   app.get('/internal/activity', async (req) => {
     const q = parse(ActivityQuery, req.query);
-    return logged({ tool: 'patch_activity', callerChatId: q.callerChatId }, async () =>
-      spoken(
+    return spoken(
         await asked(
           () =>
             deps.getActivity(
@@ -194,7 +183,6 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
             ),
           unavailable('activity_unavailable'),
         ),
-      ),
-    );
+      );
   });
 }

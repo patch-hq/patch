@@ -8,7 +8,6 @@ import type { createRemoteHost } from '../link/remoteHost.js';
 import type { createServerAsk } from '../serverAsk.js';
 import type { ServerApiClient } from '../accountsClient.js';
 import type { createServerLink } from '../serverLink.js';
-import { toolLogEvent } from '../toolLog.js';
 import type { assembleAccounts } from './accounts.js';
 import type { assembleLink } from './link.js';
 import type { ClaudeAccounts, HostSettings, Lifecycle } from './types.js';
@@ -114,10 +113,6 @@ export async function assembleControl(d: ControlDeps) {
     // Live link diagnostics + spec/12 link-drop control on the control UDS.
     serverLink: link,
     onShutdown: d.onShutdown,
-    toolLogger: (entry) => {
-      logger.info(entry, 'cross-chat tool call');
-      link.send(toolLogEvent({ ts: Date.now(), ...entry }));
-    },
   });
   lifecycle.own('control socket', 'transport', () => app.close());
   await listenOnSocket(app, socketPath, logger);

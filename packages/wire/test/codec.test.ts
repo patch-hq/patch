@@ -1029,17 +1029,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     since: 1_000,
     tabs: 1,
   },
-  'patch.tool_log.entry': {
-    type: 'patch.tool_log.entry',
-    entry: {
-      ts: 2_000,
-      tool: 'patch_send_to',
-      callerChatId: 'c1',
-      targetChatId: 'c2',
-      durationMs: 5,
-      ok: true,
-    },
-  },
   'patch.stop': { type: 'patch.stop', sourceChatId: 'c1', targetChatId: 'c2' },
   'patch.stop.response': {
     type: 'patch.stop.response',

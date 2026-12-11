@@ -7779,38 +7779,6 @@ export const PatchBrowserUseResponseEvent = z
   .strict();
 export type PatchBrowserUseResponseEvent = z.infer<typeof PatchBrowserUseResponseEvent>;
 
-/**
- * One cross-chat tool call (spec/06 § Cross-chat toolset — Settings →
- * Activity). `callerChatId`/`targetChatId` absent for a tool with no caller
- * or target chat (e.g. `patch_list_devices`). `err` present only when `ok` is
- * false.
- */
-export const ToolLogEntry = z
-  .object({
-    ts: z.number().int().nonnegative(),
-    tool: z.string().min(1),
-    callerChatId: z.string().min(1).optional(),
-    targetChatId: z.string().min(1).optional(),
-    durationMs: z.number().int().nonnegative(),
-    ok: z.boolean(),
-    err: z.string().optional(),
-  })
-  .strict();
-export type ToolLogEntry = z.infer<typeof ToolLogEntry>;
-
-/**
- * Host → server, through the host outbox (spec/01 § Host outbox): one
- * cross-chat tool call this host ran, for the server's account-wide tool log
- * (Settings → Activity).
- */
-export const PatchToolLogEntryEvent = z
-  .object({
-    type: z.literal('patch.tool_log.entry'),
-    entry: ToolLogEntry,
-  })
-  .strict();
-export type PatchToolLogEntryEvent = z.infer<typeof PatchToolLogEntryEvent>;
-
 export const PatchStopEvent = z
   .object({
     type: z.literal('patch.stop'),
@@ -11993,7 +11961,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchActivityResponseEvent,
   PatchBrowserUseRequestEvent,
   PatchBrowserUseResponseEvent,
-  PatchToolLogEntryEvent,
   PatchStopEvent,
   PatchStopResponseEvent,
   PatchJobCreateEvent,
@@ -12356,7 +12323,6 @@ export const EVENT_SCHEMAS = {
   'patch.activity.response': PatchActivityResponseEvent,
   'patch.browser_use.request': PatchBrowserUseRequestEvent,
   'patch.browser_use.response': PatchBrowserUseResponseEvent,
-  'patch.tool_log.entry': PatchToolLogEntryEvent,
   'patch.stop': PatchStopEvent,
   'patch.stop.response': PatchStopResponseEvent,
   'patch.job_create': PatchJobCreateEvent,

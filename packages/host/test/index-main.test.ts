@@ -1169,8 +1169,7 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === 1);
       await boot.fakeServer.waitForFrame((e) => e.type === 'host.account' && e.connected === false);
 
-      // --- control-UDS closures main() wires into buildControl: toolLogger,
-      //     and the serverLink diagnostics/dropLink/floodBuffer triad. All otherwise unreachable
+      // --- control-UDS closures main() wires into buildControl: the serverLink diagnostics/dropLink/floodBuffer triad. All otherwise unreachable
       //     without hitting these exact endpoints — nothing else invokes them. ---
       const diagRes = await boot.ready.app.inject({
         method: 'GET',

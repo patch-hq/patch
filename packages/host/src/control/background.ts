@@ -69,8 +69,7 @@ export function registerBackground(
   app.post('/internal/wake', async (req) => {
     const { chatId, message, in: inDelay, at, every, notAfter } = parse(WakeBody, req.body);
     const tool = every !== undefined ? 'patch_loop' : 'patch_wake_me';
-    return logged({ tool, callerChatId: chatId }, async () => {
-      limit(`wake:${chatId}`);
+    limit(`wake:${chatId}`);
       const res = await viaChat(() =>
         daemon.wakes.schedule(chatId, {
           message,
@@ -101,7 +100,6 @@ export function registerBackground(
             }
           : {}),
       };
-    });
   });
 
   // Reads the chat's pending self-wake without re-arming it.
@@ -121,13 +119,11 @@ export function registerBackground(
       WatchStartBody,
       req.body,
     );
-    return logged({ tool: 'patch_watch', callerChatId: chatId }, async () => {
-      limit(`watch:${chatId}`);
+    limit(`watch:${chatId}`);
       const rec = await viaChat(() =>
         daemon.watches.start(chatId, { command, description, timeoutSec, ...optional }),
       );
       return { ok: true, taskId: rec.taskId };
-    });
   });
 
   // Every watch this chat has running or recently ended.

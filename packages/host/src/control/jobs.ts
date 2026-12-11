@@ -42,8 +42,6 @@ const WebhookWatchCancelBody = z
   .strict();
 
 export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps): void {
-  const { toolLog } = kit;
-
   // The jobs live on the server; these routes are the agent's way to them.
   const jobFailure = (err: unknown): unknown => {
     const name = (err as Error).name;
@@ -54,39 +52,36 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     if (name === 'JobInvalidInputError') return refuse(400, 'invalid_input', err);
     return err;
   };
-  /** A job tool call: logged when it has a tool name, the store's failures answered with their status. */
-  const jobCall = async <T>(tool: string | undefined, call: () => T | Promise<T>): Promise<T> => {
-    const start = Date.now();
+  /** A job tool call, the store's failures answered with their status. */
+  const jobCall = async <T>(call: () => T | Promise<T>): Promise<T> => {
     try {
-      const value = await call();
-      if (tool) toolLog({ tool, durationMs: Date.now() - start, ok: true });
-      return value;
+      return await call();
     } catch (err) {
       throw jobFailure(err);
     }
   };
   app.get('/internal/jobs', async () => ({
-    jobs: await jobCall('patch_job_list', () => deps.jobs.list()),
+    jobs: await jobCall(() => deps.jobs.list()),
   }));
   app.post('/internal/jobs', async (req) => {
-    const job = await jobCall('patch_job_create', () =>
+    const job = await jobCall(() =>
       deps.jobs.create(parse(JobCreateSchema, req.body)),
     );
     return { jobId: job.id, job };
   });
   app.patch<{ Params: { id: string } }>('/internal/jobs/:id', async (req) => {
     const patch = parse(JobUpdateSchema, req.body);
-    return { job: await jobCall('patch_job_update', () => deps.jobs.patch(req.params.id, patch)) };
+    return { job: await jobCall(() => deps.jobs.patch(req.params.id, patch)) };
   });
   app.delete<{ Params: { id: string } }>('/internal/jobs/:id', async (req) => {
-    await jobCall('patch_job_delete', async () => {
+    await jobCall(async () => {
       if (!(await deps.jobs.delete(req.params.id))) throw refuse(404, 'job_not_found');
     });
     return { ok: true };
   });
   for (const action of ['enable', 'disable'] as const) {
     app.post<{ Params: { id: string } }>(`/internal/jobs/:id/${action}`, async (req) => ({
-      job: await jobCall(undefined, () => deps.jobs[action](req.params.id)),
+      job: await jobCall(() => deps.jobs[action](req.params.id)),
     }));
   }
   // patch_watch_webhook*: a job that belongs to the calling chat.
@@ -99,7 +94,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       throw refuse(400, 'invalid_input', err);
     }
     const { secret, expiresAt } = plan;
-    const job = await jobCall('patch_watch_webhook', () => deps.jobs.create(plan.job));
+    const job = await jobCall(() => deps.jobs.create(plan.job));
     return {
       ok: true,
       id: job.id,
@@ -113,7 +108,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   });
   app.get('/internal/webhook-watch', async (req) => {
     const { chatId } = parse(WebhookWatchListQuery, req.query);
-    const jobs = await jobCall('patch_watch_webhook_list', () => deps.jobs.list());
+    const jobs = await jobCall(() => deps.jobs.list());
     return {
       ok: true,
       watches: jobs
@@ -130,11 +125,11 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   });
   app.post('/internal/webhook-watch/cancel', async (req) => {
     const { chatId, id } = parse(WebhookWatchCancelBody, req.body);
-    const job = await jobCall(undefined, () => deps.jobs.get(id));
+    const job = await jobCall(() => deps.jobs.get(id));
     // Someone else's job is reported as missing, the same as a job that is not there.
     if (!job || job.ownerChatId !== chatId)
       throw refuse(404, 'watch_not_found', `no watch ${id} in this chat`);
-    await jobCall('patch_watch_webhook_cancel', () => deps.jobs.delete(id));
+    await jobCall(() => deps.jobs.delete(id));
     return { ok: true };
   });
   // The run and webhook history are read from stores that keep it (the server's).
@@ -148,7 +143,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
         // A malformed limit is a client error whichever store backs the route.
         const runsLimit = parseRunsLimit(req.query?.limit);
         return {
-          [what]: await jobCall(undefined, () => deps.jobs[key](req.params.id, runsLimit)),
+          [what]: await jobCall(() => deps.jobs[key](req.params.id, runsLimit)),
         };
       },
     );

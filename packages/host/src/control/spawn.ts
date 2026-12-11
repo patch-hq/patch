@@ -6,7 +6,7 @@ import { SpawnGoalError } from '../chat/spawner.js';
 import type { SpawnChatOptions } from '../sendOptions.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { RemoteSpawnError, parse, refuse } from './errors.js';
-import type { LogFields, RouteKit } from './kit.js';
+import type { RouteKit } from './kit.js';
 
 export const SpawnBody = z
   .object({
@@ -118,7 +118,6 @@ async function spawnLocal(
   deps: SpawnDeps,
   input: SpawnInput,
   preferredAccountId: string | undefined,
-  entry: LogFields,
 ) {
   const { daemon } = deps;
   const { folder, callerChatId, model, prompt, hidden, goal } = input;
@@ -133,7 +132,6 @@ async function spawnLocal(
     );
   } catch (err) {
     if (err instanceof SpawnGoalError) {
-      entry.targetChatId = err.chatId;
       throw refuse(
         500,
         'goal_failed',
@@ -146,7 +144,6 @@ async function spawnLocal(
     if (err instanceof NoModelCatalogueError) throw refuse(409, 'no_model_catalogue', err);
     throw refuse(500, 'sdk_error', err);
   }
-  entry.targetChatId = chatId;
   if (callerChatId) {
     deps.emitWire({
       type: 'patch.spawn',
@@ -172,15 +169,11 @@ export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: Spa
         'An agent cannot start agents or chats; only a chat the user is in can.',
       );
     }
-    return kit.logged({ tool: 'patch_spawn', callerChatId }, async (entry) => {
-      kit.limit(`spawn:${callerChatId ?? 'anonymous'}`);
-      const preferredAccountId = spawnAccount(deps.heldAccounts, input);
-      if (host !== undefined && host !== daemon.hostId) {
-        const answer = await spawnRemote(deps, input, preferredAccountId);
-        entry.targetChatId = answer.chatId;
-        return answer;
-      }
-      return spawnLocal(deps, input, preferredAccountId, entry);
-    });
+    kit.limit(`spawn:${callerChatId ?? 'anonymous'}`);
+    const preferredAccountId = spawnAccount(deps.heldAccounts, input);
+    if (host !== undefined && host !== daemon.hostId) {
+      return spawnRemote(deps, input, preferredAccountId);
+    }
+    return spawnLocal(deps, input, preferredAccountId);
   });
 }

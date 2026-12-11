@@ -22,7 +22,6 @@ import type {
   SharedSettings,
   BedrockRegionPrefix,
   TodoItem,
-  ToolLogEntry,
   ManagerFinishedStatus,
   ServerInfo,
 } from '@patch/wire';
@@ -665,19 +664,6 @@ export const api = {
     request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/stop`, {
       method: 'POST',
     }),
-  /** Settings → Activity — "things agents did" (spec/06 § Cross-chat toolset). */
-  toolLog: (params: { since: number; until: number; cursor?: number; limit?: number }) => {
-    const qs = new URLSearchParams();
-    qs.set('since', String(params.since));
-    qs.set('until', String(params.until));
-    if (params.cursor !== undefined) qs.set('cursor', String(params.cursor));
-    if (params.limit !== undefined) qs.set('limit', String(params.limit));
-    return request<{
-      entries: (ToolLogEntry & { hostId: string })[];
-      truncated: boolean;
-      nextCursor?: number;
-    }>(`/api/tool-log?${qs.toString()}`);
-  },
   /** Settings → Providers: the `limit` chats that used the most tokens this calendar month. */
   listHooks: () => request<{ hooks: Hook[] }>('/api/hooks'),
   getHook: (id: string) => request<Hook>(`/api/hooks/${id}`),

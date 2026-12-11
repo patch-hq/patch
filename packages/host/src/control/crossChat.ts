@@ -179,8 +179,7 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   app.post('/internal/send-to', async (req) => {
     const body = parse(SendToBody, req.body);
     const { chatId, callerChatId } = body;
-    return logged({ tool: 'patch_send_to', callerChatId, targetChatId: chatId }, async () => {
-      let outcome: Awaited<ReturnType<typeof sendTo>>;
+    let outcome: Awaited<ReturnType<typeof sendTo>>;
       try {
         outcome = await sendTo(body, () => limit(`send_to:${callerChatId}`));
       } catch (err) {
@@ -202,16 +201,12 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
             note: `The computer that chat ${chatId} lives on is offline. The message is held and the chat will get it, in order, when the computer is back.`,
           }
         : { ok: true, queued: outcome.queued };
-    });
   });
 
   // patch_send_back.
   app.post('/internal/send-back', async (req) => {
     const { chatId, branchId } = parse(SendBackBody, req.body);
-    return logged(
-      { tool: 'patch_send_back', callerChatId: chatId, targetChatId: chatId },
-      async () => {
-        try {
+    try {
           const result = await daemon.branches.sendBackToParent(chatId, branchId);
           if (!result.ok) throw refuse(409, 'refused', result.error);
           return { ok: true };
@@ -221,8 +216,6 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
             ? refuse(404, 'chat_not_found', err)
             : refuse(500, 'sdk_error', err);
         }
-      },
-    );
   });
 
   // patch_stop.
@@ -230,8 +223,7 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
     const { id } = parse(IdParams, req.params);
     const body = req.body as { callerChatId?: unknown } | undefined;
     const callerChatId = typeof body?.callerChatId === 'string' ? body.callerChatId : undefined;
-    return logged({ tool: 'patch_stop', callerChatId, targetChatId: id }, async () => {
-      limit(`stop:${callerChatId ?? 'anonymous'}`);
+    limit(`stop:${callerChatId ?? 'anonymous'}`);
       try {
         if (!daemon.chatState.has(id)) {
           // The owner's refusal, or its silence, comes back as the error: no fallback.
@@ -247,6 +239,5 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
       } catch (err) {
         throw err instanceof Refusal ? err : stopFailure(err);
       }
-    });
   });
 }

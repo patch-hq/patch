@@ -10,7 +10,6 @@ import type { DocsDeps } from './docs.js';
 import type { GoalsDeps } from './goals.js';
 import type { HostSettingsDeps } from './hostSettings.js';
 import type { JobsDeps } from './jobs.js';
-import type { ToolLogEntry } from './kit.js';
 import type { VoiceDeps } from './voice.js';
 
 export interface AppDeps {
@@ -24,8 +23,6 @@ export interface AppDeps {
   localKey: string;
   /** Test hook for the rate limiter. */
   rateLimiter?: RateLimiter;
-  /** Structured logger for tool-call accounting. */
-  toolLogger: (entry: ToolLogEntry) => void;
 }
 
 /** Everything the control socket serves, each topic taking only its own slice. */
