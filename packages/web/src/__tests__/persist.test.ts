@@ -2,92 +2,92 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   LAYOUT_KEY,
   LAYOUT_KEY_V2,
+  LAYOUT_KEY_V3,
   decodeLayout,
   encodeLayout,
   loadLayout,
   saveLayout,
 } from '../layout/persist.js';
 import { LayoutCorruptError } from '../layout/read.js';
-import { current, newTab, push, setDirty } from '../model/tab.js';
+import { focusedSubject, tabsOf } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import type { Layout } from '../model/types.js';
 import single from './fixtures/layout-v2-single.json';
-import { chat, file, group, layout, split } from './layoutFixtures.js';
+import { chat, file, group, layout, split, ws } from './layoutFixtures.js';
+import { v3, v3Group, v3Tab } from './legacyPayloads.js';
 
 beforeEach(() => localStorage.clear());
 
 const sample = (): Layout => {
-  const g1 = group('g1', [chat('a'), file('a', '/x')], 1);
-  const g1b = {
-    ...g1,
-    tabs: g1.tabs.map((t, i) => (i === 1 ? { ...setDirty(t, true), pendingSeq: 3 } : t)),
+  const a = ws('wa', [chat('a'), file('a', '/x')], 1);
+  const withState = {
+    ...a,
+    tabs: a.tabs.map((t, i) => (i === 1 ? { ...t, dirty: true, pendingSeq: 3 } : t)),
   };
-  return layout(split('s', 'row', g1b, group('g2', [chat('c')])), 'g2');
+  return layout(
+    split('s', 'row', group('g1', 'wa'), group('g2', 'wc')),
+    'g2',
+    withState,
+    ws('wc', [chat('c')]),
+    ws('wp', [chat('p'), file('p', '/y')]),
+  );
 };
 
 describe('save and load', () => {
-  it('round trips, without transient state', () => {
+  it('round trips workspaces, parked ones and history, without transient state', () => {
     saveLayout(localStorage, sample());
     const out = loadLayout(localStorage);
-    const tabs = groupsOf(out.root).flatMap((g) => g.tabs);
-    expect(tabs.map(current)).toEqual([chat('a'), file('a', '/x'), chat('c')]);
-    expect(tabs.some((t) => t.dirty)).toBe(false);
-    expect(tabs[1]!.pendingSeq).toBe(3);
+    expect(Object.keys(out.workspaces).sort()).toEqual(['wa', 'wc', 'wp']);
+    expect(tabsOf(out).some((t) => t.dirty)).toBe(false);
+    expect(out.workspaces['wa']!.tabs[1]!.pendingSeq).toBe(3);
     expect(out.focusedGroupId).toBe('g2');
-    expect(localStorage.getItem(LAYOUT_KEY)).toContain('"v":3');
+    expect(out.history).toEqual(sample().history);
+    expect(localStorage.getItem(LAYOUT_KEY)).toContain('"v":4');
   });
 
-  it('writes only the last 20 history entries per tab', () => {
-    let t = newTab(chat('c0'));
-    for (let i = 1; i < 60; i++) t = push(t, chat(`c${i}`));
-    saveLayout(localStorage, layout({ ...group('g', []), tabs: [t], activeId: t.id }, 'g'));
-    const back = groupsOf(loadLayout(localStorage).root)[0]!.tabs[0]!;
-    expect(back.entries).toHaveLength(20);
-    expect(current(back)).toEqual(chat('c59'));
-  });
-
-  it('starts with one empty group when nothing is stored', () => {
+  it('starts with one new-chat group when nothing is stored', () => {
     const out = loadLayout(localStorage);
     expect(groupsOf(out.root)).toHaveLength(1);
-    expect(groupsOf(out.root)[0]!.tabs).toEqual([]);
-    expect(out.focusedGroupId).toBe(out.root.id);
+    expect(focusedSubject(out)).toMatchObject({ kind: 'newChat' });
   });
 });
 
-describe('v2 on disk', () => {
-  it('is migrated when there is no v3, and left untouched', () => {
-    const raw = JSON.stringify(single);
-    localStorage.setItem(LAYOUT_KEY_V2, raw);
-    const out = loadLayout(localStorage);
-    expect(groupsOf(out.root)[0]!.tabs.map(current)[0]).toEqual(chat('c1'));
-    expect(localStorage.getItem(LAYOUT_KEY_V2)).toBe(raw);
+describe('older layouts on disk', () => {
+  it('v3 is converted when there is no v4, and left untouched', () => {
+    const raw = JSON.stringify(v3(v3Group('g', [v3Tab('t', chat('a'))]), 'g'));
+    localStorage.setItem(LAYOUT_KEY_V3, raw);
+    expect(focusedSubject(loadLayout(localStorage))).toEqual(chat('a'));
+    expect(localStorage.getItem(LAYOUT_KEY_V3)).toBe(raw);
     expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
   });
 
-  it('is ignored once a v3 exists', () => {
+  it('v2 is converted when there is neither, and left untouched', () => {
+    const raw = JSON.stringify(single);
+    localStorage.setItem(LAYOUT_KEY_V2, raw);
+    expect(focusedSubject(loadLayout(localStorage))).toEqual(chat('c1'));
+    expect(localStorage.getItem(LAYOUT_KEY_V2)).toBe(raw);
+  });
+
+  it('v4 wins over v3, v3 over v2', () => {
     localStorage.setItem(LAYOUT_KEY_V2, JSON.stringify(single));
+    localStorage.setItem(
+      LAYOUT_KEY_V3,
+      JSON.stringify(v3(v3Group('g', [v3Tab('t', chat('a'))]), 'g')),
+    );
+    expect(focusedSubject(loadLayout(localStorage))).toEqual(chat('a'));
     saveLayout(localStorage, sample());
     expect(groupsOf(loadLayout(localStorage).root).map((g) => g.id)).toEqual(['g1', 'g2']);
   });
 
-  it('a corrupt v2 is loud, not an empty start', () => {
-    localStorage.setItem(LAYOUT_KEY_V2, '{"groups": 3}');
+  it('a corrupt v3 is loud, not an empty start', () => {
+    localStorage.setItem(LAYOUT_KEY_V3, '{"v":3,"root":3}');
     expect(() => loadLayout(localStorage)).toThrow(LayoutCorruptError);
   });
 });
 
 describe('corruption is loud', () => {
-  interface Raw {
-    v: number;
-    focusedGroupId: string;
-    root: {
-      children: {
-        size: unknown;
-        node: { type: string; activeId: string; tabs: { at: number; entries: unknown[] }[] };
-      }[];
-    };
-  }
-  const mutated = (edit: (l: Raw) => unknown): unknown => {
+  type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const mutated = (edit: (l: Raw) => void): unknown => {
     const l = JSON.parse(encodeLayout(sample())) as Raw;
     edit(l);
     return l;
@@ -105,32 +105,57 @@ describe('corruption is loud', () => {
   });
 
   it.each([
-    ['another version', (l: Raw) => (l.v = 4), /\$\.v/],
+    ['another version', (l: Raw) => (l['v'] = 3), /\$\.v/],
+    ['an unknown node type', (l: Raw) => (l['root'].children[0].node.type = 'pane'), /node\.type/],
     [
-      'an unknown node type',
-      (l: Raw) => (l.root.children[0]!.node.type = 'pane'),
-      /children\[0\]\.node\.type/,
+      'a group showing no workspace',
+      (l: Raw) => (l['root'].children[0].node.workspaceId = 'x'),
+      /missing workspace/,
+    ],
+    [
+      'one workspace shown twice',
+      (l: Raw) => (l['root'].children[1].node.workspaceId = 'wa'),
+      /shown twice/,
+    ],
+    [
+      'two workspaces for one subject',
+      (l: Raw) => (l['workspaces'][2].subject = l['workspaces'][1].subject),
+      /two workspaces/,
     ],
     [
       'an invalid ref',
-      (l: Raw) => (l.root.children[0]!.node.tabs[0]!.entries[0] = { kind: 'chat' }),
-      /tabs\[0\]\.entries\[0\]/,
+      (l: Raw) => (l['workspaces'][0].tabs[0].ref = { kind: 'chat' }),
+      /tabs\[0\]\.ref/,
     ],
     [
-      'a cursor outside the history',
-      (l: Raw) => (l.root.children[0]!.node.tabs[0]!.at = 5),
-      /tabs\[0\]\.at/,
+      'an active tab outside the workspace',
+      (l: Raw) => (l['workspaces'][0].activeId = 'x'),
+      /no active tab/,
     ],
+    ['a workspace with no tabs', (l: Raw) => (l['workspaces'][0].tabs = []), /no tabs/],
     [
-      'an active tab that is not in the group',
-      (l: Raw) => (l.root.children[0]!.node.activeId = 'x'),
-      /activeId/,
+      'a tab in two places',
+      (l: Raw) => {
+        l['workspaces'][1].tabs[0].id = 'wa-t0';
+        l['workspaces'][1].activeId = 'wa-t0';
+      },
+      /two places/,
     ],
-    ['a split with one child', (l: Raw) => l.root.children.pop(), /needs two children/],
-    ['a focused group that does not exist', (l: Raw) => (l.focusedGroupId = 'x'), /names no group/],
-    ['a non-numeric size', (l: Raw) => (l.root.children[0]!.size = 'big'), /size/],
-  ])('rejects %s', (_, edit, path) => {
+    ['a split with one child', (l: Raw) => l['root'].children.pop(), /needs two children/],
+    [
+      'a focused group that does not exist',
+      (l: Raw) => (l['focusedGroupId'] = 'x'),
+      /focused group/,
+    ],
+    ['history cursor outside the history', (l: Raw) => (l['history'].at = 9), /cursor/],
+    [
+      'history pointing at a missing tab',
+      (l: Raw) => (l['history'].entries[0].tabId = 'x'),
+      /missing tab/,
+    ],
+    ['a non-numeric size', (l: Raw) => (l['root'].children[0].size = 'big'), /size/],
+  ])('rejects %s', (_, edit, why) => {
     expect(() => decodeLayout(mutated(edit))).toThrow(LayoutCorruptError);
-    expect(() => decodeLayout(mutated(edit))).toThrow(path);
+    expect(() => decodeLayout(mutated(edit))).toThrow(why);
   });
 });

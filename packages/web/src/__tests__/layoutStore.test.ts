@@ -1,19 +1,23 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { TAB_KINDS } from '../layout/tabKinds.js';
-import { current } from '../model/tab.js';
-import { focusedGroup, focusedRef } from '../model/select.js';
-import { findGroup, groupsOf } from '../model/tree.js';
+import { focusedRef, focusedSubject, focusedWorkspace, tabsOf } from '../model/select.js';
+import { groupsOf } from '../model/tree.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { chat, file, group, layout, split } from './layoutFixtures.js';
+import { chat, file, group, layout, split, ws } from './layoutFixtures.js';
 
 const store = () => useLayoutStore.getState();
-const refs = (id: string) => findGroup(store().root, id)!.tabs.map((t) => current(t));
+const subjects = () =>
+  groupsOf(store().root).map((g) => store().workspaces[g.workspaceId]!.subject);
 
-/** g1 [a*, b] | g2 [c*] — focused g1 */
+/** g1 shows chat a (+ two files), g2 shows chat c. Focus g1. */
 function two(): void {
   store().load(
-    layout(split('s', 'row', group('g1', [chat('a'), chat('b')]), group('g2', [chat('c')])), 'g1'),
+    layout(
+      split('s', 'row', group('g1', 'wa'), group('g2', 'wc')),
+      'g1',
+      ws('wa', [chat('a'), file('a', '/x'), file('a', '/y')]),
+      ws('wc', [chat('c')]),
+    ),
   );
 }
 
@@ -22,88 +26,130 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] } as never);
 });
 
-describe('navigate, back and forward', () => {
-  it('pushes onto the tab and steps back and forward along it', () => {
+describe('history across the app', () => {
+  it('Back and Forward step one list: a swap, a group switch, then in-page navigation', () => {
     two();
-    store().navigate('g1-t0', chat('x'));
-    expect(focusedRef(store())).toEqual(chat('x'));
-    store().back();
-    expect(focusedRef(store())).toEqual(chat('a'));
-    store().forward();
-    expect(focusedRef(store())).toEqual(chat('x'));
+    store().place(chat('z'), 'open');
+    store().focusGroup('g2');
+    store().navigate('wc-t0', file('c', '/n'));
+    expect(focusedRef(store())).toEqual(file('c', '/n'));
+    store().go(-1);
+    expect(focusedRef(store())).toEqual(chat('c'));
+    store().go(-1);
+    expect(store().focusedGroupId).toBe('g1');
+    expect(focusedSubject(store())).toEqual(chat('z'));
+    store().go(-1);
+    expect(focusedSubject(store())).toEqual(chat('a'));
+    store().go(1);
+    expect(focusedSubject(store())).toEqual(chat('z'));
   });
 
-  it('replace swaps the current entry without growing history', () => {
+  it('Back swaps the group back to the parked workspace with its tabs', () => {
     two();
-    store().navigate('g1-t0', chat('x'), { replace: true });
-    expect(focusedGroup(store()).tabs[0]!.entries).toEqual([chat('x')]);
+    store().setActive('g1', 'wa-t2');
+    store().place(chat('z'), 'open');
+    store().go(-1);
+    expect(focusedWorkspace(store()).id).toBe('wa');
+    expect(focusedRef(store())).toEqual(file('a', '/y'));
+    expect(subjects()).toEqual([chat('a'), chat('c')]);
   });
 
-  it('a dirty tab refuses back and says why', () => {
-    store().load(layout(group('g1', [file('c', 'one')]), 'g1'));
-    store().navigate('g1-t0', file('c', 'two'));
-    store().setDirty('g1-t0', true);
-    store().back();
+  it('a new action after Back drops the forward part', () => {
+    two();
+    store().place(chat('z'), 'open');
+    store().go(-1);
+    store().place(chat('y'), 'open');
+    store().go(1);
+    expect(focusedSubject(store())).toEqual(chat('y'));
+  });
+
+  it('does nothing past either end', () => {
+    two();
+    store().go(-1);
+    store().go(1);
+    expect(focusedSubject(store())).toEqual(chat('a'));
+  });
+
+  it('a dirty tab refuses a step that would change it, and says why', () => {
+    store().load(layout(group('g1', 'w'), 'g1', ws('w', [chat('c'), file('c', 'one')], 1)));
+    store().navigate('w-t1', file('c', 'two'));
+    store().setDirty('w-t1', true);
+    store().go(-1);
     expect(focusedRef(store())).toEqual(file('c', 'two'));
     expect(useUiStore.getState().errors.at(-1)?.detail).toMatch(/unsaved/);
+  });
+
+  it('a tab closed behind a history entry is forgotten, so Back skips it', async () => {
+    two();
+    store().place(file('a', '/n'), 'add');
+    await store().closeTab('wa-t0');
+    store().go(-1);
+    expect(store().history.entries.every((e) => store().workspaces[e.workspaceId])).toBe(true);
+  });
+});
+
+describe('new group', () => {
+  it('adds a box each time, each its own new-chat draft', () => {
+    store().newGroup();
+    store().newGroup();
+    expect(groupsOf(store().root)).toHaveLength(3);
+    expect(new Set(subjects().map((s) => JSON.stringify(s))).size).toBe(3);
+  });
+
+  it('keeps an empty draft only while it is shown', () => {
+    store().newGroup();
+    store().place(chat('a'), 'open');
+    expect(Object.keys(store().workspaces)).toHaveLength(3);
+    store().place(chat('b'), 'open');
+    expect(
+      Object.values(store().workspaces).filter((w) => w.subject.kind === 'newChat').length,
+    ).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('promote', () => {
+  it('turns the draft into its chat in place: same tab, same subject slot, no new entry', () => {
+    store().load(layout(group('g', 'w'), 'g', ws('w', [{ kind: 'newChat', draft: 'd' }])));
+    const entries = store().history.entries.length;
+    store().promote('w-t0', chat('real'));
+    expect(focusedSubject(store())).toEqual(chat('real'));
+    expect(focusedWorkspace(store()).tabs[0]!.id).toBe('w-t0');
+    expect(store().history.entries).toHaveLength(entries);
+    store().place(chat('real'), 'open');
+    expect(Object.keys(store().workspaces)).toEqual(['w']);
+  });
+
+  it('does nothing when the tab is gone', () => {
+    two();
+    const before = store().workspaces;
+    store().promote('nope', chat('x'));
+    expect(store().workspaces).toBe(before);
   });
 });
 
 describe('closing', () => {
-  it('closing a tab activates its neighbour', () => {
+  it('closing the subject tab closes the group', async () => {
     two();
-    store().closeTab('g1-t0');
-    expect(focusedGroup(store()).activeId).toBe('g1-t1');
-  });
-
-  it("closing a group's last tab removes the group and focuses the one beside it", () => {
-    two();
-    store().focusGroup('g2');
-    store().closeTab('g2-t0');
-    expect(groupsOf(store().root).map((g) => g.id)).toEqual(['g1']);
-    expect(store().focusedGroupId).toBe('g1');
-  });
-
-  it('the last group stays, empty', () => {
-    store().load(layout(group('g1', [chat('a')]), 'g1'));
-    store().closeTab('g1-t0');
-    expect(focusedGroup(store()).tabs).toEqual([]);
-  });
-
-  it('closeGroup removes a group with its tabs', () => {
-    two();
-    store().closeGroup('g1');
+    await store().closeTab('wa-t0');
+    expect(subjects()).toEqual([chat('c')]);
     expect(store().focusedGroupId).toBe('g2');
-    expect(groupsOf(store().root)).toHaveLength(1);
   });
 
-  it('closeWhere closes matching tabs and prunes matching history', () => {
+  it('the last group becomes a new draft', async () => {
+    store().load(layout(group('g', 'w'), 'g', ws('w', [chat('a')])));
+    await store().closeTab('w-t0');
+    expect(focusedSubject(store())).toMatchObject({ kind: 'newChat' });
+  });
+
+  it('closeWhere closes matching workspaces wherever they are', async () => {
     two();
-    store().navigate('g1-t1', chat('gone'));
-    store().navigate('g1-t1', chat('kept'));
-    store().closeWhere((r) => r.kind === 'chat' && (r.chatId === 'c' || r.chatId === 'gone'));
-    expect(groupsOf(store().root).map((g) => g.id)).toEqual(['g1']);
-    expect(focusedGroup(store()).tabs[1]!.entries).toEqual([chat('b'), chat('kept')]);
+    store().place(chat('z'), 'open');
+    await store().closeWhere((r) => 'chatId' in r && r.chatId === 'a');
+    expect(tabsOf(store()).some((t) => 'chatId' in t.ref && t.ref.chatId === 'a')).toBe(false);
   });
 });
 
-describe('closing a tab with unsaved changes', () => {
-  /** g1 [a*, edited-file (dirty)] | g2 [c*, other-file (dirty)] */
-  function dirty(): void {
-    store().load(
-      layout(
-        split(
-          's',
-          'row',
-          group('g1', [chat('a'), file('c', 'edited.txt')]),
-          group('g2', [chat('c'), file('c', 'other.txt')]),
-        ),
-        'g1',
-      ),
-    );
-    store().setDirty('g1-t1', true);
-    store().setDirty('g2-t1', true);
-  }
+describe('unsaved changes', () => {
   const answer = (ok: boolean) => {
     const dialogs: string[] = [];
     useUiStore.setState({
@@ -114,128 +160,62 @@ describe('closing a tab with unsaved changes', () => {
     } as never);
     return dialogs;
   };
-  const openTabs = () => groupsOf(store().root).flatMap((g) => g.tabs.map((t) => t.id));
+  const dirty = () => {
+    two();
+    store().setDirty('wa-t1', true);
+  };
+  const open = () => tabsOf(store()).map((t) => t.id);
 
-  it('asks before closing it, naming the tab, and keeps it when declined', async () => {
+  it('asks before closing the tab, naming it, and keeps it when declined', async () => {
     dirty();
     const dialogs = answer(false);
-    await store().closeTab('g1-t1');
-    expect(dialogs).toEqual(['Discard unsaved changes to edited.txt?']);
-    expect(openTabs()).toContain('g1-t1');
+    await store().closeTab('wa-t1');
+    expect(dialogs).toHaveLength(1);
+    expect(dialogs[0]).toMatch(/^Discard unsaved changes to .+\?$/);
+    expect(open()).toContain('wa-t1');
   });
 
   it('closes it once the user agrees', async () => {
     dirty();
     answer(true);
-    await store().closeTab('g1-t1');
-    expect(openTabs()).not.toContain('g1-t1');
+    await store().closeTab('wa-t1');
+    expect(open()).not.toContain('wa-t1');
   });
 
-  it('asks once for close-others, a closed group and closeWhere, closing nothing when declined', async () => {
+  it('closing the subject tab asks about every tab of the workspace it takes with it', async () => {
     dirty();
     const dialogs = answer(false);
-    await store().closeOthers('g1-t0');
-    await store().closeGroup('g2');
-    await store().closeWhere((r) => r.kind === 'file' && r.path === 'other.txt');
-    expect(dialogs).toHaveLength(3);
-    expect(openTabs()).toEqual(['g1-t0', 'g1-t1', 'g2-t0', 'g2-t1']);
+    await store().closeTab('wa-t0');
+    expect(dialogs).toHaveLength(1);
+    expect(open()).toContain('wa-t0');
   });
 
-  it('does not ask when nothing is dirty, even for a whole group', async () => {
+  it('does not ask when nothing is dirty', async () => {
     two();
     const dialogs = answer(false);
     await store().closeGroup('g1');
     expect(dialogs).toEqual([]);
-    expect(groupsOf(store().root)).toHaveLength(1);
+  });
+
+  it('only a file-like tab can be dirty', () => {
+    two();
+    expect(() => store().setDirty('wc-t0', true)).toThrow(/cannot be dirty/);
   });
 });
 
-describe('tab kind icons', () => {
-  it('give every kind an icon, and Chat, Triage, Inbox and Pads each their own', () => {
-    const own = ['chat', 'triage', 'inbox', 'pads'] as const;
-    expect(new Set(own.map((k) => TAB_KINDS[k].icon)).size).toBe(own.length);
-  });
-});
-
-describe('moveTab', () => {
-  it('reorders within a group by the gap index', () => {
-    two();
-    store().moveTab('g1-t0', { groupId: 'g1', index: 2 });
-    expect(refs('g1')).toEqual([chat('b'), chat('a')]);
-  });
-
-  it('moves to another group at an index and focuses it', () => {
-    two();
-    store().moveTab('g1-t0', { groupId: 'g2', index: 0 });
-    expect(refs('g2')).toEqual([chat('a'), chat('c')]);
-    expect(store().focusedGroupId).toBe('g2');
-  });
-
-  it('moving a group’s only tab elsewhere removes that group', () => {
-    two();
-    store().moveTab('g2-t0', { groupId: 'g1', index: 1 });
-    expect(groupsOf(store().root).map((g) => g.id)).toEqual(['g1']);
-    expect(refs('g1')).toEqual([chat('a'), chat('c'), chat('b')]);
-  });
-
-  it('dropping on an edge splits that group around the tab', () => {
-    two();
-    store().moveTab('g1-t1', { groupId: 'g2', edge: 'bottom' });
-    const groups = groupsOf(store().root);
-    expect(groups).toHaveLength(3);
-    expect(refs('g1')).toEqual([chat('a')]);
-    expect(groups[2]!.tabs.map((t) => current(t))).toEqual([chat('b')]);
-    expect(store().focusedGroupId).toBe(groups[2]!.id);
-  });
-
-  it('splitting a group around its own only tab is a no-op', () => {
-    store().load(layout(group('g1', [chat('a')]), 'g1'));
-    store().moveTab('g1-t0', { groupId: 'g1', edge: 'right' });
-    expect(groupsOf(store().root)).toHaveLength(1);
-  });
-
-  it('a tab that is not in the layout is an error', () => {
-    two();
-    expect(() => store().moveTab('nope', { groupId: 'g1', index: 0 })).toThrow(/nope/);
-  });
-});
-
-describe('focus, cycling and flags', () => {
-  it('setActive focuses the group and activates the tab', () => {
-    two();
-    store().setActive('g2', 'g2-t0');
-    expect(store().focusedGroupId).toBe('g2');
-  });
-
-  it('cycleTab wraps around the focused group', () => {
+describe('tabs', () => {
+  it('cycles within the focused workspace', () => {
     two();
     store().cycleTab(1);
-    expect(focusedGroup(store()).activeId).toBe('g1-t1');
-    store().cycleTab(1);
-    expect(focusedGroup(store()).activeId).toBe('g1-t0');
-    store().cycleTab(-1);
-    expect(focusedGroup(store()).activeId).toBe('g1-t1');
+    expect(focusedWorkspace(store()).activeId).toBe('wa-t1');
+    store().cycleTab(-2);
+    expect(focusedWorkspace(store()).activeId).toBe('wa-t2');
   });
 
-  it('clearSeq drops the one-shot jump target', () => {
+  it('clearSeq removes a jump target', () => {
     two();
-    store().place({ op: 'focus', groupId: 'g2', tabId: 'g2-t0', seq: 4 });
-    expect(findGroup(store().root, 'g2')!.tabs[0]!.pendingSeq).toBe(4);
-    store().clearSeq('g2-t0');
-    expect(findGroup(store().root, 'g2')!.tabs[0]!.pendingSeq).toBeUndefined();
-  });
-
-  it('resize moves a divider', () => {
-    two();
-    store().resize('s', 0, 0.1);
-    const root = store().root;
-    expect(root.type === 'split' && root.children[0]!.size).toBeCloseTo(0.6);
-  });
-
-  it('an action on a tab that is gone changes nothing', () => {
-    two();
-    const before = store().root;
-    store().setDirty('nope', true);
-    expect(store().root).toBe(before);
+    store().place(chat('a'), 'open', 9);
+    store().clearSeq('wa-t0');
+    expect(focusedWorkspace(store()).tabs[0]!.pendingSeq).toBeUndefined();
   });
 });
