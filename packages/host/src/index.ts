@@ -56,17 +56,14 @@ import { createSessions } from './link/sessions.js';
 import { installShutdown } from './hostShutdown.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
+import { createMemorySync, withMemorySync } from './memorySync.js';
 import { createHostSettings } from './hostSettings.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
 import { ProviderKeyStore } from './providerKeys.js';
 import { createSecretsStore, type SecretsStore } from './secrets.js';
-import {
-  claudeHomeFromProjectsRoot,
-  listClaudeMemories,
-  readClaudeSettingsJson,
-} from './claudeSettings.js';
+import { claudeHomeFromProjectsRoot } from './claudeSettings.js';
 import { fileURLToPath } from 'node:url';
 import type { AudioServerHandle } from './audio/server.js';
 import { startAudioHost } from './audioHost.js';
@@ -117,16 +114,6 @@ async function startHost(
   mkdirSync(config.patchHome, { recursive: true });
   // settings.json sits one level above the transcript-history root, so PATCH_CLAUDE_PROJECTS_ROOT sandboxes it too.
   const claudeHome = claudeHomeFromProjectsRoot(config.claudeProjectsRoot);
-  // settings.json is this host's own file (spec/02 § Claude Code settings):
-  // read as it is each time it is reported, written only by a surface's edit.
-  const claudeSettingsSnapshot = (): {
-    settingsJson: string;
-    memories: ReturnType<typeof listClaudeMemories>;
-  } => ({
-    settingsJson: readClaudeSettingsJson(claudeHome),
-    memories: listClaudeMemories(config.claudeProjectsRoot),
-  });
-
   // Every provider key is the account's, held in memory from the latest snapshot
   // (spec/02 § Provider keys): no key file, no environment variable.
   const providerKeys = new ProviderKeyStore();
@@ -137,18 +124,27 @@ async function startHost(
     send: (event) => link.send(event),
     isLinkOnline: () => greeting.online,
   };
-  const { oauth, rawSdkBackend, sdkBackend, claudeAccounts } = bootClaude({
+  const memories = createMemorySync({
+    hostId: selfHostId,
+    logger,
+    projectsRoot: config.claudeProjectsRoot,
+    manifestPath: join(config.patchHome, 'memory-manifest.json'),
+    send: port.send,
+  });
+  const booted = bootClaude({
     config,
     logger,
     lifecycle,
     hostId: selfHostId,
     emit,
   });
+  const { oauth, rawSdkBackend, claudeAccounts } = booted;
+  const sdkBackend = withMemorySync(booted.sdkBackend, memories, logger);
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
-  const settings = createHostSettings(hostStateStore, config.hostName, logger);
+  const settings = createHostSettings(hostStateStore, config.hostName);
   const accounts = assembleAccounts({
     patchHome: config.patchHome,
     hostId: selfHostId,
@@ -161,8 +157,6 @@ async function startHost(
     claudeHome,
     send: port.send,
     publishHost: () => publishHost(),
-    announceClaudeSettings: () =>
-      emit({ type: 'claude_settings.updated', hostId: selfHostId, ...claudeSettingsSnapshot() }),
     // The Manager's model is refused while there is no catalogue (no AI
     // connected yet); the first real read after a sign-in puts it on it.
     onModelsRefreshed: () => specialThreads.applyModel(),
@@ -578,9 +572,6 @@ async function startHost(
     hostId: selfHostId,
     folderRegistry,
     hostStateStore,
-    claudeHome,
-    claudeProjectsRoot: config.claudeProjectsRoot,
-    claudeSettingsSnapshot,
     logger,
   });
   const specialThreads = createSpecialThreadsHost({
@@ -597,6 +588,7 @@ async function startHost(
   const snapshot = createSnapshotHost({
     hostId: selfHostId,
     logger,
+    claudeHome,
     settings,
     hostStateStore,
     providerKeys,
@@ -633,6 +625,7 @@ async function startHost(
 
   linked = assembleLink({
     calls,
+    memories,
     patchHome: config.patchHome,
     hostId: selfHostId,
     logger,
@@ -661,7 +654,6 @@ async function startHost(
     selfUpdate,
     hostStateStore,
     oauth,
-    claudeSettingsSnapshot,
     recordImports,
     remote,
     serverAsk,
@@ -703,7 +695,6 @@ async function startHost(
     describeHost,
     folderRegistry,
     hostOps,
-    claudeSettingsSnapshot,
     components,
     selfUpdate,
     claudeAccounts,

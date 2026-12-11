@@ -7,8 +7,8 @@ export interface RouteKitDeps {
 
 export type RouteKit = ReturnType<typeof createRouteKit>;
 
-/** What every control route shares: tool logging and rate limiting. */
-export function createRouteKit({ toolLog, limiter }: RouteKitDeps) {
+/** What every control route shares: rate limiting. */
+export function createRouteKit({ limiter }: RouteKitDeps) {
   return {
     /** One slot of `key`'s window, or a 429 saying when the next frees. */
     limit(key: string): void {

@@ -13,8 +13,6 @@ export function claudeProvider(o: {
   sdkBackend: SdkBackend;
   modelEndpoints: Pick<ModelEndpointRegistry, 'claudeLaunch'>;
   claudeHome: string;
-  /** Claude Code's settings.json was written: surfaces showing it are told. */
-  announceSettings: () => void;
 }): ProviderAdapter {
   const { claude, claudeHome } = o;
   return {
@@ -43,10 +41,7 @@ export function claudeProvider(o: {
       {
         label: join(claudeHome, 'settings.json'),
         read: () => readClaudeSettingsJson(claudeHome),
-        write: (text) => {
-          writeClaudeSettingsJson(claudeHome, text);
-          o.announceSettings();
-        },
+        write: (text) => writeClaudeSettingsJson(claudeHome, text),
       },
     ],
   };

@@ -64,9 +64,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     jobs: await jobCall(() => deps.jobs.list()),
   }));
   app.post('/internal/jobs', async (req) => {
-    const job = await jobCall(() =>
-      deps.jobs.create(parse(JobCreateSchema, req.body)),
-    );
+    const job = await jobCall(() => deps.jobs.create(parse(JobCreateSchema, req.body)));
     return { jobId: job.id, job };
   });
   app.patch<{ Params: { id: string } }>('/internal/jobs/:id', async (req) => {

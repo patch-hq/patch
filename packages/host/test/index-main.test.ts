@@ -2697,344 +2697,47 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
-  // spec/02 § Claude Code settings: the host publishes its settings.json text
-  // and memory entries on connect; settings.json is the host's own file,
-  // written only by a `host.claude_settings_set` (a refused edit leaves it
-  // alone) and left alone by shared-settings snapshots; memory edits land on
-  // disk and republish.
-  it('publishes settings.json and memory on connect, writes settings.json only from a set frame, and memory frames write through', async () => {
-    const boot = await bootMain();
+  // spec/01 § Settings: the tools and the Claude Code settings are the account's;
+  // a host that held its own offers them once, then follows the snapshot.
+  it('hands its own tools list and settings.json to the account once, then takes the snapshot', async () => {
+    const own = [
+      { name: 'mine', command: 'x', args: [], env: {}, enabled: true, voice: false, voiceOff: [] },
+    ];
+    const boot = await bootMain(
+      {},
+      {
+        hostJson: { harnessMcpServers: own },
+        homeFiles: { 'settings.json': '{"model":"sonnet"}' },
+      },
+    );
+    const harness = (): { mcpServers?: Array<{ name: string }> } =>
+      (boot.ready.daemon as unknown as { harnessConfig: { mcpServers?: Array<{ name: string }> } })
+        .harnessConfig;
     try {
-      const claudeProjectsRoot = join(boot.home, 'claude-projects');
-      const memoryDir = join(claudeProjectsRoot, 'my-project', 'memory');
-      mkdirSync(memoryDir, { recursive: true });
-      const settingsPath = join(boot.home, 'settings.json');
-      writeFileSync(settingsPath, '{"model":"sonnet"}');
-      writeFileSync(
-        join(memoryDir, 'feedback_tests.md'),
-        '---\nname: feedback_tests\ndescription: a seeded memory\ntype: feedback\n---\n\nBody text.\n',
-        'utf8',
-      );
-
       await boot.fakeServer.waitForHello();
       boot.fakeServer.authNow();
-
-      const listFrame = await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'claude_settings.list' && e.hostId === 'd1',
-      );
-      expect(listFrame).toMatchObject({
-        settingsJson: '{"model":"sonnet"}',
-        memories: [
-          {
-            project: 'my-project',
-            file: 'feedback_tests.md',
-            name: 'feedback_tests',
-            description: 'a seeded memory',
-            memoryType: 'feedback',
-            body: 'Body text.\n',
-            updatedAt: expect.any(Number),
-          },
-        ],
-      });
-
-      // A shared-settings snapshot does not touch the host's file.
       boot.fakeServer.send({
         type: 'settings.snapshot',
         hostId: 'd1',
         version: 1,
-        settings: DEFAULT_SHARED_SETTINGS,
+        settings: {
+          ...DEFAULT_SHARED_SETTINGS,
+          harnessMcpServers: [
+            { ...own[0]!, name: 'account-wide' },
+            { ...own[0]!, name: 'off', enabled: false },
+          ],
+        },
         secrets: { claude: [], codex: [], providerKeys: {} },
       });
-      await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === 1);
-      expect(readFileSync(settingsPath, 'utf8')).toBe('{"model":"sonnet"}');
-
-      // A set frame writes the file and republishes its text.
-      boot.fakeServer.send({
-        type: 'host.claude_settings_set',
-        hostId: 'd1',
-        text: '{"model":"haiku"}',
-      });
-      await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'claude_settings.updated' &&
-          e.hostId === 'd1' &&
-          (e as { settingsJson: string }).settingsJson === '{"model":"haiku"}',
+      const handoff = await boot.fakeServer.waitForFrame((e) => e.type === 'host.handoff');
+      expect(handoff).toMatchObject({ hostId: 'd1', harnessMcpServers: own });
+      expect((handoff as { claudeSettingsJson?: string }).claudeSettingsJson).toBe(
+        `{"model":"sonnet"}`,
       );
-      expect(readFileSync(settingsPath, 'utf8')).toBe('{"model":"haiku"}');
-
-      // Text that is not a JSON object is refused, named, and the file stays.
-      boot.fakeServer.send({ type: 'host.claude_settings_set', hostId: 'd1', text: '[1]' });
-      const refused = await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.error' &&
-          e.error.code === 'claude_settings_invalid' &&
-          e.error.message.includes('host.claude_settings_set'),
+      await vi.waitFor(() =>
+        expect(harness().mcpServers?.map((s) => s.name)).toEqual(['account-wide']),
       );
-      expect((refused as { error: { message: string } }).error.message).toContain('JSON object');
-      expect(readFileSync(settingsPath, 'utf8')).toBe('{"model":"haiku"}');
-
-      // A set frame naming a different host is not applied here.
-      boot.fakeServer.send({
-        type: 'host.claude_settings_set',
-        hostId: 'some-other-host',
-        text: '{"model":"should-not-land"}',
-      });
-      boot.fakeServer.send({ type: 'host.claude_settings_set', hostId: 'd1', text: '{}' });
-      await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'claude_settings.updated' &&
-          (e as { settingsJson: string }).settingsJson === '{}',
-      );
-      expect(readFileSync(settingsPath, 'utf8')).toBe('{}');
-
-      // host.claude_memory_set rewrites the text under the same frontmatter
-      // and republishes the entry with its new body.
-      boot.fakeServer.send({
-        type: 'host.claude_memory_set',
-        hostId: 'd1',
-        project: 'my-project',
-        file: 'feedback_tests.md',
-        body: 'Edited text.\n',
-      });
-      const edited = await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'claude_settings.updated' &&
-          e.hostId === 'd1' &&
-          (e as { memories: Array<{ body?: string }> }).memories[0]?.body === 'Edited text.\n',
-      );
-      expect((edited as { memories: unknown[] }).memories[0]).toMatchObject({
-        name: 'feedback_tests',
-        description: 'a seeded memory',
-      });
-      expect(readFileSync(join(memoryDir, 'feedback_tests.md'), 'utf8')).toBe(
-        '---\nname: feedback_tests\ndescription: a seeded memory\ntype: feedback\n---\n\nEdited text.\n',
-      );
-      // Editing an entry the host does not have is refused, named, the same way
-      // a delete of one is — and creates nothing.
-      boot.fakeServer.send({
-        type: 'host.claude_memory_set',
-        hostId: 'd1',
-        project: 'my-project',
-        file: 'not_there.md',
-        body: 'x',
-      });
-      const setMissing = await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.error' &&
-          e.error.code === 'claude_settings_invalid' &&
-          e.error.message.includes('host.claude_memory_set'),
-      );
-      expect((setMissing as { error: { message: string } }).error.message).toContain(
-        'not_there.md',
-      );
-      expect(existsSync(join(memoryDir, 'not_there.md'))).toBe(false);
-
-      // host.claude_memory_delete removes the file AND republishes without it.
-      boot.fakeServer.send({
-        type: 'host.claude_memory_delete',
-        hostId: 'd1',
-        project: 'my-project',
-        file: 'feedback_tests.md',
-      });
-      const updated2 = await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'claude_settings.updated' &&
-          e.hostId === 'd1' &&
-          (e as { memories: unknown[] }).memories.length === 0,
-      );
-      expect((updated2 as { memories: unknown[] }).memories).toEqual([]);
-      expect(existsSync(join(memoryDir, 'feedback_tests.md'))).toBe(false);
-
-      // Deleting a memory entry that does not exist is refused, named.
-      boot.fakeServer.send({
-        type: 'host.claude_memory_delete',
-        hostId: 'd1',
-        project: 'my-project',
-        file: 'feedback_tests.md',
-      });
-      const missingErr = await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.error' &&
-          e.error.code === 'claude_settings_invalid' &&
-          e.error.message.includes('host.claude_memory_delete'),
-      );
-      expect((missingErr as { error: { message: string } }).error.message).toContain(
-        'feedback_tests.md',
-      );
-    } finally {
-      await boot.cleanup();
-    }
-  });
-
-  // Settings → MCP: the host's MCP server list is persisted in host.json,
-  // reported on every daemon.host, replaced whole by host.settings, and is what
-  // a chat's harness gets. A host that predates the list is seeded from the
-  // retired Browser tools toggle, and that toggle still works for surfaces that
-  // have not caught up.
-  it('seeds the MCP server list from the legacy toggle, reports it, and host.settings replaces it', async () => {
-    const boot = await bootMain({}, { hostJson: { harnessBrowserToolsEnabled: true } });
-    const harness = (): { mcpServers?: Array<{ name: string }> } =>
-      (boot.ready.daemon as unknown as { harnessConfig: { mcpServers?: Array<{ name: string }> } })
-        .harnessConfig;
-    const hostJson = (): Record<string, unknown> =>
-      JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8')) as Record<string, unknown>;
-    type HostReport = {
-      harnessMcpServers?: Array<{ name: string; enabled: boolean; command: string }>;
-      harnessBrowserToolsEnabled?: boolean;
-    };
-    const lastHost = (): HostReport =>
-      boot.fakeServer.received.filter((e) => e.type === 'host.host').at(-1) as HostReport;
-    try {
-      await boot.fakeServer.waitForHello();
-      boot.fakeServer.authNow();
-      await boot.fakeServer.waitForFrame((e) => e.type === 'host.host');
-
-      // Seeded with the toggle's pair, enabled as the toggle was, and persisted.
-      expect(lastHost().harnessMcpServers).toEqual([
-        {
-          name: 'playwright',
-          command: 'npx',
-          args: ['@playwright/mcp@0.0.83', '--headless'],
-          env: {},
-          enabled: true,
-          voice: false,
-          voiceOff: [],
-        },
-        {
-          name: 'chrome-devtools',
-          command: 'npx',
-          args: ['-y', 'chrome-devtools-mcp@1.10.1', '--headless'],
-          env: {},
-          enabled: true,
-          voice: false,
-          voiceOff: [],
-        },
-      ]);
-      expect(lastHost().harnessBrowserToolsEnabled).toBe(true);
-      expect((hostJson()['harnessMcpServers'] as unknown[]).length).toBe(2);
-      expect(harness().mcpServers?.map((s) => s.name)).toEqual(['playwright', 'chrome-devtools']);
-
-      // The legacy toggle, off: both browser servers flip, the list keeps them.
-      const before = boot.fakeServer.received.length;
-      boot.fakeServer.send({
-        type: 'host.settings',
-        hostId: 'd1',
-        harnessBrowserToolsEnabled: false,
-      });
-      await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'host.host' &&
-          boot.fakeServer.received.indexOf(e) >= before &&
-          e.harnessBrowserToolsEnabled === false,
-      );
-      expect(lastHost().harnessMcpServers?.map((s) => [s.name, s.enabled])).toEqual([
-        ['playwright', false],
-        ['chrome-devtools', false],
-      ]);
-      expect(harness().mcpServers).toEqual([]);
-
-      // A whole new list: persisted, re-reported, and only its enabled entries
-      // reach a chat. Without chrome-devtools the legacy reading is false even
-      // though playwright is on.
-      const list = [
-        {
-          name: 'my-tools',
-          command: '/opt/tools',
-          args: ['--x'],
-          env: { K: 'v' },
-          enabled: true,
-          voice: true,
-          voiceOff: [],
-        },
-        {
-          name: 'playwright',
-          command: 'npx',
-          args: ['@playwright/mcp@0.0.83', '--headless'],
-          env: {},
-          enabled: true,
-          voice: true,
-          voiceOff: [],
-        },
-        {
-          name: 'off-one',
-          command: 'off',
-          args: [],
-          env: {},
-          enabled: false,
-          voice: true,
-          voiceOff: [],
-        },
-      ];
-      const before2 = boot.fakeServer.received.length;
-      boot.fakeServer.send({ type: 'host.settings', hostId: 'd1', harnessMcpServers: list });
-      await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'host.host' &&
-          boot.fakeServer.received.indexOf(e) >= before2 &&
-          (e.harnessMcpServers?.length ?? 0) === 3,
-      );
-      expect(lastHost().harnessMcpServers).toEqual(list);
-      expect(lastHost().harnessBrowserToolsEnabled).toBe(false);
-      expect(hostJson()['harnessMcpServers']).toEqual(list);
-      expect(harness().mcpServers?.map((s) => s.name)).toEqual(['my-tools', 'playwright']);
-    } finally {
-      await boot.cleanup();
-    }
-  });
-
-  // The CLAUDE.md toggle is gone from Settings: the shipped Manager/
-  // Speakers CLAUDE.md always loads. A `false` persisted by an older build, or
-  // sent by a surface that still shows the toggle, is ignored and said once.
-  it('always loads the special-thread CLAUDE.md, ignoring a persisted or incoming false', async () => {
-    const lines: string[] = [];
-    const boot = await bootMain(
-      {},
-      {
-        hostJson: { harnessClaudeMdEnabled: false },
-        logStream: { write: (chunk: string) => void lines.push(chunk) },
-      },
-    );
-    const ignoredLogs = (): number =>
-      lines.filter((l) => l.includes('harnessClaudeMdEnabled: false ignored')).length;
-    try {
-      await boot.fakeServer.waitForHello();
-      boot.fakeServer.authNow();
-      const host = await boot.fakeServer.waitForFrame((e) => e.type === 'host.host');
-      expect((host as { harnessClaudeMdEnabled?: boolean }).harnessClaudeMdEnabled).toBe(true);
-      expect(ignoredLogs()).toBe(1);
-
-      const before = boot.fakeServer.received.length;
-      boot.fakeServer.send({
-        type: 'host.settings',
-        hostId: 'd1',
-        harnessClaudeMdEnabled: false,
-      });
-      await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'host.host' && boot.fakeServer.received.indexOf(e) >= before,
-      );
-      const after = boot.fakeServer.received.filter((e) => e.type === 'host.host').at(-1);
-      expect((after as { harnessClaudeMdEnabled?: boolean }).harnessClaudeMdEnabled).toBe(true);
-      // Said once for the whole process, not once per frame.
-      expect(ignoredLogs()).toBe(1);
-    } finally {
-      await boot.cleanup();
-    }
-  });
-
-  it('seeds a host that never set the Browser tools toggle with the pair switched off', async () => {
-    const boot = await bootMain();
-    try {
-      await boot.fakeServer.waitForHello();
-      boot.fakeServer.authNow();
-      const host = (await boot.fakeServer.waitForFrame((e) => e.type === 'host.host')) as {
-        harnessMcpServers?: Array<{ name: string; enabled: boolean }>;
-        harnessBrowserToolsEnabled?: boolean;
-      };
-      expect(host.harnessMcpServers?.map((s) => [s.name, s.enabled])).toEqual([
-        ['playwright', false],
-        ['chrome-devtools', false],
-      ]);
-      expect(host.harnessBrowserToolsEnabled).toBe(false);
+      expect(boot.fakeServer.received.filter((e) => e.type === 'host.handoff')).toHaveLength(1);
     } finally {
       await boot.cleanup();
     }

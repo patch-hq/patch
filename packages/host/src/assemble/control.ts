@@ -28,7 +28,6 @@ export interface ControlDeps {
   describeHost: Host['describe'];
   folderRegistry: Host['folderRegistry'];
   hostOps: Host['hostOps'];
-  claudeSettingsSnapshot: Host['claudeSettingsSnapshot'];
   components: Host['components'];
   selfUpdate: Host['selfUpdate'];
   claudeAccounts: ClaudeAccounts;
@@ -46,7 +45,7 @@ export interface ControlDeps {
 /** The control area: the agent-tool HTTP server on the local socket, over everything the host built. */
 export async function assembleControl(d: ControlDeps) {
   const { hostId: selfHostId, socketPath, logger, lifecycle, settings, localKey, daemon, emit } = d;
-  const { describeHost, folderRegistry, hostOps, claudeSettingsSnapshot, components } = d;
+  const { describeHost, folderRegistry, hostOps, components } = d;
   const { selfUpdate, claudeAccounts, greeting, remote, serverAsk, serverApiClient } = d;
   const { codexAccounts, modelCatalog, modelEndpoints, accountService, acp } = d.accounts;
   const { jobs, artifactPublisher, padClient, accountsClient, serverEventsClient } = d.linked;
@@ -67,7 +66,6 @@ export async function assembleControl(d: ControlDeps) {
       emit,
       folderRegistry,
       hostOps,
-      claudeSettingsSnapshot,
       claudeAccounts,
       modelCatalog,
       codexAccounts,

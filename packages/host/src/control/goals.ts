@@ -81,33 +81,33 @@ const DelegateStopBody = z.object({ chatId: z.string().min(1), id: z.string().mi
 
 export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDeps): void {
   const { daemon } = deps;
-  const { logged, limit } = kit;
+  const { limit } = kit;
 
   app.post('/internal/goal', async (req) => {
     const { chatId, goal, then, remindEvery, checkInEvery } = parse(GoalSetBody, req.body);
     await viaChat(() =>
-        daemon.goals.setGoal(chatId, goal, {
-          ...(then !== undefined ? { then } : {}),
-          ...(remindEvery !== undefined ? { remindEvery } : {}),
-          ...(checkInEvery !== undefined ? { checkInEvery } : {}),
-        }),
-      );
-      return { ok: true, goal };
+      daemon.goals.setGoal(chatId, goal, {
+        ...(then !== undefined ? { then } : {}),
+        ...(remindEvery !== undefined ? { remindEvery } : {}),
+        ...(checkInEvery !== undefined ? { checkInEvery } : {}),
+      }),
+    );
+    return { ok: true, goal };
   });
 
   // The agent asks to end its goal as met/impossible; the goal judge must agree. A bare clear is not available here.
   app.post('/internal/goal/finish', async (req) => {
     const { chatId, verdict, reason } = parse(GoalFinishBody, req.body);
     const out = await viaChat(() => daemon.goals.claimOutcome(chatId, verdict, reason));
-      return { ok: out.accepted, ...out };
+    return { ok: out.accepted, ...out };
   });
 
   app.post('/internal/goal/appeal', async (req) => {
     const { chatId, verdict, argument, evidence } = parse(GoalAppealBody, req.body);
     const out = await viaChat(() =>
-        daemon.goals.appealRuling(chatId, { verdict, argument, evidence }),
-      );
-      return { ok: out.accepted, ...out };
+      daemon.goals.appealRuling(chatId, { verdict, argument, evidence }),
+    );
+    return { ok: out.accepted, ...out };
   });
 
   // This chat's goal and live progress, or its most recently finished one.

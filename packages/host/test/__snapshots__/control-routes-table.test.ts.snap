@@ -42,10 +42,10 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /claude-settings": {
     "body": {
-      "memories": [],
-      "settingsJson": "{}",
+      "error": "not_found",
+      "message": "route not found: GET /claude-settings",
     },
-    "status": 200,
+    "status": 404,
   },
   "GET /folders": {
     "body": {
@@ -294,69 +294,31 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "POST /claude-settings empty": {
     "body": {
-      "detail": {
-        "fieldErrors": {
-          "text": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
+      "error": "not_found",
+      "message": "route not found: POST /claude-settings",
     },
-    "status": 400,
+    "status": 404,
   },
   "POST /claude-settings junk": {
     "body": {
-      "detail": {
-        "fieldErrors": {
-          "text": [
-            "Required",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
+      "error": "not_found",
+      "message": "route not found: POST /claude-settings",
     },
-    "status": 400,
+    "status": 404,
   },
   "POST /claude-settings/memory/delete empty": {
     "body": {
-      "detail": {
-        "fieldErrors": {
-          "file": [
-            "Required",
-          ],
-          "project": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
+      "error": "not_found",
+      "message": "route not found: POST /claude-settings/memory/delete",
     },
-    "status": 400,
+    "status": 404,
   },
   "POST /claude-settings/memory/delete junk": {
     "body": {
-      "detail": {
-        "fieldErrors": {
-          "file": [
-            "Required",
-          ],
-          "project": [
-            "Required",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
+      "error": "not_found",
+      "message": "route not found: POST /claude-settings/memory/delete",
     },
-    "status": 400,
+    "status": 404,
   },
   "POST /clean empty": {
     "body": {

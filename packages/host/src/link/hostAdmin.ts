@@ -6,11 +6,6 @@ import type { Logger } from 'pino';
 import { CODEX_BACKEND_ID, type CodexAccounts } from '../codexAccounts.js';
 import type { ClaudeAccounts } from '../accounts/claudeAccounts.js';
 import type { ClaudeProvision } from '../claudeProvision.js';
-import {
-  InvalidMemoryRefError,
-  InvalidSettingsJsonError,
-  MemoryNotFoundError,
-} from '../claudeSettings.js';
 import { ComponentNotOfferedError, type ComponentManager } from '../components.js';
 import { expandHome } from '../expandHome.js';
 import type { Harness } from '../harness.js';
@@ -18,7 +13,6 @@ import type { Daemon } from '../chatRunner.js';
 import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { HostSettings } from '../hostSettings.js';
 import type { HostStateStore } from '../hostState.js';
-import { withBrowserToolsEnabled } from '../mcpServers.js';
 import { describeUpdateRefusal } from '../update/project.js';
 import type { UpdateService } from '../update/service.js';
 import type { SleepGuard } from '../sleepGuard.js';
@@ -36,7 +30,7 @@ export interface HostAdminDeps {
   describe: () => HostInfoEvent;
   daemon: () => Pick<Daemon, 'specialThread'>;
   specialThreads: Pick<SpecialThreadsHost, 'create' | 'announce'>;
-  harness: Pick<Harness, 'apply' | 'refreshMcpTools' | 'ignoreClaudeMdOff'>;
+  harness: Pick<Harness, 'refreshMcpTools' | 'ignoreClaudeMdOff'>;
   sleepGuard: Pick<SleepGuard, 'holdWhilePluggedIn' | 'releasePluggedInHold'>;
   codexAccounts: Pick<CodexAccounts, 'runtime' | 'add' | 'refresh' | 'report'>;
   claudeAccounts: Pick<ClaudeAccounts, 'refreshAndOfferContinue' | 'buildReport'>;
@@ -128,55 +122,12 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
       logger.info({ epoch: event.epoch, nextSeqs }, 'manager: home moved here');
     },
     'host.settings': (event, send) => {
-      // Only what stays with this host: its MCP servers and tool groups.
-      if (event.harnessMcpServers !== undefined) {
-        settings.set({ harnessMcpServers: event.harnessMcpServers });
-        harness.apply();
-        logger.info(
-          {
-            harnessMcpServers: settings.harnessMcpServers.map((s) => ({
-              name: s.name,
-              enabled: s.enabled,
-              voice: s.voice,
-              voiceOff: s.voiceOff.length,
-            })),
-          },
-          'MCP server list changed',
-        );
-        void harness.refreshMcpTools();
-      } else if (event.harnessBrowserToolsEnabled !== undefined) {
-        // Legacy toggle: ignored when the frame carries the list.
-        settings.set({
-          harnessMcpServers: withBrowserToolsEnabled(
-            settings.harnessMcpServers,
-            event.harnessBrowserToolsEnabled,
-          ),
-        });
-        harness.apply();
-        logger.info(
-          { harnessBrowserToolsEnabled: event.harnessBrowserToolsEnabled },
-          'browser MCP servers toggled (legacy harnessBrowserToolsEnabled)',
-        );
-      }
-      if (event.patchMcpEnabled !== undefined) {
-        settings.set({ patchMcpEnabled: event.patchMcpEnabled });
-        harness.apply();
-        logger.info({ patchMcpEnabled: event.patchMcpEnabled }, 'patch MCP server toggled');
-      }
+      // Only what stays with this host.
       if (event.keepAwakeOnAc !== undefined) {
         settings.set({ keepAwakeOnAc: event.keepAwakeOnAc });
         if (event.keepAwakeOnAc) deps.sleepGuard.holdWhilePluggedIn();
         else deps.sleepGuard.releasePluggedInHold();
         logger.info({ keepAwakeOnAc: event.keepAwakeOnAc }, 'keep awake on AC toggled');
-      }
-      if (event.voiceToolGroupsOff !== undefined) {
-        settings.set({ voiceToolGroupsOff: event.voiceToolGroupsOff });
-        logger.info({ voiceToolGroupsOff: event.voiceToolGroupsOff }, 'voice tool groups changed');
-      }
-      if (event.agentToolGroupsOff !== undefined) {
-        settings.set({ agentToolGroupsOff: event.agentToolGroupsOff });
-        harness.apply();
-        logger.info({ agentToolGroupsOff: event.agentToolGroupsOff }, 'agent tool groups changed');
       }
       if (event.refreshMcpTools === true) void harness.refreshMcpTools();
       if (event.harnessClaudeMdEnabled === false) harness.ignoreClaudeMdOff('host.settings');
@@ -256,36 +207,5 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
         refuseHostOp(send, logger, event.type, err.code, err.message);
       }
     }),
-    ...rows(['host.claude_memory_delete', 'host.claude_memory_set'], (event, send) => {
-      try {
-        if (event.type === 'host.claude_memory_set') {
-          deps.hostOps.claude.setMemory(event.project, event.file, event.body, send);
-        } else deps.hostOps.claude.deleteMemory(event.project, event.file, send);
-      } catch (err) {
-        if (!(err instanceof InvalidMemoryRefError || err instanceof MemoryNotFoundError))
-          throw err;
-        refuseHostOp(
-          send,
-          logger,
-          event.type,
-          'claude_settings_invalid',
-          `${event.type}: ${hostId} — ${err.message}`,
-        );
-      }
-    }),
-    'host.claude_settings_set': (event, send) => {
-      try {
-        deps.hostOps.claude.setSettings(event.text, send);
-      } catch (err) {
-        if (!(err instanceof InvalidSettingsJsonError)) throw err;
-        refuseHostOp(
-          send,
-          logger,
-          event.type,
-          'claude_settings_invalid',
-          `${event.type}: ${hostId} — ${err.message}`,
-        );
-      }
-    },
   };
 }

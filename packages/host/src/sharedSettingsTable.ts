@@ -51,6 +51,7 @@ export interface SharedSettingsDeps {
   applySpecialThreadModel: () => void;
   applyManagerSettings: () => void;
   applyHarnessConfig: () => void;
+  refreshMcpTools: () => void;
   applySpeechEngine: () => void;
   logVoiceGaps: () => void;
 }
@@ -198,6 +199,22 @@ function table(d: SharedSettingsDeps): Entry[] {
       }),
       apply: d.applyHarnessConfig,
       log: ['agent behaviour layers changed'],
+    },
+    {
+      take: ['harnessMcpServers', 'patchMcpEnabled', 'voiceToolGroupsOff', 'agentToolGroupsOff'],
+      apply: () => {
+        d.applyHarnessConfig();
+        d.refreshMcpTools();
+      },
+      log: () => [
+        {
+          harnessMcpServers: s.harnessMcpServers.map((m) => ({ name: m.name, enabled: m.enabled })),
+          patchMcpEnabled: s.patchMcpEnabled,
+          voiceToolGroupsOff: s.voiceToolGroupsOff,
+          agentToolGroupsOff: s.agentToolGroupsOff,
+        },
+        'tools changed',
+      ],
     },
     { take: ['toolPromptOverrides'], log: ['tool prompt overrides changed'] },
     { take: ['smallJobModels'], log: ['small-job models changed', 'smallJobModels'] },
