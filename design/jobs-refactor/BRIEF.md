@@ -37,7 +37,7 @@ The mockups use `proposal.css` for look only — build with the app's real compo
     Chat — Permission mode, Account, Goal, Loop interval + Loop prompt, Notify on finish, Hide chat.
     Limits — Start/End date, Active hours, Concurrency limit, Timeout. Gate — Check command.
     The per-job autonomy prompt override is removed from the UI (the account-wide one stays in Settings).
-  - Pinned bar: Save, Test run, Delete.
+  - Pinned bar: Save, Run now, Delete.
 - **Prompt tab**: full-height editor for a job's prompt (Write/Preview, Done). Edits the editor tab's draft.
 - **Sequence tab**: steps in order, condition between each, add/remove/reorder steps; saving writes the
   `follows` triggers on the step jobs. No new stored concept.

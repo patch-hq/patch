@@ -83,7 +83,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--bg-elevated);
-  font-family: inherit;
+  font-family: 'Figtree Variable', 'Inter Variable', system-ui, sans-serif;
   font-size: 14px;
 }
 .runs-card ul {
@@ -139,15 +139,6 @@ a.run-line[aria-current='true'],
   color: var(--danger);
   font-size: 14px;
   white-space: nowrap;
-}
-.run-go {
-  flex: none;
-  color: var(--ink-3);
-  opacity: 0;
-}
-a.run-line:hover .run-go,
-a.run-line:focus-visible .run-go {
-  opacity: 1;
 }
 .runs-card .dot {
   flex: none;
@@ -207,8 +198,5 @@ a.run-line:focus-visible .run-go {
   }
   .run-when {
     min-width: 84px;
-  }
-  .run-go {
-    display: none;
   }
 }

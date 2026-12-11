@@ -113,7 +113,6 @@ function Editor({
         </div>
         <ActionBar
           isNew={isNew}
-          dirty={dirty}
           saving={save.isPending}
           testing={test.isPending}
           onTest={() => test.mutate()}

@@ -74,7 +74,7 @@ def what(which="New chat each run",skill="culture-week",prompt=None):
 <label class="fl"><span>Skill</span><div class="with-link"><select><option>{skill}</option></select><a class="jp-btn">{EXT} Open</a></div></label>
 <label class="fl"><span>Prompt</span><div class="pe-inline">{TOOLBAR}<textarea>{p}</textarea></div></label></div>"""
 DEL='<button class="jp-btn quiet">Delete</button>'
-def bar(): return '<div class="bar"><button class="jp-btn primary">Save</button><button class="jp-btn">Test run</button><span class="sp"></span>'+DEL+'</div>'
+def bar(): return '<div class="bar"><button class="jp-btn primary">Save</button><button class="jp-btn">Run now</button><span class="sp"></span>'+DEL+'</div>'
 MORE_CLOSED=f'<details class="more"><summary><span class="more-btn">More options {CHEV}</span><span class="chip">Notify on finish</span></summary></details>'
 EDIT_TABS=[('Jobs',False),('Culture week',False),('Edit · Culture week',True)]
 page('editor.html',EDIT_TABS,f'<main class="jp"><form class="form">{name("Culture week")}{WHEN_SCHED}{what()}{MORE_CLOSED}{bar()}</form></main>')

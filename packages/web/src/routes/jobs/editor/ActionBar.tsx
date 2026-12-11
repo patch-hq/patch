@@ -4,7 +4,6 @@ import { useUiStore } from '../../../stores/uiStore.js';
 
 interface Props {
   isNew: boolean;
-  dirty: boolean;
   saving: boolean;
   testing: boolean;
   onTest(): void;
@@ -12,7 +11,7 @@ interface Props {
 }
 
 /** Pinned to the bottom of the tab: the form scrolls, these do not. */
-export function ActionBar({ isNew, dirty, saving, testing, onTest, onDelete }: Props): JSX.Element {
+export function ActionBar({ isNew, saving, testing, onTest, onDelete }: Props): JSX.Element {
   const confirm = useUiStore((s) => s.confirm);
   return (
     <div className="je-bar">
@@ -35,7 +34,7 @@ export function ActionBar({ isNew, dirty, saving, testing, onTest, onDelete }: P
           disabled={testing}
           onClick={onTest}
         >
-          {dirty ? 'Test run' : 'Run now'}
+          Run now
         </button>
       ) : null}
       <span className="je-bar-gap" />
