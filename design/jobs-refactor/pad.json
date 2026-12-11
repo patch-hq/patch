@@ -1,0 +1,64 @@
+{
+ "screens": [
+  {
+   "id": "list",
+   "name": "Jobs list",
+   "path": "index.html"
+  },
+  {
+   "id": "list-menu",
+   "name": "Row menu",
+   "path": "list-menu.html"
+  },
+  {
+   "id": "runs",
+   "name": "Job runs (own tab)",
+   "path": "runs.html"
+  },
+  {
+   "id": "runs-beside",
+   "name": "Run's chat opens beside",
+   "path": "runs-beside.html"
+  },
+  {
+   "id": "editor",
+   "name": "Editor",
+   "path": "editor.html"
+  },
+  {
+   "id": "editor-more",
+   "name": "Editor, more options open",
+   "path": "editor-more.html"
+  },
+  {
+   "id": "editor-webhook",
+   "name": "Editor, webhook job",
+   "path": "editor-webhook.html"
+  },
+  {
+   "id": "editor-prompt",
+   "name": "Prompt editor (own tab)",
+   "path": "editor-prompt.html"
+  },
+  {
+   "id": "sequence",
+   "name": "Sequence",
+   "path": "sequence.html"
+  },
+  {
+   "id": "editor-step",
+   "name": "Editor, a sequence step",
+   "path": "editor-step.html"
+  },
+  {
+   "id": "now-list",
+   "name": "Today: list",
+   "path": "now-list.png"
+  },
+  {
+   "id": "now-editor",
+   "name": "Today: editor",
+   "path": "now-editor.png"
+  }
+ ]
+}

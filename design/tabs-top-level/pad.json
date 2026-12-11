@@ -1,0 +1,34 @@
+{
+ "screens": [
+  {
+   "id": "tabs",
+   "name": "Tabs at the top",
+   "path": "index.html"
+  },
+  {
+   "id": "split",
+   "name": "Split side by side",
+   "path": "split.html"
+  },
+  {
+   "id": "open-menu",
+   "name": "Right-click \u2192 Open to the side",
+   "path": "open-menu.html"
+  },
+  {
+   "id": "drag",
+   "name": "Dragging a tab",
+   "path": "drag.html"
+  },
+  {
+   "id": "browser",
+   "name": "New browser tab",
+   "path": "browser.html"
+  },
+  {
+   "id": "zen",
+   "name": "Zen",
+   "path": "zen.html"
+  }
+ ]
+}
