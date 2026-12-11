@@ -117,11 +117,8 @@ test('a newcomer’s app: Manager says what it is, and nothing empty or unexplai
   await expect(page.getByTestId('empty-chat-line')).toHaveText(
     'Ask about any of your chats, or have it message them for you.',
   );
-  // Snoozed is the one icon always drawn, even at 0; every other empty section is not.
-  await expect(page.getByTestId('snoozed-toggle')).toBeVisible();
-  for (const kind of ['hidden', 'archived', 'deleted', 'automations']) {
-    await expect(page.getByTestId(`${kind}-toggle`)).toHaveCount(0);
-  }
+  // Nothing active and nothing put away: no view menu to choose from.
+  await expect(page.getByTestId('sidebar-view-trigger')).toHaveCount(0);
   // The pill names the model the Manager starts on, never "Choose a model…".
   await expect(page.getByTestId('chat-model')).not.toContainText('Choose a model');
   await shot(page, '10-manager-newcomer');

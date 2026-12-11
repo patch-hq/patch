@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { chordLabel, ENTER_LABEL } from './support/keyboard.js';
+import { putAwayEntry } from './sidebarView';
 
 // spec/14 § Keyboard shortcuts — `⌘↵` commits the field being typed in; and
 // § Discoverability — a control with a shortcut names it in its tooltip.
@@ -85,7 +86,7 @@ test.describe('tooltips carry their shortcut', () => {
     // New chat is the one labelled button whose shortcut is tooltip-only — no
     // inline chord tag (spec/14 § Discoverability).
     await expect(page.getByTestId('new-chat-fab-chord')).toHaveCount(0);
-    await expect(page.getByTestId('archived-toggle')).toHaveAttribute(
+    await expect(await putAwayEntry(page, 'archived')).toHaveAttribute(
       'title',
       `Archived (${chordLabel('A', { shift: true })})`,
     );

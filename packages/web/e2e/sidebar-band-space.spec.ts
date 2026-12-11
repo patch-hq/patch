@@ -68,18 +68,14 @@ test('no seam in the sidebar chrome pays for two margins', async ({ page }) => {
 
 test('the band is taller than the chrome used to leave it', async ({ page }) => {
   await openReportedState(page);
+  // Short enough that the two drafts and four chats overflow the band.
+  await page.setViewportSize({ width: 1280, height: 560 });
   const band = await page.evaluate(() => {
     const el = document.querySelector('.sb-scroll') as HTMLElement;
     return { clientHeight: el.clientHeight, scrollHeight: el.scrollHeight };
   });
-  // the user's reported state — two drafts and four chats, short enough to
-  // overflow (`openReportedState`) — measured a 211px band against 329px of
-  // content at the original 800px window. The chrome's stacked margins were
-  // 10px of that deficit, and the band takes every pixel the chrome gives back
-  // (`flex: 1 1000 auto`, and the chrome is nowhere near its content height).
-  // The bottom nav has since grown to four rows (Pads, Jobs, Files, Settings),
-  // which takes the same state to a 180px band, and the grouping switch's row
-  // (35px) to 145px.
+  // The band takes every pixel the chrome gives back (`flex: 1 1000 auto`, and
+  // the chrome is nowhere near its content height).
   expect(band.clientHeight).toBeGreaterThanOrEqual(140);
   // The band still carries the overflow — nothing here moved it onto the aside.
   expect(band.scrollHeight).toBeGreaterThan(band.clientHeight);
@@ -88,28 +84,21 @@ test('the band is taller than the chrome used to leave it', async ({ page }) => 
 test('the sidebar still reads as separate controls, not one fused stack', async ({ page }) => {
   await openReportedState(page);
   const seams = await chromeSeams(page);
-  // Reclaiming the doubling must not run the controls together. Only three
-  // seams may draw no gap: the list header meeting the chat list, the chat
-  // list meeting the lifecycle group, and the lifecycle group meeting the
-  // bottom nav. Each is separated by a border, not space (the header ends in
-  // a divider, and the list runs to the next one on purpose).
+  // Reclaiming the doubling must not run the controls together. Only two
+  // seams may draw no gap: the list header meeting the chat list and the chat
+  // list meeting the bottom nav. Each is separated by a border, not space (the
+  // header ends in a divider, and the list runs to the next one on purpose).
   const fused = seams.filter((s) => s.gap === 0).map((s) => `${s.above} | ${s.below}`);
-  expect(fused).toEqual([
-    'sidebar-controls | sb-scroll',
-    'sb-scroll | sb-lifecycle',
-    'sb-lifecycle | sb-bottom',
-  ]);
+  expect(fused).toEqual(['sidebar-controls | sb-scroll', 'sb-scroll | sb-bottom']);
 });
 
-test('the chat list scrolls all the way to the divider above the lifecycle bar', async ({
-  page,
-}) => {
+test('the chat list scrolls all the way to the divider above the nav', async ({ page }) => {
   await openReportedState(page);
   // A margin between the two bands is a strip the list is clipped short of: rows
   // are sliced a gap above the divider and the scrollbar stops short of it.
   const seam = (await chromeSeams(page)).find(
-    (s) => s.above.includes('sb-scroll') && s.below.includes('sb-lifecycle'),
+    (s) => s.above.includes('sb-scroll') && s.below.includes('sb-bottom'),
   );
-  expect(seam, 'sb-scroll is directly above sb-lifecycle').toBeDefined();
+  expect(seam, 'sb-scroll is directly above sb-bottom').toBeDefined();
   expect(seam?.gap).toBe(0);
 });

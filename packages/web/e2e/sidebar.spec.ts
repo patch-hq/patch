@@ -159,75 +159,84 @@ test.describe('sidebar', () => {
     await expect(page.getByTestId('chat-row-chat_bus')).toBeVisible();
   });
 
-  test('the cold-storage icon row is pinned to the BOTTOM of the sidebar, above the nav', async ({
+  test('the nav is one row pinned to the BOTTOM of the sidebar, Settings at the far right', async ({
     page,
   }) => {
-    // Give the sidebar plenty of vertical slack so, if the row were in normal
-    // flow, it would float up in the middle rather than sit at the bottom.
+    // Plenty of vertical slack, so a nav in normal flow would float up the middle.
     await page.setViewportSize({ width: 1280, height: 1000 });
     await page.goto(HARNESS);
 
-    const sidebar = page.getByTestId('sidebar');
-    const archivedToggle = page.getByTestId('archived-toggle');
-    const deletedToggle = page.getByTestId('deleted-toggle');
-    const automationsToggle = page.getByTestId('automations-toggle');
-    const bottomNav = page.getByTestId('bottom-nav');
+    const sbBox = (await page.getByTestId('sidebar').boundingBox())!;
+    const navBox = (await page.getByTestId('bottom-nav').boundingBox())!;
+    expect(navBox.y + navBox.height).toBeGreaterThan(sbBox.y + sbBox.height - 24);
 
-    await expect(archivedToggle).toBeVisible();
-    await expect(deletedToggle).toBeVisible();
-    await expect(automationsToggle).toBeVisible();
-
-    const sbBox = (await sidebar.boundingBox())!;
-    const archBox = (await archivedToggle.boundingBox())!;
-    const delBox = (await deletedToggle.boundingBox())!;
-    const autoBox = (await automationsToggle.boundingBox())!;
-    const navBox = (await bottomNav.boundingBox())!;
-
-    // The icon row sits directly above the bottom nav — the free space is
-    // ABOVE the row, not between it and the nav.
-    const gapBelow = navBox.y - (archBox.y + archBox.height);
-    expect(gapBelow).toBeLessThan(24);
-
-    // And the row is pushed down into the lower portion of the sidebar rather
-    // than following the folders in the middle.
-    expect(archBox.y).toBeGreaterThan(sbBox.y + sbBox.height * 0.5);
-
-    // Archived, Deleted and Automations are ONE row now (spec/14 § Sidebar
-    // item 6 — "single icon buttons on bottom row"), not a vertical stack:
-    // they share a vertical centre, left-to-right in the documented order,
-    // all above the nav.
-    expect(Math.abs(archBox.y - delBox.y)).toBeLessThan(1);
-    expect(Math.abs(delBox.y - autoBox.y)).toBeLessThan(1);
-    expect(archBox.x).toBeLessThan(delBox.x);
-    expect(delBox.x).toBeLessThan(autoBox.x);
-    expect(autoBox.y).toBeLessThan(navBox.y);
+    const ids = ['waiting', 'pads', 'jobs', 'settings'];
+    const boxes = await Promise.all(
+      ids.map(async (id) => (await page.getByTestId(`nav-${id}`).boundingBox())!),
+    );
+    // One row, left to right in that order, Settings last.
+    const centre = (b: { y: number; height: number }): number => b.y + b.height / 2;
+    for (const b of boxes) expect(Math.abs(centre(b) - centre(boxes[0]!))).toBeLessThan(1);
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.x).toBeGreaterThan(boxes[i - 1]!.x);
+    const gear = boxes[boxes.length - 1]!;
+    expect(gear.x + gear.width).toBeGreaterThan(navBox.x + navBox.width - 24);
+    await expect(page.getByTestId('nav-settings')).toHaveAttribute('aria-label', 'Settings');
   });
 
-  test('the cold-storage row is separated from the chat list by a visible divider', async ({
-    page,
-  }) => {
-    // App Updates: "clear divider between open list and the main chats" — a
-    // hairline the user can see, not merely the space that already sat there.
+  test('nav labels show in full or not at all, at every sidebar width', async ({ page }) => {
+    await page.goto(HARNESS);
+    await page.evaluate(() => {
+      const prefs = (
+        window as unknown as {
+          __preferencesStore: { setState(s: object): void; getState(): { preferences: object } };
+        }
+      ).__preferencesStore;
+      prefs.setState({
+        preferences: {
+          ...prefs.getState().preferences,
+          experimentalFiles: true,
+          experimentalInbox: true,
+          experimentalTriage: true,
+        },
+      });
+    });
+    const sidebar = page.getByTestId('sidebar');
+    const tabs = page.getByTestId('nav-tabs');
+    for (const width of [200, 220, 280, 340, 420, 600]) {
+      await sidebar.evaluate((el, w) => ((el as HTMLElement).style.width = `${w}px`), width);
+      const state = await tabs.evaluate((el) => ({
+        overflow: el.scrollWidth - el.clientWidth,
+        labels: Array.from(el.querySelectorAll('.nav-row span')).map((l) => ({
+          shown: getComputedStyle(l).display !== 'none',
+          clipped: l.scrollWidth > l.clientWidth,
+        })),
+      }));
+      expect(state.overflow, `width ${width}`).toBeLessThanOrEqual(0);
+      const shown = state.labels.filter((l) => l.shown).length;
+      expect([0, state.labels.length], `width ${width}`).toContain(shown);
+      expect(
+        state.labels.some((l) => l.clipped),
+        `width ${width}`,
+      ).toBe(false);
+    }
+  });
+
+  test('the nav is separated from the chat list by a visible divider', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1000 });
     await page.goto(HARNESS);
 
-    const lifecycle = page.getByTestId('sb-lifecycle');
-    const scroller = page.getByTestId('sb-scroll');
-    const archived = page.getByTestId('archived-toggle');
-    await expect(archived).toBeVisible();
-
-    const border = await lifecycle.evaluate((el) => {
+    const nav = page.getByTestId('bottom-nav');
+    await expect(nav).toBeVisible();
+    const border = await nav.evaluate((el) => {
       const s = getComputedStyle(el);
       return { width: parseFloat(s.borderTopWidth), style: s.borderTopStyle };
     });
     expect(border.width).toBeGreaterThan(0);
     expect(border.style).not.toBe('none');
 
-    // The divider sits between the scrolling chat list and the icon row, not
-    // buried somewhere inside either of them.
-    const scBox = (await scroller.boundingBox())!;
-    const lcBox = (await lifecycle.boundingBox())!;
-    expect(lcBox.y).toBeGreaterThanOrEqual(scBox.y + scBox.height - 1);
+    const scBox = (await page.getByTestId('sb-scroll').boundingBox())!;
+    const navBox = (await nav.boundingBox())!;
+    expect(navBox.y).toBeGreaterThanOrEqual(scBox.y + scBox.height - 1);
   });
 
   test('+ New chat sits at the TOP of the sidebar, under the brand row and above everything else', async ({
@@ -270,11 +279,9 @@ test.describe('sidebar', () => {
     await expect(page.getByTestId('new-chat-setup')).toBeVisible();
   });
 
-  test('chrome (brand, Archived/Deleted, nav, + New chat) is FIXED; only the chat list scrolls', async ({
-    page,
-  }) => {
+  test('chrome (brand, nav, + New chat) is FIXED; only the chat list scrolls', async ({ page }) => {
     // A short viewport guarantees the chat list overflows. Previously the whole
-    // `aside` scrolled, so the Archived/Deleted controls and the + New chat
+    // `aside` scrolled, so the nav and the + New chat
     // button scrolled off the bottom and had to be hunted for (spec/14 § Sidebar
     // → Scroll regions).
     await page.setViewportSize({ width: 1280, height: 600 });
@@ -283,7 +290,6 @@ test.describe('sidebar', () => {
     const sidebar = page.getByTestId('sidebar');
     const scroller = page.getByTestId('sb-scroll');
     const brand = sidebar.locator('.sb-brand');
-    const archivedToggle = page.getByTestId('archived-toggle');
     const bottomNav = page.getByTestId('bottom-nav');
     const fab = page.getByTestId('new-chat-fab');
 
@@ -305,7 +311,7 @@ test.describe('sidebar', () => {
 
     // Every piece of chrome is fully inside the sidebar's visible box.
     const sbBox = (await sidebar.boundingBox())!;
-    for (const el of [brand, archivedToggle, bottomNav, fab]) {
+    for (const el of [brand, bottomNav, fab]) {
       const box = (await el.boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(sbBox.y - 1);
       expect(box.y + box.height).toBeLessThanOrEqual(sbBox.y + sbBox.height + 1);
@@ -314,7 +320,6 @@ test.describe('sidebar', () => {
     // Scrolling the chat list to the bottom moves the chats but NOTHING else.
     const before = {
       brand: (await brand.boundingBox())!.y,
-      archived: (await archivedToggle.boundingBox())!.y,
       nav: (await bottomNav.boundingBox())!.y,
       fab: (await fab.boundingBox())!.y,
     };
@@ -323,7 +328,6 @@ test.describe('sidebar', () => {
     });
     await expect.poll(async () => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     expect((await brand.boundingBox())!.y).toBeCloseTo(before.brand, 0);
-    expect((await archivedToggle.boundingBox())!.y).toBeCloseTo(before.archived, 0);
     expect((await bottomNav.boundingBox())!.y).toBeCloseTo(before.nav, 0);
     expect((await fab.boundingBox())!.y).toBeCloseTo(before.fab, 0);
   });
@@ -351,20 +355,14 @@ test.describe('sidebar', () => {
     }, count);
   }
 
-  test('a long chat list scrolls within the window height — it never squeezes or clips Archived/Deleted', async ({
+  test('a long chat list scrolls within the window height — it never squeezes or clips the nav', async ({
     page,
   }) => {
-    // The regression: `.sb-lifecycle` was allowed to SHRINK, so once the chat
-    // list overflowed the flexbox compressed the lifecycle group to a few
-    // pixels and both toggles were clipped out of view — the user could no
-    // longer reach Archived or Deleted at all (spec/14 § Sidebar → Scroll
-    // regions: the chat list is the only band that yields).
+    // The chat list is the only band that yields (spec/14 § Sidebar → Scroll regions).
     await page.goto(HARNESS);
     await seedManyChats(page, 60);
 
-    const lifecycle = page.getByTestId('sb-lifecycle');
-    const archivedToggle = page.getByTestId('archived-toggle');
-    const deletedToggle = page.getByTestId('deleted-toggle');
+    const nav = page.getByTestId('bottom-nav');
     const fab = page.getByTestId('new-chat-fab');
     const scroller = page.getByTestId('sb-scroll');
     const sidebar = page.getByTestId('sidebar');
@@ -374,36 +372,22 @@ test.describe('sidebar', () => {
       .poll(async () => scroller.evaluate((el) => el.scrollHeight - el.clientHeight))
       .toBeGreaterThan(0);
 
-    // Collapsed, the lifecycle group hides NOTHING inside itself.
-    const lcMetrics = await lifecycle.evaluate((el) => ({
+    // The nav hides nothing inside itself, and sits inside the sidebar with + New chat.
+    const navMetrics = await nav.evaluate((el) => ({
       scrollHeight: el.scrollHeight,
       clientHeight: el.clientHeight,
     }));
-    expect(lcMetrics.scrollHeight).toBeLessThanOrEqual(lcMetrics.clientHeight + 1);
-
-    // Both toggles sit fully inside the group's visible box…
-    const lcBox = (await lifecycle.boundingBox())!;
-    for (const el of [archivedToggle, deletedToggle]) {
-      const box = (await el.boundingBox())!;
-      expect(box.y).toBeGreaterThanOrEqual(lcBox.y - 1);
-      expect(box.y + box.height).toBeLessThanOrEqual(lcBox.y + lcBox.height + 1);
-    }
-
-    // …and inside the sidebar, along with + New chat.
+    expect(navMetrics.scrollHeight).toBeLessThanOrEqual(navMetrics.clientHeight + 1);
     const sbBox = (await sidebar.boundingBox())!;
-    for (const el of [archivedToggle, deletedToggle, fab]) {
+    for (const el of [nav, fab]) {
       const box = (await el.boundingBox())!;
       expect(box.y + box.height).toBeLessThanOrEqual(sbBox.y + sbBox.height + 1);
     }
 
-    // The controls are genuinely reachable, not merely positioned. Playwright's
-    // actionability check before the click is what proves that — it refuses a
-    // control that is covered, off-screen or not hit-testable. The timeout is
-    // only how long we wait for it to become actionable, NOT part of the claim:
-    // at 2s this failed on a loaded box (four workers sharing it) and reported a
-    // clipped-sidebar regression that wasn't there.
-    await deletedToggle.click({ timeout: 10_000 });
-    await expect(page.getByTestId('lifecycle-route-deleted')).toBeVisible();
+    // Reachable, not merely positioned: Playwright refuses to click a covered or
+    // off-screen control. The timeout only bounds how long a loaded box may take.
+    await page.getByTestId('nav-waiting').click({ timeout: 10_000 });
+    await expect(page.getByTestId('waiting-route')).toBeVisible();
   });
 
   test('Drafts section lists drafts with text and switching a draft restores its composer text', async ({
