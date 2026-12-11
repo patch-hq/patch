@@ -183,7 +183,6 @@ export function buildHostsArea(
     logger: log.child({ component: 'host-control-routes' }),
     registry,
     hostLink,
-    claudeSettings: (hostId) => hub.claudeSettingsFor(hostId),
     offeredComponents: (hostId) => hub.offeredComponents(hostId),
   });
   // Relays the `host.update` frame a surface's "Update now" sends; the host installs the newest published build.

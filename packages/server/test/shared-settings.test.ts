@@ -386,13 +386,56 @@ describe('SharedSettingsService', () => {
     expect(make().current().jobAutonomyPrompt).toBe(text);
   });
 
-  it('always sends claudeSettings to surfaces, including from a settings file written before it existed', () => {
+  it('gains the shared tools and Claude Code settings from a settings file written before they existed', () => {
     writeFileSync(join(dir, 'settings.json'), JSON.stringify({ sweepEnabled: false }));
-    const fresh = make();
-    expect(fresh.changedEvent().settings.claudeSettings).toEqual(
-      DEFAULT_SHARED_SETTINGS.claudeSettings,
-    );
-    expect(SettingsChangedEvent.safeParse(fresh.changedEvent()).success).toBe(true);
+    const settings = make().changedEvent().settings;
+    expect(settings.harnessMcpServers).toEqual([]);
+    expect(settings.claudeSettingsJson).toBe('');
+    expect(settings.patchMcpEnabled).toBe(true);
+    expect(SettingsChangedEvent.safeParse(make().changedEvent()).success).toBe(true);
+  });
+
+  it('refuses Claude Code settings text that is not a JSON object, and keeps what it had', () => {
+    service.update({ claudeSettingsJson: '{"model":"opus"}' });
+    for (const bad of ['{"model":', '[1]', '"x"']) {
+      expect(() => service.update({ claudeSettingsJson: bad })).toThrow(/JSON object/);
+    }
+    expect(service.current().claudeSettingsJson).toBe('{"model":"opus"}');
+    expect(() => service.update({ claudeSettingsJson: '' })).not.toThrow();
+  });
+
+  it('takes a host’s own tools and Claude Code keys once, the account’s own winning, and tells every host', () => {
+    online = ['d1', 'd2'];
+    service.update({ claudeSettingsJson: '{"model":"opus"}' });
+    sent = [];
+    const server = {
+      name: 'a',
+      command: 'x',
+      args: [],
+      env: {},
+      enabled: true,
+      voice: false,
+      voiceOff: [],
+    };
+    const handoff = (hostId: string, command: string, settings: string): WireEvent =>
+      ({
+        type: 'host.handoff',
+        hostId,
+        harnessMcpServers: [{ ...server, command }],
+        claudeSettingsJson: settings,
+      }) as WireEvent;
+    service.handleHostEvent(handoff('d1', 'x', '{"model":"sonnet","theme":"dark"}'));
+    service.handleHostEvent(handoff('d2', 'y', '{"theme":"light","env":{}}'));
+    const now = service.current();
+    expect(now.harnessMcpServers.map((s) => [s.name, s.enabled])).toEqual([
+      ['a', true],
+      ['a-mac', false],
+    ]);
+    expect(JSON.parse(now.claudeSettingsJson)).toEqual({ model: 'opus', theme: 'dark', env: {} });
+    expect(snapshots('d2').length).toBeGreaterThan(0);
+    sent = [];
+    service.handleHostEvent(handoff('d1', 'x', '{"theme":"dark"}'));
+    expect(snapshots()).toEqual([]);
   });
 
   it('refuses to start on a settings file with a key that is present and wrong', () => {
@@ -760,7 +803,7 @@ describe('SharedSettingsService', () => {
     ]);
   });
 
-  it('drops the retired shared claudeSettings from an old settings file, and never sends it to hosts', () => {
+  it('drops the retired claudeSettings shape from an old settings file', () => {
     writeFileSync(
       join(dir, 'settings.json'),
       JSON.stringify({
