@@ -19,21 +19,30 @@ import { useVoiceStore } from '../src/stores/voiceStore';
 import { useMicLevelStore } from '../src/stores/micLevelStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { useChatStore } from '../src/stores/chatStore';
+import { useSettingsStore } from '../src/stores/settingsStore';
 
-const { endVoiceCallSpy, retrySpy, setCallMutedSpy, pauseSpy, resumeSpy, speakerSpy } = vi.hoisted(
-  () => ({
-    endVoiceCallSpy: vi.fn().mockResolvedValue(undefined),
-    retrySpy: vi.fn().mockResolvedValue(undefined),
-    setCallMutedSpy: vi.fn(),
-    pauseSpy: vi.fn(),
-    resumeSpy: vi.fn(),
-    speakerSpy: vi.fn(),
-  }),
-);
+const {
+  endVoiceCallSpy,
+  retrySpy,
+  setCallMutedSpy,
+  setCallModeSpy,
+  pauseSpy,
+  resumeSpy,
+  speakerSpy,
+} = vi.hoisted(() => ({
+  setCallModeSpy: vi.fn(),
+  endVoiceCallSpy: vi.fn().mockResolvedValue(undefined),
+  retrySpy: vi.fn().mockResolvedValue(undefined),
+  setCallMutedSpy: vi.fn(),
+  pauseSpy: vi.fn(),
+  resumeSpy: vi.fn(),
+  speakerSpy: vi.fn(),
+}));
 vi.mock('../src/lib/voiceCall', () => ({
   endVoiceCall: endVoiceCallSpy,
   retryVoiceCall: retrySpy,
   setCallMuted: setCallMutedSpy,
+  setCallMode: setCallModeSpy,
   pauseVoiceCall: pauseSpy,
   resumeVoiceCall: resumeSpy,
   toggleCallSpeaker: speakerSpy,
@@ -332,5 +341,36 @@ describe('CallStrip', () => {
     actSync(() => useVoiceStore.getState().setCallVideo({ facing: 'front' }));
     expect(queryHost(r.root, byTestId('call-camera-toggle'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('call-camera-flip'))).not.toBeNull();
+  });
+
+  describe('hands-free button', () => {
+    afterEach(() => useSettingsStore.setState({ data: null }));
+    const experimental = (on: boolean): void =>
+      useSettingsStore.setState((st) => ({
+        data: { ...st.data, preferences: { experimentalCalls: on } } as never,
+      }));
+
+    it('is offered only with the experimental Voice calls switch on', () => {
+      call();
+      experimental(false);
+      const r = renderRN(<CallStrip />);
+      expect(queryHost(r.root, byTestId('call-hands-free'))).toBeNull();
+      actSync(() => experimental(true));
+      expect(queryHost(r.root, byTestId('call-hands-free'))).not.toBeNull();
+    });
+
+    it('flips the open call between call and hands-free, lit while hands-free', () => {
+      experimental(true);
+      call();
+      const r = renderRN(<CallStrip />);
+      const button = () => findHost(r.root, byTestId('call-hands-free'));
+      expect(button().props.accessibilityState).toMatchObject({ selected: false });
+      actSync(() => button().props.onPress());
+      expect(setCallModeSpy).toHaveBeenLastCalledWith('hands-free');
+      actSync(() => useVoiceStore.setState({ callMode: 'hands-free' }));
+      expect(button().props.accessibilityState).toMatchObject({ selected: true });
+      actSync(() => button().props.onPress());
+      expect(setCallModeSpy).toHaveBeenLastCalledWith('call');
+    });
   });
 });

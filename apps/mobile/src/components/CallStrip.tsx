@@ -1,7 +1,10 @@
 // Call strip (spec/15 § Voice states — Voice call). While a call runs, one
 // strip is pinned to the top of EVERY screen:
 //
-//   [status] Chat title  1:23   [mute] [speaker] [camera] [pause] [end]
+//   [status] Chat title  1:23   [mute] [speaker] [hands-free] [camera] [pause] [end]
+//
+// Hands-free (experimental Voice calls switch) flips the open call between its
+// two modes; the chat's ⋯ menu only starts a call.
 //
 // The status icon says what the line is doing and the tint says whether it is
 // up; the chat title returns to the call's chat. Tapping the timer shows the
@@ -12,6 +15,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
+  Hand,
   Mic,
   MicOff,
   Pause,
@@ -40,9 +44,11 @@ import {
   pauseVoiceCall,
   resumeVoiceCall,
   retryVoiceCall,
+  setCallMode,
   setCallMuted,
   toggleCallSpeaker,
 } from '../lib/voiceCall';
+import { useExperimental } from '../stores/settingsStore';
 import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
 import { callChatName, formatElapsed } from '../lib/callStatus';
 import { useCurrentRoute } from '../lib/currentRoute';
@@ -123,6 +129,7 @@ export function CallStrip(): React.ReactElement | null {
   const video = useVoiceStore((s) => s.callVideo);
   const warning = useVoiceStore((s) => s.callCostWarning);
   const row = useChatStore((s) => (session ? s.chats[session.chatId] : undefined));
+  const experimental = useExperimental('experimentalCalls');
   const [detailOpen, setDetailOpen] = React.useState(false);
   const now = useNow(session !== null && connectedAt !== null);
 
@@ -260,6 +267,15 @@ export function CallStrip(): React.ReactElement | null {
                   icon={Volume2}
                   look={route === 'speaker' ? 'on' : 'plain'}
                   onPress={toggleCallSpeaker}
+                />
+              ) : null}
+              {experimental ? (
+                <Round
+                  testID="call-hands-free"
+                  label={mode === 'hands-free' ? 'Hands-free off' : 'Hands-free on'}
+                  icon={Hand}
+                  look={mode === 'hands-free' ? 'on' : 'plain'}
+                  onPress={() => setCallMode(mode === 'hands-free' ? 'call' : 'hands-free')}
                 />
               ) : null}
               {camera ? (
