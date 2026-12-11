@@ -16,7 +16,7 @@
 
 import React from 'react';
 import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
+import { useRouter } from 'expo-router';
 import {
   AlarmClock,
   AlarmClockOff,
@@ -50,18 +50,12 @@ import {
 
 interface Props {
   row: ChatRowT;
-  /** Search results (spec/03 § Chat search): the route to open — at the matched message. */
-  to?: Href;
-  /** Search results: the matched snippet, drawn as a line under the title. */
-  matchLine?: React.ReactElement | null;
   /** Where the row sits in its card; a row on its own by default. */
   position?: CardPos;
   /** The project, named on the second line ahead of the preview (rows drawn outside their project's card). */
   project?: string;
   /** The right-hand time: the user's last activity by default; '' draws none. */
   trailing?: string;
-  /** Search results: called when the row opens its chat, to clear the search. */
-  onOpened?: () => void;
   /** A lifecycle screen's selection: a tick replaces the badge, a tap toggles it and the swipe is off. */
   selection?: { checked: boolean; onToggle: () => void };
   /** What a long press does instead of opening the row's sheet. */
@@ -258,12 +252,9 @@ export const ChatRowItem = React.memo(function ChatRowItem({
 
 function ChatRowView({
   row,
-  to,
-  matchLine,
   position = 'only',
   project,
   trailing = compactTime(row.lastUserActivity),
-  onOpened,
   selection,
   onLongPress,
 }: Props): React.ReactElement {
@@ -367,8 +358,7 @@ function ChatRowView({
         <Pressable
           onPress={() => {
             if (selection) return selection.onToggle();
-            onOpened?.();
-            router.push(to ?? `/chats/${row.chatId}`);
+            router.push(`/chats/${row.chatId}`);
           }}
           onLongPress={selection ? undefined : (onLongPress ?? (() => showChatLongPressSheet(row)))}
           delayLongPress={350}
@@ -490,7 +480,6 @@ function ChatRowView({
                 {detail}
               </Text>
             ) : null}
-            {matchLine ?? null}
           </View>
         </Pressable>
 
