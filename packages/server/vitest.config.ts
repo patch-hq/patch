@@ -1,12 +1,6 @@
-import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  resolve: {
-    alias: {
-      'node:sqlite': fileURLToPath(new URL('../../scripts/vitest/node-sqlite.ts', import.meta.url)),
-    },
-  },
   test: {
     globalSetup: ['../../scripts/vitest/tmp-global-setup.ts'],
     include: ['test/**/*.test.ts'],

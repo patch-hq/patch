@@ -8,13 +8,16 @@
 // damaged file) is deleted and rebuilt from the record, loudly.
 
 import { closeSync, existsSync, fstatSync, openSync, readSync, rmSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import type { ChatSearchIndexing, WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import { messageOf, seqOf, SEQ_LIMIT, type RecordMessage } from './record-message.js';
 
 /** Bumped whenever the schema or what is indexed changes; an older index is rebuilt. */
 const INDEX_VERSION = 1;
+// Vite 5 does not know `node:sqlite` is built in and strips the prefix, so any
+// test that loads this file would fail to resolve a static import.
+const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
+type DatabaseSync = InstanceType<typeof DatabaseSync>;
 /** Trigrams cannot match a fragment shorter than this. */
 export const MIN_MESSAGE_TERM = 3;
 /** Messages indexed per turn of the event loop during catch-up, so a huge chat never holds it. */
