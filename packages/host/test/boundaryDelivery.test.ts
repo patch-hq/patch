@@ -182,7 +182,7 @@ describe('delivery at a tool boundary (spec/04)', () => {
 
   it('labels an automatic message as automatic, not as the user', async () => {
     const b = boundaryBackend();
-    const { daemon, folder } = setup(b.backend);
+    const { daemon, events, folder } = setup(b.backend);
     const chatId = await daemon.spawner.spawn({ folder });
 
     void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
@@ -199,6 +199,11 @@ describe('delivery at a tool boundary (spec/04)', () => {
 
     expect(b.boundaryText[0]).toContain('automatic message');
     expect(b.boundaryText[0]).not.toContain('The user sent');
+    // Recorded as automatic too, so the transcript does not draw it as the user's bubble.
+    const recorded = events.find(
+      (e) => e.type === 'chat.message' && (e as { localId?: string }).localId === 'L2',
+    );
+    expect(recorded).toMatchObject({ midTurn: true, origin: 'machine' });
   });
 });
 

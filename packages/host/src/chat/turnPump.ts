@@ -309,6 +309,7 @@ export class TurnPump {
           createdAt: this.host.now(),
           localId,
           midTurn: true,
+          ...(req.origin === 'machine' ? { origin: 'machine' as const } : {}),
         },
       ]);
       this.host.chatEvents.emit(hydrated as ChatMessageEvent);

@@ -280,7 +280,7 @@ The relative time and the row's action icons share ONE top-right slot on the row
 
 The row tools are hidden until row hover for regular chats, and always visible for the Manager row — there the tools own the slot outright, so the time is not drawn under them. A deleted row is the one exception to the overlay: it has no tools, so it keeps its time and shows a hover-revealed Restore next to it.
 
-A row whose chat is on screen is highlighted. Clicking a row opens its chat (§ Opening things); right-click offers the same four choices as everything else openable, and a row can be dragged onto a tab row or a group edge like a tab.
+One row is highlighted: the chat the focused tab belongs to, the Manager included. A chat showing in another group is not, so the highlight always names the one place you are working. Clicking a row opens its chat (§ Opening things); right-click offers the same four choices as everything else openable, and a row can be dragged onto a tab row or a group edge like a tab.
 
 Archiving a chat with an open goal (§ Goal row) asks first, in the app's own confirm — `Archive with an open goal?`, "Archiving stops the goal and its watches." — on the row's chip, the header, the menu, a folder's archive buttons and a selection alike (the project and selection confirms carry the sentence). Archiving from a row's archive chip takes effect at once: the row leaves its slot immediately and is listed under Archived. There is no held row and no Undo chip; restoring is done from Archived.
 
