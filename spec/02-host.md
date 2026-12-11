@@ -1077,24 +1077,33 @@ Patch installation or the maintainer's devices.
 ## Claude Code settings
 
 The host runs Claude Code against the user's own configuration (§ Runtime and
-installation), and two parts of it are visible and editable from Settings:
+installation), and two parts of it belong to the account, not to one host:
 
-- `settings.json` in the `~/.claude` the agent backend reads — permissions,
-  hooks, model, statusLine, output style, env and the rest. It is that
-  host's own file, not a shared setting: it is edited on one chosen host
-  and nothing copies it to another, so hook paths and the like can differ
-  between hosts without any override. Settings shows the text as the host
-  holds it and Save sends the whole text to that host (`host.claude_settings_set`),
-  which replaces the file. Text that is not a JSON object is refused, naming
-  why, and the file is left as it was. A change made on the host itself
-  (Claude Code, an editor) is simply the file; there is no drift to resolve.
-- Memory entries: Claude Code's own persistent-memory files, one per topic,
-  under each project's `~/.claude/projects/<project>/memory/` alongside its
-  `MEMORY.md` index. These stay on the host that wrote them, since they are
-  stored under that host's project paths. Each entry is listed with its
-  name, description and type (parsed from its frontmatter) and can be deleted.
-  Deleting one also drops its line from that project's `MEMORY.md` index where
-  present.
+- `settings.json`. The account holds one text (`claudeSettingsJson`, a shared
+  setting, edited in Settings → Provider settings; text that is not a JSON
+  object is refused by the server). Each host lays its top-level keys over
+  its own `~/.claude/settings.json` when a snapshot arrives. It records which
+  keys it has laid down (`claudeSettingsManagedKeys` in `host.json`), removes
+  one that has left the shared text, and never touches a key the shared text
+  has not named, so a host's own keys survive.
+- Memory entries: Claude Code's persistent-memory files, one per topic, under
+  each project's `~/.claude/projects/<project>/memory/` with a `MEMORY.md`
+  index. The server holds the account's memories (`memories.jsonl`, append-only,
+  deletions kept as tombstones, a sequence cursor) and every host mirrors them.
+  A memory belongs to a project (the normalised git origin of the folder,
+  else the folder name) or, for `user` and `feedback` types, to the account.
+  A host keeps a manifest (`memory-manifest.json`: cursor, folders, and each
+  file's id, revision and hash). It enrols a folder at connect and on a chat's
+  first turn, sends only files whose hash changed (`host.memory_up`), asks for
+  what is new since its cursor (`host.memory_sync`) and writes what arrives
+  (`memory.changes`), updating each folder's `MEMORY.md` once per batch. The
+  last write to reach the server wins; a new file whose name collides is kept
+  as `name-2.md`. Nothing polls: sync runs on connect, after a turn, and when
+  the server announces a change.
+- A host that predates sharing hands over its own MCP list and `settings.json`
+  once (`host.handoff`). The server adds what the account lacks; where the
+  account already has a server of that name, the account wins and the host's
+  differing recipe is kept as `name-<host>`, disabled.
 
 A provider setting the user has chosen in Settings → Providers (`10-auth.md` § Settings) is written into `settings.json` by the host, keeping every other key. Settings never changes a key the user has not chosen.
 
