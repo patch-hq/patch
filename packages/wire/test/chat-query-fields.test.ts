@@ -103,6 +103,12 @@ describe('groupKey', () => {
     expect(groupKey({ ...row, name: null }, 'name')).toBeNull();
     expect(groupKey({ ...row, archivedAt: undefined }, 'archivedAt')).toBeNull();
   });
+  it('heads a missing value by what it means for the sort, never "No value"', () => {
+    expect(groupLabel(null, 'archivedAt', NOW)).toBe('Earlier');
+    expect(groupLabel(null, 'created', NOW)).toBe('Earlier');
+    expect(groupLabel(null, 'name', NOW)).toBe('Unnamed');
+    expect(groupLabel(null, 'snoozedUntil', NOW)).toBe('Unknown');
+  });
   it('groups a snooze by when it wakes, an until-done one apart', () => {
     const at = (day: number, hour: number): number => new Date(2026, 11, day, hour).getTime();
     const key = (snoozedUntil: number | null): string | null =>

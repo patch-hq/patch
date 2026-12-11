@@ -93,15 +93,18 @@ interface RankPart {
 
 const part = (value: RankPart['value'], dir: RankPart['dir']): RankPart => ({ value, dir });
 
+/** Where chats with no value for the primary sort fall, and what orders them: most recent activity first. */
+const lastActivity = part((c) => c.lastUserActivity, 'desc');
+
 const updated = (dir: RankPart['dir']): RankPart => part((c) => c.lastUpdated, dir);
 
 /** The parts a sort key orders by, before the pinned grouping and the chat id that make it total. */
 function primaryParts(by: ChatSort['by'], dir: RankPart['dir']): RankPart[] {
   switch (by) {
     case 'archivedAt':
-      return [part((c) => c.archivedAt ?? null, dir)];
+      return [part((c) => c.archivedAt ?? null, dir), lastActivity];
     case 'deletedAt':
-      return [part((c) => c.deletedAt ?? null, dir)];
+      return [part((c) => c.deletedAt ?? null, dir), lastActivity];
     case 'snoozedUntil':
       return [
         part(
@@ -115,7 +118,7 @@ function primaryParts(by: ChatSort['by'], dir: RankPart['dir']): RankPart[] {
     case 'lastActivity':
       return [part((c) => c.lastUserActivity, dir)];
     case 'created':
-      return [part((c) => c.createdAt ?? null, dir)];
+      return [part((c) => c.createdAt ?? null, dir), lastActivity];
     case 'name':
       return [part((c) => c.name?.toLowerCase() ?? null, dir)];
     case 'messages':

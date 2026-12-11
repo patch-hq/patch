@@ -383,9 +383,18 @@ export function groupKey(
   }
 }
 
+/** What a row with no value for the sort is headed: unrecorded dates predate recording. */
+const NULL_GROUP_LABEL: Record<GroupRule, string> = {
+  month: 'Earlier',
+  letter: 'Unnamed',
+  wake: 'Unknown',
+  project: 'Unknown',
+  none: 'Unknown',
+};
+
 /** The heading for a group key; the current year is left off a month. */
 export function groupLabel(key: string | null, by: ChatSortKey, now: number): string {
-  if (key === null) return 'No value';
+  if (key === null) return NULL_GROUP_LABEL[by === 'relevance' ? 'none' : SORT_FIELDS[by].group];
   if (by !== 'relevance' && SORT_FIELDS[by].group === 'project') {
     return key.split('/').filter(Boolean).pop() ?? key;
   }

@@ -97,6 +97,7 @@ export const ChatRowView = memo(function ChatRowView({
   pinned,
   special,
   archived,
+  archivedAt,
   deleted,
   snoozed,
   hidden,
@@ -119,6 +120,8 @@ export const ChatRowView = memo(function ChatRowView({
   special?: boolean;
   /** Expanded archived rows are NOT greyed (spec/14 ## Greying rules). */
   archived?: boolean;
+  /** When the server saw it archived; absent for a chat archived before that was recorded. */
+  archivedAt?: number;
   /** Rows in the Deleted section — show a Restore action instead of archive. */
   deleted?: boolean;
   /** Rows in the Snoozed section — show the wake time + an Unsnooze control. */
@@ -752,9 +755,7 @@ export const ChatRowView = memo(function ChatRowView({
                 aria-label="pinned"
               />
             ) : null}
-            <span className="when-time mono">
-              {archived ? formatArchivedAt(row.lastUpdated) : formatWhen(row.lastUpdated)}
-            </span>
+            <span className="when-time mono">{whenLabel(row, archivedAt)}</span>
           </span>
         ) : null}
         {deleted || snoozed || hidden ? null : (
@@ -929,14 +930,17 @@ export const ChatRowView = memo(function ChatRowView({
   );
 });
 
-/** Compact relative time for sidebar rows (e.g. `2m`, `3h`, `5d`). */
-// An archived row's `lastUpdated` is frozen at archive time, so a bare "3d"
-// would read as the chat's age. Say what it is, with the absolute time.
-function formatArchivedAt(ms: number): string {
-  if (!ms) return '';
-  return `Archived ${formatDateTime(ms)}`;
+/**
+ * The date a row shows, named for the field it comes from: "Archived" only
+ * with an archive date, otherwise the last activity like any other row.
+ */
+export function whenLabel(row: ChatRow, archivedAt?: number): string {
+  return archivedAt === undefined
+    ? formatWhen(row.lastUpdated)
+    : `Archived ${formatDateTime(archivedAt)}`;
 }
 
+/** Compact relative time for sidebar rows (e.g. `2m`, `3h`, `5d`). */
 function formatWhen(ms: number): string {
   if (!ms) return '';
   const delta = Date.now() - ms;
