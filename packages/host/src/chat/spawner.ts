@@ -7,9 +7,20 @@ import type { ChatPart } from './context.js';
 import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
 
 export type ChatSpawnerHost = ChatPart<
-  'chatEvents' | 'permissionMode' | 'pump',
+  'chatEvents' | 'goals' | 'permissionMode' | 'pump',
   'defaultModel' | 'generateChatId' | 'hostId'
 >;
+
+/** The chat was made but its goal could not be set; `chatId` names the chat that exists. */
+export class SpawnGoalError extends Error {
+  constructor(
+    readonly chatId: string,
+    override readonly cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'SpawnGoalError';
+  }
+}
 
 /** Makes a chat: its folder and model resolved here, its first turn started in the background. */
 export class ChatSpawner {
@@ -135,6 +146,17 @@ export class ChatSpawner {
         );
     }
 
+    return chatId;
+  }
+
+  /** `spawn`, then arms `goal` on the new chat; a goal that cannot be set leaves the chat made and throws `SpawnGoalError`. */
+  async spawnWithGoal(req: SpawnChatOptions, goal?: string): Promise<string> {
+    const chatId = await this.spawn(req);
+    if (goal !== undefined) {
+      await this.host.goals.setGoal(chatId, goal).catch((err: unknown) => {
+        throw new SpawnGoalError(chatId, err);
+      });
+    }
     return chatId;
   }
 

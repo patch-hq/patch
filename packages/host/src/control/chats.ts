@@ -2,12 +2,11 @@ import { readdirSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { resolveAccountRef, type ServerApiRpc } from '../accountsClient.js';
+import type { ServerApiRpc } from '../accountsClient.js';
 import { ChatNotFoundError, FolderNotFoundError, NoModelCatalogueError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import { expandHome } from '../expandHome.js';
-import { createChatCommands } from '../link/chatCommands.js';
-import type { SpawnChatOptions } from '../sendOptions.js';
+import { createChatCommands, type ChatCommands } from '../link/chatCommands.js';
 import {
   INTERRUPT_UNSUPPORTED,
   Refusal,
@@ -16,7 +15,8 @@ import {
   refuse,
   relayFailure,
 } from './errors.js';
-import { SpawnBody, type CrossChatDeps } from './crossChat.js';
+import type { CrossChatDeps } from './crossChat.js';
+import { SpawnBody, spawnAccount, spawnOptions } from './spawn.js';
 import type { RouteKit } from './kit.js';
 
 export interface ChatsDeps extends Pick<
@@ -30,72 +30,79 @@ export interface ChatsDeps extends Pick<
 
 const ChatIdBody = z.object({ chatId: z.string().min(1) }).strict();
 
+/** Stops a chat on this host; a provider that cannot interrupt is a 409. */
+export async function stopOrRefuse(chats: ChatCommands, id: string): Promise<void> {
+  if (!(await chats.stop(id, { by: 'other' }))) throw new Refusal(409, INTERRUPT_UNSUPPORTED);
+}
+
+/** Distinct folders of this host's own chats, most recently used first. */
+function recentFolders(daemon: Daemon): string[] {
+  const chats = daemon.listAll().filter((c) => !c.subagent) as Array<{
+    folder?: string;
+    lastUpdated?: number;
+  }>;
+  const folders = chats
+    .sort((a, b) => (b.lastUpdated ?? 0) - (a.lastUpdated ?? 0))
+    .flatMap((c) => (c.folder ? [c.folder] : []));
+  return [...new Set(folders)];
+}
+
+/** The subdirectories of the host-side directory `partial` is part way through typing, as absolute paths. */
+function folderCompletions(partial: string): string[] {
+  const abs = resolve(expandHome(partial));
+  const endsWithSep = partial.endsWith('/');
+  const dirToScan = endsWithSep ? abs : resolve(abs, '..');
+  const leaf = endsWithSep ? '' : abs.slice(abs.lastIndexOf(sep) + 1);
+  try {
+    return readdirSync(dirToScan, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name.startsWith(leaf))
+      .map((d) => join(dirToScan, d.name));
+  } catch {
+    // No such parent: the user may still be typing. The folder-existence guard lives on spawn.
+    return [];
+  }
+}
+
+/** The entries of `rel` under a chat's folder; a path that leaves the folder is refused. */
+function listChatFolder(
+  folder: string,
+  rel: string,
+): { name: string; type: 'file' | 'dir'; size?: number }[] {
+  const root = resolve(folder);
+  const target = resolve(join(root, rel));
+  if (target !== root && !target.startsWith(root + sep)) {
+    throw refuse(400, 'path_escape', 'path escapes the chat folder');
+  }
+  try {
+    // Dotfiles are listed: the file browser shows them.
+    return readdirSync(target, { withFileTypes: true }).map((d) =>
+      d.isDirectory()
+        ? { name: d.name, type: 'dir' as const }
+        : { name: d.name, type: 'file' as const, size: statSync(join(target, d.name)).size },
+    );
+  } catch (err) {
+    throw refuse(404, 'not_found', err);
+  }
+}
+
 export function registerChats(app: FastifyInstance, _kit: RouteKit, deps: ChatsDeps): void {
   const { daemon } = deps;
-  // GET /chats/unreadable — chats this host could not load at all (their
-  // meta.json failed to read or parse), for `patch doctor`. Only this host can
-  // know, so it is answered here. It is NOT a chat listing: every list of chats
-  // and their status comes from the server (`/internal/chats`, spec/12 § Chat
-  // status), never from this host's own view.
-  app.get('/chats/unreadable', async () => {
-    return { unreadable: daemon.unreadableChats() };
-  });
+  // Chats this host could not load at all, for `patch doctor`. Only this host can know;
+  // every list of chats and their status comes from the server.
+  app.get('/chats/unreadable', async () => ({ unreadable: daemon.unreadableChats() }));
 
-  // GET /chats/folders?path=<partial> — host-mediated folder discovery for
-  // the CLI's interactive picker and `--folder` tab-completion (spec/13: "Lists
-  // recent folders on the host machine"; "Tab-completion for --folder is
-  // host-mediated — the CLI asks the host what's there"). The listing is
-  // sourced from THIS (host) box's filesystem, independent of where the CLI
-  // runs. Returns:
-  //   recents     — distinct folders of the host's known chats (most-recent
-  //                 first), the picker's default list.
-  //   completions — when `path` is given, the immediate subdirectories of the
-  //                 host-side directory that start with the partial leaf, as
-  //                 absolute paths (the candidate set for shell completion).
+  // Host-mediated folder discovery for the CLI's picker and `--folder` completion, from this
+  // host's filesystem wherever the CLI runs.
   app.get<{ Querystring: { path?: string } }>('/chats/folders', async (req) => {
-    // Recent folders from the host's chat roster, most-recent first, deduped.
-    // Excludes patch_delegate subagents (spec/02 § Background work).
-    const chats = daemon.listAll().filter((c) => !c.subagent) as Array<{
-      folder?: string;
-      lastUpdated?: number;
-    }>;
-    const seen = new Set<string>();
-    const recents: string[] = [];
-    for (const c of [...chats].sort((a, b) => (b.lastUpdated ?? 0) - (a.lastUpdated ?? 0))) {
-      if (c.folder && !seen.has(c.folder)) {
-        seen.add(c.folder);
-        recents.push(c.folder);
-      }
-    }
-
-    let completions: string[] = [];
     const partial = req.query?.path;
-    if (partial !== undefined && partial.length > 0) {
-      // Split into the parent directory to scan and the leaf prefix to match.
-      const abs = resolve(expandHome(partial));
-      const endsWithSep = partial.endsWith('/');
-      const dirToScan = endsWithSep ? abs : resolve(abs, '..');
-      const leaf = endsWithSep ? '' : abs.slice(abs.lastIndexOf(sep) + 1);
-      try {
-        completions = readdirSync(dirToScan, { withFileTypes: true })
-          .filter((d) => d.isDirectory() && d.name.startsWith(leaf))
-          .map((d) => join(dirToScan, d.name));
-      } catch {
-        // Non-existent parent dir → no candidates (NOT an error; the user may
-        // still be typing). The folder-existence guard lives on spawn.
-        completions = [];
-      }
-    }
-
-    return { recents, completions };
+    return {
+      recents: recentFolders(daemon),
+      completions: partial ? folderCompletions(partial) : [],
+    };
   });
 
-  // `:id` accepts the full chatId or a unique prefix of one (spec/17-cli.md:
-  // "`<id>` accepts the full ULID or a unique prefix") — resolved via
-  // `chatState.resolve` before use on every route below.
-  // `patch chats get`: the chat's entry and status as the server holds them
-  // (read like patch_peek, only the chat_state kept), for a chat on any host.
-  // A prefix of one of this host's own chats is resolved here first.
+  // `patch chats get`: the chat's entry and status as the server holds them, for a chat on any
+  // host. `:id` is a full chatId or a unique prefix; a prefix of one of this host's chats resolves here.
   app.get<{ Params: { id: string } }>('/chats/:id', async (req) => {
     const chatId = daemon.chatState.resolve(req.params.id)?.chatId ?? req.params.id;
     try {
@@ -110,8 +117,7 @@ export function registerChats(app: FastifyInstance, _kit: RouteKit, deps: ChatsD
     }
   });
 
-  // Chat commands are the same ones the server link runs; this layer owns auth,
-  // body defaults, forwarding to the owning host, and the status mapping.
+  // The commands the server link runs; this layer adds body defaults, forwarding to the owning host and the status mapping.
   const chats = createChatCommands(daemon, app.log);
 
   /** The command on this host's chats; an unknown chat is a 404. */
@@ -131,8 +137,7 @@ export function registerChats(app: FastifyInstance, _kit: RouteKit, deps: ChatsD
 
   chatRoute<undefined>('stop', async (c, id) => {
     if (c.find(id) === undefined) {
-      // Not on this host: the owning one may be elsewhere. A full id only —
-      // a prefix cannot be resolved without the owner's chat list.
+      // Not on this host: the owner may be elsewhere. A full id only; a prefix cannot be resolved without its chat list.
       try {
         await deps.stopRemoteChat({ sourceChatId: 'cli', targetChatId: id });
         return { ok: true };
@@ -141,7 +146,7 @@ export function registerChats(app: FastifyInstance, _kit: RouteKit, deps: ChatsD
         throw failure.status === 404 ? refuse(404, 'not found', err) : failure;
       }
     }
-    if (!(await c.stop(id, { by: 'other' }))) throw new Refusal(409, INTERRUPT_UNSUPPORTED);
+    await stopOrRefuse(c, id);
     return { ok: true };
   });
 
@@ -211,50 +216,26 @@ export function registerChats(app: FastifyInstance, _kit: RouteKit, deps: ChatsD
     return { ok: true };
   });
 
-  // GET /list — active chats.
-  app.get('/list', async () => {
-    return { chats: daemon.listAll().filter((c) => !c.subagent) };
-  });
+  app.get('/list', async () => ({ chats: daemon.listAll().filter((c) => !c.subagent) }));
 
-  // POST /spawn-chat — spawn a new chat in a folder.
   app.post('/spawn-chat', async (req) => {
     const body = parseCli(SpawnBody, req.body);
-    let preferredAccountId: string | undefined;
-    if (body.account !== undefined) {
-      try {
-        preferredAccountId = resolveAccountRef(body.account, deps.heldAccounts(body.model));
-      } catch (err) {
-        throw refuse(400, 'account_not_found', err);
-      }
-    }
-    const spawnReq: SpawnChatOptions = {
-      folder: body.folder,
-      ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
-      ...(body.name !== undefined ? { name: body.name } : {}),
-      ...(body.prompt !== undefined ? { prompt: body.prompt } : {}),
-      ...(body.model !== undefined ? { model: body.model } : {}),
-      ...(body.permissionMode !== undefined ? { permissionMode: body.permissionMode } : {}),
-    };
+    const preferredAccountId = spawnAccount(deps.heldAccounts, body);
     try {
-      const chatId = await daemon.spawner.spawn(spawnReq);
-      return { chatId };
+      return { chatId: await daemon.spawner.spawn(spawnOptions(body, preferredAccountId)) };
     } catch (err) {
       if (err instanceof FolderNotFoundError) throw refuse(400, 'folder_not_found', err);
-      // spec/04 § Spawn — this host has never read a model catalogue, so a
-      // spawn naming no model has nothing to take. Said out loud with the code
-      // the wire contract names; NEVER a 500, and never a guessed model id.
+      // A host that has never read a model catalogue has no model to take: said with the
+      // wire contract's code, never a 500 and never a guessed model.
       if (err instanceof NoModelCatalogueError) throw refuse(409, err.code, err);
       throw err;
     }
   });
 
-  // POST /stop-chat — stop a tracked chat ({chatId} body).
   app.post('/stop-chat', async (req) => {
     const { chatId } = parseCli(ChatIdBody, req.body);
     try {
-      if (!(await chats.stop(chatId, { by: 'other' }))) {
-        throw new Refusal(409, INTERRUPT_UNSUPPORTED);
-      }
+      await stopOrRefuse(chats, chatId);
       return { ok: true };
     } catch (err) {
       if (err instanceof ChatNotFoundError) throw refuse(404, 'chat_not_found', err);
@@ -262,45 +243,17 @@ export function registerChats(app: FastifyInstance, _kit: RouteKit, deps: ChatsD
     }
   });
 
-  // POST /clean — remove meta.json entries for chats Claude Code has lost
-  // (spec/02-host.md ## CLI: `patch host clean`). Auth-gated like the
-  // other local-CLI control endpoints. Returns { removed: chatId[] }.
-  app.post('/clean', async () => {
-    return daemon.cleanup.cleanStaleChats();
-  });
+  // Removes meta.json entries for chats Claude Code has lost (`patch host clean`).
+  app.post('/clean', async () => daemon.cleanup.cleanStaleChats());
 
-  // Group 19: /internal/files/:chatId?path=<rel> — list directory entries
-  // under the chat's pinned folder. Sandbox: any traversal escape returns
-  // 400. Read-only; surfaces use this for the file-browser tree.
+  // The entries under a chat's pinned folder, for the surfaces' file-browser tree.
   app.get<{ Params: { chatId: string }; Querystring: { path?: string } }>(
     '/internal/files/:chatId',
     async (req) => {
       const state = daemon.chatState.get(req.params.chatId);
-      if (!state) {
-        throw refuse(404, 'chat_not_found', `chat not found: ${req.params.chatId}`);
-      }
-      const root = resolve(state.folder);
+      if (!state) throw refuse(404, 'chat_not_found', `chat not found: ${req.params.chatId}`);
       const rel = (req.query?.path ?? '').replace(/^\/+/, '');
-      // Strict traversal check.
-      const target = resolve(join(root, rel));
-      if (target !== root && !target.startsWith(root + sep)) {
-        throw refuse(400, 'path_escape', 'path escapes the chat folder');
-      }
-      let entries: { name: string; type: 'file' | 'dir'; size?: number }[];
-      try {
-        const dirents = readdirSync(target, { withFileTypes: true });
-        // Dotfiles ARE listed — see the matching comment in index.ts's
-        // handleFilesRequest, the primary path for this same file-browser tree.
-        entries = dirents.map((d) => {
-          if (d.isDirectory()) return { name: d.name, type: 'dir' as const };
-          const full = join(target, d.name);
-          const size = statSync(full).size;
-          return { name: d.name, type: 'file' as const, size };
-        });
-      } catch (err) {
-        throw refuse(404, 'not_found', err);
-      }
-      return { path: rel, entries };
+      return { path: rel, entries: listChatFolder(state.folder, rel) };
     },
   );
 }

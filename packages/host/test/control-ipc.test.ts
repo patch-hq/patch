@@ -3441,7 +3441,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
   it('spawn (internal): a thrown non-Error value is stringified into the message', async () => {
     const daemon = fakeHost({
       spawner: {
-        spawn: async () => {
+        spawnWithGoal: async () => {
           throw 'plain spawn failure';
         },
       },
