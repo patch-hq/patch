@@ -26,21 +26,32 @@ test.describe('voice bar', () => {
     expect(barBox!.width).toBeGreaterThan(1000);
   });
 
-  test('on the desktop shell the bar is compact: one row centred on the traffic lights', async ({
+  test('on the desktop shell the bar is 74px, full width, centred on the traffic lights', async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(CALL);
     await page.evaluate(() => document.documentElement.classList.add('overlay-titlebar'));
     const bar = (await page.getByTestId('voice-bar').boundingBox())!;
     const row = (await page.locator('.voice-bar .vb-row').first().boundingBox())!;
     const lightsCentre = 37;
     expect(Math.abs(row.y + row.height / 2 - lightsCentre)).toBeLessThanOrEqual(1);
-    // Tall enough for the lights (bottom edge 43px) and no more than a few px past them.
-    expect(bar.height).toBeGreaterThanOrEqual(46);
-    expect(bar.height).toBeLessThanOrEqual(52);
-    // Every control is still there.
+    // As tall as the sidebar's brand row, so its bottom edge meets the header rule.
+    expect(bar.height).toBe(74);
+    expect(bar.width).toBe(1280);
+    // Every control is a 32px target with an 18px glyph.
+    const actions = page.locator('.voice-bar .vb-action');
+    expect(await actions.count()).toBeGreaterThanOrEqual(3);
+    for (const box of await actions.evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        const svg = el.querySelector('svg')!.getBoundingClientRect();
+        return { w: r.width, h: r.height, glyph: svg.width };
+      }),
+    )) {
+      expect(box).toEqual({ w: 32, h: 32, glyph: 18 });
+    }
     await expect(page.locator('.voice-bar .vb-action.end')).toBeVisible();
-    expect(await page.locator('.voice-bar .vb-action').count()).toBeGreaterThanOrEqual(3);
   });
 
   test('the running cost sits beside the timer, and is marked when it is an estimate', async ({
@@ -63,10 +74,12 @@ test.describe('voice bar', () => {
     page,
   }) => {
     await page.goto(`${CALL}&voiceCost=0.0048`);
+    await page.evaluate(() => document.fonts.ready);
     const line = page.getByTestId('voice-bar-line');
     const before = (await line.boundingBox())!.x;
     const timerBefore = (await page.getByTestId('voice-bar-timer').boundingBox())!.width;
     await page.goto(`${CALL}&voiceCost=12.3456`);
+    await page.evaluate(() => document.fonts.ready);
     expect((await line.boundingBox())!.x).toBe(before);
     expect((await page.getByTestId('voice-bar-timer').boundingBox())!.width).toBe(timerBefore);
     const nums = await page
@@ -141,5 +154,128 @@ test.describe('voice bar', () => {
     }));
     expect(bar.over).toBe(false);
     await expect(page.getByTestId('voice-bar-end')).toBeVisible();
+  });
+});
+
+// The desktop bar (overlay title bar): fixed slots, so nothing moves.
+const SLOT_IDS = ['voice-bar-head', 'voice-bar-status', 'voice-bar-timer', 'voice-bar-line'];
+
+async function desktopBar(page: import('@playwright/test').Page, url: string, width: number) {
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto(url);
+  await page.evaluate(() => document.documentElement.classList.add('overlay-titlebar'));
+  await expect(page.getByTestId('voice-bar')).toBeVisible();
+}
+
+async function slotBoxes(page: import('@playwright/test').Page) {
+  // The slots are measured in `ch` of a webfont: wait for it, or two loads measure two fonts.
+  await page.evaluate(() => document.fonts.ready);
+  const out: Record<string, { x: number; w: number }> = {};
+  for (const id of [...SLOT_IDS, 'voice-bar-end']) {
+    const b = (await page.getByTestId(id).boundingBox())!;
+    out[id] = { x: Math.round(b.x), w: Math.round(b.width) };
+  }
+  return out;
+}
+
+test.describe('desktop call bar: fixed slots', () => {
+  test('nothing moves between listening, thinking, speaking and muted', async ({ page }) => {
+    await desktopBar(page, `${CALL}&voiceCost=0.0031`, 1280);
+    const listening = await slotBoxes(page);
+    for (const q of ['voicePhase=thinking', 'voicePhase=speaking', 'voiceMuted=1']) {
+      await page.goto(`${CALL}&voiceCost=0.0031&${q}`);
+      await page.evaluate(() => document.documentElement.classList.add('overlay-titlebar'));
+      await expect(page.getByTestId('voice-bar')).toBeVisible();
+      expect(await slotBoxes(page), q).toEqual(listening);
+    }
+  });
+
+  test('a long timer and cost move nothing to their right', async ({ page }) => {
+    await desktopBar(page, `${CALL}&voiceCost=0.0031&voiceElapsed=7`, 1280);
+    const short = await slotBoxes(page);
+    await page.goto(`${CALL}&voiceCost=1.2345&voiceElapsed=3764`);
+    await page.evaluate(() => document.documentElement.classList.add('overlay-titlebar'));
+    await expect(page.getByTestId('voice-bar-timer')).toHaveText(/^1:02:\d\d$/);
+    expect(await slotBoxes(page)).toEqual(short);
+  });
+
+  test('a cost that arrives later moves nothing', async ({ page }) => {
+    await desktopBar(page, CALL, 1280);
+    const before = await slotBoxes(page);
+    await page.goto(`${CALL}&voiceCost=0.0031`);
+    await page.evaluate(() => document.documentElement.classList.add('overlay-titlebar'));
+    await expect(page.getByTestId('voice-bar-cost')).toBeVisible();
+    expect(await slotBoxes(page)).toEqual(before);
+  });
+
+  test('the meter fills what is left: dotted flat line when thinking or muted', async ({
+    page,
+  }) => {
+    await desktopBar(page, CALL, 1280);
+    const wave = (await page.getByTestId('voice-bar-wave').boundingBox())!;
+    expect(wave.width).toBeGreaterThan(300);
+    for (const q of ['voicePhase=thinking', 'voiceMuted=1']) {
+      await page.goto(`${CALL}&${q}`);
+      await page.evaluate(() => document.documentElement.classList.add('overlay-titlebar'));
+      const line = page.getByTestId('voice-bar-line');
+      await expect(line).toHaveAttribute('data-flat', '');
+      expect((await line.boundingBox())!.width).toBeGreaterThan(300);
+      const bg = await line.evaluate((el) => getComputedStyle(el).backgroundImage);
+      expect(bg).toContain('radial-gradient');
+    }
+  });
+
+  test('engines show as an info icon, names only in its tooltip; they fold away at 1000px', async ({
+    page,
+  }) => {
+    await desktopBar(page, `${CALL}&voiceDirect=1`, 1280);
+    const slot = page.getByTestId('voice-bar-engines');
+    await expect(slot).toBeVisible();
+    expect(await slot.evaluate((el) => (el as HTMLElement).innerText)).not.toContain('Groq');
+    const pop = slot.getByRole('tooltip');
+    await expect(pop).toBeHidden();
+    await slot.getByRole('button', { name: 'Engines' }).hover();
+    await expect(pop).toBeVisible();
+    await expect(pop).toContainText('Groq Whisper');
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await expect(slot).toBeHidden();
+    await expect(page.getByTestId('voice-bar-head')).toHaveAttribute('title', /Groq Whisper/);
+  });
+
+  for (const width of [760, 1000, 1280]) {
+    test(`nothing is clipped at ${width}px, with the longest values and a camera on`, async ({
+      page,
+    }) => {
+      await desktopBar(
+        page,
+        `${CALL}&voiceDirect=1&voiceMuted=1&voiceVideo=camera&voiceCost=12.3456&voiceElapsed=3764`,
+        width,
+      );
+      const over = await page.evaluate(() => {
+        const bar = document.querySelector('.voice-bar')!;
+        const barBox = bar.getBoundingClientRect();
+        const problems: string[] = [];
+        for (const el of bar.querySelectorAll<HTMLElement>('.vb-row > *, .vb-action')) {
+          if (getComputedStyle(el).display === 'none') continue;
+          const r = el.getBoundingClientRect();
+          if (r.right > barBox.right - 15 || r.left < 0) problems.push(el.className + ' outside');
+          if (el.scrollWidth > el.clientWidth + 1 && !el.classList.contains('vb-line')) {
+            problems.push(el.className + ' clipped');
+          }
+        }
+        return problems;
+      });
+      expect(over).toEqual([]);
+      // Every control is still reachable.
+      await expect(page.getByTestId('voice-bar-end')).toBeVisible();
+    });
+  }
+
+  test('no text on the bar is under 14px', async ({ page }) => {
+    await desktopBar(page, `${CALL}&voiceDirect=1&voiceCost=0.0031`, 1280);
+    const sizes = await page
+      .locator('.voice-bar .vb-row > *')
+      .evaluateAll((els) => els.map((el) => parseFloat(getComputedStyle(el).fontSize)));
+    for (const px of sizes) expect(px).toBeGreaterThanOrEqual(14);
   });
 });

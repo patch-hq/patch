@@ -135,11 +135,104 @@ describe('voice bar', () => {
     expect((after[after.length - 1] as HTMLElement).style.height).toBe('8%');
   });
 
-  it('the call length sits right after the mode head', () => {
+  it('the bar reads left to right: mode, status, timer, cost, then the line and the controls', () => {
+    open('call', { cost: { usd: 0.0234, estimate: false } });
+    render(<VoiceBar />);
+    const order = Array.from(
+      screen.getByTestId('voice-bar').querySelector('.vb-row')!.children,
+    ).map((el) => (el as HTMLElement).dataset.testid ?? el.className);
+    expect(order).toEqual([
+      'voice-bar-head',
+      'voice-bar-status',
+      'voice-bar-timer',
+      'voice-bar-cost',
+      'voice-bar-line',
+      expect.stringContaining('vb-actions'),
+    ]);
+  });
+
+  it('the cost keeps an empty place until the host sends one, so its arrival moves nothing', () => {
+    open('call');
+    const { container } = render(<VoiceBar />);
+    expect(container.querySelector('.vb-cost-empty')).not.toBeNull();
+    act(() => useVoiceStore.getState().setCallCost({ usd: 0.01, estimate: false }));
+    expect(container.querySelector('.vb-cost-empty')).toBeNull();
+  });
+
+  it('the status slot is one short label with a tone, for each state', () => {
+    const status = (): [string, string | undefined] => {
+      const el = screen.getByTestId('voice-bar-status');
+      return [el.textContent ?? '', el.dataset.tone];
+    };
+    open('call');
+    const { rerender } = render(<VoiceBar />);
+    expect(status()).toEqual(['Listening', 'ok']);
+    open('call', { phase: 'thinking' as never });
+    rerender(<VoiceBar />);
+    expect(status()).toEqual(['Thinking…', 'busy']);
+    open('call', { agentSpeaking: true });
+    rerender(<VoiceBar />);
+    expect(status()).toEqual(['Speaking', 'ok']);
+    open('call', { muted: true });
+    rerender(<VoiceBar />);
+    expect(status()).toEqual(['Muted', 'muted']);
+    open('call', { paused: 'button' });
+    rerender(<VoiceBar />);
+    expect(status()).toEqual(['Paused', 'idle']);
+    open('call', { phase: 'connecting' as never });
+    rerender(<VoiceBar />);
+    expect(status()).toEqual(['Connecting…', 'busy']);
+    open('hands-free', { transcript: 'patch hello' });
+    rerender(<VoiceBar />);
+    expect(status()).toEqual(['Hearing you', 'ok']);
+  });
+
+  it('hands-free status names the address word in a few characters', () => {
+    open('hands-free');
+    render(<VoiceBar />);
+    expect(screen.getByTestId('voice-bar-status').textContent).toBe('Say “patch”');
+  });
+
+  it('a flat line (no meter) is marked when thinking, paused, connecting or muted, and not while listening', () => {
+    const flat = (): boolean => screen.getByTestId('voice-bar-line').hasAttribute('data-flat');
+    open('call');
+    const { rerender } = render(<VoiceBar />);
+    expect(flat()).toBe(false);
+    for (const over of [
+      { phase: 'thinking' as never },
+      { paused: 'button' as PauseReason },
+      { phase: 'connecting' as never },
+      { muted: true },
+    ]) {
+      open('call', over);
+      rerender(<VoiceBar />);
+      expect(flat()).toBe(true);
+    }
+  });
+
+  it('a direct call keeps its engines out of the bar, in an info slot and the mode label tooltip', () => {
+    open('call', {
+      direct: {
+        setup: 'Parakeet · Kokoro voice',
+        status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
+      },
+    });
+    render(<VoiceBar />);
+    const slot = screen.getByTestId('voice-bar-engines');
+    expect(slot.textContent).toContain('Direct');
+    expect(slot.querySelector('button[aria-label="Engines"]')).not.toBeNull();
+    expect(slot.querySelector('[role="tooltip"]')!.textContent).toContain(
+      'Parakeet · Kokoro voice',
+    );
+    expect(screen.getByTestId('voice-bar-head').getAttribute('title')).toContain(
+      'Parakeet · Kokoro voice',
+    );
+  });
+
+  it('a call on a voice agent has no engines slot', () => {
     open('call');
     render(<VoiceBar />);
-    const head = screen.getByTestId('voice-bar-head');
-    expect(head.nextElementSibling).toBe(screen.getByTestId('voice-bar-timer'));
+    expect(screen.queryByTestId('voice-bar-engines')).toBeNull();
   });
 
   it('mute is always a struck-through mic', () => {
