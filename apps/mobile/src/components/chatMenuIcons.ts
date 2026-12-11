@@ -1,8 +1,10 @@
 // The ⋯ menu's icons: the lucide icon the desktop menu draws for the same item.
 
 import {
+  AlarmClock,
   Archive,
   ArrowRightLeft,
+  Bell,
   Clock,
   Copy,
   Eraser,
@@ -11,9 +13,11 @@ import {
   FileText,
   GitFork,
   ListPlus,
+  Phone,
   Pin,
   Plus,
   Power,
+  SlidersHorizontal,
   Target,
   Trash2,
   Volume2,
@@ -22,13 +26,15 @@ import {
 } from 'lucide-react-native';
 
 export const CHAT_MENU_ICONS: Record<string, LucideIcon> = {
+  call: Phone,
   'new-chat': Plus,
+  'manager-settings': SlidersHorizontal,
+  'auto-notify': Bell,
   'read-all': Volume2,
-  'read-speed': Volume2,
   tools: Wrench,
   documents: FileText,
   goal: Target,
-  wake: Clock,
+  wake: AlarmClock,
   tasks: ListPlus,
   threads: GitFork,
   'copy-id': Copy,

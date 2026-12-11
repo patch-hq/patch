@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react';
 import type { LucideIcon } from 'lucide-react-native';
+import type { ArtifactRef } from '@patch/wire';
 
 /**
  * Where a status item is shown: `aware` is a full-width line (the user must act or something is
- * wrong), `running` is counted under one spinner, `about` is one small icon. The sheet lists the
- * last two in full.
+ * wrong); `running` and `about` are chips on the strip and rows in the sheet.
  */
 export type StatusTier = 'aware' | 'running' | 'about';
 
@@ -21,7 +21,7 @@ export interface StatusItem {
   icon: LucideIcon;
   /** Aware lines only: amber when waiting on the user, red when something is broken. */
   tone?: 'waiting' | 'broken';
-  /** Beside the icon on the compact line (`2/5`, an artifact count). */
+  /** Beside the summary on its chip (`2/5`). */
   count?: string;
   /** The aware line's text, or the sheet row's title. */
   summary: string;
@@ -50,21 +50,6 @@ export interface StatusItem {
   testID?: string;
 }
 
-/** Order of the compact icons after Running; the only place it is decided. */
-const ABOUT_ORDER = [
-  'goal',
-  'tasks',
-  'artifacts',
-  'reminder',
-  'wake',
-  'parent',
-  'job',
-  'context',
-  'archived',
-  'hidden',
-  'snoozed',
-] as const;
-
 /** Order of the full-width lines, most urgent first. */
 const AWARE_ORDER = [
   'permission',
@@ -76,27 +61,34 @@ const AWARE_ORDER = [
   'strays-error',
 ] as const;
 
+/** Most urgent first; anything not listed comes last. */
+export function sortAware(items: StatusItem[]): StatusItem[] {
+  const rank = (id: string): number => {
+    const i = (AWARE_ORDER as readonly string[]).indexOf(id);
+    return i === -1 ? AWARE_ORDER.length : i;
+  };
+  return items.sort((a, b) => rank(a.id) - rank(b.id));
+}
+
+/** One labelled chip on the strip; a tap without its own `onPress` opens the sheet at its `kind`. */
+export interface StatusChip {
+  id: string;
+  kind: string;
+  label: string;
+  count?: string | undefined;
+  warn?: boolean | undefined;
+  /** Absent for the running chip, which shows a spinner. */
+  icon?: LucideIcon;
+  onPress?: () => void;
+}
+
 export interface ChatStatusModel {
   aware: StatusItem[];
   running: StatusItem[];
   about: StatusItem[];
-}
-
-function rank(order: readonly string[], id: string): number {
-  const i = order.indexOf(id);
-  return i === -1 ? order.length : i;
-}
-
-/** Sort items into tiers and put each tier in its fixed order; running keeps the order it was given. */
-export function tierItems(items: ReadonlyArray<StatusItem | null>): ChatStatusModel {
-  const held = items.filter((i): i is StatusItem => i !== null);
-  return {
-    aware: held
-      .filter((i) => i.tier === 'aware')
-      .sort((a, b) => rank(AWARE_ORDER, a.id) - rank(AWARE_ORDER, b.id)),
-    running: held.filter((i) => i.tier === 'running'),
-    about: held
-      .filter((i) => i.tier === 'about')
-      .sort((a, b) => rank(ABOUT_ORDER, a.id) - rank(ABOUT_ORDER, b.id)),
-  };
+  artifacts: ArtifactRef[];
+  chips: StatusChip[];
+  /** Artifacts past the chips. */
+  overflow: number;
+  openArtifact: (a: ArtifactRef) => void;
 }

@@ -175,7 +175,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: Date.now(),
     lastUserActivity: Date.now(),
-    lastReadSeq: -1,
+    readSeq: -1,
     preview: null,
     goalSet: null,
     reminder: null,
@@ -184,6 +184,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     statusDeclared: null,
     pendingPermissions: [],
     lastSeq: 0,
+    lastMessageSeq: 0,
     jobId: null,
     model: null,
     effort: null,
@@ -215,6 +216,8 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
           pinnedAt: c.pinnedAt,
           disabled: false,
           lastUpdated: c.lastUpdated,
+          lastMessageSeq: c.lastMessageSeq,
+          readSeq: c.readSeq,
         })),
       });
     }
@@ -893,14 +896,14 @@ describe('AppShell', () => {
     } finally {
       raf.mockRestore();
     }
-    expect(document.activeElement).toBe(screen.getByTestId('new-chat-folder'));
+    expect(document.activeElement).toBe(screen.getByTestId('folder-picker-search'));
   });
 
   it('⌘⇧N with no folder input in the DOM (picker closed) is a harmless no-op', async () => {
     await renderShell('/');
     fireEvent.keyDown(window, { key: 'n', metaKey: true, shiftKey: true });
     await waitFor(() => expect(screen.getByTestId('folder-invite-choose')).toBeInTheDocument());
-    expect(screen.queryByTestId('new-chat-folder')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('folder-picker-search')).not.toBeInTheDocument();
   });
 
   it('⌘/ toggles the sidebar', async () => {
@@ -993,17 +996,43 @@ describe('AppShell', () => {
   });
 
   it('⌘J jumps to the oldest unread chat (skipping archived) or errors when none', async () => {
-    const older = makeRow('older-unread', { lastSeq: 5, lastReadSeq: -1, lastUpdated: 100 });
-    const newer = makeRow('newer-unread', { lastSeq: 5, lastReadSeq: -1, lastUpdated: 200 });
+    const older = makeRow('older-unread', {
+      lastSeq: 5,
+      lastMessageSeq: 5,
+      readSeq: -1,
+      lastUpdated: 100,
+    });
+    const newer = makeRow('newer-unread', {
+      lastSeq: 5,
+      lastMessageSeq: 5,
+      readSeq: -1,
+      lastUpdated: 200,
+    });
     const archived = makeRow('archived-unread', {
       lastSeq: 5,
-      lastReadSeq: -1,
+      lastMessageSeq: 5,
+      readSeq: -1,
       lastUpdated: 50,
       status: 'archived',
     });
-    const hidden = makeRow('hidden-unread', { lastSeq: 5, lastReadSeq: -1, lastUpdated: 10 });
-    const snoozed = makeRow('snoozed-unread', { lastSeq: 5, lastReadSeq: -1, lastUpdated: 20 });
-    const deleted = makeRow('deleted-unread', { lastSeq: 5, lastReadSeq: -1, lastUpdated: 30 });
+    const hidden = makeRow('hidden-unread', {
+      lastSeq: 5,
+      lastMessageSeq: 5,
+      readSeq: -1,
+      lastUpdated: 10,
+    });
+    const snoozed = makeRow('snoozed-unread', {
+      lastSeq: 5,
+      lastMessageSeq: 5,
+      readSeq: -1,
+      lastUpdated: 20,
+    });
+    const deleted = makeRow('deleted-unread', {
+      lastSeq: 5,
+      lastMessageSeq: 5,
+      readSeq: -1,
+      lastUpdated: 30,
+    });
     await renderShell('/', [older, newer, archived, hidden, snoozed, deleted]);
     await waitFor(() => expect(useChatStore.getState().chats['deleted-unread']).toBeDefined());
     // The cold-start payload strips these fields, so patch them in after hydrate.
@@ -1024,15 +1053,15 @@ describe('AppShell', () => {
 
   it('⌘J with no unread chats surfaces "no unread chats"', async () => {
     // The cold-start GET /api/chats payload carries no read-state fields — the
-    // store always hydrates a FRESH chat as unread (lastSeq 0 > lastReadSeq
-    // -1). Patch the row to genuinely "read" (lastReadSeq caught up) directly
+    // store always hydrates a FRESH chat as unread (lastSeq 0 > readSeq
+    // -1). Patch the row to genuinely "read" (readSeq caught up) directly
     // after hydrate, rather than via the (stripped) REST fixture.
     await renderShell('/', [makeRow('read-chat')]);
     await waitFor(() => expect(useChatStore.getState().chats['read-chat']).toBeDefined());
     useChatStore.setState((s) => ({
       chats: {
         ...s.chats,
-        ['read-chat']: { ...s.chats['read-chat']!, lastSeq: 0, lastReadSeq: 0 },
+        ['read-chat']: { ...s.chats['read-chat']!, lastSeq: 0, lastMessageSeq: 0, readSeq: 0 },
       },
     }));
     fireEvent.keyDown(window, { key: 'j', metaKey: true });

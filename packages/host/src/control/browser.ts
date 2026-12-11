@@ -1,5 +1,4 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { z } from 'zod';
 import type { Daemon } from '../chatRunner.js';
 import {
   BrowserNotInstalledError,
@@ -14,31 +13,36 @@ import {
   UserHandedBackError,
 } from '../browser.js';
 import type { BrowserService } from '../browserService.js';
-import { parse, refuse, Refusal } from './errors.js';
+import { refuse, Refusal } from './errors.js';
 import {
-  BrowserOpenBody,
-  BrowserHandoffBody,
-  BrowserTabIdBody,
-  BrowserMouseBody,
-  BrowserKeyBody,
-  BrowserClickBody,
-  BrowserTypeBody,
-  BrowserFillFormBody,
-  BrowserSelectBody,
-  BrowserUploadBody,
-  BrowserReadBody,
-  BrowserScreenshotBody,
-  BrowserNavigateBody,
-  BrowserWaitBody,
-  BrowserInteractBody,
-  BrowserDialogBody,
-  BrowserDownloadsBody,
-  BrowserStateBody,
-  BrowserEvalBody,
-  BrowserConsoleBody,
-  BrowserNetworkBody,
-  BrowserViewportBody,
-} from './browserBodies.js';
+  browserClick,
+  browserClose,
+  browserConsole,
+  browserDialog,
+  browserDownloads,
+  browserEval,
+  browserFillForm,
+  browserHandoff,
+  browserInteract,
+  browserKey,
+  browserMouse,
+  browserNavigate,
+  browserNetwork,
+  browserOpen,
+  browserRead,
+  browserScreenshot,
+  browserSelect,
+  browserState,
+  browserSwitchTab,
+  browserTabs,
+  browserType,
+  browserUpload,
+  browserViewport,
+  browserWait,
+  type RouteDef,
+  type RouteParts,
+  type RouteResult,
+} from './contract/index.js';
 import type { RouteKit } from './kit.js';
 
 export interface BrowserDeps {
@@ -65,39 +69,38 @@ function browserFailure(err: unknown): Refusal {
   return refuse(400, 'browser_error', err);
 }
 
-export function registerBrowser(app: FastifyInstance, _kit: RouteKit, deps: BrowserDeps): void {
+export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: BrowserDeps): void {
   const { daemon } = deps;
 
   const browser = (): BrowserService => daemon.browser;
   const manager = (): BrowserManager => browser().manager;
 
-  /** One JSON in, one JSON out; every browser failure answers through `browserFailure`. */
-  const browserRoute = <S extends z.ZodTypeAny>(
-    name: string,
-    schema: S,
-    run: (body: z.infer<S>, reply: FastifyReply) => Promise<unknown> | unknown,
+  /** One JSON in, one JSON out; every browser failure answers through `browserFailure`. The manager's answer is passed through, so it is asserted to be the route's result. */
+  const browserRoute = <D extends RouteDef & { body: object }>(
+    entry: D,
+    run: (body: RouteParts<D>['body'], reply: FastifyReply) => Promise<unknown> | unknown,
   ): void => {
-    app.post(`/internal/browser/${name}`, async (req, reply) => {
-      const input = parse(schema, req.body);
+    kit.route(app, entry, async ({ body, reply }) => {
       try {
-        const result = await run(input, reply);
-        return { ok: true, ...(result && typeof result === 'object' ? result : {}) };
+        const result = await run(body, reply);
+        return {
+          ok: true,
+          ...(result && typeof result === 'object' ? result : {}),
+        } as RouteResult<D>;
       } catch (err) {
         throw browserFailure(err);
       }
     });
   };
 
-  browserRoute('open', BrowserOpenBody, ({ chatId, url, profile }) =>
+  browserRoute(browserOpen, ({ chatId, url, profile }) =>
     manager().open({ url, ...(profile ? { profile: profile as BrowserProfile } : {}), chatId }),
   );
-  browserRoute('read', BrowserReadBody, ({ tabId, ...readOpts }) =>
-    manager().read(tabId, readOpts),
-  );
-  browserRoute('click', BrowserClickBody, (b) => manager().click(b.tabId, b.ref));
+  browserRoute(browserRead, ({ tabId, ...readOpts }) => manager().read(tabId, readOpts));
+  browserRoute(browserClick, (b) => manager().click(b.tabId, b.ref));
 
   // Blocks until the user finishes with the tab.
-  browserRoute('handoff', BrowserHandoffBody, ({ timeoutSeconds, share, ...rest }, reply) => {
+  browserRoute(browserHandoff, ({ timeoutSeconds, share, ...rest }, reply) => {
     if (share === true) {
       if (rest.callbackPort !== undefined || timeoutSeconds !== undefined) {
         throw refuse(
@@ -122,51 +125,45 @@ export function registerBrowser(app: FastifyInstance, _kit: RouteKit, deps: Brow
     });
   });
 
-  browserRoute('mouse', BrowserMouseBody, ({ chatId, tabId, ...pointer }) =>
+  browserRoute(browserMouse, ({ chatId, tabId, ...pointer }) =>
     browser().mouse(chatId, tabId, pointer),
   );
-  browserRoute('key', BrowserKeyBody, (b) => browser().key(b.chatId, b.tabId, b.keys));
-  browserRoute('type', BrowserTypeBody, ({ tabId, ref, text, submit }) =>
+  browserRoute(browserKey, (b) => browser().key(b.chatId, b.tabId, b.keys));
+  browserRoute(browserType, ({ tabId, ref, text, submit }) =>
     manager().type(tabId, ref, text, submit !== undefined ? { submit } : undefined),
   );
-  browserRoute('fill_form', BrowserFillFormBody, (b) => manager().fillForm(b.tabId, b.fields));
-  browserRoute('select', BrowserSelectBody, (b) => manager().select(b.tabId, b.ref, b.value));
-  browserRoute('upload', BrowserUploadBody, (b) => manager().upload(b.tabId, b.filePaths, b.ref));
-  browserRoute('screenshot', BrowserScreenshotBody, ({ tabId, ...shotOpts }) =>
+  browserRoute(browserFillForm, (b) => manager().fillForm(b.tabId, b.fields));
+  browserRoute(browserSelect, (b) => manager().select(b.tabId, b.ref, b.value));
+  browserRoute(browserUpload, (b) => manager().upload(b.tabId, b.filePaths, b.ref));
+  browserRoute(browserScreenshot, ({ tabId, ...shotOpts }) =>
     manager().screenshot(tabId, shotOpts),
   );
-  browserRoute('close', BrowserTabIdBody, (b) => manager().close(b.tabId));
-  browserRoute('navigate', BrowserNavigateBody, (b) =>
-    manager().navigate(b.tabId, b.action, b.url),
-  );
-  browserRoute('switch_tab', BrowserTabIdBody, (b) => manager().switchTo(b.tabId));
-  browserRoute('wait', BrowserWaitBody, ({ tabId, ...c }) => manager().waitFor(tabId, c));
-  browserRoute('interact', BrowserInteractBody, ({ tabId, ...req }) =>
-    manager().interact(tabId, req),
-  );
-  browserRoute('dialog', BrowserDialogBody, ({ tabId, ...req }) => manager().dialog(tabId, req));
-  browserRoute('downloads', BrowserDownloadsBody, async (b) => ({
+  browserRoute(browserClose, (b) => manager().close(b.tabId));
+  browserRoute(browserNavigate, (b) => manager().navigate(b.tabId, b.action, b.url));
+  browserRoute(browserSwitchTab, (b) => manager().switchTo(b.tabId));
+  browserRoute(browserWait, ({ tabId, ...c }) => manager().waitFor(tabId, c));
+  browserRoute(browserInteract, ({ tabId, ...req }) => manager().interact(tabId, req));
+  browserRoute(browserDialog, ({ tabId, ...req }) => manager().dialog(tabId, req));
+  browserRoute(browserDownloads, async (b) => ({
     downloads: await manager().downloadsOf(
       b.tabId,
       b.waitSeconds !== undefined ? b.waitSeconds * 1000 : undefined,
     ),
   }));
-  browserRoute('state', BrowserStateBody, async ({ tabId, ...req }) => {
+  browserRoute(browserState, async ({ tabId, ...req }) => {
     const result = await browser().state(tabId, req);
     // `get` returns the state itself; everything else a small summary.
     return req.action === 'get' ? { state: result } : result;
   });
-  browserRoute('eval', BrowserEvalBody, (b) =>
+  browserRoute(browserEval, (b) =>
     manager().evaluate(b.tabId, b.expression, b.frameUrl ? { frameUrl: b.frameUrl } : {}),
   );
-  browserRoute('console', BrowserConsoleBody, async ({ tabId, ...o }) => ({
+  browserRoute(browserConsole, async ({ tabId, ...o }) => ({
     messages: await manager().consoleMessages(tabId, o),
   }));
-  browserRoute('network', BrowserNetworkBody, ({ tabId, ...o }) => browser().network(tabId, o));
-  browserRoute('viewport', BrowserViewportBody, ({ tabId, ...req }) =>
-    manager().setViewport(tabId, req),
-  );
-  app.get('/internal/browser/tabs', async () => ({
+  browserRoute(browserNetwork, ({ tabId, ...o }) => browser().network(tabId, o));
+  browserRoute(browserViewport, ({ tabId, ...req }) => manager().setViewport(tabId, req));
+  kit.route(app, browserTabs, async () => ({
     ok: true,
     tabs: await manager().tabs(),
   }));

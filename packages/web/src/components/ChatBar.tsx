@@ -1,6 +1,6 @@
-// The slim bar at the top of a chat tab's content: where the chat runs on the left;
-// its tools, read-aloud, archive and the ⋯ menu on the right. The chat's title is
-// its tab; renaming is in the tab's menu and the ⋯ menu.
+// The slim bar at the top of a chat tab's content: the chat's chips on the left;
+// its tools, archive and the ⋯ menu on the right. The chat's title and where it runs
+// are its tab; renaming is in the tab's menu and the ⋯ menu.
 import type { JSX } from 'react';
 import {
   Archive,
@@ -11,22 +11,19 @@ import {
   PackageOpen,
   Settings,
   SquareTerminal,
-  Volume2,
 } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, headerPill } from '@patch/wire';
-import { folderLabel } from '../lib/folderLabel.js';
 import { toggleRef, openRef } from '../lib/open.js';
-import { useReadAloud } from '../lib/readAloud.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { findByRef } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useExperimental } from '../stores/preferencesStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { isSpecialThread, toggleArchive, useChatMenu } from './chatActions.js';
 import { ContextMenu, useContextMenu } from './ContextMenu.js';
 import { ReachSwitch } from './ReachSwitch.js';
+import { ChatChips } from './chips/ChatChips.js';
 
 const ICON = 18;
 
@@ -53,7 +50,6 @@ function ToolButton({
       onClick={() => toggleRef(tabRef)}
     >
       {icon}
-      <span className="group-tool-label">{label}</span>
     </button>
   );
 }
@@ -65,21 +61,13 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
   const terminalOn = useExperimental('experimentalTerminal');
   const terminalGlyphs = useActionGlyphs('toggleTerminal');
   const archiveGlyphs = useActionGlyphs('archiveCurrent');
-  const readAll = useReadAloud((s) => s.readAll);
-  const setReadAll = useReadAloud((s) => s.setReadAll);
-  const host = usePresenceStore((s) => s.hosts[row.hostId]?.host?.hostName ?? row.hostId).trim();
   const pill = headerPill(row.chatStatus);
   const archived = row.status === 'archived';
   const more = useContextMenu();
-  const { items, dialogs } = useChatMenu(row);
-  const where = [special ? null : folderLabel(row.folder), special || host === '' ? null : host]
-    .filter((p): p is string => p !== null)
-    .join(' · ');
+  const { items, dialogs, editGoal } = useChatMenu(row);
   return (
     <header className="chat-bar" data-testid="chat-head">
-      <span className="chat-bar-where" data-testid="chat-bar-where">
-        {where}
-      </span>
+      <ChatChips row={row} onEditGoal={editGoal} />
       {pill ? (
         <span className="waiting-pill" data-testid="waiting-on-you" aria-label={pill.text}>
           <CircleAlert size={14} aria-hidden />
@@ -124,17 +112,6 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
             icon={<SquareTerminal size={16} aria-hidden />}
           />
         ) : null}
-        <button
-          type="button"
-          className={`head-action${readAll ? ' is-on' : ''}`}
-          data-testid="action-read-all"
-          aria-label="Read everything aloud"
-          aria-pressed={readAll}
-          title={readAll ? 'Reading everything aloud — click to stop' : 'Read everything aloud'}
-          onClick={() => setReadAll(!readAll)}
-        >
-          <Volume2 size={ICON} aria-hidden />
-        </button>
         {special ? null : (
           <button
             type="button"

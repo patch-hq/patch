@@ -61,6 +61,7 @@ type Persisted = Required<Pick<HostStateFile, Defaulted>> & Pick<HostStateFile, 
 /** From the last snapshot, never persisted: the next connect sends them again. */
 const LIVE = [
   'experimentalPhoneControl',
+  'experimentalScreens',
   'agentsCanCall',
   'voiceConfig',
   'callMode',

@@ -1,7 +1,7 @@
 import { useRef, type JSX, type KeyboardEvent, type RefObject } from 'react';
 import { Search } from 'lucide-react';
 import { folderName } from '@patch/wire';
-import { FolderPopup } from './FolderPopup.js';
+import { FolderPicker } from '../../components/FolderPicker.js';
 import type { FolderChoice } from './useFolderChoice.js';
 
 interface ProjectRowProps {
@@ -103,9 +103,11 @@ export function ProjectRow({
               </button>
             )}
             {open ? (
-              <FolderPopup
+              <FolderPicker
                 key={`${choice.pickerHostId}:${seed}`}
-                choice={choice}
+                hostId={choice.pickerHostId}
+                projects={choice.folderOptions}
+                selected={choice.folder}
                 initialQuery={seed}
                 onChoose={onChoose}
                 onClose={() => setOpen(false)}

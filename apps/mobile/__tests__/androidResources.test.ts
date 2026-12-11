@@ -70,3 +70,15 @@ describe('android res/', () => {
     expect(missing).toEqual([]);
   });
 });
+
+// The faces are embedded, not loaded by JS (spec/15 § Display font): Android
+// resolves a family name to `assets/fonts/<name>.ttf` from the first frame. A
+// name with no file there would measure and draw in the platform face.
+describe('android assets/fonts', () => {
+  it('holds a file for every face the theme names', async () => {
+    const { fonts } = await import('../src/lib/theme');
+    const dir = fileURLToPath(new URL('../android/app/src/main/assets/fonts', import.meta.url));
+    const missing = Object.values(fonts).filter((name) => !existsSync(join(dir, `${name}.ttf`)));
+    expect(missing).toEqual([]);
+  });
+});

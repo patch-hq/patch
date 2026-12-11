@@ -1,6 +1,7 @@
 // The chat list's preview and unread state for chats the phone has not
 // subscribed to: they come from the roster and `chat.state`, not live messages.
 
+import { deriveBadge } from '@patch/wire';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { ChatListEntry } from '../src/api/rest';
@@ -22,9 +23,9 @@ const ENTRY: ChatListEntry = {
 
 async function freshStore() {
   vi.resetModules();
-  const { useChatStore, deriveBadge } = await import('../src/stores/chatStore');
+  const { useChatStore } = await import('../src/stores/chatStore');
   const { toChatListRow } = await import('../src/lib/chatListRow');
-  return { useChatStore, deriveBadge, toChatListRow };
+  return { useChatStore, toChatListRow };
 }
 
 beforeEach(() => {
@@ -32,24 +33,32 @@ beforeEach(() => {
 });
 
 describe('latest message without a subscription', () => {
-  it('the roster supplies the preview and seq, so a visited chat that was answered is unread', async () => {
+  it('the roster supplies the preview and seq, so a chat answered since the read mark is unread', async () => {
     const s = await freshStore();
-    s.useChatStore
-      .getState()
-      .hydrate([s.toChatListRow({ ...ENTRY, lastMessagePreview: 'first answer', lastSeq: 4 })]);
-    s.useChatStore.getState().setActiveChat('c1');
-    s.useChatStore.getState().setActiveChat(null);
-    expect(s.deriveBadge(s.useChatStore.getState().chats['c1']!)).toBe('read');
+    s.useChatStore.getState().hydrate([
+      s.toChatListRow({
+        ...ENTRY,
+        lastMessagePreview: 'first answer',
+        lastSeq: 4,
+        lastMessageSeq: 4,
+        readSeq: 4,
+      }),
+    ]);
+    expect(deriveBadge(s.useChatStore.getState().chats['c1']!)).toBe('read');
 
-    s.useChatStore
-      .getState()
-      .hydrate([
-        s.toChatListRow({ ...ENTRY, lastMessagePreview: 'the agent replied', lastSeq: 6 }),
-      ]);
+    s.useChatStore.getState().hydrate([
+      s.toChatListRow({
+        ...ENTRY,
+        lastMessagePreview: 'the agent replied',
+        lastSeq: 6,
+        lastMessageSeq: 6,
+        readSeq: 4,
+      }),
+    ]);
     const row = s.useChatStore.getState().chats['c1']!;
     expect(row.preview).toBe('the agent replied');
     expect(row.lastSeq).toBe(6);
-    expect(s.deriveBadge(row)).toBe('done');
+    expect(deriveBadge(row)).toBe('done');
   });
 
   it('a chat.state carries the latest message and seq', async () => {

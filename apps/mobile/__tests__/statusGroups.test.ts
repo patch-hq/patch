@@ -16,10 +16,11 @@ function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 0,
-    lastReadSeq: 5,
+    readSeq: 5,
     preview: null,
     pendingPermissions: [],
     lastSeq: 5,
+    lastMessageSeq: 5,
     pendingWake: null,
     snoozedUntil: null,
     backgroundTasks: null,
@@ -39,9 +40,9 @@ function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
 describe('groupByStatus', () => {
   it('buckets in desktop order: Failed, Waiting on you, Ready to review, Working, Done', () => {
     const groups = groupByStatus([
-      row({ chatId: 'done', lastReadSeq: 5 }),
+      row({ chatId: 'done', readSeq: 5 }),
       row({ chatId: 'working', chatStatus: { state: 'running', since: 0 } }),
-      row({ chatId: 'ready', lastReadSeq: 1 }),
+      row({ chatId: 'ready', readSeq: 1 }),
       row({ chatId: 'waiting', chatStatus: { state: 'waiting_for_user', since: 0 } }),
       row({ chatId: 'failed', chatStatus: { state: 'failed', since: 0 } }),
     ]);
@@ -71,7 +72,13 @@ describe('groupByStatus', () => {
   });
 
   it('puts a chat under Working only once the server says it is running', () => {
-    const fresh = row({ chatId: 'new', lastSeq: 0, lastReadSeq: 0, chatStatus: undefined });
+    const fresh = row({
+      chatId: 'new',
+      lastSeq: 0,
+      lastMessageSeq: 0,
+      readSeq: 0,
+      chatStatus: undefined,
+    });
     expect(groupByStatus([fresh]).map((g) => g.label)).not.toContain('Working');
     const running = { ...fresh, chatStatus: { state: 'running', since: 0 } };
     expect(groupByStatus([running]).map((g) => g.label)).toEqual(['Working']);

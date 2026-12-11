@@ -51,10 +51,11 @@ function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 0,
-    lastReadSeq: 0,
+    readSeq: 0,
     preview: 'a preview',
     pendingPermissions: [],
     lastSeq: 0,
+    lastMessageSeq: 0,
     snoozedUntil: null,
     ...over,
   } as unknown as ChatRow;

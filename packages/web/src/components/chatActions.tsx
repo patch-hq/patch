@@ -13,10 +13,12 @@ import {
   Pencil,
   Power,
   Target,
+  Volume2,
   Wrench,
 } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { leaveChats } from '../lib/leaveChats.js';
+import { useReadAloud } from '../lib/readAloud.js';
 import { snoozeUntilDone } from '../lib/snoozeApply.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -80,6 +82,7 @@ async function change(
 export function useChatMenu(row: ChatRow): {
   items: ContextMenuItem[];
   dialogs: JSX.Element | null;
+  editGoal: () => void;
 } {
   const [dialog, setDialog] = useState<'wake' | 'move' | null>(null);
   const graph = useChatStore((s) => s.branchGraphs[row.chatId]);
@@ -88,6 +91,8 @@ export function useChatMenu(row: ChatRow): {
   const { chatId } = row;
   const snoozed = isSnoozed(row);
   const ui = useUiStore.getState();
+  const editGoal = (): void => ui.openGoalEditor({ chatId });
+  const readAll = useReadAloud((s) => s.readAll);
 
   const openThread = (): void => {
     const target = branches.some((b) => b.branchId === activeThread)
@@ -99,10 +104,14 @@ export function useChatMenu(row: ChatRow): {
   const doing: Partial<Record<ChatMenuItemId, Omit<ContextMenuItem, 'id' | 'label'>>> = {
     rename: { icon: <Pencil size={ICON} aria-hidden />, run: () => void renameChat(chatId) },
     tools: { icon: <Wrench size={ICON} aria-hidden />, run: () => ui.setToolsPanelChatId(chatId) },
-    goal: { icon: <Target size={ICON} aria-hidden />, run: () => ui.openGoalEditor({ chatId }) },
+    goal: { icon: <Target size={ICON} aria-hidden />, run: editGoal },
     wake: { icon: <Clock size={ICON} aria-hidden />, run: () => setDialog('wake') },
     tasks: { icon: <ListPlus size={ICON} aria-hidden />, run: () => ui.setTaskAddChatId(chatId) },
     threads: { icon: <GitFork size={ICON} aria-hidden />, run: openThread },
+    'read-all': {
+      icon: <Volume2 size={ICON} aria-hidden />,
+      run: () => useReadAloud.getState().setReadAll(!readAll),
+    },
     zen: { icon: <YinYangIcon size={ICON} />, run: () => ui.setZenMode(true) },
     'copy-id': {
       icon: <Copy size={ICON} aria-hidden />,
@@ -164,11 +173,12 @@ export function useChatMenu(row: ChatRow): {
     disabled: row.disabled ?? false,
     noTasks: row.todos.length === 0,
     hasThreads: branches.length > 0,
+    readAll,
   }).flatMap(({ id, label }) => {
     const action = doing[id];
     return action ? [{ id, label, ...action }] : [];
   });
-  return { items, dialogs: dialogs() };
+  return { items, dialogs: dialogs(), editGoal };
 
   function dialogs(): JSX.Element | null {
     const close = (): void => setDialog(null);

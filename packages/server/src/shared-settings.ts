@@ -446,6 +446,8 @@ export class SharedSettingsService {
     // `claudeSettings` was an earlier shape of `claudeSettingsJson`; it is
     // dropped on read and gone from the file at the next write.
     delete raw['claudeSettings'];
+    // A per-provider permission default was never read by anything; dropped.
+    delete raw['providerPermissionDefaults'];
     // The goal judge's prompt was a saved full copy of the default. Its
     // verdicts now live in code, and `goalGuidance` holds only extra guidance,
     // so an old saved copy is dropped rather than read as guidance.

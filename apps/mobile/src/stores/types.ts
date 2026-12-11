@@ -3,7 +3,6 @@
 // @patch/web to keep the dependency direction sane (mobile -> wire, but
 // not mobile -> web).
 
-import { isHostAway } from '@patch/wire';
 import type {
   ChatContextUsage,
   ChatStatus,
@@ -60,11 +59,10 @@ export interface ChatRow {
    */
   continuedFrom?: string;
   continuedIn?: string;
-  /**
-   * Highest `lastSeq` this phone has seen on a visit (the read watermark). A chat
-   * is unread when `lastSeq > lastReadSeq`; -1 until first opened.
-   */
-  lastReadSeq: number;
+  /** The seq of the chat's latest agent message. The unread test compares this to `readSeq`. */
+  lastMessageSeq?: number;
+  /** The account's read mark, the server's alone: taken as sent, since it can fall (spec/05 § Chat status). */
+  readSeq?: number;
   preview: string | null;
   pendingPermissions: PendingPermission[];
   lastSeq: number;
@@ -189,7 +187,7 @@ export interface ChatRow {
  * about a chat WITHOUT its transcript. This is exactly what the roster fetch
  * returns per chat, what `chatStore.hydrate()` takes, and what the on-device
  * read cache persists (spec/15 § Instant open (read cache)). The derived/local
- * fields (`preview`, `lastReadSeq`, `pendingPermissions`, `lastSeq`) are deliberately not part of it.
+ * fields (`preview`, `pendingPermissions`, `lastSeq`) are deliberately not part of it.
  *
  * A field is optional-with-default only if it is BOTH named in the `Omit<...>`
  * AND re-added below as `field?: T | null` — see `pendingWake`. Miss either half
@@ -197,7 +195,6 @@ export interface ChatRow {
  */
 export type ChatListRow = Omit<
   ChatRow,
-  | 'lastReadSeq'
   | 'preview'
   | 'pendingPermissions'
   | 'lastSeq'
@@ -280,41 +277,6 @@ export interface PendingPermission {
   tool: string;
   description: string | undefined;
   args: unknown;
-}
-
-export type DisplayBadge =
-  | 'working'
-  | 'permission'
-  | 'errored'
-  | 'signin'
-  | 'done'
-  | 'paused'
-  | 'away'
-  | 'agents'
-  | 'background'
-  | 'monitoring'
-  | 'read';
-
-/** Mirrors web's deriveBadge precedence (packages/web/src/stores/types.ts),
- *  adapted to the fields this row carries — see spec/14-design-web.md §
- *  Status badges for the full rationale behind the ordering. */
-export function deriveBadge(row: ChatRow): DisplayBadge {
-  // What the chat is doing is the server's status alone (spec/05 § Chat
-  // status); the phone adds only its read mark and the quiet work reported
-  // alongside. Before the server's first word no status is shown.
-  const server = row.chatStatus?.state;
-  if (server === 'waiting_for_user') return 'permission';
-  if (server === 'failed') return 'errored';
-  if (server === 'waiting_for_sign_in') return 'signin';
-  if (server === 'running') return 'working';
-  // A state the user must act on or wait out outranks an unread mark.
-  if (isHostAway(row.chatStatus)) return 'away';
-  if (row.lastSeq > row.lastReadSeq) return 'done';
-  if (server === 'paused') return 'paused';
-  if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';
-  if (typeof row.backgroundTasks === 'number' && row.backgroundTasks > 0) return 'background';
-  if (row.pendingWake) return 'monitoring';
-  return 'read';
 }
 
 /** The chat's status as the server sent it, or undefined before its first word. */

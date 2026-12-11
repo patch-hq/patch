@@ -880,6 +880,16 @@ describe('SharedSettingsService', () => {
     expect(() => reloaded.update({ claudeSettings: {} } as never)).toThrow();
   });
 
+  it('drops the retired providerPermissionDefaults from an old settings file', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({ sweepEnabled: false, providerPermissionDefaults: { codex: 'default' } }),
+    );
+    const reloaded = make();
+    expect(reloaded.current()).not.toHaveProperty('providerPermissionDefaults');
+    expect(reloaded.current().sweepEnabled).toBe(false);
+  });
+
   it('drops a saved goal judge prompt (an old full copy of the default) and starts with no guidance', () => {
     writeFileSync(
       join(dir, 'settings.json'),

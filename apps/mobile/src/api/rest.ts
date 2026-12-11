@@ -269,6 +269,9 @@ export interface ChatListEntry {
   /** Latest user/assistant message snippet and the chat's high-water seq. Optional: an older server omits them. */
   lastMessagePreview?: string | null;
   lastSeq?: number;
+  /** The latest agent message's seq and the account's read mark (spec/05 § Chat status). */
+  lastMessageSeq?: number;
+  readSeq?: number;
 }
 
 /**
@@ -629,6 +632,8 @@ export const api = {
     }),
   archiveChat: (chatId: string, archived: boolean) =>
     request<unknown>(`/api/chats/${chatId}/archive`, { method: 'POST', body: { archived } }),
+  markChatsRead: (ids: string[]) =>
+    request<unknown>('/api/chats/read', { method: 'POST', body: { target: { ids } } }),
   pinChat: (chatId: string, pinned: boolean) =>
     request<unknown>(`/api/chats/${chatId}/pin`, { method: 'POST', body: { pinned } }),
   // Last lines of a task's combined stdout+stderr, for the detail sheet's log.
@@ -715,7 +720,7 @@ export const api = {
     request<{ events: Array<Record<string, unknown>>; nextFromSeq?: number }>(
       `/api/chats/${chatId}/history?branchId=${encodeURIComponent(opts.branchId)}`,
     ),
-  getChatArtifacts: (chatId: string) =>
+  getChatArtifacts: (chatId: string, archived = false) =>
     request<{
       artifacts: {
         artifactId: string;
@@ -725,7 +730,7 @@ export const api = {
         seq: number;
         updatedAt: number;
       }[];
-    }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts`),
+    }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts${archived ? '?archived=true' : ''}`),
   // spec/15 § Chat detail — Delegate tool row: the pushed read-only
   // transcript screen. A subagent is never in the chat registry (spec/02 §
   // Native subagent dispatch), so this reads its history through the PARENT.

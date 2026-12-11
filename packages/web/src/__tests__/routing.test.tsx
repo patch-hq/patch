@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { JobsRoute } from '../routes/JobsRoute.js';
+import { JobsList } from '../routes/jobs/list/JobsList.js';
 
 describe('routing', () => {
   beforeEach(() => {
@@ -21,13 +21,13 @@ describe('routing', () => {
     );
   });
 
-  it('renders the JobsRoute at /jobs', async () => {
+  it('renders the jobs list at /jobs', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={['/jobs']}>
           <Routes>
-            <Route path="/jobs" element={<JobsRoute />} />
+            <Route path="/jobs" element={<JobsList />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,

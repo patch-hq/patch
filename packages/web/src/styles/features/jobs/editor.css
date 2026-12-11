@@ -1,279 +1,364 @@
-.field-hint {
-  margin: 2px 0 6px;
-  font-size: max(0.85em, var(--text-min));
-  color: var(--ink-2);
-}
-/* Defaults for all jobs: same left edge and heading style as the section
-   heads (Recurring, One-off), with its own chevron in place of the browser's
-   triangle. */
-.job-defaults {
-  padding: 12px 28px 0;
-}
-.job-defaults > summary {
+/* The job editor tab and the prompt tab. One column that scrolls, a bar pinned under it. */
+
+.je {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  list-style: none;
-  cursor: pointer;
-  color: var(--ink-3);
+  flex-direction: column;
+  background: var(--bg-elevated);
   font-size: var(--text-sm);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--ink);
 }
-.job-defaults > summary::-webkit-details-marker {
-  display: none;
+.je > form {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
-.job-defaults > summary::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: rotate(-45deg);
-  transition: transform 0.15s;
+.je-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 28px 8px;
 }
-.job-defaults[open] > summary::before {
-  transform: rotate(45deg);
+.je-body > * {
+  max-width: 680px;
 }
-.job-defaults > summary:hover {
-  color: var(--ink-2);
+.je-bar {
+  max-width: 736px;
 }
-.job-defaults > .set-group {
-  margin-top: 12px;
-  margin-bottom: 0;
+.je-note {
+  padding: 28px;
+  color: var(--ink-3);
 }
 
-.job-editor {
-  flex: 1;
-  /* Fill the content panel full-width and white (spec/14 § Palette) so it never
-     leaves a marooned strip of empty space. The content itself is capped to a
-     readable column and centred via the shared `> *` rule below — that keeps
-     the `margin-left:auto` Disconnect button next to its label without pinning
-     the whole panel to ~680px. */
-  max-width: none;
-  padding: 0 28px 28px;
-  overflow-y: auto;
-  background: var(--bg-elevated);
-}
-/* The `.job-editor` container already pads 28px on the sides, so the
-   shared `.route-head` (which adds its own 28px) pushed the title 28px further
-   right than the form fields. Zero its horizontal padding here so the heading
-   lines up flush with the form, and tighten the bottom gap below the divider. */
-.job-editor .route-head {
-  height: auto;
-  min-height: var(--page-head-height);
-  padding: 0;
-  /* Packed from the start like the Jobs list head, so the title sits beside the
-     back controls instead of being spread to the far edge. */
-  justify-content: flex-start;
-}
-.job-editor form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 600px;
-  padding-top: 10px;
-}
-/* Text fields stack their caption above their input. A toggle is not a
-   captioned field — it lays switch and label out on one line (§ Controls), and
-   owns that layout itself in `.toggle`, so it is excluded here rather than
-   fought with an override below. */
-.job-editor label:not(.toggle),
-.job-editor .field-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-/* Likewise the field chrome: a toggle's real <input> is the visually hidden one
-   behind the track, and a border/padding/fill on it is chrome on something
-   nobody sees. */
-.job-editor input:not(.toggle-input),
-.job-editor select,
-.job-editor textarea {
-  /* Elevated-surface inputs on the Jobs panel — a crisp 1px border, not a
-     tinted fill, is what reads as an editable field here. */
+/* Controls */
+.je :where(input:not(.toggle-input), select, textarea):not(.inputarea, .monaco-editor *) {
+  width: 100%;
+  box-sizing: border-box;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
   font: inherit;
   color: var(--ink);
 }
-.job-editor input:not(.toggle-input):focus,
-.job-editor select:focus,
-.job-editor textarea:focus {
+/* A select insets its text 2px further than an input; take that off its padding so stacked fields share one text edge. */
+.je select:not(.monaco-editor *) {
+  padding-left: 10px;
+}
+.je :where(input:not(.toggle-input), select, textarea):focus {
   outline: none;
   border-color: var(--leaf);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--leaf) 18%, transparent);
 }
-/* The action's Prompt (spec/14 § Jobs view — Prompt). A job prompt runs to
-   several paragraphs, so this is an editing box, not a field: tall enough to
-   hold a whole short prompt on screen, and draggable taller. Vertical-only —
-   a horizontal drag would pull it out of the 600px form column. The
-   `min-height` backs up `rows` so a line-height change can't quietly shrink
-   it. The JSONata filter deliberately keeps its own small box: it is
-   inspected far more often than edited. */
-.job-editor textarea.job-prompt {
-  min-height: 240px;
-  line-height: 1.5;
-  resize: vertical;
-}
-/* Single-page form: each trigger/filter/action group is a titled block with a
-   soft divider, so the whole job is visible and scannable at once. */
-.job-editor .form-group {
+.je-field {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: 600px;
-  padding: 24px 0;
-  border-top: 1px solid var(--line-soft);
+  gap: 5px;
+  margin-bottom: 14px;
 }
-.job-editor .form-group-title {
-  margin-bottom: 2px;
+.je-field > span:first-child {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
-/* Computed-cron readout under the natural-language Schedule field. */
-.job-editor .cron-computed {
+.je-error {
+  font-size: var(--text-sm);
+  color: var(--danger);
+}
+.je-hint {
+  margin: -6px 0 14px;
+  color: var(--text-muted);
   display: flex;
   flex-wrap: wrap;
+  gap: 0 4px;
   align-items: baseline;
-  gap: 10px;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
 }
-.job-editor .cron-computed code {
-  font-size: var(--text-sm);
-  color: var(--ink-3);
+.je-preview {
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
 }
-.job-editor .cron-computed .cron-warn {
-  color: var(--waiting);
+.je-links {
+  gap: 0 16px;
 }
-.job-editor .link-btn {
+.je .link-btn {
   background: none;
   border: 0;
   padding: 0;
   font: inherit;
-  font-size: var(--text-sm);
-  color: var(--leaf);
-  text-decoration: underline;
+  color: var(--accent);
   cursor: pointer;
 }
-/* Recurrence builder's weekday / month toggle chips (spec/08 § Recurrence).
-   Same pressed convention as .browse-meta-btn — aria-pressed, not a CSS-only
-   look, so the pressed state is real for assistive tech too. */
-.job-editor .chip-row {
+.je-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.je-with-action {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.je-with-action > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Title: the name is the heading */
+.je-head {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.je-title {
+  margin-bottom: 26px;
+}
+.je-title-name {
+  margin-bottom: 10px;
+}
+.je .je-name {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 500;
+  border-color: transparent;
+  margin-left: -9px;
+  width: calc(100% + 9px);
+  padding: 4px 8px;
+  background: none;
+}
+.je .je-name:hover,
+.je .je-name:focus {
+  border-color: var(--line);
+  background: var(--bg-elevated);
+}
+.je-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.je-group > span {
+  color: var(--text-muted);
+}
+
+/* Sections */
+.je-section {
+  margin-bottom: 28px;
+}
+.je-section > h2 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 19px;
+  margin: 0 0 12px;
+}
+.je-readonly {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-soft);
+  margin-bottom: 14px;
+}
+.je-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.je-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.job-editor .chip-row button {
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  background: none;
-  padding: 4px 10px;
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
+.je-chip {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-soft);
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+/* More options */
+.je-more {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 14px;
+}
+.je-more > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
   cursor: pointer;
 }
-.job-editor .chip-row button:hover:not(:disabled) {
+.je-more > summary::-webkit-details-marker {
+  display: none;
+}
+.je-more[open] > summary svg {
+  transform: rotate(180deg);
+}
+.je-sub {
+  margin-top: 20px;
+}
+.je-sub > h3 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: var(--text-body);
+  margin: 0 0 10px;
+}
+.je-sub .toggle {
+  display: flex;
+  margin-bottom: 12px;
+}
+.je-row {
+  margin-bottom: 14px;
+}
+.je-row > .je-field {
+  margin-bottom: 0;
+}
+
+/* Folder: the host (with several), then a field that opens the shared folder picker */
+.je-folder-row {
+  display: flex;
+  gap: 8px;
+}
+.je-folder-row select {
+  flex: 0 1 180px;
+}
+.je-folder-pill {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.je-folder-pill:hover:not(:disabled) {
+  border-color: var(--leaf);
+}
+.je-folder-pill:disabled {
+  cursor: default;
+  color: var(--text-muted);
+}
+.je-folder-name {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.je-folder-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* Prompt box: toolbar beside the tabs */
+.je .prompt-editor-bar {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.je .prompt-editor-tools {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+}
+.je .prompt-editor-tools button {
+  display: inline-flex;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.je .prompt-editor-tools button:hover {
   background: var(--bg-soft);
   color: var(--ink);
 }
-.job-editor .chip-row button[aria-pressed='true'] {
-  background: var(--leaf);
-  border-color: var(--leaf);
-  color: var(--on-accent);
+.je .prompt-editor-tools-end {
+  margin-left: auto;
 }
-/* Live-preview readout for the recurrence builder — same visual role as
-   .cron-computed, reused for both the structured and raw-RRULE paths. */
-.job-editor .recurrence-computed {
+.je .prompt-editor textarea.job-prompt {
+  min-height: 200px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* Pinned bar */
+.je-bar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
   gap: 10px;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-.job-editor .recurrence-computed code {
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-.job-editor .recurrence-computed .cron-warn {
-  color: var(--waiting);
-}
-/* The natural-language translate row: a text input plus its own button,
-   never triggered on keystroke (spec/08 § Recurrence — explicit action only). */
-.job-editor .recurrence-nl-row {
-  display: flex;
-  gap: 8px;
   align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 28px 16px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--bg-elevated);
 }
-.job-editor .recurrence-nl-row input {
+.je-bar-gap {
   flex: 1;
 }
-.job-editor .recurrence-nl-confirm {
-  color: var(--ink-2);
-  font-size: var(--text-sm);
+
+/* Prompt tab */
+.je-prompt {
+  padding: 20px 28px;
+  box-sizing: border-box;
 }
-.job-editor .recurrence-nl-error {
-  color: var(--waiting);
-  font-size: var(--text-sm);
-}
-/* The Edit link under a chosen Skill (spec/14 § Jobs view). The label is a
-   column, so the link would otherwise stretch the field's full width and read
-   as another control; pinned left it reads as what it is. */
-.job-editor .skill-edit,
-.job-editor .skill-edit-reason {
-  align-self: flex-start;
-  font-size: var(--text-sm);
-}
-/* Why there is no link — stated, never guessed around. Muted so it sits below
-   the dropdown as a note, not as an error. */
-.job-editor .skill-edit-reason {
-  color: var(--ink-3);
-}
-.job-editor form > .form-group:first-child {
-  border-top: none;
-}
-/* The collapsed Advanced row is one line, not a block: full group padding
-   left a large empty gap between it and the Save row below. */
-.job-editor details.form-group {
-  padding: 16px 0 4px;
-}
-.job-editor details.form-group[open] {
-  padding-bottom: 24px;
-}
-/* A <select> insets its text 2px further than an <input> does; take that off
-   its padding so stacked fields share one text edge. */
-.job-editor select {
-  padding-left: 8px;
-}
-.job-editor .form-group-title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ink-2);
-}
-.job-editor .form-group-opt {
-  font-weight: 400;
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--ink-3);
-}
-.job-editor .field-hint {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-.form-actions {
+.je-prompt-head {
+  max-width: 860px;
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
 }
+.je-prompt-head h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.je-prompt .prompt-editor {
+  flex: 1;
+  min-height: 0;
+  max-width: 860px;
+}
+.je-prompt .prompt-editor textarea.job-prompt {
+  flex: 1;
+  font-size: var(--text-md);
+  line-height: 1.7;
+  padding: 18px 22px;
+  resize: none;
+}
+
+@media (max-width: 600px) {
+  .je-body {
+    padding: 14px 14px 8px;
+  }
+  .je-bar {
+    padding: 10px 14px 14px;
+  }
+  .je-row {
+    grid-template-columns: 1fr;
+  }
+  .je-prompt {
+    padding: 14px;
+  }
+}
+
 /* `command` carries a whole gate (see `ScriptAction`), so it gets Monaco with
    shell highlighting and an Edit button that grows it to working height. */
 
@@ -288,37 +373,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: var(--text-min);
+  font-size: var(--text-sm);
   color: var(--ink-3);
-}
-.job-script-expand {
-  background: none;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 2px 10px;
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-min);
-  color: var(--ink-2);
-}
-.job-script-expand:hover {
-  border-color: var(--accent);
-  color: var(--ink);
 }
 .job-script-editor-body {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   overflow: hidden;
-}
-.job-script-hint {
-  margin: 0;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  line-height: 1.5;
-}
-.job-script-hint code {
-  font-family: var(--font-mono);
-  color: var(--ink-2);
 }
 
 /* Unsaved-edit indicator in a form route's header (spec/14 § Jobs view —
@@ -340,29 +401,4 @@
   background: var(--waiting-tint);
   border-radius: var(--radius-sm);
   padding: 2px 6px;
-}
-
-/* The job editor's end-condition chips (spec/08 § One-off jobs) — same shape
-   as `.unsaved-chip`, different tints so the three never read as the same
-   thing: One-off is a live condition (the permission tint, same as nothing
-   urgent), Expired is the condition having already fired (the danger tint,
-   since the job's Toggle is now dead and the row needs a human to re-arm it). */
-.job-lifecycle-chip {
-  display: inline-block;
-  flex: 0 0 auto;
-  font-family: var(--font-body);
-  font-size: var(--text-min);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-  border-radius: var(--radius-sm);
-  padding: 2px 6px;
-}
-.job-lifecycle-chip-oneoff {
-  color: var(--permission);
-  background: var(--permission-tint);
-}
-.job-lifecycle-chip-expired {
-  color: var(--danger);
-  background: var(--danger-tint);
 }

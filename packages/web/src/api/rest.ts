@@ -94,6 +94,10 @@ export interface ChatSummaryRow {
    * to `lastUpdated`.
    */
   lastUserActivity?: number;
+  /** The seq of the chat's newest agent message, which the read mark is measured against. */
+  lastMessageSeq?: number;
+  /** The account's read mark (spec/14 § Mark-as-read); -1 is nothing read. */
+  readSeq?: number;
   /** ms epoch the chat was created; an older server omits it. */
   createdAt?: number;
   /** ms epoch the server saw the chat become archived or deleted (spec/04 § Chat query). */
@@ -802,6 +806,11 @@ export const api = {
   // spec/04 § Bulk actions — a refused `expectedTotal` is an ApiError 409 whose body carries the current `total`.
   bulkChats: (req: BulkRequest) =>
     request<BulkResponse>('/api/chats/bulk', { method: 'POST', body: req }),
+  // spec/05 § Chat status — the server reads to its own newest agent message; the caller sends no seq.
+  readChats: (ids: string[]) =>
+    request<BulkResponse>('/api/chats/read', { method: 'POST', body: { target: { ids } } }),
+  unreadChats: (ids: string[]) =>
+    request<BulkResponse>('/api/chats/unread', { method: 'POST', body: { target: { ids } } }),
   archiveChat: (chatId: string, archived: boolean) =>
     request<unknown>(`/api/chats/${chatId}/archive`, {
       method: 'POST',

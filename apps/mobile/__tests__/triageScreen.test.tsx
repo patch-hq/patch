@@ -11,6 +11,10 @@ import type { ChatRow } from '../src/stores/types';
 
 const sent = vi.hoisted(() => [] as { chatId: string; text: string }[]);
 const replays = vi.hoisted(() => [] as string[]);
+const marked = vi.hoisted(() => [] as string[][]);
+vi.mock('../src/lib/readMark', () => ({
+  markChatRead: (id: string) => marked.push([id]),
+}));
 vi.mock('../src/lib/outbox', () => ({
   sendMessage: (chatId: string, text: string) => {
     sent.push({ chatId, text });
@@ -41,7 +45,8 @@ const row = (chatId: string, name: string, lastUpdated: number): ChatRow =>
     disabled: false,
     lastUpdated,
     lastSeq: 5,
-    lastReadSeq: 1,
+    lastMessageSeq: 5,
+    readSeq: 1,
     pendingPermissions: [],
   }) as unknown as ChatRow;
 const msg = (content: string): ChatEventEntry[] => [
@@ -62,6 +67,7 @@ const press = async (r: R, id: string) => {
 beforeEach(() => {
   sent.length = 0;
   replays.length = 0;
+  marked.length = 0;
   useChatStore.getState()._reset();
   useChatStore.setState({
     chats: { a: row('a', 'first chat', 10), b: row('b', 'second chat', 20) },
@@ -102,7 +108,7 @@ describe('Triage screen', () => {
     await type(r, 'last');
     await press(r, 'triage-send');
     expect(sent.map((s) => s.chatId)).toEqual(['a', 'b', 'c']);
-    expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(5);
+    expect(marked).toEqual([['a'], ['b'], ['c']]);
     expect(get(r, 'triage-empty')).toBeTruthy();
   });
 

@@ -17,7 +17,8 @@ import {
   projectSnoozeLine,
   type ChatSearchSection,
 } from '@patch/wire';
-import { deriveBadge, isHidden, type ChatRow, type DisplayBadge } from './types';
+import { deriveBadge, folderGroupKey, type DisplayBadge } from '@patch/wire';
+import { isHidden, type ChatRow } from './types';
 import { deriveChatTitle } from '../lib/labels';
 
 /** Hidden and archived chats are in no list here: the lifecycle screens hold their own pages of them. */
@@ -120,7 +121,7 @@ const sections: Record<'pinned' | 'snoozed', string[]> = { pinned: [], snoozed: 
 const folders = new Map<string, string[]>();
 const readyIds: string[] = [];
 const continuedBy = new Map<string, Set<string>>();
-/** Per folder, its chats that are snoozed. */
+/** Per project, its chats that are snoozed. */
 const snoozedBy = new Map<string, Set<string>>();
 let manager: string | null = null;
 const attention = new Set<string>();
@@ -130,14 +131,17 @@ let latest: Rows = {};
 const versions = perChannel(() => 0);
 const listeners = perChannel(() => new Set<() => void>());
 
+const projectKey = (f: Facet): string => folderGroupKey(f.hostId, f.folder);
+
 function bucketOf(f: Facet): string[] | null {
   switch (f.section) {
     case 'pinned':
     case 'snoozed':
       return sections[f.section];
     case 'folders': {
-      let list = folders.get(f.folder);
-      if (list === undefined) folders.set(f.folder, (list = []));
+      const key = projectKey(f);
+      let list = folders.get(key);
+      if (list === undefined) folders.set(key, (list = []));
       return list;
     }
     default:
@@ -183,11 +187,11 @@ function remove(id: string, f: Facet): void {
   const list = bucketOf(f);
   if (list !== null) {
     list.splice(positionIn(list, id, f.key), 1);
-    if (f.section === 'folders' && list.length === 0) folders.delete(f.folder);
+    if (f.section === 'folders' && list.length === 0) folders.delete(projectKey(f));
   }
   attention.delete(id);
   if (f.into !== undefined) leave(continuedBy, f.into, id);
-  if (f.section === 'snoozed') leave(snoozedBy, f.folder, id);
+  if (f.section === 'snoozed') leave(snoozedBy, projectKey(f), id);
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 1);
   const hosts = hostsByTitle.get(f.title);
   if (hosts !== undefined) {
@@ -204,7 +208,7 @@ function add(id: string, f: Facet): void {
   if (list !== null) list.splice(positionIn(list, id, f.key), 0, id);
   if (f.attention) attention.add(id);
   if (f.into !== undefined) join(continuedBy, f.into, id);
-  if (f.section === 'snoozed') join(snoozedBy, f.folder, id);
+  if (f.section === 'snoozed') join(snoozedBy, projectKey(f), id);
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 0, id);
   const hosts = hostsByTitle.get(f.title) ?? new Map<string, number>();
   hosts.set(f.hostId, (hosts.get(f.hostId) ?? 0) + 1);
@@ -322,14 +326,37 @@ function swipeLists(): (readonly string[])[] {
   ];
 }
 
+/** A folder on one host: what a project card holds. */
+export interface Project {
+  key: string;
+  hostId: string;
+  folder: string;
+}
+
+/** A→Z by path, then host. */
+export function byProject(a: Project, b: Project): number {
+  return (
+    (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0) ||
+    (a.hostId < b.hostId ? -1 : a.hostId > b.hostId ? 1 : 0)
+  );
+}
+
+function byPath<T extends Iterable<string>>(groups: Map<string, T>): [Project, T][] {
+  return [...groups.entries()]
+    .map(([key, ids]): [Project, T] => {
+      const { hostId, folder } = facets.get([...ids][0]!)!;
+      return [{ key, hostId, folder }, ids];
+    })
+    .sort(([a], [b]) => byProject(a, b));
+}
+
 export const roster = {
   manager: (): string | null => manager,
   sectionOf: (id: string): Section | null => facets.get(id)?.section ?? null,
   pinned: (): readonly string[] => sections.pinned,
   snoozed: (): readonly string[] => sections.snoozed,
-  /** The project folders and their chats, A→Z by path. */
-  folders: (): [string, readonly string[]][] =>
-    [...folders.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  /** The projects (a folder on a host) and their chats, A→Z by path, then host. */
+  folders: (): [Project, readonly string[]][] => byPath(folders),
   attention: (): ReadonlySet<string> => attention,
   /** The chats the status-bar chip counts, in the attention queue's order. */
   ready: (): readonly string[] => readyIds,
@@ -346,7 +373,7 @@ export const roster = {
         : f?.section === 'pinned'
           ? 1
           : f?.section === 'folders'
-            ? 2 + [...folders.keys()].filter((p) => p < f.folder).length
+            ? 2 + roster.folders().findIndex(([p]) => p.key === projectKey(f))
             : -1;
     if (f === undefined || at < 0) return { prev: null, next: null };
     const list = lists[at]!;
@@ -363,11 +390,11 @@ export const roster = {
       i < list.length - 1 ? list[i + 1] : lists.slice(at + 1).find((l) => l.length > 0)?.[0];
     return { prev: before ?? null, next: after ?? null };
   },
-  /** The project folders with chats in Snoozed, A→Z. */
-  snoozedFolders: (): string[] => [...snoozedBy.keys()].sort(),
+  /** The projects with chats in Snoozed, A→Z. */
+  snoozedFolders: (): Project[] => byPath(snoozedBy).map(([p]) => p),
   /** A project's "2 snoozed / back Thu 11:00" row, or null when none of its chats is snoozed. */
-  projectSnooze: (folder: string): { count: string; back: string } | null =>
-    projectSnoozeLine([...(snoozedBy.get(folder) ?? [])].map((id) => latest[id]!)),
+  projectSnooze: (project: Project): { count: string; back: string } | null =>
+    projectSnoozeLine([...(snoozedBy.get(project.key) ?? [])].map((id) => latest[id]!)),
   isAmbiguous: (title: string): boolean => (hostsByTitle.get(title)?.size ?? 0) > 1,
 };
 

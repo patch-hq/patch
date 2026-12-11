@@ -89,7 +89,6 @@ describe('ChatRoute — monitors (historical replay)', () => {
     vi.setSystemTime(NOW);
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    useUiStore.getState().setRunningListOpen(false);
     useUiStore.getState().setRunningListShowEnded(false);
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
@@ -112,10 +111,10 @@ describe('ChatRoute — monitors (historical replay)', () => {
     expect(text).toContain('tail -f deploy.log');
   });
 
-  it('does not add a running-list row for a replayed Monitor call', () => {
+  it('does not add an agents chip for a replayed Monitor call', () => {
     seed();
     armMonitor();
     renderChat();
-    expect(screen.queryByTestId('running-list')).toBeNull();
+    expect(screen.queryByTestId('agents-chip')).toBeNull();
   });
 });

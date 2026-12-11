@@ -1,281 +1,236 @@
-// What the user may want to know about this chat, each a pure builder from the chat's facts to one status item.
+// What the chat says about itself, as pure functions of the chat's facts. The wire's
+// `describeChatStatus` decides what there is, in what order and which are chips; this adds what only
+// the phone knows (provider context, a task draft, a summoned empty goal) and dresses each entry
+// with its icon, detail and actions.
 
 import React from 'react';
 import {
   AlarmClock,
   Archive,
   Bell,
-  Clock,
   EyeOff,
   Info,
-  LayoutTemplate,
   ListChecks,
   MessageSquareShare,
+  Clock,
   Target,
   Zap,
+  type LucideIcon,
 } from 'lucide-react-native';
 import {
   creditPause,
   creditPauseText,
+  describeChatStatus,
   describeReminderEvery,
-  formatWakeAt,
   GOAL_PHASE_LABEL,
   goalPosition,
-  goalTitle,
   shortSpan,
+  STATUS_ORDER,
+  type ArtifactRef,
+  type LiveItem,
+  type StatusEntry,
 } from '@patch/wire';
-import {
-  isHidden,
-  isSnoozed,
-  type ChatRow,
-  type ProviderContextEntry,
-} from '../../../stores/types';
-import type { ArtifactRow } from '../../../lib/artifacts';
-import { cancelWake, todoSummary, writeGoal, writeReminder } from '../../../lib/chatMeta';
+import type { ChatRow, ProviderContextEntry } from '../../../stores/types';
+import { cancelWake, writeGoal, writeReminder } from '../../../lib/chatMeta';
 import { formatWakeCountdown } from '../../../lib/snooze';
 import { showHiddenChat, toggleArchive, unsnoozeChat } from '../../ChatLongPressSheet';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { GoalRow } from '../../goal/GoalRow';
-import { ArtifactsDetail } from './details/ArtifactsDetail';
 import { TasksDetail } from './details/TasksDetail';
 import { TextDetail } from './details/TextDetail';
 import { WakeDetail } from './details/WakeDetail';
 import type { StatusItem } from './types';
 
-/** Everything the builders read, gathered once by `useAboutItems`. */
+/** Everything the builders read, gathered once by `useAboutContext`. */
 export interface AboutContext {
   row: ChatRow;
-  /** Task text queued in the draft, and whether "Add tasks" has summoned the list. */
-  queuedTasks: number;
-  hasTaskDraft: boolean;
+  /** Task text queued in the draft; undefined when no draft is held. */
+  queuedTasks: number | undefined;
+  /** "Add tasks" has summoned the list. */
   tasksSummoned: boolean;
-  artifacts: ArtifactRow[];
-  openArtifact: (a: ArtifactRow) => void;
-  parentName: string | null;
-  jobLabel: string;
+  parentName: string | null | undefined;
+  jobName: string | null;
   providerContext: Record<string, ProviderContextEntry> | undefined;
   contextVerbosity: string;
   navigate: (path: string) => void;
 }
 
-type Builder = (ctx: AboutContext) => StatusItem | null;
+type Kind = StatusEntry['kind'] | 'context';
+export type AboutEntry = Omit<StatusEntry, 'kind'> & { kind: Kind };
 
-const goal: Builder = ({ row }) => {
-  const set = row.goalSet;
-  if (!set) return null;
-  const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
-  return {
-    id: 'goal',
-    tier: 'about',
-    icon: Target,
-    summary: goalTitle(shown),
-    kind: [GOAL_PHASE_LABEL[set.phase], goalPosition(set)].filter((x) => x !== null).join(' · '),
-    clock: (now) => shortSpan((set.endedAt ?? now) - set.startedAt),
-    ...(set.phase === 'needs_you' || set.phase === 'paused' ? { warn: true } : {}),
-    detail: React.createElement(GoalRow, { chatId: row.chatId, set }),
-    actions: [
-      {
-        id: 'clear',
-        label: 'Clear goal',
-        danger: true,
-        onPress: () => void writeGoal(row.chatId, null),
-      },
-    ],
-    testID: 'status-goal',
-  };
-};
+/** Where the phone's own entry sits among the wire's. */
+const ORDER: readonly Kind[] = STATUS_ORDER.flatMap((k) =>
+  k === 'job' ? [k, 'context' as const] : [k],
+);
 
-/** An empty list still shows while "Add tasks" has summoned it or a draft is queued. */
-const tasks: Builder = ({ row, queuedTasks, hasTaskDraft, tasksSummoned }) => {
-  const todos = row.todos;
-  if (todos.length === 0 && !tasksSummoned && !hasTaskDraft) return null;
-  const { head, done } = todoSummary(todos);
-  const text = todos.length === 0 ? 'Add tasks' : (head ?? 'All tasks done');
-  return {
-    id: 'tasks',
-    tier: 'about',
-    icon: ListChecks,
-    count: todos.length > 0 ? `${done}/${todos.length}` : undefined,
-    summary: queuedTasks > 0 ? `${text} · ${queuedTasks} queued` : text,
-    detail: React.createElement(TasksDetail, { row }),
-    testID: 'status-tasks',
-  };
-};
+const own = (kind: Kind, text: string, count?: string): AboutEntry => ({
+  id: kind,
+  kind,
+  text,
+  chip: true,
+  ...(count !== undefined ? { count } : {}),
+});
 
-const artifacts: Builder = ({ artifacts: list, openArtifact }) => {
-  if (list.length === 0) return null;
-  const newest = list[0]!;
-  const one = list.length === 1;
-  return {
-    id: 'artifacts',
-    tier: 'about',
-    icon: LayoutTemplate,
-    count: String(list.length),
-    summary: one ? newest.title : `${newest.title} +${list.length - 1} more`,
-    onPress: one ? () => openArtifact(newest) : undefined,
-    detail: one
-      ? undefined
-      : React.createElement(ArtifactsDetail, { artifacts: list, onOpen: openArtifact }),
-    testID: 'status-artifacts',
-  };
-};
-
-const reminder: Builder = ({ row }) => {
-  const text = row.reminder;
-  if (text == null || text.trim() === '') return null;
-  const every = row.reminderEvery;
-  return {
-    id: 'reminder',
-    tier: 'about',
-    icon: Bell,
-    summary: text,
-    clock: every != null ? () => describeReminderEvery(every) : undefined,
-    detail: React.createElement(TextDetail, { text, testID: 'reminder-full-text' }),
-    actions: [
-      {
-        id: 'clear',
-        label: 'Clear reminder',
-        danger: true,
-        onPress: () => void writeReminder(row.chatId, null),
-      },
-    ],
-    testID: 'status-reminder',
-  };
-};
-
-/** A pending self-wake is a scheduled future turn, so it is never invisible. */
-const wake: Builder = ({ row }) => {
-  const pending = row.pendingWake ?? null;
-  if (!pending) return null;
-  const pause = creditPause(row);
-  return {
-    id: 'wake',
-    tier: 'about',
-    icon: AlarmClock,
-    warn: pause !== null,
-    summary: pending.message,
-    clock: (now) => {
-      const note = pause === null ? '' : ` · paused · ${creditPauseText(pause, now)}`;
-      return `${formatWakeCountdown(pending.fireAt - now)}${note}`;
+/** The wire's entries plus the phone's own, in one order. */
+export function aboutEntries(
+  ctx: AboutContext,
+  artifacts: ArtifactRef[],
+  running: LiveItem[],
+  now: number,
+): AboutEntry[] {
+  const { row, queuedTasks, tasksSummoned, providerContext, contextVerbosity } = ctx;
+  const wire: AboutEntry[] = describeChatStatus(
+    {
+      ...row,
+      goalSet: row.goalSet ?? null,
+      reminder: row.reminder ?? null,
+      jobId: row.jobId ?? null,
+      parentName: ctx.parentName ?? row.parentChatName,
+      jobName: ctx.jobName,
+      running,
+      artifacts,
     },
-    detail: React.createElement(WakeDetail, { chatId: row.chatId, wake: pending }),
-    actions: [
-      {
-        id: 'cancel',
-        label: pending.every === undefined ? 'Cancel wake' : 'Stop loop',
-        danger: true,
-        onPress: () => void cancelWake(row.chatId),
-      },
-    ],
-    testID: 'status-wake',
-  };
-};
+    now,
+  );
+  const has = (kind: Kind): boolean => wire.some((e) => e.kind === kind);
+  const queued = queuedTasks ? ` · ${queuedTasks} queued` : '';
+  const entries: AboutEntry[] = wire.map((e) =>
+    e.kind === 'tasks' ? { ...e, text: e.text + queued } : e,
+  );
+  if (!has('tasks') && (tasksSummoned || queuedTasks !== undefined)) {
+    entries.push(own('tasks', `Add tasks${queued}`));
+  }
+  if (providerContext && contextVerbosity !== 'off') {
+    entries.push(own('context', 'Provider context', String(Object.keys(providerContext).length)));
+  }
+  return entries.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+}
 
-const parent: Builder = ({ row, parentName, navigate }) => {
-  const parentId = row.parentChatId ?? null;
-  if (parentId === null) return null;
-  return {
-    id: 'parent',
-    tier: 'about',
-    icon: MessageSquareShare,
-    summary: parentName !== null ? `Started by "${parentName}" chat` : 'Started by another chat',
-    onPress: () => navigate(`/chats/${parentId}`),
-    testID: 'status-parent',
-  };
-};
+type Dress = Pick<StatusItem, 'icon'> &
+  Partial<Pick<StatusItem, 'detail' | 'actions' | 'onPress' | 'clock' | 'kind' | 'testID'>>;
 
-/** The job that created this chat. */
-const job: Builder = ({ row, jobLabel, navigate }) => {
-  const jobId = row.jobId ?? null;
-  if (jobId === null) return null;
-  return {
-    id: 'job',
-    tier: 'about',
-    icon: Zap,
-    summary: jobLabel,
-    onPress: () => navigate(`/settings/job-editor?id=${jobId}`),
-    testID: 'status-job',
-  };
-};
+const dress = (icon: LucideIcon, testID: string, rest: Partial<Dress> = {}): Dress => ({
+  icon,
+  testID,
+  ...rest,
+});
 
-/** Claude Code's own provider-level context; its default open state is the account's verbosity. */
-const context: Builder = ({ providerContext, contextVerbosity }) => {
-  if (!providerContext || contextVerbosity === 'off') return null;
-  const entries = Object.entries(providerContext).sort(([, a], [, b]) => a.firstSeq - b.firstSeq);
-  return {
-    id: 'context',
-    tier: 'about',
-    icon: Info,
-    count: String(entries.length),
-    summary: 'Provider context',
-    detail: React.createElement(
-      React.Fragment,
-      null,
-      entries.map(([providerType, entry]) =>
-        React.createElement(ContextDisclosure, {
-          key: providerType,
-          testID: 'provider-context',
-          summary: entry.count > 1 ? `${entry.label} ×${entry.count}` : entry.label,
-          text: entry.text,
-          defaultOpen: contextVerbosity === 'full',
-        }),
+/** Keyed by the entry id each dresses. */
+const DRESS: Record<string, (ctx: AboutContext) => Dress> = {
+  goal: ({ row }) => {
+    const set = row.goalSet;
+    if (!set) throw new Error('the goal entry needs the chat to have a goal set');
+    return dress(Target, 'status-goal', {
+      kind: [GOAL_PHASE_LABEL[set.phase], goalPosition(set)].filter((x) => x !== null).join(' · '),
+      clock: (now) => shortSpan((set.endedAt ?? now) - set.startedAt),
+      detail: React.createElement(GoalRow, { chatId: row.chatId, set }),
+      actions: [
+        {
+          id: 'clear',
+          label: 'Clear goal',
+          danger: true,
+          onPress: () => void writeGoal(row.chatId, null),
+        },
+      ],
+    });
+  },
+  tasks: ({ row }) =>
+    dress(ListChecks, 'status-tasks', { detail: React.createElement(TasksDetail, { row }) }),
+  reminder: ({ row }) => {
+    const every = row.reminderEvery;
+    return dress(Bell, 'status-reminder', {
+      clock: every != null ? () => describeReminderEvery(every) : undefined,
+      detail: React.createElement(TextDetail, {
+        text: row.reminder ?? '',
+        testID: 'reminder-full-text',
+      }),
+      actions: [
+        {
+          id: 'clear',
+          label: 'Clear reminder',
+          danger: true,
+          onPress: () => void writeReminder(row.chatId, null),
+        },
+      ],
+    });
+  },
+  /** A pending self-wake is a scheduled future turn, so it is never invisible. */
+  wake: ({ row }) => {
+    const wake = row.pendingWake ?? null;
+    const pause = creditPause(row);
+    return dress(AlarmClock, 'status-wake', {
+      clock: wake
+        ? (now) => {
+            const note = pause === null ? '' : ` · paused · ${creditPauseText(pause, now)}`;
+            return `${formatWakeCountdown(wake.fireAt - now)}${note}`;
+          }
+        : undefined,
+      detail: wake ? React.createElement(WakeDetail, { chatId: row.chatId, wake }) : undefined,
+      actions: [
+        {
+          id: 'cancel',
+          label: wake?.every === undefined ? 'Cancel wake' : 'Stop loop',
+          danger: true,
+          onPress: () => void cancelWake(row.chatId),
+        },
+      ],
+    });
+  },
+  parent: ({ row, navigate }) =>
+    dress(MessageSquareShare, 'status-parent', {
+      onPress: () => navigate(`/chats/${row.parentChatId}`),
+    }),
+  job: ({ row, navigate }) =>
+    dress(Zap, 'status-job', { onPress: () => navigate(`/settings/job-editor?id=${row.jobId}`) }),
+  /** Claude Code's own provider-level context; its default open state is the account's verbosity. */
+  context: ({ providerContext, contextVerbosity }) => {
+    const entries = Object.entries(providerContext ?? {}).sort(
+      ([, a], [, b]) => a.firstSeq - b.firstSeq,
+    );
+    return dress(Info, 'status-context', {
+      detail: React.createElement(
+        React.Fragment,
+        null,
+        entries.map(([providerType, entry]) =>
+          React.createElement(ContextDisclosure, {
+            key: providerType,
+            testID: 'provider-context',
+            summary: entry.count > 1 ? `${entry.label} ×${entry.count}` : entry.label,
+            text: entry.text,
+            defaultOpen: contextVerbosity === 'full',
+          }),
+        ),
       ),
-    ),
-    testID: 'status-context',
-  };
+    });
+  },
+  archived: ({ row }) =>
+    dress(Archive, 'status-archived', {
+      actions: [{ id: 'unarchive', label: 'Unarchive', onPress: () => toggleArchive(row) }],
+    }),
+  hidden: ({ row }) =>
+    dress(EyeOff, 'status-hidden', {
+      actions: [{ id: 'show', label: 'Show', onPress: () => showHiddenChat(row.chatId) }],
+    }),
+  snoozed: ({ row }) =>
+    dress(Clock, 'status-snoozed', {
+      actions: [{ id: 'unsnooze', label: 'Unsnooze', onPress: () => unsnoozeChat(row.chatId) }],
+    }),
 };
 
-const archived: Builder = ({ row }) =>
-  row.status === 'archived'
-    ? {
-        id: 'archived',
-        tier: 'about',
-        icon: Archive,
-        summary: 'Archived',
-        actions: [{ id: 'unarchive', label: 'Unarchive', onPress: () => toggleArchive(row) }],
-        testID: 'status-archived',
-      }
-    : null;
-
-const hidden: Builder = ({ row }) =>
-  isHidden(row)
-    ? {
-        id: 'hidden',
-        tier: 'about',
-        icon: EyeOff,
-        summary: 'Hidden',
-        actions: [{ id: 'show', label: 'Show', onPress: () => showHiddenChat(row.chatId) }],
-        testID: 'status-hidden',
-      }
-    : null;
-
-/** Derived from the clock, so a phone asleep through the wake time drops it on first paint. */
-const snoozed: Builder = ({ row }) =>
-  isSnoozed(row) && row.snoozedUntil !== null
-    ? {
-        id: 'snoozed',
-        tier: 'about',
-        icon: Clock,
-        summary: `Snoozed until ${formatWakeAt(row.snoozedUntil)}`,
-        actions: [{ id: 'unsnooze', label: 'Unsnooze', onPress: () => unsnoozeChat(row.chatId) }],
-        testID: 'status-snoozed',
-      }
-    : null;
-
-export const ABOUT_BUILDERS: readonly Builder[] = [
-  goal,
-  tasks,
-  artifacts,
-  reminder,
-  wake,
-  parent,
-  job,
-  context,
-  archived,
-  hidden,
-  snoozed,
-];
-
-export function buildAboutItems(ctx: AboutContext): Array<StatusItem | null> {
-  return ABOUT_BUILDERS.map((build) => build(ctx));
+/** The entries that open a row in the sheet; running and artifacts have their own sections. */
+export function aboutItems(entries: AboutEntry[], ctx: AboutContext): StatusItem[] {
+  return entries.flatMap((e) => {
+    const build = DRESS[e.id];
+    if (!build) return [];
+    return [
+      {
+        ...build(ctx),
+        id: e.id,
+        tier: 'about' as const,
+        summary: e.text,
+        count: e.count,
+        warn: e.warn,
+      },
+    ];
+  });
 }

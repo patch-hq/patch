@@ -1,4 +1,4 @@
-// spec/04 § Goals — a chat's goals are one visible row under the header, set and
+// spec/04 § Goals — a chat's goals are one chip in the chat bar, opening to its controls, set and
 // changed in the goal editor. `/goal <text>` opens the editor on the text;
 // confirming it sets the goal and sends the text as the turn.
 
@@ -62,6 +62,15 @@ function renderChat(
   );
 }
 
+const openChip = (): void => {
+  fireEvent.click(screen.getByTestId('goal-chip'));
+};
+
+const openEditor = (): void => {
+  openChip();
+  fireEvent.click(screen.getByTestId('goal-edit-link'));
+};
+
 function typeAndSend(text: string): void {
   const input = screen.getByTestId('composer-input');
   fireEvent.change(input, { target: { value: text } });
@@ -107,11 +116,11 @@ describe('ChatRoute — goals', () => {
     setActiveWs(null);
   });
 
-  describe('the goal row', () => {
+  describe('the goal chip', () => {
     it('shows nothing when the chat has no goal', () => {
       seed(null);
       renderChat();
-      expect(screen.queryByTestId('goal-row')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('goal-chip')).not.toBeInTheDocument();
     });
 
     it.each([
@@ -121,66 +130,84 @@ describe('ChatRoute — goals', () => {
       ['paused', 'Paused'],
       ['met', 'Met'],
       ['impossible', 'Impossible'],
-    ] as const)('says %s in its pill', (phase, label) => {
+    ] as const)('says %s on its chip', (phase, label) => {
       seed(goalSetOf('Ship the release', { phase }));
       renderChat();
-      expect(screen.getByTestId('goal-pill')).toHaveTextContent(label);
-      expect(screen.getByTestId('goal-row')).toHaveAttribute('data-phase', phase);
+      expect(screen.getByTestId('goal-chip')).toHaveTextContent(label);
     });
 
-    it('folded, names the goal being worked on and its place in the set', () => {
+    it('folded, names the goal being worked on', () => {
       seed(SEQUENCE());
       renderChat();
-      expect(screen.getByTestId('goal-row-text')).toHaveTextContent('Cadence designed');
-      expect(screen.getByTestId('goal-row')).toHaveTextContent('1 of 2');
-      expect(screen.queryByTestId('goal-detail')).not.toBeInTheDocument();
+      expect(screen.getByTestId('goal-chip')).toHaveTextContent('Cadence designed');
+      expect(screen.queryByTestId('goal-controls')).not.toBeInTheDocument();
     });
 
     it('a single goal has no "1 of 1"', () => {
       seed(goalSetOf('Ship the release'));
       renderChat();
-      expect(screen.getByTestId('goal-row')).not.toHaveTextContent('of 1');
+      openChip();
+      expect(screen.getByTestId('goal-banner-meta')).not.toHaveTextContent('of 1');
     });
 
     it('opens to the goals in order with their checklists, then the totals and Edit goal', () => {
       seed(SEQUENCE());
       renderChat();
-      fireEvent.click(screen.getByTestId('goal-pill'));
+      openChip();
       const goals = screen.getAllByTestId('goal-list-goal');
       expect(goals).toHaveLength(2);
       expect(goals[0]).toHaveTextContent('Cadence designed');
       expect(goals[1]).toHaveTextContent('Built and live');
-      const marks = within(screen.getByTestId('goal-detail'))
+      const marks = within(screen.getByTestId('goal-controls'))
         .getAllByText(/Pad published|My answers|I approve/)
         .map((el) => el.closest('li')!.getAttribute('data-mark'));
       expect(marks).toEqual(['done', 'needs_you', 'open']);
-      expect(screen.getByTestId('goal-detail')).toHaveTextContent('1 check · Review');
+      expect(screen.getByTestId('goal-banner-meta')).toHaveTextContent('1 check · Review · 1 of 2');
       expect(screen.getByTestId('goal-edit-link')).toBeInTheDocument();
     });
 
-    it('a finished set is the same row, with its outcome', () => {
+    it('a finished set is the same chip, with its outcome', () => {
       seed(goalSetOf('Ship the release', { phase: 'met', endedAt: 61_000 }));
       renderChat();
-      expect(screen.getByTestId('goal-pill')).toHaveTextContent('Met');
+      expect(screen.getByTestId('goal-chip')).toHaveTextContent('Met');
     });
 
-    it('× clears the goal at once, and puts it back if the host refuses', async () => {
+    it('an archived chat’s open goal is Paused, and says why', () => {
+      seed(goalSetOf('Ship the release', { phase: 'needs_you' }), { status: 'archived' });
+      renderChat();
+      expect(screen.getByTestId('goal-chip')).toHaveTextContent('Paused');
+      expect(screen.getByTestId('goal-chip')).not.toHaveTextContent('Needs you');
+      openChip();
+      expect(screen.getByTestId('goal-banner-note')).toHaveTextContent('archived');
+    });
+
+    it('a goal paused because the person stopped the chat says so', () => {
+      seed(goalSetOf('Ship the release', { phase: 'paused' }));
+      renderChat();
+      openChip();
+      expect(screen.getByTestId('goal-banner-note')).toHaveTextContent(
+        'Paused because you stopped the chat',
+      );
+    });
+
+    it('Clear goal clears it at once, and puts it back if the host refuses', async () => {
       vi.mocked(api.setGoal).mockRejectedValueOnce(new Error('network down'));
       seed(goalSetOf('Ship the release'));
       renderChat();
+      openChip();
       fireEvent.click(screen.getByTestId('goal-clear-btn'));
-      expect(screen.queryByTestId('goal-row')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('goal-chip')).not.toBeInTheDocument();
       expect(api.setGoal).toHaveBeenCalledWith('c1', null);
-      await waitFor(() => expect(screen.getByTestId('goal-row')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('goal-chip')).toBeInTheDocument());
       expect(useUiStore.getState().errors[0]?.message).toContain('goal');
     });
   });
 
   describe('the editor', () => {
-    it('opens from the goal row on the current goals and saves the change', async () => {
+    it('opens from the goal chip on the current goals and saves the change', async () => {
       seed(goalSetOf('Ship the release by Friday'));
       renderChat({ send: vi.fn(), requestHistory: vi.fn() });
-      fireEvent.click(screen.getByTestId('goal-row-text'));
+      openEditor();
       const text = screen.getByTestId('goal-text');
       expect(text).toHaveValue('Ship the release by Friday');
       fireEvent.change(text, { target: { value: 'Ship the release by Monday' } });
@@ -199,7 +226,7 @@ describe('ChatRoute — goals', () => {
     it('cancelling changes nothing', () => {
       seed(goalSetOf('Ship the release by Friday'));
       renderChat();
-      fireEvent.click(screen.getByTestId('goal-row-text'));
+      openEditor();
       fireEvent.change(screen.getByTestId('goal-text'), { target: { value: 'nope' } });
       fireEvent.click(screen.getByTestId('goal-cancel'));
       expect(screen.queryByTestId('goal-edit-modal')).not.toBeInTheDocument();
@@ -210,10 +237,10 @@ describe('ChatRoute — goals', () => {
       vi.mocked(api.setGoal).mockRejectedValueOnce(new Error('network down'));
       seed(goalSetOf('Ship the release by Friday'));
       renderChat();
-      fireEvent.click(screen.getByTestId('goal-row-text'));
+      openEditor();
       fireEvent.click(screen.getByTestId('goal-confirm'));
       await waitFor(() => expect(useUiStore.getState().errors[0]?.message).toContain('goal'));
-      expect(screen.getByTestId('goal-row-text')).toHaveTextContent('Ship the release by Friday');
+      expect(screen.getByTestId('goal-chip')).toHaveTextContent('Ship the release by Friday');
     });
   });
 
@@ -277,7 +304,7 @@ describe('ChatRoute — goals', () => {
       // The first Enter completes the `/goal` autocomplete row into a chip; the second sends it.
       fireEvent.keyDown(screen.getByTestId('composer-input'), { key: 'Enter' });
       await waitFor(() => expect(api.setGoal).toHaveBeenCalledWith('c1', null));
-      expect(screen.queryByTestId('goal-row')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('goal-chip')).not.toBeInTheDocument();
       expect(screen.queryByTestId('goal-edit-modal')).not.toBeInTheDocument();
     });
   });

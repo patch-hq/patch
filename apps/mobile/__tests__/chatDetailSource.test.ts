@@ -47,6 +47,6 @@ describe('chat-detail source regressions', () => {
   });
 
   it('starts a voice CALL from the ⋯ menu (item 17)', () => {
-    expect(read('src/components/ChatActionsMenu.tsx')).toContain('startVoiceCall');
+    expect(read('src/components/ChatActionsMenu.tsx')).toContain('startCall(chatId)');
   });
 });

@@ -27,7 +27,6 @@ import {
   Pin,
 } from 'lucide-react-native';
 import type { ChatRow as ChatRowT } from '../stores/types';
-import { useChatBadge } from '../lib/chatBadge';
 import { isHidden, isSnoozed } from '../stores/types';
 import { StatusBadge } from './StatusBadge';
 import { previewLine } from '../lib/badge';
@@ -36,7 +35,7 @@ import { useAmbiguousHostLabel } from '../lib/hostLabel';
 import { compactTime } from '../lib/compactTime';
 import type { CardPos } from '../lib/chatList';
 import { CardRule, cardGap, cardSlice } from './chats/Card';
-import { chatStatusLabel, rowBack, snoozeStateLine } from '@patch/wire';
+import { chatStatusLabel, deriveBadge, rowBack, snoozeStateLine } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { useChatRow, useChatStore } from '../stores/chatStore';
 import { confirmArchive } from '../lib/confirmArchive';
@@ -270,7 +269,7 @@ function ChatRowView({
 }: Props): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const badge = useChatBadge(row);
+  const badge = deriveBadge(row);
   // Back from a snooze (spec/04 § Snooze → Back): only on a row that is drawn live,
   // never on the Snoozed or Archived screens.
   const back = isSnoozed(row) || row.status === 'archived' ? null : rowBack(row);

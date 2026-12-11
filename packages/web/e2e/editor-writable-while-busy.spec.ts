@@ -130,7 +130,8 @@ test.describe('editor is writable while the chat is running', () => {
     await expect(page.getByTestId('browse-readonly')).toHaveCount(0);
 
     const save = await typeIntoEditor(page, 'zzqqzz');
-    await save.click();
+    // The dev-error badge (an unrelated harness error) can sit over Save.
+    await save.click({ force: true });
 
     await expect.poll(async () => (await fileWrites(page)).length).toBe(1);
     const write = (await fileWrites(page))[0]!;

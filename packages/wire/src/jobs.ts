@@ -1008,6 +1008,8 @@ export type JobLatestRun = z.infer<typeof JobLatestRun>;
  */
 export const JobListEntry = JobWithCounts.extend({
   latestRun: JobLatestRun.nullable().optional(),
+  /** Next scheduled fire (epoch ms) of a cron/recurrence job; null when none is due. */
+  nextFireAt: z.number().nullable().optional(),
 }).strict();
 export type JobListEntry = z.infer<typeof JobListEntry>;
 

@@ -1,11 +1,14 @@
-// The chat-detail ⋯ menu (spec/15 ## Chat detail) — desktop parity: New chat,
-// Call, Tools, Documents, Pin, Snooze, Archive, Disable, Clear context, Delete last, each
-// only where it applies. The raw wire event log is NOT reachable from the
-// chat view.
+// The chat-detail ⋯ menu (spec/15 ## Chat detail): Talk, Open and This chat,
+// each item only where it applies, Delete last. The raw wire event log is NOT
+// reachable from the chat view.
 
 import { describe, it, expect, vi } from 'vitest';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { chatKebabItems as kebabItems, openNewChatHere } from '../src/lib/chatActions';
+import {
+  chatKebabItems as kebabItems,
+  KEBAB_HEADINGS,
+  openNewChatHere,
+} from '../src/lib/chatActions';
 import { useUiStore } from '../src/stores/uiStore';
 import type { ChatRow } from '../src/stores/types';
 
@@ -21,71 +24,56 @@ describe('chatKebabItems', () => {
     expect(chatKebabItems('01HXREGULARCHATID', PLAIN)).not.toContain('Add tasks');
   });
 
-  it('a regular chat: New chat, Call, Tools, Documents, Pin, Snooze, Archive, Delete — Delete last', () => {
+  it('a regular chat: Talk, Open, then This chat with Delete last', () => {
     const items = chatKebabItems('01HXREGULARCHATID', PLAIN);
     expect(items).toEqual([
-      'New chat',
-      'Read everything aloud',
       'Call',
+      'Read aloud',
+      'New chat',
       'Tools',
       'Documents',
       'Set goal…',
       'Loop or wake…',
-      'Copy chat ID',
-      'Pin chat',
       'Snooze…',
-      'Snooze until done',
-      'Hide',
-      'Archive chat',
+      'Archive',
       'Move to…',
       'Delete',
     ]);
     expect(items).not.toContain('Disable');
   });
 
-  it('a pinned / snoozed / archived chat flips each toggle to its undo', () => {
-    expect(
-      chatKebabItems('01HXREGULARCHATID', {
-        ...PLAIN,
-        pinned: true,
-        snoozed: true,
-        archived: true,
-      }),
-    ).toEqual([
-      'New chat',
-      'Read everything aloud',
-      'Call',
-      'Tools',
-      'Documents',
-      'Set goal…',
-      'Loop or wake…',
-      'Copy chat ID',
-      'Unpin chat',
-      'Unsnooze',
-      'Unarchive chat',
-      'Move to…',
-      'Delete',
-    ]);
+  it('leaves Pin, Hide, Show, Snooze until done, Copy chat ID and reading speed off the phone menu', () => {
+    for (const state of [PLAIN, { ...PLAIN, hidden: true }, { ...PLAIN, pinned: true }]) {
+      const items = chatKebabItems('01HXREGULARCHATID', state);
+      for (const gone of [
+        'Pin',
+        'Unpin',
+        'Hide',
+        'Show chat',
+        'Snooze until done',
+        'Copy chat ID',
+        'Video call',
+        'Hands-free',
+        'Voice settings',
+      ]) {
+        expect(items).not.toContain(gone);
+      }
+      expect(items.some((l) => l.startsWith('Reading speed'))).toBe(false);
+    }
   });
 
-  it('a hidden chat offers Show ahead of the lifecycle toggles (spec/04 § Hidden)', () => {
-    expect(chatKebabItems('01HXREGULARCHATID', { ...PLAIN, hidden: true })).toEqual([
-      'New chat',
-      'Read everything aloud',
-      'Call',
-      'Tools',
-      'Documents',
-      'Set goal…',
-      'Loop or wake…',
-      'Copy chat ID',
-      'Show chat',
-      'Pin chat',
-      'Snooze…',
-      'Snooze until done',
-      'Archive chat',
-      'Move to…',
-      'Delete',
-    ]);
+  it('a snoozed / archived chat flips each toggle to its undo', () => {
+    const items = chatKebabItems('01HXREGULARCHATID', { ...PLAIN, snoozed: true, archived: true });
+    expect(items).toContain('Unsnooze');
+    expect(items).toContain('Unarchive');
+  });
+
+  it('ticks Read aloud while everything is read aloud', () => {
+    const readAloud = (readAll: boolean): boolean | undefined =>
+      kebabItems('01HXREGULARCHATID', { ...PLAIN, readAll }).find((i) => i.id === 'read-all')
+        ?.selected;
+    expect(readAloud(true)).toBe(true);
+    expect(readAloud(false)).toBe(false);
   });
 
   it('offers Threads only while the chat has side threads', () => {
@@ -95,24 +83,20 @@ describe('chatKebabItems', () => {
     expect(chatKebabItems('01HXREGULARCHATID', PLAIN)).not.toContain('Threads');
   });
 
-  it('a snoozed chat offers no Snooze until done, an archived one no Hide', () => {
-    const snoozed = chatKebabItems('01HXREGULARCHATID', { ...PLAIN, snoozed: true });
-    expect(snoozed).not.toContain('Snooze until done');
-    const archived = chatKebabItems('01HXREGULARCHATID', { ...PLAIN, archived: true });
-    expect(archived).not.toContain('Hide');
-  });
-
-  it('Manager: New chat, Call, Tools, Documents, Clear context — never Pin/Snooze/Archive/Delete', () => {
-    expect(chatKebabItems(SPECIAL_THREAD_IDS.manager, { ...PLAIN, pinned: true })).toEqual([
-      'New chat',
-      'Read everything aloud',
+  it('Manager: its settings and Auto-notify, Clear context — never Snooze/Archive/Delete', () => {
+    expect(
+      chatKebabItems(SPECIAL_THREAD_IDS.manager, { ...PLAIN, pinned: true, autoNotify: true }),
+    ).toEqual([
       'Call',
+      'Read aloud',
+      'New chat',
       'Tools',
       'Documents',
+      'Manager settings',
       'Set goal…',
       'Loop or wake…',
-      'Copy chat ID',
       'Clear context',
+      'Auto-notify',
     ]);
   });
 
@@ -120,12 +104,6 @@ describe('chatKebabItems', () => {
     const items = chatKebabItems(SPECIAL_THREAD_IDS.manager, { ...PLAIN, disabled: true });
     expect(items).not.toContain('Enable');
     expect(items).not.toContain('Disable');
-  });
-
-  it('never offers "Design a change to Chat" for any chat', () => {
-    for (const id of ['01HXREGULARCHATID', SPECIAL_THREAD_IDS.manager]) {
-      expect(chatKebabItems(id, PLAIN)).not.toContain('Design a change to Chat');
-    }
   });
 
   it('never offers a "View event log" entry for any chat', () => {
@@ -163,5 +141,19 @@ describe('openNewChatHere', () => {
     openNewChatHere(router, 'c1', { hostId: '', folder: '/p/one' } as ChatRow);
     expect(router.push).not.toHaveBeenCalled();
     expect(useUiStore.getState().errors).toHaveLength(1);
+  });
+});
+
+describe('chatKebabItems sections', () => {
+  it('keeps each section contiguous, in the order the menu draws them', () => {
+    const seen = kebabItems('01HXREGULARCHATID', { ...PLAIN, noTasks: true, hasThreads: true })
+      .map((i) => i.section)
+      .filter((s, i, all) => s !== all[i - 1]);
+    expect(seen).toEqual(['talk', 'open', 'chat']);
+    expect(seen.map((s) => KEBAB_HEADINGS[s])).toEqual(['Talk', 'Open', 'This chat']);
+  });
+
+  it('puts Delete last', () => {
+    expect(kebabItems('01HXREGULARCHATID', PLAIN).at(-1)?.id).toBe('delete');
   });
 });

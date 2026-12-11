@@ -10,6 +10,7 @@
 // its record, for `text`); no host is asked.
 import type { FastifyInstance } from 'fastify';
 import { BulkRequest, ChatQueryRequest, type ChatSection } from '@patch/wire';
+import type { ChatSummary } from './chat-registry.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
 import { runBulk, type BulkDeps } from './chat-bulk.js';
@@ -28,6 +29,7 @@ const COUNTED_SECTIONS = [
 ] as const satisfies readonly ChatSection[];
 
 export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRoutesDeps): void {
+  const withMark = (row: ChatSummary): ChatSummary => deps.chatRegistry.withReadSeq(row);
   app.post(
     '/api/chats/query',
     authed(deps.registry, async (req, reply) => {
@@ -41,7 +43,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
         ...(cursor !== undefined ? { cursor } : {}),
       });
       if ('error' in page) return reply.code(400).send({ error: page.error });
-      return reply.code(200).send(page);
+      return reply.code(200).send({ ...page, chats: page.chats.map(withMark) });
     }),
   );
 
@@ -83,7 +85,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
       const { chats, nextCursor } = page;
       // `nextOffset` is for clients that page by offset.
       const nextOffset = nextCursor === null ? null : (offset ?? 0) + chats.length;
-      return reply.code(200).send({ chats, nextCursor, nextOffset });
+      return reply.code(200).send({ chats: chats.map(withMark), nextCursor, nextOffset });
     }),
   );
 }

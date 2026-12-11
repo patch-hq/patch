@@ -26,6 +26,7 @@ import type { QueueTracker } from './queue-tracker.js';
 import type { Registry } from './registry.js';
 import type { ServerQueue } from './server-queue.js';
 import type { SpeechEngineStore } from './speech-engines.js';
+import type { ReadMarkStore } from './read-marks.js';
 import type { ViewPositionStore } from './view-position.js';
 import type { ChatStateRelay } from './ws/chat-state.js';
 import type { HostHello } from './ws/host-hello.js';
@@ -76,6 +77,8 @@ export interface WsHubDeps {
    */
   composerDrafts?: ComposerDraftStore;
   viewPosition?: ViewPositionStore;
+  /** The account's read marks; a change reaches every surface as the chat's `chat.state`. */
+  readMarks?: ReadMarkStore;
   /** Each surface's last speech-engine report (spec/05 § Speech engines). */
   speechEngines?: SpeechEngineStore;
   /**

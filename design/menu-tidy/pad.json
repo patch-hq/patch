@@ -1,0 +1,22 @@
+{
+ "screens": [
+  {
+   "id": "before",
+   "name": "Before",
+   "path": "before.html",
+   "width": 412
+  },
+  {
+   "id": "after",
+   "name": "After",
+   "path": "after.html",
+   "width": 412
+  },
+  {
+   "id": "manager",
+   "name": "Manager",
+   "path": "manager.html",
+   "width": 412
+  }
+ ]
+}

@@ -44,5 +44,7 @@ export function toChatListRow(c: ChatListEntry): ChatListRow {
     disabled: c.disabled,
     ...(c.lastMessagePreview !== undefined ? { lastMessagePreview: c.lastMessagePreview } : {}),
     ...(c.lastSeq !== undefined ? { lastSeq: c.lastSeq } : {}),
+    ...(c.lastMessageSeq !== undefined ? { lastMessageSeq: c.lastMessageSeq } : {}),
+    ...(c.readSeq !== undefined ? { readSeq: c.readSeq } : {}),
   };
 }

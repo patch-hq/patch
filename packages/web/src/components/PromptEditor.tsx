@@ -5,7 +5,8 @@
 // single source of truth; Preview is read-only.
 
 import type { JSX } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { MarkdownEdit } from './markdownToolbar.js';
 import { Markdown } from './Markdown.js';
 
 /** Start offsets of every case-insensitive occurrence of `query` in `text`. */
@@ -24,10 +25,15 @@ export function PromptEditor({
   value,
   onChange,
   testid,
+  toolbar,
+  rows = 12,
 }: {
   value: string;
   onChange: (next: string) => void;
   testid: string;
+  /** Controls drawn beside the tabs; `run` applies a markdown edit to the textarea's selection. */
+  toolbar?: (run: (edit: MarkdownEdit) => void) => ReactNode;
+  rows?: number;
 }): JSX.Element {
   const [preview, setPreview] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
@@ -35,6 +41,25 @@ export function PromptEditor({
   const [index, setIndex] = useState(0);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const findRef = useRef<HTMLInputElement>(null);
+
+  const selection = useRef<[number, number] | null>(null);
+
+  const run = (edit: MarkdownEdit): void => {
+    const area = areaRef.current;
+    if (area === null) return;
+    const out = edit(value, area.selectionStart, area.selectionEnd);
+    selection.current = [out.start, out.end];
+    onChange(out.text);
+  };
+
+  // The selection can only be set once the new text is in the textarea.
+  useLayoutEffect(() => {
+    const area = areaRef.current;
+    if (area === null || selection.current === null) return;
+    area.focus();
+    area.setSelectionRange(...selection.current);
+    selection.current = null;
+  }, [value]);
 
   const matches = useMemo(() => findMatches(value, query), [value, query]);
   const current = matches.length === 0 ? -1 : Math.min(index, matches.length - 1);
@@ -91,6 +116,7 @@ export function PromptEditor({
             Preview
           </button>
         </div>
+        {toolbar && !preview ? <div className="prompt-editor-tools">{toolbar(run)}</div> : null}
         {!preview ? (
           <button
             type="button"
@@ -156,7 +182,7 @@ export function PromptEditor({
       <textarea
         ref={areaRef}
         className="job-prompt"
-        rows={12}
+        rows={rows}
         hidden={preview}
         value={value}
         onChange={(e) => onChange(e.target.value)}

@@ -99,7 +99,7 @@ export function ViewPositionSync(): null {
   const { pathname, id, ready: navReady } = useCurrentRoute();
   React.useEffect(() => setWatchdogRoute(pathname), [pathname]);
   const scroll = useViewPositionStore((s) => s.scroll);
-  // Account-wide "Sync position between surfaces". Until the settings have
+  // Account-wide "Open where I left off on other devices". Until the settings have
   // loaded the answer is the one last loaded (kept across runs, so a cold start
   // can open straight onto a position); before it was ever loaded, unknown.
   const loaded = useSettingsStore((s) => s.data?.preferences.syncPosition);

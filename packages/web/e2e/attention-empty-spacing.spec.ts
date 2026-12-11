@@ -17,16 +17,13 @@ test.describe('needs-attention empty state spacing', () => {
     await page.goto(HARNESS);
     // Mark every seeded chat read AND settle it, so the needs-attention filter
     // has nothing left to show — the true empty state, not just an unpopulated
-    // list. Read-marking alone is not enough: a failed chat needs attention
+    // list. Marking read alone is not enough: a failed chat needs attention
     // however many times it has been seen, so any errored fixture would
     // otherwise keep the list populated.
     await page.evaluate(() => {
       const w = window as unknown as {
         __store: {
-          getState: () => {
-            chats: Record<string, unknown>;
-            markRead: (id: string) => void;
-          };
+          getState: () => { chats: Record<string, unknown> };
           setState: (fn: (s: { chats: Record<string, unknown> }) => unknown) => void;
         };
       };
@@ -39,18 +36,14 @@ test.describe('needs-attention empty state spacing', () => {
               chatStatus: { state: 'idle', since: 0 },
               status: 'active',
               statusKind: null,
+              readSeq: (row as { lastMessageSeq?: number }).lastMessageSeq ?? 0,
             },
           ]),
         ),
       }));
-      const ids = Object.keys(w.__store.getState().chats);
-      for (const id of ids) w.__store.getState().markRead(id);
-      // The harness's `?chat=chat_md` left chat_md active from page load, and
-      // it started unread like every fixture (dev-harness.tsx — "every freshly
-      // hydrated row defaults to lastReadSeq: -1"). Opening it is what just
-      // marked it read, which is exactly what keeps a chat you're LOOKING AT
-      // visible in the needs-attention view (Sidebar.tsx's hold) — so leaving
-      // it active here would hold it and the list would never truly go empty.
+      // The harness's `?chat=chat_md` left chat_md active from page load: a chat you're
+      // LOOKING AT stays visible in the needs-attention view (Sidebar.tsx's hold), so
+      // leaving it active here would hold it and the list would never truly go empty.
       // Navigating away to a page with no chat (below) drops that hold.
     });
     await page.getByTestId('nav-jobs').click();
@@ -61,7 +54,7 @@ test.describe('needs-attention empty state spacing', () => {
     await expect(empty).toHaveText('Nothing needs attention.');
 
     const emptyBox = (await empty.boundingBox())!;
-    const toggleBox = (await page.locator('.sb-row.special').first().boundingBox())!;
+    const toggleBox = (await page.locator('.sb-manager').first().boundingBox())!;
 
     // Left edge lines up with the toggle above it (both share the sidebar's
     // ~8px control inset), not the raw edge of the scroll region — the bug

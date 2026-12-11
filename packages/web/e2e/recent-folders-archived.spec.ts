@@ -73,7 +73,13 @@ test.describe('Recent projects survives archiving a project’s last chat', () =
     await page.getByTestId(`recent-folder-start-${ARCHIVED_ONLY}`).click();
     // Landed on the new-chat view with the project selected, not on an empty
     // "Choose a folder…" state.
-    const chosen = page.getByTestId('new-chat-setup').locator('.folder-quick[aria-pressed="true"]');
+    // The project shows as a pressed chip when it is among the head of the list,
+    // else as the pill that opens the rest. Both can be drawn at once.
+    const setup = page.getByTestId('new-chat-setup');
+    const chosen = setup
+      .locator('.folder-quick[aria-pressed="true"]')
+      .or(setup.getByTestId('new-chat-folder-pill'))
+      .first();
     // The new-chat route mounts the editor stack behind it, which on a loaded
     // host takes longer than the 5s default to first paint.
     await expect(chosen).toBeVisible({ timeout: 15_000 });

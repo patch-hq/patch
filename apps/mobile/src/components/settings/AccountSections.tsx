@@ -47,7 +47,7 @@ function TimeZoneRow({ current }: { current: string }): React.ReactElement {
   return (
     <Row
       title="Time zone"
-      subtitle="Every time an agent or the voice is told is in this zone."
+      subtitle="Agents and voice give times in this zone."
       right={
         <Field
           testID="timezone-field"
@@ -95,10 +95,11 @@ export function AccountPage(): React.ReactElement {
         {(data) => (
           <SettingsSection testID="settings-sync">
             <ToggleRow
-              label="Sync position between surfaces"
+              label="Open where I left off on other devices"
+              subtitle="Switching device opens the chat and place you were last at."
               testID="sync-position"
               value={data.preferences.syncPosition}
-              onChange={(next) => void patchShared('Sync position', { syncPosition: next })}
+              onChange={(next) => void patchShared('Open where I left off', { syncPosition: next })}
             />
           </SettingsSection>
         )}

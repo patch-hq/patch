@@ -4,6 +4,7 @@
 //   - the host presence (`daemon`)
 // The server can be reachable while the host is down.
 
+import React from 'react';
 import { create } from 'zustand';
 import type { AuthOkHost, HostAccountEvent, HostInfoEvent } from '@patch/wire';
 
@@ -68,6 +69,15 @@ export function hostNameOf(
   hostId: string,
 ): string {
   return p?.host?.hostName ?? p?.registeredName ?? hostId;
+}
+
+/** Every known host's on-screen name, by host id. */
+export function useHostNames(): Record<string, string> {
+  const hosts = usePresenceStore((s) => s.hosts);
+  return React.useMemo(
+    () => Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, hostNameOf(h, id)])),
+    [hosts],
+  );
 }
 
 /**

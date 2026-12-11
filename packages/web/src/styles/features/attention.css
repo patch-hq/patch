@@ -194,40 +194,6 @@
 .notif-links a {
   color: var(--accent-strong);
 }
-.status-muted {
-  color: var(--ink-3);
-}
-.status-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-3);
-  cursor: pointer;
-  flex: none;
-}
-.status-toggle input {
-  margin: 0;
-}
-.status-row-ended .status-grow {
-  text-decoration: line-through;
-  opacity: 0.7;
-}
-.status-spinner {
-  animation: background-task-spin 1.8s linear infinite;
-}
-@keyframes background-task-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .status-spinner {
-    animation: none;
-  }
-}
 .status-checkin {
   cursor: pointer;
 }
@@ -244,18 +210,6 @@
   .status-checkin {
     display: none;
   }
-}
-.status-killed {
-  color: var(--danger);
-  font-weight: 600;
-}
-
-/* Folded Artifacts row: the links after the pill, clipped at the row's edge. */
-.status-links {
-  display: flex;
-  gap: 16px;
-  min-width: 0;
-  overflow: hidden;
 }
 
 /* Triage (spec/14 § Triage): every waiting chat as a card — its last agent

@@ -17,6 +17,7 @@ import {
   errorCopy,
   inSnoozedSection,
   type ExperimentalFeatureKey,
+  deriveBadge,
 } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
@@ -65,7 +66,7 @@ import { ConnectRoute } from './routes/ConnectRoute.js';
 import { MenubarRoute, AUTO_CALL_KEY } from './routes/MenubarRoute.js';
 import { VoiceOverlayRoute } from './routes/VoiceOverlayRoute.js';
 import { SidebarWindowRoute } from './routes/SidebarWindowRoute.js';
-import { focusPageSearch } from './lib/searchTarget.js';
+import { runSearchChord } from './lib/searchTarget.js';
 import { useShortcuts } from './lib/shortcuts.js';
 import { PaneTree } from './components/PaneTree.js';
 import { isBarePath } from './layout/boot.js';
@@ -80,7 +81,7 @@ import { useZenMode } from './lib/zenMode.js';
 import { useSectionCounts } from './lib/sectionCounts.js';
 import { useDocumentTitleSync } from './lib/documentTitle.js';
 import { useFrontChatReport } from './lib/frontChat.js';
-import { useChatStore, deriveBadge } from './stores/chatStore.js';
+import { useChatStore } from './stores/chatStore.js';
 import { isHidden } from './stores/types.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
@@ -467,7 +468,7 @@ export function AppShell(): JSX.Element {
   });
   useShortcuts(
     {
-      onSearch: (chord) => focusPageSearch(chord),
+      onSearch: (chord) => runSearchChord(chord, useUiStore.getState().openSearch),
       onNewChat: () => openRef({ kind: 'newChat' }),
       onNewChatPicker: () => {
         // ⌘⇧N — same new-chat panel, but focus the editable folder pill so the
@@ -475,7 +476,9 @@ export function AppShell(): JSX.Element {
         openRef({ kind: 'newChat' });
         // The page mounts async; focus the folder input once it is in the DOM.
         requestAnimationFrame(() => {
-          const el = document.querySelector<HTMLInputElement>('[data-testid="new-chat-folder"]');
+          const el = document.querySelector<HTMLInputElement>(
+            '[data-testid="folder-picker-search"]',
+          );
           el?.focus();
           el?.select();
         });

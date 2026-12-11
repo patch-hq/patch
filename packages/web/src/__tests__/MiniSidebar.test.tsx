@@ -38,7 +38,7 @@ function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
     jobId: null,
     model: null,
     lastSeq: 0,
-    lastReadSeq: 0,
+    readSeq: 0,
     preview: null,
     goalSet: null,
     reminder: null,

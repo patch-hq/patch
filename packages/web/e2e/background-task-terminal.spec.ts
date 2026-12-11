@@ -13,9 +13,9 @@ import { shownByGroup } from './support/layout';
 // the module.
 const BG = '/app/dev-harness.html?chat=chat_bgtask&ws=fake';
 
-/** The harness seeds two watches, folded; open the list so each has its own row. */
+/** The harness seeds two watches; open the agents popover so each has its own row. */
 async function openList(page: import('@playwright/test').Page): Promise<void> {
-  await page.getByTestId('running-toggle').click();
+  await page.getByTestId('agents-chip').click();
 }
 
 /** Every frame the page has sent, in order. */
@@ -87,19 +87,5 @@ test.describe('background task → terminal', () => {
     await expect(page.getByTestId('terminal-pane')).toBeVisible();
     await expect.poll(async () => (await inputs(page)).length).toBe(1);
     expect((await inputs(page))[0]).toContain('/data/chats/chat_bgtask/watch/diag-25045.output');
-  });
-
-  test('the fold chevron opens and folds the list without opening a terminal', async ({ page }) => {
-    await page.goto(BG);
-    await openList(page);
-    await expect(page.getByTestId('running-list')).toHaveAttribute('data-open', 'true');
-    await page.getByTestId('running-toggle').click();
-    await expect(page.getByTestId('running-list')).toHaveAttribute('data-open', 'false');
-    await expect(page.getByTestId('terminal-pane')).toHaveCount(0);
-    await expect(page.getByTestId('chat-stream')).toBeVisible();
-    expect(await inputs(page)).toEqual([]);
-    // The folded summary names no single task, so it opens nothing either.
-    await page.getByTestId('running-summary').click();
-    await expect(page.getByTestId('terminal-pane')).toHaveCount(0);
   });
 });

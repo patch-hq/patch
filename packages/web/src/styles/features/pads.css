@@ -48,6 +48,19 @@
   font-size: var(--text-sm);
   color: var(--ink-3);
 }
+.jobs-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 18px 28px 0;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
 .pads-flex {
   flex: 1;
 }
@@ -58,6 +71,16 @@
   background: var(--bg-elevated);
   padding-bottom: 28px;
   min-width: 0;
+}
+.pads-route {
+  display: flex;
+  flex-direction: column;
+}
+.pads-route .route-head {
+  height: auto;
+  min-height: 52px;
+  padding-block: 10px;
+  flex-shrink: 0;
 }
 .pads-new {
   display: inline-flex;

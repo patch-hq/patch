@@ -1,3 +1,4 @@
+import { serverRead } from './helpers/readMark.js';
 import { focusChat } from './helpers/focusChat.js';
 import { goalSetOf } from './goalFixtures.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -46,7 +47,6 @@ function stubOpener(opts: OpenAudioSessionOpts): Promise<AudioSession> {
 type RowFixture = Omit<
   ChatRow,
   | 'awaitingPermission'
-  | 'lastReadSeq'
   | 'preview'
   | 'goalSet'
   | 'reminder'
@@ -77,6 +77,8 @@ function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
     jobId: null,
     model: null,
     effort: null,
+    readSeq: -1,
+    lastMessageSeq: 0,
     ...overrides,
   };
   // Most of this suite's fixtures only ever set `lastUpdated` — mirroring it
@@ -129,7 +131,7 @@ function attend(chatId: string | null): void {
   if (chatId === null) useLayoutStore.getState()._reset();
   else openRef(chat(chatId));
   focusChat(chatId);
-  if (chatId !== null) useChatStore.getState().markRead(chatId);
+  if (chatId !== null) serverRead(chatId);
 }
 
 describe('Sidebar', () => {
@@ -312,11 +314,11 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('manager-row-empty')).toBeInTheDocument();
   });
 
-  it('draws the Manager slot above the search header', () => {
+  it('draws the Manager slot above the chat list', () => {
     renderInRouter();
     const manager = screen.getByTestId('manager-row-empty');
-    const header = screen.getByTestId('sb-header');
-    expect(manager.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const list = screen.getByTestId('sb-scroll');
+    expect(manager.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('renders the Manager chat row exactly once when present (matched by chatId)', () => {
@@ -460,46 +462,9 @@ describe('Sidebar', () => {
     expect(screen.queryByTestId('goal-marker-c-imp')).not.toBeInTheDocument();
   });
 
-  // The Manager row's mic sits in the three-up Voice note / Call / Hands-free
-  // trio (spec/14 § Manager) and renders bigger + accent-tinted via the shared
-  // `mic-btn--manager-ctl` variant; ordinary rows keep the plain small hover mic.
-  it('the Manager row mic uses the manager-ctl variant; ordinary rows do not', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'thread_manager',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'manager',
-        folder: '/home/tom/.patch/threads/manager',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: true,
-        pinnedAt: 50,
-        disabled: false,
-        lastUpdated: 1,
-      },
-      rowFixture({
-        chatId: 'c-plain',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'plain',
-        folder: '/proj/x',
-      }),
-    ]);
-    renderInRouter();
-    const managerMic = screen.getByTestId('row-mic-thread_manager');
-    expect(managerMic.className).toContain('mic-btn--manager-ctl');
-    expect(managerMic.getAttribute('title')).toBe('Voice note');
-    const plainMic = screen.getByTestId('row-mic-c-plain');
-    expect(plainMic.className).toContain('mic-btn');
-    expect(plainMic.className).not.toContain('mic-btn--manager-ctl');
-  });
-
-  // spec/14 § Manager — three icon buttons with tooltips, no extra text, same
-  // icons/behaviour as those controls elsewhere (ChatHeader's Call, the row
-  // mic, mobile's Hands-free). Covers the redesign from the old lone wide
-  // labelled ("Talk") mic to the side-by-side trio.
-  it('the Manager row shows Voice note, Call and Hands-free as icon-only buttons with tooltips, side by side', () => {
+  // spec/14 § Manager — a voice note and a call as icon-only buttons with
+  // tooltips, in the Manager's own row.
+  it('the Manager row has a voice note and a call, icon-only with tooltips', () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'thread_manager',
@@ -518,18 +483,12 @@ describe('Sidebar', () => {
     renderInRouter();
     const mic = screen.getByTestId('row-mic-thread_manager');
     const call = screen.getByTestId('row-call');
-    const handsfree = screen.getByTestId('row-handsfree');
     expect(mic.getAttribute('title')).toBe('Voice note');
     expect(call.getAttribute('title')).toBe('Call');
-    expect(handsfree.getAttribute('title')).toBe('Hands-free');
-    // No visible text labels — the tooltip is the only name any of the three gets.
     expect(mic.textContent?.trim()).toBe('');
     expect(call.textContent?.trim()).toBe('');
-    expect(handsfree.textContent?.trim()).toBe('');
-    // All three live in the same row-tools container, side by side.
-    const tools = mic.closest('.row-tools');
-    expect(tools).toContainElement(call);
-    expect(tools).toContainElement(handsfree);
+    expect(mic.closest('.sb-manager')).toContainElement(call);
+    expect(screen.queryByTestId('row-handsfree')).toBeNull();
   });
 
   // Plain chat rows get no Call control — calls on an ordinary chat happen by
@@ -543,7 +502,7 @@ describe('Sidebar', () => {
   // The fix (Patch Updates: "Talk sends a voice note to the current chat, not
   // the Manager"): every voice control in the Manager block targets the
   // Manager thread regardless of which chat is open.
-  it('every Manager voice control targets Manager, whatever chat is open', async () => {
+  it("the Manager's voice note and call target Manager, whatever chat is open", async () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'thread_manager',
@@ -576,49 +535,9 @@ describe('Sidebar', () => {
     await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('thread_manager'));
     clearCalls();
 
-    // Hands-free.
-    fireEvent.click(screen.getByTestId('row-handsfree'));
-    await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('thread_manager'));
-    expect(useVoiceStore.getState().call?.mode).toBe('hands-free');
-    clearCalls();
     host.mockRestore();
     __setAudioOpenerForTests(null);
     usePreferencesStore.setState({ loaded: false });
-  });
-
-  // The Manager thread needs a self-explanatory, distinct design so a new user
-  // can tell it apart from ordinary chats (todo: "Manager needs a more distinct
-  // design to show its special status"). It carries a dedicated identity glyph
-  // (not the generic status dot) that ordinary rows never render.
-  it('the Manager row shows a distinct identity glyph that ordinary rows lack', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'thread_manager',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'manager',
-        folder: '/home/tom/.patch/threads/manager',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: true,
-        pinnedAt: 50,
-        disabled: false,
-        lastUpdated: 1,
-      },
-      rowFixture({
-        chatId: 'c-plain',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'plain',
-        folder: '/proj/x',
-      }),
-    ]);
-    renderInRouter();
-    const managerRow = screen.getByTestId('chat-row-thread_manager');
-    expect(managerRow.querySelector('[data-testid="manager-glyph"]')).toBeTruthy();
-    // The distinctive glyph is Manager-only — ordinary rows never render it.
-    const plainRow = screen.getByTestId('chat-row-c-plain');
-    expect(plainRow.querySelector('[data-testid="manager-glyph"]')).toBeNull();
   });
 
   // The host emits the special thread with a lowercase folder-NAME ("manager").
@@ -642,16 +561,7 @@ describe('Sidebar', () => {
       },
     ]);
     renderInRouter();
-    const name = screen.getByTestId('chat-row-thread_manager').querySelector('.name')?.textContent;
-    expect(name).toBe('Manager');
-  });
-
-  // The empty Manager slot (before the host registers the thread) carries the
-  // same identity glyph so the special status is legible from first paint.
-  it('the empty Manager slot also carries the identity glyph', () => {
-    renderInRouter();
-    const empty = screen.getByTestId('manager-row-empty');
-    expect(empty.querySelector('[data-testid="manager-glyph"]')).toBeTruthy();
+    expect(screen.getByTestId('chat-row-thread_manager')).toHaveTextContent('Manager');
   });
 
   // spec/14 § Copy: text clipped to fit carries its full value on hover. A row
@@ -682,10 +592,8 @@ describe('Sidebar', () => {
     expect(row.getAttribute('title')).not.toContain('**');
   });
 
-  // spec/14 § Copy — no helper text: no row carries an explainer tooltip, the
-  // Manager row included. Its only tooltip is its own full title, the value the
-  // ellipsis would otherwise lose.
-  it('the Manager row carries its title as its tooltip, not an explainer', () => {
+  // spec/14 § Copy — no helper text: the Manager link's only tooltip is its name.
+  it('the Manager row carries its name as its tooltip, not an explainer', () => {
     window.localStorage.clear();
     useChatStore.getState().hydrate([
       {
@@ -703,9 +611,8 @@ describe('Sidebar', () => {
       },
     ]);
     renderInRouter();
-    const row = screen.getByTestId('chat-row-thread_manager');
-    expect(row.getAttribute('title')).toBe(row.querySelector('.name')?.textContent);
-    expect(row.getAttribute('title')).not.toContain('—');
+    const link = screen.getByTestId('chat-row-thread_manager').querySelector('a');
+    expect(link?.getAttribute('title')).toBe('Manager');
   });
 
   it('groups pinned chats above folders', () => {
@@ -999,7 +906,7 @@ describe('Sidebar', () => {
       const spy = vi.spyOn(newWindow, 'openNewChatInNewWindow').mockImplementation(() => {});
       renderInRouter();
       fireEvent.click(screen.getByTestId('new-chat-split-toggle'));
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByTestId('new-chat-split-menu')).not.toBeInTheDocument();
       expect(spy).not.toHaveBeenCalled();
     });
@@ -1038,9 +945,10 @@ describe('Sidebar', () => {
 
   // spec/14 § Sidebar §1, § New windows.
   describe('Open sidebar in new window', () => {
-    it('clicking the brand-row icon calls openSidebarInNewWindow', () => {
+    it('the New chat caret menu item calls openSidebarInNewWindow', () => {
       const spy = vi.spyOn(newWindow, 'openSidebarInNewWindow').mockImplementation(() => {});
       renderInRouter();
+      fireEvent.click(screen.getByTestId('new-chat-split-toggle'));
       fireEvent.click(screen.getByTestId('sidebar-open-window'));
       expect(spy).toHaveBeenCalledTimes(1);
     });
@@ -1051,10 +959,12 @@ describe('Sidebar', () => {
   // controls (nothing to collapse back into, and it already IS the detached
   // window).
   describe('standalone prop (detached sidebar window)', () => {
-    it('renders at full width and hides the collapse + open-window buttons', () => {
+    it('renders at full width and hides the collapse button and open-window menu item', () => {
       renderInRouter({ standalone: true });
       expect(screen.getByTestId('sidebar').style.width).toBe('100%');
       expect(screen.queryByTestId('sidebar-collapse')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('new-chat-split-toggle'));
+      expect(screen.getByTestId('new-chat-in-new-window')).toBeInTheDocument();
       expect(screen.queryByTestId('sidebar-open-window')).not.toBeInTheDocument();
     });
 
@@ -1662,12 +1572,9 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('automations-toggle')).toHaveAttribute('title', 'Automations');
   });
 
-  // The opened section is a view that replaces the chat list, headed by the
-  // server's total and closed by its ×.
-
   it('marks the active chat row + a read row with is-read (both class branches)', () => {
     useChatStore.getState().hydrate([rowFixture({ chatId: 'active1', folder: '~/proj' })]);
-    // Give it a lastSeq below lastReadSeq after a markRead so badge === 'read'.
+    // Give it a lastSeq below readSeq after a markRead so badge === 'read'.
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'active1',
@@ -1675,7 +1582,7 @@ describe('Sidebar', () => {
       content: 'hi',
       seq: 2,
     });
-    useChatStore.getState().markRead('active1');
+    serverRead('active1');
     openRef(chat('active1'));
     renderInRouter();
     const rowEl = screen.getByTestId('chat-row-active1');
@@ -1854,7 +1761,7 @@ describe('Sidebar', () => {
         folder: '~/pc',
       }), // permission below
     ]);
-    useChatStore.getState().markRead('att-read');
+    serverRead('att-read');
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'att-perm',
@@ -1940,7 +1847,7 @@ describe('Sidebar', () => {
         disabled: false,
       }),
     ]);
-    useChatStore.getState().markRead('pin-read');
+    serverRead('pin-read');
     renderInRouter();
     selectUnreadView();
     expect(screen.getByTestId('chat-row-pin-done')).toBeInTheDocument();
@@ -1949,7 +1856,7 @@ describe('Sidebar', () => {
 
   it('needs-attention mode shows an empty hint when nothing needs attention', () => {
     useChatStore.getState().hydrate([rowFixture({ chatId: 'only-read', folder: '~/pa' })]);
-    useChatStore.getState().markRead('only-read');
+    serverRead('only-read');
     renderInRouter();
     selectUnreadView();
     expect(screen.getByTestId('attention-empty')).toBeInTheDocument();
@@ -1957,10 +1864,6 @@ describe('Sidebar', () => {
   });
 
   it('needs-attention mode holds the row you opened (greyed) until you navigate to a different chat', async () => {
-    // localStorage (the read-watermark persistence) is shared across the whole
-    // test file's jsdom window, not reset per-test — clear it so an earlier
-    // test's persisted watermark can't leak into this chat's fresh badge state.
-    window.localStorage.clear();
     useChatStore
       .getState()
       .hydrate([
@@ -2150,7 +2053,7 @@ describe('Sidebar', () => {
 
     it('a report counts as needs-attention — it is the whole point of declaring one', () => {
       seedStatus('r-read', 'report', 'found three duplicate charges', '~/pr');
-      useChatStore.getState().markRead('r-read');
+      serverRead('r-read');
       renderInRouter();
       selectUnreadView();
       expect(screen.getByTestId('chat-row-r-read')).toBeInTheDocument();
@@ -2161,8 +2064,8 @@ describe('Sidebar', () => {
       seedStatus('c-read', 'complete', 'Finished the refactor', '~/pb');
       // Both marked read → their badges are `read`, so ONLY the question keeps
       // them in the needs-attention view (a stopped/complete thread drops out).
-      useChatStore.getState().markRead('q-read');
-      useChatStore.getState().markRead('c-read');
+      serverRead('q-read');
+      serverRead('c-read');
       renderInRouter();
       selectUnreadView();
       expect(screen.getByTestId('chat-row-q-read')).toBeInTheDocument();
@@ -2178,7 +2081,7 @@ describe('Sidebar', () => {
     it('a GENERATED question guess reads as complete and drops out of needs-attention once read', () => {
       seedStatus('q-guess', 'question', 'Anything else you need?', '~/pg', false);
       renderInRouter();
-      useChatStore.getState().markRead('q-guess');
+      serverRead('q-guess');
       selectUnreadView();
       expect(screen.queryByTestId('chat-row-q-guess')).not.toBeInTheDocument();
     });
@@ -2271,6 +2174,10 @@ describe('Sidebar', () => {
     });
   });
   describe('grouping by status', () => {
+    const pickGrouping = (value: string): void => {
+      fireEvent.click(screen.getByTestId('list-options-trigger'));
+      fireEvent.click(screen.getByTestId(`sidebar-grouping-${value}`));
+    };
     afterEach(() => useUiStore.setState({ grouping: 'project' }));
 
     it('lists status headings with the project on each row, and collapses', () => {
@@ -2285,7 +2192,7 @@ describe('Sidebar', () => {
       ]);
       renderInRouter();
       expect(screen.getByTestId('folder-collapse-/p/alpha')).toBeInTheDocument();
-      fireEvent.click(screen.getByTestId('sidebar-grouping-status'));
+      pickGrouping('status');
       expect(screen.queryByTestId('folder-collapse-/p/alpha')).toBeNull();
       expect(screen.getByTestId('status-section-status:working')).toBeInTheDocument();
       expect(screen.getByTestId('status-section-status:ready')).toBeInTheDocument();
@@ -2297,7 +2204,7 @@ describe('Sidebar', () => {
       fireEvent.click(screen.getByTestId('status-collapse-status:working'));
       expect(screen.queryByTestId('chat-row-g-work')).toBeNull();
       expect(screen.getByTestId('status-count-status:working')).toHaveTextContent('1');
-      fireEvent.click(screen.getByTestId('sidebar-grouping-project'));
+      pickGrouping('project');
       expect(screen.getByTestId('folder-collapse-/p/alpha')).toBeInTheDocument();
     });
 
@@ -2312,7 +2219,7 @@ describe('Sidebar', () => {
       ]);
       renderInRouter();
       expect(within(screen.getByTestId('chat-row-g-fail')).getByText('Failed')).toBeTruthy();
-      fireEvent.click(screen.getByTestId('sidebar-grouping-status'));
+      pickGrouping('status');
       const row = screen.getByTestId('chat-row-g-fail');
       expect(within(row).queryByText('Failed')).toBeNull();
       expect(within(row).getByTestId('badge-errored')).toBeInTheDocument();
@@ -2328,7 +2235,7 @@ describe('Sidebar', () => {
         }),
       ]);
       renderInRouter();
-      fireEvent.click(screen.getByTestId('sidebar-grouping-status'));
+      pickGrouping('status');
       const badge = screen.getByTestId('status-badge-status:working');
       const toggle = screen.getByTestId('status-collapse-status:working');
       expect(toggle.contains(badge)).toBe(false);

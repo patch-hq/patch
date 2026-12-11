@@ -21,7 +21,6 @@ describe('code font is only for code', () => {
     '.tool-call-notify-message',
     '.question-header',
     '.unsaved-chip',
-    '.job-lifecycle-chip',
     '.system-context-text',
   ])('%s uses the body font', (sel) => {
     const rule = body(sel);

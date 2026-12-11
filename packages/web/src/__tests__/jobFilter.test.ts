@@ -5,7 +5,6 @@ import { describe, it, expect } from 'vitest';
 import {
   filterJobs,
   hasUnsetModelJob,
-  isJobFilterActive,
   jobModels,
   UNSET_MODEL,
   JOB_STATUS_FILTERS,
@@ -58,9 +57,6 @@ describe('model filter', () => {
     expect(hasUnsetModelJob(MODELS)).toBe(true);
     expect(hasUnsetModelJob([MODELS[0]!])).toBe(false);
   });
-  it('counts as an active filter', () => {
-    expect(isJobFilterActive(filter({ model: 'claude-opus-5' }))).toBe(true);
-  });
 });
 
 describe('filterJobs', () => {
@@ -80,15 +76,18 @@ describe('filterJobs', () => {
   });
 
   it('narrows to each trigger type', () => {
-    expect(names(filterJobs(ALL, filter({ trigger: 'cron' })))).toEqual(['cron-on', 'cron-off']);
+    expect(names(filterJobs(ALL, filter({ trigger: 'schedule' })))).toEqual([
+      'cron-on',
+      'cron-off',
+    ]);
     expect(names(filterJobs(ALL, filter({ trigger: 'webhook' })))).toEqual(['hook-on']);
     expect(names(filterJobs(ALL, filter({ trigger: 'follows' })))).toEqual(['follows-off']);
   });
 
   it('composes the two axes by AND', () => {
-    expect(names(filterJobs(ALL, { status: 'disabled', trigger: 'cron', model: 'all' }))).toEqual([
-      'cron-off',
-    ]);
+    expect(
+      names(filterJobs(ALL, { status: 'disabled', trigger: 'schedule', model: 'all' })),
+    ).toEqual(['cron-off']);
     expect(filterJobs(ALL, { status: 'enabled', trigger: 'follows', model: 'all' })).toEqual([]);
   });
 
@@ -114,26 +113,16 @@ describe('filterJobs', () => {
   });
 });
 
-describe('isJobFilterActive', () => {
-  it('is false only when neither axis narrows', () => {
-    expect(isJobFilterActive(NO_JOB_FILTER)).toBe(false);
-    expect(isJobFilterActive(filter({ status: 'enabled' }))).toBe(true);
-    expect(isJobFilterActive(filter({ trigger: 'cron' }))).toBe(true);
-    expect(isJobFilterActive({ status: 'disabled', trigger: 'webhook', model: 'all' })).toBe(true);
-  });
-});
-
 describe('filter options', () => {
   it('offers every status and every trigger type, each leading with its "any" row', () => {
     expect(JOB_STATUS_FILTERS.map((o) => o.value)).toEqual(['all', 'enabled', 'disabled']);
-    expect(JOB_STATUS_FILTERS[0]?.label).toBe('Any status');
+    expect(JOB_STATUS_FILTERS[0]?.label).toBe('All');
     expect(JOB_TRIGGER_FILTERS.map((o) => o.value)).toEqual([
       'all',
-      'cron',
-      'recurrence',
+      'schedule',
       'follows',
       'webhook',
     ]);
-    expect(JOB_TRIGGER_FILTERS[0]?.label).toBe('Any trigger');
+    expect(JOB_TRIGGER_FILTERS[0]?.label).toBe('All');
   });
 });

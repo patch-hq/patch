@@ -4,7 +4,10 @@ import { lazy, type ComponentType, type JSX } from 'react';
 import {
   Archive,
   Files,
+  FileText,
   FolderTree,
+  History,
+  ListOrdered,
   Globe,
   Hourglass,
   InboxIcon,
@@ -241,23 +244,66 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     icon: FolderTree,
     ...simple('jobs', '/jobs'),
     Content: content(
-      () => import('../routes/JobsRoute.js').then((m) => m.JobsRoute),
+      () => import('../routes/jobs/list/JobsList.js').then((m) => m.JobsList),
       (Jobs) => <Jobs />,
     ),
   },
   job: {
     title: (r, ctx) => (r.jobId === 'new' ? 'New job' : (ctx.name(r) ?? 'Job')),
     icon: FolderTree,
-    path: (r) => `/jobs/${enc(r.jobId)}${query({ run: r.run })}`,
+    path: (r) => `/jobs/${enc(r.jobId)}`,
     parse: (url) => {
       const [head, jobId, ...rest] = segments(url);
-      return head === 'jobs' && jobId && rest.length === 0
-        ? { kind: 'job', jobId, ...pick(url, ['run']) }
+      return head === 'jobs' && jobId && rest.length === 0 ? { kind: 'job', jobId } : null;
+    },
+    Content: content(
+      () => import('../routes/jobs/editor/JobEditorTab.js').then((m) => m.JobEditorTab),
+      (Editor, { ref, tab }) => <Editor jobId={ref.jobId} tabId={tab.id} />,
+    ),
+  },
+  jobRuns: {
+    title: (r, ctx) => `${ctx.name(r) ?? 'Job'} · Runs`,
+    icon: History,
+    path: (r) => `/jobs/${enc(r.jobId)}/runs${query({ run: r.run })}`,
+    parse: (url) => {
+      const [head, jobId, sub, ...rest] = segments(url);
+      return head === 'jobs' && jobId && sub === 'runs' && rest.length === 0
+        ? { kind: 'jobRuns', jobId, ...pick(url, ['run']) }
         : null;
     },
     Content: content(
-      () => import('../routes/JobEditorRoute.js').then((m) => m.JobEditorRoute),
-      (Editor, { ref, tab }) => <Editor jobId={ref.jobId} run={ref.run} tabId={tab.id} />,
+      () => import('../routes/jobs/runs/RunsTab.js').then((m) => m.RunsTab),
+      (Runs, { ref }) => <Runs jobId={ref.jobId} run={ref.run} />,
+    ),
+  },
+  jobPrompt: {
+    title: (r, ctx) => `${ctx.name(r) ?? 'Job'} · Prompt`,
+    icon: FileText,
+    path: (r) => `/jobs/${enc(r.jobId)}/prompt`,
+    parse: (url) => {
+      const [head, jobId, sub, ...rest] = segments(url);
+      return head === 'jobs' && jobId && sub === 'prompt' && rest.length === 0
+        ? { kind: 'jobPrompt', jobId }
+        : null;
+    },
+    Content: content(
+      () => import('../routes/jobs/prompt/PromptTab.js').then((m) => m.PromptTab),
+      (Prompt, { ref }) => <Prompt jobId={ref.jobId} />,
+    ),
+  },
+  jobSequence: {
+    title: (r, ctx) => `${ctx.name(r) ?? 'Job'} · Sequence`,
+    icon: ListOrdered,
+    path: (r) => `/jobs/sequence/${enc(r.head)}`,
+    parse: (url) => {
+      const [head, sub, headId, ...rest] = segments(url);
+      return head === 'jobs' && sub === 'sequence' && headId && rest.length === 0
+        ? { kind: 'jobSequence', head: headId }
+        : null;
+    },
+    Content: content(
+      () => import('../routes/jobs/sequence/SequenceTab.js').then((m) => m.SequenceTab),
+      (Sequence, { ref, tab }) => <Sequence head={ref.head} tabId={tab.id} />,
     ),
   },
   settings: {

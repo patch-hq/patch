@@ -38,18 +38,19 @@ describe('mergeRow', () => {
 describe('mergeSnapshotRow', () => {
   it('never lets an omitted or null preview clobber a known one', () => {
     const existing = { ...emptyRow('c1', '/p'), preview: 'hello' };
-    expect(mergeSnapshotRow(existing, incoming(), undefined).preview).toBe('hello');
-    expect(mergeSnapshotRow(existing, incoming({ preview: null }), undefined).preview).toBe(
-      'hello',
-    );
+    expect(mergeSnapshotRow(existing, incoming()).preview).toBe('hello');
+    expect(mergeSnapshotRow(existing, incoming({ preview: null })).preview).toBe('hello');
   });
 
-  it('keeps the higher read watermark and the forward-only sort key', () => {
-    const existing = { ...emptyRow('c1', '/p'), lastReadSeq: 9, lastUserActivity: 50 };
-    const merged = mergeSnapshotRow(existing, incoming(), 4);
-    expect(merged.lastReadSeq).toBe(9);
-    expect(merged.lastUserActivity).toBe(50);
-    expect(mergeSnapshotRow(undefined, incoming(), 4).lastReadSeq).toBe(4);
+  it('keeps the forward-only sort key', () => {
+    const existing = { ...emptyRow('c1', '/p'), lastUserActivity: 50 };
+    expect(mergeSnapshotRow(existing, incoming()).lastUserActivity).toBe(50);
+  });
+
+  it('takes the read mark as the server sent it, even when it falls', () => {
+    const existing = { ...emptyRow('c1', '/p'), readSeq: 9 };
+    expect(mergeSnapshotRow(existing, incoming({ readSeq: 4 })).readSeq).toBe(4);
+    expect(mergeSnapshotRow(undefined, incoming({ readSeq: -1 })).readSeq).toBe(-1);
   });
 
   it('drops a pending permission a newer snapshot says is no longer waited on, and keeps it otherwise', () => {
@@ -59,23 +60,23 @@ describe('mergeSnapshotRow', () => {
     const waiting = { state: 'waiting_for_user' } as never;
     // Answered while this surface was away: the newer snapshot shows the chat running again.
     expect(
-      mergeSnapshotRow(existing, incoming({ lastUpdated: 20, chatStatus: running }), undefined)
+      mergeSnapshotRow(existing, incoming({ lastUpdated: 20, chatStatus: running }))
         .pendingPermissions,
     ).toEqual([]);
     // Still waiting, or a snapshot no newer than what is held: the request stands.
     expect(
-      mergeSnapshotRow(existing, incoming({ lastUpdated: 20, chatStatus: waiting }), undefined)
+      mergeSnapshotRow(existing, incoming({ lastUpdated: 20, chatStatus: waiting }))
         .pendingPermissions,
     ).toEqual([perm]);
     expect(
-      mergeSnapshotRow(existing, incoming({ lastUpdated: 5, chatStatus: running }), undefined)
+      mergeSnapshotRow(existing, incoming({ lastUpdated: 5, chatStatus: running }))
         .pendingPermissions,
     ).toEqual([perm]);
   });
 
   it('builds a new row from defaults', () => {
-    const row = mergeSnapshotRow(undefined, incoming(), undefined);
-    expect(row.lastReadSeq).toBe(-1);
+    const row = mergeSnapshotRow(undefined, incoming());
+    expect(row.readSeq).toBeUndefined();
     expect(row.todos).toEqual([]);
     expect(row.awaitingState).toBeUndefined();
   });

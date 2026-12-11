@@ -16,6 +16,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { PhoneCommand } from '@patch/wire';
+import * as contract from './control/contract/index.js';
+import {
+  buildPath,
+  type RouteDef,
+  type RouteInput,
+  type RouteResult,
+} from './control/contract/index.js';
 import { strictArgsSchema } from './toolArgs.js';
 
 export interface PatchToolsServerOptions {
@@ -59,7 +66,7 @@ export interface PatchToolsServerOptions {
 }
 
 interface UdsRequestOptions {
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method: RouteDef['method'];
   path: string;
   body?: unknown;
   /** Bearer presented on the socket. */
@@ -77,10 +84,25 @@ function screenshotResult(res: { data: string; mimeType: string; width: number; 
   };
 }
 
-/** Drops `undefined` so an optional tool argument is absent from the request, not null. */
-function definedOnly(o: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+/** `o` without its `undefined` fields, so an optional tool argument is absent from the request, not null. */
+function definedOnly<T extends Record<string, unknown>>(
+  o: T,
+): { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
+  [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined>;
+} {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as never;
 }
+
+/** A boolean tool argument as the 'true'/'false' a query string carries. */
+function flag(b: boolean | undefined): 'true' | 'false' | undefined {
+  return b === undefined ? undefined : b ? 'true' : 'false';
+}
+
+type AllKeys<T> = T extends unknown ? keyof T : never;
+/** The field names of a route's body. */
+type BodyKey<D extends RouteDef> = D extends { body: infer B extends z.ZodTypeAny }
+  ? AllKeys<z.input<B>>
+  : never;
 
 /** The one browser tool that is always listed; calling it enables the others. */
 const BROWSER_ENTRY_TOOL = 'patch_browser_open';
@@ -177,9 +199,10 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     if (opts.browserTabsOpen) enableBrowserTools();
   };
 
-  function uds<T>(req: UdsRequestOptions): Promise<T> {
+  /** Calls a control route on the host, retrying what is worth retrying. */
+  function call<D extends RouteDef>(entry: D, input: RouteInput<D>): Promise<RouteResult<D>> {
     const localKey = typeof opts.localKey === 'function' ? opts.localKey() : opts.localKey;
-    return withRetry(() => udsRequest<T>(opts.hostSocketPath, { ...req, localKey }));
+    return withRetry(() => routeRequest(opts.hostSocketPath, localKey, entry, input));
   }
 
   function toolResult(payload: unknown): { content: { type: 'text'; text: string }[] } {
@@ -198,15 +221,11 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, limit }) => {
-      const params = new URLSearchParams();
-      if (limit !== undefined) params.set('limit', String(limit));
-      // Correlates a cross-host relay to this chat, and rate-limits it — the
+      // callerChatId correlates a cross-host relay to this chat, and rate-limits it — the
       // target may not be local (spec/03 § Cross-chat tools).
-      params.set('callerChatId', callerChatId);
-      const qs = params.toString();
-      const peeked = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/peek/${encodeURIComponent(chatId)}${qs ? `?${qs}` : ''}`,
+      const peeked = await call(contract.peek, {
+        params: { id: chatId },
+        query: definedOnly({ limit: limit?.toString(), callerChatId }),
       });
       return toolResult(peeked);
     },
@@ -242,12 +261,16 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, message, voicePrefix, localId, goal, confirmArchived }) => {
-      const body: Record<string, unknown> = { chatId, message, callerChatId };
-      if (confirmArchived !== undefined) body['confirmArchived'] = confirmArchived;
-      if (goal !== undefined) body['goal'] = goal;
-      if (voicePrefix !== undefined) body['voicePrefix'] = voicePrefix;
-      if (localId !== undefined) body['localId'] = localId;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/send-to', body });
+      const body = definedOnly({
+        chatId,
+        message,
+        callerChatId,
+        confirmArchived,
+        goal,
+        voicePrefix,
+        localId,
+      });
+      const res = await call(contract.sendTo, { body });
       return toolResult(res);
     },
   );
@@ -266,9 +289,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
           'patch_send_back: this turn is not running on a side branch (NO FALLBACK — there is no parent to send back to)',
         );
       }
-      const res = await uds<{ ok: boolean; error?: string }>({
-        method: 'POST',
-        path: '/internal/send-back',
+      const res = await call(contract.sendBack, {
         body: { chatId: callerChatId, branchId: callerBranchId },
       });
       return toolResult(res);
@@ -288,9 +309,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string; find: string; replace: string }) => {
-      const res = await uds<{ id: string; status: string }>({
-        method: 'POST',
-        path: '/internal/doc/suggest',
+      const res = await call(contract.docSuggest, {
         body: { chatId: callerChatId, path: args.path, find: args.find, replace: args.replace },
       });
       return toolResult(res);
@@ -310,9 +329,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string; anchor: string; text: string }) => {
-      const res = await uds<{ id: string }>({
-        method: 'POST',
-        path: '/internal/doc/comment',
+      const res = await call(contract.docComment, {
         body: { chatId: callerChatId, path: args.path, anchor: args.anchor, text: args.text },
       });
       return toolResult(res);
@@ -332,9 +349,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string; threadId: string; text: string }) => {
-      const res = await uds<{ id: string }>({
-        method: 'POST',
-        path: '/internal/doc/reply',
+      const res = await call(contract.docReply, {
         body: { chatId: callerChatId, path: args.path, threadId: args.threadId, text: args.text },
       });
       return toolResult(res);
@@ -352,9 +367,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string }) => {
-      const res = await uds<{ mdPath: string; warnings: string[]; reused: boolean }>({
-        method: 'POST',
-        path: '/internal/doc/convert',
+      const res = await call(contract.docConvert, {
         body: { chatId: callerChatId, path: args.path },
       });
       return toolResult(res);
@@ -375,9 +388,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async (args: { path: string; format: 'docx' | 'pdf' | 'md' }) => {
-      const res = await uds<{ path: string; warnings: string[] }>({
-        method: 'POST',
-        path: '/internal/doc/export',
+      const res = await call(contract.docExport, {
         body: { chatId: callerChatId, path: args.path, format: args.format },
       });
       return toolResult(res);
@@ -407,24 +418,14 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ folder, host, name, prompt, model, account, goal }) => {
-      const body: Record<string, unknown> = { folder, callerChatId };
-      if (goal !== undefined) body['goal'] = goal;
-      if (host !== undefined) body['host'] = host;
-      if (account !== undefined) body['account'] = account;
-      if (model !== undefined) body['model'] = model;
-      if (name !== undefined) body['name'] = name;
-      if (prompt !== undefined) body['prompt'] = prompt;
+      const body = definedOnly({ folder, callerChatId, goal, host, account, model, name, prompt });
       // A cross-host spawn blocks here until the NAMED host answers with
       // its own outcome. NO FALLBACK: a refusal (or an unanswered call) is a
       // tool ERROR naming the host, never a `created:'remote'` for a chat
       // that was never created — an agent orchestrating work on a chat that
       // does not exist is the worst possible failure mode.
       try {
-        const res = await uds<{ chatId?: string; host?: string }>({
-          method: 'POST',
-          path: '/internal/spawn',
-          body,
-        });
+        const res = await call(contract.spawn, { body });
         return toolResult(res);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -446,7 +447,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({ method: 'GET', path: '/internal/accounts' });
+      const res = await call(contract.accounts, {});
       return toolResult(res);
     },
   );
@@ -470,15 +471,15 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ message, in: inDelay, at, notAfter, belongsToGoal }) => {
-      const body: Record<string, unknown> = {
+      const body = definedOnly({
         chatId: callerChatId,
         message,
+        in: inDelay,
+        at,
+        notAfter,
         ownedByGoal: belongsToGoal,
-      };
-      if (inDelay !== undefined) body['in'] = inDelay;
-      if (at !== undefined) body['at'] = at;
-      if (notAfter !== undefined) body['notAfter'] = notAfter;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/wake', body });
+      });
+      const res = await call(contract.wake, { body });
       return toolResult(res);
     },
   );
@@ -503,16 +504,16 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ message, every, startIn, startAt, notAfter, belongsToGoal }) => {
-      const body: Record<string, unknown> = {
+      const body = definedOnly({
         chatId: callerChatId,
         message,
         every,
+        in: startIn,
+        at: startAt,
+        notAfter,
         ownedByGoal: belongsToGoal,
-      };
-      if (startIn !== undefined) body['in'] = startIn;
-      if (startAt !== undefined) body['at'] = startAt;
-      if (notAfter !== undefined) body['notAfter'] = notAfter;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/wake', body });
+      });
+      const res = await call(contract.wake, { body });
       return toolResult(res);
     },
   );
@@ -521,8 +522,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   // The same server-held store the voice's timer tools use; Patch counts down,
   // shows it and rings it on the user's devices. Refusals come back as the
   // tool's error with the reason ("no timer matches pasta").
-  const timerCall = async (req: Record<string, unknown>) =>
-    toolResult(await uds<unknown>({ method: 'POST', path: '/internal/timers', body: req }));
+  const timerCall = async (body: RouteInput<typeof contract.timers>['body']) =>
+    toolResult(await call(contract.timers, { body }));
   const TIMER_WHICH =
     'Which timer: its label or id (from patch_list_timers). Empty when there is only one.';
   server.registerTool(
@@ -591,8 +592,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   // ---- screens (patch_list_screens / show_on_screen / update_screen / remove_from_screen) ----
   // A screen is a display set up in Settings. Patch keeps what each one shows;
   // a refusal comes back as the tool's error with the reason.
-  const screenCall = async (req: Record<string, unknown>) =>
-    toolResult(await uds<unknown>({ method: 'POST', path: '/internal/screens', body: req }));
+  const screenCall = async (body: RouteInput<typeof contract.screens>['body']) =>
+    toolResult(await call(contract.screens, { body }));
   const SCREEN_WHICH =
     'Which screen: its name or id (from patch_list_screens). Empty when there is only one.';
   const PAGE_WHICH =
@@ -806,13 +807,15 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ jobId, filter, message, until, for: forDur }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId };
-      if (jobId !== undefined) body['jobId'] = jobId;
-      if (filter !== undefined) body['filter'] = filter;
-      if (message !== undefined) body['message'] = message;
-      if (until !== undefined) body['until'] = until;
-      if (forDur !== undefined) body['for'] = forDur;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/webhook-watch', body });
+      const body = definedOnly({
+        chatId: callerChatId,
+        jobId,
+        filter,
+        message,
+        until,
+        for: forDur,
+      });
+      const res = await call(contract.webhookWatch, { body });
       return toolResult(res);
     },
   );
@@ -826,10 +829,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/webhook-watch?chatId=${encodeURIComponent(callerChatId)}`,
-      });
+      const res = await call(contract.webhookWatchList, { query: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -843,9 +843,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { id: z.string().min(1) },
     },
     async ({ id }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/webhook-watch/cancel',
+      const res = await call(contract.webhookWatchCancel, {
         body: { chatId: callerChatId, id },
       });
       return toolResult(res);
@@ -861,11 +859,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/wake/status',
-        body: { chatId: callerChatId },
-      });
+      const res = await call(contract.wakeStatus, { body: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -879,11 +873,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/wake/cancel',
-        body: { chatId: callerChatId },
-      });
+      const res = await call(contract.wakeCancel, { body: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -924,16 +914,14 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ goals, strictness, remindEvery, checkInEvery }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/goal',
-        body: {
+      const res = await call(contract.goalSet, {
+        body: definedOnly({
           chatId: callerChatId,
           goals,
-          ...(strictness !== undefined ? { strictness } : {}),
-          ...(remindEvery !== undefined ? { remindEvery } : {}),
-          ...(checkInEvery !== undefined ? { checkInEvery } : {}),
-        },
+          strictness,
+          remindEvery,
+          checkInEvery,
+        }),
       });
       return toolResult(res);
     },
@@ -950,11 +938,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const params = new URLSearchParams({ chatId: callerChatId });
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/goal?${params.toString()}`,
-      });
+      const res = await call(contract.goalGet, { query: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -995,9 +979,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ itemId, mark, argument, evidence }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/goal/appeal',
+      const res = await call(contract.goalAppeal, {
         body: { chatId: callerChatId, itemId, mark, argument, evidence },
       });
       return toolResult(res);
@@ -1073,18 +1055,18 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       cwd,
       belongsToGoal,
     }) => {
-      const body: Record<string, unknown> = {
+      const body = definedOnly({
         chatId: callerChatId,
         command,
         description,
         timeoutSec,
         ownedByGoal: belongsToGoal,
-        ...(checkInMinutes !== undefined ? { checkInSec: checkInMinutes * 60 } : {}),
-        ...(wakeOnMatch !== undefined ? { wakeOnMatch } : {}),
-        ...(rerunOnReboot !== undefined ? { rerunOnReboot } : {}),
-      };
-      if (cwd !== undefined) body['cwd'] = cwd;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/watch', body });
+        checkInSec: checkInMinutes === undefined ? undefined : checkInMinutes * 60,
+        wakeOnMatch,
+        rerunOnReboot,
+        cwd,
+      });
+      const res = await call(contract.watch, { body });
       return toolResult(res);
     },
   );
@@ -1100,11 +1082,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const params = new URLSearchParams({ chatId: callerChatId });
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/watch?${params.toString()}`,
-      });
+      const res = await call(contract.watchList, { query: { chatId: callerChatId } });
       return toolResult(res);
     },
   );
@@ -1122,11 +1100,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ taskId, tail }) => {
-      const params = new URLSearchParams({ chatId: callerChatId });
-      if (tail !== undefined) params.set('tail', String(tail));
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/watch/${encodeURIComponent(taskId)}/output?${params.toString()}`,
+      const res = await call(contract.watchOutput, {
+        params: { taskId },
+        query: definedOnly({ chatId: callerChatId, tail: tail?.toString() }),
       });
       return toolResult(res);
     },
@@ -1142,9 +1118,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { taskId: z.string().min(1).describe('The taskId returned by patch_watch.') },
     },
     async ({ taskId }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: `/internal/watch/${encodeURIComponent(taskId)}/stop`,
+      const res = await call(contract.watchStop, {
+        params: { taskId },
         body: { chatId: callerChatId },
       });
       return toolResult(res);
@@ -1194,19 +1169,19 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ prompt, title, model, folder, account, disallowedTools, background }, extra) => {
-      const body: Record<string, unknown> = {
+      const toolUseId = extra._meta?.['claudecode/toolUseId'];
+      const body = definedOnly({
         chatId: callerChatId,
         prompt,
         wait: background !== true,
-      };
-      const callId = extra._meta?.['claudecode/toolUseId'];
-      if (typeof callId === 'string' && callId !== '') body['callId'] = callId;
-      if (title !== undefined) body['title'] = title;
-      if (model !== undefined) body['model'] = model;
-      if (folder !== undefined) body['folder'] = folder;
-      if (account !== undefined) body['account'] = account;
-      if (disallowedTools !== undefined) body['disallowedTools'] = disallowedTools;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/delegate', body });
+        callId: typeof toolUseId === 'string' && toolUseId !== '' ? toolUseId : undefined,
+        title,
+        model,
+        folder,
+        account,
+        disallowedTools,
+      });
+      const res = await call(contract.delegateStart, { body });
       return toolResult(res);
     },
   );
@@ -1223,9 +1198,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ url, profile }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, url };
-      if (profile !== undefined) body['profile'] = profile;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/browser/open', body });
+      const body = definedOnly({ chatId: callerChatId, url, profile });
+      const res = await call(contract.browserOpen, { body });
       enableBrowserTools();
       return toolResult(res);
     },
@@ -1249,9 +1223,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, mode, ref, maxChars }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/read',
+      const res = await call(contract.browserRead, {
         body: definedOnly({ tabId, mode, ref, maxChars }),
       });
       return toolResult(res);
@@ -1267,11 +1239,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { tabId: z.string().min(1).describe(TAB_ID_PARAM), ref: z.string().min(1) },
     },
     async ({ tabId, ref }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/click',
-        body: { tabId, ref },
-      });
+      const res = await call(contract.browserClick, { body: { tabId, ref } });
       return toolResult(res);
     },
   );
@@ -1290,9 +1258,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ref, text, submit }) => {
-      const body: Record<string, unknown> = { tabId, ref, text };
-      if (submit !== undefined) body['submit'] = submit;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/browser/type', body });
+      const res = await call(contract.browserType, {
+        body: definedOnly({ tabId, ref, text, submit }),
+      });
       return toolResult(res);
     },
   );
@@ -1309,11 +1277,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, fields }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/fill_form',
-        body: { tabId, fields },
-      });
+      const res = await call(contract.browserFillForm, { body: { tabId, fields } });
       return toolResult(res);
     },
   );
@@ -1331,11 +1295,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ref, value }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/select',
-        body: { tabId, ref, value },
-      });
+      const res = await call(contract.browserSelect, { body: { tabId, ref, value } });
       return toolResult(res);
     },
   );
@@ -1356,9 +1316,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ref, filePaths }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/upload',
+      const res = await call(contract.browserUpload, {
         body: definedOnly({ tabId, ref, filePaths }),
       });
       return toolResult(res);
@@ -1378,9 +1336,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ref, fullPage }) => {
-      const res = await uds<{ data: string; mimeType: string }>({
-        method: 'POST',
-        path: '/internal/browser/screenshot',
+      const res = await call(contract.browserScreenshot, {
         body: definedOnly({ tabId, ref, fullPage }),
       });
       return { content: [{ type: 'image' as const, data: res.data, mimeType: res.mimeType }] };
@@ -1405,12 +1361,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ...rest }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, tabId };
-      for (const [k, v] of Object.entries(rest)) if (v !== undefined) body[k] = v;
-      const res = await uds<{ data: string; mimeType: string; width: number; height: number }>({
-        method: 'POST',
-        path: '/internal/browser/mouse',
-        body,
+      const res = await call(contract.browserMouse, {
+        body: definedOnly({ chatId: callerChatId, tabId, ...rest }),
       });
       return screenshotResult(res);
     },
@@ -1428,9 +1380,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, keys }) => {
-      const res = await uds<{ data: string; mimeType: string; width: number; height: number }>({
-        method: 'POST',
-        path: '/internal/browser/key',
+      const res = await call(contract.browserKey, {
         body: { chatId: callerChatId, tabId, keys },
       });
       return screenshotResult(res);
@@ -1452,38 +1402,36 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, reason, callbackPort, timeoutSeconds, share }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, tabId, reason };
-      if (callerBranchId !== undefined) body['branchId'] = callerBranchId;
-      if (share !== undefined) body['share'] = share;
-      if (callbackPort !== undefined) body['callbackPort'] = callbackPort;
-      if (timeoutSeconds !== undefined) body['timeoutSeconds'] = timeoutSeconds;
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/handoff',
-        body,
+      const res = await call(contract.browserHandoff, {
+        body: definedOnly({
+          chatId: callerChatId,
+          tabId,
+          reason,
+          branchId: callerBranchId,
+          share,
+          callbackPort,
+          timeoutSeconds,
+        }),
       });
       return toolResult(res);
     },
   );
 
   // ---- The rest of the agent browser ------------------------------------------
-  const browserTool = (
+  // The tool's arguments may be looser than the route's body (the host validates it), but every
+  // one of them must name a field of that body.
+  const browserTool = <D extends RouteDef, S extends Record<string, z.ZodTypeAny>>(
     name: string,
     description: string,
-    route: string,
-    inputSchema: Record<string, z.ZodTypeAny>,
+    entry: D,
+    inputSchema: S & { [K in keyof S]: K extends BodyKey<D> ? S[K] : never },
   ): void => {
+    const shape: Record<string, z.ZodTypeAny> = inputSchema;
     server.registerTool(
       name,
-      { description, inputSchema },
-      async (args: Record<string, unknown>) => {
-        const res = await uds<unknown>({
-          method: 'POST',
-          path: `/internal/browser/${route}`,
-          body: definedOnly(args),
-        });
-        return toolResult(res);
-      },
+      { description, inputSchema: shape },
+      async (args: Record<string, unknown>) =>
+        toolResult(await call(entry, { body: definedOnly(args) } as RouteInput<D>)),
     );
   };
   const tabIdArg = z.string().min(1).describe(TAB_ID_PARAM);
@@ -1492,7 +1440,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_navigate',
     'Move an EXISTING tab: `goto` a url, go `back` or `forward` in its history, or `reload`. Returns { title, url, status? }. patch_browser_open is for a new tab; this keeps the tab, its cookies and its place in the tab list. Call patch_browser_read after.',
-    'navigate',
+    contract.browserNavigate,
     {
       tabId: tabIdArg,
       action: z
@@ -1504,13 +1452,13 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_switch_tab',
     'Bring a tab to the front, as a person clicks its tab. A link that opens a new tab (target=_blank, window.open) appears in patch_browser_tabs on its own, with `openerTabId`; switch to it, or just use its tabId directly.',
-    'switch_tab',
+    contract.browserSwitchTab,
     { tabId: tabIdArg },
   );
   browserTool(
     'patch_browser_wait',
     'Wait for the page instead of guessing: `text` to appear, `textGone` to vanish, a CSS `selector` to reach `state` (default visible), a `ref` to leave the page (or reach `state`), the address to contain `url`, the network to go idle (`networkIdle`), or a plain pause `ms` (max 30000). Several conditions are waited for in turn. Fails clearly after `timeoutMs` (default 30000, max 120000) — a timeout means the thing did not happen, so look at the page rather than retrying blindly.',
-    'wait',
+    contract.browserWait,
     {
       tabId: tabIdArg,
       text: z.string().min(1).optional(),
@@ -1527,7 +1475,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_interact',
     'What a person does besides click and type. Name the element with `ref` (from patch_browser_read) or, for something with no ref such as a paragraph or a drop zone, a CSS `selector`. `action`: hover, scroll_to (scroll it into view), drag (onto `toRef` / `toSelector`, real mouse drag and drop), press (focus it, then press `keys` — names or chords like "Enter", "Control+a"), select_text (`text` selects just that substring, else all of the element), copy / paste (Ctrl/Cmd+C / +V on whatever has focus), clipboard_read, clipboard_write (`text`; the page must be https or localhost). Ask the user first before anything irreversible.',
-    'interact',
+    contract.browserInteract,
     {
       tabId: tabIdArg,
       action: z.enum([
@@ -1559,7 +1507,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_dialog',
     'alert/confirm/prompt/beforeunload boxes never block the tab: an alert (and a beforeunload) is accepted, and a confirm or prompt you did not arm is DECLINED. To answer one yes, call this with `accept: true` (and `promptText` for a prompt) BEFORE the action that opens it; it answers the next one only. With no `accept` it just returns every dialog this tab has shown ({ type, message, handled, auto }) — check it after any action that might have raised one.',
-    'dialog',
+    contract.browserDialog,
     {
       tabId: tabIdArg,
       accept: z.boolean().optional(),
@@ -1569,7 +1517,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_downloads',
     'Files the browser downloaded, saved on THIS host: { filename, path, bytes, state: saving|done|failed }. Give `tabId` for one tab or omit it for all. `waitSeconds` waits for downloads still saving. Open the `path` with your ordinary file tools.',
-    'downloads',
+    contract.browserDownloads,
     {
       tabId: z.string().min(1).optional().describe(TAB_ID_PARAM),
       waitSeconds: z.number().int().min(0).max(120).optional(),
@@ -1578,7 +1526,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_state',
     'Cookies and localStorage of the tab\'s browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page\'s own origin), save (write the whole state to `path` on this host, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on the host: what you set stays set.',
-    'state',
+    contract.browserState,
     {
       tabId: tabIdArg,
       action: z.enum(['get', 'set', 'save', 'load', 'clear']),
@@ -1607,7 +1555,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_eval',
     'Run JavaScript in the page (or in the iframe whose address contains `frameUrl`) and return its JSON value: an expression ("document.title") or a function ("() => localStorage.length"); promises are awaited. Cut at 100000 characters. For debugging and for reading what the page holds that patch_browser_read does not.',
-    'eval',
+    contract.browserEval,
     {
       tabId: tabIdArg,
       expression: z.string().min(1),
@@ -1617,7 +1565,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_console',
     "The tab's console messages and uncaught page errors since it opened (last 500): { type, text, url }. `level` filters (log, warning, error, pageerror …), `limit` the newest N (default 100), `clear` empties the buffer.",
-    'console',
+    contract.browserConsole,
     {
       tabId: tabIdArg,
       level: z.string().min(1).optional(),
@@ -1628,7 +1576,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_network',
     "The tab's network requests (last 500): { id, method, url, resourceType, status, mimeType, ms, failure }. `urlContains` filters, `limit` the newest N (default 100), `clear` empties the buffer. Pass `bodyOf` (an id from the list) to get that response's body instead (text up to 100000 chars; binary is only sized).",
-    'network',
+    contract.browserNetwork,
     {
       tabId: tabIdArg,
       urlContains: z.string().min(1).optional(),
@@ -1640,7 +1588,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_viewport',
     'Resize the tab (`width`, `height`), emulate a named device (`device`, e.g. "Pixel 7", "iPhone 14": viewport, pixel ratio, touch and the matching mobile user agent) or put it back (`reset`). Returns the resulting size, user agent and pixel ratio. The user agent is changed ONLY when you ask for a device.',
-    'viewport',
+    contract.browserViewport,
     {
       tabId: tabIdArg,
       width: z.number().int().optional(),
@@ -1659,7 +1607,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({ method: 'GET', path: '/internal/browser/tabs' });
+      const res = await call(contract.browserTabs, {});
       return toolResult(res);
     },
   );
@@ -1673,11 +1621,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { tabId: z.string().min(1).describe(TAB_ID_PARAM) },
     },
     async ({ tabId }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/close',
-        body: { tabId },
-      });
+      const res = await call(contract.browserClose, { body: { tabId } });
       return toolResult(res);
     },
   );
@@ -1702,15 +1646,10 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, fromSeq, limit }) => {
-      const params = new URLSearchParams();
-      if (fromSeq !== undefined) params.set('fromSeq', String(fromSeq));
-      if (limit !== undefined) params.set('limit', String(limit));
-      // Correlates a cross-host relay to this chat (spec/03 § Cross-chat tools).
-      params.set('callerChatId', callerChatId);
-      const qs = params.toString();
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/history/${encodeURIComponent(chatId)}${qs ? `?${qs}` : ''}`,
+      // callerChatId correlates a cross-host relay to this chat (spec/03 § Cross-chat tools).
+      const res = await call(contract.history, {
+        params: { id: chatId },
+        query: definedOnly({ fromSeq, limit, callerChatId }),
       });
       return toolResult(res);
     },
@@ -1725,13 +1664,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { scope: z.enum(['archived', 'all']).optional() },
     },
     async ({ scope }) => {
-      const params = new URLSearchParams();
-      params.set('callerChatId', callerChatId);
-      if (scope !== undefined) params.set('scope', scope);
-      const qs = params.toString();
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/chats${qs ? `?${qs}` : ''}`,
+      const res = await call(contract.listChats, {
+        query: definedOnly({ callerChatId, scope }),
       });
       return toolResult(res);
     },
@@ -1772,16 +1706,15 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ offset, limit, hidden, jobs }) => {
-      const params = new URLSearchParams();
-      params.set('callerChatId', callerChatId);
-      params.set('scope', 'open');
-      if (hidden !== undefined) params.set('hidden', String(hidden));
-      if (jobs !== undefined) params.set('jobs', String(jobs));
-      if (offset !== undefined) params.set('offset', String(offset));
-      if (limit !== undefined) params.set('limit', String(limit));
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/chats?${params.toString()}`,
+      const res = await call(contract.listChats, {
+        query: definedOnly({
+          callerChatId,
+          scope: 'open' as const,
+          hidden: flag(hidden),
+          jobs: flag(jobs),
+          offset,
+          limit,
+        }),
       });
       return toolResult(res);
     },
@@ -1802,13 +1735,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ query, limit }) => {
-      const params = new URLSearchParams();
-      params.set('callerChatId', callerChatId);
-      params.set('query', query);
-      if (limit !== undefined) params.set('limit', String(limit));
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/search-chats?${params.toString()}`,
+      const res = await call(contract.searchChats, {
+        query: definedOnly({ callerChatId, query, limit }),
       });
       return toolResult(res);
     },
@@ -1836,17 +1764,16 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ since, until, messagesCursor, includeSessions, sessionsCursor, limit }) => {
-      const params = new URLSearchParams();
-      params.set('callerChatId', callerChatId);
-      params.set('since', String(since));
-      params.set('until', String(until));
-      if (messagesCursor !== undefined) params.set('messagesCursor', String(messagesCursor));
-      if (includeSessions !== undefined) params.set('includeSessions', String(includeSessions));
-      if (sessionsCursor !== undefined) params.set('sessionsCursor', String(sessionsCursor));
-      if (limit !== undefined) params.set('limit', String(limit));
-      const res = await uds<unknown>({
-        method: 'GET',
-        path: `/internal/activity?${params.toString()}`,
+      const res = await call(contract.activity, {
+        query: definedOnly({
+          callerChatId,
+          since,
+          until,
+          messagesCursor,
+          includeSessions: flag(includeSessions),
+          sessionsCursor,
+          limit,
+        }),
       });
       return toolResult(res);
     },
@@ -1861,11 +1788,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { chatId: z.string().min(1).describe(CHAT_ID_PARAM) },
     },
     async ({ chatId }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: `/internal/stop/${encodeURIComponent(chatId)}`,
-        body: { callerChatId },
-      });
+      const res = await call(contract.stop, { params: { id: chatId }, body: { callerChatId } });
       return toolResult(res);
     },
   );
@@ -1885,11 +1808,15 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ message, importance, deepLink, quickReplies, spoken }) => {
-      const body: Record<string, unknown> = { message, priority: importance, callerChatId };
-      if (deepLink !== undefined) body['deepLink'] = deepLink;
-      if (quickReplies !== undefined) body['quickReplies'] = quickReplies;
-      if (spoken !== undefined) body['spoken'] = spoken;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/notify', body });
+      const body = definedOnly({
+        message,
+        priority: importance,
+        callerChatId,
+        deepLink,
+        quickReplies,
+        spoken,
+      });
+      const res = await call(contract.notify, { body });
       return toolResult(res);
     },
   );
@@ -1903,11 +1830,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { command: PhoneCommand },
     },
     async ({ command }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/phone',
-        body: { callerChatId, command },
-      });
+      const res = await call(contract.phone, { body: { callerChatId, command } });
       return toolResult(res);
     },
   );
@@ -1924,9 +1847,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ message, deviceId }) => {
-      const body: Record<string, unknown> = { channel: 'speakers', message, callerChatId };
-      if (deviceId !== undefined) body['deviceId'] = deviceId;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/notify', body });
+      const body = definedOnly({ channel: 'speakers' as const, message, callerChatId, deviceId });
+      const res = await call(contract.notify, { body });
       return toolResult(res);
     },
   );
@@ -1957,23 +1879,17 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         if (task !== undefined || items !== undefined || why !== undefined || until !== undefined) {
           throw new Error('patch_ask_human: done:true takes no task, items, why or until');
         }
-        const res = await uds<unknown>({
-          method: 'POST',
-          path: '/internal/ask_human_done',
-          body: { callerChatId },
-        });
+        const res = await call(contract.askHumanDone, { body: { callerChatId } });
         return toolResult(res);
       }
       if (task === undefined) throw new Error('patch_ask_human: task is required');
-      const body: Record<string, unknown> = { task, callerChatId };
-      if (why !== undefined) body['why'] = why;
-      if (items !== undefined) body['items'] = items;
-      if (until !== undefined) {
-        const at = Date.parse(until);
-        if (Number.isNaN(at)) throw new Error('patch_ask_human: until must be an ISO time');
-        body['resumeAt'] = at;
+      const resumeAt = until === undefined ? undefined : Date.parse(until);
+      if (resumeAt !== undefined && Number.isNaN(resumeAt)) {
+        throw new Error('patch_ask_human: until must be an ISO time');
       }
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/ask_human', body });
+      const res = await call(contract.askHuman, {
+        body: definedOnly({ task, callerChatId, why, items, resumeAt }),
+      });
       return toolResult(res);
     },
   );
@@ -1989,11 +1905,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ summary }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/surface',
-        body: { summary, callerChatId },
-      });
+      const res = await call(contract.surface, { body: { summary, callerChatId } });
       return toolResult(res);
     },
   );
@@ -2010,9 +1922,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ path, title }) => {
-      const body: Record<string, unknown> = { path, callerChatId };
-      if (title !== undefined) body['title'] = title;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/artifact', body });
+      const res = await call(contract.artifact, {
+        body: definedOnly({ path, title, callerChatId }),
+      });
       return toolResult(res);
     },
   );
@@ -2026,10 +1938,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { archived: z.boolean().optional() },
     },
     async ({ archived }) => {
-      const body: Record<string, unknown> = { callerChatId };
-      if (archived !== undefined) body['archived'] = archived;
       return toolResult(
-        await uds<unknown>({ method: 'POST', path: '/internal/artifact-list', body }),
+        await call(contract.artifactList, { body: definedOnly({ callerChatId, archived }) }),
       );
     },
   );
@@ -2045,23 +1955,19 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ artifactIds, restore }) => {
-      const body: Record<string, unknown> = { artifactIds, callerChatId };
-      if (restore !== undefined) body['restore'] = restore;
       return toolResult(
-        await uds<unknown>({ method: 'POST', path: '/internal/artifact-archive', body }),
+        await call(contract.artifactArchive, {
+          body: definedOnly({ artifactIds, callerChatId, restore }),
+        }),
       );
     },
   );
 
   // ---- patch_pad_* ---------------------------------------------------------
-  const padCall = async (body: Record<string, unknown>): Promise<ReturnType<typeof toolResult>> =>
-    toolResult(
-      await uds<unknown>({
-        method: 'POST',
-        path: '/internal/pad',
-        body: { ...body, callerChatId },
-      }),
-    );
+  const padCall = async (
+    body: Omit<RouteInput<typeof contract.pad>['body'], 'callerChatId'>,
+  ): Promise<ReturnType<typeof toolResult>> =>
+    toolResult(await call(contract.pad, { body: { ...body, callerChatId } }));
 
   server.registerTool(
     'patch_pad_create',
@@ -2122,11 +2028,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     },
     async (args) =>
       toolResult(
-        await uds({
-          method: 'POST',
-          path: '/internal/meeting-notes',
-          body: { callerChatId, edit: definedOnly(args) },
-        }),
+        await call(contract.meetingNotes, { body: { callerChatId, edit: definedOnly(args) } }),
       ),
   );
 
@@ -2178,11 +2080,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ file_path }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/view_file',
-        body: { file_path, callerChatId },
-      });
+      const res = await call(contract.viewFile, { body: { file_path, callerChatId } });
       return toolResult(res);
     },
   );
@@ -2198,11 +2096,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ file_path }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/link_file',
-        body: { file_path, callerChatId },
-      });
+      const res = await call(contract.linkFile, { body: { file_path, callerChatId } });
       return toolResult(res);
     },
   );
@@ -2219,10 +2113,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, message }) => {
-      const body: Record<string, unknown> = { callerChatId };
-      if (chatId !== undefined) body['chatId'] = chatId;
-      if (message !== undefined) body['message'] = message;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/call', body });
+      const res = await call(contract.placeCall, {
+        body: definedOnly({ callerChatId, chatId, message }),
+      });
       return toolResult(res);
     },
   );
@@ -2243,10 +2136,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ chatId, message }) => {
-      const body: Record<string, unknown> = { callerChatId };
-      if (chatId !== undefined) body['chatId'] = chatId;
-      if (message !== undefined) body['message'] = message;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/end_call', body });
+      const res = await call(contract.endCall, {
+        body: definedOnly({ callerChatId, chatId, message }),
+      });
       return toolResult(res);
     },
   );
@@ -2342,6 +2234,22 @@ export async function withRetry<T>(
   }
 }
 
+/** One call of a control route over the socket: the path is built from `input`, the answer is the route's result. */
+export function routeRequest<D extends RouteDef>(
+  socketPath: string,
+  localKey: string,
+  entry: D,
+  input: RouteInput<D>,
+): Promise<RouteResult<D>> {
+  const { body } = input as { body?: unknown };
+  return udsRequest(socketPath, {
+    method: entry.method,
+    path: buildPath(entry, input),
+    body,
+    localKey,
+  });
+}
+
 /** Internal: HTTP request via UDS, JSON in / JSON out. NO FALLBACK on errors. */
 export function udsRequest<T>(socketPath: string, opts: UdsRequestOptions): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -2415,21 +2323,13 @@ export async function runPatchToolsServerStdio(): Promise<void> {
   // The user's edits of tool descriptions come from the host as this process
   // starts, so a turn's child always begins from the current set.
   const toolPromptOverrides = parseToolPromptOverrides(
-    await udsRequest<unknown>(hostSocketPath, {
-      method: 'GET',
-      path: '/internal/tool-prompts',
-      localKey: currentKey(),
-    }),
+    await routeRequest(hostSocketPath, currentKey(), contract.toolPrompts, {}),
   );
   // A host with no browser component refuses this (503); that must not stop
   // every other tool from starting, so it is logged and read as "no tabs".
   let tabs: unknown[] = [];
   try {
-    ({ tabs } = await udsRequest<{ tabs: unknown[] }>(hostSocketPath, {
-      method: 'GET',
-      path: '/internal/browser/tabs',
-      localKey: currentKey(),
-    }));
+    ({ tabs } = await routeRequest(hostSocketPath, currentKey(), contract.browserTabs, {}));
   } catch (err) {
     console.error(`patch-tools-server: could not list browser tabs: ${(err as Error).message}`);
   }

@@ -9,10 +9,11 @@ for (const [name, size] of SIZES) {
   test.describe(name, () => {
     test.use({ viewport: size });
 
-    test('a running delegate shows in the running list and as its card, with its controls', async ({
+    test('a running delegate shows in the agents popover and as its card, with its controls', async ({
       page,
     }) => {
       await page.goto('/app/dev-harness.html?chat=chat_delegate');
+      await page.getByTestId('agents-chip').click();
       await expect(page.getByTestId('running-item')).toHaveCount(1);
       const card = page.locator('[data-delegate="true"]');
       await expect(card).toHaveCount(1);

@@ -14,6 +14,7 @@ import {
   findAllHost,
   queryHost,
   byLabel,
+  byTestId,
   hasText,
   actSync,
   update,
@@ -21,7 +22,7 @@ import {
 import { AnchoredMenu, type AnchoredMenuItem } from '../src/components/AnchoredMenu';
 import { lightColors as colors } from '../src/lib/theme';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
-import { __pressBack, __backListenerCount } from './stubs/react-native';
+import { __pressBack, __backListenerCount, __setWindowDimensions } from './stubs/react-native';
 
 const items: AnchoredMenuItem[] = [
   { id: 'archive', label: 'Archive chat' },
@@ -62,6 +63,35 @@ describe('AnchoredMenu — positioning', () => {
       (i) => i.type === 'View' && i.props.style.position === 'absolute',
     );
     expect(card.props.style.top).toBe(44 + 52);
+  });
+});
+
+describe('AnchoredMenu — long menus', () => {
+  it('caps the card at the window minus its anchor and the far inset, and scrolls its items', () => {
+    __setSafeAreaInsets({ top: 40, bottom: 20 });
+    __setWindowDimensions({ height: 800 });
+    const r = renderRN(
+      <AnchoredMenu visible items={items} onSelect={() => {}} onDismiss={() => {}} />,
+    );
+    const card = findHost(r.root, byTestId('anchored-menu-card'));
+    expect(card.props.style.maxHeight).toBe(800 - (40 + 52) - 20 - 12);
+    expect(hasText(findHost(card, byTestId('anchored-menu-scroll')), 'Delete chat')).toBe(true);
+  });
+
+  it('a bottom-anchored menu is capped against the top inset instead', () => {
+    __setSafeAreaInsets({ top: 40, bottom: 20 });
+    __setWindowDimensions({ height: 800 });
+    const r = renderRN(
+      <AnchoredMenu
+        visible
+        placement="bottom"
+        items={items}
+        onSelect={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    const card = findHost(r.root, byTestId('anchored-menu-card'));
+    expect(card.props.style.maxHeight).toBe(800 - (20 + 48 + 12) - 40 - 12);
   });
 });
 

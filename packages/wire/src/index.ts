@@ -246,6 +246,8 @@ export * from './host-health.js';
 export * from './host-update-stuck.js';
 export * from './host-update-status.js';
 export * from './chat-status-label.js';
+export * from './chat-status.js';
+export * from './chat-badge.js';
 export * from './turn-failure.js';
 export * from './running.js';
 export * from './notification-display.js';
@@ -420,6 +422,27 @@ export function isJunkFolder(folder: string): boolean {
 export function folderName(folder: string): string {
   const segments = folder.split('/').filter((s) => s.length > 0);
   return segments.length > 0 ? (segments[segments.length - 1] as string) : folder;
+}
+
+/** A project is one folder on one host: the same path on two hosts is two projects. */
+export function folderGroupKey(hostId: string, folder: string): string {
+  return `${hostId}\u0000${folder}`;
+}
+
+/**
+ * The project's name in a header: its basename, plus the host's name in
+ * brackets when a project on another host shares that basename (spec/04 § Name
+ * — the same rule a chat title follows). A name used on one host carries no host.
+ */
+export function projectLabel(
+  folder: string,
+  hostId: string,
+  groups: ReadonlyArray<{ folder: string; hostId: string }>,
+  hostNames: Record<string, string>,
+): string {
+  const base = folderName(folder);
+  const ambiguous = groups.some((g) => g.hostId !== hostId && folderName(g.folder) === base);
+  return ambiguous ? `${base} (${(hostNames[hostId] ?? hostId).trim()})` : base;
 }
 
 /**

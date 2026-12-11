@@ -290,23 +290,22 @@ describe('sidebar row context menu', () => {
     expect(snooze).not.toHaveBeenCalled();
   });
 
-  it('Mark as unread is offered on a read chat and flips it unread, persisted', async () => {
+  it('Mark as unread is offered on a read chat and asks the server', async () => {
+    const unread = vi.spyOn(api, 'unreadChats').mockResolvedValue({ done: 1, skipped: [] });
     useChatStore.getState().hydrate([rowFixture()]);
     useChatStore.setState((st) => ({
-      chats: { ...st.chats, c1: { ...st.chats.c1!, lastSeq: 5, lastReadSeq: 5 } },
+      chats: { ...st.chats, c1: { ...st.chats.c1!, lastSeq: 5, lastMessageSeq: 5, readSeq: 5 } },
     }));
     renderSidebar();
     rightClick(screen.getByTestId('chat-row-c1'));
     fireEvent.click(await screen.findByText('Mark as unread'));
-    const row = useChatStore.getState().chats.c1!;
-    expect(row.lastReadSeq).toBeLessThan(row.lastSeq);
-    expect(JSON.parse(window.localStorage.getItem('patch.readState.v1')!).c1).toBe(4);
+    expect(unread).toHaveBeenCalledWith(['c1']);
   });
 
   it('Mark as unread is not offered on a chat that is already unread', () => {
     useChatStore.getState().hydrate([rowFixture()]);
     useChatStore.setState((st) => ({
-      chats: { ...st.chats, c1: { ...st.chats.c1!, lastSeq: 5, lastReadSeq: 2 } },
+      chats: { ...st.chats, c1: { ...st.chats.c1!, lastSeq: 5, lastMessageSeq: 5, readSeq: 2 } },
     }));
     renderSidebar();
     rightClick(screen.getByTestId('chat-row-c1'));

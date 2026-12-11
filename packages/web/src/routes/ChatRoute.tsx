@@ -4,7 +4,6 @@
 // land in group 19 (the Monaco editor right-rail).
 import type { JSX } from 'react';
 import { useCallback, useState } from 'react';
-import { useMarkChatNotificationsRead } from '../stores/notificationsStore.js';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
@@ -18,7 +17,7 @@ import { ArchivedBanner } from '../components/ArchivedBanner.js';
 import { SnoozedBanner } from '../components/SnoozedBanner.js';
 import { HiddenBanner } from '../components/HiddenBanner.js';
 import { ParentChatBar } from '../components/ParentChatBar.js';
-import { GoalRow } from '../components/goal/GoalRow.js';
+import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
 import { TaskBar } from '../components/TaskBar.js';
 import { ReminderBanner } from '../components/ReminderBanner.js';
 import { ManagerBar } from '../components/ManagerBar.js';
@@ -42,10 +41,8 @@ import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { PatchWs } from '../api/ws.js';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
-import { RunningList } from '../components/running/RunningList.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { SignInCard } from '../components/SignInCard.js';
-import { ArtifactBar } from '../components/ArtifactBar.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { isAskOutstanding } from '../lib/askDone.js';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
@@ -81,7 +78,6 @@ export function ChatRoute({
   initialSeq: number | null;
   onSeqConsumed?: () => void;
 }): JSX.Element {
-  useMarkChatNotificationsRead(chatId);
   const row = useChatStore((s) => s.chats[chatId]);
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).
@@ -202,11 +198,7 @@ export function ChatRoute({
           spawnedName={row.parentChatName}
         />
       ) : null}
-      <div className="status-list" data-testid="status-list">
-        <GoalRow row={row} />
-        <RunningList chatId={chatId} />
-        <ArtifactBar chatId={chatId} />
-      </div>
+      <RunningProblemsBanner chatId={chatId} />
       {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
       <ReminderBanner row={row} />
       <ProviderContextPanel row={row} />

@@ -145,7 +145,7 @@ export function DateTimeField({
             <button
               type="button"
               className="dtf-open"
-              aria-label={`Pick ${label.toLowerCase()} date`}
+              aria-label={`${label} calendar`}
               aria-expanded={open}
               data-testid={`${testId}-open`}
               onClick={() => (open ? setOpen(false) : openPopover())}

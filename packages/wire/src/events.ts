@@ -1821,6 +1821,15 @@ export const ChatStateEvent = z
      */
     lastMessageSeq: z.number().int().nonnegative().optional(),
     /**
+     * The highest agent-message seq the account has read in this chat (spec/05
+     * § Chat status); `-1` when none. The SERVER sets it, never a host, and every
+     * `chat.state` it sends carries the current value. ABSENT means unchanged: a
+     * frame from a server that predates read marks never carries it, and a surface
+     * keeps the value it holds. It may fall (mark unread, a notification), so a
+     * surface takes it as sent and never keeps the larger of two.
+     */
+    readSeq: z.number().int().min(-1).optional(),
+    /**
      * The host this chat is pinned to (spec/03 § Host events). `chat.spawned`
      * establishes it for the chat's life; carrying it here too means a surface
      * that groups its sidebar by host never has to hold a chatId → host
@@ -3115,12 +3124,6 @@ export const SharedSettings = z
     directCall: DirectCallSetup.optional(),
     permissionModeDefault: PermissionMode,
     /**
-     * Per-provider override of `permissionModeDefault`, keyed by provider id
-     * (spec/02 § Permission mode). A provider absent here takes
-     * `permissionModeDefault`.
-     */
-    providerPermissionDefaults: z.record(z.string(), PermissionMode),
-    /**
      * The model endpoints local models and routers are reached at (spec/02 §
      * Provider adapters): each runs inside Codex or Claude Code by the API it
      * speaks (`modelEndpoints.ts`). Absent: none. An endpoint's key is a
@@ -3438,7 +3441,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   dictationPauseSeconds: 10,
   dictationTurnDetection: true,
   permissionModeDefault: 'auto',
-  providerPermissionDefaults: {},
   providerSettings: {},
   chatNameInterval: 0,
   cleanupPeriodDays: DEFAULT_CLEANUP_PERIOD_DAYS,
@@ -4188,6 +4190,12 @@ export const HostInfoEvent = z
      * host never says, and is never sent either; a move to it is refused with that reason.
      */
     serverMove: z.boolean().optional(),
+    /**
+     * A salted hash of the OS's id for the machine this host runs on, so the server
+     * can tell which host shares its machine. Optional: absent from an older host
+     * and from a machine whose id cannot be read; neither is ever taken to match.
+     */
+    machineId: z.string().optional(),
     /**
      * This host delivers finished chats to the Manager (`manager.finished_run`).
      * Optional: an older host never says, and is never sent one; its chats are

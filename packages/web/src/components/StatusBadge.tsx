@@ -40,8 +40,7 @@ import {
   TriangleAlert,
   Unplug,
 } from 'lucide-react';
-import type { ChatStatusLabelKind, PendingWake } from '@patch/wire';
-import type { DisplayBadge } from '../stores/types.js';
+import type { ChatStatusLabelKind, DisplayBadge, PendingWake } from '@patch/wire';
 import { formatWakeCountdown } from './WakeBar.js';
 
 // The state each badge colour stands for, surfaced as a tooltip so the dot

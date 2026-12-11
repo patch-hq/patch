@@ -1,10 +1,17 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
-import { PhoneCommand } from '@patch/wire';
 import type { WireEvent } from '@patch/wire';
 import type { Daemon } from '../chatRunner.js';
 import { goalOpen } from '../chat/goalSet.js';
-import { parse, refuse } from './errors.js';
+import {
+  askHuman,
+  askHumanDone,
+  placeCall,
+  endCall,
+  notify,
+  phone,
+  surface,
+} from './contract/index.js';
+import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface VoiceDeps {
@@ -19,71 +26,6 @@ export interface VoiceDeps {
   /** Backs `patch_end_call`: hang up the open app call on a chat. */
   endOpenCall: (chatId: string, goodbye?: string) => Promise<boolean>;
 }
-
-const NOTIFY_MESSAGE_MAX = 4096;
-const NOTIFY_QUICK_REPLY_MAX = 40;
-
-// Last in every body, so a missing field is reported in the order the callers have always seen.
-const caller = { callerChatId: z.string().min(1) };
-const CallerBody = z.object(caller).strict();
-
-const EndCallBody = z
-  .object({
-    /** When omitted, the calling chat's call is ended. */
-    chatId: z.string().min(1).optional(),
-    message: z.string().min(1).optional(),
-    ...caller,
-  })
-  .strict();
-
-const AskHumanBody = z
-  .object({
-    task: z.string().min(1),
-    why: z.string().min(1).optional(),
-    resumeAt: z.number().int().positive().optional(),
-    items: z.array(z.string().min(1)).max(20).optional(),
-    ...caller,
-  })
-  .strict();
-
-const SurfaceBody = z.object({ summary: z.string().min(1).max(200), ...caller }).strict();
-
-const PhoneBody = z.object({ ...caller, command: PhoneCommand }).strict();
-
-const NotifyBody = z
-  .object({
-    // Absent for an ordinary notify: the server routes by where the user is. Still accepted from
-    // `patch_speak` and the special threads, which name an act rather than choosing a delivery.
-    channel: z.enum(['push', 'desktop', 'speakers']).optional(),
-    // Capped up front: the fanout is fire-and-forget, so an over-length message would otherwise be
-    // dropped server-side where the caller never sees it.
-    message: z
-      .string()
-      .min(1)
-      .max(
-        NOTIFY_MESSAGE_MAX,
-        `message exceeds the ${NOTIFY_MESSAGE_MAX}-character limit; split or shorten it`,
-      ),
-    priority: z.enum(['silent', 'normal', 'urgent']).optional(),
-    deviceId: z.string().min(1).optional(),
-    deepLink: z.string().min(1).max(2048).optional(),
-    quickReplies: z.array(z.string().min(1).max(NOTIFY_QUICK_REPLY_MAX)).max(2).optional(),
-    /** Short line read aloud with an urgent notification; refused at any other priority. */
-    spoken: z.string().min(1).max(200).optional(),
-    ...caller,
-  })
-  .strict();
-
-const CallBody = z
-  .object({
-    /** When omitted, the calling chat is the call target. */
-    chatId: z.string().min(1).optional(),
-    message: z.string().min(1).optional(),
-    /** Accepted for older callers; voice devices are not rung for calls. */
-    deviceId: z.string().min(1).optional(),
-    ...caller,
-  })
-  .strict();
 
 /** Alerting from a snoozed chat is delivered; this tells the chat it is snoozed so it keeps alerting for what the user must see. */
 const DELIVERED_WHILE_SNOOZED = {
@@ -110,9 +52,9 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return state;
   };
 
-  app.post('/internal/notify', async (req) => {
+  kit.route(app, notify, async ({ body }) => {
     const { channel, message, priority, deviceId, deepLink, quickReplies, spoken, callerChatId } =
-      parse(NotifyBody, req.body);
+      body;
     if (spoken !== undefined && priority !== 'urgent') {
       throw refuse(400, 'invalid_input', "spoken is only read out with importance 'urgent'");
     }
@@ -140,25 +82,29 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return alertAnswer(daemon.chatState.get(callerChatId));
   });
 
-  app.post('/internal/phone', async (req) => {
-    if (!deps.experimentalPhoneControl()) {
-      throw refuse(
-        403,
-        'experimental_off',
-        'patch_phone is experimental: turn on Settings → Experimental features → Phone control first',
-      );
-    }
-    const { callerChatId, command } = parse(PhoneBody, req.body);
-    chatOrRefuse(callerChatId);
-    emitWire({ type: 'phone.control', chatId: callerChatId, command });
-    return { ok: true, note: 'sent to the phone; delivery is not confirmed' };
-  });
+  kit.route(
+    app,
+    phone,
+    async ({ body: { callerChatId, command } }) => {
+      chatOrRefuse(callerChatId);
+      emitWire({ type: 'phone.control', chatId: callerChatId, command });
+      return { ok: true, note: 'sent to the phone; delivery is not confirmed' };
+    },
+    () => {
+      if (!deps.experimentalPhoneControl()) {
+        throw refuse(
+          403,
+          'experimental_off',
+          'patch_phone is experimental: turn on Settings → Experimental features → Phone control first',
+        );
+      }
+    },
+  );
 
   // Blocked until a person does something in the physical world. Recorded as a `question` status so
   // the chat stays visible after the notification has gone; the task is worded as an instruction
   // the user can follow without opening the chat.
-  app.post('/internal/ask_human', async (req) => {
-    const { task, why, resumeAt, items, callerChatId } = parse(AskHumanBody, req.body);
+  kit.route(app, askHuman, async ({ body: { task, why, resumeAt, items, callerChatId } }) => {
     limit(`ask_human:${callerChatId}`);
     const state = chatOrRefuse(callerChatId);
     await daemon.lifecycle.declareStatus(callerChatId, 'question', task, items);
@@ -182,8 +128,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   });
 
   // The agent saw the action happen, so it clears its own ask: the user's Done without the turn.
-  app.post('/internal/ask_human_done', async (req) => {
-    const { callerChatId } = parse(CallerBody, req.body);
+  kit.route(app, askHumanDone, async ({ body: { callerChatId } }) => {
     chatOrRefuse(callerChatId);
     try {
       await daemon.lifecycle.resolveAsk(callerChatId, 'agent');
@@ -195,8 +140,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
 
   // The one way into the sidebar an agent elects for itself: a judgement that this is worth the
   // user's morning, not a blocked request or a question.
-  app.post('/internal/surface', async (req) => {
-    const { summary, callerChatId } = parse(SurfaceBody, req.body);
+  kit.route(app, surface, async ({ body: { summary, callerChatId } }) => {
     limit(`report:${callerChatId}`);
     const state = chatOrRefuse(callerChatId);
     await daemon.lifecycle.declareStatus(callerChatId, 'report', summary);
@@ -210,8 +154,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return { ok: true };
   });
 
-  app.post('/internal/call', async (req) => {
-    const { callerChatId, chatId, message } = parse(CallBody, req.body);
+  kit.route(app, placeCall, async ({ body: { callerChatId, chatId, message } }) => {
     const targetChatId = chatId ?? callerChatId;
     limit(`call:${callerChatId}`);
     chatOrRefuse(targetChatId);
@@ -238,8 +181,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return { ok: true, spokenIntoOpenCall };
   });
 
-  app.post('/internal/end_call', async (req) => {
-    const { callerChatId, chatId, message } = parse(EndCallBody, req.body);
+  kit.route(app, endCall, async ({ body: { callerChatId, chatId, message } }) => {
     const targetChatId = chatId ?? callerChatId;
     return {
       ok: true,

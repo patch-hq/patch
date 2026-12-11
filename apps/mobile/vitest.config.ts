@@ -13,8 +13,7 @@ import path from 'node:path';
 // control flow under test.
 //
 // We alias every native-module import the app pulls in (zustand stores,
-// expo-*, react-native-*, lucide icons, the three @expo-google-fonts
-// packages, ...) to local stubs so the whole app can be exercised in plain
+// expo-*, react-native-*, lucide icons, ...) to local stubs so the whole app can be exercised in plain
 // Node — no device, no Metro, no jsdom (react-test-renderer is a custom
 // React renderer, not a DOM one).
 
@@ -111,12 +110,6 @@ export default defineConfig({
         '__tests__/stubs/expo-image-manipulator.ts',
       ),
       'expo-updates': path.resolve(__dirname, '__tests__/stubs/expo-updates.ts'),
-      '@expo-google-fonts/fraunces': path.resolve(__dirname, '__tests__/stubs/google-fonts.ts'),
-      '@expo-google-fonts/inter': path.resolve(__dirname, '__tests__/stubs/google-fonts.ts'),
-      '@expo-google-fonts/jetbrains-mono': path.resolve(
-        __dirname,
-        '__tests__/stubs/google-fonts.ts',
-      ),
       'lucide-react-native': path.resolve(__dirname, '__tests__/stubs/lucide.ts'),
     },
   },

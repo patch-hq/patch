@@ -43,7 +43,7 @@ function seedChat(chatId: string, permissionMode: PermissionMode, running = fals
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    lastReadSeq: -1,
+    readSeq: -1,
     preview: null,
     goalSet: null,
     reminder: null,

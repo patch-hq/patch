@@ -25,6 +25,7 @@ import { chat, group, layout } from './layoutFixtures.js';
 vi.mock('../api/rest.js', () => ({
   api: {
     deleteChat: vi.fn(),
+    getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
     pinChat: vi.fn(),
     snoozeChat: vi.fn(async () => undefined),
     draftGoal: vi.fn(),
@@ -62,7 +63,7 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    lastReadSeq: -1,
+    readSeq: -1,
     preview: null,
     goalSet: null,
     reminder: null,

@@ -16,7 +16,7 @@ const PREFLIGHT: ServerMovePreflight = {
   dataFiles: 40,
   largeCopyBytes: 2 * GB,
   targets: [
-    { hostId: 'h-mini', name: 'Mac mini', online: true, eligible: true },
+    { hostId: 'h-mini', name: 'Mac mini', online: true, eligible: true, current: true },
     { hostId: 'h-box', name: 'patch-box', online: true, eligible: true },
     {
       hostId: 'h-old',
@@ -120,6 +120,16 @@ describe('Move: choose', () => {
     expect(screen.getByLabelText(/patch-box/)).toBeEnabled();
     expect(screen.getByLabelText(/Another device/)).toBeEnabled();
     expect(screen.getByTestId('move-start')).toBeDisabled();
+  });
+
+  it('greys a host only when the server says it is current, not by its name', async () => {
+    preflight = {
+      ...PREFLIGHT,
+      targets: PREFLIGHT.targets.map(({ current: _c, ...t }) => t),
+    };
+    await openMove();
+    expect(screen.getByLabelText(/Mac mini/)).toBeEnabled();
+    expect(screen.queryByText('Current server')).toBeNull();
   });
 
   it('starts the move on the chosen host', async () => {

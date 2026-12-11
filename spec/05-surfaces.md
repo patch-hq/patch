@@ -53,6 +53,7 @@ Surfaces read only from the server's record (`01-server.md`). Opening a chat nev
 
 The server decides each chat's status; the statuses and their allowed transitions are listed in `12-error-and-offline.md` § Chat status. A surface displays the status the server sends and stores it with its copy of the chat. It never derives a status from transcript events, connection state, timers or its own sends, and never shows an assumed one before the server's arrives. Snoozed, archived, pinned and read are user flags, drawn beside the status and never mixed into it.
 
+- Read is the account's one mark per chat, `readSeq`: the highest agent-message seq read. The server sets it from its own newest agent message, never from what a surface has loaded, when any surface reads or unreads a chat (`POST /api/chats/read`, `/unread`, by id or query) and when a notification is logged for the chat. It travels on the chat's `chat.state` and every chat row, so every surface, a put-away phone included (by data push), shows the same unread. A chat is unread when its newest agent message is past its mark. The first start marks every chat read.
 - Failed carries Continue and Retry on its newest turn (`12-error-and-offline.md` § A turn that did not finish).
 - Waiting for sign-in carries a Sign in action, which works from every surface, including the device-code flow (`10-auth.md` § Signing in).
 - Paused until a reset names the reset time and the behaviour the user chose for limits (`10-auth.md` § Limits).
@@ -96,7 +97,7 @@ One rule: **a surface only changes screen while the user is not looking at it.**
 
 **Seeing why.** Settings → Account → Handover on the phone lists the last 30 handover decisions — received (push or socket) from which surface, applied, offered as a chip, or dropped, and why — and the number of handover pushes received today. The server log has the matching lines.
 
-**Off switch.** Settings → Account → "Sync position between surfaces" (shared setting `syncPosition`, default on) turns the whole handover off: no surface reports, none adopts, the server sends no pushes. Until a surface has loaded the setting it does neither (no assumed default); turning it on mid-session takes effect without a relaunch.
+**Off switch.** Settings → Account → "Open where I left off on other devices" (shared setting `syncPosition`, default on) turns the whole handover off: no surface reports, none adopts, the server sends no pushes. Until a surface has loaded the setting it does neither (no assumed default); turning it on mid-session takes effect without a relaunch.
 
 The phone reads where it is from the navigation container's own `state`/`ready` events (`useCurrentRoute`), never from expo-router's `usePathname`/`useGlobalSearchParams`/`useRootNavigationState` under the navigator: those re-sync the router store during render, and with the tab group's nested navigator that loops forever (the JS thread at 100% on every tab screen until the app runs out of memory).
 

@@ -9,6 +9,7 @@ import {
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 import { useChatStore } from '../stores/chatStore';
+import type { Project } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
 import { api } from '../api/rest';
 import { navigateAfterSnooze } from './snoozeNav';
@@ -29,14 +30,15 @@ export function snooze(req: SnoozeRequest): void {
 }
 
 /**
- * Every chat a project snooze reaches: the folder's chats that are not special
+ * Every chat a project snooze reaches: the project's chats that are not special
  * threads and not archived or deleted — snoozed and pinned ones included.
  */
-export function chatsInFolder(all: ChatRow[], folder: string): ChatRow[] {
+export function chatsInProject(all: ChatRow[], { folder, hostId }: Project): ChatRow[] {
   return all
     .filter(
       (c) =>
         c.folder === folder &&
+        c.hostId === hostId &&
         !isReservedSpecialThread(c.chatId) &&
         c.status !== 'archived' &&
         (c.status as string) !== 'deleted',

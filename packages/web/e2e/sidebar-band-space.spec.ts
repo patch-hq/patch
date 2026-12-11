@@ -89,13 +89,13 @@ test('the sidebar still reads as separate controls, not one fused stack', async 
   await openReportedState(page);
   const seams = await chromeSeams(page);
   // Reclaiming the doubling must not run the controls together. Only three
-  // seams may draw no gap: the search header meeting the chat list, the chat
+  // seams may draw no gap: the list header meeting the chat list, the chat
   // list meeting the lifecycle group, and the lifecycle group meeting the
   // bottom nav. Each is separated by a border, not space (the header ends in
   // a divider, and the list runs to the next one on purpose).
   const fused = seams.filter((s) => s.gap === 0).map((s) => `${s.above} | ${s.below}`);
   expect(fused).toEqual([
-    'sb-header | sb-scroll',
+    'sidebar-controls | sb-scroll',
     'sb-scroll | sb-lifecycle',
     'sb-lifecycle | sb-bottom',
   ]);

@@ -19,7 +19,6 @@ import { renderRN, flush, findHost, byType } from './testUtils/render';
 import { __resetRouterMock, __setRootNavigationReady } from './stubs/expo-router';
 import { __setColorScheme, __emitAppStateChange } from './stubs/react-native';
 import { __setLastNotificationResponse } from './stubs/expo-notifications';
-import { __setFontsLoaded, __setFontsError } from './stubs/google-fonts';
 import { __setInitialURL } from './stubs/expo-linking';
 import { __setEnabled, __setCheckResult } from './stubs/expo-updates';
 import { TEST_SERVER_URL } from './stubs/mmkv';
@@ -40,8 +39,6 @@ beforeEach(() => {
   __setColorScheme('light');
   __setLastNotificationResponse(null);
   __setInitialURL(null);
-  __setFontsLoaded(true);
-  __setFontsError(null);
   __setRootNavigationReady(true);
   useUiStore.setState({ errors: [] });
   bootstrapSpy.mockClear();

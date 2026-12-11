@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { FOLDER, cronJob, editJob, stubEditor } from './support/jobEditor.js';
 
 // The one goal editor (spec/04 § Goals) from each way in, in a real browser: the
 // header menu, the goal row, the sidebar menu, `/goal <text>`, snooze until done
@@ -74,11 +75,8 @@ for (const [name, viewport] of [
     }) => {
       const posted = await captureGoalPosts(page);
       await page.goto(chat('chat_goal_sequence'));
-      await page
-        .getByTestId('goal-edit-link')
-        .or(page.getByTestId('goal-row-text'))
-        .first()
-        .click();
+      await page.getByTestId('goal-chip').click();
+      await page.getByTestId('goal-edit-link').click();
       const editor = page.getByTestId('goal-editor');
       await expect(editor).toHaveAttribute('data-layout', 'advanced');
       const cards = page.getByTestId('goal-card');
@@ -116,28 +114,31 @@ for (const [name, viewport] of [
       expect(goals[2]!.items).toHaveLength(1);
     });
 
-    test('the goal row opens the editor; a refused save says so', async ({ page }) => {
+    test('the goal chip opens the editor; a refused save says so', async ({ page }) => {
       await page.route('**/api/chats/*/goal', (r) =>
         r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"nope"}' }),
       );
       await page.goto(chat('chat_goal_open'));
-      await page.getByTestId('goal-row-text').click();
+      await page.getByTestId('goal-chip').click();
+      await page.getByTestId('goal-edit-link').click();
       await expect(page.getByTestId('goal-text')).toHaveValue(
         'Get the search index rebuilding nightly',
       );
       await expect(page.getByTestId('goal-confirm')).toHaveText('Save');
       await page.getByTestId('goal-confirm').click();
       await expect(page.getByTestId('toast').first()).toBeVisible();
-      await expect(page.getByTestId('goal-row')).toBeVisible();
+      await expect(page.getByTestId('goal-chip')).toBeVisible();
     });
 
     test('Escape and Cancel close it without posting', async ({ page }) => {
       const posted = await captureGoalPosts(page);
       await page.goto(chat('chat_goal_open'));
-      await page.getByTestId('goal-row-text').click();
+      await page.getByTestId('goal-chip').click();
+      await page.getByTestId('goal-edit-link').click();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('goal-edit-modal')).toHaveCount(0);
-      await page.getByTestId('goal-row-text').click();
+      await page.getByTestId('goal-chip').click();
+      await page.getByTestId('goal-edit-link').click();
       await page.getByTestId('goal-cancel').click();
       await expect(page.getByTestId('goal-edit-modal')).toHaveCount(0);
       expect(posted).toEqual([]);
@@ -174,7 +175,7 @@ test('a bare /goal clears the goal and opens nothing', async ({ page }) => {
   await page.goto(chat('chat_goal_open'));
   await page.getByTestId('composer-input').fill('/goal clear');
   await page.getByTestId('composer-input').press('Enter');
-  await expect(page.getByTestId('goal-row')).toHaveCount(0);
+  await expect(page.getByTestId('goal-chip')).toHaveCount(0);
   await expect.poll(() => posted).toEqual([{ goals: null }]);
   await expect(page.getByTestId('goal-edit-modal')).toHaveCount(0);
 });
@@ -209,68 +210,46 @@ test('archiving a chat with no goal does not ask', async ({ page }) => {
 });
 
 test.describe('job editor', () => {
-  const JOB = {
+  const SPAWN = cronJob({
     id: 'j_goal',
     name: 'Nightly',
-    enabled: true,
-    filter: null,
-    trigger: { type: 'cron', expression: '0 9 * * *', timezone: 'Europe/London' },
     action: {
       type: 'spawn',
       hostId: 'd1',
-      folder: '/home/tom/alpha',
+      folder: FOLDER,
       prompt: 'sweep',
       notifyOnComplete: true,
       permissionMode: 'auto',
     },
-  };
+  });
 
-  async function stub(page: Page, saved: unknown[]): Promise<void> {
-    await page.route('**/api/folders', (r) =>
-      r.fulfill({
-        json: { hosts: [{ hostId: 'd1', roots: ['/home/tom/alpha'], recent: [] }] },
-      }),
-    );
-    await page.route('**/api/skills**', (r) => r.fulfill({ json: { skills: [] } }));
-    await page.route('**/api/models**', (r) => r.fulfill({ json: { models: [] } }));
-    await page.route('**/api/jobs**', async (r) => {
-      if (r.request().method() === 'POST') {
-        saved.push(r.request().postDataJSON());
-        return r.fulfill({ json: JOB });
-      }
-      return r.fulfill({ json: { jobs: [] } });
-    });
-  }
-
-  test('the editor is inline and an untouched one saves no goals', async ({ page }) => {
-    const saved: unknown[] = [];
-    await stub(page, saved);
-    await page.goto('/app/dev-harness.html?route=/jobs/new');
+  test('the editor sits under More options and an untouched one saves no goals', async ({
+    page,
+  }) => {
+    const writes = await stubEditor(page, { jobs: [{ ...SPAWN }] });
+    await page.goto(editJob('j_goal'));
+    await page.getByTestId('job-more-toggle').click();
     await expect(page.getByTestId('job-spawn-goal').getByTestId('goal-editor')).toBeVisible();
     await page.waitForTimeout(300);
     await expect(page.getByTestId('job-editor-unsaved')).toHaveCount(0);
-    await page.getByTestId('job-name').fill('Nightly');
-    await page.getByTestId('job-spawn-prompt').click();
-    await page.keyboard.type('sweep');
+    await page.getByTestId('job-name').fill('Nightly sweep');
     await page.getByTestId('job-save').click();
-    await expect.poll(() => saved.length).toBe(1);
-    expect((saved[0] as { action: object }).action).not.toHaveProperty('goals');
+    await expect.poll(() => writes.patches.length).toBe(1);
+    expect(JSON.stringify(writes.patches[0])).not.toContain('goals');
   });
 
   test('typing a goal saves goals on the action and marks the form unsaved', async ({ page }) => {
-    const saved: unknown[] = [];
-    await stub(page, saved);
-    await page.goto('/app/dev-harness.html?route=/jobs/new');
+    const writes = await stubEditor(page, { jobs: [{ ...SPAWN }] });
+    await page.goto(editJob('j_goal'));
+    await page.getByTestId('job-more-toggle').click();
     await page.getByTestId('job-spawn-goal').getByTestId('goal-text').fill('Keep the index fresh');
     await expect(page.getByTestId('job-editor-unsaved')).toBeVisible();
+    await expect(page.getByTestId('job-more-toggle')).toContainText('Goal');
     await page.screenshot({ path: `${SHOTS}/desktop-job-goal.png` });
-    await page.getByTestId('job-name').fill('Nightly');
-    await page.getByTestId('job-spawn-prompt').click();
-    await page.keyboard.type('sweep');
     await page.getByTestId('job-save').click();
-    await expect.poll(() => saved.length).toBe(1);
+    await expect.poll(() => writes.patches.length).toBe(1);
     expect(
-      (saved[0] as { action: { goals: { goals: { text: string }[] } } }).action.goals.goals[0]!
+      (writes.patches[0]!['action'] as { goals: { goals: { text: string }[] } }).goals.goals[0]!
         .text,
     ).toBe('Keep the index fresh');
   });

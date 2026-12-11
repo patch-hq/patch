@@ -1,12 +1,18 @@
-// The chat-detail ⋯ menu (spec/15 § Chat detail): the mobile-only items (New
-// chat, read aloud, Call, Documents) around the shared chat menu from
-// @patch/wire, which decides what applies to a given chat.
+// The chat-detail ⋯ menu (spec/15 § Chat detail), in three plain groups:
+// Talk (Call, Read aloud), Open (New chat, Tools, Documents, Threads) and This
+// chat (goal, tasks, wake, the special-thread switches, Snooze, Archive, Move,
+// Delete). The shared chat menu from @patch/wire decides what applies to a
+// given chat; the phone carries a short subset of it. Pin, Hide, Show and
+// Snooze until done stay on the Chats tab's long-press sheet and the snooze
+// sheet, Copy chat ID stays on desktop, and the reading speed is in
+// Settings → Chats.
 
 import type { Href } from 'expo-router';
 import {
   chatMenuItems,
   errorCopy,
   isReservedSpecialThread,
+  SPECIAL_THREAD_IDS,
   type ChatMenuItemId,
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
@@ -21,10 +27,7 @@ interface ChatMenuState {
    */
   snoozed: boolean;
   archived: boolean;
-  /**
-   * The DERIVED hidden state (spec/04 § Hidden) — pass `isHidden(row)`, so an
-   * archived chat that keeps the flag is not offered Show.
-   */
+  /** The DERIVED hidden state (spec/04 § Hidden) — pass `isHidden(row)`. */
   hidden: boolean;
   /** A special thread turned off (spec/06 § Disabled). */
   disabled: boolean;
@@ -32,53 +35,47 @@ interface ChatMenuState {
   noTasks?: boolean;
   /** The chat has side threads to open. */
   hasThreads?: boolean;
-  /** Read-everything mode is on for this device. */
+  /** Read-everything mode is on for this device: Read aloud is ticked. */
   readAll?: boolean;
-  /** Read-aloud speed; when given, the menu offers a control to change it. */
-  readRate?: number;
+  /** The Manager's account-wide Auto-notify is on: ticked. */
+  autoNotify?: boolean;
 }
 
-/** The shared menu items the mobile header can carry out; the rest wait on their handlers. */
-const HANDLED: ReadonlySet<ChatMenuItemId> = new Set([
+/** The shared menu items the phone carries. */
+const ON_PHONE: ReadonlySet<ChatMenuItemId> = new Set([
   'tools',
   'goal',
   'wake',
   'tasks',
   'threads',
-  'copy-id',
   'disable',
   'clear-context',
-  'pin',
   'snooze',
-  'snooze-until-done',
-  'hide',
-  'show',
   'archive',
   'move',
   'delete',
 ]);
 
+export type KebabSection = 'talk' | 'open' | 'chat';
+
+/** Each group's plain heading, in the order the menu draws them. */
+export const KEBAB_HEADINGS: Record<KebabSection, string> = {
+  talk: 'Talk',
+  open: 'Open',
+  chat: 'This chat',
+};
+
 export interface KebabItem {
   id: string;
   label: string;
+  section: KebabSection;
+  /** A switch that is on: drawn ticked. */
+  selected?: boolean;
 }
 
-/** The speed item's label; its id is `read-speed`. */
-const readSpeed = (rate: number): string => `Reading speed ${rate}×`;
-
 export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[] {
-  const items: KebabItem[] = [
-    { id: 'new-chat', label: 'New chat' },
-    {
-      id: 'read-all',
-      label: state.readAll ? 'Stop reading everything' : 'Read everything aloud',
-    },
-  ];
-  if (state.readRate !== undefined) {
-    items.push({ id: 'read-speed', label: readSpeed(state.readRate) });
-  }
-  items.push({ id: 'call', label: 'Call' });
-  for (const item of chatMenuItems(chatId, {
+  const manager = chatId === SPECIAL_THREAD_IDS.manager;
+  const shared = chatMenuItems(chatId, {
     pinned: state.pinned,
     snoozed: state.snoozed,
     hidden: state.hidden,
@@ -87,10 +84,28 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
     disabled: state.disabled,
     noTasks: state.noTasks ?? false,
     hasThreads: state.hasThreads ?? false,
-  })) {
-    if (!HANDLED.has(item.id)) continue;
-    items.push(item);
-    if (item.id === 'tools') items.push({ id: 'documents', label: 'Documents' });
+  }).filter((i) => ON_PHONE.has(i.id));
+  const opens = new Set<ChatMenuItemId>(['tools', 'threads']);
+  const items: KebabItem[] = [
+    { id: 'call', label: 'Call', section: 'talk' },
+    { id: 'read-all', label: 'Read aloud', section: 'talk', selected: state.readAll ?? false },
+    { id: 'new-chat', label: 'New chat', section: 'open' },
+  ];
+  for (const item of shared.filter((i) => opens.has(i.id))) {
+    items.push({ id: item.id, label: item.label, section: 'open' });
+    if (item.id === 'tools') items.push({ id: 'documents', label: 'Documents', section: 'open' });
+  }
+  if (manager) items.push({ id: 'manager-settings', label: 'Manager settings', section: 'open' });
+  for (const item of shared.filter((i) => !opens.has(i.id))) {
+    items.push({ id: item.id, label: item.label, section: 'chat' });
+  }
+  if (manager) {
+    items.push({
+      id: 'auto-notify',
+      label: 'Auto-notify',
+      section: 'chat',
+      selected: state.autoNotify ?? false,
+    });
   }
   return items;
 }

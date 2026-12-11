@@ -21,7 +21,7 @@ type Omittable =
   | 'continuedIn';
 
 /** A chat row as the server sends it (REST snapshot); local-only fields are not part of it. */
-export type RowInput = Omit<ChatRow, Omittable | 'lastReadSeq' | 'pendingPermissions' | 'lastSeq'> &
+export type RowInput = Omit<ChatRow, Omittable | 'pendingPermissions' | 'lastSeq'> &
   Partial<Pick<ChatRow, Omittable>>;
 
 export function emptyRow(chatId: string, folder: string): ChatRow {
@@ -37,8 +37,6 @@ export function emptyRow(chatId: string, folder: string): ChatRow {
     disabled: false,
     lastUpdated: 0,
     lastUserActivity: 0,
-    // -1: nothing read yet (real stream seqs are >= 0).
-    lastReadSeq: -1,
     preview: null,
     goalSet: null,
     reminder: null,
@@ -122,15 +120,10 @@ export function mergeRow(existing: ChatRow, incoming: Partial<ChatRow>): ChatRow
 }
 
 /**
- * Fold a REST snapshot row into the store. Local-only state (read watermark,
- * live seq, pending permissions a newer snapshot does not show answered) survives; `persistedRead` is the watermark
- * saved by an earlier visit and never lowers the in-memory one.
+ * Fold a REST snapshot row into the store. Local-only state (live seq,
+ * pending permissions a newer snapshot does not show answered) survives.
  */
-export function mergeSnapshotRow(
-  existing: ChatRow | undefined,
-  r: RowInput,
-  persistedRead: number | undefined,
-): ChatRow {
+export function mergeSnapshotRow(existing: ChatRow | undefined, r: RowInput): ChatRow {
   const base = existing ?? emptyRow(r.chatId, r.folder);
   // A newer snapshot that no longer says the chat waits on the user means its
   // requests were answered, maybe elsewhere while this surface was away.
@@ -143,7 +136,6 @@ export function mergeSnapshotRow(
     // The host captures the preview once and never clears it.
     preview: r.preview ?? undefined,
     lastUserActivity: snapshotUserActivity(r, existing),
-    lastReadSeq: Math.max(base.lastReadSeq, persistedRead ?? base.lastReadSeq),
     ...(existing ? { awaitingState: false } : {}),
     ...(answered ? { pendingPermissions: [] } : {}),
   });
@@ -177,6 +169,7 @@ const STATE_PASSTHROUGH = [
   'runningAgents',
   'context',
   'chatStatus',
+  'readSeq',
 ] as const;
 
 /** Fields where a `null` from the host also means "nothing new" (it never clears them). */

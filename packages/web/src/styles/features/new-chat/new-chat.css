@@ -1,13 +1,34 @@
-/* spec/14 § Sidebar §8, § New windows — `.new-chat-fab` and its caret, one
-   segmented button with a hairline seam; the caret opens the dropdown. */
-.new-chat-row {
+/* New chat and its caret, one segmented button with a hairline seam, then the
+   search button; the search field takes the whole row while it is open. */
+.sb-new {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-shrink: 0;
   position: relative;
+  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
+}
+.sb-search-btn {
+  flex-shrink: 0;
+  width: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.sb-search-btn:hover {
+  background: var(--bg-soft);
+}
+.new-chat-row {
   display: flex;
   align-items: stretch;
   gap: 1px;
-  flex-shrink: 0;
-  /* No bottom margin — one gap per seam (see `.sb`). */
-  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
+  flex: 1;
+  min-width: 0;
 }
 .new-chat-row .new-chat-fab {
   flex: 1;
@@ -16,7 +37,7 @@
 }
 .new-chat-split-toggle {
   flex-shrink: 0;
-  width: 38px;
+  width: 32px;
   border: 0;
   border-radius: 0 var(--radius) var(--radius) 0;
   background: var(--ink);
@@ -32,12 +53,15 @@
 .new-chat-split-menu {
   position: absolute;
   top: calc(100% + 4px);
+  left: 0;
   right: 0;
   z-index: var(--z-dropdown);
-  min-width: 200px;
 }
 .new-chat-split-item {
   padding: 8px 10px;
+}
+.new-chat-split-item svg {
+  flex-shrink: 0;
 }
 .new-chat-fab {
   flex: 1;
@@ -52,6 +76,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   margin: 10px 8px 2px;
   padding: 10px 14px;
   border-radius: var(--radius);
@@ -227,9 +254,12 @@
   color: var(--ink-3);
 }
 /* Chips in the new-chat setup rows (spec/14 §8) are `.chip`s sized to their
-   label, capped so a long folder name ellipsises. */
+   label, capped so a long folder name ellipsises. Inline text, not the chip's
+   flex row: `text-overflow` only cuts inline content, and the `default` tag
+   keeps its own 6px rather than adding the flex gap to it. */
 .folder-quick,
 .model-quick {
+  display: inline-block;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -1,64 +1,37 @@
 // ChatActionsMenu — the chat-detail header's ⋯ button and the anchored menu it
-// opens (spec/15 § Chat detail). The items come from `chatKebabItems`
-// (lib/chatActions); this component owns what each one does:
+// opens (spec/15 § Chat detail). The items and their groups come from
+// `chatKebabItems` (lib/chatActions); this component draws each group under its
+// plain heading, puts Previous / Next in a low row at the bottom, and owns what
+// each item does:
 //
+// - Call starts a call in the account's call mode; hands-free and the camera
+//   are switched on the call strip once it is running.
+// - Read aloud turns read-everything on or off for this device (ticked when on).
 // - New chat opens the type-first new-chat screen already set to THIS chat's
-//   folder on THIS chat's host — the web header's New chat, "another one
-//   here". Nothing is created until the first send (spec/15 § New chat flow).
-//   A special thread's folder is its own private working dir, not a project,
-//   so from one the screen opens on its usual default.
-// - Previous / Next sit on one row at the top and open the chats either side of
-//   this one in the Chats tab's order, replacing this screen.
-// - Call starts a sustained voice call. With the experimental Voice calls switch on, Video call,
-//   Hands-free and Voice settings sit with it.
-// - The Manager's menu also holds its settings and the account-wide reach.
-// - Tools pushes the full-screen per-chat tools page (app/chats/[chatId]/tools).
-// - Documents pushes the chat-folder document browser (app/chats/[chatId]/docs).
-// - Add tasks (only while the chat has no list) summons the task bar, open;
-//   Set goal… opens the goal editor.
-// - Threads opens the side threads screen; Copy chat ID copies the id.
-// - Move to… pushes the Move page (app/chats/[chatId]/move): another host,
-//   and the folder the chat will run in there.
-// - Show / Pin / Snooze / Archive call the very functions the Chats-tab row
-//   tools call.
-// - Disable / Enable is the special-thread off switch, same route as web.
-// - Clear context retires the special thread's session and starts fresh with
-//   a handoff digest, same route as web (spec/06 § Session rotation).
-// - Delete (last, red) removes the chat and returns to the list.
+//   folder on THIS chat's host. Nothing is created until the first send.
+// - Tools, Documents and Threads push their full-screen pages; the Manager's
+//   menu adds Manager settings.
+// - Set goal… / Add tasks summon the status rows; Loop or wake… opens its sheet.
+// - Disable / Enable and Clear context are the special-thread switches, same
+//   routes as web; the Manager's Auto-notify is the account-wide reach.
+// - Snooze / Archive call the very functions the Chats-tab row tools call.
+// - Move to… pushes the Move page; Delete (red) removes the chat and goes back.
+// - Previous / Next open the chats either side of this one in the Chats tab's
+//   order, replacing this screen.
 
 import React, { useState, type ReactElement } from 'react';
 import { Pressable } from 'react-native';
 import { type Href, useRouter } from 'expo-router';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Hand,
-  MoreHorizontal,
-  Phone,
-  Settings,
-  SlidersHorizontal,
-  Video,
-  Volume2,
-} from 'lucide-react-native';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react-native';
 import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
-import {
-  hideChat,
-  showChatSnoozeSheet,
-  snoozeUntilDone,
-  unsnoozeChat,
-  showHiddenChat,
-  toggleArchive,
-} from './ChatLongPressSheet';
+import { showChatSnoozeSheet, unsnoozeChat, toggleArchive } from './ChatLongPressSheet';
 import { CHAT_MENU_ICONS } from './chatMenuIcons';
-import { copyMessageText } from './MessageActions';
-import { chatKebabItems, openNewChatHere } from '../lib/chatActions';
+import { chatKebabItems, KEBAB_HEADINGS, openNewChatHere } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
-import { startCall, startVoiceCall } from '../lib/voiceCall';
-import { startVideoCall } from '../lib/callVideo';
+import { startCall } from '../lib/voiceCall';
 import { toggleReach } from '../lib/reach';
-import { useExperimental, useSettingsStore } from '../stores/settingsStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { useReadAloud } from '../lib/readAloud';
 import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
@@ -68,9 +41,15 @@ import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
 import { space, useTheme } from '../lib/theme';
 import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
-import { navigateAfterSnooze } from '../lib/snoozeNav';
 import { confirmArchive } from '../lib/confirmArchive';
 import { showGoalEditor } from './goal/GoalEditorSheet';
+
+/** Items whose test handles predate the grouped menu. */
+const TEST_IDS: Readonly<Record<string, string>> = {
+  call: 'call-menu-call',
+  'manager-settings': 'chat-manager-settings',
+  'auto-notify': 'reach-switch',
+};
 
 /** The route of a chat's full-screen Tools page. */
 function chatToolsRoute(chatId: string): `/chats/${string}/tools` {
@@ -88,11 +67,8 @@ export function ChatActionsMenu({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const readAll = useReadAloud((s) => s.readAll);
-  const readRate = useReadAloud((s) => s.rate);
   const [wakeOpen, setWakeOpen] = useState(false);
-  const experimental = useExperimental('experimentalCalls');
   const autoNotify = useSettingsStore((s) => s.data?.preferences.reach === 'auto-notify');
-  const isManager = chatId === SPECIAL_THREAD_IDS.manager;
   // Null at an end, or when this chat is outside the live list.
   const prev = useRoster(() => roster.neighbours(chatId).prev);
   const next = useRoster(() => roster.neighbours(chatId).next);
@@ -110,13 +86,21 @@ export function ChatActionsMenu({
     noTasks: row !== undefined && row.todos.length === 0,
     hasThreads,
     readAll,
-    readRate,
+    autoNotify,
   });
-  const hasCall = kebab.some((i) => i.id === 'call');
-  const rest = kebab
-    .filter((i) => i.id !== 'call')
-    .map((i) => ({ ...i, icon: CHAT_MENU_ICONS[i.id], destructive: i.id === 'delete' }));
-  const items: AnchoredMenuEntry[] = [
+  const items: AnchoredMenuEntry[] = kebab.flatMap((i, n) => {
+    const item = {
+      ...i,
+      icon: CHAT_MENU_ICONS[i.id],
+      destructive: i.id === 'delete',
+      testID: TEST_IDS[i.id] ?? `chat-menu-${i.id}`,
+    };
+    if (n > 0 && kebab[n - 1]!.section === i.section) return [item];
+    const heading = { heading: KEBAB_HEADINGS[i.section] };
+    return n > 0 ? [{ divider: true as const }, heading, item] : [heading, item];
+  });
+  items.push(
+    { divider: true },
     {
       row: [
         {
@@ -136,50 +120,11 @@ export function ChatActionsMenu({
         },
       ],
     },
-    { divider: true },
-  ];
-  if (hasCall) {
-    items.push({ id: 'call', label: 'Call', icon: Phone, testID: 'call-menu-call' });
-    if (experimental) {
-      items.push(
-        { id: 'Video call', label: 'Video call', icon: Video, testID: 'chat-video-call' },
-        { id: 'Hands-free', label: 'Hands-free', icon: Hand, testID: 'call-menu-hands-free' },
-        {
-          id: 'Voice settings',
-          label: 'Voice settings',
-          icon: SlidersHorizontal,
-          testID: 'call-menu-settings',
-        },
-      );
-    }
-    items.push({ divider: true });
-  }
-  if (isManager) {
-    items.push(
-      {
-        id: 'Manager settings',
-        label: 'Manager settings',
-        icon: Settings,
-        testID: 'chat-manager-settings',
-      },
-      {
-        id: 'Auto-notify',
-        label: 'Auto-notify',
-        icon: Volume2,
-        testID: 'reach-switch',
-        selected: autoNotify,
-      },
-      { divider: true },
-    );
-  }
-  items.push(...rest);
+  );
 
   // AnchoredMenu dismisses itself before calling this.
   const onSelect = (id: string): void => {
     switch (id) {
-      case 'read-speed':
-        useReadAloud.getState().cycleRate();
-        return;
       case 'new-chat':
         openNewChatHere(router, chatId, row);
         return;
@@ -195,19 +140,10 @@ export function ChatActionsMenu({
       case 'call':
         void startCall(chatId);
         return;
-      case 'Video call':
-        void startVideoCall(chatId);
-        return;
-      case 'Hands-free':
-        startVoiceCall(chatId, 'hands-free');
-        return;
-      case 'Voice settings':
-        router.push('/settings/voice' as Href);
-        return;
-      case 'Manager settings':
+      case 'manager-settings':
         router.push('/settings/manager' as Href);
         return;
-      case 'Auto-notify':
+      case 'auto-notify':
         void toggleReach();
         return;
       case 'tools':
@@ -224,17 +160,6 @@ export function ChatActionsMenu({
         return;
       case 'threads':
         router.push(`/chats/${chatId}/threads`);
-        return;
-      case 'copy-id':
-        void copyMessageText(chatId);
-        return;
-      case 'hide':
-        // Hiding takes the chat off the active list, so move on as Archive does.
-        navigateAfterSnooze([chatId], router);
-        hideChat(chatId);
-        return;
-      case 'snooze-until-done':
-        if (row) snoozeUntilDone(row);
         return;
       case 'wake':
         setWakeOpen(true);
@@ -264,21 +189,11 @@ export function ChatActionsMenu({
           if (archiving) router.back();
         });
         return;
-      case 'show':
-        // Showing moves the chat into the active list; the user stays in it.
-        showHiddenChat(chatId);
-        return;
       case 'snooze':
         if (!row) return;
         if (isSnoozed(row)) unsnoozeChat(chatId);
         else showChatSnoozeSheet(row);
         return;
-      case 'pin': {
-        const pinned = !(row?.pinned ?? false);
-        useChatStore.getState().setPinned(chatId, pinned);
-        void api.pinChat(chatId, pinned);
-        return;
-      }
       default:
         throw new Error(`unknown chat menu item: ${id}`);
     }

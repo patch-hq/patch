@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// The goal row, the Needs-you card and the goal rows of the timeline (spec/04 §
+// The goal chip, the Needs-you card and the goal rows of the timeline (spec/04 §
 // Goals, spec/14 § Main chat panel) in a real browser: real ChatRoute and CSS via
 // the dev harness, no backend. Screenshots go to screenshots-goals/.
 const chat = (id: string): string => `/app/dev-harness.html?chat=${id}`;
@@ -10,19 +10,19 @@ for (const [name, viewport] of [
   ['desktop', { width: 1280, height: 800 }],
   ['phone', { width: 390, height: 780 }],
 ] as const) {
-  test.describe(`goal row — ${name}`, () => {
+  test.describe(`goal chip — ${name}`, () => {
     test.use({ viewport });
 
     test('folded: phase, goal being worked on, place in the set', async ({ page }) => {
       await page.goto(chat('chat_goal_sequence'));
-      const row = page.getByTestId('goal-row');
-      await expect(page.getByTestId('goal-pill')).toContainText('Needs you');
-      await expect(page.getByTestId('goal-row-text')).toHaveText(
+      const chip = page.getByTestId('goal-chip');
+      await expect(chip).toContainText('Needs you');
+      await expect(chip).toContainText(
         'Cadence in-chat calls designed, and I have approved the Pad',
       );
-      await expect(row).toContainText('1 of 2');
-      await expect(page.getByTestId('goal-detail')).toHaveCount(0);
-      const box = (await row.boundingBox())!;
+      await expect(chip).toContainText('1 of 2');
+      await expect(page.getByTestId('goal-controls')).toHaveCount(0);
+      const box = (await chip.boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
       expect(box.height).toBeLessThan(48);
       await page.screenshot({ path: `${SHOTS}/${name}-row-folded.png` });
@@ -32,9 +32,9 @@ for (const [name, viewport] of [
       page,
     }) => {
       await page.goto(chat('chat_goal_sequence'));
-      await page.getByTestId('goal-pill').click();
+      await page.getByTestId('goal-chip').click();
       await expect(page.getByTestId('goal-list-goal')).toHaveCount(2);
-      const marks = page.locator('[data-testid="goal-detail"] [data-mark]');
+      const marks = page.locator('[data-testid="goal-controls"] [data-mark]');
       await expect(marks).toHaveCount(5);
       await expect(marks.nth(0)).toHaveAttribute('data-mark', 'done');
       await expect(marks.nth(0).locator('.m')).toHaveText('✓');
@@ -42,9 +42,9 @@ for (const [name, viewport] of [
       const warn = await marks.nth(1).evaluate((el) => getComputedStyle(el).color);
       const ink = await marks.nth(2).evaluate((el) => getComputedStyle(el).color);
       expect(warn).not.toBe(ink);
-      await expect(page.getByTestId('goal-detail')).toContainText('1 check · Review');
+      await expect(page.getByTestId('goal-banner-meta')).toContainText('1 check · Review');
       await expect(page.getByTestId('goal-edit-link')).toBeVisible();
-      for (const el of await page.locator('[data-testid="goal-detail"] *').all()) {
+      for (const el of await page.locator('[data-testid="goal-controls"] *').all()) {
         const size = await el.evaluate((n) => parseFloat(getComputedStyle(n).fontSize));
         expect(size).toBeGreaterThanOrEqual(14);
       }
@@ -53,9 +53,9 @@ for (const [name, viewport] of [
 
     test('a long set opens in full: three goals, twelve items, none clipped', async ({ page }) => {
       await page.goto(chat('chat_goal_long'));
-      await page.getByTestId('goal-pill').click();
+      await page.getByTestId('goal-chip').click();
       await expect(page.getByTestId('goal-list-goal')).toHaveCount(3);
-      const list = page.getByTestId('status-list');
+      const list = page.getByTestId('goal-controls');
       const { scrollHeight, clientHeight } = await list.evaluate((n) => ({
         scrollHeight: n.scrollHeight,
         clientHeight: n.clientHeight,
@@ -65,24 +65,26 @@ for (const [name, viewport] of [
       await page.screenshot({ path: `${SHOTS}/${name}-row-long.png` });
     });
 
-    test('a finished set is the same row; clearing it removes the row', async ({ page }) => {
+    test('a finished set is the same chip; clearing it removes the chip', async ({ page }) => {
       await page.route('**/api/chats/*/goal', (r) =>
         r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
       );
       await page.goto(chat('chat_goal_met'));
-      await expect(page.getByTestId('goal-pill')).toContainText('Met');
+      await expect(page.getByTestId('goal-chip')).toContainText('Met');
       await page.screenshot({ path: `${SHOTS}/${name}-row-met.png` });
+      await page.getByTestId('goal-chip').click();
       await page.getByTestId('goal-clear-btn').click();
-      await expect(page.getByTestId('goal-row')).toHaveCount(0);
+      await expect(page.getByTestId('goal-chip')).toHaveCount(0);
     });
 
-    test('a refused clear puts the row back and says so', async ({ page }) => {
+    test('a refused clear puts the chip back and says so', async ({ page }) => {
       await page.route('**/api/chats/*/goal', (r) =>
         r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"nope"}' }),
       );
       await page.goto(chat('chat_goal_open'));
+      await page.getByTestId('goal-chip').click();
       await page.getByTestId('goal-clear-btn').click();
-      await expect(page.getByTestId('goal-row')).toBeVisible();
+      await expect(page.getByTestId('goal-chip')).toBeVisible();
       await expect(page.getByTestId('toast').first()).toBeVisible();
     });
 

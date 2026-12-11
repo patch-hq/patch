@@ -17,7 +17,6 @@ const SURFACE_KEY = 'patch.surfaceId.v1';
  */
 export const CHAT_LIST_KEY = 'patch.chatList.v1';
 export const JOBS_LIST_KEY = 'patch.jobsList.v1';
-export const VISITED_KEY = 'patch.readSeq.v1';
 export const SERVER_INFO_KEY = 'patch.serverInfo.v1';
 
 let _store: MMKV | null = null;
@@ -47,7 +46,6 @@ export function clearCredential(): void {
   store().remove(SURFACE_KEY);
   store().remove(CHAT_LIST_KEY);
   store().remove(JOBS_LIST_KEY);
-  store().remove(VISITED_KEY);
   store().remove(SERVER_INFO_KEY);
 }
 

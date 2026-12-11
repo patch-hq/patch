@@ -1076,6 +1076,78 @@ describe('jobs REST routes', () => {
     }
   });
 
+  it('GET /api/jobs gives scheduled jobs a nextFireAt and event jobs none', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(21));
+    const registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-next',
+      surfaceKind: 'terminal',
+      label: 'cli',
+      issuedAt: 1,
+    });
+    const jwt = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-next',
+      surfaceKind: 'terminal',
+      label: 'cli',
+    });
+    const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
+    const action = { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' } as const;
+    const cron = store.create({
+      name: 'cron',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action,
+    });
+    const off = store.create({
+      name: 'off',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action,
+    });
+    store.disable(off.id);
+    const hook = store.create({
+      name: 'hook',
+      trigger: { type: 'webhook', scheme: 'none' },
+      action,
+    });
+    const list = async (withScheduler: boolean) => {
+      const app = Fastify();
+      registerJobRoutes(app, {
+        logger: silentLogger,
+        registry,
+        jobs: store,
+        ...(withScheduler ? { nextFires: () => [new Date(1_800_000_000_000), null] } : {}),
+      });
+      await app.ready();
+      try {
+        const res = await app.inject({
+          method: 'GET',
+          url: '/api/jobs',
+          headers: { authorization: `Bearer ${jwt}` },
+        });
+        const jobs = (res.json() as { jobs: Array<{ id: string; nextFireAt?: number | null }> })
+          .jobs;
+        return Object.fromEntries(jobs.map((j) => [j.id, j.nextFireAt]));
+      } finally {
+        await app.close();
+      }
+    };
+    try {
+      expect(await list(true)).toEqual({
+        [cron.id]: 1_800_000_000_000,
+        [off.id]: undefined,
+        [hook.id]: undefined,
+      });
+      expect(await list(false)).toEqual({
+        [cron.id]: undefined,
+        [off.id]: undefined,
+        [hook.id]: undefined,
+      });
+    } finally {
+      await store.close();
+    }
+  });
+
   it('GET /api/jobs/:id/webhooks rejects a malformed jobId with 400', async () => {
     const { built, jwt } = await bootstrap();
     try {

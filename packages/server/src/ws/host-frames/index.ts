@@ -25,7 +25,7 @@ type Shape<T extends FrameType> = (event: Extract<WireEvent, { type: T }>) => Wi
 type ShapeTable = { [T in FrameType]?: Shape<T> };
 
 export interface HostFramesDeps extends FanOutDeps {
-  chatRegistry: Pick<ChatRegistry, 'get'>;
+  chatRegistry: Pick<ChatRegistry, 'get' | 'withReadSeq'>;
   ingest?: Pick<HostIngest, 'record'>;
   presence: Pick<HostPresence, 'heardFrom' | 'recordReturn' | 'restarting'>;
   calls: Pick<CallRelay, 'fromHost'>;
@@ -100,6 +100,11 @@ export class HostFrames {
         let shaped = event;
         if (chatStatus) shaped = { ...shaped, chatStatus };
         if (row?.feedPos !== undefined) shaped = { ...shaped, feedPos: row.feedPos };
+        // A host never knows the read mark: the server's replaces anything it sent.
+        const { readSeq: _fromHost, ...rest } = shaped;
+        void _fromHost;
+        const readSeq = row ? chatRegistry.withReadSeq(row).readSeq : undefined;
+        shaped = { ...rest, ...(readSeq !== undefined ? { readSeq } : {}) };
         if (row?.continuedFrom !== undefined)
           shaped = { ...shaped, continuedFrom: row.continuedFrom };
         if (row?.continuedIn !== undefined) shaped = { ...shaped, continuedIn: row.continuedIn };

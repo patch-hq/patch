@@ -35,7 +35,6 @@ import {
 } from './stubs/expo-router';
 import { __setColorScheme, __emitKeyboardEvent } from './stubs/react-native';
 import { __setLastNotificationResponse } from './stubs/expo-notifications';
-import { __setFontsLoaded, __setFontsError } from './stubs/google-fonts';
 import { fonts } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
@@ -94,8 +93,6 @@ beforeEach(() => {
   __setLastNotificationResponse(null);
   __setInitialURL(null);
   __resetOpenedUrls();
-  __setFontsLoaded(true);
-  __setFontsError(null);
   __setRootNavigationReady(true);
   useUiStore.setState({ errors: [], diagnosticsOpen: false, diagnosticsBlockingClosed: false });
   usePresenceStore.setState({ connection: 'connecting', everConnected: false, failedAttempts: 0 });
@@ -195,12 +192,12 @@ describe('RootLayout — structure', () => {
   });
 });
 
-// Fonts are remote Google fonts. Blocking first paint on them is what made a
-// cold start on poor signal look like a broken, slow-loading app — seconds of
-// blank screen with the whole tree already ready behind it. The app must paint
-// on the platform default face and swap the real faces in when they land
-// (spec/15 § Display font).
-describe('RootLayout — fonts never block first paint', () => {
+// The faces are embedded in the binary (spec/15 § Display font), so there is
+// no window in which a family is named but not yet registered: Android caches
+// a text's measurement by family NAME, and a measurement taken against the
+// platform face before registration survived a remount and clipped every
+// label by a character once the real face drew ("patc", "Unrea", "02:1").
+describe('RootLayout — the faces are native from the first frame', () => {
   /** The style the layout has installed as every <Text>'s default. */
   function textDefaultStyle(): { fontFamily?: string; color?: string } | undefined {
     return (
@@ -208,52 +205,18 @@ describe('RootLayout — fonts never block first paint', () => {
     ).defaultProps?.style;
   }
 
-  it('renders the whole shell while fonts are still loading', () => {
-    // The vitest alias map points ALL THREE @expo-google-fonts/* packages at
-    // one shared stub, so this single flag holds every font unloaded.
-    __setFontsLoaded(false);
+  it('names the body face on the very first render', () => {
     const r = renderRN(<RootLayout />);
-    expect(r.toJSON()).not.toBeNull();
-    // The navigator in particular has to exist, or expo-router throws on any
-    // launch-time navigation.
     expect(findHost(r.root, byType('Stack'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('root-frame'))).toBeTruthy();
-  });
-
-  it('paints on the platform default face until the fonts register, then swaps them in', () => {
-    __setFontsLoaded(false);
-    const r = renderRN(<RootLayout />);
-    // No fontFamily named while unloaded — Android resolves an unregistered
-    // family to nothing useful. Colour still applies.
-    expect(textDefaultStyle()?.fontFamily).toBeUndefined();
-    expect(textDefaultStyle()?.color).toBeTruthy();
-
-    __setFontsLoaded(true);
-    update(r, <RootLayout />);
     expect(textDefaultStyle()?.fontFamily).toBe(fonts.body);
+    expect(textDefaultStyle()?.color).toBeTruthy();
   });
 
-  // NO SILENT FALLBACK: running on the default face is fine as a transient, but
-  // a font set that genuinely failed must say so rather than leave the app
-  // quietly wrong forever.
-  it('raises a visible error when the font set fails to load', () => {
-    __setFontsError(new Error('network unreachable'));
-    renderRN(<RootLayout />);
-    const messages = useUiStore.getState().errors.map((e) => toastText(e));
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain('network unreachable');
-  });
-
-  it('reports a font failure once, not on every re-render', () => {
-    __setFontsError(new Error('boom'));
+  it('never remounts the tree after launch', () => {
     const r = renderRN(<RootLayout />);
+    const frame = findHost(r.root, byTestId('root-frame'));
     update(r, <RootLayout />);
-    expect(useUiStore.getState().errors).toHaveLength(1);
-  });
-
-  it('says nothing when the fonts load cleanly', () => {
-    renderRN(<RootLayout />);
-    expect(useUiStore.getState().errors).toHaveLength(0);
+    expect(findHost(r.root, byTestId('root-frame'))).toBe(frame);
   });
 });
 
@@ -267,15 +230,13 @@ describe('RootLayout — cold start (no navigator yet)', () => {
     return { notification: { request: { identifier: id, content: { data } } } };
   }
 
-  /** Fonts finish loading and the root navigator mounts. */
+  /** The root navigator mounts. */
   function navigatorMounts(r: ReturnType<typeof renderRN>): void {
-    __setFontsLoaded(true);
     __setRootNavigationReady(true);
     update(r, <RootLayout />);
   }
 
   it('a notification tapped before the navigator exists still opens that chat once it does', () => {
-    __setFontsLoaded(false);
     __setRootNavigationReady(false);
     __setLastNotificationResponse(notificationResponse('cold-1', { chatId: 'c-cold' }));
 
@@ -291,7 +252,6 @@ describe('RootLayout — cold start (no navigator yet)', () => {
   });
 
   it('does not re-fire the held navigation on later re-renders', () => {
-    __setFontsLoaded(false);
     __setRootNavigationReady(false);
     __setLastNotificationResponse(notificationResponse('cold-2', { chatId: 'c2' }));
     const r = renderRN(<RootLayout />);
@@ -302,7 +262,6 @@ describe('RootLayout — cold start (no navigator yet)', () => {
   });
 
   it('a cold-start patch:// chat link is held and delivered the same way', async () => {
-    __setFontsLoaded(false);
     __setRootNavigationReady(false);
     __setInitialURL('patch://chats/c-link');
     resolveDeepLinkSpy.mockReturnValue({ kind: 'navigate', route: '/chats/c-link' });
@@ -328,7 +287,6 @@ describe('RootLayout — cold start (no navigator yet)', () => {
   });
 
   it('holds every destination when more than one arrives before the navigator', async () => {
-    __setFontsLoaded(false);
     __setRootNavigationReady(false);
     __setInitialURL('patch://chats/c-link');
     resolveDeepLinkSpy.mockReturnValue({ kind: 'navigate', route: '/chats/c-link' });
@@ -352,7 +310,6 @@ describe('RootLayout — cold start (no navigator yet)', () => {
   it('surfaces a visible error when the navigator never becomes ready', () => {
     vi.useFakeTimers();
     try {
-      __setFontsLoaded(false);
       __setRootNavigationReady(false);
       __setLastNotificationResponse(notificationResponse('cold-4', { chatId: 'c-lost' }));
       renderRN(<RootLayout />);
@@ -372,7 +329,6 @@ describe('RootLayout — cold start (no navigator yet)', () => {
   it('does not leave the timeout running after unmount', () => {
     vi.useFakeTimers();
     try {
-      __setFontsLoaded(false);
       __setRootNavigationReady(false);
       __setLastNotificationResponse(notificationResponse('cold-5', { chatId: 'c-gone' }));
       const r = renderRN(<RootLayout />);
@@ -389,7 +345,6 @@ describe('RootLayout — cold start (no navigator yet)', () => {
   it('cancels the timeout once the navigator arrives', () => {
     vi.useFakeTimers();
     try {
-      __setFontsLoaded(false);
       __setRootNavigationReady(false);
       __setLastNotificationResponse(notificationResponse('cold-6', { chatId: 'c-ok' }));
       const r = renderRN(<RootLayout />);

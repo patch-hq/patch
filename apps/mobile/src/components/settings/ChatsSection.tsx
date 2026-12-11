@@ -1,6 +1,7 @@
 // Settings → Chats: the AI jobs Patch runs on its own (spec/02 § Automatic AI
 // jobs), each a switch because each spends tokens or money, and the account they
-// run on. What each has used is on Usage. Shared settings (spec/01 § Settings).
+// run on. What each has used is on Usage. Shared settings (spec/01 § Settings),
+// except the read-aloud speed, which belongs to this device.
 
 import React from 'react';
 import { Alert } from 'react-native';
@@ -9,6 +10,7 @@ import { SettingsPage } from './SettingsPage';
 import { patchShared } from './sharedWrite';
 import { Chips, Field, Muted, ToggleRow, ToggleSwitch, WithSettings } from './ui';
 import { Row } from '../ui/Row';
+import { READ_RATES, useReadAloud } from '../../lib/readAloud';
 import {
   accountsForBackend,
   AUTO_JOB_LABEL,
@@ -147,6 +149,25 @@ function CleanupDaysField({ days }: { days: number }): React.ReactElement {
   );
 }
 
+/** How fast replies are read aloud on this device (⋯ → Read aloud). */
+function ReadAloudSection(): React.ReactElement {
+  const rate = useReadAloud((s) => s.rate);
+  return (
+    <SettingsSection title="Read aloud" testID="settings-read-aloud">
+      <Row title="Speed" testID="read-speed-row" stack>
+        <Chips
+          options={READ_RATES.map(String)}
+          selected={String(rate)}
+          labelOf={(o) => `${o}×`}
+          testIDPrefix="read-speed"
+          labelPrefix="Reading speed"
+          onSelect={(o) => useReadAloud.getState().setRate(Number(o))}
+        />
+      </Row>
+    </SettingsSection>
+  );
+}
+
 export function ChatsPage(): React.ReactElement {
   return (
     <SettingsPage title="Chats" testID="settings-page-chats">
@@ -204,6 +225,7 @@ export function ChatsPage(): React.ReactElement {
                 }
               />
             </SettingsSection>
+            <ReadAloudSection />
             <SettingsSection title="Cleanup" testID="settings-cleanup">
               <Row
                 title="Delete old chats and worktrees after (days)"

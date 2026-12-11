@@ -13,7 +13,7 @@ import { useRosterRows } from '../stores/chatStore';
 import { useBatchStore } from '../stores/batchStore';
 import type { BatchCheckInChoice } from '../api/rest';
 import { ChatStatusBadge } from './ChatStatusBadge';
-import { deriveBadge } from '../stores/types';
+import { deriveBadge } from '@patch/wire';
 import { EmptyState } from './EmptyState';
 import { EMPTY_STATES } from '../lib/emptyStates';
 import { deriveChatTitle } from '../lib/labels';

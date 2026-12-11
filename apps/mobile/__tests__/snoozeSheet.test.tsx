@@ -17,7 +17,7 @@ import {
   actAsync,
   flushMicrotasks,
 } from './testUtils/render';
-import type { SnoozeRecord } from '@patch/wire';
+import { folderGroupKey, type SnoozeRecord } from '@patch/wire';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
@@ -53,12 +53,14 @@ vi.mock('../src/api/rest', () => ({
 type HydrateRow = Parameters<ReturnType<typeof useChatStore.getState>['hydrate']>[0][number];
 const NOW = new Date(2026, 9, 15, 16, 5).getTime();
 const FOLDER = '/home/tom/projects/work';
+const WORK = { key: folderGroupKey('h1', FOLDER), hostId: 'h1', folder: FOLDER };
 
 function row(chatId: string, over: Partial<HydrateRow> = {}): HydrateRow {
   return {
     chatId,
     name: chatId,
     folder: FOLDER,
+    hostId: 'h1',
     chatStatus: { state: 'idle', since: 0 },
     status: 'active',
     pinned: false,
@@ -279,7 +281,7 @@ describe('the Snooze sheet', () => {
 
   it('a project: subtitle names it and its chats; a row snoozes every chat as one set, Undo restores them', () => {
     seedThree();
-    const r = open({ kind: 'project', folder: FOLDER, name: 'work' });
+    const r = open({ kind: 'project', project: WORK, name: 'work' });
     expect(textOf(findHost(r.root, byTestId('snooze-sheet-title')))).toBe('Snooze');
     expect(textOf(findHost(r.root, byTestId('snooze-sheet-subtitle')))).toBe('work · 3 chats');
     press(r, 'snooze-sheet-preset-tomorrow-morning');
@@ -303,7 +305,7 @@ describe('the Snooze sheet', () => {
 
   it('a project Until done goes busy chats first and waits for the whole set', async () => {
     seedThree();
-    const r = open({ kind: 'project', folder: FOLDER, name: 'work' });
+    const r = open({ kind: 'project', project: WORK, name: 'work' });
     press(r, 'snooze-sheet-preset-until-done');
     await actAsync(flushMicrotasks);
     expect(snoozeChatSpy).toHaveBeenCalledTimes(3);
@@ -390,7 +392,7 @@ describe('the Chats tab', () => {
     press(r, `folder-snooze-${FOLDER}`);
     expect(useSnoozeSheetStore.getState().target).toEqual({
       kind: 'project',
-      folder: FOLDER,
+      project: WORK,
       name: 'work',
     });
   });

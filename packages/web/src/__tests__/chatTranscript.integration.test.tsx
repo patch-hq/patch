@@ -151,7 +151,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     lastUpdated: Date.now(),
     lastUserActivity: Date.now(),
-    lastReadSeq: -1,
+    readSeq: -1,
     preview: null,
     goalSet: null,
     reminder: null,

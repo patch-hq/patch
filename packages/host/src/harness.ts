@@ -1,7 +1,7 @@
 // The MCP servers and tool groups this host wires into its chats and its voice, and the
 // harness config the daemon reads. The values live in HostSettings; this applies a change.
 
-import type { McpServerTools } from '@patch/wire';
+import { groupsInUse, type McpServerTools } from '@patch/wire';
 import type { Logger } from 'pino';
 import { VoiceToolbox } from './audio/voiceTools.js';
 import type { Daemon } from './chatRunner.js';
@@ -25,7 +25,7 @@ export function createHarness(deps: HarnessDeps) {
   const toolbox = new VoiceToolbox({
     logger,
     servers: () => settings.harnessMcpServers,
-    groupsOff: () => settings.voiceToolGroupsOff,
+    groupsOff: () => groupsInUse(settings.voiceToolGroupsOff, settings.experimentalScreens),
     onListed: (listed) => {
       const next = { ...mcpTools, ...listed };
       if (JSON.stringify(next) === JSON.stringify(mcpTools)) return;

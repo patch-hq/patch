@@ -25,11 +25,11 @@ import {
   textOf,
 } from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
+import { useReadAloud } from '../src/lib/readAloud';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __pressBack } from './stubs/react-native';
 import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
-import { __lastCopied } from './stubs/expo-clipboard';
 import { toastText } from './helpers/errorTitle';
 import { goalSetFixture } from './testUtils/goalSet';
 
@@ -375,33 +375,50 @@ describe('chat-detail header', () => {
     expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
-  it('⋯ has exactly one Call, with Video call, Hands-free and Voice settings beside it', () => {
+  it('⋯ has exactly one Call and nothing else about calls: the strip switches hands-free and the camera', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
-    const items = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem');
-    expect(items.filter((i) => i.props.accessibilityLabel === 'Call')).toHaveLength(1);
-    findHost(r.root, byTestId('chat-video-call')).props.onPress();
-    expect(startVideoCallMock).toHaveBeenCalledWith('c1');
+    const labels = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').map(
+      (i) => i.props.accessibilityLabel as string,
+    );
+    expect(labels.filter((l) => l === 'Call')).toHaveLength(1);
+    for (const gone of ['Video call', 'Hands-free', 'Voice settings']) {
+      expect(labels).not.toContain(gone);
+    }
   });
 
-  it('⋯ → Hands-free starts the call with the line left open', () => {
+  it('⋯ groups the items under Talk, Open and This chat, with Previous / Next last', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
-    findHost(r.root, byTestId('call-menu-hands-free')).props.onPress();
-    expect(startVoiceCallMock).toHaveBeenCalledWith('c1', 'hands-free');
+    const headings = findAllHost(r.root, (i) => i.props.accessibilityRole === 'header').map(
+      (i) => i.props.children as string,
+    );
+    expect(headings).toEqual(['Talk', 'Open', 'This chat']);
+    const labels = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').map(
+      (i) => i.props.accessibilityLabel as string,
+    );
+    expect(labels.slice(-2)).toEqual(['Previous', 'Next']);
   });
 
-  it('⋯ → Voice settings opens the voice settings page', () => {
+  it('⋯ → Read aloud turns read-everything on, and is ticked while on', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useReadAloud.getState().setReadAll(false);
     const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    findHost(r.root, byTestId('call-menu-settings')).props.onPress();
-    expect(routerMock.push).toHaveBeenCalledWith('/settings/voice');
+    actSync(() => findHost(r.root, byLabel('More')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('chat-menu-read-all')).props.onPress());
+    expect(useReadAloud.getState().readAll).toBe(true);
+    actSync(() => findHost(r.root, byLabel('More')).props.onPress());
+    expect(findHost(r.root, byTestId('chat-menu-read-all')).props.accessibilityState).toMatchObject(
+      {
+        selected: true,
+      },
+    );
+    actSync(() => useReadAloud.getState().setReadAll(false));
   });
 });
 
@@ -449,23 +466,6 @@ describe('chat-detail — ⋯ menu items that act on the chat itself', () => {
     );
     pressItem(r, 'Set goal…');
     expect(findHost(r.root, byTestId('goal-editor-sheet'))).toBeTruthy();
-  });
-
-  it('Copy chat ID puts the id on the clipboard', async () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    const r = renderRN(<ChatDetailScreen />);
-    pressItem(r, 'Copy chat ID');
-    await vi.waitFor(() => expect(__lastCopied()).toBe('c1'));
-  });
-
-  it('Hide asks the host to hide the chat', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    const r = renderRN(<ChatDetailScreen />);
-    pressItem(r, 'Hide');
-    expect(apiMocks.hideChat).toHaveBeenCalledWith('c1', true);
-    expect(useChatStore.getState().chats.c1!.hidden).toBe(true);
   });
 
   it('Threads shows only for a chat with side threads, and opens its threads page', () => {
@@ -577,34 +577,26 @@ describe('chat-detail — kebab menu', () => {
       .props.onPress();
   }
 
-  it('orders the items New chat, Call, Tools, Documents, Pin, Snooze, Archive, then Delete last', () => {
+  it('orders the items Talk, Open, This chat with Delete last, then Previous / Next', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
-      'Previous',
-      'Next',
       'Call',
-      'Video call',
-      'Hands-free',
-      'Voice settings',
+      'Read aloud',
       'New chat',
-      'Read everything aloud',
-      'Reading speed 1×',
       'Tools',
       'Documents',
       'Set goal…',
       'Loop or wake…',
       'Add tasks',
-      'Copy chat ID',
-      'Pin chat',
       'Snooze…',
-      'Snooze until done',
-      'Hide',
-      'Archive chat',
+      'Archive',
       'Move to…',
       'Delete',
+      'Previous',
+      'Next',
     ]);
   });
 
@@ -655,12 +647,12 @@ describe('chat-detail — kebab menu', () => {
     expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
-  it('Archive chat archives through the same API the list uses and navigates back', async () => {
+  it('Archive archives through the same API the list uses and navigates back', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
-    tapItem(r.root, 'Archive chat');
+    tapItem(r.root, 'Archive');
     await Promise.resolve();
     expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', true);
     expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
@@ -691,7 +683,7 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     await actAsync(async () => {
-      tapItem(r.root, 'Archive chat');
+      tapItem(r.root, 'Archive');
     });
     expect(routerMock.back).toHaveBeenCalledTimes(1);
   });
@@ -708,64 +700,52 @@ describe('chat-detail — kebab menu', () => {
     });
   });
 
-  it('an archived chat offers Unarchive chat, which restores it and stays put', async () => {
+  it('an archived chat offers Unarchive, which restores it and stays put', async () => {
     seedChat('c1', { status: 'archived' });
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
-      'Previous',
-      'Next',
       'Call',
-      'Video call',
-      'Hands-free',
-      'Voice settings',
+      'Read aloud',
       'New chat',
-      'Read everything aloud',
-      'Reading speed 1×',
       'Tools',
       'Documents',
       'Set goal…',
       'Loop or wake…',
       'Add tasks',
-      'Copy chat ID',
-      'Pin chat',
       'Snooze…',
-      'Snooze until done',
-      'Unarchive chat',
+      'Unarchive',
       'Move to…',
       'Delete',
+      'Previous',
+      'Next',
     ]);
-    tapItem(r.root, 'Unarchive chat');
+    tapItem(r.root, 'Unarchive');
     await Promise.resolve();
     expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false);
     expect(routerMock.back).not.toHaveBeenCalled();
   });
 
-  it('Manager shows the menu with what applies: New chat, Call, Tools, Documents, Clear context', () => {
+  it('Manager shows the menu with what applies: its settings, Clear context and Auto-notify', () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
-      'Previous',
-      'Next',
       'Call',
-      'Video call',
-      'Hands-free',
-      'Voice settings',
-      'Manager settings',
-      'Auto-notify',
+      'Read aloud',
       'New chat',
-      'Read everything aloud',
-      'Reading speed 1×',
       'Tools',
       'Documents',
+      'Manager settings',
       'Set goal…',
       'Loop or wake…',
       'Add tasks',
-      'Copy chat ID',
       'Clear context',
+      'Auto-notify',
+      'Previous',
+      'Next',
     ]);
   });
 
@@ -815,33 +795,6 @@ describe('chat-detail — kebab menu', () => {
     expect(apiMocks.deleteChat).toHaveBeenCalledWith('c1');
     expect(routerMock.back).toHaveBeenCalled();
     expect(useChatStore.getState().chats['c1']).toBeUndefined();
-  });
-
-  it('Pin chat pins an unpinned chat', async () => {
-    seedChat('c1', { pinned: false });
-    __setLocalSearchParams({ chatId: 'c1' });
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    const pin = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
-      hasText(i, 'Pin chat'),
-    )!;
-    pin.props.onPress();
-    await Promise.resolve();
-    expect(apiMocks.pinChat).toHaveBeenCalledWith('c1', true);
-    expect(useChatStore.getState().chats['c1']!.pinned).toBe(true);
-  });
-
-  it('Unpin chat unpins a pinned chat', async () => {
-    seedChat('c1', { pinned: true });
-    __setLocalSearchParams({ chatId: 'c1' });
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    const unpin = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
-      hasText(i, 'Unpin chat'),
-    )!;
-    unpin.props.onPress();
-    await Promise.resolve();
-    expect(apiMocks.pinChat).toHaveBeenCalledWith('c1', false);
   });
 
   it('dismisses without acting when the backdrop is tapped', () => {

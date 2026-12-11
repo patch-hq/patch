@@ -11,6 +11,7 @@ export type ChatMenuItemId =
   | 'wake'
   | 'tasks'
   | 'threads'
+  | 'read-all'
   | 'zen'
   | 'copy-id'
   | 'disable'
@@ -24,9 +25,13 @@ export type ChatMenuItemId =
   | 'move'
   | 'delete';
 
+/** Items of one section sit together; surfaces draw a separator between sections. */
+export type ChatMenuSection = 'open' | 'info' | 'special' | 'lifecycle' | 'danger';
+
 export interface ChatMenuItem {
   id: ChatMenuItemId;
   label: string;
+  section: ChatMenuSection;
 }
 
 export interface ChatMenuState {
@@ -44,33 +49,57 @@ export interface ChatMenuState {
   noTasks: boolean;
   /** The chat has side threads to open. */
   hasThreads: boolean;
+  /** Whether everything is read aloud as it arrives; absent where the surface cannot. */
+  readAll?: boolean;
 }
 
 export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] {
   const special = isReservedSpecialThread(chatId);
   const all: (ChatMenuItem & { when: boolean })[] = [
-    { id: 'rename', label: 'Rename', when: !special },
-    { id: 'tools', label: 'Tools', when: true },
-    { id: 'goal', label: 'Set goal…', when: true },
-    { id: 'wake', label: 'Loop or wake…', when: true },
-    { id: 'tasks', label: 'Add tasks', when: s.noTasks },
-    { id: 'threads', label: 'Threads', when: s.hasThreads },
-    { id: 'zen', label: 'Zen mode', when: true },
-    { id: 'copy-id', label: 'Copy chat ID', when: true },
+    { id: 'rename', label: 'Rename', section: 'open', when: !special },
+    { id: 'tools', label: 'Tools', section: 'open', when: true },
+    { id: 'goal', label: 'Set goal…', section: 'open', when: true },
+    { id: 'wake', label: 'Loop or wake…', section: 'open', when: true },
+    { id: 'tasks', label: 'Add tasks', section: 'open', when: s.noTasks },
+    { id: 'threads', label: 'Threads', section: 'open', when: s.hasThreads },
+    {
+      id: 'read-all',
+      label: s.readAll ? 'Stop reading aloud' : 'Read everything aloud',
+      section: 'open',
+      when: s.readAll !== undefined,
+    },
+    { id: 'zen', label: 'Zen mode', section: 'open', when: true },
+    { id: 'copy-id', label: 'Copy chat ID', section: 'info', when: true },
     {
       id: 'disable',
       label: s.disabled ? 'Enable' : 'Disable',
+      section: 'special',
       when: special && chatId !== SPECIAL_THREAD_IDS.manager,
     },
-    { id: 'clear-context', label: 'Clear context', when: special },
-    { id: 'show', label: 'Show chat', when: !special && s.hidden },
-    { id: 'pin', label: s.pinned ? 'Unpin chat' : 'Pin chat', when: !special },
-    { id: 'snooze', label: s.snoozed ? 'Unsnooze' : 'Snooze…', when: !special },
-    { id: 'snooze-until-done', label: 'Snooze until done', when: !special && !s.snoozed },
-    { id: 'hide', label: 'Hide', when: !special && s.active && !s.hidden },
-    { id: 'archive', label: s.archived ? 'Unarchive chat' : 'Archive chat', when: !special },
-    { id: 'move', label: 'Move to…', when: !special },
-    { id: 'delete', label: 'Delete', when: !special },
+    { id: 'clear-context', label: 'Clear context', section: 'special', when: special },
+    { id: 'show', label: 'Show chat', section: 'lifecycle', when: !special && s.hidden },
+    { id: 'pin', label: s.pinned ? 'Unpin' : 'Pin', section: 'lifecycle', when: !special },
+    {
+      id: 'snooze',
+      label: s.snoozed ? 'Unsnooze' : 'Snooze…',
+      section: 'lifecycle',
+      when: !special,
+    },
+    {
+      id: 'snooze-until-done',
+      label: 'Snooze until done',
+      section: 'lifecycle',
+      when: !special && !s.snoozed,
+    },
+    { id: 'hide', label: 'Hide', section: 'lifecycle', when: !special && s.active && !s.hidden },
+    {
+      id: 'archive',
+      label: s.archived ? 'Unarchive' : 'Archive',
+      section: 'lifecycle',
+      when: !special,
+    },
+    { id: 'move', label: 'Move to…', section: 'lifecycle', when: !special },
+    { id: 'delete', label: 'Delete', section: 'danger', when: !special },
   ];
-  return all.filter((i) => i.when).map(({ id, label }) => ({ id, label }));
+  return all.filter((i) => i.when).map(({ id, label, section }) => ({ id, label, section }));
 }

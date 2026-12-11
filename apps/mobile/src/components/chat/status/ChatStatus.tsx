@@ -1,6 +1,6 @@
 // ChatStatus — what the chat says about itself, between the header and the transcript (spec/15 §
 // Chat detail → Status). Only what the user must act on or that is wrong gets a full-width line.
-// Everything else is one slim line of icons; tapping it opens a sheet with all of it in full.
+// Everything else is a strip of labelled chips; a chip opens its item, or a sheet with all of it in full.
 // An ordinary chat renders nothing.
 
 import React, { type ReactElement } from 'react';
@@ -10,8 +10,8 @@ import { useUiStore } from '../../../stores/uiStore';
 import type { ChatRow } from '../../../stores/types';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
 import { AwareLine } from './AwareLine';
-import { StatusLine } from './StatusLine';
 import { StatusSheet } from './StatusSheet';
+import { StatusStrip } from './StatusStrip';
 import { useChatStatus } from './useChatStatus';
 
 export function ChatStatus({
@@ -24,22 +24,26 @@ export function ChatStatus({
   /** Takes the user to the pending permission or question card. */
   onReviewPending: () => void;
 }): ReactElement {
-  const { aware, running, about } = useChatStatus(chatId, row, onReviewPending);
-  const [open, setOpen] = React.useState(false);
+  const { aware, running, about, artifacts, chips, overflow, openArtifact } = useChatStatus(
+    chatId,
+    row,
+    onReviewPending,
+  );
+  // The kind of the chip that opened the sheet; null while it is closed.
+  const [focus, setFocus] = React.useState<string | null>(null);
   const browserOpen = useBrowserHandoffStore((s) => s.views[chatId] === 'open');
   // "Add tasks" in the ⋯ menu opens the sheet on that row.
   const summoned = useUiStore((s) => (s.taskAddChatId === chatId ? 'tasks' : null));
   React.useEffect(() => {
-    if (summoned !== null) setOpen(true);
+    if (summoned !== null) setFocus(summoned);
   }, [summoned]);
-  const runningCount = running.filter((i) => i.ended !== true).length;
-  const empty = runningCount + about.length === 0;
+  const empty = chips.length === 0;
   React.useEffect(() => {
-    if (empty) setOpen(false);
+    if (empty) setFocus(null);
   }, [empty]);
 
   const close = (): void => {
-    setOpen(false);
+    setFocus(null);
     useUiStore.getState().setTaskAddChatId(null);
   };
 
@@ -48,11 +52,16 @@ export function ChatStatus({
       {aware.map((item) => (
         <AwareLine key={item.id} item={item} />
       ))}
-      {empty ? null : (
-        <StatusLine runningCount={runningCount} about={about} onPress={() => setOpen(true)} />
-      )}
-      {open && !empty ? (
-        <StatusSheet running={running} about={about} initialExpanded={summoned} onClose={close} />
+      {empty ? null : <StatusStrip chips={chips} overflow={overflow} onOpen={setFocus} />}
+      {focus !== null && !empty ? (
+        <StatusSheet
+          running={running}
+          about={about}
+          artifacts={artifacts}
+          focus={focus}
+          onOpenArtifact={openArtifact}
+          onClose={close}
+        />
       ) : null}
       {browserOpen ? <BrowserLiveCard chatId={chatId} /> : null}
     </View>

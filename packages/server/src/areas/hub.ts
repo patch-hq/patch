@@ -164,6 +164,7 @@ export function buildHubArea(
       ingest: hostIngest,
       composerDrafts: drafts.composerDrafts,
       viewPosition: drafts.viewPosition,
+      readMarks: core.readMarks,
       speechEngines: devices.speechEngines,
       newChatDrafts: drafts.newChatDrafts,
       tasks: drafts.tasks,

@@ -1,3 +1,5 @@
+import { serverRead } from './helpers/readMark.js';
+import { deriveBadge } from '@patch/wire';
 // spec/14 § Status badges — the `background` state.
 //
 // The bug: a backgrounded `Bash` command or `Task` sub-agent outlives the turn
@@ -19,7 +21,7 @@ import { StatusBadge } from '../components/StatusBadge.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { deriveBadge, type ChatRow } from '../stores/types.js';
+import { type ChatRow } from '../stores/types.js';
 import { matchesStateFilter, needsAttention } from '../lib/chatGroups.js';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {
@@ -43,7 +45,8 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     snoozedUntil: null,
     lastUpdated: 1,
     lastSeq: 1,
-    lastReadSeq: 1,
+    lastMessageSeq: 1,
+    readSeq: 1,
     pendingPermissions: [],
     pendingWake: null,
     jobId: null,
@@ -65,7 +68,9 @@ describe('agents badge', () => {
   });
 
   it('unread beats agents', () => {
-    expect(deriveBadge(row({ runningAgents: 1, lastSeq: 3, lastReadSeq: 1 }))).toBe('done');
+    expect(deriveBadge(row({ runningAgents: 1, lastSeq: 3, lastMessageSeq: 3, readSeq: 1 }))).toBe(
+      'done',
+    );
   });
 
   it('counts as Working in the state filter and draws its own testid', () => {
@@ -81,27 +86,35 @@ describe('deriveBadge — an idle chat with background work is not a finished on
   it('replaces the READ tick when a background task is still running', () => {
     // Visited since the last activity, so this is the darker ✓ the sidebar was
     // showing over live work.
-    expect(deriveBadge(row({ lastSeq: 3, lastReadSeq: 3 }))).toBe('read');
-    expect(deriveBadge(row({ lastSeq: 3, lastReadSeq: 3, backgroundTasks: 1 }))).toBe('background');
+    expect(deriveBadge(row({ lastSeq: 3, lastMessageSeq: 3, readSeq: 3 }))).toBe('read');
+    expect(
+      deriveBadge(row({ lastSeq: 3, lastMessageSeq: 3, readSeq: 3, backgroundTasks: 1 })),
+    ).toBe('background');
   });
 
   it('unread beats background, always — there is something new to look at regardless', () => {
-    expect(deriveBadge(row({ lastSeq: 9, lastReadSeq: 1 }))).toBe('done');
+    expect(deriveBadge(row({ lastSeq: 9, lastMessageSeq: 9, readSeq: 1 }))).toBe('done');
     // User: "unread > background always" — a background job still running does
     // not make the unread output any less unread.
-    expect(deriveBadge(row({ lastSeq: 9, lastReadSeq: 1, backgroundTasks: 2 }))).toBe('done');
+    expect(
+      deriveBadge(row({ lastSeq: 9, lastMessageSeq: 9, readSeq: 1, backgroundTasks: 2 })),
+    ).toBe('done');
   });
 
   it('NO FALLBACK: an unknown count changes nothing', () => {
     // A host that predates the field reports nothing at all, and a row that
     // has not yet heard a state frame knows nothing either. Neither is "none
     // running" and neither is "something running".
-    expect(deriveBadge(row({ lastSeq: 3, lastReadSeq: 3, backgroundTasks: null }))).toBe('read');
-    expect(deriveBadge(row({ lastSeq: 3, lastReadSeq: 3 }))).toBe('read');
+    expect(
+      deriveBadge(row({ lastSeq: 3, lastMessageSeq: 3, readSeq: 3, backgroundTasks: null })),
+    ).toBe('read');
+    expect(deriveBadge(row({ lastSeq: 3, lastMessageSeq: 3, readSeq: 3 }))).toBe('read');
   });
 
   it('a count of 0 is the positive claim that nothing is running', () => {
-    expect(deriveBadge(row({ lastSeq: 3, lastReadSeq: 3, backgroundTasks: 0 }))).toBe('read');
+    expect(
+      deriveBadge(row({ lastSeq: 3, lastMessageSeq: 3, readSeq: 3, backgroundTasks: 0 })),
+    ).toBe('read');
   });
 
   it('keeps the ranking: a decision, a failure and a live turn all still win', () => {
@@ -133,11 +146,15 @@ describe('the state filter and the attention queue agree with the badge', () => 
   });
 
   it('does not need attention while it is still running, but DOES once it has unread output', () => {
-    expect(needsAttention(row({ lastSeq: 9, lastReadSeq: 1 }))).toBe(true);
+    expect(needsAttention(row({ lastSeq: 9, lastMessageSeq: 9, readSeq: 1 }))).toBe(true);
     // Unread beats background — see the deriveBadge test above.
-    expect(needsAttention(row({ lastSeq: 9, lastReadSeq: 1, backgroundTasks: 1 }))).toBe(true);
+    expect(
+      needsAttention(row({ lastSeq: 9, lastMessageSeq: 9, readSeq: 1, backgroundTasks: 1 })),
+    ).toBe(true);
     // No unread output yet, background job still running: nothing to look at.
-    expect(needsAttention(row({ lastSeq: 3, lastReadSeq: 3, backgroundTasks: 1 }))).toBe(false);
+    expect(
+      needsAttention(row({ lastSeq: 3, lastMessageSeq: 3, readSeq: 3, backgroundTasks: 1 })),
+    ).toBe(false);
   });
 });
 
@@ -153,7 +170,8 @@ describe('deriveBadge — monitoring (a self-wake armed, nothing to read yet)', 
       deriveBadge(
         row({
           lastSeq: 9,
-          lastReadSeq: 1,
+          lastMessageSeq: 9,
+          readSeq: 1,
           pendingWake: { message: 'check back', fireAt: 1, notAfter: undefined },
         }),
       ),
@@ -227,7 +245,8 @@ describe('deriveBadge — a declared question is the same fact as a pending perm
           statusSummary: 'need a decision',
           statusDeclared: false,
           lastSeq: 5,
-          lastReadSeq: 1,
+          lastMessageSeq: 5,
+          readSeq: 1,
         }),
       ),
     ).toBe('done');
@@ -238,7 +257,8 @@ describe('deriveBadge — a declared question is the same fact as a pending perm
           statusSummary: 'need a decision',
           statusDeclared: false,
           lastSeq: 5,
-          lastReadSeq: 5,
+          lastMessageSeq: 5,
+          readSeq: 5,
         }),
       ),
     ).toBe('read');
@@ -285,7 +305,7 @@ describe('chatStore — the count reaches the row', () => {
     expect(useChatStore.getState().chats['c1']?.backgroundTasks).toBe(2);
     // Already read (unread outranks background — this test is about the count
     // itself, not the read/unread interaction).
-    s.markRead('c1');
+    serverRead('c1');
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('background');
 
     // An older host's frame carries no count. It must not blank what a newer
@@ -326,14 +346,11 @@ describe('chatStore — the count reaches the row', () => {
         disabled: false,
         lastUpdated: 1,
         backgroundTasks: 1,
+        lastMessageSeq: 3,
+        readSeq: -1,
       },
     ]);
-    // The count itself is what this test guards — it used to vanish on
-    // reload. A bare hydrate (no read-watermark seeded, no WS traffic since)
-    // is indistinguishable from "never visited", which is unread by
-    // definition (the -1 sentinel) and unread now correctly outranks
-    // background — see the "unread beats background" test above. Read state
-    // is a separate concern from whether the count survived at all.
+    // The count itself is what this test guards — it used to vanish on reload.
     expect(useChatStore.getState().chats['c1']?.backgroundTasks).toBe(1);
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('done');
   });
@@ -368,7 +385,7 @@ describe('Sidebar row', () => {
     // Already read (unread now correctly outranks background — see the
     // "unread beats background" test above; this test is about the OTHER
     // case, where there is genuinely nothing new to look at).
-    useChatStore.getState().markRead('c1');
+    serverRead('c1');
     render(
       <MemoryRouter>
         <Sidebar />

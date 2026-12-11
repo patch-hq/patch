@@ -1,28 +1,32 @@
 .sidebar-view-menu {
   position: relative;
-  /* No margin of its own — `.sidebar-controls` holds the row's margins. */
+  min-width: 0;
 }
 .sidebar-view-trigger {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px 6px;
   color: var(--ink-2);
   font-size: var(--text-min);
   font-weight: 500;
   line-height: 1.2;
   background: transparent;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
+  border: 0;
+  border-radius: var(--radius-sm);
   white-space: nowrap;
   cursor: pointer;
+}
+.sidebar-view-trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sidebar-view-trigger:hover {
   background: var(--bg-soft);
 }
 .sidebar-view-trigger.active {
   background: var(--accent-tint);
-  border-color: var(--accent);
   color: var(--accent-strong);
 }
 .sidebar-view-caret {
@@ -32,10 +36,12 @@
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
-  /* As wide as its full-width trigger. */
-  right: 0;
   z-index: var(--z-dropdown);
-  min-width: 180px;
+  min-width: 190px;
+}
+.list-options-menu .sidebar-view-popup {
+  left: auto;
+  right: 0;
 }
 .sidebar-view-option {
   gap: 6px;
@@ -49,46 +55,16 @@
 .sidebar-view-option-label {
   flex: 1;
 }
-/* The sort switch (spec/14 § Sidebar ordering): always visible, the current
-   order is the filled segment. Same pill outline as the view trigger beside it. */
-.sidebar-sort-seg {
-  display: flex;
-  /* Each group takes its own row and never wraps mid-group; the buttons share
-     the row equally ("Manual" used to drop under the others at default width). */
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  min-width: 0;
-  padding: 0;
-  border: none;
+.sidebar-view-check {
+  display: inline-flex;
+  width: 14px;
+  flex: 0 0 auto;
 }
-.sidebar-sort-seg button {
-  /* Sized to the label and never cut: in a narrow sidebar the last option
-     wraps to a second line rather than every label ending in "…". */
-  flex: 1 0 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 3px 4px;
-  color: var(--ink-3);
+/* A menu group's heading, inset with the options it labels. */
+.sidebar-view-group-label {
+  padding: 8px 8px 2px;
   font-size: var(--text-min);
-  font-weight: 500;
-  line-height: 1.2;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-pill);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.sidebar-sort-seg button:hover {
-  color: var(--ink-2);
-}
-.sidebar-sort-seg button.on {
-  color: var(--accent-strong);
-  background: var(--accent-tint);
-}
-/* Three options share the grouping switch, in equal thirds. */
-.sidebar-grouping button {
-  flex: 1;
+  color: var(--ink-3);
 }
 .sidebar-view-option-check {
   flex: 0 0 auto;

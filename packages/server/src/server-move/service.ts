@@ -70,6 +70,8 @@ export interface MoveServiceOptions {
   relay?: { url: string; info(): ServerEndpointRelay; connected(): boolean };
   /** A service manager restarts this process when it exits for the move; without one nothing would bring it back. */
   managed: boolean;
+  /** Salted hash of this machine's id; hosts reporting the same one run on this machine. */
+  machineId?: string | undefined;
   /** Whether this server publishes the release the target installs (`downloads/server-release/`). */
   releasePublished: () => boolean;
   lifecycle: MoveLifecycle;
@@ -223,6 +225,9 @@ export class MoveService {
           online: h.online,
           eligible: reason === undefined,
           ...(reason ? { reason } : {}),
+          ...(this.o.machineId !== undefined && h.host?.machineId === this.o.machineId
+            ? { current: true as const }
+            : {}),
         };
       }),
     };

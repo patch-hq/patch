@@ -20,7 +20,7 @@ import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
-import { openRow, openSheet } from './testUtils/status';
+import { openRow, openSheet, tapRow } from './testUtils/status';
 import { toastText } from './helpers/errorTitle';
 import { goalSetFixture, goalView } from './testUtils/goalSet';
 import { seedSettings } from './testUtils/settingsFixtures';
@@ -92,29 +92,29 @@ describe('ChatStatus — an ordinary chat', () => {
   it('renders no line, no sheet and nothing else when there is nothing to say', () => {
     seed();
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
     expect(findAllHost(r.root, (i) => i.props.testID?.startsWith('status-aware')).length).toBe(0);
     expect(queryHost(r.root, byTestId('status-sheet'))).toBeNull();
   });
 });
 
 describe('ChatStatus — tiers', () => {
-  it('compresses about-items into one icon line, in a fixed order, and lists them in the sheet', () => {
+  it('shows about-items as labelled chips in a fixed order, and lists them in the sheet', () => {
     seed({ goalSet: goalSetFixture(), todos: TODOS, reminder: 'Careful', status: 'archived' });
     const r = renderRN(<Harness />);
     const ids = findAllHost(r.root, (i) =>
-      String(i.props.testID ?? '').startsWith('status-icon-'),
+      String(i.props.testID ?? '').startsWith('status-chip-'),
     ).map((i) => i.props.testID);
     expect(ids).toEqual([
-      'status-icon-goal',
-      'status-icon-tasks',
-      'status-icon-reminder',
-      'status-icon-archived',
+      'status-chip-goal',
+      'status-chip-tasks',
+      'status-chip-reminder',
+      'status-chip-archived',
     ]);
-    expect(hasText(findHost(r.root, byTestId('status-icon-tasks')), '1/3')).toBe(true);
-    expect(queryHost(r.root, byTestId('status-running'))).toBeNull();
+    expect(hasText(findHost(r.root, byTestId('status-chip-tasks')), '1/3')).toBe(true);
+    expect(queryHost(r.root, byTestId('status-chip-agents'))).toBeNull();
     openSheet(r);
-    expect(hasText(findHost(r.root, byTestId('status-sheet')), 'About this chat')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-sheet')), 'Reminder')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('status-sheet')), 'Running')).toBe(false);
   });
 
@@ -126,7 +126,7 @@ describe('ChatStatus — tiers', () => {
     );
     actSync(() => findHost(r.root, byTestId('status-permission-action')).props.onPress());
     expect(review).toHaveBeenCalledTimes(1);
-    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
   });
 
   it('aware lines sit above the icon line, most urgent first', () => {
@@ -138,14 +138,14 @@ describe('ChatStatus — tiers', () => {
     const r = renderRN(<Harness />);
     const order = findAllHost(
       r.root,
-      (i) => i.props.testID === 'status-permission' || i.props.testID === 'status-line',
+      (i) => i.props.testID === 'status-permission' || i.props.testID === 'status-strip',
     ).map((i) => i.props.testID);
-    expect(order).toEqual(['status-permission', 'status-line']);
+    expect(order).toEqual(['status-permission', 'status-strip']);
   });
 });
 
 describe('Goal', () => {
-  it('reads the goal on one line, and opens to its checklist and Edit goal', () => {
+  it('its chip carries the goal; the sheet opens on its checklist', () => {
     seed({
       goalSet: goalSetFixture({
         goals: [
@@ -161,12 +161,13 @@ describe('Goal', () => {
       }),
     });
     const r = renderRN(<Harness />);
+    expect(
+      hasText(findHost(r.root, byTestId('status-chip-goal')), 'Get the bus tracker working'),
+    ).toBe(true);
     openSheet(r);
     const row = findHost(r.root, byTestId('status-goal-open'));
     expect(hasText(row, 'Get the bus tracker working')).toBe(true);
     expect(hasText(row, 'Working')).toBe(true);
-    expect(queryHost(r.root, byTestId('goal-detail'))).toBeNull();
-    actSync(() => row.props.onPress());
     expect(hasText(findHost(r.root, byTestId('goal-item-done')), '✓ Map renders')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('goal-item-open')), '○ Tests pass')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('goal-detail')), '2 checks · Review')).toBe(true);
@@ -223,13 +224,13 @@ describe('Tasks', () => {
     seed();
     useUiStore.getState().setTaskAddChatId(null);
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
     actSync(() => useUiStore.getState().setTaskAddChatId('c1'));
     expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'Add tasks')).toBe(true);
     expect(queryHost(r.root, byTestId('task-add-input'))).not.toBeNull();
-    expect(queryHost(r.root, byTestId('status-icon-tasks'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-tasks'))).not.toBeNull();
     actSync(() => findHost(r.root, byTestId('status-sheet-backdrop')).props.onPress());
-    expect(queryHost(r.root, byTestId('status-line'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
     expect(useUiStore.getState().taskAddChatId).toBeNull();
   });
 
@@ -262,10 +263,11 @@ describe('Tasks', () => {
     seed({ todos: TODOS });
     const r = renderRN(<Harness />);
     openSheet(r);
+    tapRow(r, 'status-tasks');
     expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'Rebuild the index')).toBe(
       true,
     );
-    expect(hasText(findHost(r.root, byTestId('status-icon-tasks')), '1/3')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-tasks')), '1/3')).toBe(true);
     expect(queryHost(r.root, byTestId('task-bar-list'))).toBeNull();
   });
 
@@ -336,6 +338,7 @@ describe('Reminder', () => {
     seed({ reminder: 'Do not touch prod' });
     const r = renderRN(<Harness />);
     openSheet(r);
+    tapRow(r, 'status-reminder');
     expect(queryHost(r.root, byTestId('reminder-full-text'))).toBeNull();
     expect(
       findHost(r.root, byTestId('status-reminder-open')).findAll((i) => i.props.numberOfLines === 1)
@@ -348,7 +351,7 @@ describe('Reminder', () => {
     actSync(() => findHost(r.root, byTestId('status-reminder-clear')).props.onPress());
     await flush();
     expect(apiMocks.setReminder).toHaveBeenCalledWith('c1', null);
-    expect(queryHost(r.root, byTestId('status-icon-reminder'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-reminder'))).toBeNull();
   });
 
   it('shows the cadence only for a periodic reminder', () => {
@@ -378,7 +381,7 @@ describe('Archived', () => {
     actSync(() => findHost(r.root, byTestId('status-archived-unarchive')).props.onPress());
     await flush();
     expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false);
-    expect(queryHost(r.root, byTestId('status-icon-archived'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-archived'))).toBeNull();
   });
 });
 
@@ -392,7 +395,7 @@ describe('Hidden', () => {
     await flush();
     expect(apiMocks.hideChat).toHaveBeenCalledWith('c1', false);
     expect(useChatStore.getState().chats['c1']?.hidden).toBe(false);
-    expect(queryHost(r.root, byTestId('status-icon-hidden'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-hidden'))).toBeNull();
   });
 
   it('a refused Show puts the chat back in Hidden and says so', async () => {
@@ -403,7 +406,7 @@ describe('Hidden', () => {
     actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
     await actAsync(async () => {});
     expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
-    expect(queryHost(r.root, byTestId('status-icon-hidden'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-hidden'))).not.toBeNull();
     expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
       'Show failed: host offline',
     );
@@ -412,8 +415,8 @@ describe('Hidden', () => {
   it('an archived chat that keeps the flag shows Archived, not Hidden', () => {
     seed({ hidden: true, status: 'archived' });
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-icon-hidden'))).toBeNull();
-    expect(queryHost(r.root, byTestId('status-icon-archived'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-hidden'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-archived'))).not.toBeNull();
   });
 });
 

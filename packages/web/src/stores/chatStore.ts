@@ -5,18 +5,13 @@ import { create } from 'zustand';
 import { rowsStateOf } from '@patch/wire/rows';
 import type { ChatBranch, ReminderEvery, WireEvent } from '@patch/wire';
 import {
-  deriveBadge,
   type ChatRow,
-  type DisplayBadge,
   type FolderRosterEntry,
   type PendingPermission,
   type SectionCounts,
 } from './types.js';
 import { refreshArtifact } from '../lib/artifactRefresh.js';
-import { loadReadState, resetReadWatermark, saveReadWatermark } from '../lib/readState.js';
-import { visibleChatIds } from '../model/select.js';
 import { clearComposerDraft } from './composerDraftStore.js';
-import { useLayoutStore } from './layoutStore.js';
 import { optimisticActions, type OptimisticActions } from './chat/optimistic.js';
 import { emptyHistory, historyActions, type HistoryState } from './chat/history.js';
 import { permissionActions, type PermissionActions } from './chat/permissions.js';
@@ -76,9 +71,6 @@ interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
   applyEvents(events: WireEvent[]): void;
   /** Seed an optimistic row for a chat with no first message yet. No-op if it exists. */
   ensureChat(chatId: string, folder: string): void;
-  markRead(chatId: string): void;
-  /** Step the read watermark back below the latest seq so the chat reads as unread. */
-  markUnread(chatId: string): void;
   /** Optimistic local update of a row; the caller POSTs and reverts on failure. */
   patchRow(chatId: string, patch: Partial<ChatRow>): void;
   setPinned(chatId: string, pinned: boolean): void;
@@ -135,13 +127,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   hydrate(rows) {
     // Runs on every `GET /api/chats` (cold start and refetches), so it keeps the
-    // local-only state a snapshot does not carry: read watermark, live seq, pending permissions.
+    // local-only state a snapshot does not carry: live seq, pending permissions.
     const prev = get().chats;
-    const persistedRead = loadReadState();
     const next: Record<string, ChatRow> = {};
     for (const r of rows) {
       const existing = prev[r.chatId];
-      const merged = mergeSnapshotRow(existing, r, persistedRead[r.chatId]);
+      const merged = mergeSnapshotRow(existing, r);
       if (existing) {
         // A snapshot older than the row holds must not roll live activity or status back.
         if (r.lastUpdated < existing.lastUpdated) {
@@ -172,10 +163,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   mergeChats(rows) {
     const prev = get().chats;
-    const persistedRead = loadReadState();
     const next: Record<string, ChatRow> = { ...prev };
-    for (const r of rows)
-      next[r.chatId] = mergeSnapshotRow(prev[r.chatId], r, persistedRead[r.chatId]);
+    for (const r of rows) next[r.chatId] = mergeSnapshotRow(prev[r.chatId], r);
     set({ chats: next });
   },
 
@@ -187,16 +176,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const state = get();
     const d = reduceEvents(state, events);
     if (!d) return;
-    // Chats on screen are read, but only while the window is visible, or a finished turn would skip its `done` dot.
-    if (typeof document === 'undefined' || !document.hidden) {
-      for (const chatId of visibleChatIds(useLayoutStore.getState())) {
-        const row = d.chats[chatId];
-        if (row && row.lastReadSeq < row.lastSeq) {
-          d.chats[chatId] = { ...row, lastReadSeq: row.lastSeq };
-          saveReadWatermark(chatId, row.lastSeq);
-        }
-      }
-    }
     set({
       chats: reuseUnchangedRows(state.chats, d.chats),
       timelines: d.timelines,
@@ -214,33 +193,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const state = get();
     if (state.chats[chatId]) return;
     set({ chats: { ...state.chats, [chatId]: emptyRow(chatId, folder) } });
-  },
-
-  markRead(chatId) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    // Advance the read watermark to whatever seq we've seen so far. New activity
-    // (seq > this) re-marks the chat unread; a history read of older seqs does
-    // not. Never lower the watermark — guards against an out-of-order call.
-    const nextRead = Math.max(row.lastReadSeq, row.lastSeq);
-    if (nextRead === row.lastReadSeq) return;
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: { ...row, lastReadSeq: nextRead },
-      },
-    });
-    // Persist the watermark so the visit→read transition survives a reload.
-    saveReadWatermark(chatId, nextRead);
-  },
-
-  markUnread(chatId) {
-    const row = get().chats[chatId];
-    if (!row || row.lastSeq < 0) return;
-    const nextRead = (row.lastMessageSeq ?? row.lastSeq) - 1;
-    if (row.lastReadSeq === nextRead) return;
-    set({ chats: { ...get().chats, [chatId]: { ...row, lastReadSeq: nextRead } } });
-    resetReadWatermark(chatId, nextRead);
   },
 
   patchRow(chatId, patch) {
@@ -297,5 +249,4 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 }));
 
-export type { ChatRow, DisplayBadge };
-export { deriveBadge };
+export type { ChatRow };

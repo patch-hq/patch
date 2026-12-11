@@ -25,6 +25,7 @@ import { relativeTime } from '../lib/relativeTime.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useSend } from '../chat/useSend.js';
 import type { ChatRow } from '../stores/types.js';
+import { setChatsRead } from '../lib/chatReadMarks.js';
 import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
 import { HookBlockCard } from './HookBlockCard.js';
@@ -104,8 +105,9 @@ function TriageCard({
           className="triage-mark-read"
           data-testid="triage-mark-read"
           onClick={() => {
-            useChatStore.getState().markRead(chatId);
-            onHandled(chatId);
+            void setChatsRead([chatId], true).then((done) => {
+              if (done) onHandled(chatId);
+            });
           }}
         >
           Mark read
@@ -159,7 +161,6 @@ function TriageCard({
           onEdit={handleHookEdit}
           onSendAnyway={() => {
             if (!handleHookSendAnyway()) return;
-            useChatStore.getState().markRead(chatId);
             onHandled(chatId);
           }}
         />
@@ -179,7 +180,6 @@ function TriageCard({
           // Only a reply that reached the agent answers the card: a failed
           // send keeps it, and a slash command run here (`/clear`) sent nothing.
           if (sent !== true) return sent;
-          useChatStore.getState().markRead(chatId);
           onHandled(chatId);
         }}
       />
