@@ -30,7 +30,7 @@ vi.mock('../src/api/rest', async (orig) => ({
   },
 }));
 
-const QUERY = { section: 'active', filters: { folders: ['/work/forage'] } };
+const QUERY = { section: 'active', filters: { folders: ['/work/forage'], hostIds: ['h1'] } };
 
 beforeEach(() => {
   __clearAllMmkv();
@@ -44,6 +44,7 @@ beforeEach(() => {
       chatId: 'c1',
       name: 'One',
       folder: '/work/forage',
+      hostId: 'h1',
       chatStatus: { state: 'idle', since: 0 },
       status: 'active',
       pinned: false,

@@ -12,7 +12,8 @@ import { create } from 'zustand';
 import { count } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 import { useChatStore } from '../stores/chatStore';
-import { chatsInFolder, snooze } from '../lib/snoozeApply';
+import type { Project } from '../stores/rosterIndex';
+import { chatsInProject, snooze } from '../lib/snoozeApply';
 import { deriveChatTitle } from '../lib/labels';
 import { space, typography, useTheme } from '../lib/theme';
 import { BottomSheet } from './BottomSheet';
@@ -24,7 +25,7 @@ type Step = 'list' | 'custom' | 'goal';
 
 type SnoozeSheetTarget =
   | { kind: 'chat'; chatId: string; step?: Step }
-  | { kind: 'project'; folder: string; name: string };
+  | { kind: 'project'; project: Project; name: string };
 
 interface SheetState {
   target: SnoozeSheetTarget | null;
@@ -65,7 +66,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   const chats = useChatStore.getState().chats;
   const isProject = target.kind === 'project';
   const targets: ChatRow[] = isProject
-    ? chatsInFolder(Object.values(chats), target.folder)
+    ? chatsInProject(Object.values(chats), target.project)
     : chats[target.chatId]
       ? [chats[target.chatId]!]
       : [];

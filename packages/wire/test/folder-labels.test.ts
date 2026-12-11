@@ -7,7 +7,7 @@
 // order/length preservation, and the root/empty edge cases.
 
 import { describe, it, expect } from 'vitest';
-import { folderLabels } from '../src/index.js';
+import { folderLabels, projectLabel } from '../src/index.js';
 
 describe('folderLabels', () => {
   it('shows just the basename when every basename is unique', () => {
@@ -63,5 +63,33 @@ describe('folderLabels', () => {
 
   it('returns an empty array for empty input', () => {
     expect(folderLabels([])).toEqual([]);
+  });
+});
+
+describe('projectLabel', () => {
+  const hostNames = { h1: ' Work Mac ', h2: 'Home Server' };
+  const projects = [
+    { folder: '/home/tom/portfolio', hostId: 'h1' },
+    { folder: '/srv/portfolio', hostId: 'h2' },
+    { folder: '/home/tom/other', hostId: 'h1' },
+  ];
+
+  it('is the basename when no other host has a project of that name', () => {
+    expect(projectLabel('/home/tom/other', 'h1', projects, hostNames)).toBe('other');
+  });
+
+  it('adds the trimmed host name when another host has the same basename', () => {
+    expect(projectLabel('/home/tom/portfolio', 'h1', projects, hostNames)).toBe(
+      'portfolio (Work Mac)',
+    );
+    expect(projectLabel('/srv/portfolio', 'h2', projects, hostNames)).toBe(
+      'portfolio (Home Server)',
+    );
+  });
+
+  it('does not count the same name on the same host, and falls back to the host id', () => {
+    const same = [...projects, { folder: '/work/portfolio', hostId: 'h1' }];
+    expect(projectLabel('/work/portfolio', 'h1', same, {})).toBe('portfolio (h1)');
+    expect(projectLabel('/home/tom/other', 'h1', same, hostNames)).toBe('other');
   });
 });

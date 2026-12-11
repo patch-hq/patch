@@ -7,8 +7,8 @@
 // "snoozed" line, carries its place in the card (first, middle, last) rather
 // than being nested, so the list stays flat and the FlatList can virtualise it.
 
-import { folderLabels } from '@patch/wire';
-import { roster } from '../stores/rosterIndex';
+import { projectLabel } from '@patch/wire';
+import { byProject, roster, type Project } from '../stores/rosterIndex';
 import type { ChatRow } from '../stores/types';
 import { matchesQuery } from './chatFilter';
 import { groupByStatus } from './statusGroups';
@@ -25,10 +25,10 @@ export function cardPos(i: number, n: number): CardPos {
 export type ListEntry =
   | { kind: 'manager'; chatId: string }
   | { kind: 'drafts' }
-  /** A project's header carries its folder, for the actions that act on the whole project. */
-  | { kind: 'header'; key: string; label: string; folder?: string }
+  /** A project's header carries the project, for the actions that act on the whole of it. */
+  | { kind: 'header'; key: string; label: string; project?: Project }
   | { kind: 'row'; chatId: string; pos: CardPos }
-  | { kind: 'snoozed-line'; folder: string; count: string; back: string; pos: CardPos }
+  | { kind: 'snoozed-line'; project: Project; count: string; back: string; pos: CardPos }
   | { kind: 'tasks'; entry: TaskListEntry }
   /** Recent folders, less the `shown` ones that already have a card. */
   | { kind: 'recent'; shown: readonly string[] }
@@ -51,6 +51,8 @@ export interface ListInput {
   manager: boolean;
   /** Whether any new-chat draft has text. */
   drafts: boolean;
+  /** Host names by host id, for the host a project name needs to tell it from another host's. */
+  hostNames: Record<string, string>;
 }
 
 export function buildList(input: ListInput): ListEntry[] {
@@ -68,7 +70,7 @@ export function buildList(input: ListInput): ListEntry[] {
   const out: ListEntry[] = [];
   const card = (
     ids: readonly string[],
-    line?: { folder: string; count: string; back: string },
+    line?: { project: Project; count: string; back: string },
   ): void => {
     const n = ids.length + (line === undefined ? 0 : 1);
     ids.forEach((chatId, i) => out.push({ kind: 'row', chatId, pos: cardPos(i, n) }));
@@ -89,7 +91,7 @@ export function buildList(input: ListInput): ListEntry[] {
 
   const folders = roster
     .folders()
-    .map(([folder, ids]): [string, string[]] => [folder, ids.filter(keep)])
+    .map(([project, ids]): [Project, string[]] => [project, ids.filter(keep)])
     .filter(([, ids]) => ids.length > 0);
   let shown = pinned.length;
   for (const [, ids] of folders) shown += ids.length;
@@ -102,23 +104,23 @@ export function buildList(input: ListInput): ListEntry[] {
         ? []
         : roster
             .snoozedFolders()
-            .filter((f) => !folders.some(([folder]) => folder === f))
-            .map((f): [string, string[]] => [f, []]);
-      const projects = [...folders, ...snoozedOnly].sort(([a], [b]) =>
-        a < b ? -1 : a > b ? 1 : 0,
-      );
-      const labels = folderLabels(projects.map(([f]) => f).filter((f) => f !== ''));
-      let named = 0;
-      for (const [folder, ids] of projects) {
-        const line = filtering ? null : roster.projectSnooze(folder);
+            .filter((p) => !folders.some(([{ key }]) => key === p.key))
+            .map((p): [Project, string[]] => [p, []]);
+      const projects = [...folders, ...snoozedOnly].sort(([a], [b]) => byProject(a, b));
+      const shownProjects = projects.map(([p]) => p);
+      for (const [project, ids] of projects) {
+        const line = filtering ? null : roster.projectSnooze(project);
         out.push({
-          key: `p:${folder}`,
+          key: `p:${project.key}`,
           kind: 'header',
-          label: folder === '' ? '(no folder)' : labels[named++]!,
-          ...(folder === '' ? {} : { folder }),
+          label:
+            project.folder === ''
+              ? '(no folder)'
+              : projectLabel(project.folder, project.hostId, shownProjects, input.hostNames),
+          ...(project.folder === '' ? {} : { project }),
         });
-        card(ids, line === null ? undefined : { folder, ...line });
-        carded.push(folder);
+        card(ids, line === null ? undefined : { project, ...line });
+        carded.push(project.key);
       }
       break;
     }
@@ -158,7 +160,7 @@ export function entryKey(e: ListEntry): string {
     case 'header':
       return `h-${e.key}`;
     case 'snoozed-line':
-      return `sl-${e.folder}`;
+      return `sl-${e.project.key}`;
     case 'tasks':
       return taskEntryKey(e.entry);
     default:

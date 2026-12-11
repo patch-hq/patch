@@ -2,7 +2,7 @@ import { useState, type DragEvent, type JSX } from 'react';
 import { Archive, Boxes, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import type { FolderGroup, StatusGroup } from '../../lib/chatGroups.js';
 import { openRef } from '../../lib/open.js';
-import { folderBasename, projectLabel } from '../../lib/projectLabel.js';
+import { folderName, projectLabel } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ProjectSnoozeMenu } from '../ProjectSnoozeMenu.js';
 import { ProjectSnoozedRow } from '../ProjectSnoozedRow.js';
@@ -89,7 +89,7 @@ export function ProjectSection({
   const toggle = useUiStore((s) => s.toggleFolderCollapsed);
   const [dropOver, setDropOver] = useState(false);
   const { key, hostId, folder, rows, snoozed } = group;
-  if (folderBasename(folder) === '') {
+  if (folderName(folder) === '') {
     return (
       <section className="sb-folder" data-testid="folder-section-unfiled">
         {rows.map((c) => (
@@ -117,9 +117,7 @@ export function ProjectSection({
           setDropOver(false);
           const dragKey = e.dataTransfer.getData(FOLDER_DRAG);
           if (dragKey === '' || dragKey === key) return;
-          const siblings = projects
-            .filter((f) => folderBasename(f.folder) !== '')
-            .map((f) => f.key);
+          const siblings = projects.filter((f) => folderName(f.folder) !== '').map((f) => f.key);
           if (!siblings.includes(dragKey)) return;
           useUiStore.getState().moveFolderManual(siblings, dragKey, key);
         },

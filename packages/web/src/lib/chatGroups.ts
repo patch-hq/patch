@@ -4,7 +4,7 @@
 // takes you next).
 
 import type { ChatRow, FolderRosterEntry } from '../stores/types.js';
-import { inSnoozedSection, deriveBadge } from '@patch/wire';
+import { inSnoozedSection, deriveBadge, folderGroupKey } from '@patch/wire';
 import { isHidden } from '../stores/types.js';
 import { statusOf } from '../stores/types.js';
 
@@ -21,10 +21,6 @@ export interface FolderGroup {
   rows: ChatRow[];
   /** The project's chats in the Snoozed section, for its "N snoozed" row. */
   snoozed: ChatRow[];
-}
-
-export function folderGroupKey(hostId: string, folder: string): string {
-  return `${hostId}\u0000${folder}`;
 }
 
 export interface Grouped {

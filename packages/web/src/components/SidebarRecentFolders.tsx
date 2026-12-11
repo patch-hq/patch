@@ -1,11 +1,10 @@
 // Recent projects: an entry point to start a new chat in a folder.
 
 import { openRef } from '../lib/open.js';
-import { folderBasename } from '../lib/projectLabel.js';
 import type { JSX } from 'react';
 import { FolderPlus } from 'lucide-react';
 import { CloseIcon } from './icons.js';
-import { folderLabels } from '@patch/wire';
+import { folderLabels, folderName } from '@patch/wire';
 
 /**
  * Recent folders (spec/14 § Sidebar → Recent folders, E6). Each row is an entry
@@ -38,9 +37,9 @@ export function RecentFolders({
     })
     .map((label, i) => {
       const { hostId, folder } = folders[i]!;
-      const base = folderBasename(folder);
+      const base = folderName(folder);
       const ambiguous = [...folders, ...shownProjects].some(
-        (g) => g.hostId !== hostId && folderBasename(g.folder) === base,
+        (g) => g.hostId !== hostId && folderName(g.folder) === base,
       );
       return ambiguous ? `${label} (${(hostNames[hostId] ?? hostId).trim()})` : label;
     });

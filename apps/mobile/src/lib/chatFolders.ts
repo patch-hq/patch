@@ -15,7 +15,7 @@ export function useChatFolders(): ChatFolder[] | null {
   const listed = useRoster(() =>
     roster
       .folders()
-      .map(([folder]) => folder)
+      .map(([{ key }]) => key)
       .join('\n'),
   );
   const [folders, setFolders] = React.useState<ChatFolder[] | null>(null);

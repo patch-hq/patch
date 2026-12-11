@@ -26,6 +26,7 @@ import { applySidebarView } from '../../src/lib/sidebarView';
 import { useTheme } from '../../src/lib/theme';
 import { useBatchStore, useBatchView } from '../../src/stores/batchStore';
 import { useChatStore } from '../../src/stores/chatStore';
+import { useHostNames } from '../../src/stores/presenceStore';
 import { useRosterVersion } from '../../src/stores/rosterIndex';
 import { useExperimental } from '../../src/stores/settingsStore';
 import { useUiStore } from '../../src/stores/uiStore';
@@ -63,6 +64,7 @@ export default function ChatsScreen(): React.ReactElement {
   const attentionOnly = useUiStore((s) => s.attentionOnly);
   const stateFilter = useUiStore((s) => s.stateFilter);
   const sidebarGrouping = useEffectiveGrouping();
+  const hostNames = useHostNames();
   const tasks = useTasksGrouping(sidebarGrouping === 'tasks');
   const unread = useHeldAttention(attentionOnly);
   const hasDrafts = useHasDrafts();
@@ -91,10 +93,11 @@ export default function ChatsScreen(): React.ReactElement {
         grouping,
         manager: managerOn,
         drafts: hasDrafts,
+        hostNames,
       }),
     // `structure` stands for the roster: it moves when a chat changes section,
     // order or title, not on every streamed token.
-    [structure, status, query, unread, stateFilter, grouping, managerOn, hasDrafts],
+    [structure, status, query, unread, stateFilter, grouping, managerOn, hasDrafts, hostNames],
   );
 
   const closeSearch = (): void => {

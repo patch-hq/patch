@@ -3,12 +3,18 @@
 // one changed row at a time.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { folderGroupKey, SPECIAL_THREAD_IDS } from '@patch/wire';
 import { useChatStore } from '../src/stores/chatStore';
 import { needsAttention } from '../src/lib/attentionQueue';
 import { deriveChatTitle } from '../src/lib/labels';
-import { RECENT_CHATS, roster, sectionOf, subscribe } from '../src/stores/rosterIndex';
+import { byProject, RECENT_CHATS, roster, sectionOf, subscribe } from '../src/stores/rosterIndex';
 import type { ChatRow } from '../src/stores/types';
+
+const project = (folder: string, hostId = 'h1') => ({
+  key: folderGroupKey(hostId, folder),
+  hostId,
+  folder,
+});
 
 function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -71,8 +77,8 @@ describe('sections and order', () => {
     expect(roster.manager()).toBe(SPECIAL_THREAD_IDS.manager);
     expect(roster.pinned()).toEqual(['p2', 'p1']);
     expect(roster.folders()).toEqual([
-      ['/a', ['c']],
-      ['/b', ['b', 'a']],
+      [project('/a'), ['c']],
+      [project('/b'), ['b', 'a']],
     ]);
     expect(roster.snoozed()).toEqual(['s']);
     // Hidden and archived chats are in no list: the lifecycle screens page them.
@@ -86,9 +92,9 @@ describe('sections and order', () => {
 
   it('lists a linked thread once, as its newest chat', () => {
     seed([row('a', { continuedIn: 'b' }), row('b', { continuedFrom: 'a' })]);
-    expect(roster.folders()).toEqual([['/f', ['b']]]);
+    expect(roster.folders()).toEqual([[project('/f'), ['b']]]);
     useChatStore.getState().removeChat('b');
-    expect(roster.folders()).toEqual([['/f', ['a']]]);
+    expect(roster.folders()).toEqual([[project('/f'), ['a']]]);
   });
 
   it('does not list a chat known only from a host re-announcing it', () => {
@@ -135,7 +141,16 @@ describe('streaming', () => {
     put(row('a', { lastSeq: 6, lastMessageSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed' }));
     expect(heard['titles']).toHaveBeenCalledTimes(1);
     expect(heard['structure']).toHaveBeenCalledTimes(1);
-    put(row('a', { lastSeq: 6, lastMessageSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed', hidden: true }));
+    put(
+      row('a', {
+        lastSeq: 6,
+        lastMessageSeq: 6,
+        pinned: true,
+        pinnedAt: 1,
+        name: 'renamed',
+        hidden: true,
+      }),
+    );
     expect(heard['structure']).toHaveBeenCalledTimes(2);
     expect(roster.pinned()).toEqual([]);
     off.forEach((f) => f());
@@ -166,7 +181,7 @@ describe('snooze is derived from the clock', () => {
     expect(roster.snoozed()).toEqual(['a', 'b']);
     vi.advanceTimersByTime(60_001);
     expect(roster.snoozed()).toEqual(['b']);
-    expect(roster.folders()).toEqual([['/f', ['a']]]);
+    expect(roster.folders()).toEqual([[project('/f'), ['a']]]);
     vi.advanceTimersByTime(60_000);
     expect(roster.snoozed()).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
@@ -208,10 +223,11 @@ function oracle(rows: ChatRow[]) {
       .filter((r) => sectionOf(r) === section)
       .sort((a, b) => by(a) - by(b) || (a.chatId < b.chatId ? -1 : 1))
       .map((r) => r.chatId);
-  const folders = new Map<string, string[]>();
+  const folders = new Map<string, [ReturnType<typeof project>, string[]]>();
   for (const id of ids('folders', (r) => -r.lastUserActivity)) {
-    const f = byId[id]!.folder;
-    folders.set(f, [...(folders.get(f) ?? []), id]);
+    const { folder, hostId } = byId[id]!;
+    const p = project(folder, hostId);
+    folders.set(p.key, [p, [...(folders.get(p.key)?.[1] ?? []), id]]);
   }
   const titleHosts = new Map<string, Set<string>>();
   for (const r of rows) {
@@ -221,7 +237,7 @@ function oracle(rows: ChatRow[]) {
   return {
     pinned: ids('pinned', (r) => -(r.pinnedAt ?? 0)),
     snoozed: ids('snoozed', (r) => r.snoozedUntil ?? 0),
-    folders: [...folders].sort(([a], [b]) => (a < b ? -1 : 1)),
+    folders: [...folders.values()].sort(([a], [b]) => byProject(a, b)),
     ready: listed
       .filter((r) => ['pinned', 'folders'].includes(sectionOf(r)) && needsAttention(r))
       .sort((a, b) => b.lastUserActivity - a.lastUserActivity || (a.chatId < b.chatId ? -1 : 1))
@@ -368,7 +384,7 @@ describe('commits keep what did not change', () => {
       }),
     });
     enumerations = reads = 0;
-    const folder = (): readonly string[] => roster.folders().find(([f]) => f === '/f0')![1];
+    const folder = (): readonly string[] => roster.folders().find(([p]) => p.folder === '/f0')![1];
     const before = [...folder()];
     const heard = vi.fn();
     const off = subscribe('structure', heard);

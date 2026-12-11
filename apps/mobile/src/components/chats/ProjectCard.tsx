@@ -5,7 +5,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { AlarmClock, Archive } from 'lucide-react-native';
-import { folderName } from '@patch/wire';
+import type { Project } from '../../stores/rosterIndex';
 import { archiveAllInProject } from '../../lib/bulkChats';
 import type { CardPos } from '../../lib/chatList';
 import { space, typography, useTheme } from '../../lib/theme';
@@ -15,10 +15,10 @@ import { CardRow } from './Card';
 /** A group's header. A project's also holds the actions that act on the whole project, at its right. */
 export function ProjectHeader({
   label,
-  folder,
+  project,
 }: {
   label: string;
-  folder?: string;
+  project?: Project;
 }): React.ReactElement {
   const colors = useTheme();
   return (
@@ -40,25 +40,25 @@ export function ProjectHeader({
         {label}
       </Text>
       <View style={{ flex: 1 }} />
-      {folder === undefined ? null : (
+      {project === undefined ? null : (
         <Pressable
-          testID={`folder-archive-${folder}`}
+          testID={`folder-archive-${project.folder}`}
           accessibilityRole="button"
-          accessibilityLabel={`Archive all in project ${folderName(folder)}`}
+          accessibilityLabel={`Archive all in ${label}`}
           hitSlop={10}
-          onPress={() => void archiveAllInProject(folder)}
+          onPress={() => void archiveAllInProject(project)}
           style={{ paddingLeft: space.sm }}
         >
           <Archive size={16} color={colors.ink3} />
         </Pressable>
       )}
-      {folder === undefined ? null : (
+      {project === undefined ? null : (
         <Pressable
-          testID={`folder-snooze-${folder}`}
+          testID={`folder-snooze-${project.folder}`}
           accessibilityRole="button"
-          accessibilityLabel={`Snooze all in project ${folderName(folder)}`}
+          accessibilityLabel={`Snooze all in ${label}`}
           hitSlop={10}
-          onPress={() => showSnoozeSheet({ kind: 'project', folder, name: folderName(folder) })}
+          onPress={() => showSnoozeSheet({ kind: 'project', project, name: label })}
           style={{ paddingLeft: space.sm }}
         >
           <AlarmClock size={16} color={colors.ink3} />
@@ -70,12 +70,12 @@ export function ProjectHeader({
 
 /** A project's snoozed chats as one line closing its card: "2 snoozed · back Thu 11:00". It opens Snoozed, where they are. */
 export function SnoozedLine({
-  folder,
+  project,
   count,
   back,
   pos,
 }: {
-  folder: string;
+  project: Project;
   count: string;
   back: string;
   pos: CardPos;
@@ -85,7 +85,7 @@ export function SnoozedLine({
   return (
     <CardRow
       pos={pos}
-      testID={`folder-snoozed-${folder}`}
+      testID={`folder-snoozed-${project.folder}`}
       onPress={() => router.push('/lifecycle/snoozed' as Href)}
     >
       <AlarmClock size={16} color={colors.ink3} />
