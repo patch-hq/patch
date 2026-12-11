@@ -1,0 +1,298 @@
+// POST /api/chats/query, POST /api/chats/bulk, and the older GET params that
+// now mean a query (spec/01 § Endpoints, spec/04 § Chat query, § Bulk actions).
+import { afterEach, describe, expect, it } from 'vitest';
+import type { BulkRequest, WireEvent } from '@patch/wire';
+import { ChatRegistry } from '../src/chat-registry.js';
+import { runBulk, type BulkDeps } from '../src/chat-bulk.js';
+import { chatApp } from './helpers/chat-app.js';
+import { seedChat } from './helpers/seed-chats.js';
+import { turnStarted } from './support/turn-facts.js';
+
+type App = Awaited<ReturnType<typeof chatApp>>;
+let app: App;
+afterEach(async () => app?.close());
+
+async function seeded(): Promise<App> {
+  app = await chatApp();
+  const reg = app.chatRegistry;
+  for (let i = 1; i <= 6; i++) seedChat(reg, `a${i}`, { folder: '/p/one', lastUpdated: i });
+  seedChat(reg, 'h1', { folder: '/p/one', hidden: true, lastUpdated: 1 });
+  seedChat(reg, 'h2', { folder: '/p/two', hidden: true, lastUpdated: 2 });
+  seedChat(reg, 'x1', { folder: '/p/two', status: 'archived', lastUpdated: 3 });
+  seedChat(reg, 'd1', { status: 'deleted', lastUpdated: 4 });
+  seedChat(reg, 'thread_manager', { folder: '/p/one' });
+  return app;
+}
+
+describe('POST /api/chats/query', () => {
+  it('answers a page with the whole query’s total and a cursor to the next', async () => {
+    const a = await seeded();
+    const res = await a.post('/api/chats/query', { query: { section: 'active' }, limit: 3 });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { chats: { chatId: string }[]; total: number; nextCursor: string };
+    expect(body.chats.map((c) => c.chatId)).toEqual(['a6', 'a5', 'a4']);
+    expect(body.total).toBe(7);
+    const next = await a.post('/api/chats/query', {
+      query: { section: 'active' },
+      limit: 10,
+      cursor: body.nextCursor,
+    });
+    const rest = next.json() as { chats: { chatId: string }[]; nextCursor: string | null };
+    expect(rest.chats.map((c) => c.chatId)).toEqual(['a3', 'a2', 'a1', 'thread_manager']);
+    expect(rest.nextCursor).toBeNull();
+  });
+
+  it('counts with limit 0', async () => {
+    const a = await seeded();
+    const res = await a.post('/api/chats/query', { query: { section: 'hidden' }, limit: 0 });
+    expect(res.json()).toEqual({ chats: [], total: 2, nextCursor: null });
+  });
+
+  it('narrows by filter and finds by text', async () => {
+    const a = await seeded();
+    const res = await a.post('/api/chats/query', {
+      query: { section: 'all', filters: { folders: ['/p/two'] } },
+      limit: 10,
+    });
+    expect(
+      (res.json() as { chats: { chatId: string }[] }).chats.map((c) => c.chatId).sort(),
+    ).toEqual(['h2', 'x1']);
+    a.chatRegistry.observe({
+      type: 'chat.state',
+      permissionMode: 'auto',
+      chatId: 'a2',
+      lastUpdated: 9,
+      name: 'Quarterly tax',
+    });
+    const found = await a.post('/api/chats/query', {
+      query: { section: 'all', text: 'quarterly' },
+      limit: 10,
+    });
+    expect((found.json() as { chats: { chatId: string }[] }).chats.map((c) => c.chatId)).toEqual([
+      'a2',
+    ]);
+  });
+
+  it('refuses a malformed query, an unknown field, and a cursor from another query', async () => {
+    const a = await seeded();
+    expect(
+      (await a.post('/api/chats/query', { query: { section: 'nope' }, limit: 5 })).statusCode,
+    ).toBe(400);
+    expect(
+      (await a.post('/api/chats/query', { query: { section: 'all', bogus: 1 }, limit: 5 }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (await a.post('/api/chats/query', { query: { section: 'all' }, limit: 500 })).statusCode,
+    ).toBe(400);
+    const page = (
+      await a.post('/api/chats/query', { query: { section: 'active' }, limit: 2 })
+    ).json() as { nextCursor: string };
+    const res = await a.post('/api/chats/query', {
+      query: { section: 'all' },
+      limit: 2,
+      cursor: page.nextCursor,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'cursor belongs to a different query' });
+  });
+
+  it('needs a signed-in surface', async () => {
+    const a = await seeded();
+    const res = await a.app.inject({
+      method: 'POST',
+      url: '/api/chats/query',
+      payload: { query: { section: 'all' }, limit: 1 },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('GET /api/chats with the params clients built before the query', () => {
+  it('lists each section as it always did', async () => {
+    const a = await seeded();
+    const ids = async (qs: string) =>
+      ((await a.get(`/api/chats${qs}`)).json() as { chats: { chatId: string }[] }).chats.map(
+        (c) => c.chatId,
+      );
+    expect(await ids('')).toEqual(['a6', 'a5', 'a4', 'a3', 'a2', 'a1', 'thread_manager']);
+    expect(await ids('?hidden=only&order=asc')).toEqual(['h1', 'h2']);
+    expect(await ids('?archived=only')).toEqual(['x1']);
+    expect(await ids('?deleted=only')).toEqual(['d1']);
+    expect(await ids('?archived=include')).toContain('x1');
+  });
+
+  it('still pages by offset, and by the cursor it hands out', async () => {
+    const a = await seeded();
+    const first = (await a.get('/api/chats?limit=3')).json() as {
+      chats: { chatId: string }[];
+      nextCursor: string;
+      nextOffset: number;
+    };
+    expect(first.nextOffset).toBe(3);
+    const byOffset = (await a.get('/api/chats?limit=3&offset=3')).json() as {
+      chats: { chatId: string }[];
+    };
+    const byCursor = (await a.get(`/api/chats?limit=3&cursor=${first.nextCursor}`)).json() as {
+      chats: { chatId: string }[];
+    };
+    expect(byCursor.chats.map((c) => c.chatId)).toEqual(byOffset.chats.map((c) => c.chatId));
+    expect((await a.get(`/api/chats?hidden=only&cursor=${first.nextCursor}`)).statusCode).toBe(400);
+  });
+
+  it('refuses a value it does not know', async () => {
+    const a = await seeded();
+    for (const qs of [
+      'archived=maybe',
+      'deleted=include',
+      'order=sideways',
+      'limit=0',
+      'offset=-1',
+      'cursor=x&offset=1',
+    ]) {
+      expect((await a.get(`/api/chats?${qs}`)).statusCode).toBe(400);
+    }
+  });
+
+  it('counts the sections from the same query', async () => {
+    const a = await seeded();
+    expect((await a.get('/api/chats/counts')).json()).toEqual({
+      archived: 1,
+      snoozed: 0,
+      hidden: 2,
+      deleted: 1,
+      automations: 0,
+    });
+  });
+});
+
+describe('POST /api/chats/bulk', () => {
+  it('acts on chats by id, with the single-chat actions’ own frames', async () => {
+    const a = await seeded();
+    const res = await a.post('/api/chats/bulk', {
+      action: 'archive',
+      target: { ids: ['a1', 'a2'] },
+    });
+    expect(res.json()).toEqual({ done: 2, skipped: [] });
+    expect(a.sent('chat.archive_request')).toMatchObject([
+      { chatId: 'a1', archived: true },
+      { chatId: 'a2', archived: true },
+    ]);
+  });
+
+  it('reports what it skipped, and why', async () => {
+    const a = await seeded();
+    const res = await a.post('/api/chats/bulk', {
+      action: 'archive',
+      target: { ids: ['a1', 'nope', 'thread_manager', 'x1', 'd1'] },
+    });
+    expect(res.json()).toEqual({
+      done: 1,
+      skipped: [
+        { chatId: 'nope', reason: 'unknown_chat' },
+        { chatId: 'thread_manager', reason: 'reserved_special_thread' },
+        { chatId: 'x1', reason: 'not_applicable' },
+        { chatId: 'd1', reason: 'not_applicable' },
+      ],
+    });
+    const del = await a.post('/api/chats/bulk', {
+      action: 'delete',
+      target: { ids: ['thread_manager'] },
+    });
+    expect(del.json()).toEqual({
+      done: 0,
+      skipped: [{ chatId: 'thread_manager', reason: 'reserved_special_thread' }],
+    });
+  });
+
+  it('acts on everything a query selects except the rows deselected', async () => {
+    const a = await seeded();
+    const res = await a.post('/api/chats/bulk', {
+      action: 'delete',
+      target: { query: { section: 'hidden' }, except: ['h2'], expectedTotal: 2 },
+    });
+    expect(res.json()).toEqual({ done: 1, skipped: [] });
+    expect(a.chatRegistry.get('h1')?.status).toBe('deleted');
+    expect(a.chatRegistry.get('h2')?.status).toBe('active');
+  });
+
+  it('refuses with the current total when the query no longer matches what the user saw', async () => {
+    const a = await seeded();
+    const res = await a.post('/api/chats/bulk', {
+      action: 'delete',
+      target: { query: { section: 'hidden' }, expectedTotal: 3 },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'total_changed', total: 2 });
+    expect(a.sent('chat.delete_request')).toEqual([]);
+    expect(a.chatRegistry.get('h1')?.status).toBe('active');
+  });
+
+  it('stops a chat before it deletes it, and restores what was deleted', async () => {
+    const a = await seeded();
+    await a.post('/api/chats/bulk', { action: 'delete', target: { ids: ['a1'] } });
+    expect(a.sent('chat.stop_request')).toMatchObject([{ chatId: 'a1' }]);
+    expect(a.sent('chat.delete_request')).toMatchObject([{ chatId: 'a1', deleted: true }]);
+    const back = await a.post('/api/chats/bulk', {
+      action: 'restore',
+      target: { query: { section: 'deleted' }, expectedTotal: 2 },
+    });
+    expect(back.json()).toEqual({ done: 2, skipped: [] });
+    expect(a.chatRegistry.get('a1')?.status).toBe('active');
+  });
+
+  it('refuses a body it cannot read', async () => {
+    const a = await seeded();
+    for (const body of [
+      { action: 'pin', target: { ids: ['a1'] } },
+      { action: 'archive', target: {} },
+      { action: 'archive', target: { query: { section: 'all' } } },
+    ]) {
+      expect((await a.post('/api/chats/bulk', body)).statusCode).toBe(400);
+    }
+  });
+});
+
+describe('bulk actions as the server runs them', () => {
+  function rig() {
+    const sent: WireEvent[] = [];
+    const broadcast: WireEvent[] = [];
+    const chatRegistry = new ChatRegistry({ logger: { warn: () => undefined } });
+    for (const id of ['r1', 'r2', 'r3']) seedChat(chatRegistry, id);
+    const deps = {
+      chatRegistry,
+      hostLink: { send: (_s: string, e: WireEvent) => void sent.push(e) },
+      composerDrafts: { clear: () => undefined },
+      composerAttachments: { get: () => [], set: () => undefined },
+      attachmentsDir: '/nonexistent',
+      chatLogStore: { searchMessages: () => null },
+      broadcast: (e: WireEvent) => void broadcast.push(e),
+    } as unknown as BulkDeps;
+    return { deps, sent, broadcast, chatRegistry };
+  }
+  const bulk = (action: BulkRequest['action'], ids: string[]): BulkRequest => ({
+    action,
+    target: { ids },
+  });
+
+  it('says once how many it changed, not once per chat', async () => {
+    const { deps, broadcast } = rig();
+    await runBulk(deps, 's1', bulk('delete', ['r1', 'r2', 'r3']));
+    expect(broadcast).toEqual([{ type: 'chats.changed', action: 'delete', count: 3 }]);
+  });
+
+  it('says nothing when nothing changed', async () => {
+    const { deps, broadcast } = rig();
+    await runBulk(deps, 's1', bulk('restore', ['r1', 'ghost']));
+    expect(broadcast).toEqual([]);
+  });
+
+  it('stops a running chat it archives, and leaves an idle one alone', async () => {
+    const { deps, sent, chatRegistry } = rig();
+    chatRegistry.observe(turnStarted('r1'));
+    expect(chatRegistry.get('r1')?.chatStatus?.state).toBe('running');
+    await runBulk(deps, 's1', bulk('archive', ['r1', 'r2']));
+    expect(sent.filter((e) => e.type === 'chat.stop_request')).toMatchObject([{ chatId: 'r1' }]);
+    expect(sent.filter((e) => e.type === 'chat.archive_request')).toHaveLength(2);
+  });
+});

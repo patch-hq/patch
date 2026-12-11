@@ -9,6 +9,10 @@ import type {
   AttachmentRef,
   AuthOkHost,
   BackgroundTaskStat,
+  BulkRequest,
+  BulkResponse,
+  ChatQueryRequest,
+  ChatQueryResponse,
   ChatSearchResponse,
   DocAction,
   DocView,
@@ -856,6 +860,12 @@ export const api = {
       method: 'POST',
       body: { hostId, folder },
     }),
+  // spec/04 § Chat query — one page of the chats a query selects; `limit: 0` is the count.
+  queryChats: (req: ChatQueryRequest) =>
+    request<ChatQueryResponse<ChatSummaryRow>>('/api/chats/query', { method: 'POST', body: req }),
+  // spec/04 § Bulk actions — a refused `expectedTotal` is an ApiError 409 whose body carries the current `total`.
+  bulkChats: (req: BulkRequest) =>
+    request<BulkResponse>('/api/chats/bulk', { method: 'POST', body: req }),
   archiveChat: (chatId: string, archived: boolean) =>
     request<unknown>(`/api/chats/${chatId}/archive`, {
       method: 'POST',

@@ -4,12 +4,12 @@ import type { JSX } from 'react';
 import { useEffect } from 'react';
 import { Pin, Archive, Clock, EyeOff, MailOpen } from 'lucide-react';
 import { CloseIcon, DeleteIcon } from './icons.js';
-import { errorCopy, count, plural } from '@patch/wire';
+import { errorCopy, count, plural, type ChatQuery } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
-import { api } from '../api/rest.js';
+import { api, ApiError } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
 import { chatsInProject } from '../lib/chatGroups.js';
 import { leaveChats } from '../lib/leaveChats.js';
@@ -158,16 +158,22 @@ export function bulkContextItems(chatIds: string[]): ContextMenuItem[] {
  * a toast if the host refuses (NO FALLBACK: a failure is toasted, never swallowed).
  */
 function archiveChats(chatIds: readonly string[]): void {
-  leaveChats(chatIds);
+  markArchived(chatIds);
   const ui = useUiStore.getState();
   const store = useChatStore.getState();
   for (const chatId of chatIds) {
-    store.patchRow(chatId, { status: 'archived' });
     void api.archiveChat(chatId, true).catch((err) => {
       store.patchRow(chatId, { status: 'active' });
       ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
     });
   }
+}
+
+/** Close the chats' tabs and show their rows archived. */
+function markArchived(chatIds: readonly string[]): void {
+  leaveChats(chatIds);
+  const store = useChatStore.getState();
+  for (const chatId of chatIds) store.patchRow(chatId, { status: 'archived' });
 }
 
 /** Archive `chatIds` once the user has confirmed a move of that many chats. */
@@ -254,20 +260,49 @@ export function archiveProject(name: string, rows: ChatRow[]): void {
   );
 }
 
+/** Every chat of a project, whether or not this window has loaded it: all but the archived and deleted. */
+function projectQuery(folder: string, hostId: string): ChatQuery {
+  return {
+    section: ['active', 'snoozed', 'hidden'],
+    filters: { folders: [folder], hostIds: [hostId] },
+  };
+}
+
 /**
  * "Archive all in project" — the wider of the folder header's two archive
  * buttons. `archiveProject` moves only the rows DRAWN under the header; this
- * moves every chat in the folder, including the pinned and snoozed ones.
+ * asks the server to archive every chat the project has, the pinned, snoozed
+ * and hidden ones and those not loaded here included. The user confirms the
+ * count the server gives; if the project changed meanwhile the server refuses
+ * with the new count and the user is asked again.
  */
 export function archiveAllInProject(name: string, folder: string, hostId: string): void {
-  const rows = chatsInProject(Object.values(useChatStore.getState().chats), folder, hostId);
-  const n = rows.length;
-  confirmArchive(
-    rows.map((c) => c.chatId),
-    {
-      title: 'Archive all in project',
-      message: `Archive ALL ${count(n, 'chat')} in "${name}", including any pinned and snoozed ones? ${plural(n, 'It moves', 'They move')} to Archived ${restoreHint(n)}.`,
-      confirmLabel: 'Archive all',
-    },
+  const query = projectQuery(folder, hostId);
+  const ui = useUiStore.getState();
+  void (async () => {
+    let total = (await api.queryChats({ query, limit: 0 })).total;
+    while (total > 0) {
+      const ok = await ui.confirm({
+        title: 'Archive all in project',
+        message: `Archive ALL ${count(total, 'chat')} in "${name}", including any pinned, snoozed and hidden ones? ${plural(total, 'It moves', 'They move')} to Archived ${restoreHint(total)}.`,
+        confirmLabel: 'Archive all',
+      });
+      if (!ok) return;
+      try {
+        await api.bulkChats({ action: 'archive', target: { query, expectedTotal: total } });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          total = (err.body as { total: number }).total;
+          continue;
+        }
+        throw err;
+      }
+      // The chats this window holds leave their tabs and flip now; the rest were never on screen.
+      const loaded = chatsInProject(Object.values(useChatStore.getState().chats), folder, hostId);
+      markArchived(loaded.map((c) => c.chatId));
+      return;
+    }
+  })().catch((err: unknown) =>
+    ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message }),
   );
 }

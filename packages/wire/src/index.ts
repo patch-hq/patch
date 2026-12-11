@@ -259,6 +259,7 @@ export * from './plural.js';
 export * from './tool-runs.js';
 export * from './tool-source.js';
 export * from './chat-move.js';
+export * from './chat-query.js';
 export * from './sweep-prompt.js';
 export * from './manager-prompt.js';
 export * from './manager-finished.js';

@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 import { ChatRegistry } from '../src/chat-registry.js';
+import { listChats } from './helpers/list-chats.js';
 
 const T0 = 1_700_000_000_000;
 
@@ -29,8 +30,8 @@ function state(r: ChatRegistry, extra: Record<string, unknown>, lastUpdated = 1)
   } as Parameters<ChatRegistry['observe']>[0]);
 }
 
-const active = (r: ChatRegistry) => r.list().map((c) => c.chatId);
-const snoozed = (r: ChatRegistry) => r.list({ snoozedOnly: true }).map((c) => c.chatId);
+const active = (r: ChatRegistry) => listChats(r).map((c) => c.chatId);
+const snoozed = (r: ChatRegistry) => listChats(r, { section: 'snoozed' }).map((c) => c.chatId);
 
 describe('ChatRegistry snooze boundaries', () => {
   it('is snoozed up to the millisecond before the wake time and active at it', () => {

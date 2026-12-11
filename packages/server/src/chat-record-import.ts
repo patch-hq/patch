@@ -1,6 +1,7 @@
 import { HOST_OUTBOX_EVENT_TYPES, isOutboxEvent, type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ChatLogStore } from './chat-log-store.js';
+import type { ChatRegistry } from './chat-registry.js';
 import type { HostLink } from './host-link.js';
 import { IngressReader } from './wire-ingress.js';
 
@@ -13,6 +14,7 @@ import { IngressReader } from './wire-ingress.js';
 export function attachRecordImport(
   hostLink: Pick<HostLink, 'onEvent' | 'sendTo'>,
   chatLogStore: ChatLogStore,
+  chatRegistry: Pick<ChatRegistry, 'setMessageCount'>,
   log: Logger,
 ): void {
   const importReader = new IngressReader(log, { from: 'record import' });
@@ -37,6 +39,8 @@ export function attachRecordImport(
       }
       chatLogStore.observe(parsed);
     }
+    const count = chatLogStore.messageCount(event.chatId);
+    if (count !== null) chatRegistry.setMessageCount(event.chatId, count);
     if (event.done && fromHostId !== null) {
       hostLink.sendTo(fromHostId, '_server', {
         type: 'host.record_import_ack',

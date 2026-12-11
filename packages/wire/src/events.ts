@@ -1913,6 +1913,15 @@ export const ChatStateEvent = z
     continuedFrom: z.string().min(1).optional(),
     continuedIn: z.string().min(1).optional(),
     /**
+     * Server-owned (spec/04 § Chat model): when the server saw the chat become
+     * archived or deleted, and how many user and assistant messages its record
+     * holds. A host never sets them; absent means the server did not see it
+     * happen, or has no record.
+     */
+    archivedAt: z.number().int().nonnegative().optional(),
+    deletedAt: z.number().int().nonnegative().optional(),
+    messageCount: z.number().int().nonnegative().optional(),
+    /**
      * The EFFECTIVE permission mode the NEXT turn will use — already resolved
      * by the host through chat override → host default → `auto`
      * (spec/02 § Permission mode). A surface renders this value directly; it
@@ -3947,6 +3956,20 @@ export const TimersChangedEvent = z
   })
   .strict();
 export type TimersChangedEvent = z.infer<typeof TimersChangedEvent>;
+
+/**
+ * Server → surfaces: a bulk action changed `count` chats (spec/04 § Bulk
+ * actions). Chat rows are not sent one by one; a surface refetches what it has
+ * open (its section list, its counts).
+ */
+export const ChatsChangedEvent = z
+  .object({
+    type: z.literal('chats.changed'),
+    action: z.enum(['archive', 'unarchive', 'delete', 'restore']),
+    count: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ChatsChangedEvent = z.infer<typeof ChatsChangedEvent>;
 
 /** The most HTML a page on a screen may hold, in characters. */
 export const SCREEN_PAGE_MAX_CHARS = 1_000_000;
@@ -11998,6 +12021,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   SettingsChangedEvent,
   NotificationsChangedEvent,
   TimersChangedEvent,
+  ChatsChangedEvent,
   TimersRequestEvent,
   TimersResponseEvent,
   ScreensRequestEvent,
@@ -12363,6 +12387,7 @@ export const EVENT_SCHEMAS = {
   'settings.changed': SettingsChangedEvent,
   'notifications.changed': NotificationsChangedEvent,
   'timers.changed': TimersChangedEvent,
+  'chats.changed': ChatsChangedEvent,
   'timers.request': TimersRequestEvent,
   'timers.response': TimersResponseEvent,
   'screens.request': ScreensRequestEvent,
