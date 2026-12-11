@@ -1,6 +1,7 @@
 // Starting the server from a loaded config: the app, listening, and — when a relay
 // is configured — the tunnel that makes it reachable through it (spec/10 § Relay).
 
+import { hashedMachineId, readMachineId } from '@patch/wire/machine-id';
 import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
@@ -182,6 +183,7 @@ export async function startServer(
         }
       : {}),
     managed: process.env.PATCH_SERVICE_MANAGER !== undefined,
+    machineId: hashedMachineId(readMachineId()),
     releasePublished: () =>
       existsSync(
         join(

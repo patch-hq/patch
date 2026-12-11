@@ -111,6 +111,8 @@ export const ServerMovePreflight = z
           online: z.boolean(),
           eligible: z.boolean(),
           reason: z.string().optional(),
+          /** This host runs on the machine the server runs on (same machine id on both). */
+          current: z.literal(true).optional(),
         })
         .strict(),
     ),
