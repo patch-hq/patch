@@ -35,7 +35,6 @@ const handlers: Handlers = {
       // A result that never arrived would keep a settled chat's call spinning.
       openCallIds: isSettled(state) ? [] : (row.openCallIds ?? []),
       chatStatus: e.chatStatus ?? row.chatStatus,
-      turnRetrying: e.turnRetrying === true,
     });
   },
 

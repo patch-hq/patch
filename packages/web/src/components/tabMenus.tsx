@@ -103,6 +103,7 @@ export function useNewTabItems(group: Group, open: boolean): ContextMenuItem[] {
     }
     out.push(
       ...(triageOn ? [entry('new-triage', 'Triage', { kind: 'triage' }, 'Pages')] : []),
+      entry('new-waiting', 'Waiting', { kind: 'waiting' }, 'Pages'),
       ...(inboxOn ? [entry('new-inbox', 'Inbox', { kind: 'inbox' }, 'Pages')] : []),
       entry('new-pads', 'Pads', { kind: 'pads' }, 'Pages'),
       entry('new-jobs', 'Jobs', { kind: 'jobs' }, 'Pages'),

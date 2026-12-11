@@ -1,104 +1,58 @@
-// Applying a snooze (spec/04 § Snooze, spec/14 § Snooze sheet): the absolute
-// wake time is resolved by the caller at confirm time; each chat flips
-// optimistically, reverts with a toast if the host refuses, and its tabs close
-// the way archive's do. Undo puts every chat's previous wake time back.
+// Applying a snooze on the web (spec/04 § Snooze): the rules live in `@patch/wire`;
+// this supplies the store, the request, the toast and the move off the open chat.
 
+import {
+  SNOOZE_UNTIL_COMPLETE,
+  needsGoal,
+  runSnooze,
+  type SnoozeGoalDeps,
+  type SnoozeRequest,
+} from '@patch/wire';
+import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { api } from '../api/rest.js';
+import type { ChatRow } from '../stores/types.js';
 import { leaveChats } from './leaveChats.js';
-import { SNOOZE_UNTIL_COMPLETE, isSnoozeUntilComplete, errorCopy } from '@patch/wire';
-import { formatWakeAt } from './snoozePresets.js';
 import { deriveChatTitle } from './chatTitle.js';
 import { stripMarkdown } from './stripMarkdown.js';
-import type { ChatRow } from '../stores/types.js';
-import { isRunning } from '../stores/types.js';
-import { count } from '@patch/wire';
 
-export function newSnoozeSetId(): string {
-  return `set-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/** The second line of the confirmation toast, or null when nothing keeps running. */
-export function runningToastLine(running: number, isProject: boolean): string | null {
-  if (running === 0) return null;
-  if (!isProject) return 'Running in background';
-  return `${count(running, 'chat')} running in background`;
-}
-
-export function applySnooze(opts: {
-  targets: ChatRow[];
-  until: number;
-  /** The chat's or project's name, for the toast. */
-  name: string;
-  isProject: boolean;
-}): void {
-  const { targets, until, name, isProject } = opts;
-  const store = useChatStore.getState();
-  const ui = useUiStore.getState();
-  const setId = newSnoozeSetId();
-  const running = targets.filter((c) => isRunning(c)).length;
-  const previous = new Map(targets.map((c) => [c.chatId, c.snoozedUntil]));
-
-  leaveChats(targets.map((c) => c.chatId));
-  for (const c of targets) store.patchRow(c.chatId, { snoozedUntil: until });
-  const revert = (c: ChatRow, e: Error): void => {
-    useChatStore.getState().patchRow(c.chatId, { snoozedUntil: previous.get(c.chatId) ?? null });
-    useUiStore.getState().pushError(errorCopy.failed('snooze'), { detail: e.message });
-  };
-  if (isProject && isSnoozeUntilComplete(until)) {
-    // A project snooze until complete waits for the whole project: chats with
-    // work go first, so the host sees a busy set before an idle chat joins it.
-    const ordered = [...targets].sort((a, b) => Number(isRunning(b)) - Number(isRunning(a)));
-    void (async () => {
-      for (const c of ordered) {
-        try {
-          await api.snoozeChat(c.chatId, until, setId, true);
-        } catch (e) {
-          revert(c, e as Error);
-        }
-      }
-    })();
-  } else {
-    for (const c of targets) {
-      void api.snoozeChat(c.chatId, until, setId).catch((e: Error) => revert(c, e));
-    }
-  }
-
-  ui.pushSnoozeToast(
-    `${name} snoozed until ${isSnoozeUntilComplete(until) ? 'complete' : formatWakeAt(until)}`,
-    runningToastLine(running, isProject),
-    () => {
-      for (const c of targets) {
-        const was = previous.get(c.chatId) ?? null;
-        // A wake time already gone is no snooze to restore.
-        const restore = was !== null && was > Date.now() ? was : null;
-        useChatStore.getState().patchRow(c.chatId, { snoozedUntil: restore });
-        void api.snoozeChat(c.chatId, restore).catch((err) => {
-          useChatStore.getState().patchRow(c.chatId, { snoozedUntil: until });
-          useUiStore
-            .getState()
-            .pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
-        });
+export function snoozeDeps(): SnoozeGoalDeps {
+  return {
+    setLocal: (chatId, until) => useChatStore.getState().patchRow(chatId, { snoozedUntil: until }),
+    request: (chatId, until, setId, waitForSet) => api.snoozeChat(chatId, until, setId, waitForSet),
+    toast: (title, undo) => useUiStore.getState().pushNotice(title, { label: 'Undo', run: undo }),
+    error: (title, detail) => useUiStore.getState().pushError(title, { detail }),
+    leave: (chatIds) => leaveChats(chatIds),
+    setGoal: async (chatId, goal) => {
+      useChatStore.getState().setGoal(chatId, goal);
+      try {
+        await api.setGoal(chatId, goal);
+      } catch (e) {
+        useChatStore.getState().setGoal(chatId, null);
+        throw e;
       }
     },
-  );
+  };
 }
 
-/**
- * "Until complete" for one chat. A chat with a goal snoozes on it, and so does one with a turn or
- * agents running, which wait for those; any other is offered a drafted goal first, because the
- * goal is what brings the chat back.
- */
-export function snoozeUntilComplete(row: ChatRow): void {
-  if (row.goal === null && !isRunning(row) && !((row.runningAgents ?? 0) > 0)) {
-    useUiStore.getState().openGoalDraftSnooze(row.chatId);
+export function chatName(row: ChatRow): string {
+  return stripMarkdown(deriveChatTitle(row.name ?? null));
+}
+
+export function snooze(req: SnoozeRequest): void {
+  void runSnooze(snoozeDeps(), req);
+}
+
+/** "Snooze until done" from a menu: at once, or on the sheet's goal step for a chat with nothing to wait on. */
+export function snoozeUntilDone(row: ChatRow): void {
+  if (needsGoal(row)) {
+    useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId, step: 'goal' });
     return;
   }
-  applySnooze({
+  snooze({
     targets: [row],
     until: SNOOZE_UNTIL_COMPLETE,
-    name: stripMarkdown(deriveChatTitle(row.name ?? null)),
-    isProject: false,
+    name: chatName(row),
+    scope: 'chat',
   });
 }

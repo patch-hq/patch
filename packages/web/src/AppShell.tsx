@@ -12,10 +12,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useInstallPickedProviders } from './lib/useInstallPickedProviders.js';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { SPECIAL_THREAD_IDS, errorCopy, type ExperimentalFeatureKey } from '@patch/wire';
+import {
+  SPECIAL_THREAD_IDS,
+  errorCopy,
+  inSnoozedSection,
+  type ExperimentalFeatureKey,
+} from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
-import { SnoozeGoalDraft } from './components/SnoozeGoalDraft.js';
 import { loadSnoozedChats } from './lib/snoozedRows.js';
 import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
 import { MiniSidebar } from './components/MiniSidebar.js';
@@ -29,6 +33,7 @@ import { TimersBar } from './components/TimersBar.js';
 import { CardsBar } from './components/CardsBar.js';
 import { initDesktopTimers } from './lib/desktopTimers.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
+import { HostNotRespondingBanner } from './components/HostNotRespondingBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { HostUpdateStuckBanner } from './components/HostUpdateStuckBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
@@ -73,7 +78,7 @@ import { useSectionCounts } from './lib/sectionCounts.js';
 import { useDocumentTitleSync } from './lib/documentTitle.js';
 import { useFrontChatReport } from './lib/frontChat.js';
 import { useChatStore, deriveBadge } from './stores/chatStore.js';
-import { isHidden, isSnoozed } from './stores/types.js';
+import { isHidden } from './stores/types.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
 import { stepVisibleChat } from './lib/chatGroups.js';
@@ -477,7 +482,10 @@ export function AppShell(): JSX.Element {
         const now = Date.now();
         const chats = Object.values(useChatStore.getState().chats).filter(
           (c) =>
-            c.status !== 'archived' && c.status !== 'deleted' && !isHidden(c) && !isSnoozed(c, now),
+            c.status !== 'archived' &&
+            c.status !== 'deleted' &&
+            !isHidden(c) &&
+            !inSnoozedSection(c, now),
         );
         const unread = chats
           .filter((c) => {
@@ -704,6 +712,7 @@ export function AppShell(): JSX.Element {
           connected on main screen"). Rendering it once here, instead of inside
           ChatRoute, means it is never missing on the screens that aren't a
           chat, and never doubled on the ones that are. */}
+      <HostNotRespondingBanner />
       {/* A chat on an away host says so in its own banner; this one speaks only where none does. */}
       {focusedChat === null ? <HostOfflineBanner newChat={newChatFocused} /> : null}
       {/* The one update prompt: a newer shell build or page is ready and
@@ -808,7 +817,6 @@ export function AppShell(): JSX.Element {
       <ConnectionDiagnosticsGate />
       <ErrorToasts />
       <SnoozeSheet />
-      <SnoozeGoalDraft />
       <ConfirmModal />
       <SpeechSetupModal />
       <FeatureSetupModal />

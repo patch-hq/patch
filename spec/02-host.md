@@ -119,10 +119,15 @@ again. A directory belonging to no owed turn is ended and removed, and a finishe
 turn's directory is removed. Until the host has done this for a chat (start-up
 work waits for the server's `host.reconciled`), a message, wake or job reaching
 that chat is queued behind the turn being reattached and runs after it; it never
-starts over it, since starting a turn retires whatever runner the chat has on disk. A runner with no host attached whose provider has
-been silent for 30 minutes ends it, so an orphaned turn finishes as failed
-instead of holding its chat running. An install never prunes a version folder a
-live runner started from.
+starts over it, and starting a turn over a live runner is an error, not a kill.
+The provider runs to completion whether or not a host is attached. The host reads
+what it said from the runner's `out.jsonl` by byte offset, the one record of the
+turn; the runner's socket carries only what the host says to it and a nudge that
+there is more to read. A turn is complete when the host has read the file to its
+end and `exit.json` exists. A turn that is complete with neither a `result` nor
+a final end-of-turn reply from the provider is reported as `turn_stopped`, with
+no message of Patch's own. An install never prunes a version folder a live runner
+started from.
 
 A Codex turn is no different. Its `codex app-server` process (one per turn) runs
 under the same runner, which records app-server's JSON-RPC lines in both
@@ -175,8 +180,9 @@ the one thing that skips the guard.
 
 A turn that is owed and cannot be reattached (its runner is gone, or it was
 never started) is handed to a single hook in restart resume
-(`owedTurnNotReattached`); what is said to the provider for it is decided there,
-not by the matching.
+(`owedTurnNotReattached`). A message the log never drew was not started, and is
+delivered once as the person sent it. A turn the log drew died with its process
+and is reported as `turn_stopped`; nothing is sent to the provider for it.
 
 Each runner states the protocol it speaks in `runner.json` (`protocol`; absent means
 1). Runners are tiny and change rarely. Because a runner lives for exactly one turn,
@@ -186,11 +192,11 @@ A host asked to reattach to a runner whose protocol it does not speak fails that
 turn loudly rather than guessing.
 
 A turn whose process did not survive (the machine went down) is not re-sent. Its
-chat shows it as interrupted with a Continue action, and Continue goes through
-the provider's own resume where the adapter declares one, otherwise it sends a
-visible message (`12-error-and-offline.md`). Nothing is added to the turn
-without the user seeing it. A turn that was only queued never began, and is sent
-as it was.
+chat settles errored with `turn_stopped`, which carries Retry and Continue, and
+Continue goes through the provider's own resume where the adapter declares one,
+otherwise it sends a visible message (`12-error-and-offline.md`). Nothing is
+added to the turn without the user seeing it. A turn that was only queued never
+began, and is sent as it was.
 
 ### Stopping the host
 
@@ -363,10 +369,8 @@ An agent's credential is, in order: the key of one of its ACP accounts, which
 the server holds encrypted and sends with every settings snapshot (`10-auth.md`
 § Backend credentials), chosen per turn by the shared account order and the ACP
 account strategy and skipping an account the agent refused as limited or signed
-out (§ Choosing an account there); a shared provider key mapped to the same
-variable; or the
-agent's own sign-in on that host (Gemini CLI's Google login, for one), which
-Patch neither reads nor carries to other hosts. The host keeps the accounts it
+out (§ Choosing an account there); or a shared provider key mapped to the same
+variable. The host keeps the accounts it
 was last sent in memory and asks the agent again when they change.
 
 - A host offers the agents whose command it has. It asks each one, over
@@ -376,9 +380,8 @@ was last sent in memory and asks the agent again when they change.
   offers `default`). The answer is kept for ten minutes, a failed one for one,
   and asked again when the agent's entry or keys change. Each installed agent is
   a row in Settings → Hosts (`acp:<agent>`) with the state the agent gave:
-  ready, not signed in (add an API key for it under Settings → AI accounts, or
-  sign it in on that host from there with its own sign-in, `10-auth.md` §
-  Signing in), or not working, with the
+  ready, not signed in (add an API key for it under Settings → Providers), or
+  not working, with the
   agent's own words behind Details. A signed-out or broken agent lists no models
   and says why against the `acp` backend in the model picker.
 - A turn is one agent process: `initialize`, the chat's session (new, or the
@@ -497,8 +500,6 @@ This is separate from account choice (`10-auth.md` § Choosing an account): the 
 Some AI calls the host makes on its own, without the user chatting or pressing anything: the chat title (once, after a chat's first reply), the one-line label of each run of tool calls, the one-line summary a side branch carries when it sends its conclusion back, the goal checker (after each turn of a chat the user gave a goal), and speech from a paid engine for an automatic spoken alert. There is no AI status line: a chat's row shows its state and last message, and a declared question or report (`patch_ask_human`, `patch_surface`).
 
 The first three have a switch each, the shared setting `autoJobs` (`title`, `toolRunLabels`, `sendBackSummary`), in Settings → Chats and `patch settings set auto-job-title|auto-job-tool-run-labels|auto-job-send-back-summary on|off`. Titles and tool-run labels start on; send-back summaries start off, and with it off the quiet row carries the branch's own last words. The goal checker has no switch: setting a goal is the user's own request for it, and clearing the goal stops it. Paid spoken alerts follow `reach` (`notify` by default, so nothing is spoken).
-
-Every run is counted: the host appends one line per run to `auto-job-usage.jsonl` (job, billing, model, tokens the provider reported, dollars when it reported them, whether it failed), and paid speech is counted from the voice ledger. The totals ride on `host.host.autoJobUsage` and Settings → Usage → Automatic AI jobs shows one line per job summed over hosts, for this month and in all (`patch usage` prints the same). A signed-in account is billed as a subscription and shows runs and tokens with no dollars; an API key, Bedrock or model endpoint shows dollars; paid speech counts characters.
 
 ## Permission mode
 
@@ -1175,7 +1176,7 @@ epoch, sent in `hello`.
 
 A turn's start and end go into the outbox the moment the chat's own log writes
 them, with each entry's `nativeRef`, so the end a restarted host writes for a
-turn its process left open (`interrupted`) reaches the server too. Chats the
+turn its process left open reaches the server too. Chats the
 host held before the server's record kept everything are sent once, whole, by
 the record import (`01-server.md` § Record import); its progress is
 `<state dir>/record-import.json`.
@@ -1240,6 +1241,12 @@ The SDK emits a `result` message containing `session_id` on every query. Host ca
 `meta.json` keeps a chat's session under the field names older builds read (`claudeSessionId`, `claudeSessionAccountId`, and a queued fork turn's `fork.resumeAtUuid`), while the host's code calls them `sessionId`, `sessionAccountId` and `fork.throughNativeId`. A host rolled back to its previous build by self-update parses meta strictly, so a renamed field on disk would make the chat unreadable to it. Reading accepts either name, the new one first. Disk switches to the new names once the minimum supported host version is past the build that introduced them.
 
 If a chat does `/clear` or `/compact` mid-session, the SDK rotates `session_id` in the next `result` message; host updates `meta.json` accordingly.
+
+## System lines
+
+Every line the host writes into a chat's record is typed (`03-wire-protocol.md` § System lines). The producer that knows what happened writes it: the envelope translator writes `compaction`, the permission-mode owner `approval_mode`, the pre-flight `account_switch` and the `trigger` of a hook or goal resubmit, the goal runner `goal_outcome` and `goal_appeal`, the voice bridge `call` and `call_reply`, the chat events `host_offline`, the special-thread owner `session_gone`. `ChatEvents.notice` takes the line as a required argument, so a producer cannot write words alone.
+
+What stays a `notice`, because its words have no further structure: the permission mode degrading for a model or an API-key account, the archive stopping work, the Manager prompt not applied, the Manager session cleared, folder refused or changed, a fresh-session divider, finished chats not delivered, the reaper unable to stop a process, and a synthetic reply Claude Code wrote itself.
 
 ## Context compression
 
@@ -1334,7 +1341,7 @@ Barge-in interrupts the running turn and leaves the session warm. An interrupt t
 
 The session ends when the call ends, when the chat's folder changes, when the chat is deleted, when a turn fails, and when the host shuts down. Ending it stops the agent process and everything it started.
 
-A message the agent harness generated is not a message the model wrote, and is never rendered as one. Claude Code injects its own turns — stamped `model: "<synthetic>"` with zero input tokens — and on resuming a session whose last turn died it answers its own `Continue from where you left off.` with something like `No response requested.`. Shown as the assistant's reply, that is a turn which produced nothing reading as a turn which answered: the silent success this app has no room for. A synthetic assistant message is shown instead as a muted `system` line flagged `synthetic` (`03-wire-protocol.md`), attributed to Claude Code: the gap stays visible without the agent's name on it. A surface names the `No response requested.` placeholder `Turn interrupted` and quotes it; any other synthetic reply is quoted as what Claude Code inserted. A compaction notice, which arrives the same way, keeps its own compaction line. The marker must be PRESENT to fire: a provider that carries no such marker is not synthetic, and relabelling its replies would be the worse bug. The line is an entry in the chat's record, so reopening a chat shows it exactly as it did live. A placeholder Claude Code writes into its own session without sending it over the SDK stream is not shown: Patch does not read the session (§ Provider adapters). Claude Code also sends these placeholders back to the model on later resumes; that is the provider's behaviour and is left as is.
+A message the agent harness generated is not a message the model wrote, and is never rendered as one. Claude Code injects its own turns — stamped `model: "<synthetic>"` with zero input tokens — and on resuming a session whose last turn died it answers its own `Continue from where you left off.` with something like `No response requested.`. Shown as the assistant's reply, that is a turn which produced nothing reading as a turn which answered: the silent success this app has no room for. A synthetic assistant message is not forwarded at all: the host drops it and logs a warning, and a real API error or limit reaches the chat through its own typed path. Records written before this change hold it as a `system` notice flagged `synthetic`; the fold drops those, and the field is still accepted on read. The marker must be PRESENT to fire: a provider that carries no such marker is not synthetic, and relabelling its replies would be the worse bug. A placeholder Claude Code writes into its own session without sending it over the SDK stream is not shown: Patch does not read the session (§ Provider adapters). Claude Code also sends these placeholders back to the model on later resumes; that is the provider's behaviour and is left as is.
 
 A turn the agent could not complete is recorded as a failed turn, whether or not the agent process exited. A warm agent reports a refused request — a spend or rate limit, a rejected credential, an invalid session — by ending the turn normally and putting the refusal in its reply, so a host that only watches for a process to die reads a failure as a finished turn and prints the refusal as though the agent had said it. The refusal is a failure: it parks and retries where the cause is transient, and surfaces as the chat's error otherwise.
 

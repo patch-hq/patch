@@ -6,22 +6,19 @@
 // speaks back — it is dictation that does not need a button press per message.
 //
 // One microphone capture for the whole session (`startRecording`), tapped via
-// its PCM feed and cut into utterances by the shared segmenter. Utterances are
+// its PCM feed and cut into utterances by the shared segmenter, where Silero VAD
+// (the model a direct call uses, with the same settings) decides what is speech. Utterances are
 // transcribed strictly in order so two quick messages cannot arrive swapped.
 // Every failure goes to `onError`; nothing is swallowed.
 
-import {
-  createUtteranceSegmenter,
-  isPhantomTranscript,
-  speechMs,
-  type UtteranceSegmenterOptions,
-} from '@patch/wire/utterance-segmenter';
+import { createDictationSegmenter } from '@patch/wire/dictation-segmenter';
+import type { DirectVad } from '@patch/wire/direct-call-runtime';
+import { SILERO_VAD_LABEL } from '@patch/wire/silero-vad';
+import { loadSileroVad } from './direct/sileroVad.js';
 import { pcm16ToWavBlob } from './pcmWav.js';
 import { startRecording, type VoiceRecording } from './voiceRecorder.js';
 import type { DictationPreview, DictationPreviewCallbacks } from './dictationPreview.js';
 import { TURN_CHECK_PAUSE_MS, TURN_COMPLETE } from '@patch/wire/smart-turn';
-
-const SAMPLE_RATE = 16000;
 
 export interface DictationModeDeps {
   recorderFactory?: () => Promise<VoiceRecording>;
@@ -31,7 +28,14 @@ export interface DictationModeDeps {
    * segmenter's long silence ends an utterance.
    */
   turnCheck?: (clip: Blob) => Promise<{ probability: number }>;
-  segmenter?: UtteranceSegmenterOptions;
+  /**
+   * The speech settings: `silenceMs` is dictation's own end of an utterance
+   * (`dictationPauseSeconds`); `threshold` and `minSpeechMs` are the direct
+   * call's (`directCallVadThreshold`, `directCallMinSpeechMs`).
+   */
+  segmenter: { silenceMs: number; threshold?: number; minSpeechMs?: number };
+  /** Silero VAD on this device; absent: the page's own, loaded from the server. */
+  vad?: () => Promise<DirectVad>;
   /**
    * Opens a live-transcript session for one utterance (spec/07 § Dictation
    * mode). Called when speech starts; stopped when the utterance is cut or
@@ -66,8 +70,21 @@ export function startDictationMode(
   cb: DictationModeCallbacks,
 ): DictationMode {
   const turnCheck = deps.turnCheck;
-  const segmenter = createUtteranceSegmenter({
-    sampleRate: SAMPLE_RATE,
+  // Silero VAD decides what is speech, so until it has loaded every window waits
+  // on the load itself: a model that will not load is reported naming Silero VAD.
+  const vadLoad = (deps.vad ?? loadSileroVad)();
+  vadLoad.catch(() => undefined);
+  const vad: DirectVad = {
+    label: SILERO_VAD_LABEL,
+    probability: async (window) => (await vadLoad).probability(window),
+    reset: () =>
+      void vadLoad.then(
+        (v) => v.reset(),
+        () => undefined,
+      ),
+  };
+  const segmenter = createDictationSegmenter({
+    vad,
     ...deps.segmenter,
     ...(turnCheck
       ? {
@@ -77,10 +94,7 @@ export function startDictationMode(
               ({ probability }) => {
                 if (stopped || probability < TURN_COMPLETE) return;
                 const utterance = segmenter.cut(seq);
-                if (utterance) {
-                  closePreview();
-                  enqueue(utterance);
-                }
+                if (utterance) enqueue(utterance);
               },
               (e: Error) => {
                 if (!stopped) cb.onError(`voice turn check failed: ${e.message}`);
@@ -89,6 +103,27 @@ export function startDictationMode(
           },
         }
       : {}),
+    onUtterance: (utterance) => {
+      if (!cancelled) enqueue(utterance);
+    },
+    onSpeechStart: (pcm) => {
+      if (stopped || !deps.openPreview) return;
+      preview = deps.openPreview({
+        onPartial: (text) => {
+          if (!stopped && preview) cb.onPartial?.(text);
+        },
+        onPreviewError: (m) =>
+          cb.onError(`voice: live transcript unavailable (still recording): ${m}`),
+      });
+      preview.push(pcm);
+    },
+    onSpeechAudio: (window) => {
+      if (!stopped) preview?.push(window);
+    },
+    onSpeechEnd: closePreview,
+    onError: (e) => {
+      if (!stopped) cb.onError(`voice dictation: ${e.message}`);
+    },
   });
   let stopped = false; // mic closed: no more input
   let cancelled = false; // nothing more is delivered
@@ -111,7 +146,7 @@ export function startDictationMode(
       try {
         const { transcript } = await deps.transcribe(pcm16ToWavBlob(pcm));
         const text = transcript.trim();
-        if (!cancelled && text && !isPhantomTranscript(text, speechMs(pcm, SAMPLE_RATE))) {
+        if (!cancelled && text) {
           cb.onText(text);
         }
       } catch (e) {
@@ -134,24 +169,7 @@ export function startDictationMode(
       if (!stopped) cb.onLevel?.(level);
     });
     r.onPcm((pcm) => {
-      if (stopped) return;
-      const utterance = segmenter.push(pcm);
-      if (deps.openPreview) {
-        if (!preview && segmenter.speaking) {
-          preview = deps.openPreview({
-            onPartial: (text) => {
-              if (!stopped && preview) cb.onPartial?.(text);
-            },
-            onPreviewError: (m) =>
-              cb.onError(`voice: live transcript unavailable (still recording): ${m}`),
-          });
-        }
-        preview?.push(pcm);
-      }
-      if (utterance) {
-        closePreview();
-        enqueue(utterance);
-      } else if (preview && !segmenter.speaking) closePreview();
+      if (!stopped) segmenter.push(pcm);
     });
   })();
 
@@ -166,9 +184,11 @@ export function startDictationMode(
     ready,
     stop(): void {
       if (stopped) return;
-      const rest = segmenter.flush();
+      // The windows still waiting on the model are judged before the rest is sent.
       closeMic();
-      if (rest) enqueue(rest);
+      void segmenter.flush().then((rest) => {
+        if (rest && !cancelled) enqueue(rest);
+      });
     },
     cancel(): void {
       cancelled = true;

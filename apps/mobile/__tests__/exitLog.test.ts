@@ -37,10 +37,16 @@ describe('beginSession', () => {
   });
 
   it('flags a run that stopped while open with no crash', () => {
-    beginSession(1_000);
+    beginSession(1_000, false, 'active');
     const found = beginSession(61_000);
     expect(found.unexplained).toBe(true);
     expect(readExitLog().map((e) => e.kind)).toEqual(['unexpected-exit']);
+  });
+
+  it('does not flag a run that was started in the background and then reclaimed', () => {
+    beginSession(1_000, false, 'background');
+    expect(beginSession(61_000).unexplained).toBe(false);
+    expect(readExitLog()).toEqual([]);
   });
 
   it('does not flag a run that crashed or was restarted on purpose', () => {

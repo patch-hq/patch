@@ -21,12 +21,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { readAccountExhaustion, writeAccountExhaustion } from '../accountAvailabilityStore.js';
-import {
-  AccountRotation,
-  parseLimitResetsAt,
-  type FailoverAccount,
-  type RouteOptions,
-} from '../accountFailover.js';
+import { AccountRotation, type FailoverAccount, type RouteOptions } from '../accountFailover.js';
 import { AccountUsageTracker } from '../accountUsage.js';
 import {
   BEDROCK_CAP_REACHED,
@@ -39,7 +34,6 @@ import {
   readAwsProfiles,
 } from '../bedrockAccounts.js';
 import type { Daemon } from '../chatRunner.js';
-import { CreditResume } from '../creditResume.js';
 import type { OAuthCheckResult } from '../hostOptions.js';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import type { HostSettings } from '../hostSettings.js';
@@ -50,7 +44,6 @@ import { buildClaudeReport } from './claudeReport.js';
 import { refuseTurn } from './claudeRefusal.js';
 import type { AccountLimitInfo, AccountRouting, TurnAccountHint } from '../providerAdapters.js';
 import { makeResolveOAuth } from '../registration.js';
-import type { UsageHistoryStore } from '../usageHistory.js';
 
 type Store = NonNullable<ReturnType<typeof readPatchStore>>;
 type StoredAccount = Store['accounts'][number];
@@ -74,7 +67,6 @@ export interface ClaudeAccountsLate {
   outbox: Pick<Outbox, 'pending'>;
   settings: Pick<HostSettings, 'accountStrategy'>;
   metaStore: Pick<MetaStore, 'read'>;
-  usageHistory: Pick<UsageHistoryStore, 'append'>;
   /** To every surface. */
   emit: (event: WireEvent) => void;
   /** To the server only. */
@@ -89,7 +81,6 @@ export class ClaudeAccounts {
   readonly #signIn: BedrockSignIn;
   readonly resolveOAuth: ReturnType<typeof makeResolveOAuth>;
   readonly #o: ClaudeAccountsOptions;
-  readonly #creditResume: CreditResume;
   readonly #capMarked = new Set<string>();
   #late: ClaudeAccountsLate | undefined;
   #credentialOk: boolean;
@@ -112,22 +103,6 @@ export class ClaudeAccounts {
         ? { claudeCredentialsPath: o.claudeCredentialsPath }
         : {}),
     });
-    this.#creditResume = new CreditResume({
-      rotation: this.#rotation,
-      resumeParked: () => this.#attached().daemon.parks.releaseAll(),
-      refreshUsage: () => void this.usage.refreshAll(true),
-      hasOrphanedParks: () => this.#attached().daemon.parks.hasOrphanedCreditParks(),
-      hasCreditParks: () => this.#attached().daemon.parks.hasCreditParks(),
-      report: () => this.#publish(),
-      readings: () =>
-        this.#storedAccounts().flatMap((a) => {
-          const entry = this.usage.get(a.id);
-          return entry === undefined
-            ? []
-            : [{ accountId: a.id, blocked: entry.reading.blocked, at: entry.reading.at }];
-        }),
-      logger: o.logger,
-    });
     this.#signIn = new BedrockSignIn({
       accounts: () => this.#storedAccounts(),
       check: (awsProfile) => checkAwsProfile(awsProfile, { profiles: () => this.awsProfiles() }),
@@ -142,21 +117,9 @@ export class ClaudeAccounts {
         return resolved.ok ? resolved.accessToken : undefined;
       },
       onChange: () => this.#publish(),
-      // A reading can restart work stalled on credit, and is the only event that
-      // covers an account sidelined with no stated reset.
+      // A reading showing credit is told to the chats stopped for it.
       onReading: (accountId, reading) => {
-        const { session, week } = reading.windows;
-        this.#attached().usageHistory.append({
-          ts: reading.at,
-          accountId,
-          label: this.label(accountId) ?? accountId,
-          ...(session?.utilization !== undefined ? { session: session.utilization } : {}),
-          ...(week?.utilization !== undefined ? { week: week.utilization } : {}),
-          ...(session?.resetsAt !== undefined ? { sessionResetsAt: session.resetsAt } : {}),
-          ...(week?.resetsAt !== undefined ? { weekResetsAt: week.resetsAt } : {}),
-        });
-        if (reading.blocked) return;
-        this.#creditResume.observedUsable(accountId, reading.at);
+        if (!reading.blocked) this.#creditSeen(accountId);
       },
       rememberOrganization: (accountId, organizationId) => {
         if (!setAccountOrganization(accountId, organizationId, o.oauthOpts)) return;
@@ -405,9 +368,7 @@ export class ClaudeAccounts {
       this.#rotation.isExhausted(failed) &&
       (limit?.resetsAt === undefined || limit.resetsAt === this.#rotation.exhaustedUntil(failed));
     if (failed !== undefined && !alreadyKnown) {
-      // The failure's own reset instant first; the prose is parsed only for a
-      // provider that states a reset in words and carries no structured field.
-      const until = limit?.resetsAt ?? parseLimitResetsAt(message, Date.now());
+      const until = limit?.resetsAt;
       // Siblings sharing this account's organisation share its pool, so they
       // have nothing of their own left to try.
       const marked = this.#rotation.markExhaustedWithSiblings(
@@ -423,8 +384,6 @@ export class ClaudeAccounts {
           'account failover: the key that ran out shares a Claude account with others — they are the same pool, not a fallback',
         );
       }
-      // A stated reset is armed here; an exhaustion with none is woken by a usage reading.
-      this.#creditResume.arm();
       // The turn's error says only that it was refused; the probe says by which
       // window and until when, and works on an account too spent to run anything.
       void this.usage.refresh(failed, true);
@@ -519,34 +478,20 @@ export class ClaudeAccounts {
 
   // ---- credit coming back
 
-  /** Probe every account and act at once on one that has credit again: a person asked, so believe it. */
-  async refreshAndResume(): Promise<void> {
+  /** Probe every account and tell the chats stopped for credit about any that has some: a person asked, so believe it. */
+  async refreshAndOfferContinue(): Promise<void> {
     await this.usage.refreshAll(true);
-    this.#creditResume.resumeIfCreditReturned({ force: true });
+    for (const a of this.#storedAccounts()) {
+      const entry = this.usage.get(a.id);
+      if (entry !== undefined && !entry.reading.blocked) this.#creditSeen(a.id);
+    }
   }
 
-  /** Re-arm after a restart from the persisted `lastError` of chats that failed on a limit. */
-  armCreditRetryFromDisk(): void {
-    const { daemon, metaStore } = this.#attached();
-    const now = Date.now();
-    let soonest: number | undefined;
-    for (const state of daemon.chatState.list()) {
-      const last = metaStore.read(state.chatId)?.lastError ?? state.lastError;
-      if (!last || last.outOfCredit !== true) continue;
-      const at = parseLimitResetsAt(last.message, last.at);
-      if (at === undefined || at <= now) continue;
-      if (soonest === undefined || at < soonest) soonest = at;
-    }
-    if (soonest === undefined) {
-      if (daemon.parks.hasCreditParks()) void this.usage.refreshAll(true);
-      return;
-    }
-    void this.usage.refreshAll(true);
-    this.#o.logger.info(
-      { at: soonest },
-      'credit retry: re-armed after restart from a failed chat on disk',
-    );
-    this.#creditResume.arm(soonest);
+  /** Credit is seen: the account's spent mark is cleared and chats stopped for credit are offered Continue. */
+  #creditSeen(accountId?: string): void {
+    if (accountId !== undefined) this.#rotation.clear(accountId);
+    this.#attached().daemon.parks.offerCredit();
+    this.#publish();
   }
 
   // ---- Bedrock caps (spec/10 § Spending caps)
@@ -596,8 +541,7 @@ export class ClaudeAccounts {
       }
     }
     if (!changed) return;
-    this.#creditResume.arm();
-    if (lifted) this.#creditResume.credentialChanged('a Bedrock cap was raised above its spend');
+    if (lifted) this.#creditSeen();
     this.#publish();
   }
 
@@ -632,7 +576,7 @@ export class ClaudeAccounts {
       void this.#signIn.checkAll();
       this.#rotation.clearAll();
       void this.usage.refreshAll(true);
-      this.#creditResume.credentialChanged('shared accounts changed');
+      this.#creditSeen();
       void this.refreshCredentialState();
     }
     this.syncCaps();

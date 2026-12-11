@@ -1,6 +1,9 @@
 import { isHostAway } from '../chat-status-label.js';
 import { isTransientChatError, OUT_OF_BAND_SEQ, type WireEvent } from '../events.js';
+import { isRecoveryNotice } from '../recovery-line.js';
+import { isTurnFailureCode } from '../turn-failure.js';
 import { isTurnStart, type Entry } from './entry.js';
+import { lineOf } from './lineOf.js';
 import {
   get,
   insert,
@@ -48,51 +51,13 @@ const lastIndexWhere = (list: readonly Entry[], pred: (e: Entry) => boolean): nu
 
 // ----------------------------------------------------------------- messages
 
-/** Transcript furniture: entries identified by (kind, seq), never streamed or reconciled. */
-function furniture(e: Of<'chat.message'>): Entry | null {
-  const base = { seq: e.seq, rank: e.seq, content: e.content };
-  if (e.error) return { ...base, key: `e${e.seq}`, kind: 'error' };
-  if (e.permissionModeChange !== undefined) {
-    return {
-      ...base,
-      key: `pm${e.seq}`,
-      kind: 'permission_mode',
-      permissionMode: e.permissionModeChange,
-      ...(e.permissionModeChangeAutomatic ? { permissionModeChangeAutomatic: true } : {}),
-    };
-  }
-  if (e.role === 'system') {
-    if (e.sessionGone === true) return { ...base, key: `sg${e.seq}`, kind: 'session_gone' };
-    if (e.handoffLink) {
-      return {
-        ...base,
-        key: `hl${e.seq}`,
-        kind: 'handoff_link',
-        linkedChatId: e.handoffLink.chatId,
-      };
-    }
-    if (e.sessionChange?.handoff !== undefined)
-      return { ...base, key: `h${e.seq}`, kind: 'handoff' };
-  }
-  if (e.compaction)
-    return { ...base, key: `c${e.seq}`, kind: 'compaction', compaction: e.compaction };
-  return null;
-}
-
 /** The fields a message event states, as written on a new entry or folded onto a held one. */
 function messageFields(e: Of<'chat.message'>, spoken: boolean): Partial<Entry> {
   const out = stated({
     attachments: e.attachments?.length ? e.attachments : undefined,
     messageAt: e.createdAt,
     systemContext: e.systemContext?.length ? e.systemContext : undefined,
-    jobTrigger: e.jobTrigger,
-    origin: e.origin === 'machine' ? ('machine' as const) : undefined,
-    hookTrigger: e.hookTrigger,
-    goalTrigger: e.goalTrigger,
-    synthetic: e.synthetic,
-    hostOffline: e.hostOffline,
-    recovery: e.recovery,
-    accountSwitch: e.accountSwitch,
+    line: lineOf(e) ?? undefined,
     branchSendBack: e.branchSendBack,
     voiceHandoff: e.role === 'user' && isVoiceHandoff(e.content),
     voice: spoken,
@@ -133,8 +98,8 @@ function attemptAt(w: Work, seq: number): number | undefined {
 
 /**
  * Fold a host re-send of a turn onto the bubble that turn already has, as
- * another attempt (spec/12): the turn is in flight again, so its failure marks
- * come off. False when the original is gone; the caller then appends normally.
+ * another attempt (spec/12): the turn is in flight again, so its failure moves
+ * onto the attempt before. False when the original is gone; the caller then appends normally.
  */
 function foldRetryAttempt(w: Work, e: Of<'chat.message'>): boolean {
   const retryOf = e.retryOfSeq;
@@ -151,29 +116,20 @@ function foldRetryAttempt(w: Work, e: Of<'chat.message'>): boolean {
   if (held.some((a) => a.seq === e.seq)) return true;
   // The user's own Retry opened a placeholder attempt; this is its echo.
   const prior = held[held.length - 1]!.pending ? held.slice(0, -1) : held;
-  // A generic `sdk_error` is marked on the bubble; it belongs to the previous attempt.
+  // The failure marked on the bubble belongs to the attempt before this one.
+  const failure = anchor.turnFailure;
   const settled = prior.map((a, i) =>
-    i !== prior.length - 1 ||
-    a.error !== undefined ||
-    anchor.turnFailed !== true ||
-    anchor.turnErrorMessage === undefined
-      ? a
-      : { ...a, error: anchor.turnErrorMessage, errorCode: 'sdk_error' },
+    i === prior.length - 1 && a.failure === undefined && failure !== undefined
+      ? { ...a, failure }
+      : a,
   );
-  const {
-    turnFailed: _f,
-    turnErrorMessage: _m,
-    turnFailedSeq: _s,
-    deliveryPending: _p,
-    deliveryFailed: _d,
-    ...rest
-  } = anchor;
+  const { turnFailure: _f, deliveryPending: _p, deliveryFailed: _d, ...rest } = anchor;
   const context = e.systemContext;
   const attempts = [...settled, { seq: e.seq }];
   replace(w, anchor, {
     ...rest,
     attempts,
-    pageable: settled.some((a) => a.error !== undefined) || at < w.live.length - 1,
+    pageable: settled.some((a) => a.failure !== undefined) || at < w.live.length - 1,
     ...(context?.length ? { systemContext: [...(anchor.systemContext ?? []), ...context] } : {}),
   });
   // What the turn had already drawn belongs to the attempts before this one.
@@ -220,9 +176,24 @@ function findHeld(
 function onMessage(w: Work, e: Of<'chat.message'>): void {
   const content =
     e.role === 'user' || e.role === 'assistant' ? stripVoicePrefix(e.content) : e.content;
-  const entry = furniture(e);
-  if (entry) {
-    appendOnce(w, entry);
+  // Claude Code's own placeholder for a turn with nothing to answer is not something the chat says.
+  if (e.synthetic) return;
+  // A failure Patch recorded as a system message is an error row, as a turn failure is.
+  if (e.error) {
+    appendOnce(w, { key: `e${e.seq}`, seq: e.seq, rank: e.seq, kind: 'error', content: e.content });
+    return;
+  }
+  // Records of the retired recovery lines draw nothing.
+  if (e.role === 'system' && isRecoveryNotice(e)) return;
+  if (e.role === 'system' && !e.branchSendBack) {
+    appendOnce(w, {
+      key: `s${e.seq}`,
+      seq: e.seq,
+      rank: e.seq,
+      kind: 'line',
+      line: lineOf(e)!,
+      ...stated({ messageAt: e.createdAt }),
+    });
     return;
   }
   if (e.role === 'user' && e.retryOfSeq !== undefined && foldRetryAttempt(w, e)) return;
@@ -297,23 +268,41 @@ function onDelta(w: Work, e: Of<'chat.message_delta'>): void {
 
 // ------------------------------------------------------------------- errors
 
-/** Mark an unclassified agent failure on the message that failed (tap to retry, spec/12). */
+/**
+ * A turn's failure is that turn's last outcome. The fact is marked on the user
+ * message that failed (what Retry / Continue act on, spec/12); the failure
+ * itself is its own row at its own seq, so it follows everything the turn drew
+ * and, once the turn is re-sent, stays on the attempt that failed.
+ */
 function markFailedTurn(w: Work, e: Of<'chat.error'>): boolean {
-  if (lastIndexWhere(w.live, (x) => x.turnFailedSeq === e.seq) >= 0) return true;
+  if (lastIndexWhere(w.live, (x) => x.turnFailure?.seq === e.seq) >= 0) return true;
   const named = (x: Entry): boolean =>
     x.kind === 'message' &&
     (x.seq === e.causeSeq || (x.attempts?.some((a) => a.seq === e.causeSeq) ?? false));
   let at = e.causeSeq !== undefined ? lastIndexWhere(w.live, named) : -1;
   // A host without `causeSeq`: the failed turn is the newest user message not already failed.
   if (at < 0)
-    at = lastIndexWhere(w.live, (x) => x.kind === 'message' && x.role === 'user' && !x.turnFailed);
+    at = lastIndexWhere(w.live, (x) => x.kind === 'message' && x.role === 'user' && !x.turnFailure);
   if (at < 0) return false;
   const turn = w.live[at]!;
-  replace(w, turn, {
-    ...turn,
-    turnFailed: true,
-    turnErrorMessage: e.error.message,
-    turnFailedSeq: e.seq,
+  const turnFailure = {
+    seq: e.seq,
+    code: e.error.code,
+    message: e.error.message,
+    ...(e.error.provider === undefined ? {} : { provider: e.error.provider }),
+  };
+  replace(w, turn, { ...turn, turnFailure });
+  const attempt = attemptAt(w, e.seq);
+  appendOnce(w, {
+    key: `tf${e.seq}`,
+    seq: e.seq,
+    rank: e.seq,
+    kind: 'error',
+    errorCode: e.error.code,
+    content: e.error.message,
+    turnFailure,
+    turnSeq: turn.seq,
+    ...(attempt === undefined ? {} : { attempt }),
   });
   return true;
 }
@@ -324,7 +313,7 @@ function onError(w: Work, e: Of<'chat.error'>): void {
   if (isTransientChatError(e.error.code) && (state === 'running' || state === 'waiting_for_user')) {
     return;
   }
-  if (e.error.code === 'sdk_error' && markFailedTurn(w, e)) return;
+  if (isTurnFailureCode(e.error.code) && markFailedTurn(w, e)) return;
   // Out-of-band errors share a sentinel seq, so identity is (seq, code, message).
   const key = `e${e.seq}:${e.error.code}:${e.error.message}`;
   const attempt = attemptAt(w, e.seq);
@@ -339,56 +328,10 @@ function onError(w: Work, e: Of<'chat.error'>): void {
   });
 }
 
-/**
- * The host speaking again resolves the link-lost notice (spec/04 § Activity):
- * drop transient error cards, and `sdk_error` ones once the retry runs. The
- * last one dropped is filed on the failed turn's attempt so the pager keeps it.
- */
-function clearTransientErrors(w: Work, retried: boolean): void {
-  const removable = (e: Entry): boolean =>
-    e.kind === 'error' &&
-    (isTransientChatError(e.errorCode) || (retried && e.errorCode === 'sdk_error'));
-  const doomed = [...w.held.errors].map((k) => get(w, k)!).filter(removable);
-  if (doomed.length === 0) return;
-  for (const e of doomed) remove(w, e);
-  const last = doomed[doomed.length - 1]!;
-  const at = lastIndexWhere(w.live, (e) => e.kind === 'message' && e.role === 'user');
-  if (at < 0) return;
-  const turn = w.live[at]!;
-  const prior = turn.attempts ?? [{ seq: turn.seq }];
-  const tail = prior[prior.length - 1]!;
-  // An attempt has one outcome; the first recorded is the real one.
-  if (tail.error !== undefined) return;
-  replace(w, turn, {
-    ...turn,
-    attempts: [
-      ...prior.slice(0, -1),
-      {
-        ...tail,
-        error: last.content,
-        ...(last.errorCode !== undefined ? { errorCode: last.errorCode } : {}),
-      },
-    ],
-    pageable: true,
-  });
-}
-
-/** `running` again: a turn marked failed is back in flight, and its failure becomes its own row. */
-function resumeFailedTurn(w: Work): void {
-  const at = lastIndexWhere(w.live, (e) => e.kind === 'message' && e.role === 'user');
-  const failed = w.live[at];
-  if (!failed?.turnFailed) return;
-  const { turnFailed: _f, turnErrorMessage: _m, turnFailedSeq: _s, ...rest } = failed;
-  replace(w, failed, rest);
-  if (failed.turnFailedSeq !== undefined && failed.turnErrorMessage !== undefined) {
-    appendOnce(w, {
-      key: `e${failed.turnFailedSeq}:sdk_error:${failed.turnErrorMessage}`,
-      seq: failed.turnFailedSeq,
-      rank: failed.turnFailedSeq,
-      kind: 'error',
-      errorCode: 'sdk_error',
-      content: failed.turnErrorMessage,
-    });
+/** The host being online again resolves the connection notice (spec/04 § Activity). */
+function clearConnectionNotices(w: Work): void {
+  for (const e of [...w.held.errors].map((k) => get(w, k)!)) {
+    if (isTransientChatError(e.errorCode)) remove(w, e);
   }
 }
 
@@ -397,20 +340,17 @@ function resumeFailedTurn(w: Work): void {
 function onState(w: Work, e: Of<'chat.state'>): void {
   // `lastUpdated` is host-owned: an older frame is a replay or a race.
   if (e.lastUpdated < w.facts.lastUpdated) return;
-  const retried = w.facts.turnRetrying === true;
   const chatStatus = e.chatStatus ?? w.facts.chatStatus;
   w.facts = {
     ...w.facts,
     lastUpdated: e.lastUpdated,
     chatStatus,
-    turnRetrying: e.turnRetrying === true,
     ...(e.snoozeRecords !== undefined ? { snoozeRecords: e.snoozeRecords } : {}),
   };
   const end = e.chatStatus?.lastEnd;
   if (end) noteTurnEnd(w, end.turnId, end);
-  if (!isHostAway(chatStatus)) clearTransientErrors(w, retried);
+  if (!isHostAway(chatStatus)) clearConnectionNotices(w);
   const state = chatStatus?.state;
-  if (state === 'running') resumeFailedTurn(w);
   // An idle chat holds nothing behind a turn; `chat.dequeued` is live-only, so a missed one would leave a message queued.
   if (state === 'idle') {
     w.tail = w.tail.map((x) => {
@@ -467,6 +407,16 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
       content: e.message,
       localId: e.localId,
       queued: true,
+      ...stated({
+        line:
+          lineOf({
+            type: 'chat.message',
+            chatId: e.chatId,
+            role: 'user',
+            content: e.message,
+            seq: 0,
+          }) ?? undefined,
+      }),
       ...flags,
     });
   }
@@ -538,9 +488,8 @@ function onNote(w: Work, e: Of<'chat.note'>): void {
     key: `n${e.seq}`,
     seq: e.seq,
     rank: e.seq,
-    kind: 'note',
-    noteLabel: e.label,
-    content: e.text,
+    kind: 'line',
+    line: { type: 'note', label: e.label, text: e.text },
   });
 }
 

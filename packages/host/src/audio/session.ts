@@ -19,9 +19,8 @@ import type { LiveTranscriptStream, WhisperBackend } from './whisper.js';
 import type { TtsSpeaker, TtsSynthesis } from './tts.js';
 import { DEFAULT_ADDRESS_WORD, isAddressed, modeRequiresAddress } from '@patch/wire/audio';
 import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
-import { isStockHallucination } from './partial-filter.js';
-import { hasSpeechEnergy } from './speech-energy.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
+import { FollowUpWindow } from './follow-up.js';
 import { GROQ_MIN_BILLED_SECONDS, type EngineCosting, type SttUsage } from './voiceCost.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 
@@ -54,6 +53,12 @@ export interface SessionInit {
    * § Session modes). Undefined uses {@link DEFAULT_ADDRESS_WORD}.
    */
   addressWord?: string;
+  /** Seconds after Patch speaks in which an utterance counts as addressed; undefined is 0, off. */
+  followUpSeconds?: number;
+  /** Smart Turn's finished threshold, and Silero's, for a hands-free session's gate (spec/07 § Session modes). */
+  turnComplete?: number;
+  vadThreshold?: number;
+  minSpeechMs?: number;
   /**
    * Why an agent rang, on the call that answers its `patch_call` (spec/07 §
    * Agent-initiated voice). The voice opens the call by saying it.
@@ -153,9 +158,7 @@ const UTTERANCE_CAP_SAMPLES = 30 * 16000;
 // is the growing utterance prefix re-transcribed about once a second. Two
 // things make that honest rather than a fake: the backend keeps a slice of its
 // per-minute quota back so the FINAL — the user's actual words — can never be
-// refused by a partial, and a partial that comes back as one of Whisper's stock
-// answers to near-silence is dropped rather than painted into the composer
-// (`partial-filter.ts`).
+// refused by a partial.
 /** Don't transcribe a prefix shorter than this (0.5 s @ 16 kHz). */
 const PARTIAL_MIN_TOTAL_SAMPLES = 8000;
 /** Minimum NEW audio between two interim transcriptions (1.0 s @ 16 kHz). */
@@ -184,8 +187,8 @@ export class VoiceSession implements VoiceSessionLike {
    * it mid-session with `audio.mode` and nothing is torn down.
    */
   private mode: AudioSessionMode;
-  /** When Patch last finished speaking, for the follow-up window. */
-  private lastSpokeAt?: number;
+  /** The follow-up window: when Patch last finished speaking, and the surface's countdown. */
+  private readonly followUp: FollowUpWindow;
   // --- what actually happened on this session, for the closing summary ---
   private micFrames = 0;
   private micSamples = 0;
@@ -255,6 +258,11 @@ export class VoiceSession implements VoiceSessionLike {
 
   constructor(init: SessionInit, deps: SessionDeps) {
     this.init = init;
+    this.followUp = new FollowUpWindow({
+      ms: (init.followUpSeconds ?? 0) * 1000,
+      send: (seconds) =>
+        deps.sendAudio({ type: 'audio.follow_up', sessionId: init.sessionId, seconds }),
+    });
     // spec/07 § Call cost — every STT request this session makes, partials
     // included, is counted on its way through.
     const whisper = deps.whisper;
@@ -372,8 +380,8 @@ export class VoiceSession implements VoiceSessionLike {
    */
   private setState(next: SessionState): void {
     if (this.state === next) return;
-    if (this.state === 'speaking') this.lastSpokeAt = Date.now();
     this.state = next;
+    this.followUp.setSpeaking(next === 'speaking');
     this.deps.sendAudio({ type: 'audio.state', sessionId: this.init.sessionId, state: next });
   }
 
@@ -385,8 +393,8 @@ export class VoiceSession implements VoiceSessionLike {
    * § Session modes).
    */
   private settleToListening(): void {
-    this.lastSpokeAt = Date.now();
     this.state = 'listening';
+    this.followUp.setSpeaking(false);
   }
 
   /** Surface emitted `chat.focus_change` — re-target the next utterance. */
@@ -441,6 +449,9 @@ export class VoiceSession implements VoiceSessionLike {
       );
     }
     if (result.event === 'utterance_start') {
+      // Before anything is awaited: an end that lands while a barge-in is still cutting the
+      // reply must find that Silero heard this speech.
+      this.heardSpeech = true;
       if (this.state === 'speaking') {
         // Barge-in: kill TTS, drop buffered audio, go to listening.
         this.bargedIn = true;
@@ -529,7 +540,7 @@ export class VoiceSession implements VoiceSessionLike {
       .then((text) => {
         const t = text.trim();
         if (this.state !== 'listening') return;
-        if (t.length === 0 || isStockHallucination(t) || t === this.notePhrases[idx]) return;
+        if (t.length === 0 || t === this.notePhrases[idx]) return;
         this.notePhrases[idx] = t;
         this.sendPartial(this.lastPartialText);
       })
@@ -639,18 +650,6 @@ export class VoiceSession implements VoiceSessionLike {
         // A later phrase has begun; this one's words are kept by closeNotePhrase.
         if (seq !== this.phraseSeq) return;
         if (t.length === 0 || t === this.lastPartialText) return;
-        // Whisper answers a short or near-silent prefix with a stock phrase
-        // ("Thank you.", "you", subtitle credits). Painting one into the user's
-        // composer reads as words they said, so it is dropped and the next pass
-        // gets the chance instead. NEVER applied to the final in `runTurn` —
-        // that is what the user actually said, whatever it is.
-        if (isStockHallucination(t)) {
-          this.deps.logger.debug(
-            { sessionId: this.init.sessionId, text: t },
-            'voice-session: dropped a stock-hallucination partial',
-          );
-          return;
-        }
         this.lastPartialText = t;
         this.sendPartial(t);
       })
@@ -721,6 +720,9 @@ export class VoiceSession implements VoiceSessionLike {
     return true;
   }
 
+  /** Silero VAD has opened an utterance since the last turn was transcribed. */
+  private heardSpeech = false;
+
   /** True once a turn has been committed in this session (voice-note guard). */
   private committedOnce = false;
 
@@ -741,12 +743,13 @@ export class VoiceSession implements VoiceSessionLike {
     this.resetPartials();
     this.closeLiveStream();
     // Whisper invents words ("Thank you.") for audio with no speech in it, so audio
-    // that never held enough speech is not sent at all.
-    const energy = hasSpeechEnergy(merged);
-    if (!energy.ok) {
+    // Silero VAD never opened an utterance on is not sent at all.
+    const heard = this.heardSpeech;
+    this.heardSpeech = false;
+    if (!heard) {
       this.deps.logger.warn(
-        { sessionId: this.init.sessionId, samples: merged.length, ...energy },
-        'voice-session: utterance held no real speech energy; not sent to STT',
+        { sessionId: this.init.sessionId, samples: merged.length },
+        'voice-session: Silero VAD heard no speech in the utterance; not sent to STT',
       );
       await this.processTranscript('', undefined);
       return;
@@ -875,7 +878,8 @@ export class VoiceSession implements VoiceSessionLike {
       isAddressed(
         transcript,
         this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
-        this.lastSpokeAt === undefined ? undefined : Date.now() - this.lastSpokeAt,
+        this.followUp.sinceSpoke(),
+        this.followUp.ms,
       );
     this.deps.sendAudio({
       type: 'audio.transcript_final',
@@ -974,6 +978,12 @@ export class VoiceSession implements VoiceSessionLike {
   /** Wait for any in-flight TTS to drain (test helper). */
   async waitForSpeakDone(): Promise<void> {
     if (this.speakPromise) await this.speakPromise;
+  }
+
+  interruptReply(): void {
+    throw new Error(
+      'this session does its own voice detection and is not behind the hands-free gate',
+    );
   }
 
   /** Public so the permission-prompt path can also drive Kokoro. */
@@ -1330,6 +1340,7 @@ export class VoiceSession implements VoiceSessionLike {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.followUp.close();
     // Ends the reply the way a barge-in does: the rest of the queue, the full-reply
     // fallback and the turn's closing frames all stand down.
     this.bargedIn = true;

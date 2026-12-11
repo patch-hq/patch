@@ -113,10 +113,7 @@ export function useTurnActions(
             (e) =>
               e.kind === 'message' &&
               e.role === 'user' &&
-              !e.goalTrigger &&
-              !e.hookTrigger &&
-              !e.jobTrigger &&
-              e.origin !== 'machine' &&
+              e.line === undefined &&
               (e.content ?? '').length > 0,
           );
         if (!prior) {
@@ -128,7 +125,7 @@ export function useTurnActions(
       // A settled turn is already in the agent's session; where the provider can
       // branch, fork at it so the new track replaces the turn instead of repeating it.
       if (
-        !entry.turnFailed &&
+        !entry.turnFailure &&
         modelHasCapability(useChatStore.getState().chats[chatId]?.model ?? null, 'editAtMessage')
       ) {
         void handleFork(

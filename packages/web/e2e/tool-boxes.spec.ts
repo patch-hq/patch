@@ -37,6 +37,17 @@ test.describe('tool boxes', () => {
     );
   });
 
+  test('the time is hidden until the row is hovered, with a pointer', async ({ page }) => {
+    await page.goto(HARNESS);
+    const box = page.locator('[data-testid="tool-call"]').first();
+    const time = box.getByTestId('tool-time');
+    await expect(time).toHaveCSS('opacity', '0');
+    await box.getByTestId('tool-call-summary').hover();
+    await expect(time).toHaveCSS('opacity', '1');
+    await page.mouse.move(0, 0);
+    await expect(time).toHaveCSS('opacity', '0');
+  });
+
   test('a working call shows an orange dot and its clock', async ({ page }) => {
     await page.goto(HARNESS);
     const working = page.locator('[data-testid="tool-call"][data-state="working"]');

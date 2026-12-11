@@ -17,10 +17,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { leaveChats } from '../lib/leaveChats.js';
-import { applySnooze } from '../lib/snoozeApply.js';
-import { UNTIL_COMPLETE_PRESET } from '../lib/snoozePresets.js';
+import { snoozeUntilDone } from '../lib/snoozeApply.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
@@ -98,7 +96,7 @@ export function useChatMenu(row: ChatRow): {
     danger?: boolean,
   ): ContextMenuItem => ({ id, label, icon, run, ...(danger ? { danger } : {}) });
 
-  const saveGoal = (d: GoalDraft, thenSnooze = false): void => {
+  const saveGoal = (d: GoalDraft): void => {
     const previous = row.goal ?? null;
     const previousPlan = planOf(row);
     useChatStore.getState().setGoal(chatId, d.goal, d.plan);
@@ -106,20 +104,10 @@ export function useChatMenu(row: ChatRow): {
       Object.keys(d.plan).length === 0
         ? api.setGoal(chatId, d.goal)
         : api.setGoal(chatId, d.goal, d.plan);
-    void send
-      .then(() => {
-        if (!thenSnooze) return;
-        applySnooze({
-          targets: [row],
-          until: UNTIL_COMPLETE_PRESET.resolve(),
-          name: stripMarkdown(deriveChatTitle(row.name ?? null)),
-          isProject: false,
-        });
-      })
-      .catch((err) => {
-        useChatStore.getState().setGoal(chatId, previous, previousPlan);
-        fail('set goal', err);
-      });
+    void send.catch((err) => {
+      useChatStore.getState().setGoal(chatId, previous, previousPlan);
+      fail('set goal', err);
+    });
   };
 
   const openThread = (): void => {
@@ -200,6 +188,13 @@ export function useChatMenu(row: ChatRow): {
           ui.openSnoozeSheet({ kind: 'chat', chatId }),
         ),
   );
+  if (!isSnoozed(row)) {
+    items.push(
+      item('snooze-until-done', 'Snooze until done', <Clock size={ICON} aria-hidden />, () =>
+        snoozeUntilDone(row),
+      ),
+    );
+  }
   if (row.status === 'active' && !isHidden(row)) {
     items.push(
       item('hide', 'Hide', <EyeOff size={ICON} aria-hidden />, () => {
@@ -222,13 +217,7 @@ export function useChatMenu(row: ChatRow): {
     if (dialog === 'wake') return <WakeEditModal chatId={chatId} onClose={close} />;
     if (dialog !== 'goal') return null;
     return (
-      <GoalEditor
-        goal={row.goal ?? null}
-        plan={planOf(row)}
-        onSave={saveGoal}
-        onSaveAndSnooze={(d) => saveGoal(d, true)}
-        onClose={close}
-      />
+      <GoalEditor goal={row.goal ?? null} plan={planOf(row)} onSave={saveGoal} onClose={close} />
     );
   }
 }

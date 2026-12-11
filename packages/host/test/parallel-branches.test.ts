@@ -5,7 +5,7 @@
 // status reflects the chat as a whole; and a side branch can send its
 // conclusion back into its parent track.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -419,52 +419,6 @@ describe('spec/04 § Branching — parallel branches', () => {
     expect(lastBranches(events).branches.find((b) => b.branchId === sideBranchId)!.running).toBe(
       undefined,
     );
-  });
-
-  it('a side turn that fails transiently is run again after the ladder delay, and then succeeds', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const { daemon, sdk, events, folder } = setup();
-      const chatId = await daemon.spawner.spawn({ folder });
-      await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
-      const firstTurn = replies(replay(daemon, chatId))[0]!;
-      let attempts = 0;
-      const realRun = sdk.run.bind(sdk);
-      sdk.run = ((o) => {
-        if (!o.prompt.includes('side flaky')) return realRun(o);
-        attempts += 1;
-        if (attempts > 1) return realRun(o);
-        return (async function* () {
-          yield* [];
-          throw new Error('API Error: 529 overloaded_error');
-        })();
-      }) as typeof sdk.run;
-      const sideRun = sideAt(daemon, {
-        chatId,
-        seq: firstTurn.seq,
-        message: 'side flaky',
-        localId: 's1',
-      });
-      await vi.advanceTimersByTimeAsync(0);
-      const sideBranchId = lastBranches(events).branches[1]!.branchId;
-      expect(attempts).toBe(1);
-      // Waiting out the delay, the branch is still running and the chat is untouched.
-      expect(lastBranches(events).branches[1]!.running).toBe(true);
-      expect(lastState(events).activity).not.toBe('errored');
-
-      await vi.advanceTimersByTimeAsync(120_000);
-      await sideRun;
-      expect(attempts).toBe(2);
-      const ends = daemon.chatLog
-        .read(chatId)
-        .filter((r) => r.branchId === sideBranchId && r.rec.k === 'turn.end')
-        .map((r) => (r.rec as { outcome: string }).outcome);
-      expect(ends).toEqual(['failed', 'completed']);
-      expect(replies(replay(daemon, chatId, sideBranchId))).not.toHaveLength(0);
-      expect(lastBranches(events).branches[1]!.running).toBeUndefined();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('a branch stays running across the messages queued behind its turn, and is cleared once', async () => {

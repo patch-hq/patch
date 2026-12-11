@@ -80,6 +80,7 @@ async function openSurface(
   mode?: AudioSessionMode,
   agent?: VoiceAgentSetting,
   surfaceKind: AudioSurfaceKind = 'mobile',
+  extra: { followUpSeconds?: 10 | 30 | 60; turnComplete?: number } = {},
 ): Promise<Surface> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
   const events: AudioEvent[] = [];
@@ -104,6 +105,7 @@ async function openSurface(
       role,
       token: mintToken(sessionId, 'surf', agent),
       ...(mode ? { mode } : {}),
+      ...extra,
     }),
   );
   return { ws, events, closed };
@@ -171,13 +173,23 @@ class SilentVad implements Vad {
   async close(): Promise<void> {}
 }
 
+/** Silero opens an utterance on the first frame of a note and the gesture, not the VAD, ends it. */
+class OpeningVad extends SilentVad {
+  private opened = false;
+  override async feed(): Promise<VadFrameResult> {
+    if (this.opened) return { prob: 0.9, event: null, state: 'speech' };
+    this.opened = true;
+    return { prob: 0.9, event: 'utterance_start', state: 'speech' };
+  }
+}
+
 const until = (fn: () => void): Promise<void> => vi.waitFor(fn, { timeout: 2000, interval: 5 });
 
 describe('audio server — hosted backends on every app surface', () => {
   let server: (AudioServerHandle & { port: number }) | undefined;
   let gemini: FakeGeminiWs[] = [];
   let openai: FakeOpenAIWs[] = [];
-  let eleven: Array<{ url: string }> = [];
+  let eleven: Array<{ url: string; sent: string[] }> = [];
   const elevenRest: string[] = [];
   const elevenBodies: Array<{ path: string; body: unknown }> = [];
   const submitted: Array<{ chatId: string; message: string }> = [];
@@ -253,9 +265,13 @@ describe('audio server — hosted backends on every app surface', () => {
         return Response.json({});
       }) as unknown as AudioServerOptions['elevenLabsFetch'],
       elevenLabsWsCtor: function (this: unknown, url: string) {
+        const sent: string[] = [];
         const inst = Object.assign(new EventEmitter(), {
           url,
-          send() {},
+          sent,
+          send(data: string) {
+            sent.push(data);
+          },
           close() {},
         });
         queueMicrotask(() => inst.emit('open'));
@@ -287,7 +303,11 @@ describe('audio server — hosted backends on every app surface', () => {
   // --- dictation × backend -------------------------------------------------
 
   test('dictation on Whisper: a committed note is transcribed by the host and dials no realtime session', async () => {
-    const s = await start({ dictation: { phone: 'whisper', computer: 'whisper', tidy: false } });
+    const s = await start(
+      { dictation: { phone: 'whisper', computer: 'whisper', tidy: false } },
+      undefined,
+      { makeVad: () => new OpeningVad() },
+    );
     const surface = await openSurface(s.port, 'd-whisper', 'voice-note');
     await until(() => expect(surface.events.some((e) => e.type === 'audio.state')).toBe(true));
     surface.ws.send(Buffer.from(new Int16Array(3840).fill(3000).buffer), { binary: true });
@@ -724,8 +744,8 @@ describe('audio server — hosted backends on every app surface', () => {
           };
         };
       };
-      // hands-free is gated by the address word: the provider must not answer on its own.
-      expect(update.session.audio.input.turn_detection.create_response).toBe(mode === 'call');
+      // hands-free is decided before audio reaches the provider, so its turn detection is a call's.
+      expect(update.session.audio.input.turn_detection.create_response).toBe(true);
       expect(update.session.audio.output).toMatchObject({ voice: 'marin', speed: 1.2 });
       surface.ws.close();
     });
@@ -979,7 +999,7 @@ describe('audio server — hosted backends on every app surface', () => {
     );
   });
 
-  test('switching mode flips in place on the one voice agent: the provider turn detection follows', async () => {
+  test('switching mode flips in place on the one voice agent: nothing is reconfigured at the provider', async () => {
     const s = await start({}, undefined, on('openai'));
     const surface = await openSurface(s.port, 'same-1', 'voice-call', 'call');
     await until(() =>
@@ -988,11 +1008,359 @@ describe('audio server — hosted backends on every app surface', () => {
       ),
     );
     surface.ws.send(encodeAudio({ type: 'audio.mode', sessionId: 'same-1', mode: 'hands-free' }));
-    await until(() =>
-      expect(openai[0]!.sent.filter((m) => m['type'] === 'session.update')).toHaveLength(2),
-    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(openai[0]!.sent.filter((m) => m['type'] === 'session.update')).toHaveLength(1);
     expect(surface.events.some((e) => e.type === 'audio.error')).toBe(false);
     surface.ws.close();
+  });
+
+  // --- hands-free: one gate in front of every provider engine --------------
+
+  describe('hands-free runs through one shared gate on every engine', () => {
+    const speech = Buffer.from(new Int16Array(512).fill(8000).buffer);
+    const quietFrame = Buffer.from(new Int16Array(512).buffer);
+
+    /** An utterance of speech then silence, sent as the surface's mic frames. */
+    async function say(surface: Surface): Promise<void> {
+      for (let i = 0; i < 15; i++) surface.ws.send(speech, { binary: true });
+      for (let i = 0; i < 12; i++) surface.ws.send(quietFrame, { binary: true });
+    }
+
+    const engines: Array<{
+      name: string;
+      keys: Record<string, boolean>;
+      config: () => Partial<AudioServerOptions>;
+      dialled: () => boolean;
+      ready?: () => void;
+      micAudio: () => number;
+      turns: () => string[];
+    }> = [
+      {
+        name: 'gemini',
+        keys: { gemini: true },
+        config: (): Partial<AudioServerOptions> => on('gemini'),
+        dialled: (): boolean => gemini.length === 1,
+        micAudio: (): number =>
+          gemini[0]!.sent.filter((d) => {
+            const f = JSON.parse(d) as { realtimeInput?: { audio?: unknown } };
+            return f.realtimeInput?.audio !== undefined;
+          }).length,
+        turns: (): string[] =>
+          gemini[0]!.sent.flatMap((d) => {
+            const t = (
+              JSON.parse(d) as {
+                clientContent?: { turns: Array<{ parts: Array<{ text: string }> }> };
+              }
+            ).clientContent?.turns[0]?.parts[0]?.text;
+            return t === undefined ? [] : [t];
+          }),
+      },
+      {
+        name: 'openai',
+        keys: { openai: true },
+        config: (): Partial<AudioServerOptions> => on('openai'),
+        dialled: (): boolean => openai.length === 1,
+        micAudio: (): number =>
+          openai[0]!.sent.filter((m) => m['type'] === 'input_audio_buffer.append').length,
+        turns: (): string[] =>
+          openai[0]!.sent.flatMap((m) => {
+            const item = m['item'] as { content?: Array<{ text?: string }> } | undefined;
+            return m['type'] === 'conversation.item.create' && item?.content?.[0]?.text
+              ? [item.content[0].text]
+              : [];
+          }),
+      },
+      {
+        name: 'elevenlabs',
+        keys: { elevenlabs: true },
+        config: (): Partial<AudioServerOptions> => on('elevenlabs'),
+        dialled: (): boolean => eleven.length === 1,
+        ready: (): void => {
+          (eleven[0] as unknown as EventEmitter).emit(
+            'message',
+            JSON.stringify({
+              type: 'conversation_initiation_metadata',
+              conversation_initiation_metadata_event: {
+                conversation_id: 'conv-1',
+                agent_output_audio_format: 'pcm_24000',
+                user_input_audio_format: 'pcm_16000',
+              },
+            }),
+          );
+        },
+        micAudio: (): number =>
+          eleven[0]!.sent.filter((d) => 'user_audio_chunk' in (JSON.parse(d) as object)).length,
+        turns: (): string[] =>
+          eleven[0]!.sent.flatMap((d) => {
+            const m = JSON.parse(d) as { type?: string; text?: string };
+            return m.type === 'user_message' && m.text !== undefined ? [m.text] : [];
+          }),
+      },
+    ];
+
+    for (const e of engines) {
+      test(`${e.name}: speech not addressed to Patch is reported as not sent and never reaches the provider`, async () => {
+        const s = await start({}, e.keys, {
+          ...e.config(),
+          whisper: fakeTranscriber('pass me the tape measure'),
+          makeVad: () => new MockVad(),
+          loadTurnDetector: async () => ({ probability: async () => 1 }),
+        });
+        const surface = await openSurface(s.port, `hf-no-${e.name}`, 'voice-call', 'hands-free');
+        await until(() => expect(e.dialled()).toBe(true));
+        e.ready?.();
+        await until(() =>
+          expect(surface.events).toContainEqual(
+            expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+          ),
+        );
+        await say(surface);
+        await until(() =>
+          expect(surface.events).toContainEqual({
+            type: 'audio.transcript_final',
+            sessionId: `hf-no-${e.name}`,
+            text: 'pass me the tape measure',
+            addressed: false,
+          }),
+        );
+        expect(e.micAudio()).toBe(0);
+        expect(e.turns()).toEqual([]);
+        surface.ws.close();
+      });
+
+      test(`${e.name}: addressed speech is handed to the provider as a turn, and its audio never is`, async () => {
+        const s = await start({}, e.keys, {
+          ...e.config(),
+          whisper: fakeTranscriber('Hey Patch, what is running?'),
+          makeVad: () => new MockVad(),
+          loadTurnDetector: async () => ({ probability: async () => 1 }),
+        });
+        const surface = await openSurface(s.port, `hf-yes-${e.name}`, 'voice-call', 'hands-free');
+        await until(() => expect(e.dialled()).toBe(true));
+        e.ready?.();
+        await until(() =>
+          expect(surface.events).toContainEqual(
+            expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+          ),
+        );
+        await say(surface);
+        await until(() => expect(e.turns()).toEqual(['Hey Patch, what is running?']));
+        expect(e.micAudio()).toBe(0);
+        expect(surface.events).toContainEqual({
+          type: 'audio.transcript_final',
+          sessionId: `hf-yes-${e.name}`,
+          text: 'Hey Patch, what is running?',
+        });
+        surface.ws.close();
+      });
+
+      test(`${e.name}: in a call the mic goes straight to the provider and the gate is not used`, async () => {
+        const s = await start({}, e.keys, {
+          ...e.config(),
+          whisper: fakeTranscriber('pass me the tape measure'),
+          makeVad: () => new MockVad(),
+          loadTurnDetector: async () => ({ probability: async () => 1 }),
+        });
+        const surface = await openSurface(s.port, `call-${e.name}`, 'voice-call', 'call');
+        await until(() => expect(e.dialled()).toBe(true));
+        e.ready?.();
+        await until(() =>
+          expect(surface.events).toContainEqual(
+            expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+          ),
+        );
+        await say(surface);
+        await until(() => expect(e.micAudio()).toBeGreaterThan(0));
+        expect(surface.events.some((ev) => ev.type === 'audio.transcript_final')).toBe(false);
+        surface.ws.close();
+      });
+    }
+
+    test('Hearing you: the gate’s Silero tells the surface when speech starts, and back to listening when it was not a turn', async () => {
+      const s = await start(
+        {},
+        { gemini: true },
+        {
+          ...on('gemini'),
+          whisper: fakeTranscriber('pass me the tape measure'),
+          makeVad: () => new MockVad(),
+          loadTurnDetector: async () => ({ probability: async () => 1 }),
+        },
+      );
+      const surface = await openSurface(s.port, 'hf-hear', 'voice-call', 'hands-free');
+      await until(() => expect(gemini).toHaveLength(1));
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+        ),
+      );
+      const before = surface.events.length;
+      await say(surface);
+      await until(() =>
+        expect(surface.events.slice(before).filter((e) => e.type === 'audio.state')).toEqual([
+          expect.objectContaining({ state: 'transcribing' }),
+          expect.objectContaining({ state: 'listening' }),
+        ]),
+      );
+      surface.ws.close();
+    });
+
+    test('speech over Patch’s reply stops it as on a call, and the rest of that reply is not played', async () => {
+      const s = await start(
+        {},
+        { gemini: true },
+        {
+          ...on('gemini'),
+          whisper: fakeTranscriber('patch stop'),
+          makeVad: () => new MockVad(),
+          loadTurnDetector: async () => ({ probability: async () => 1 }),
+        },
+      );
+      const surface = await openSurface(s.port, 'hf-barge', 'voice-call', 'hands-free');
+      await until(() => expect(gemini).toHaveLength(1));
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+        ),
+      );
+      const reply = (): void => {
+        gemini[0]!.emit(
+          'message',
+          JSON.stringify({
+            serverContent: {
+              modelTurn: {
+                parts: [{ inlineData: { data: Buffer.alloc(4800).toString('base64') } }],
+              },
+            },
+          }),
+          false,
+        );
+      };
+      reply();
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({ type: 'audio.state', state: 'speaking' }),
+        ),
+      );
+      await say(surface);
+      await until(() =>
+        expect(surface.events).toContainEqual(expect.objectContaining({ type: 'audio.barge_in' })),
+      );
+      expect(surface.events).toContainEqual(
+        expect.objectContaining({ type: 'audio.tts_end', bargedIn: true }),
+      );
+      const chunks = surface.events.filter((e) => e.type === 'audio.tts_chunk').length;
+      reply();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(surface.events.filter((e) => e.type === 'audio.tts_chunk')).toHaveLength(chunks);
+      surface.ws.close();
+    });
+
+    test('the follow-up window opens when Patch stops speaking and the surface is told', async () => {
+      const s = await start(
+        {},
+        { gemini: true },
+        {
+          ...on('gemini'),
+          whisper: fakeTranscriber('yes go ahead'),
+          makeVad: () => new MockVad(),
+          loadTurnDetector: async () => ({ probability: async () => 1 }),
+        },
+      );
+      const surface = await openSurface(
+        s.port,
+        'hf-window',
+        'voice-call',
+        'hands-free',
+        undefined,
+        'mobile',
+        { followUpSeconds: 30 },
+      );
+      await until(() => expect(gemini).toHaveLength(1));
+      gemini[0]!.emit(
+        'message',
+        JSON.stringify({
+          serverContent: {
+            modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(4800).toString('base64') } }] },
+          },
+        }),
+        false,
+      );
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({ type: 'audio.state', state: 'speaking' }),
+        ),
+      );
+      // The window follows Patch's state on each mic frame, so frames flow while it speaks and after.
+      surface.ws.send(quietFrame, { binary: true });
+      await new Promise((r) => setTimeout(r, 30));
+      gemini[0]!.emit('message', JSON.stringify({ serverContent: { turnComplete: true } }), false);
+      await new Promise((r) => setTimeout(r, 30));
+      surface.ws.send(quietFrame, { binary: true });
+      await until(() =>
+        expect(surface.events).toContainEqual({
+          type: 'audio.follow_up',
+          sessionId: 'hf-window',
+          seconds: 30,
+        }),
+      );
+      surface.ws.close();
+    });
+
+    test('a host with no Smart Turn says so; no utterance is ended another way', async () => {
+      const s = await start(
+        {},
+        { gemini: true },
+        {
+          ...on('gemini'),
+          whisper: fakeTranscriber('patch hello'),
+          makeVad: () => new MockVad(),
+        },
+      );
+      const surface = await openSurface(s.port, 'hf-nost', 'voice-call', 'hands-free');
+      await until(() => expect(gemini).toHaveLength(1));
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({ type: 'audio.state', state: 'listening' }),
+        ),
+      );
+      await say(surface);
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({
+            type: 'audio.error',
+            message: expect.stringContaining('Smart Turn'),
+          }),
+        ),
+      );
+      expect(surface.events.some((e) => e.type === 'audio.transcript_final')).toBe(false);
+      surface.ws.close();
+    });
+
+    test('a call flipped to hands-free is gated from then on, with no new provider session', async () => {
+      const s = await start(
+        {},
+        { gemini: true },
+        {
+          ...on('gemini'),
+          whisper: fakeTranscriber('pass me the tape measure'),
+          makeVad: () => new MockVad(),
+          loadTurnDetector: async () => ({ probability: async () => 1 }),
+        },
+      );
+      const surface = await openSurface(s.port, 'flip-1', 'voice-call', 'call');
+      await until(() => expect(gemini).toHaveLength(1));
+      surface.ws.send(encodeAudio({ type: 'audio.mode', sessionId: 'flip-1', mode: 'hands-free' }));
+      await new Promise((r) => setTimeout(r, 50));
+      await say(surface);
+      await until(() =>
+        expect(surface.events).toContainEqual(
+          expect.objectContaining({ type: 'audio.transcript_final', addressed: false }),
+        ),
+      );
+      expect(gemini).toHaveLength(1);
+      surface.ws.close();
+    });
   });
 
   test('a device on openai runs it, and gets the reply upsampled to 48 kHz', async () => {
@@ -1084,6 +1452,23 @@ describe('audio server — hosted backends on every app surface', () => {
         surface.ws.close();
       });
     }
+
+    test('hands-free is never run by the surface: its mic must pass the host’s gate, so it is relayed', async () => {
+      secrets.length = 0;
+      const s = await start({}, undefined, direct());
+      const surface = await openSurface(
+        s.port,
+        'd-hf',
+        'voice-call',
+        'hands-free',
+        undefined,
+        'web',
+      );
+      await until(() => expect(openai).toHaveLength(1));
+      expect(surface.events.some((e) => e.type === 'audio.direct_session')).toBe(false);
+      expect(secrets).toHaveLength(0);
+      surface.ws.close();
+    });
 
     test('a mobile call is still relayed through the host', async () => {
       secrets.length = 0;

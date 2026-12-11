@@ -9,7 +9,6 @@
 // restart mid-snooze still wakes the chat).
 
 import { describe, it, expect, vi } from 'vitest';
-import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -111,7 +110,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
     }
   });
 
-  it('a timed snooze reaching its time with a goal armed carries on until done', async () => {
+  it('a timed snooze ends at its time even with a goal open', async () => {
     vi.useFakeTimers();
     try {
       let clock = T0;
@@ -121,8 +120,9 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       await daemon.snooze.set(chatId, T0 + 60_000);
       clock = T0 + 60_000;
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-      expect(metaStore.read(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+      expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(null);
+      expect(metaStore.read(chatId)?.snoozedUntil).toBe(null);
+      expect(daemon.chatState.get(chatId)?.goal).toBe('Get the quote');
       daemon.shutdown();
     } finally {
       vi.useRealTimers();

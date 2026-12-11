@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { z } from 'zod';
 import {
+  ChatActivity,
   ChatContextUsage,
   EffortLevel,
   HarnessId,
@@ -66,7 +67,7 @@ const OwedTurn = z
      * A credit wait is released only by the account-credit machinery,
      * never merely because the host restarted.
      */
-    waitingFor: z.enum(['credit', 'retry']).optional(),
+    waitingFor: z.literal('credit').optional(),
     /**
      * The provider's own records showed it took this turn's message before the turn
      * stopped (`providerAck.ts`). Kept with a wait so that when it ends, the turn is
@@ -401,13 +402,6 @@ export const ChatMeta = z
      * killed chat can carry on instead of sitting `errored` with
      * "Connection to the host was lost. Message will resend."
      */
-    /**
-     * The chat's last turn was cut off because its process died with the
-     * machine, and no turn has started since (spec/12 § Continue). Reported on
-     * `chat.state` so the server shows Interrupted with a Continue action;
-     * cleared when the next turn starts.
-     */
-    interrupted: z.boolean().optional(),
     pendingTurn: OwedTurn.optional(),
     /**
      * Turns an older host recorded beyond the one it owes: read from its
@@ -481,6 +475,8 @@ export const ChatMeta = z
     snoozedUntil: z.number().int().nullable().optional(),
     /** What each snooze was and what happened in it (spec/04 § Snooze), oldest first. */
     snoozeRecords: z.array(SnoozeRecord).optional(),
+    /** What the chat was doing at the last look while snoozed, so a turn finishing is still seen as one after a restart. */
+    snoozeActivity: ChatActivity.optional(),
     /**
      * Marks this chat as a `patch_delegate` subagent (spec/06 § Cross-chat
      * tools — patch_delegate) rather than an ordinary chat. Present only on a
@@ -645,13 +641,26 @@ export function createMetaStore(patchHome: string): MetaStore {
    * `retryMarks` — which user messages were re-sends, kept so a history rebuilt
    * from the provider's transcript could fold them back together. History now
    * comes only from Patch's record, whose entries carry `retryOfSeq` themselves.
+   *
+   * `interrupted` — a turn cut off by a restart left the chat waiting for Continue. A cut-off
+   * turn is now reported as stopped, and a turn's `waitingFor: 'retry'` goes the same way.
    */
-  const RETIRED_META_KEYS = ['accountId', 'retryMarks'] as const;
+  const RETIRED_META_KEYS = ['accountId', 'retryMarks', 'interrupted'] as const;
 
   function dropRetiredKeys(parsed: unknown): unknown {
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
     const rest = { ...(parsed as Record<string, unknown>) };
     for (const key of RETIRED_META_KEYS) delete rest[key];
+    const owed = rest['pendingTurn'];
+    if (
+      owed !== null &&
+      typeof owed === 'object' &&
+      'waitingFor' in owed &&
+      owed.waitingFor === 'retry'
+    ) {
+      const { waitingFor: _retry, ...kept } = owed as Record<string, unknown>;
+      rest['pendingTurn'] = kept;
+    }
     return renameLegacyKeys(rest);
   }
 

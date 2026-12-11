@@ -224,6 +224,46 @@ describe('DeepInfraTtsBackend', () => {
     await expect(drain(s.iterator)).rejects.toThrow(/WAV container/);
   });
 
+  test('Inworld answers a run of WAV files: their samples are handed on, split anywhere', async () => {
+    const a = wav([1, 2, 3]);
+    const c = wav([-4, 5]);
+    const whole = new Uint8Array([...a, ...c]);
+    // The body cut mid-header and mid-data: the samples still come out whole.
+    const parts = [whole.slice(0, 20), whole.slice(20, 50), whole.slice(50)];
+    const b = createDeepInfraTts({
+      model: DEEPINFRA_MODELS['deepinfra-inworld'],
+      apiKey: KEY,
+      logger,
+      fetchImpl: vi.fn().mockResolvedValue(bodyOf(parts)),
+    });
+    const s = await b.synthesize('x', 'Ashley');
+    const pcm = (await drain(s.iterator)).flatMap((ch) => [
+      ...new Int16Array(ch.pcm.slice().buffer),
+    ]);
+    expect(pcm).toEqual([1, 2, 3, -4, 5]);
+  });
+
+  test('Inworld audio at another rate, or cut short, is an error naming it', async () => {
+    const wrongRate = createDeepInfraTts({
+      model: DEEPINFRA_MODELS['deepinfra-inworld'],
+      apiKey: KEY,
+      logger,
+      fetchImpl: vi.fn().mockResolvedValue(bodyOf([wav([1], 16_000)])),
+    });
+    await expect(drain((await wrongRate.synthesize('x', 'Ashley')).iterator)).rejects.toThrow(
+      /not PCM16 mono at 24000 Hz/,
+    );
+    const cut = createDeepInfraTts({
+      model: DEEPINFRA_MODELS['deepinfra-inworld'],
+      apiKey: KEY,
+      logger,
+      fetchImpl: vi.fn().mockResolvedValue(bodyOf([wav([1, 2, 3]).slice(0, 48)])),
+    });
+    await expect(drain((await cut.synthesize('x', 'Ashley')).iterator)).rejects.toThrow(
+      /part-way through a WAV file/,
+    );
+  });
+
   test('a reply is one request per sentence, in order', async () => {
     const fetchImpl = vi.fn().mockImplementation(async (_u: string, init: { body: string }) => {
       const text = (JSON.parse(init.body) as { input: string }).input;

@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { WireEvent } from '@patch/wire';
+import { WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
 import { Outbox } from '../src/outbox.js';
 import { createServerLink, type ServerLink } from '../src/serverLink.js';
 import { toolLogEvent } from '../src/toolLog.js';
@@ -46,7 +46,7 @@ class FakeSocket extends EventEmitter {
 
 const authOk = (extra: Record<string, unknown> = {}) => ({
   type: 'auth.ok',
-  protocol: 4,
+  protocol: 7,
   accountId: 'a',
   surfaceId: 'h1',
   hosts: [],
@@ -201,7 +201,7 @@ describe('server link with an outbox and an inbox', () => {
     sockets[0]!.open();
     expect(sockets[0]!.sent[0]).toMatchObject({
       type: 'hello',
-      protocol: 4,
+      protocol: WIRE_PROTOCOL_VERSION,
       outboxEpoch: outbox.epoch(),
     });
   });

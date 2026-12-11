@@ -1,12 +1,12 @@
 // The live transcript: the host re-transcribes the growing utterance prefix
 // and paints the result into the surface's composer while the user is still
-// speaking. Two things have to hold for that to be worth having rather than a
-// fake — the FINAL is never sacrificed to it, and Whisper's stock answers to
-// near-silence never reach the user's input.
+// speaking. For that to be worth having rather than a fake, the FINAL is never
+// sacrificed to it. (Whisper's stock answers to
+// near-silence are dropped by the model's own no_speech_prob, not here.)
 
 import { describe, test, expect, vi } from 'vitest';
 
-/** A mic frame with real speech energy: 240 ms at a steady level, enough to be sent to STT. */
+/** A mic frame of steady loud audio. */
 const speechFrame = (samples = 3840): Int16Array => new Int16Array(samples).fill(3000);
 import pino from 'pino';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
@@ -182,31 +182,11 @@ describe('the live transcript paints as the user speaks', () => {
   });
 });
 
-describe("Whisper's stock answer to near-silence never reaches the composer", () => {
-  test('a hallucinated partial is dropped, and the next real one still lands', async () => {
-    const audio: AudioEvent[] = [];
-    const answers = ['Thank you.', 'you', 'book the car in for a service'];
-    let i = 0;
-    const session = makeSession({
-      whisper: backendReturning(async () => answers[i++] ?? ''),
-      vad: new OneUtteranceVad(),
-      audio,
-    });
-    session.onSessionStart();
-    await session.onMicFrame(speechFrame(HALF_SECOND));
-    await settle();
-    await session.onMicFrame(speechFrame(ONE_SECOND));
-    await settle();
-    await session.onMicFrame(speechFrame(ONE_SECOND));
-    await settle();
-    expect(partials(audio)).toEqual(['book the car in for a service']);
-  });
-
-  test('the FINAL is not filtered — a note that really is "Thank you." still becomes the turn', async () => {
+describe('the final is never altered by the live transcript', () => {
+  test('a note that really is "Thank you." still becomes the turn', async () => {
     const audio: AudioEvent[] = [];
     const submitted: string[] = [];
     const session = makeSession({
-      // Every pass, partial or final, comes back as the stock phrase.
       whisper: backendReturning(async () => 'Thank you.'),
       vad: new ScriptedVad(['utterance_start', 'utterance_end']),
       audio,
@@ -218,9 +198,6 @@ describe("Whisper's stock answer to near-silence never reaches the composer", ()
     await settle();
     await session.onMicFrame(speechFrame(ONE_SECOND));
     await session.waitForSpeakDone();
-    // Nothing was previewed…
-    expect(partials(audio)).toEqual([]);
-    // …but the user's actual words went through untouched.
     expect(audio.some((e) => e.type === 'audio.transcript_final')).toBe(true);
     expect(submitted).toEqual(['Thank you.']);
   });

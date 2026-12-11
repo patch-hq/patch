@@ -18,7 +18,6 @@
 
 import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
-import type { AutoJobUsageRow } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 
@@ -31,8 +30,6 @@ export interface HostSummary {
   hostName: string | null;
   online: boolean;
   defaultModel?: string;
-  /** What each automatic AI job has used on this host (`host.host.autoJobUsage`). */
-  autoJobUsage?: AutoJobUsageRow[];
 }
 
 /**
@@ -176,7 +173,11 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (folderPath: string, opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path, hostId } = await hostRoute(opts, '/folders/remove', () => '/api/folders/remove');
+        const { t, path, hostId } = await hostRoute(
+          opts,
+          '/folders/remove',
+          () => '/api/folders/remove',
+        );
         emitJson(await t.post<unknown>(path, withHost({ path: folderPath }, hostId)));
       });
     });

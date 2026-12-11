@@ -29,7 +29,6 @@ function report(hostId: string, hostName: string): void {
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-    autoJobUsage: [],
     hostId,
     hostName,
     platform: 'linux',

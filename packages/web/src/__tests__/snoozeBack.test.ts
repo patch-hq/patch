@@ -1,8 +1,7 @@
 // The Back state copy and lookups (spec/04 § Snooze → Back).
 
 import { describe, it, expect } from 'vitest';
-import type { SnoozeRecord } from '@patch/wire';
-import { folderBackPill, outcomeLine, rowBack, snoozeDividerText } from '../lib/snoozeBack.js';
+import { outcomeLine, rowBack, snoozeDividerText, type SnoozeRecord } from '@patch/wire';
 import { groupChats } from '../lib/chatGroups.js';
 import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
@@ -38,21 +37,6 @@ describe('outcomeLine', () => {
   });
   it('says nothing when the chat did nothing', () => {
     expect(outcomeLine({ kind: 'none' })).toBeNull();
-  });
-});
-
-describe('folderBackPill', () => {
-  it('names how long the most recent set was snoozed', () => {
-    const rows = [
-      { snoozeRecords: [rec({ setId: 'old', startedAt: at(14, 7, 0), endedAt: at(14, 7, 45) })] },
-      { snoozeRecords: [rec({ setId: 'new' })] },
-    ];
-    expect(folderBackPill(rows)).toBe('back · snoozed 12h');
-  });
-  it('is absent when nothing is back or it was cleared', () => {
-    expect(folderBackPill([{ snoozeRecords: [] }, { snoozeRecords: undefined }])).toBeNull();
-    expect(folderBackPill([{ snoozeRecords: [rec({ backCleared: true })] }])).toBeNull();
-    expect(folderBackPill([{ snoozeRecords: [rec({ endedAt: null })] }])).toBeNull();
   });
 });
 
@@ -100,18 +84,27 @@ describe('groupChats: snoozed chats stay in their project', () => {
     return { ...useChatStore.getState().chats[id]!, ...over };
   }
 
-  it('leaves snoozed chats and snoozed-only projects out of the project list', () => {
+  it('keeps a project with snoozed chats, listing them apart from its active rows', () => {
     const future = Date.now() + 3_600_000;
     const a = row('a', '/p/work');
     const b = row('b', '/p/work', { snoozedUntil: future });
     const c = row('c', '/p/home', { snoozedUntil: future });
     const g = groupChats([a, b, c]);
-    expect(g.folders.map((f) => f.folder)).toEqual(['/p/work']);
-    expect(g.folders[0]!.rows.map((r) => r.chatId)).toEqual(['a']);
-    // Still in the Snoozed view.
+    const work = g.folders.find((f) => f.folder === '/p/work')!;
+    const home = g.folders.find((f) => f.folder === '/p/home')!;
+    expect(work.rows.map((r) => r.chatId)).toEqual(['a']);
+    expect(work.snoozed.map((r) => r.chatId)).toEqual(['b']);
+    expect([home.rows.length, home.snoozed.map((r) => r.chatId)]).toEqual([0, ['c']]);
     expect(g.snoozed.map((r) => r.chatId).sort()).toEqual(['b', 'c']);
-    // And not offered as a "recent folder" either.
     expect(g.recentFolders.map((f) => f.folder)).not.toContain('/p/home');
+  });
+
+  it('draws a snoozed chat that needs the user in its project, not in Snoozed', () => {
+    const future = Date.now() + 3_600_000;
+    const g = groupChats([row('a', '/p/work', { snoozedUntil: future, snoozeShown: true })]);
+    expect(g.folders[0]!.rows.map((r) => r.chatId)).toEqual(['a']);
+    expect(g.folders[0]!.snoozed).toEqual([]);
+    expect(g.snoozed).toEqual([]);
   });
 });
 
@@ -135,5 +128,25 @@ describe('chat.state carries the records to every surface', () => {
     expect(useChatStore.getState().chats['c1']?.snoozeRecords).toEqual([rec()]);
     apply({ snoozeRecords: [rec({ backCleared: true })] });
     expect(rowBack(useChatStore.getState().chats['c1']!)).toBeNull();
+  });
+  it('carries snoozeShown the same way', () => {
+    useChatStore.getState()._reset();
+    const apply = (extra: object): void =>
+      useChatStore.getState().applyEvent({
+        type: 'chat.state',
+        chatId: 'c1',
+        chatStatus: { state: 'idle', since: 0 },
+        permissionMode: 'auto',
+        lastUpdated: 1,
+        status: 'active',
+        folder: '/p',
+        ...extra,
+      } as never);
+    apply({ snoozeShown: true });
+    expect(useChatStore.getState().chats['c1']?.snoozeShown).toBe(true);
+    apply({});
+    expect(useChatStore.getState().chats['c1']?.snoozeShown).toBe(true);
+    apply({ snoozeShown: false });
+    expect(useChatStore.getState().chats['c1']?.snoozeShown).toBe(false);
   });
 });

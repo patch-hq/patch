@@ -9,6 +9,8 @@ import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { useOpenable } from '../../lib/useOpenable.js';
 import { usePopupPlacement } from '../../lib/popupPlacement.js';
 import { useChatStore } from '../../stores/chatStore.js';
+import { useTasksStore } from '../../stores/tasksStore.js';
+import { useChosenTask } from './useChosenTask.js';
 import { ModelRow } from './ModelRow.js';
 import { ProjectRow } from './ProjectRow.js';
 import type { FolderChoice } from './useFolderChoice.js';
@@ -30,6 +32,7 @@ function ContinuesLink({ chatId }: { chatId: string }): JSX.Element {
 }
 
 interface SetupRowProps {
+  draftId: string;
   folder: FolderChoice;
   model: ModelChoice;
   /** The chat this draft continues, for a draft made by "continue on another provider". */
@@ -42,6 +45,7 @@ interface SetupRowProps {
 
 /** One labelled row per decision, in the order taken: host, project, model, account; a row with nothing to decide is absent. */
 export function SetupRow({
+  draftId,
   folder: f,
   model: m,
   continuedFrom,
@@ -49,6 +53,7 @@ export function SetupRow({
   setOpenPicker,
   onChooseFolder,
 }: SetupRowProps): JSX.Element {
+  const chosenTask = useChosenTask(draftId);
   const folderAnchorRef = useRef<HTMLDivElement | null>(null);
   const modelAnchorRef = useRef<HTMLDivElement | null>(null);
   const modelOpen = openPicker === 'model';
@@ -68,6 +73,25 @@ export function SetupRow({
         </p>
       ) : null}
       <div className="new-chat-setup-grid" data-testid="new-chat-setup-grid">
+        {chosenTask !== undefined ? (
+          <>
+            <span className="new-chat-setup-label">Task</span>
+            <div className="new-chat-setup-row" data-testid="new-chat-task">
+              <span className="folder-quick selected task-chip">
+                {chosenTask.name}
+                <button
+                  type="button"
+                  className="task-chip-x"
+                  data-testid="new-chat-task-clear"
+                  aria-label="Not in a task"
+                  onClick={() => useTasksStore.getState().setDraftTask(draftId, null)}
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+          </>
+        ) : null}
         {continuedFrom !== undefined ? (
           <>
             <span className="new-chat-setup-label">Continues</span>

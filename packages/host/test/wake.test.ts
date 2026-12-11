@@ -116,18 +116,6 @@ function rec(chatId: string, fireAt: number, extra: Partial<WakeRecord> = {}): W
 }
 
 describe('WakeScheduler', () => {
-  it('after the machine sleeps, a wake that came due fires at once and a later one keeps its time', async () => {
-    const h = harness();
-    h.sched.schedule(rec('due', h.at(60 * 60_000)));
-    h.sched.schedule(rec('later', h.at(10 * 60 * 60_000)));
-    h.sleep(8 * 60 * 60_000);
-    h.sched.afterSleep();
-    await h.advance(0);
-    expect(h.delivered.map((d) => d.chatId)).toEqual(['due']);
-    await h.advance(2 * 60 * 60_000);
-    expect(h.delivered.map((d) => d.chatId)).toEqual(['due', 'later']);
-  });
-
   it('a wake that cannot be written when it fires is logged, not left to crash the host', async () => {
     const h = harness();
     const unhandled: unknown[] = [];

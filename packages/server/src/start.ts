@@ -15,6 +15,7 @@ import type { ServerConfig } from './config.js';
 import { RelayService } from './relay-service.js';
 import { firmwareStateFile, startFirmwareWatch } from './voice-firmware-watch.js';
 import { startReleaseMirror } from './release-mirror.js';
+import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
 import { createSelfUpdater } from './self-update.js';
 import { UpdateControl } from './update-control.js';
@@ -140,6 +141,9 @@ export async function startServer(
   const downloadsDir = process.env.PATCH_DOWNLOADS_DIR ?? '/app/downloads';
   const home = process.env.PATCH_SERVER_HOME;
   const running = process.env.PATCH_VERSION;
+  // Release checks go to api.github.com, which allows 60 requests an hour without a token.
+  const noToken = githubTokenProblem();
+  if (noToken && readChannel(config.dataDir) !== 'off') app.log.error(noToken);
   stopMirror = startReleaseMirror({
     repo: RELEASE_REPO,
     channel: () => readChannel(config.dataDir),
@@ -150,6 +154,7 @@ export async function startServer(
       updateControl.onUpdateAllRequested(checkNow);
     },
     log: (msg) => app.log.info(msg),
+    logError: (msg) => app.log.warn(msg),
     ...(home && running
       ? {
           afterCheck: createSelfUpdater({

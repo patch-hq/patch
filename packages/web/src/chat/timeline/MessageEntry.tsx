@@ -38,7 +38,6 @@ import {
 import { CloseIcon } from '../../components/icons.js';
 import { MessageAttachments } from './MessageAttachments.js';
 import { CallMark } from './NoticeLines.js';
-import { TurnFailedStatus } from './TurnStatus.js';
 import {
   HookAdviseNote,
   LONG_MESSAGE_CHAR_THRESHOLD,
@@ -70,7 +69,6 @@ export function MessageEntry({
   onEditQueued,
   onRetryDelivery,
   onRetryTurn,
-  onContinueTurn,
   onEditTurn,
   branchPoint,
   editAnchor,
@@ -98,7 +96,7 @@ export function MessageEntry({
   onRetryDelivery?(localId: string): void;
   onRetryTurn?(entry: ChatEventEntry): void;
   /** Nudge a `turnStopped` chat onward with a fresh turn. */
-  onContinueTurn?(): void;
+  /** Set only on the newest failed turn of an idle chat: the failure then offers Continue and Retry. */
   /** Whether an edit or a side thread here would fork. */
   branchPoint?: { edit: boolean; side: boolean };
   onEditTurn?(seq: number, text: string): void;
@@ -175,7 +173,6 @@ export function MessageEntry({
   const attemptIdx = Math.min(attemptAt ?? attemptCount - 1, attemptCount - 1);
   const setAttemptAt = (idx: number): void =>
     onAttemptAt?.(entry.seq, idx, attempts?.[attemptCount - 1]?.seq ?? entry.seq);
-  const shownAttempt = pagedAttempts?.[attemptIdx];
   // A voice note's bubble renders before any transcript exists, so an empty `transcribing` entry must not be dropped here.
   if (
     text.length === 0 &&
@@ -213,7 +210,7 @@ export function MessageEntry({
   const readKey = `${chatId}:${entry.seq}`;
   return (
     <div
-      className={`msg msg-${entry.role}${entry.streaming ? ' streaming' : ''}${entry.queued ? ' queued' : ''}${entry.queued && queueScope ? ` scope-${queueScope}` : ''}${entry.queued && draft !== null ? ' queued-editing' : ''}${entry.deliveryPending || entry.upload ? ' sending' : ''}${entry.deliveryFailed || entry.turnFailed ? ' delivery-failed' : ''}${entry.transcribing ? ' transcribing' : ''}${entry.voice ? ' voice' : ''}${isLongUserMessage ? ' collapsible' : ''}${collapsed ? ' collapsed' : ''}${editable && draft === null ? ' has-edit' : ''}${editAnchor ? ' msg-edit-anchor' : ''}`}
+      className={`msg msg-${entry.role}${entry.streaming ? ' streaming' : ''}${entry.queued ? ' queued' : ''}${entry.queued && queueScope ? ` scope-${queueScope}` : ''}${entry.queued && draft !== null ? ' queued-editing' : ''}${entry.deliveryPending || entry.upload ? ' sending' : ''}${entry.deliveryFailed || entry.turnFailure ? ' delivery-failed' : ''}${entry.transcribing ? ' transcribing' : ''}${entry.voice ? ' voice' : ''}${isLongUserMessage ? ' collapsible' : ''}${collapsed ? ' collapsed' : ''}${editable && draft === null ? ' has-edit' : ''}${editAnchor ? ' msg-edit-anchor' : ''}`}
       {...(settledTurn
         ? {
             onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => {
@@ -234,7 +231,7 @@ export function MessageEntry({
       data-delivery-pending={entry.deliveryPending ? 'true' : undefined}
       data-waiting={entry.deliveryPending && !entry.queued && !hostOnline ? 'true' : undefined}
       data-delivery-failed={entry.deliveryFailed ? 'true' : undefined}
-      data-turn-failed={entry.turnFailed ? 'true' : undefined}
+      data-turn-failed={entry.turnFailure ? 'true' : undefined}
       data-transcribing={entry.transcribing ? 'true' : undefined}
     >
       {/* Live voice-note placeholder: the bubble is up while the clip is still being transcribed. */}
@@ -380,15 +377,6 @@ export function MessageEntry({
           </button>
         </div>
       ) : null}
-      {/* The failed content of the attempt the pager is parked on. */}
-      {shownAttempt?.error !== undefined ? (
-        <div className="attempt-error" role="status" data-testid="attempt-error">
-          <span className="attempt-error-body">{shownAttempt.error}</span>
-          {shownAttempt.errorCode !== undefined ? (
-            <code className="turn-error-code">{shownAttempt.errorCode}</code>
-          ) : null}
-        </div>
-      ) : null}
       {/* A turn sent from this browser draws its files from the local copies — they are on screen before any upload lands. */}
       {entry.localAttachments && entry.localAttachments.length > 0 ? (
         <MessageAttachments
@@ -495,9 +483,6 @@ export function MessageEntry({
             </button>
           ) : null}
         </div>
-      ) : entry.turnFailed ? (
-        // This turn WAS delivered and ran, then failed generically partway through.
-        <TurnFailedStatus entry={entry} onRetryTurn={onRetryTurn} onContinueTurn={onContinueTurn} />
       ) : entry.deliveryPending && !entry.queued ? (
         <div
           className="delivery-status pending"

@@ -36,7 +36,6 @@ export const AT_REST: HostFacts = {
   pending: 0,
   owed: null,
   retrying: null,
-  interrupted: false,
   declaredQuestion: false,
   toolSince: null,
   failed: null,
@@ -227,13 +226,6 @@ function stateOf(
   if (facts.heldExpired !== null) {
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
   }
-  if (host.retrying) {
-    return {
-      state: 'running',
-      reason: 'retrying',
-      ...(host.retrying.retryAt !== undefined ? { retryAt: host.retrying.retryAt } : {}),
-    };
-  }
   if (owed || host.pending > 0) return { state: 'running' };
   if (host.owed) {
     const accountId = host.owed.accountId ?? host.accountId ?? undefined;
@@ -243,7 +235,6 @@ function stateOf(
       limit,
     };
   }
-  if (host.interrupted) return { state: 'interrupted' };
   if (host.declaredQuestion) return { state: 'waiting_for_user', reason: 'question' };
   if (host.failed) {
     const err = host.failed;
@@ -316,7 +307,6 @@ const ALLOWED: Record<ChatStatusState, readonly ChatStatusState[]> = {
     'paused',
     'waiting_for_sign_in',
     'failed',
-    'interrupted',
     'host_restarting',
     'host_offline',
   ],
@@ -327,7 +317,6 @@ const ALLOWED: Record<ChatStatusState, readonly ChatStatusState[]> = {
   queued_offline: [
     'running',
     'idle',
-    'interrupted',
     'failed',
     'waiting_for_user',
     'paused',
@@ -341,7 +330,6 @@ const ALLOWED: Record<ChatStatusState, readonly ChatStatusState[]> = {
     'host_offline',
     'running',
     'waiting_for_user',
-    'interrupted',
     'idle',
     'paused',
     'waiting_for_sign_in',
@@ -351,14 +339,12 @@ const ALLOWED: Record<ChatStatusState, readonly ChatStatusState[]> = {
   host_offline: [
     'running',
     'waiting_for_user',
-    'interrupted',
     'idle',
     'paused',
     'waiting_for_sign_in',
     'failed',
     'queued_offline',
   ],
-  interrupted: ['running', 'queued_offline', 'host_restarting', 'host_offline'],
   // The account a paused or stopped chat ran on can change state under it:
   // signed out, out of credit, signed in again, credit back.
   paused: ['running', 'idle', 'waiting_for_sign_in', 'failed', 'host_restarting', 'host_offline'],

@@ -136,6 +136,10 @@ function table(d: SharedSettingsDeps): Entry[] {
     },
     { take: ['voiceGuestPrompt'], log: ['voice guest prompt changed'] },
     {
+      take: ['sttNoSpeechThreshold'],
+      log: ['speech no-speech threshold changed', 'sttNoSpeechThreshold'],
+    },
+    {
       take: ['voiceMatchThreshold'],
       log: ['voice match threshold changed', 'voiceMatchThreshold'],
     },

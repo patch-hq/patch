@@ -177,8 +177,8 @@ describe('resuming turns a host restart interrupted', () => {
   });
 
   // A restart must not reprompt a conversation that had already finished. A turn the
-  // log holds open with nothing owing it is cut off, and the chat reads Interrupted.
-  it('a turn nothing owes any more but the log never ended reads Interrupted, and is not resent', async () => {
+  // log holds open with nothing owing it is reported stopped.
+  it('a turn nothing owes any more but the log never ended is reported stopped, and is not resent', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const { daemon, metaStore } = hostOver(home, g.backend);
@@ -200,7 +200,8 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true, turns: [] });
+    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
+    expect(lastFacts(second.events, chatId)).toMatchObject({ turns: [] });
   });
 
   // The fault: the host dies after a turn's end is in the log and before the record that
@@ -246,8 +247,7 @@ describe('resuming turns a host restart interrupted', () => {
 
       expect(g2.prompts).toEqual([]);
       expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
-      expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
-      expect(lastFacts(second.events, chatId)?.interrupted).not.toBe(true);
+      expect(second.metaStore.read(chatId)?.lastError).toBeUndefined();
       const replayed = readBack(second.daemon, chatId, { fromSeq: 0 });
       expect(
         replayed.filter((e) => e.type === 'chat.message' && /interrupted/i.test(String(e.content))),
@@ -370,16 +370,16 @@ describe('resuming turns a host restart interrupted', () => {
     release();
     await tick();
 
-    expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
+    expect(second.metaStore.read(chatId)?.lastError).toBeUndefined();
     const ends = transcriptFor(second.events, chatId).filter((e) =>
       /interrupted/i.test(entryText(e)),
     );
     expect(ends).toEqual([]);
   });
 
-  // The turn a restart cut off is not owed any more: it is recorded as
-  // interrupted, and stays so across further restarts until it is continued.
-  it('records a cut-off turn as interrupted, not owed, and keeps it so across restarts', async () => {
+  // The turn a restart cut off is not owed any more: it is reported stopped once, and a
+  // further restart finds nothing to report.
+  it('reports a cut-off turn as stopped once, not owed, across restarts', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
@@ -396,25 +396,22 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
     expect(g2.prompts).toEqual([]);
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
-    expect(second.metaStore.read(chatId)?.interrupted).toBe(true);
+    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
+    expect(second.daemon.chatState.get(chatId)?.activity).toBe('errored');
 
-    // Killed again before anyone pressed Continue: still interrupted.
     const g3 = gatedBackend();
     const third = hostOver(home, g3.backend);
     third.daemon.startup.hydrate();
     await tick();
     expect(g3.prompts).toEqual([]);
-    expect(lastFacts(third.events, chatId)).toMatchObject({ interrupted: true });
-    // The line in the chat is said once, not once per restart.
-    const lines = (h: typeof second): number =>
+    const stops = (h: typeof second): number =>
       h.events.filter(
         (e) =>
-          e.type === 'chat.message' &&
-          e.role === 'system' &&
-          e.content === 'Turn interrupted by restart',
+          e.type === 'chat.error' &&
+          (e as { error: { code: string } }).error.code === 'turn_stopped',
       ).length;
-    expect(lines(second)).toBe(1);
-    expect(lines(third)).toBe(0);
+    expect(stops(second)).toBe(1);
+    expect(stops(third)).toBe(0);
   });
 
   // A turn parked for a stated rate limit closes its failed attempt with
@@ -471,7 +468,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(pendingOf(second.metaStore, chatId)).toEqual([
       expect.objectContaining({ message: 'go', waitingFor: 'credit' }),
     ]);
-    expect(second.daemon.parks.releaseAll()).toBe(1);
+    expect(second.daemon.parks.resumeNow(chatId)).toBe(true);
     await tick();
     expect(g2.prompts).toEqual(['go']);
     await g2.drain();
@@ -519,48 +516,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
-  // A transient SDK failure parks the turn for a 10s/30s/90s retry. A reboot
-  // that lands inside that window used to leave the chat errored for good
-  // ("expired transient retry left failed") — the turn was still owed, so the
-  // next host must run it. It never ran to completion, so it goes back
-  // verbatim rather than with the "you were cut off" framing.
-  it('re-sends a turn that was waiting out a transient retry when the host went down', async () => {
-    const { home, folder } = setup();
-    const metaStore = createMetaStore(home);
-    const flaky: SdkBackend = {
-      run: async function* (): AsyncGenerator<never> {
-        throw new Error('socket hang up');
-      },
-    };
-    const first = new Daemon({
-      hostId: 'd1',
-      metaStore,
-      sdkBackend: flaky,
-      accountService: fakeAccountService({
-        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      }),
-      emit: () => {},
-      logger: silent,
-      now: () => 1_700_000_000_000,
-      generateChatId: () => 'chat-1',
-    });
-    const chatId = await first.spawner.spawn({ folder });
-    await first.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
-    expect(pendingOf(metaStore, chatId)).toEqual([
-      expect.objectContaining({ message: 'go', waitingFor: 'retry' }),
-    ]);
-    first.shutdown();
-
-    const g2 = gatedBackend();
-    const second = hostOver(home, g2.backend);
-    second.daemon.startup.hydrate();
-    await tick();
-
-    expect(g2.prompts).toEqual(['go']);
-    await g2.drain();
-  });
-
-  it('hydrate does not re-send the cut-off turn: it is interrupted, and what waited behind it stays with the server', async () => {
+  it('hydrate does not re-send the cut-off turn, and what waited behind it stays with the server', async () => {
     const g1 = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
@@ -585,9 +541,8 @@ describe('resuming turns a host restart interrupted', () => {
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
-  // spec/12 § Continue — Interrupted is reported to the server as a host fact on
-  // `chat.state`, and Continue is an ordinary visible message.
-  it('shows an interrupted turn as such, and Continue sends one visible message', async () => {
+  // spec/12 § Continue — a cut-off turn is reported stopped, and Continue is an ordinary visible message.
+  it('reports a cut-off turn stopped, and Continue sends one visible message', async () => {
     const g1 = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
@@ -601,8 +556,7 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    const factsOf = () => lastFacts(second.events, chatId);
-    expect(factsOf()).toMatchObject({ interrupted: true });
+    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
     expect(
       second.events.filter((e) => e.type === 'chat.message' && e.role === 'user'),
     ).toHaveLength(0);
@@ -622,31 +576,11 @@ describe('resuming turns a host restart interrupted', () => {
     expect(sent[0]!.retryOfSeq).toBeUndefined();
     // The Continue started a real turn: the server reads the chat as running.
     expect(asServerSees(second.events).at(-1)).toMatchObject({ activity: 'running' });
-    expect(factsOf()).toMatchObject({ interrupted: false });
-    expect(second.metaStore.read(chatId)?.interrupted).toBeUndefined();
+    expect(second.daemon.chatState.get(chatId)?.lastError).toBeNull();
 
     // A second Continue (another surface pressed it too) does nothing.
     expect(await second.daemon.continueChat(chatId)).toBe(false);
     await g2.drain();
-    expect(g2.prompts).toEqual([CONTINUE_TEXT]);
-  });
-
-  // spec/12 § Continue — a background child has no one watching it, so a restart
-  // that cut it off continues it rather than leaving it idle and silent.
-  it('continues a background child a restart cut off, and leaves an ordinary chat waiting', async () => {
-    const g1 = gatedBackend();
-    const { home, folder } = setup();
-    const first = hostOver(home, g1.backend);
-    const parentId = await chatWithHistory(first.daemon, folder, g1);
-    await first.daemon.delegates.create({ parentChatId: parentId, prompt: 'do it' });
-    await tick();
-
-    const g2 = gatedBackend();
-    const second = hostOver(home, g2.backend);
-    second.daemon.startup.hydrate();
-    await tick(50);
-
-    // The child is continued; the (idle) parent had nothing running.
     expect(g2.prompts).toEqual([CONTINUE_TEXT]);
   });
 
@@ -682,7 +616,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
-  it('shows a chat cut off with no owed turn as interrupted, not idle (done)', async () => {
+  it('reports a chat cut off with no owed turn as stopped, not idle', async () => {
     const g1 = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
@@ -700,8 +634,7 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true });
-    expect(second.metaStore.read(chatId)?.lastError ?? null).toBeNull();
+    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
   });
 
   it('a chat that was idle at the restart is not given a turn it never had', async () => {
@@ -727,7 +660,7 @@ describe('resuming turns a host restart interrupted', () => {
 // common wait (up to the 1h approval timeout, or unbounded for a question with
 // expiry turned off) than a turn merely mid-tool-execution.
 describe('a turn cut off while awaiting a permission/question decision', () => {
-  it('is interrupted like any other cut-off turn, adds nothing hidden, and clears the persisted record', async () => {
+  it('is reported stopped like any other cut-off turn, adds nothing hidden, and clears the persisted record', async () => {
     const { home, folder } = setup();
     const metaStore = createMetaStore(home);
     const events: WireEvent[] = [];
@@ -761,7 +694,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
     // hidden text: the user continues, and the agent is told in a visible
     // message like any other.
     expect(g2.prompts).toEqual([]);
-    expect(lastFacts(second.events, chatId)).toMatchObject({ interrupted: true });
+    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
     // The answer died with the process; a stale record would only mislead a later restart.
     expect(existsSync(decisionsFile)).toBe(false);
     // The server holds a request open until its host resolves it, so the
@@ -909,7 +842,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       await r2.drain();
     });
 
-    it('repeated reboot: the chat stays interrupted, and Continue carries the full history', async () => {
+    it('repeated reboot: the chat stays stopped, and Continue carries the full history', async () => {
       const r1 = recordingBackend(null);
       const { home, folder } = setup();
       const first = hostWith(home, r1.backend);
@@ -923,7 +856,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       await tick();
       expect(r2.runs).toEqual([]);
 
-      // Reboot 2: still interrupted; Continue now.
+      // Reboot 2: still stopped; Continue now.
       const r3 = recordingBackend('sess-3');
       const third = hostWith(home, r3.backend);
       third.daemon.startup.hydrate();
@@ -1009,7 +942,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
 });
 
 describe('a restart says so in the chat', () => {
-  it('records a system line when a turn is found interrupted', async () => {
+  it('reports a turn the restart cut off as stopped, once', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
@@ -1021,16 +954,14 @@ describe('a restart says so in the chat', () => {
     second.daemon.startup.hydrate();
     await tick(50);
 
-    const lines = second.events.filter(
+    const stops = second.events.filter(
       (e) =>
-        e.type === 'chat.message' &&
-        e.role === 'system' &&
-        e.content === 'Turn interrupted by restart',
+        e.type === 'chat.error' && (e as { error: { code: string } }).error.code === 'turn_stopped',
     );
-    expect(lines).toHaveLength(1);
+    expect(stops).toHaveLength(1);
   });
 
-  it('says the turn was interrupted once, and the Continue message follows it as its own message', async () => {
+  it('records Continue after the stop as its own message', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
@@ -1045,11 +976,10 @@ describe('a restart says so in the chat', () => {
     await tick(50);
 
     const replayed = readBack(second.daemon, chatId, { fromSeq: 0 });
-    const order = replayed
-      .filter((e) => e.type === 'chat.message')
-      .map((e) => `${(e as { role: string }).role}:${(e as { content: string }).content}`);
-    const marker = order.indexOf('system:Turn interrupted by restart');
-    expect(marker).toBeGreaterThan(-1);
-    expect(order[marker + 1]).toBe(`user:${CONTINUE_TEXT}`);
+    const users = replayed
+      .filter((e) => e.type === 'chat.message' && (e as { role: string }).role === 'user')
+      .map((e) => (e as { content: string }).content);
+    expect(users.at(-1)).toBe(CONTINUE_TEXT);
+    expect(users.filter((c) => c === 'running')).toHaveLength(1);
   });
 });

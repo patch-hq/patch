@@ -5,6 +5,7 @@
 
 import {
   CHAT_SEARCH_MIN_QUERY,
+  inSnoozedSection,
   parseSearchQuery,
   SPECIAL_THREAD_IDS,
   type ChatSearchHit,
@@ -13,7 +14,7 @@ import {
   type ChatSearchSection,
 } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
-import { isHidden, isSnoozed } from '../stores/types.js';
+import { isHidden } from '../stores/types.js';
 
 /** The trimmed query, or null when it is too short to send. */
 export function searchableQuery(raw: string): string | null {
@@ -85,7 +86,7 @@ function sectionOf(row: ChatRow): ChatSearchSection {
   if (row.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
   if (row.status === 'archived') return 'archived';
   if (isHidden(row)) return 'hidden';
-  if (isSnoozed(row)) return 'snoozed';
+  if (inSnoozedSection(row)) return 'snoozed';
   if (row.pinned) return 'pinned';
   return 'folders';
 }

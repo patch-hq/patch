@@ -63,7 +63,7 @@ test.describe('back controls return to where the user was', () => {
     await expect(banner).toBeVisible();
 
     await banner.getByRole('link', { name: 'Usage' }).click();
-    await expect(page.getByTestId('settings-usage')).toBeVisible();
+    await expect(page.getByTestId('settings-providers')).toBeVisible();
     await expect(page.getByTestId('out-of-usage-banner')).toHaveCount(0);
 
     await page.getByTestId('nav-back').click();
@@ -71,7 +71,7 @@ test.describe('back controls return to where the user was', () => {
     await expect(page.getByTestId('settings-route')).toHaveCount(0);
     await expect(page.getByTestId('out-of-usage-banner')).toBeVisible();
     await page.getByTestId('nav-forward').click();
-    await expect(page.getByTestId('settings-usage')).toBeVisible();
+    await expect(page.getByTestId('settings-providers')).toBeVisible();
   });
 
   test.describe('on a phone', () => {
@@ -79,10 +79,10 @@ test.describe('back controls return to where the user was', () => {
 
     test('a settings page loaded directly goes back to the settings list', async ({ page }) => {
       await stubSettingsApi(page);
-      await page.goto('/app/dev-harness.html?route=/settings/usage');
-      await expect(page.getByTestId('settings-usage')).toBeVisible();
+      await page.goto('/app/dev-harness.html?route=/settings/providers');
+      await expect(page.getByTestId('settings-providers')).toBeVisible();
 
-      await page.getByTestId('settings-usage').getByTestId('settings-back').tap();
+      await page.getByTestId('settings-providers').getByTestId('settings-back').tap();
 
       await expect(page.getByTestId('settings-route')).toHaveAttribute('data-page', 'index');
       await expect(page.getByTestId('settings-nav')).toBeVisible();

@@ -1,0 +1,82 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings: what goes where</title>
+<style>
+:root{--bg:#f1efe9;--card:#fbfaf6;--line:#e3ddd0;--ink:#25231f;--sub:#76716a;--green:#46802f;--greenbg:#e6eedc;--amber:#9a5a12;--amberbg:#f6ead9;--red:#a64a3a;--redbg:#f5e3df}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,"Figtree",system-ui,sans-serif;padding:32px}
+h1{font:400 28px/1.2 Georgia,"Fraunces",serif;margin:0 0 24px}
+.group{margin-bottom:28px}
+.glabel{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--sub);margin:0 0 10px}
+.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.page{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.page h2{font:500 17px/1.3 Georgia,serif;margin:0 0 10px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.page ul{margin:0;padding:0;list-style:none}
+.page li{padding:7px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
+.page li:first-child{border-top:0}
+.chip{font-size:12px;padding:1px 8px;border-radius:99px;align-self:center;max-width:55%;text-align:center}
+.new{background:var(--greenbg);color:var(--green)}
+.moved{background:var(--amberbg);color:var(--amber)}
+.gone{background:var(--redbg);color:var(--red)}
+.same{color:var(--sub);font-size:13px;font-family:inherit}
+.removed li{color:var(--sub)}
+</style></head><body>
+<h1>Settings: what goes where</h1>
+
+<div class="group"><p class="glabel">Setup</p><div class="pages">
+<div class="page"><h2>Providers <span class="chip moved">was AI accounts</span></h2><ul>
+<li>Claude: accounts, allowance, pick-by</li>
+<li>ChatGPT: accounts, allowance, pick-by</li>
+<li>Gemini: accounts, allowance, pick-by <span class="chip new">same card as the rest</span></li>
+<li>Your own models (Ollama, LM Studio…) <span class="chip moved">from Connected services</span></li>
+<li>Background jobs: one table</li>
+<li>Top 10 chats by usage</li>
+</ul></div>
+<div class="page"><h2>Hosts</h2><ul>
+<li>Host list, details open inside the row</li>
+<li>Mac only: start when the Mac starts, keep awake <span class="chip moved">into the Mac's row</span></li>
+<li>Warning only when a host can't run something</li>
+<li>Menu: move chats to another host, remove</li>
+</ul></div>
+<div class="page"><h2>Connected services</h2><ul>
+<li>Voice and speech keys</li>
+</ul></div>
+<div class="page"><h2>Linked devices</h2><ul>
+<li>Active devices</li>
+<li>Not seen lately, folded away <span class="chip new">new</span></li>
+</ul></div>
+<div class="page"><h2>Notifications <span class="same">unchanged</span></h2><ul>
+<li>As now</li>
+</ul></div>
+</div></div>
+
+<div class="group"><p class="glabel">Agents · Voice <span class="same">unchanged</span></p></div>
+
+<div class="group"><p class="glabel">Advanced</p><div class="pages">
+<div class="page"><h2>Provider settings <span class="chip new">new page</span></h2><ul>
+<li>Claude: session cleanup, settings.json <span class="chip moved">from each host + Connected services</span></li>
+<li>ChatGPT: prompt history <span class="chip moved">from Connected services</span></li>
+<li>Gemini: session cleanup <span class="chip moved">from Connected services</span></li>
+</ul></div>
+<div class="page"><h2>Tools, Hooks, Computer use, Agent identity, Activity log <span class="same">unchanged</span></h2><ul><li>As now</li></ul></div>
+</div></div>
+
+<div class="group"><p class="glabel">App</p><div class="pages">
+<div class="page"><h2>Experimental features</h2><ul>
+<li>Existing switches</li>
+<li>Screens and TV <span class="chip moved">from Linked devices</span></li>
+</ul></div>
+<div class="page"><h2>Shortcuts, Updates, Bug reports, Account <span class="same">unchanged</span></h2><ul><li>As now</li></ul></div>
+</div></div>
+
+<div class="group"><p class="glabel">Removed</p><div class="pages">
+<div class="page removed"><h2>Gone</h2><ul>
+<li>Claude Code install and Reinstall rows <span class="chip gone">a host warning if install fails</span></li>
+<li>Sign out <span class="chip gone">Remove does it</span></li>
+<li>Signed-in lines on each host </li>
+<li>Stop until reopened </li>
+<li>Allowance graph <span class="chip gone">bars on each card</span></li>
+<li>"In all" usage line <span class="chip gone">duplicate</span></li>
+<li>Secrets <span class="chip gone">feature removed</span></li>
+</ul></div>
+</div></div>
+</body></html>

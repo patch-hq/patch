@@ -24,18 +24,6 @@ export const SCOPE_LABEL: Record<UsageScope, string> = {
   overage: 'Extra usage',
 };
 
-export const SCOPE_ORDER: UsageScope[] = ['session', 'week', 'overage'];
-/** Where the Claude extra-usage add-on is turned on and managed. */
-export const EXTRA_USAGE_URL = 'https://claude.ai/settings/usage';
-
-/** Anthropic's reason code for an account that never bought the add-on. */
-export const OVERAGE_DISABLED_REASON = 'org_level_disabled_until';
-/** Anthropic's reason code when organisation policy prevents the add-on. */
-export const OVERAGE_ORG_DISABLED_REASON = 'org_level_disabled';
-
-/** Extra usage being off, in the one sentence patch uses for it everywhere. */
-export const EXTRA_USAGE_OFF_TEXT = 'extra usage is not enabled — nothing has been overspent';
-
 /** `100%`, or `—` when Anthropic reported a status but no figure. */
 export function formatUtilization(win: RateLimitWindow | undefined): string {
   if (!win || win.utilization === undefined) return '—';
@@ -52,12 +40,6 @@ export function formatReset(at: number, now: number = Date.now()): string {
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   if (new Date(now).toDateString() === d.toDateString()) return time;
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${time}`;
-}
-
-/** A turn's move to another account, with when the spent one comes back. */
-export function accountSwitchLine(sw: { from: string; to: string; until?: number }): string {
-  const back = sw.until !== undefined ? ` until ${formatReset(sw.until)}` : ' of credit';
-  return `Switched from ${sw.from} to ${sw.to} — ${sw.from} is out${back}`;
 }
 
 /** How long until an instant, coarsely — `in 28 min`, `in 3 h`, `now`. */
@@ -80,27 +62,6 @@ export function formatReadAt(at: number | undefined, now: number = Date.now()): 
   const h = Math.floor(min / 60);
   if (h < 24) return `read ${h} h ago`;
   return `read ${Math.floor(h / 24)} d ago`;
-}
-
-/** Anthropic's reason code in words; an unrecognised code is shown raw. */
-export function describeDisabledReason(reason: string): string {
-  if (reason === OVERAGE_DISABLED_REASON) return EXTRA_USAGE_OFF_TEXT;
-  if (reason === OVERAGE_ORG_DISABLED_REASON) return 'disabled by organisation';
-  return reason;
-}
-
-/**
- * A stored turn failure, for a person: drops the host's "This turn failed: "
- * replay prefix and restates a usage limit's UTC ISO reset in the device's own
- * zone (same rule as the web surface).
- */
-export function presentFailure(content: string, now: number = Date.now()): string {
-  const body = content.replace(/^This turn failed:\s*/, '');
-  if (!body.startsWith('Usage limit reached')) return body;
-  return body.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, (iso) => {
-    const at = Date.parse(iso);
-    return Number.isNaN(at) ? iso : formatReset(at, now);
-  });
 }
 
 /**

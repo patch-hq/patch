@@ -21,17 +21,9 @@ import {
 } from './durableTurn.js';
 import type { DurableTurnConfig } from './durableTurn.js';
 import type { ChatMeta, MetaStore } from './meta.js';
-import { runnerAcknowledged } from './providerAck.js';
 import { clearAllPendingDecisions, readPendingDecisions } from './pendingDecisions.js';
 
 export type PendingTurn = NonNullable<ChatMeta['pendingTurn']>;
-
-export interface OwedTurnPlace {
-  /** The chat's log holds the turn open: the restart really cut it off. */
-  cutOff: boolean;
-  /** The provider's records show it took the owed message (`providerAck.ts`). */
-  taken: boolean;
-}
 
 export interface RestartResumeHost {
   readonly logger: Pick<Logger, 'info' | 'warn' | 'error'>;
@@ -45,16 +37,9 @@ export interface RestartResumeHost {
   /** The turn's runner survived: send it on verbatim; the turn reattaches by its id. */
   reattachOwedTurn(chatId: string, turn: PendingTurn, localId: string): void;
   /** The turn is owed and was not reattached (its runner is gone, or it never had one). */
-  owedTurnNotReattached(
-    chatId: string,
-    turn: PendingTurn,
-    localId: string,
-    at: OwedTurnPlace,
-  ): void;
+  owedTurnNotReattached(chatId: string, turn: PendingTurn, localId: string): void;
   /** This host is already running (or about to run) a turn for the chat. */
   turnUnderway(chatId: string): boolean;
-  /** The chat's log holds a turn the previous process never ended. */
-  hasOpenTurn(chatId: string): boolean;
   /** The log's turn end shows the turn sent under this id finished: the one authority on it. */
   turnFinished(chatId: string, localId: string): boolean;
   /** The log holds an end for the turn sent under this id, however it ended. */
@@ -173,7 +158,7 @@ function resumeChat(
   reattached: Set<string>,
 ): void {
   // The host owes a chat at most one turn: the one that was running, or parked, or accepted
-  // and not yet started. A turn the log holds open that nothing owes is closed as Interrupted
+  // and not yet started. A turn the log holds open that nothing owes is reported stopped
   // by the caller.
   const finished = dropFinished(host, m, unclaimed);
   const turn = m.pendingTurn;
@@ -226,7 +211,7 @@ function resumeChat(
   // The turn may still be running under its runner. Then it is carried on, not
   // cut off, and the one id on its owed record and its directory says so.
   let reattach = false;
-  if (host.durableTurns && turn.localId !== undefined && turn.waitingFor !== 'retry') {
+  if (host.durableTurns && turn.localId !== undefined) {
     try {
       const survivor = survivingTurn(host.durableTurns, m.chatId, turn.localId);
       if (survivor) {
@@ -254,9 +239,8 @@ function resumeChat(
   }
 
   // A reattached turn is still owed under the same record, so the record is left
-  // exactly as it is. Otherwise the marker is cleared BEFORE re-sending: the
-  // resumed turn re-persists itself as it starts, so a second interruption is
-  // still caught, while a turn that takes the host down is not retried forever.
+  // exactly as it is. Otherwise the marker is cleared first, so a turn that takes the host down
+  // is not carried on forever.
   if (!reattach) clearOwed(host, m.chatId);
   host.logger.info({ chatId: m.chatId }, 'resume: carrying on the turn the previous host owed');
 
@@ -277,14 +261,5 @@ function resumeChat(
 
   const localId = turn.localId ?? randomUUID();
   if (reattach) host.reattachOwedTurn(m.chatId, turn, localId);
-  else
-    host.owedTurnNotReattached(m.chatId, turn, localId, {
-      cutOff: turn.waitingFor !== 'retry' && host.hasOpenTurn(m.chatId),
-      // A wait kept the fact from when its turn stopped; a turn the restart cut is read from its directory.
-      taken:
-        turn.taken === true ||
-        (turn.waitingFor === undefined &&
-          host.durableTurns !== undefined &&
-          runnerAcknowledged(host.durableTurns, m.chatId, turn.localId, host.logger)),
-    });
+  else host.owedTurnNotReattached(m.chatId, turn, localId);
 }

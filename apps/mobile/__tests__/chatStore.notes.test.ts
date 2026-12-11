@@ -24,12 +24,13 @@ describe('chat.note on the phone', () => {
     applyEvent(note);
     const list = useChatStore.getState().timelines['c1'] ?? [];
     expect(list.map((e) => [e.kind, e.seq])).toEqual([
-      ['note', 1],
+      ['line', 1],
       ['message', 2],
     ]);
-    expect(list[0]).toMatchObject({
-      noteLabel: 'Hook advice',
-      content: 'The tone check said a little terse.',
+    expect(list[0]?.line).toEqual({
+      type: 'note',
+      label: 'Hook advice',
+      text: 'The tone check said a little terse.',
     });
     expect(list[1]).not.toHaveProperty('systemContext');
     expect(useChatStore.getState().chats['c1']?.lastSeq).toBe(2);

@@ -243,11 +243,8 @@ describe('AccountUsageTracker', () => {
     expect(tracker.get('a')!.reading.blocked).toBe(false);
   });
 
-  // A probe seeing an account come back is one of only three events that can
-  // restart work parked for credit (`creditResume.ts`) — and the only one that
-  // covers an account sidelined by a limit that named no reset, which arms no
-  // timer at all. Before this the reading moved a number on a settings screen
-  // and nothing else.
+  // A probe seeing an account come back is told to the chats stopped for credit,
+  // including one sidelined by a limit that named no reset, which arms no timer.
   it('hands every probed reading to the host, blocked or not', async () => {
     const { tracker, readings } = make({ probe: async () => ok() });
     await tracker.refresh('a', true);

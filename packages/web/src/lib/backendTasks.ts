@@ -25,7 +25,7 @@ export function syncBackendTasks(hosts: Record<string, HostPresence>): void {
           startAppTask({
             id,
             label: `Installing ${b.label} on ${hostLabel(host)}`,
-            href: '/settings/providers',
+            href: '/settings/hosts',
             doneMessage: `${b.label} is installed`,
           });
         }

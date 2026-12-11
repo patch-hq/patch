@@ -218,7 +218,7 @@ function DictationGroup(): JSX.Element {
   const loaded = usePreferencesStore((s) => s.loaded);
   return (
     <Group label="When to send" testid="settings-voice-dictation">
-      <Row title="Detect when I've finished" testid="dictation-turn-detection">
+      <Row title="Dictation: detect when I've finished" testid="dictation-turn-detection">
         <Toggle
           checked={detect}
           disabled={!loaded}

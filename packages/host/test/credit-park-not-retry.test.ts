@@ -20,7 +20,7 @@
 //
 // So: four behaviours, each of which on its own would have ended the loop.
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,20 +30,18 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { asServerSees, lastOwed } from './serverView.js';
+import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
-// Midday, so the 9pm reset the refusal states is still ahead — a weekly limit
-// whose stated hour has already passed names no day and is deliberately unread
-// (see `parseLimitResetsAt`).
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
 
-/** The refusal as the Mac logged it — reset stated in the holder's own zone. */
-const LONDON_SPEND_LIMIT =
+/** The refusal as the Mac logged it, with the reset the provider states as a field. */
+const STATED_SPEND_LIMIT =
   "Claude Code returned an error result: You've hit your monthly spend limit · " +
   'raise it at claude.ai/settings/usage?from=cc_cli_limit_message · ' +
   'your weekly limit resets 9pm (Europe/London)';
+const STATED_RESET = Date.UTC(2023, 10, 14, 21, 0, 0);
 
 /** The same refusal with no reset stated at all — nothing to arm a timer for. */
 const NO_RESET_SPEND_LIMIT =
@@ -53,12 +51,14 @@ const NO_RESET_SPEND_LIMIT =
 /** What the 49th re-run actually died of: a killed `claude`, saying nothing. */
 const PROCESS_KILLED = 'Claude Code process exited with code 143';
 
-function alwaysFailing(message: string, runs: { n: number }): SdkBackend {
+function alwaysFailing(message: string, runs: { n: number }, resetsAt?: number): SdkBackend {
   return {
     run: (): AsyncGenerator<SdkEnvelope> => {
       runs.n += 1;
       async function* gen(): AsyncGenerator<SdkEnvelope> {
-        throw message === PROCESS_KILLED ? new Error(message) : limitError(message);
+        throw message === PROCESS_KILLED
+          ? new Error(message)
+          : limitError(message, resetsAt !== undefined ? { resetsAt } : {});
         yield { type: 'result', raw: {} };
       }
       return gen();
@@ -66,7 +66,12 @@ function alwaysFailing(message: string, runs: { n: number }): SdkBackend {
   };
 }
 
-function setup(opts: { failWith: string; hostOutOfCredit?: boolean; autoResume?: boolean }) {
+function setup(opts: {
+  failWith: string;
+  resetsAt?: number;
+  hostOutOfCredit?: boolean;
+  autoResume?: boolean;
+}) {
   const home = mkdtempSync(join(tmpdir(), 'patch-credit-park-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-credit-park-f-')));
   const metaStore = createMetaStore(home);
@@ -75,7 +80,7 @@ function setup(opts: { failWith: string; hostOutOfCredit?: boolean; autoResume?:
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: alwaysFailing(opts.failWith, runs),
+    sdkBackend: alwaysFailing(opts.failWith, runs, opts.resetsAt),
     accountService: fakeAccountService({
       resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       nextAfterExhausted: () => undefined,
@@ -96,13 +101,6 @@ function setup(opts: { failWith: string; hostOutOfCredit?: boolean; autoResume?:
   // nothing about the loop.
   daemon.parks.setLimitBehaviour((opts.autoResume ?? true) ? 'other_account' : 'switch_provider');
   return { daemon, events, folder, metaStore, runs };
-}
-
-/** The last `chat.state` frame, which is what every surface renders from. */
-function lastState(events: WireEvent[]): Extract<WireEvent, { type: 'chat.state' }> | undefined {
-  return asServerSees(events)
-    .filter((e): e is Extract<WireEvent, { type: 'chat.state' }> => e.type === 'chat.state')
-    .at(-1);
 }
 
 describe('out of credit with NO stated reset: park, do not guess a minute', () => {
@@ -129,10 +127,8 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
 
     // Not retrying must not mean dropping it. The turn is on disk...
     expect(metaStore.read(chatId)?.pendingTurn?.message).toBe('go');
-    // ...and the credit-return path finds it. This is `resumeParked` in
-    // `creditResume.ts`, the thing a key being added or a usage reading calls.
-    // Out of credit stops and asks, so it is offered Continue, not re-run.
-    expect(daemon.parks.releaseAll()).toBe(0);
+    // ...and credit returning offers Continue rather than re-running it.
+    expect(daemon.parks.offerCredit()).toBe(1);
     expect(daemon.parks.resumeNow(chatId)).toBe(true);
     daemon.shutdown();
   });
@@ -142,10 +138,7 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
 
-    // `armCreditRetryFromDisk` re-derives
-    // everything from the PERSISTED failure. The park used to write nothing to
-    // disk at all, so a restart during a limit left the turn in `pendingTurns`
-    // with no record of why it was owed.
+    // A restart re-derives everything from the PERSISTED failure.
     const meta = metaStore.read(chatId);
     expect(meta?.lastError?.outOfCredit).toBe(true);
     // The chat is errored to LOOK at and `active` to LIVE: the lifecycle status
@@ -157,16 +150,17 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
   });
 });
 
-describe('a reset stated in the holder’s own zone is read, so the wait is the real one', () => {
+describe('a reset the provider states is the wait', () => {
   it('schedules the resume for the stated reset, not for a minute away', async () => {
-    const { daemon, events, folder, runs } = setup({ failWith: LONDON_SPEND_LIMIT });
+    const { daemon, events, folder, runs } = setup({
+      failWith: STATED_SPEND_LIMIT,
+      resetsAt: STATED_RESET,
+    });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(runs.n).toBe(1);
     const resumingAt = lastOwed(events)?.resumeAt;
-    // 14 Nov 2023 is GMT, so London 21:00 is 21:00Z. The point is only that it
-    // is the stated hour and nowhere near the 60-second fallback.
     expect(resumingAt).toBe(Date.UTC(2023, 10, 14, 21, 0, 0));
     expect(resumingAt).toBeGreaterThan(NOW + 60_000);
     daemon.shutdown();
@@ -174,8 +168,8 @@ describe('a reset stated in the holder’s own zone is read, so the wait is the 
 });
 
 describe('a failure that says nothing, on a host with no credit, is still a credit block', () => {
-  it('does not go on the retry ladder', async () => {
-    const { daemon, events, folder, runs } = setup({
+  it('is run once and parked', async () => {
+    const { daemon, folder, runs } = setup({
       failWith: PROCESS_KILLED,
       hostOutOfCredit: true,
     });
@@ -183,10 +177,6 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     await daemon.pump.sendInput({ chatId, message: 'go' });
 
     expect(runs.n).toBe(1);
-    // The ladder announces itself on the failing frame so the server knows
-    // whether to notify. Three attempts 90 seconds apart cannot outlast a
-    // weekly window, and the fourth failure is what the chat is left reading.
-    expect(lastState(events)?.turnRetrying).not.toBe(true);
     daemon.shutdown();
   });
 
@@ -209,35 +199,16 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     expect(message).toContain(PROCESS_KILLED);
     // Parked, so there is a turn for the resume to run.
     expect(metaStore.read(chatId)?.pendingTurn?.message).toBe('go');
-    // AND THE SWEEP FINDS IT. This failure says nothing about a limit, but the
-    // turn is parked on credit like any other, so the sweep that offers Continue
-    // sees it — this is the exact turn that sat dead for thirteen hours.
-    expect(daemon.parks.releaseAll()).toBe(0);
+    // This failure says nothing about a limit, but the turn is parked on credit
+    // like any other, so credit returning offers it Continue.
+    expect(daemon.parks.offerCredit()).toBe(1);
     expect(lastOwed(events, chatId)?.creditReturned).toBe(true);
-    daemon.shutdown();
-  });
-
-  it('leaves an ordinary blip on the ladder — a host WITH credit is unchanged', async () => {
-    const { daemon, events, folder } = setup({
-      failWith: PROCESS_KILLED,
-      hostOutOfCredit: false,
-    });
-    const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
-
-    // Nothing about credit here, so the retry ladder is still the right answer
-    // and still says so. (Its first rung is 10s; this asserts the DECISION, not
-    // the wait.)
-    await vi.waitFor(() => expect(lastState(events)?.turnRetrying).toBe(true));
-    // And it does NOT claim the lifecycle status: the ladder is about to run the
-    // turn again, so the chat is not a thing waiting to be rescued.
-    expect(daemon.chatState.get(chatId)?.status).not.toBe('errored');
     daemon.shutdown();
   });
 
   it('parks and records it the same way under switch_provider', async () => {
     // A failure that states no limit goes straight to the tail that decides
-    // park-vs-ladder, whatever the limit behaviour. A credit block has to be
+    // park-or-fail, whatever the limit behaviour. A credit block has to be
     // recoverable there too.
     const { daemon, events, folder, metaStore, runs } = setup({
       failWith: PROCESS_KILLED,
@@ -251,7 +222,7 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     const meta = metaStore.read(chatId);
     expect(meta?.lastError?.outOfCredit).toBe(true);
     expect(meta?.pendingTurn?.message).toBe('go');
-    expect(daemon.parks.releaseAll()).toBe(0);
+    expect(daemon.parks.offerCredit()).toBe(1);
     expect(lastOwed(events, chatId)?.creditReturned).toBe(true);
     daemon.shutdown();
   });
@@ -288,7 +259,10 @@ describe('out of credit with no way back soon: an error row, not just a banner',
   });
 
   it('stays quiet when the reset is hours away', async () => {
-    const { daemon, events, folder } = setup({ failWith: LONDON_SPEND_LIMIT });
+    const { daemon, events, folder } = setup({
+      failWith: STATED_SPEND_LIMIT,
+      resetsAt: STATED_RESET,
+    });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
 

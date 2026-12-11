@@ -267,6 +267,7 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
                 </div>
               ) : null}
               <SetupRow
+                draftId={draftId}
                 folder={choice}
                 model={modelChoice}
                 continuedFrom={continuedFrom}

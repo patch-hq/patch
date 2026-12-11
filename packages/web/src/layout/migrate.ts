@@ -25,6 +25,7 @@ const PAGES_V2: Record<string, string> = {
   pads: 'pads',
   triage: 'triage',
   inbox: 'inbox',
+  waiting: 'waiting',
   pad: 'pad',
   'new-pad': 'newPad',
   artifact: 'artifact',

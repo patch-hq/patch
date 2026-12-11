@@ -6,6 +6,7 @@ import {
   Files,
   FolderTree,
   Globe,
+  Hourglass,
   InboxIcon,
   Layers,
   ListChecks,
@@ -331,6 +332,15 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     Content: content(
       () => import('../components/InboxPage.js').then((m) => m.InboxPage),
       (Inbox) => <Inbox />,
+    ),
+  },
+  waiting: {
+    title: () => 'Waiting',
+    icon: Hourglass,
+    ...simple('waiting', '/waiting'),
+    Content: content(
+      () => import('../components/WaitingPage.js').then((m) => m.WaitingPage),
+      (Waiting) => <Waiting />,
     ),
   },
   artifact: {

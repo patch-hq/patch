@@ -5,7 +5,6 @@ import React from 'react';
 import { Animated, Easing, View } from 'react-native';
 import {
   Bot,
-  CirclePause,
   Clock,
   Hourglass,
   KeyRound,
@@ -117,19 +116,17 @@ export function StatusBadge({ badge, size = 12, statusKind }: Props): React.Reac
   // work didn't happen.
   // The server's held and cut-off states (spec/14 § Status badges, spec/15).
   const Held =
-    badge === 'interrupted'
-      ? CirclePause
-      : badge === 'signin'
-        ? KeyRound
-        : badge === 'paused'
-          ? Hourglass
-          : badge === 'away'
-            ? statusKind === 'updating'
-              ? RefreshCw
-              : statusKind === 'waiting'
-                ? Clock
-                : Unplug
-            : null;
+    badge === 'signin'
+      ? KeyRound
+      : badge === 'paused'
+        ? Hourglass
+        : badge === 'away'
+          ? statusKind === 'updating'
+            ? RefreshCw
+            : statusKind === 'waiting'
+              ? Clock
+              : Unplug
+          : null;
   if (Held) {
     return (
       <View

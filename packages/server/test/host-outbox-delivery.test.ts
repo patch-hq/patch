@@ -176,7 +176,7 @@ describe('host outbox delivery', () => {
         clientType: 'host',
         clientVersion: '0.0.0-test',
         auth: daemonKey,
-        protocol: 4,
+        protocol: 6,
         outboxEpoch: 'silent',
       }),
     );

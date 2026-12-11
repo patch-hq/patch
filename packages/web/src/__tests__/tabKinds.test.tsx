@@ -16,13 +16,14 @@ const samples: Ref[] = [
   { kind: 'job', jobId: 'j1' },
   { kind: 'job', jobId: 'new' },
   { kind: 'settings' },
-  { kind: 'settings', page: 'usage' },
+  { kind: 'settings', page: 'providers' },
   { kind: 'pads' },
   { kind: 'pad', padId: 'p1' },
   { kind: 'newPad' },
   { kind: 'newPad', chatId: 'c1' },
   { kind: 'triage' },
   { kind: 'inbox' },
+  { kind: 'waiting' },
   { kind: 'artifact', chatId: 'c1', artifactId: 'art 1' },
   { kind: 'lifecycle', section: 'archived' },
 ];
@@ -52,7 +53,7 @@ describe('addresses that already exist keep working', () => {
     ['/jobs/new', { kind: 'job', jobId: 'new' }],
     ['/jobs/j7', { kind: 'job', jobId: 'j7' }],
     ['/settings', { kind: 'settings' }],
-    ['/settings/usage', { kind: 'settings', page: 'usage' }],
+    ['/settings/usage', { kind: 'settings', page: 'providers' }],
     ['/settings/prompts', { kind: 'settings', page: 'agent' }],
     ['/settings/no-such-page', { kind: 'settings' }],
     ['/pads', { kind: 'pads' }],
@@ -60,6 +61,7 @@ describe('addresses that already exist keep working', () => {
     ['/pads/p2', { kind: 'pad', padId: 'p2' }],
     ['/triage', { kind: 'triage' }],
     ['/inbox', { kind: 'inbox' }],
+    ['/waiting', { kind: 'waiting' }],
     ['/lifecycle/hidden', { kind: 'lifecycle', section: 'hidden' }],
   ])('%s', (url, ref) => {
     expect(parseUrl(url)).toEqual(ref);

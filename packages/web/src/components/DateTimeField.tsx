@@ -44,7 +44,7 @@ export interface DateTimeFieldProps {
   value: string;
   onChange: (value: string) => void;
   testId: string;
-  /** Show the calendar and dial open under the box, with no toggle button. */
+  /** Just the calendar and dial, always open: no text box, toggle or Clear. */
   inline?: boolean;
 }
 
@@ -130,18 +130,18 @@ export function DateTimeField({
 
   return (
     <div className="dtf" ref={rootRef}>
-      <label>
-        {label}
-        <span className="dtf-row">
-          <input
-            type="text"
-            inputMode="numeric"
-            placeholder="YYYY-MM-DD HH:mm"
-            value={shown}
-            onChange={(e) => typed(e.target.value)}
-            data-testid={testId}
-          />
-          {inline ? null : (
+      {inline ? null : (
+        <label>
+          {label}
+          <span className="dtf-row">
+            <input
+              type="text"
+              inputMode="numeric"
+              placeholder="YYYY-MM-DD HH:mm"
+              value={shown}
+              onChange={(e) => typed(e.target.value)}
+              data-testid={testId}
+            />
             <button
               type="button"
               className="dtf-open"
@@ -152,9 +152,9 @@ export function DateTimeField({
             >
               <CalendarDays size={16} aria-hidden="true" />
             </button>
-          )}
-        </span>
-      </label>
+          </span>
+        </label>
+      )}
       {open || inline ? (
         <div
           className={inline ? 'dtf-popover dtf-inline' : 'dtf-popover'}
@@ -221,19 +221,19 @@ export function DateTimeField({
               testId={`${testId}-time`}
             />
           </div>
-          <div className="dtf-foot">
-            <button
-              type="button"
-              data-testid={`${testId}-clear`}
-              onClick={() => {
-                setDraft(null);
-                onChange('');
-                setOpen(false);
-              }}
-            >
-              Clear
-            </button>
-            {inline ? null : (
+          {inline ? null : (
+            <div className="dtf-foot">
+              <button
+                type="button"
+                data-testid={`${testId}-clear`}
+                onClick={() => {
+                  setDraft(null);
+                  onChange('');
+                  setOpen(false);
+                }}
+              >
+                Clear
+              </button>
               <button
                 type="button"
                 className="dtf-done"
@@ -242,8 +242,8 @@ export function DateTimeField({
               >
                 Done
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       ) : null}
     </div>

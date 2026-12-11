@@ -113,7 +113,7 @@ describe('registerDevDiagRoutes — incoming-call success path', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       callOrchestrator: fakeCallOrchestrator as any,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      wsHub: fakeWsHub as any,
+      connections: fakeWsHub as any,
     });
     await app.ready();
     const res = await app.inject({
@@ -152,7 +152,7 @@ describe('registerDevDiagRoutes — incoming-call success path', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       callOrchestrator: fakeCallOrchestrator as any,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      wsHub: fakeWsHub as any,
+      connections: fakeWsHub as any,
     });
     await app.ready();
     const res = await app.inject({

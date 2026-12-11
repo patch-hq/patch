@@ -78,6 +78,7 @@ describe('a mid-conversation permission-mode change is recorded in the transcrip
       role: 'system',
       content: 'Permission mode → acceptEdits',
       permissionModeChange: 'acceptEdits',
+      line: { type: 'approval_mode', mode: 'acceptEdits' },
     });
     expect(marks[0]?.seq).toBeGreaterThanOrEqual(0);
   });

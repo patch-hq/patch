@@ -176,6 +176,7 @@ const STATE_PASSTHROUGH = [
   'todos',
   'snoozedUntil',
   'snoozeRecords',
+  'snoozeShown',
   'runningSince',
   'hidden',
   'statusSummary',

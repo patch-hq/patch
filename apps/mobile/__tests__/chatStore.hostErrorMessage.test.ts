@@ -28,6 +28,24 @@ describe('chat.message with error: true', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'cf', folder: '~/p' });
     s.applyEvent({ type: 'chat.message', chatId: 'cf', role: 'system', content: 'note', seq: 3 });
-    expect(useChatStore.getState().timelines['cf']?.[0]?.kind).toBe('message');
+    expect(useChatStore.getState().timelines['cf']?.[0]?.line).toEqual({
+      type: 'notice',
+      text: 'note',
+    });
+  });
+
+  it('is not what anyone said, so it leaves the chat preview alone', () => {
+    const s = useChatStore.getState();
+    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'cp', folder: '~/p' });
+    s.applyEvent({ type: 'chat.message', chatId: 'cp', role: 'user', content: 'hello', seq: 1 });
+    s.applyEvent({
+      type: 'chat.message',
+      chatId: 'cp',
+      role: 'system',
+      content: 'This turn failed',
+      error: true,
+      seq: 2,
+    });
+    expect(useChatStore.getState().chats['cp']?.preview).toBe('hello');
   });
 });

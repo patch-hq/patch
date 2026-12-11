@@ -46,7 +46,7 @@ patch manager home                        # the Manager's home host (06-threads-
 patch manager home --set H [--message M | --no-message] [--yes]   # move it: shows the drafted handover message and asks y/N; --yes confirms without asking; without a terminal or --yes (or with --json) it only previews
 
 patch settings                            # every shared setting, and each host's applied version (01-server.md § Settings)
-patch settings set <key> <value>          # change a shared setting, e.g. permission-mode, question-expiry, default-model, manager-voice-prompt, voice-match-threshold, speech-to-text (groq|whisper|parakeet|elevenlabs), dictation-tidy (on|off), tts-backend (kokoro|elevenlabs|openai|gemini), kokoro-voice, elevenlabs-voice, openai-voice, gemini-voice timezone
+patch settings set <key> <value>          # change a shared setting, e.g. permission-mode, question-expiry, default-model, manager-voice-prompt, voice-match-threshold, hands-free-follow-up (0|10|30|60 seconds, default 30), speech-to-text (groq|whisper|parakeet|elevenlabs), dictation-tidy (on|off), tts-backend (kokoro|elevenlabs|openai|gemini), kokoro-voice, elevenlabs-voice, openai-voice, gemini-voice timezone
 patch voice [profiles]                    # the people voice devices recognise (16-voice-device.md § Who is speaking)
 patch voice recent                        # the voices the devices heard lately, newest first, with who each was taken for
 patch voice enrol <name> <recentId>... [--access owner|household|guest] [--prompt T]   # fold heard voices into a person's voiceprint; creates the person if new
@@ -64,7 +64,6 @@ patch accounts order <backend> <accountId>...
 patch accounts strategy <backend> <strategy>          # priority, round-robin, soonest-reset or least-used
 patch accounts adopt <backend> [--host H]              # store that host's own login as a shared account
 patch accounts acp                                     # ACP agents' accounts: agent, label, last four, state
-patch accounts acp login <agent> [--host H] [--method M]  # the agent's own sign-in, run on that host only: prints the address and any code, takes the address the browser ended on
 patch accounts acp sign-in <agent> [--api-key K] [--account A] [--label L]  # an API key, prompted for when not given (10-auth.md § Signing in)
 patch accounts acp order <agent> <accountId>...       # one agent's accounts, first to last
 patch accounts acp strategy <strategy>                # how a turn picks among each agent's accounts
@@ -83,7 +82,7 @@ patch chats attach <id>                   # reattach to a live chat's TUI
 patch chats resume [<id>]                 # reopen the most recent chat's TUI, or the one named
 patch chats stop <id>                     # stop a chat
 patch chats resume-now <id>              # re-send a paused turn now instead of waiting for the reset
-patch chats continue <id>                 # continue an interrupted turn (12-error-and-offline.md § Continue)
+patch chats continue <id>                 # continue a failed turn (12-error-and-offline.md § Continue)
 patch chats account <id> [<accountId>]    # lock the chat to an account; no account returns it to Automatic (10-auth.md § Choosing an account)
 patch chats archive <id>                  # archive a chat (UI hides; its record stays on the server)
 patch chats hide <id> [--show]   # move a chat to Hidden, or back with --show (04-chats-and-folders.md § Hidden)
@@ -93,8 +92,6 @@ patch chats move <id> --host H --folder F   # start a linked chat on host H in f
 
 patch activity [--since S] [--until U] [--messages-cursor C] [--sessions] [--sessions-cursor C] [--limit N]
                                            # the user's own messages, read from the server's chat records (06-threads-manager-speakers.md § Cross-chat toolset); always REST — there is no per-host local view. --since/--until take ISO-8601 or ms-epoch; default is the last 24h. `--sessions` also returns the chat dwell sessions (chats open on a focused, visible surface); the default output is messages only.
-
-patch usage [--period day|week|month]     # cached allowance readings and every chat ranked by token use; defaults to week
 
 patch jobs list                           # list all jobs
 patch jobs get <id>

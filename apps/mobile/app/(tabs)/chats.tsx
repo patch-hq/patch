@@ -24,6 +24,7 @@ import {
 import { showNotificationsDrawer } from '../../src/components/NotificationsDrawer';
 import { useNotificationsStore } from '../../src/stores/notificationsStore';
 import { showSnoozeSheet } from '../../src/components/SnoozeSheet';
+import { ProjectSnoozedRow } from '../../src/components/ProjectSnoozedRow';
 import type { ChatSearchHit, ChatSearchHostResult } from '@patch/wire';
 import { useChatRow, useChatStore, useRosterRows } from '../../src/stores/chatStore';
 import { roster, useRosterVersion } from '../../src/stores/rosterIndex';
@@ -39,14 +40,20 @@ import { matchesStateFilter, type ChatStateFilter } from '../../src/lib/stateFil
 import { useBatchStore, useBatchView } from '../../src/stores/batchStore';
 import { useExperimental } from '../../src/stores/settingsStore';
 import { useUiStore } from '../../src/stores/uiStore';
-import { OptionPicker } from '../../src/components/OptionPicker';
+import { SidebarViewRow, useEffectiveGrouping } from '../../src/components/ViewRow';
+import { useTasksStore, newTaskId } from '../../src/stores/tasksStore';
+import { buildTaskEntries, type TaskListEntry } from '../../src/lib/tasksGrouping';
 import {
-  applySidebarView,
-  sidebarViewFrom,
-  sidebarViewTriggerLabel,
-  SIDEBAR_VIEW_OPTIONS,
-  type SidebarView,
-} from '../../src/lib/sidebarView';
+  AddTaskField,
+  AreaHeader,
+  NewAreaLine,
+  TaskChatBox,
+  TaskEmptyLine,
+  TaskLine,
+  TasksNote,
+  UnsortedHeader,
+} from '../../src/components/TasksList';
+import { applySidebarView } from '../../src/lib/sidebarView';
 import {
   CHATS_SEARCHING,
   CHATS_SEARCH_MORE,
@@ -54,7 +61,7 @@ import {
   chatSearchFailed,
 } from '../../src/lib/labels';
 import { filterChats } from '../../src/lib/chatFilter';
-import { groupByStatus, SIDEBAR_GROUPINGS, type SidebarGrouping } from '../../src/lib/statusGroups';
+import { groupByStatus, type SidebarGrouping } from '../../src/lib/statusGroups';
 import {
   hostMarkerText,
   localSearchHits,
@@ -96,7 +103,6 @@ const MANAGER_STATUS: Record<DisplayBadge, string> = {
   working: 'Working',
   permission: 'Waiting on you',
   errored: 'Failed',
-  interrupted: 'Interrupted',
   signin: 'Needs sign-in',
   paused: 'Paused',
   away: 'Host away',
@@ -420,65 +426,6 @@ function ChatsHeader({
   );
 }
 
-// The Chats tab's one view dropdown (spec/15 § Chats tab; mirrors web's
-// `SidebarViewMenu`, `14-design-web.md` § Sidebar §1b). Replaces the old
-// Chats/Batch switch and the Needs attention chip below it — three controls'
-// worth of "what does the list show" collapsed into one pill + list
-// (`OptionPicker`, the same shape as every other dropdown in this app). It is
-// absent while a batch runs: the batch view owns the column until it ends.
-function SidebarViewMenu(): React.ReactElement {
-  const experimental = useExperimental('experimentalBatch');
-  const { shown: batchShown } = useBatchView();
-  const setMode = useBatchStore((s) => s.setMode);
-
-  const attentionOnly = useUiStore((s) => s.attentionOnly);
-  const setAttentionOnly = useUiStore((s) => s.setAttentionOnly);
-  const stateFilter = useUiStore((s) => s.stateFilter);
-  const setStateFilter = useUiStore((s) => s.setStateFilter);
-
-  const grouping = useUiStore((s) => s.grouping);
-  const setGrouping = useUiStore((s) => s.setGrouping);
-
-  const view = sidebarViewFrom(batchShown, attentionOnly, stateFilter);
-
-  return (
-    <View
-      style={{
-        paddingHorizontal: space.lg,
-        marginBottom: space.sm,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space.md,
-      }}
-    >
-      <OptionPicker
-        testID="chats-view-menu"
-        selectedId={view}
-        selectedLabel={sidebarViewTriggerLabel(view)}
-        emptyText="No views"
-        options={SIDEBAR_VIEW_OPTIONS.filter((o) => experimental || o.value !== 'batch').map(
-          (o) => ({ id: o.value, label: o.label }),
-        )}
-        onSelect={(id) =>
-          applySidebarView(id as SidebarView, {
-            setBatchMode: (on) => setMode(on ? 'batch' : 'regular'),
-            setAttentionOnly,
-            setStateFilter,
-          })
-        }
-      />
-      <OptionPicker
-        testID="chats-grouping-menu"
-        selectedId={grouping}
-        selectedLabel={SIDEBAR_GROUPINGS.find((o) => o.value === grouping)?.label ?? grouping}
-        emptyText="No groupings"
-        options={SIDEBAR_GROUPINGS.map((o) => ({ id: o.value, label: o.label }))}
-        onSelect={(id) => setGrouping(id as SidebarGrouping)}
-      />
-    </View>
-  );
-}
-
 /** A list entry that is not a chat row; a chat row is its chat id. */
 type Marker =
   | {
@@ -486,19 +433,25 @@ type Marker =
       label: string;
       /** A project's header: the folder path, so its clock can snooze the project. */
       folder?: string;
-      /** A project's "back · snoozed 12h" pill (spec/04 § Snooze → Back). */
-      pill?: string | null;
       /** The collapsible section this header opens and closes; absent = a plain label. */
       toggle?: ChatsTabSection;
       /** A collapsible header's count; `null` draws none (not loaded yet). */
       count?: number | null;
     }
   | { kind: 'manager'; chatId: string }
+  | { kind: 'tasks'; entry: TaskListEntry }
   | { kind: 'snoozed-section'; chatIds: readonly string[] }
+  | { kind: 'project-snoozed'; folder: string; count: string; back: string }
   | { kind: 'attention-empty' }
   | { kind: 'chats-empty' }
   | { kind: 'search-empty' };
 type ListItem = string | Marker;
+
+/** What the Tasks grouping reads besides the rows (spec/15 § Tasks grouping). */
+type TasksInput = Omit<Parameters<typeof buildTaskEntries>[0], 'chatIds' | 'narrowed'>;
+
+const taskMarkers = (entries: TaskListEntry[]): ListItem[] =>
+  entries.map((entry): ListItem => ({ kind: 'tasks', entry }));
 
 interface Open {
   hidden: boolean;
@@ -535,6 +488,7 @@ function buildSections(
   stateFilter: ChatStateFilter,
   grouping: SidebarGrouping = 'project',
   managerOn = false,
+  tasksInput: TasksInput | null = null,
 ): ListItem[] {
   const searching = query.trim() !== '';
   const rowsOf = (ids: readonly string[]): ChatRow[] => ids.map((id) => chats[id]!);
@@ -578,12 +532,18 @@ function buildSections(
       out.push({ kind: 'header', label: 'Pinned' });
       rows(pinnedAttention);
     }
-    for (const [folder, ids] of folders) {
-      const shown = attention(ids);
-      if (shown.length === 0) continue;
-      anyRows = true;
-      out.push({ kind: 'header', label: folder || '(no folder)' });
-      rows(shown);
+    if (grouping === 'tasks' && tasksInput) {
+      const flat = folders.flatMap(([, ids]) => attention(ids));
+      if (flat.length > 0) anyRows = true;
+      out.push(...taskMarkers(buildTaskEntries({ ...tasksInput, chatIds: flat, narrowed: true })));
+    } else {
+      for (const [folder, ids] of folders) {
+        const shown = attention(ids);
+        if (shown.length === 0) continue;
+        anyRows = true;
+        out.push({ kind: 'header', label: folder || '(no folder)' });
+        rows(shown);
+      }
     }
     if (!anyRows) out.push({ kind: 'attention-empty' });
     // Archived stays reachable under the Unread filter: it is an archive, not
@@ -605,7 +565,19 @@ function buildSections(
   const folderShown = folders
     .map(([folder, ids]): [string, readonly string[]] => [folder, matchPinnedOrFolder(ids)])
     .filter(([, shown]) => shown.length > 0);
-  if (grouping === 'status') {
+  if (grouping === 'tasks' && tasksInput) {
+    const flat = folderShown.flatMap(([, shown]) => shown);
+    folderRows += flat.length;
+    out.push(
+      ...taskMarkers(
+        buildTaskEntries({
+          ...tasksInput,
+          chatIds: flat,
+          narrowed: searching || stateFilter !== 'all',
+        }),
+      ),
+    );
+  } else if (grouping === 'status') {
     // Desktop's "Group by status": the same rows, re-bucketed under a status
     // heading each (pinned stay in their own section above).
     for (const g of groupByStatus(folderShown.flatMap(([, shown]) => rowsOf(shown)))) {
@@ -614,15 +586,26 @@ function buildSections(
       rows(idsOf(g.rows));
     }
   } else {
-    for (const [folder, shown] of folderShown) {
+    // A project whose chats are all snoozed has no rows of its own, but still shows its row.
+    const snoozedOnly =
+      searching || stateFilter !== 'all'
+        ? []
+        : roster
+            .snoozedFolders()
+            .filter((f) => !folderShown.some(([folder]) => folder === f))
+            .map((f): [string, readonly string[]] => [f, []]);
+    for (const [folder, shown] of [...folderShown, ...snoozedOnly].sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    )) {
       folderRows += shown.length;
       out.push({
         kind: 'header',
         label: folder || '(no folder)',
         ...(folder ? { folder } : {}),
-        pill: roster.backPill(folder),
       });
       rows(shown);
+      const line = searching || stateFilter !== 'all' ? null : roster.projectSnooze(folder);
+      if (line) out.push({ kind: 'project-snoozed', folder, ...line });
     }
   }
   // The section headers below always draw, so the list is never empty and the
@@ -680,6 +663,33 @@ function buildSections(
   return out;
 }
 
+function taskEntryKey(e: TaskListEntry): string {
+  switch (e.kind) {
+    case 'area':
+      return `ta-${e.area.id}`;
+    case 'task':
+      return `tt-${e.task.id}`;
+    case 'task-chat':
+      return `tc-${e.chatId}`;
+    case 'task-empty':
+      return `te-${e.task.id}`;
+    case 'add-task':
+      return `tn-${e.areaId}`;
+    case 'unsorted-chat':
+      return `tu-${e.chatId}`;
+    default:
+      return `t-${e.kind}`;
+  }
+}
+
+/** An Unsorted chat: the ordinary row, naming its project on the second line. */
+function UnsortedRow({ chatId }: { chatId: string }): React.ReactElement | null {
+  const row = useChatRow(chatId);
+  return row === undefined ? null : (
+    <ChatRowItem chatId={chatId} subLine={folderName(row.folder)} />
+  );
+}
+
 function listItemKey(item: ListItem): string {
   return typeof item === 'string'
     ? `r-${item}`
@@ -687,7 +697,11 @@ function listItemKey(item: ListItem): string {
       ? `h-${item.label}`
       : item.kind === 'manager'
         ? `r-${item.chatId}`
-        : item.kind;
+        : item.kind === 'project-snoozed'
+          ? `ps-${item.folder}`
+          : item.kind === 'tasks'
+            ? taskEntryKey(item.entry)
+            : item.kind;
 }
 
 /** One row of the search results list (spec/03 § Chat search). */
@@ -889,7 +903,50 @@ export default function ChatsScreen(): React.ReactElement {
   // Chats tab). Mutually exclusive with `attentionOnly`/batch mode — the
   // dropdown only ever sets one of the three at a time (lib/sidebarView.ts).
   const stateFilter = useUiStore((s) => s.stateFilter);
-  const grouping = useUiStore((s) => s.grouping);
+  const grouping = useEffectiveGrouping();
+  // Tasks grouping (spec/15 § Tasks grouping): the server's areas and tasks, plus
+  // the screen's own bits — which areas are folded, and which add field is open.
+  const taskAreas = useTasksStore((s) => s.areas);
+  const taskList = useTasksStore((s) => s.tasks);
+  const tasksLoaded = useTasksStore((s) => s.loaded);
+  const tasksLoadError = useTasksStore((s) => s.loadError);
+  const ticked = useTasksStore((s) => s.ticked);
+  const [areaOpenMap, setAreaOpenMap] = React.useState<Record<string, boolean>>({});
+  const areaOpen = React.useCallback(
+    (id: string): boolean => areaOpenMap[id] ?? getSectionOpen(`area:${id}`, true),
+    [areaOpenMap],
+  );
+  const [unsortedOpen, setUnsortedOpen] = React.useState(() =>
+    getSectionOpen('unsortedTasks', true),
+  );
+  const [addingIn, setAddingIn] = React.useState<string | null>(null);
+  const [addingArea, setAddingArea] = React.useState(false);
+  const tasksInput = React.useMemo<TasksInput | null>(
+    () =>
+      grouping === 'tasks'
+        ? {
+            areas: taskAreas,
+            tasks: taskList,
+            loaded: tasksLoaded,
+            loadError: tasksLoadError,
+            areaOpen,
+            unsortedOpen,
+            ticked,
+            addingIn,
+          }
+        : null,
+    [
+      grouping,
+      taskAreas,
+      taskList,
+      tasksLoaded,
+      tasksLoadError,
+      areaOpen,
+      unsortedOpen,
+      ticked,
+      addingIn,
+    ],
+  );
   // The list is rebuilt when a chat changes section or order. What a state filter, the
   // Unread view or status grouping read (badge, attention) is followed only while one is on.
   const structure = useRosterVersion();
@@ -936,10 +993,22 @@ export default function ChatsScreen(): React.ReactElement {
         stateFilter,
         grouping,
         managerOn,
+        tasksInput,
       ),
     // `structure` stands for the roster: it moves when a chat changes section,
     // order, attention or title, not on every streamed token.
-    [structure, status, open, counts, query, attentionMatches, stateFilter, grouping, managerOn],
+    [
+      structure,
+      status,
+      open,
+      counts,
+      query,
+      attentionMatches,
+      stateFilter,
+      grouping,
+      managerOn,
+      tasksInput,
+    ],
   );
 
   const toggle = (section: ChatsTabSection): void => {
@@ -954,21 +1023,23 @@ export default function ChatsScreen(): React.ReactElement {
   // so open it and scroll straight to its header instead of making the user
   // hunt for the collapsed row at the bottom.
   const listRef = React.useRef<FlatList<ListItem>>(null);
-  const [jumpToArchived, setJumpToArchived] = React.useState(false);
-  const showArchived = (): void => {
-    setSectionOpen('archived', true);
-    setOpen((o) => ({ ...o, archived: true }));
-    setJumpToArchived(true);
+  const [jumpTo, setJumpTo] = React.useState<ChatsTabSection | null>(null);
+  const showSection = (section: ChatsTabSection): void => {
+    setSectionOpen(section, true);
+    setOpen((o) => ({ ...o, [section]: true }));
+    setJumpTo(section);
   };
+  const showArchived = (): void => showSection('archived');
+  const showSnoozed = (): void => showSection('snoozed');
   React.useEffect(() => {
-    if (!jumpToArchived || batchMode || serverQuery !== null) return;
+    if (jumpTo === null || batchMode || serverQuery !== null) return;
     const index = items.findIndex(
-      (i) => typeof i !== 'string' && i.kind === 'header' && i.toggle === 'archived',
+      (i) => typeof i !== 'string' && i.kind === 'header' && i.toggle === jumpTo,
     );
     if (index < 0) return;
-    setJumpToArchived(false);
+    setJumpTo(null);
     listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
-  }, [jumpToArchived, items, batchMode, serverQuery]);
+  }, [jumpTo, items, batchMode, serverQuery]);
 
   const closeSearch = (): void => {
     setQuery('');
@@ -1003,27 +1074,6 @@ export default function ChatsScreen(): React.ReactElement {
             >
               {section ? `${item.label} ${open[section] ? '▾' : '▸'}` : item.label}
             </Text>
-            {item.pill ? (
-              <View
-                testID={`folder-back-${item.folder}`}
-                style={{
-                  marginLeft: space.sm,
-                  paddingHorizontal: space.sm,
-                  borderRadius: radii.pill,
-                  backgroundColor: colors.accentTint,
-                }}
-              >
-                <Text
-                  style={{
-                    ...typography.meta,
-                    fontFamily: fonts.bodyBold,
-                    color: colors.leafSoft,
-                  }}
-                >
-                  {item.pill}
-                </Text>
-              </View>
-            ) : null}
             {item.folder ? (
               <Pressable
                 testID={`folder-snooze-${item.folder}`}
@@ -1053,6 +1103,97 @@ export default function ChatsScreen(): React.ReactElement {
           </Pressable>
         );
       }
+      if (item.kind === 'tasks') {
+        const e = item.entry;
+        const newChatIn = (taskId: string): void =>
+          router.push({ pathname: '/new-chat', params: { taskId } });
+        switch (e.kind) {
+          case 'area':
+            return (
+              <AreaHeader
+                area={e.area}
+                open={e.open}
+                onToggle={() => {
+                  setSectionOpen(`area:${e.area.id}`, !e.open);
+                  setAreaOpenMap((m) => ({ ...m, [e.area.id]: !e.open }));
+                }}
+                onAdd={() => {
+                  if (!e.open) {
+                    setSectionOpen(`area:${e.area.id}`, true);
+                    setAreaOpenMap((m) => ({ ...m, [e.area.id]: true }));
+                  }
+                  setAddingIn(e.area.id);
+                }}
+              />
+            );
+          case 'task':
+            return (
+              <TaskLine
+                task={e.task}
+                count={e.count}
+                ticked={e.ticked}
+                onNewChat={() => newChatIn(e.task.id)}
+              />
+            );
+          case 'task-chat':
+            return (
+              <TaskChatBox ticked={e.ticked}>
+                <ChatRowItem chatId={e.chatId} />
+              </TaskChatBox>
+            );
+          case 'task-empty':
+            return <TaskEmptyLine task={e.task} onNewChat={() => newChatIn(e.task.id)} />;
+          case 'add-task':
+            return (
+              <AddTaskField
+                onDone={(name) => {
+                  setAddingIn(null);
+                  if (name !== null) {
+                    useTasksStore.getState().send({
+                      kind: 'task.create',
+                      id: newTaskId('task'),
+                      areaId: e.areaId,
+                      name,
+                    });
+                  }
+                }}
+              />
+            );
+          case 'new-area':
+            return (
+              <NewAreaLine
+                adding={addingArea}
+                onStart={() => setAddingArea(true)}
+                onDone={(name) => {
+                  setAddingArea(false);
+                  if (name !== null) {
+                    useTasksStore
+                      .getState()
+                      .send({ kind: 'area.create', id: newTaskId('area'), name });
+                  }
+                }}
+              />
+            );
+          case 'unsorted':
+            return (
+              <UnsortedHeader
+                open={e.open}
+                onToggle={() => {
+                  setSectionOpen('unsortedTasks', !e.open);
+                  setUnsortedOpen(!e.open);
+                }}
+              />
+            );
+          case 'unsorted-chat':
+            return <UnsortedRow chatId={e.chatId} />;
+          case 'tasks-loading':
+            return <TasksNote testID="tasks-loading" text="Loading tasks…" />;
+          case 'tasks-error':
+            return (
+              <TasksNote testID="tasks-error" error text={`Tasks unavailable: ${e.message}`} />
+            );
+        }
+      }
       if (item.kind === 'search-empty') {
         return (
           <EmptyState
@@ -1064,6 +1205,16 @@ export default function ChatsScreen(): React.ReactElement {
       }
       if (item.kind === 'snoozed-section') {
         return <SnoozedSection chatIds={item.chatIds} />;
+      }
+      if (item.kind === 'project-snoozed') {
+        return (
+          <ProjectSnoozedRow
+            folder={item.folder}
+            count={item.count}
+            back={item.back}
+            onPress={showSnoozed}
+          />
+        );
       }
       if (item.kind === 'chats-empty') {
         return (
@@ -1086,7 +1237,7 @@ export default function ChatsScreen(): React.ReactElement {
       }
       return <ManagerRow chatId={item.chatId} />;
     },
-    [open, router],
+    [open, router, addingArea],
   );
 
   return (
@@ -1099,7 +1250,7 @@ export default function ChatsScreen(): React.ReactElement {
         onCloseSearch={closeSearch}
         onShowArchived={showArchived}
       />
-      {batchRunning ? null : <SidebarViewMenu />}
+      {batchRunning ? null : <SidebarViewRow />}
       <OfflineBanner />
       <AppUpdateBanner />
       <HostUpdateStuckBanner />

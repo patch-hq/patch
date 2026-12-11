@@ -28,6 +28,7 @@ export function toChatListRow(c: ChatListEntry): ChatListRow {
     pendingWake: c.pendingWake,
     snoozedUntil: c.snoozedUntil,
     ...(c.snoozeRecords !== undefined ? { snoozeRecords: c.snoozeRecords } : {}),
+    ...(c.snoozeShown !== undefined ? { snoozeShown: c.snoozeShown } : {}),
     ...(c.runningSince !== undefined ? { runningSince: c.runningSince } : {}),
     hidden: c.hidden,
     model: c.model,

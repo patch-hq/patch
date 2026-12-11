@@ -49,7 +49,7 @@ check(
     await st.startHost();
     await s.reconnect();
     s.follow(chat);
-    await waitStatus(s, chat, ['idle', 'interrupted'], 15_000);
+    await waitStatus(s, chat, ['idle', 'failed'], 15_000);
     c.note('status run', s.statusRun(chat));
     s.send(chat, 'after the lost end', 'L1');
     await until('the message to be answered', 45_000, () =>

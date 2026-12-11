@@ -173,6 +173,7 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
   const scheduleBlocksSave = form.triggerType === 'cron' && scheduleUnparsed(form);
   const recurrenceBlocksSave =
     form.triggerType === 'recurrence' && form.recurrenceRule.trim() === '';
+  const appendBlocksSave = form.queueMode === 'append' && form.actionType !== 'continue';
   const usesSpawnFields = form.actionType === 'spawn' || form.actionType === 'continue';
 
   function handleSubmit(e: FormEvent): void {
@@ -181,6 +182,12 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
     if (scheduleBlocksSave) {
       pushError(errorCopy.title('scheduleUnreadable'), {
         detail: 'Set the cron directly, or fix the phrase',
+      });
+      return;
+    }
+    if (appendBlocksSave) {
+      pushError(errorCopy.title('appendNeedsContinue'), {
+        detail: 'Append queueing needs the “continue” action.',
       });
       return;
     }
@@ -302,13 +309,15 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
             type="submit"
             className="primary-btn"
             data-testid="job-save"
-            disabled={saving || scheduleBlocksSave || recurrenceBlocksSave}
+            disabled={saving || scheduleBlocksSave || recurrenceBlocksSave || appendBlocksSave}
             title={
               scheduleBlocksSave
                 ? 'Fix the schedule first — the typed phrase didn’t parse'
                 : recurrenceBlocksSave
                   ? 'Set a schedule first — the RRULE is empty'
-                  : shortcutLabel('⌘↵')
+                  : appendBlocksSave
+                    ? 'Append needs the “continue” action'
+                    : shortcutLabel('⌘↵')
             }
           >
             {isNew ? 'Create' : 'Save'}
@@ -347,7 +356,9 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
           ) : null}
         </div>
       </form>
-      {!isNew && job && job.concurrency !== undefined ? <JobQueuePanel job={job} /> : null}
+      {!isNew && job && (job.concurrency !== undefined || job.queueing?.mode === 'queue') ? (
+        <JobQueuePanel job={job} />
+      ) : null}
       {!isNew && job ? <RecentRunsPanel job={job} linkedRun={run} /> : null}
     </main>
   );

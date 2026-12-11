@@ -48,7 +48,7 @@ function PageHost({ first }: { first: Page }): JSX.Element {
       {shown === 'hosts' && <HostsPage />}
       {shown === 'agent' && <AgentPage />}
       {shown === 'memories' && <MemoriesPage />}
-      {shown === 'usage' && <div data-testid="usage-page" />}
+      {shown === 'providers' && <div data-testid="usage-page" />}
       {shown === 'manager' && <div data-testid="manager-page" />}
     </SettingsNavProvider>
   );

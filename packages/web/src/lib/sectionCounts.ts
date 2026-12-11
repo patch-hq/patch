@@ -137,10 +137,16 @@ function freshRefetcher(queryClient: QueryClient, refetch: () => Promise<unknown
  * reordering is not a lifecycle change.
  */
 function lifecycleSignature(
-  chats: Record<string, { status: string; snoozedUntil: number | null; hidden?: boolean }>,
+  chats: Record<
+    string,
+    { status: string; snoozedUntil: number | null; snoozeShown?: boolean; hidden?: boolean }
+  >,
 ): string {
   return Object.entries(chats)
-    .map(([id, c]) => `${id}:${c.status}:${c.snoozedUntil ?? ''}:${c.hidden === true ? 'h' : ''}`)
+    .map(
+      ([id, c]) =>
+        `${id}:${c.status}:${c.snoozedUntil ?? ''}:${c.snoozeShown === true ? 's' : ''}${c.hidden === true ? 'h' : ''}`,
+    )
     .sort()
     .join('|');
 }

@@ -8,7 +8,7 @@ export function SetupLine({ text, testid }: { text: string; testid: string }): J
   return (
     <span className="set-sub-line" data-testid={testid}>
       {text}{' '}
-      <OpenableLink opens={{ kind: 'settings', page: 'providers' }} data-testid={`${testid}-setup`}>
+      <OpenableLink opens={{ kind: 'settings', page: 'services' }} data-testid={`${testid}-setup`}>
         Set up
       </OpenableLink>
     </span>

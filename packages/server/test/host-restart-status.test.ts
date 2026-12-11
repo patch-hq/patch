@@ -1,7 +1,7 @@
 // spec/12 § Chat status, § Continue: a host announces a planned restart, the
 // server shows its working chats as Host restarting (then Host offline after
 // the restart window), and on return the host's facts set the status —
-// Interrupted carrying a Continue that reaches the host.
+// Failed carrying a Continue that reaches the host.
 
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -55,7 +55,6 @@ describe('host restart statuses', () => {
   let user: { publicKey: string; privateKey: string };
   let url: string;
   let close: () => Promise<void>;
-  let patchSettings: (body: Record<string, unknown>) => Promise<void>;
 
   beforeEach(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'patch-host-restart-'));
@@ -83,21 +82,6 @@ describe('host restart statuses', () => {
     await app.listen({ port: 0, host: '127.0.0.1' });
     url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
     close = () => app.close();
-    patchSettings = async (body) => {
-      const jwt = await mintSurfaceCredential({
-        userPrivateKey: user.privateKey,
-        surfaceId: 'srf-1',
-        surfaceKind: 'web',
-        label: 'browser',
-      });
-      const res = await app.inject({
-        method: 'PATCH',
-        url: '/api/settings',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: body,
-      });
-      expect(res.statusCode).toBe(200);
-    };
   });
 
   afterEach(async () => {
@@ -118,7 +102,7 @@ describe('host restart statuses', () => {
     ws.send(
       encode({
         type: 'hello',
-        protocol: 4,
+        protocol: 6,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -145,7 +129,7 @@ describe('host restart statuses', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: key,
-        protocol: 4,
+        protocol: 6,
         outboxEpoch: 'test',
       }),
     );
@@ -159,7 +143,6 @@ describe('host restart statuses', () => {
     pending: 0,
     owed: null,
     retrying: null,
-    interrupted: false,
     declaredQuestion: false,
     toolSince: null,
     failed: null,
@@ -185,9 +168,9 @@ describe('host restart statuses', () => {
       lastUpdated: Date.now(),
     }),
   ];
-  /** A host back after its machine went down: the turn it left open is cut off. */
-  const interrupted = (chatId: string): string[] => [
-    snapshot([facts(chatId, { interrupted: true })], true),
+  /** A host back after its machine went down: the turn it left open stopped without a result. */
+  const stopped = (chatId: string): string[] => [
+    snapshot([facts(chatId, { failed: { code: 'turn_stopped', message: '' } })], true),
   ];
   /** A host back with nothing in flight: it names no chat. */
   const attached = (...chats: Record<string, unknown>[]): string => snapshot(chats, true);
@@ -293,9 +276,9 @@ describe('host restart statuses', () => {
       () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
       'back',
     );
-    back.ws.send(attached(facts('busy', { interrupted: true })));
+    back.ws.send(attached(facts('busy', { failed: { code: 'turn_stopped', message: '' } })));
     await s.log.until(() => s.log.statuses('quiet').at(-1) === 'idle', 'quiet idle');
-    await s.log.until(() => s.log.statuses('busy').at(-1) === 'interrupted', 'busy interrupted');
+    await s.log.until(() => s.log.statuses('busy').at(-1) === 'failed', 'busy failed');
     back.ws.close();
   });
 
@@ -346,7 +329,7 @@ describe('host restart statuses', () => {
     back.ws.close();
   });
 
-  it('the host reporting the turn interrupted sets Interrupted, and Continue reaches the host', async () => {
+  it('the host reporting a stopped turn sets Failed, and Continue reaches the host', async () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
@@ -361,9 +344,9 @@ describe('host restart statuses', () => {
       () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
       'back',
     );
-    send(back.ws, interrupted('c1'));
-    await s.log.until(() => s.log.statuses('c1').at(-1) === 'interrupted', 'interrupted');
-    // Off by default: the chat waits for the user.
+    send(back.ws, stopped('c1'));
+    await s.log.until(() => s.log.statuses('c1').at(-1) === 'failed', 'failed');
+    // The chat waits for the user.
     await new Promise((r) => setTimeout(r, 200));
     expect(back.log.has('chat.continue_request')).toBe(false);
 
@@ -372,66 +355,13 @@ describe('host restart statuses', () => {
     back.ws.close();
   });
 
-  it('with automatic continue on, the server asks the host to continue the moment it reports Interrupted', async () => {
-    await patchSettings({ autoContinueInterrupted: true });
-    const s = await surface();
-    const h = await host();
-    await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
-    send(h.ws, running('c1'));
-    await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
-    h.ws.close();
-    await s.log.until(() => s.log.statuses('c1').at(-1) === 'host_offline', 'host_offline');
-
-    const back = await host();
-    await s.log.until(
-      () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
-      'back',
-    );
-    send(back.ws, interrupted('c1'));
-    await back.log.until(() => back.log.has('chat.continue_request'), 'auto continue at host');
-    back.ws.close();
-  });
-
-  // The server keeps no record of having asked: the host answers each Continue
-  // from its own state, so a Continue after a restart that cut off the retry is
-  // sent again, never swallowed.
-  it('a host that drops and returns still Interrupted is asked again', async () => {
-    await patchSettings({ autoContinueInterrupted: true });
-    const s = await surface();
-    const h = await host();
-    await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
-    send(h.ws, running('c1'));
-    await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
-    h.ws.close();
-    await s.log.until(() => s.log.statuses('c1').at(-1) === 'host_offline', 'host_offline');
-    const back = await host();
-    await s.log.until(
-      () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
-      'back',
-    );
-    send(back.ws, interrupted('c1'));
-    await back.log.until(() => back.log.has('chat.continue_request'), 'first continue');
-    back.ws.close();
-    await s.log.until(() => s.log.statuses('c1').at(-1) === 'host_offline', 'offline again');
-    const again = await host();
-    await s.log.until(
-      () => s.log.frames.filter((f) => f.type === 'host.online').length >= 3,
-      'back again',
-    );
-    send(again.ws, interrupted('c1'));
-    await again.log.until(() => again.log.has('chat.continue_request'), 'second continue');
-    again.ws.close();
-  });
-
   it('a Continue the surface presses again reaches the host again', async () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
     h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
-    send(h.ws, interrupted('c1'));
-    await s.log.until(() => s.log.statuses('c1').at(-1) === 'interrupted', 'interrupted');
+    send(h.ws, stopped('c1'));
+    await s.log.until(() => s.log.statuses('c1').at(-1) === 'failed', 'failed');
     s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
     s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
     await h.log.until(
@@ -441,7 +371,7 @@ describe('host restart statuses', () => {
     h.ws.close();
   });
 
-  it('drops a Continue for a chat that is not interrupted', async () => {
+  it('drops a Continue for a chat that has not failed', async () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
@@ -498,7 +428,6 @@ describe('after a server restart', () => {
           pending: 0,
           owed: null,
           retrying: null,
-          interrupted: false,
           declaredQuestion: false,
           toolSince: null,
           failed: null,

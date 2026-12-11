@@ -2,12 +2,12 @@ import type { JSX } from 'react';
 import { modelHasCapability, sendToCall, turnEndOffersContinue } from '@patch/wire';
 import type { Row } from '@patch/wire/rows';
 import type { ChatRow } from '../stores/types.js';
-import { resnoozeTarget } from '../lib/resnoozeAfterAnswer.js';
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import type { TranscriptModel } from './derive/transcriptModel.js';
 import { mcpAppCards } from './timeline/MessageAttachments.js';
 import { SentToCard } from './timeline/NoticeLines.js';
-import { TimelineEntry, offlineRunLine } from './timeline/TimelineEntry.js';
+import { SystemLines } from './timeline/SystemLine.js';
+import { TimelineEntry } from './timeline/TimelineEntry.js';
 import { TurnStopMarker } from './timeline/messageParts.js';
 import { ToolCall } from './timeline/tools/ToolCall.js';
 import { ToolGroup } from './timeline/tools/ToolGroup.js';
@@ -78,13 +78,26 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
           ...mcpAppCards(r.calls, chatId),
         );
         break;
+      case 'lines':
+        out.push(<SystemLines key={r.key} entries={r.entries} chatId={chatId} />);
+        break;
       case 'entry': {
         const entry = r.entry;
+        // Retry and Continue sit on the failure of the newest turn, when that is the one it still has.
+        const failedTurn =
+          entry.turnFailure !== undefined && entry.turnSeq === model.failedTurnSeq
+            ? rows.find((x) => x.kind === 'entry' && x.entry.seq === entry.turnSeq)
+            : undefined;
+        const failureTurn =
+          failedTurn?.kind === 'entry' &&
+          failedTurn.entry.turnFailure?.seq === entry.turnFailure?.seq
+            ? failedTurn.entry
+            : undefined;
         const queuePos = entry.queued ? model.queued.indexOf(r) + 1 : undefined;
         out.push(
           <TimelineEntry
             key={r.key}
-            entry={r.span ? offlineRunLine(r.span) : entry}
+            entry={entry}
             chatId={chatId}
             isJobTrigger={entry.seq === model.firstUserSeq}
             {...(r.handoff ? { handoff: r.handoff } : {})}
@@ -97,9 +110,6 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
             onPermission={a.handlePermission}
             onApproveAll={a.handleApproveAllPending}
             onQuestionAnswer={a.handleQuestionAnswer}
-            {...(resnoozeTarget(row, Date.now()) !== null
-              ? { onQuestionAnswerAndSnooze: a.handleQuestionAnswerAndSnooze }
-              : {})}
             onQuestionCancel={a.handleQuestionCancel}
             onQuestionActivity={a.handleQuestionActivity}
             onUnqueue={a.handleUnqueue}
@@ -110,11 +120,12 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
               ? { queuedDraft: a.queuedEdit.text }
               : {})}
             onRetryDelivery={a.handleRetryDelivery}
-            onRetryTurn={t.handleRetryTurn}
-            onContinueTurn={a.handleContinueTurn}
-            {...(model.interruptedLineSeq !== undefined && entry.seq === model.interruptedLineSeq
-              ? { onContinueInterrupted: a.handleContinueInterrupted }
-              : {})}
+            {...(failureTurn
+              ? {
+                  onRetryTurn: () => t.handleRetryTurn(failureTurn),
+                  onContinueTurn: a.handleContinueTurn,
+                }
+              : { onRetryTurn: t.handleRetryTurn })}
             onEditTurn={t.handleEditTurn}
             branchPoint={t.branchPoints.get(entry.seq)}
             {...(t.turnEdit?.seq === entry.seq && !entry.queued ? { editAnchor: true } : {})}

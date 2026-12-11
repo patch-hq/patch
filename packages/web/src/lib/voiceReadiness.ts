@@ -35,7 +35,7 @@ export function inviteSetup(gap: VoiceGap, feature?: VoiceFeature, hostId?: stri
   const fix = gap.fix;
   if (
     fix !== null &&
-    (fix.page === 'providers' || fix.page === 'hosts' || fix.page === 'dictation')
+    (fix.page === 'services' || fix.page === 'hosts' || fix.page === 'dictation')
   ) {
     if (feature?.feature === 'dictation') {
       openFeatureSetup('dictation', { hostId });

@@ -15,7 +15,7 @@
 
 import type { Logger } from 'pino';
 import type { TtsBackendId, TtsVoice } from '@patch/wire';
-import { rawPcmOnly, refusalText } from './http-tts.js';
+import { rawPcmOnly, refusalText, wavFramesToPcm } from './http-tts.js';
 import { readKey, type KeySource } from './keySource.js';
 import { throwIfProviderLimit } from './providerLimits.js';
 import {
@@ -39,6 +39,12 @@ export interface DeepInfraModel {
   model: string;
   /** The voices the model's page names, first is the default; absent: read from the account's own voices. */
   voices?: readonly string[];
+  /**
+   * The model ignores `response_format: "pcm"` and answers a run of small WAV
+   * files back to back, each with its own header (Inworld): their samples are
+   * taken out of them rather than refusing the audio as a container.
+   */
+  wavFrames?: true;
 }
 
 /** Kokoro-82M's English voices (American `a`, British `b`; female `f`, male `m`). */
@@ -105,6 +111,7 @@ export const DEEPINFRA_MODELS: Record<DeepInfraTtsId, DeepInfraModel> = {
     id: 'deepinfra-inworld',
     model: 'inworld-ai/realtime-tts-1.5-mini',
     voices: INWORLD_VOICES,
+    wavFrames: true,
   },
 };
 
@@ -231,8 +238,12 @@ export class DeepInfraTtsBackend implements TtsBackend {
       at: this.now(),
       usd: ttsCharacterUsd(this.id, text.length),
     });
+    const fail = (m: string): DeepInfraTtsError => new DeepInfraTtsError(m);
+    const audio = bodyBytes(res.body);
     return synthesisFromBytes(
-      rawPcmOnly(bodyBytes(res.body), 'DeepInfra', (m) => new DeepInfraTtsError(m)),
+      this.opts.model.wavFrames === true
+        ? wavFramesToPcm(audio, 24_000, 'DeepInfra', fail)
+        : rawPcmOnly(audio, 'DeepInfra', fail),
       abort,
       'DeepInfra',
       (m) => new DeepInfraTtsError(m),

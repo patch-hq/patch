@@ -7,6 +7,7 @@ import {
   requireKnown,
   retiredModelNotice,
   type ChatMessageEvent,
+  type SystemLine,
 } from '@patch/wire';
 import { HistoryWriteError } from '../chatLog.js';
 import { lastAssistantMessage, type ChatState } from '../chatState.js';
@@ -46,7 +47,8 @@ export type PreflightHost = ChatPart<
   | 'accountService'
   | 'durableTurns'
   | 'sdkBackendKind'
-  | 'sleepWatch'
+  | 'darkWake'
+  | 'userEnv'
   | 'openChatsRoster'
   | 'onDrawnTurnStarted'
 >;
@@ -96,6 +98,12 @@ export class Preflight {
       return false;
     }
 
+    const envProblem = host.opts.userEnv?.refusal();
+    if (envProblem !== undefined) {
+      this.fail(run, 'sdk_error', envProblem);
+      return false;
+    }
+
     if (policy.settlesChat && !this.onActiveTrack(run, state)) return false;
 
     // Held before the first await, so a stop issued before the SDK call still finds the turn.
@@ -116,8 +124,8 @@ export class Preflight {
       });
     }
 
-    if (policy.settlesChat && host.opts.sleepWatch?.isFullyAwake() === false) {
-      await host.pump.holdUntilFullyAwake(chatId, host.opts.sleepWatch, run.abort.signal);
+    if (policy.settlesChat && host.opts.darkWake?.isFullyAwake() === false) {
+      await host.pump.holdUntilFullyAwake(chatId, host.opts.darkWake, run.abort.signal);
     }
 
     // OAuth gate (spec/10-auth.md): none is a refusal, never an API-key fallback, and the chat stays idle, not errored.
@@ -309,11 +317,9 @@ export class Preflight {
     state.turnSummary = null;
     run.assistantSeqBefore = lastAssistantMessage(state)?.seq ?? -1;
 
-    host.recovery.clearInterrupted(chatId);
     host.chatState.setActivity(chatId, 'running');
     host.goals.turnStarted(chatId);
     host.emitState(chatId);
-    host.snooze.resumeAfterAnswer(chatId);
   }
 
   /** Recorded before the SDK runs: from here a kill leaves no other trace of the turn. */
@@ -406,6 +412,16 @@ export class Preflight {
       if (localId !== undefined) host.opts.onDrawnTurnStarted?.(chatId, localId);
     } else if (userContent !== null) {
       host.chatEvents.notes(chatId, extractNotes(run.prompt), run.ctx);
+      const triggerLine: SystemLine | undefined = hookTrigger
+        ? {
+            type: 'trigger',
+            source: 'hook',
+            detail: hookTrigger.hooks.map((h) => h.hookName).join(', '),
+            body: userContent,
+          }
+        : goalTrigger
+          ? { type: 'trigger', source: 'goal', detail: goalTrigger.reason, body: userContent }
+          : undefined;
       const raw: ChatMessageEvent = {
         type: 'chat.message',
         chatId,
@@ -419,6 +435,7 @@ export class Preflight {
         ...(hookTrigger ? { hookTrigger } : {}),
         ...(goalTrigger ? { goalTrigger } : {}),
         ...(origin === 'machine' ? { origin } : {}),
+        ...(triggerLine ? { line: triggerLine } : {}),
       };
       run.userMessageSeq = raw.seq;
       const [hydrated] = host.attachments.hydrateReplay(chatId, [raw]);
@@ -496,6 +513,12 @@ export class Preflight {
       role: 'system',
       content: `Switched from ${from} to ${to} — ${from} is out of credit`,
       seq: host.chatEvents.nextSeq(chatId),
+      line: {
+        type: 'account_switch',
+        from,
+        to,
+        ...(reason.until !== undefined ? { until: reason.until } : {}),
+      },
       accountSwitch: { from, to, ...(reason.until !== undefined ? { until: reason.until } : {}) },
     });
     host.emitState(chatId);

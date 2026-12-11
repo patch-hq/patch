@@ -50,16 +50,12 @@ describe('handsFreeHint', () => {
   });
 
   it('hands-free names the address word the session is gated on', () => {
-    expect(handsFreeHint('hands-free', 'patch')).toBe(
-      'Start with “patch” — or reply within 30s of it speaking',
-    );
+    expect(handsFreeHint('hands-free', 'patch')).toBe('Start with “patch”');
     expect(handsFreeHint('hands-free', '  jarvis ')).toContain('“jarvis”');
   });
 
   it('without a loaded word it says so rather than guessing one', () => {
-    expect(handsFreeHint('hands-free', null)).toBe(
-      'Start with your address word — or reply within 30s of it speaking',
-    );
+    expect(handsFreeHint('hands-free', null)).toBe('Start with your address word');
     expect(handsFreeHint('hands-free', '   ')).toContain('your address word');
   });
 });

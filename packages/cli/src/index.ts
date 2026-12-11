@@ -25,7 +25,6 @@ import { registerSettingsCommands } from './commands/settings.js';
 import { registerVoiceCommands } from './commands/voice.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerManageCommands } from './commands/manage.js';
-import { registerUsageCommand } from './commands/usage.js';
 import { registerManagerCommands } from './commands/manager.js';
 import { resolveCliVersion } from './version.js';
 
@@ -166,7 +165,6 @@ registerSettingsCommands(program);
 registerVoiceCommands(program);
 registerDoctorCommand(program);
 registerManageCommands(program);
-registerUsageCommand(program);
 registerManagerCommands(program);
 
 // Reject an unknown TOP-LEVEL command before it falls through to the default

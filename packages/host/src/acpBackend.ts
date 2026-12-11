@@ -34,6 +34,7 @@ import type {
   SessionNotification,
 } from '@agentclientprotocol/sdk';
 import { AcpClosedError, AcpConnection, AcpRpcError } from './acpConnection.js';
+import { TurnStoppedError } from './turnStopped.js';
 import { AcpChildProcess } from './acpProcess.js';
 import {
   agentCapabilities,
@@ -81,8 +82,8 @@ export class AcpSignedOutError extends TurnFailedError {
   ) {
     super(
       rejectedKey !== undefined
-        ? `${label} refused its API key: ${rejectedKey}. Replace the key under Settings → AI accounts.`
-        : `${label} is not signed in on this host. Add an API key for it under Settings → AI accounts, or sign in to it on this host from there.`,
+        ? `${label} refused its API key: ${rejectedKey}. Replace the key under Settings → Providers.`
+        : `${label} is not signed in on this host. Add an API key for it under Settings → Providers, or sign in to it on this host from there.`,
       undefined,
     );
   }
@@ -165,7 +166,6 @@ interface TurnProcess {
   write(line: string): void;
   stop(): void;
   release(): void;
-  stderrTail(): string;
   noteConsumed?(end: number): void;
 }
 
@@ -261,7 +261,6 @@ export class AcpBackend implements SdkBackend {
     let setupEnd = 0;
     let translator: AcpTranslator | undefined;
     let nativeSessionId: string | undefined = priorSession?.nativeId;
-    let exitReason: string | undefined;
     const pendingAsks = new Set<(r: RequestPermissionResponse) => void>();
     const aborted = (): boolean => opts.abortController.signal.aborted;
 
@@ -304,7 +303,6 @@ export class AcpBackend implements SdkBackend {
       }
     };
     const onExit = (reason: string): void => {
-      exitReason = reason;
       conn.close(reason);
       wake?.();
     };
@@ -318,7 +316,6 @@ export class AcpBackend implements SdkBackend {
         write: (line) => durable.write(line),
         stop: () => durable.kill('SIGTERM'),
         release: () => durable.release(),
-        stderrTail: () => durable.stderrTail().slice(-3).join(' '),
         noteConsumed: (end) => durable.noteConsumed(end),
       };
       if (recovered) {
@@ -350,7 +347,6 @@ export class AcpBackend implements SdkBackend {
         write: (line) => child.write(line),
         stop: () => child.kill(),
         release: () => child.kill(),
-        stderrTail: () => child.stderrTail().split('\n').slice(-3).join(' '),
       };
       start = (): void => child.start((line) => onLine(line), onExit);
     }
@@ -454,7 +450,7 @@ export class AcpBackend implements SdkBackend {
       if (s.error !== undefined) {
         if (aborted() && (s.error instanceof AcpClosedError || s.error instanceof AcpRpcError))
           return;
-        throw this.turnError(agent, s.error, exitReason, proc.stderrTail(), toolsRan);
+        throw this.turnError(agent, s.error, toolsRan);
       }
       const stop = s.result?.stopReason;
       this.registry.noteTurn(agent.id, { state: { state: 'ready' } });
@@ -498,7 +494,7 @@ export class AcpBackend implements SdkBackend {
         initializeParams(this.clientVersion),
       );
     } catch (err) {
-      throw this.turnError(agent, err, undefined, '');
+      throw this.turnError(agent, err);
     }
     if (init.protocolVersion !== 1)
       throw new TurnFailedError(
@@ -555,7 +551,7 @@ export class AcpBackend implements SdkBackend {
       );
     } catch (err) {
       if (err instanceof TurnFailedError) throw err;
-      throw this.turnError(agent, err, undefined, '');
+      throw this.turnError(agent, err);
     }
   }
 
@@ -674,13 +670,7 @@ export class AcpBackend implements SdkBackend {
     }
   }
 
-  private turnError(
-    agent: AcpAgentConfig,
-    err: unknown,
-    exitReason: string | undefined,
-    stderr: string,
-    toolsRan = false,
-  ): Error {
+  private turnError(agent: AcpAgentConfig, err: unknown, toolsRan = false): Error {
     if (isAuthError(err)) {
       this.registry.noteTurn(agent.id, { state: { state: 'signed_out' } });
       return new AcpSignedOutError(agent.label);
@@ -690,13 +680,7 @@ export class AcpBackend implements SdkBackend {
       this.registry.noteTurn(agent.id, { state: { state: 'signed_out' } });
       return new AcpSignedOutError(agent.label, said);
     }
-    if (err instanceof AcpClosedError) {
-      const tail = stderr ? ` (${stderr.slice(-300)})` : '';
-      return new TurnFailedError(
-        `${agent.label} ${exitReason ?? 'exited'} before finishing the turn${tail}`,
-        undefined,
-      );
-    }
+    if (err instanceof AcpClosedError) return new TurnStoppedError();
     const message = (err as Error).message ?? String(err);
     if (/\b429\b|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(message)) {
       this.registry.noteTurn(agent.id, { state: { state: 'limited' } });

@@ -42,7 +42,7 @@ function setup() {
       const prompt = String((input as { prompt?: unknown }).prompt);
       async function* gen(): AsyncGenerator<SdkEnvelope> {
         if (state.ran.length === 0 && state.limited) await gate;
-        if (state.limited) throw limitError(LIMIT);
+        if (state.limited) throw limitError(LIMIT, { resetsAt: Date.UTC(2023, 10, 14, 21, 0, 0) });
         state.ran.push(prompt);
         yield { type: 'result', raw: {} };
       }

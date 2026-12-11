@@ -1420,7 +1420,6 @@ describe('Sidebar', () => {
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/snz'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-30-minutes'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
     const expected = Date.now() + 30 * 60_000;
     expect(useChatStore.getState().chats['s1']?.snoozedUntil).toBe(expected);
     expect(useChatStore.getState().chats['s2']?.snoozedUntil).toBe(expected);
@@ -1430,14 +1429,10 @@ describe('Sidebar', () => {
     const setIds = snoozeSpy.mock.calls.map((c) => c[2]);
     expect(setIds[0]).toEqual(expect.any(String));
     expect(new Set(setIds).size).toBe(1);
-    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0]);
-    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0]);
-    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0]);
-    expect(snoozeSpy).not.toHaveBeenCalledWith(
-      SPECIAL_THREAD_IDS.manager,
-      expect.anything(),
-      expect.anything(),
-    );
+    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0], false);
+    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0], false);
+    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0], false);
+    expect(snoozeSpy.mock.calls.map((c) => c[0])).not.toContain(SPECIAL_THREAD_IDS.manager);
     vi.useRealTimers();
   });
 
@@ -1454,8 +1449,7 @@ describe('Sidebar', () => {
     const snoozeSpy = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/untilc'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-preset-until-complete'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
+    fireEvent.click(screen.getByTestId('snooze-sheet-preset-until-done'));
     await waitFor(() => expect(snoozeSpy).toHaveBeenCalledTimes(2));
     expect(snoozeSpy.mock.calls.map((c) => c[0])).toEqual(['u2', 'u1']);
     expect(snoozeSpy.mock.calls.every((c) => c[3] === true)).toBe(true);
@@ -1474,7 +1468,6 @@ describe('Sidebar', () => {
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/fail-snz'));
     fireEvent.click(await screen.findByTestId('snooze-sheet-preset-1-hour'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
     await vi.waitFor(() => {
       expect(useUiStore.getState().errors.some((e) => e.level === 'error')).toBe(true);
     });

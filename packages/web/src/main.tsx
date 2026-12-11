@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell } from './AppShell.js';
+import { AppErrorBoundary } from './components/AppErrorBoundary.js';
 import { PairingScreen } from './components/PairingScreen.js';
 import {
   acceptHandedCredential,
@@ -22,6 +23,7 @@ import { initWindowChrome } from './lib/windowChrome.js';
 import { bootLayout } from './layout/boot.js';
 import { APP_BASE } from './layout/url.js';
 import { warmCallSounds } from './lib/callSound.js';
+import { warmMicDevices } from './lib/micCapture.js';
 // NOTE: the self-hosted Monaco bootstrap (`lib/monaco-loader.js`) is
 // deliberately NOT imported here. Statically importing it put the entire file
 // editor — every monarch tokenizer plus the JSON/CSS/HTML/TS language services
@@ -91,12 +93,21 @@ warmCallSounds().catch((e: unknown) =>
   console.error(`call sounds could not be warmed: ${String(e)}`),
 );
 
+// Enumerate the audio inputs now: it opens no microphone, and it brings the
+// browser's audio-device service up, so the first press of a mic button does
+// not pay for that (about 1 s on the first open, 0.15 s after).
+warmMicDevices().catch((e: unknown) =>
+  console.error(`microphone devices could not be warmed: ${String(e)}`),
+);
+
 createRoot(root).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter basename={APP_BASE}>
-        <Boot />
-      </BrowserRouter>
-    </QueryClientProvider>
+    <AppErrorBoundary resetKey="root">
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter basename={APP_BASE}>
+          <Boot />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </AppErrorBoundary>
   </StrictMode>,
 );

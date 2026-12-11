@@ -8,6 +8,7 @@ import type { CodexNotification, RpcObject } from './codexClient.js';
 import { discoverSkills, skillCatalogueText } from './projectSkills.js';
 import { DurableCodexProcess } from './codexDurable.js';
 import { keepRunnerLog, retireTurn, turnDirFor } from './durableTurn.js';
+import { TurnStoppedError } from './turnStopped.js';
 import { isEndpointModel } from '@patch/wire';
 import type { CodexEndpointLaunch, ModelEndpointRegistry } from './modelEndpoints.js';
 
@@ -419,28 +420,9 @@ export class CodexBackend implements SdkBackend {
             throw new Error('Codex turn interrupted');
           }
           if (!queue.length) {
-            let watchdog: ReturnType<typeof setTimeout> | undefined;
             await new Promise<void>((resolve) => {
               wake = resolve;
-              watchdog = setTimeout(resolve, 60_000);
             });
-            clearTimeout(watchdog);
-            if (!queue.length && !opts.abortController.signal.aborted) {
-              const snapshot = await client.request('thread/read', {
-                threadId,
-                includeTurns: true,
-              });
-              const turn = snapshot.thread.turns?.find((t: RpcObject) => t.id === turnId);
-              if (!turn)
-                throw new Error(
-                  'Codex stopped reporting the active turn; its outcome is uncertain',
-                );
-              if (turn.status !== 'inProgress') {
-                for (const item of turn.items ?? [])
-                  queue.push({ method: 'item/completed', params: { threadId, item } });
-                queue.push({ method: 'turn/completed', params: { threadId, turn } });
-              }
-            }
           }
           wake = undefined;
           const message = queue.shift();
@@ -450,7 +432,10 @@ export class CodexBackend implements SdkBackend {
           if (consumedOffset !== undefined) durable?.noteConsumed(consumedOffset);
           consumedOffset = message.offset;
           if (message.params.turnId && message.params.turnId !== turnId) continue;
-          if (message.method === 'patch/processFailed') throw new Error(message.params.message);
+          if (message.method === 'patch/processFailed')
+            throw message.params.stopped
+              ? new TurnStoppedError()
+              : new Error(message.params.message);
           if (message.id !== undefined) {
             if (message.method.endsWith('/requestApproval')) {
               const decision =

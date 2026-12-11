@@ -18,23 +18,21 @@ import React from 'react';
 import { Alert, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
+  accountsForBackend,
   acpBackendStatus,
   backendStatus,
-  describeUpdateStuck,
+  hostProblems,
   isAcpBackendRow,
-  endpointIdFor,
   providerDescriptor,
   providerForBackendId,
   providerAttentionLines,
   knownProviderKeys,
   providerKeyInfo,
-  type ModelEndpoint,
-  type ModelEndpointApi,
   type ProviderKeyId,
 } from '@patch/wire';
 import { api, ApiError, type ReplaceHostPlan, type SharedState } from '../../api/rest';
 import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
-import { patchShared, writeShared } from './sharedWrite';
+import { writeShared } from './sharedWrite';
 import { filesRoute, formatSize, terminalRoute } from '../../lib/hostFiles';
 import { fonts, space, typography, useTheme } from '../../lib/theme';
 import { usePresenceStore, type HostPresence } from '../../stores/presenceStore';
@@ -43,9 +41,9 @@ import { SettingsSection } from '../SettingsSection';
 import { agoLabel, sendToHost } from './hostSend';
 import { NoticeRow, hostName, sortedHosts } from './HostSwitcher';
 import { ClaudeSettingsRow } from './ClaudeSettingsSection';
+import type { SharedRow } from './providers';
 import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { SecretsSection } from './SecretsSection';
-import { PROVIDERS } from './providers';
 import { SettingsPage } from './SettingsPage';
 import { OptionPicker } from '../OptionPicker';
 import { ButtonRow, Chevron, Dot, ErrorLine, Field, Muted, Row, SettingsButton } from './ui';
@@ -64,9 +62,8 @@ export function hostSubtitle(h: HostPresence, now: number = Date.now()): string 
   if (!h.host) return 'awaiting first report';
   const where = platformLabel(h.host.platform);
   const seen = `${where} · ${h.online ? 'online' : `seen ${agoLabel(h.lastSeenAt, now)}`}`;
-  return h.host.updateStuck
-    ? `${seen}\n${describeUpdateStuck(h.host.hostName, h.host.hostVersion, h.host.updateStuck)}`
-    : seen;
+  const problems = hostProblems(h.host);
+  return problems.length > 0 ? `${seen}\n${problems.join('\n')}` : seen;
 }
 
 // ── Hosts ────────────────────────────────────────────────────────────────────
@@ -274,9 +271,7 @@ function HostIdentity({ host }: { host: HostPresence }): React.ReactElement | nu
         subtitleTestID={`host-${hostId}-platform-note`}
         subtitle={[
           `Host ${report.hostVersion}`,
-          ...(report.updateStuck
-            ? [describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)]
-            : []),
+          ...hostProblems(report),
           ...(report.strayProcesses === 'unsupported'
             ? ['Can’t detect stray processes on this host']
             : []),
@@ -310,10 +305,12 @@ function HostBackends({ host }: { host: HostPresence }): React.ReactElement | nu
   return (
     <SettingsSection title="Agents" testID={`host-${hostId}-backends`}>
       {report.backends.map((b) => {
-        const provider = PROVIDERS.find((p) => p.id === b.id);
         const status = isAcpBackendRow(b.id)
           ? acpBackendStatus(b)
-          : backendStatus(b, shared === null ? null : (provider?.rows(shared.secrets) ?? []));
+          : backendStatus(
+              b,
+              shared === null ? null : accountsForBackend<SharedRow>(shared.secrets, b.id),
+            );
         return (
           <Row
             key={b.id}
@@ -340,9 +337,9 @@ function HostBackends({ host }: { host: HostPresence }): React.ReactElement | nu
                     if (
                       providerDescriptor(providerForBackendId(b.id)).hostSignIn === 'accountFlow'
                     ) {
-                      // The provider's own sign-in lives on Usage, where its form is.
+                      // The provider's own sign-in lives on Providers, where its form is.
                       useUiStore.getState().setCodexSignInHost(hostId);
-                      router.push({ pathname: '/settings/[page]', params: { page: 'usage' } });
+                      router.push({ pathname: '/settings/[page]', params: { page: 'providers' } });
                       return;
                     }
                     setToken('');
@@ -869,14 +866,13 @@ function AddHost({ onClose }: { onClose: () => void }): React.ReactElement {
   );
 }
 
-// ── Providers ────────────────────────────────────────────────────────────────
+// ── Connected services ───────────────────────────────────────────────────────
 
-export function ProvidersPage(): React.ReactElement {
+export function ServicesPage(): React.ReactElement {
   return (
-    <SettingsPage title="Providers" testID="settings-page-providers">
+    <SettingsPage title="Connected services" testID="settings-page-services">
       <ProviderKeys />
       <ProviderOwnSettings />
-      <ModelEndpoints />
       <SecretsSection />
     </SettingsPage>
   );
@@ -1103,169 +1099,6 @@ export function ProviderKeys(): React.ReactElement {
           </Row>
         );
       })}
-    </SettingsSection>
-  );
-}
-
-const ENDPOINT_API_LABEL: Record<ModelEndpointApi, string> = {
-  openai: 'OpenAI-compatible · runs in Codex',
-  anthropic: 'Anthropic-compatible · runs in Claude Code',
-};
-
-/**
- * Model endpoints (spec/02 § Provider adapters): local model servers and
- * routers, each run inside Codex (OpenAI-compatible) or Claude Code
- * (Anthropic-compatible). The list is a shared setting; a key is a write-only
- * shared secret.
- */
-export function ModelEndpoints(): React.ReactElement {
-  const reachable = usePresenceStore((s) => s.connection) === 'connected';
-  const endpoints = useSettingsStore((s) => s.data?.preferences.modelEndpoints) ?? [];
-  const keys = useSettingsStore((s) => s.data?.shared?.secrets.endpointKeys) ?? [];
-  const loaded = useSettingsStore((s) => s.data !== null);
-  const [adding, setAdding] = React.useState(false);
-  const [label, setLabel] = React.useState('');
-  const [endpointApi, setEndpointApi] = React.useState<ModelEndpointApi>('openai');
-  const [baseUrl, setBaseUrl] = React.useState('');
-  const [key, setKey] = React.useState('');
-  const [busy, setBusy] = React.useState(false);
-
-  const save = async (): Promise<void> => {
-    const endpoint: ModelEndpoint = {
-      id: endpointIdFor(
-        label,
-        endpoints.map((e) => e.id),
-      ),
-      label: label.trim(),
-      api: endpointApi,
-      baseUrl: baseUrl.trim(),
-    };
-    setBusy(true);
-    try {
-      if (!(await patchShared('Model endpoint', { modelEndpoints: [...endpoints, endpoint] })))
-        return;
-      if (
-        key.trim() &&
-        !(await writeShared('Endpoint key', () => api.setEndpointKey(endpoint.id, key.trim())))
-      )
-        return;
-      setAdding(false);
-      setLabel('');
-      setBaseUrl('');
-      setKey('');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <SettingsSection title="Model endpoints" testID="model-endpoints">
-      {endpoints.map((e) => {
-        const k = keys.find((x) => x.id === e.id);
-        return (
-          <Row
-            key={e.id}
-            testID={`model-endpoint-${e.id}`}
-            title={e.label}
-            subtitle={`${ENDPOINT_API_LABEL[e.api]} · ${e.baseUrl} · ${
-              k ? `Key set${k.last4 ? ` · ends ${k.last4}` : ''}` : 'No key'
-            }`}
-            right={
-              <SettingsButton
-                testID={`model-endpoint-${e.id}-remove`}
-                label="Remove"
-                variant="danger"
-                disabled={!reachable || busy}
-                onPress={() =>
-                  Alert.alert(
-                    `Remove ${e.label}?`,
-                    'Chats on its models stay readable but cannot continue until it is added again with the same name.',
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Remove',
-                        style: 'destructive',
-                        onPress: () =>
-                          void patchShared('Model endpoint', {
-                            modelEndpoints: endpoints.filter((x) => x.id !== e.id),
-                          }),
-                      },
-                    ],
-                  )
-                }
-              />
-            }
-          />
-        );
-      })}
-      {adding ? (
-        <Row testID="model-endpoint-new" title="New endpoint">
-          <View style={{ marginTop: space.sm, gap: space.sm }}>
-            <Field
-              testID="model-endpoint-new-label"
-              accessibilityLabel="Name"
-              placeholder="Name, e.g. Ollama"
-              value={label}
-              onChangeText={setLabel}
-            />
-            <ButtonRow>
-              {(['openai', 'anthropic'] as const).map((a) => (
-                <SettingsButton
-                  key={a}
-                  testID={`model-endpoint-new-api-${a}`}
-                  label={a === 'openai' ? 'Codex' : 'Claude Code'}
-                  variant={endpointApi === a ? 'primary' : 'quiet'}
-                  onPress={() => setEndpointApi(a)}
-                />
-              ))}
-            </ButtonRow>
-            <Field
-              testID="model-endpoint-new-url"
-              accessibilityLabel="Base URL"
-              placeholder={
-                endpointApi === 'openai' ? 'http://127.0.0.1:11434/v1' : 'http://127.0.0.1:4000'
-              }
-              value={baseUrl}
-              onChangeText={setBaseUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
-            <Field
-              testID="model-endpoint-new-key"
-              accessibilityLabel="Key"
-              placeholder="Key (optional)"
-              value={key}
-              onChangeText={setKey}
-              autoCapitalize="none"
-              autoCorrect={false}
-              secureTextEntry
-            />
-            <ButtonRow>
-              <SettingsButton label="Cancel" variant="quiet" onPress={() => setAdding(false)} />
-              <SettingsButton
-                testID="model-endpoint-new-save"
-                label="Save"
-                disabled={!reachable || busy || label.trim() === '' || baseUrl.trim() === ''}
-                onPress={() => void save()}
-              />
-            </ButtonRow>
-          </View>
-        </Row>
-      ) : (
-        <Row
-          testID="model-endpoint-add-row"
-          title="Add an endpoint"
-          right={
-            <SettingsButton
-              testID="model-endpoint-add"
-              label="Add"
-              disabled={!reachable || !loaded}
-              onPress={() => setAdding(true)}
-            />
-          }
-        />
-      )}
     </SettingsSection>
   );
 }

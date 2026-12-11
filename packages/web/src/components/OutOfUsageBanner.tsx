@@ -126,7 +126,7 @@ export function OutOfUsageBanner({
             {providerLabelForModel(model)} gave no reset time.
           </span>
         )}{' '}
-        <OpenableLink opens={{ kind: 'settings', page: 'usage' }}>Usage</OpenableLink>
+        <OpenableLink opens={{ kind: 'settings', page: 'providers' }}>Usage</OpenableLink>
       </span>
       {chatId !== undefined && (
         <span className="out-of-usage-switch">

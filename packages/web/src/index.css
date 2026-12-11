@@ -3923,12 +3923,6 @@ button.nav-row {
   border-top: 1px solid var(--line-soft);
   opacity: 0.5;
 }
-.call-summary-line {
-  align-self: center;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  padding: 4px 0;
-}
 /* Said in a call: an outline call icon in the gutter, outside the message. It
    hangs off the left edge of the bubble (user) or of the text (agent). */
 .msg.voice,
@@ -4322,39 +4316,55 @@ button.nav-row {
   gap: 8px;
   color: var(--danger);
 }
-.delivery-status.turn-failed {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-.turn-failed-row {
+/* spec/12 § How a turn ends — the one display of a turn that did not finish.
+   `.past` is the quiet line an earlier attempt or older turn keeps. */
+.turn-failure {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  background: var(--danger-tint);
+}
+.turn-failure.past {
+  margin: 4px 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.turn-failure-row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 10px;
 }
-.turn-failed-reason {
-  overflow-wrap: anywhere;
+.turn-failure-head {
+  flex: 1;
+  color: var(--danger);
+  font-weight: 600;
 }
-.turn-failed-detail summary {
+.turn-failure.past .turn-failure-head {
+  flex: none;
+  font-weight: 500;
+}
+.turn-failure-note {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.turn-failure-details summary {
   cursor: pointer;
   color: var(--ink-3);
+  font-size: var(--text-min);
 }
-.turn-failed-detail pre {
-  margin: 4px 0 0;
+.turn-failure-details pre {
+  margin: 6px 0 0;
   max-width: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--text-min);
   color: var(--ink-3);
-}
-.delivery-status.interrupted {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink-3);
-}
-.turn-stop-marker {
-  padding: 4px 0;
 }
 .delivery-retry {
   border: 1px solid currentColor;
@@ -4386,62 +4396,10 @@ button.nav-row {
   background: var(--bg-soft);
 }
 
-/* A turn that FAILED (`chat.error`), rendered in the transcript at the seq the
-   reply would have taken (spec/12 § No fallbacks). Deliberately not a message
-   bubble: this is the app saying what went wrong, in the place you were waiting
-   for an answer. */
-.turn-error {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 4px 0;
-  padding: 10px 12px;
-  border: 1px solid var(--danger, #c0392b);
-  border-radius: 8px;
-  background: var(--danger-tint);
-  color: var(--danger);
-  font-size: 14px;
-}
-.turn-error-body {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.turn-error-action {
-  flex: none;
-  color: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-}
-.turn-error-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .turn-error-code {
   flex: none;
   opacity: 0.75;
   font-size: var(--text-min);
-}
-
-/* spec/12 § A turn is owed until it settles — the failed content of a
-   SUPERSEDED attempt, reached with the `< >` pager on the turn's own bubble.
-   Quieter than `.turn-error`: that card is the app saying "this is where your
-   answer isn't", and this one is the record of a failure the turn has already
-   got past. Same danger hue, no border, no alert role. */
-.attempt-error {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 2px 0 4px;
-  color: var(--danger);
-  font-size: var(--text-min);
-  opacity: 0.85;
-}
-.attempt-error-body {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* spec/14 § Messages — the per-message meta strip. Facts ABOUT the turn, not
@@ -4505,62 +4463,6 @@ button.nav-row {
   }
 }
 
-/* Background task completions (spec/14). A quiet row, not a bubble — it is the
-   layer underneath reporting, not a turn in the conversation. */
-.bg-task {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 4px 0;
-  padding: 8px 12px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--bg-soft);
-  font-size: var(--text-min);
-}
-.bg-task-badge {
-  flex: none;
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  color: var(--accent);
-}
-.bg-task-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.bg-task-meta {
-  flex: none;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
-/* The same badge on the quiet line a RAW `<task-notification>` renders as
-   (spec/14 § Background task completions). It sits inside a disclosure summary
-   that is already furniture-sized, so it shrinks to match rather than carrying
-   the card's own box. */
-.bg-task-line .bg-task-badge {
-  width: 14px;
-  height: 14px;
-  margin-right: 2px;
-}
-.bg-task-line .bg-task-badge svg {
-  width: 10px;
-  height: 10px;
-}
-/* The summary sentence is the row's whole point — let it take the width and
-   ellipsise rather than wrap the line into a block. */
-.bg-task-line .tool-summary-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* Live voice-note placeholder (the user, patch/todo.md — "Voice message should
    appear live."): the user's message bubble is up the instant they finish
@@ -4879,7 +4781,7 @@ button.nav-row {
   color: var(--ink-2);
   overflow: hidden;
 }
-.tool-call:hover:not(.compaction, .trigger, .system-context) {
+.tool-call:hover:not(.system-context) {
   border-color: var(--ink-3);
 }
 .tool-summary {
@@ -4927,6 +4829,18 @@ button.nav-row {
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* With a pointer the time stays hidden until the row is hovered or focused.
+   Touch has no hover, so it keeps showing there. */
+@media (hover: hover) {
+  .tool-summary > .tool-time {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .tool-summary:hover > .tool-time,
+  .tool-summary:focus-visible > .tool-time {
+    opacity: 1;
+  }
 }
 /* Phone: the time drops under the title so the title gets the full width and wraps to two lines. */
 @media (max-width: 760px) {
@@ -5327,85 +5241,12 @@ button.view-file-download {
   max-height: 70vh;
   background: #000;
 }
-/* spec/14 § Context compression, § Automations — transcript furniture, not a
-   tool call OR a user bubble: no panel fill, tighter, and muted, so a long
-   chat's compressions and job triggers recede rather than reading as another
-   row of agent activity (or, for `.trigger`, as something Tom typed). */
-.tool-call.compaction,
-.tool-call.trigger {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  max-width: none;
-  color: var(--ink-3);
-  /* Quieter than the reply, but above the legibility floor (--text-min). */
-  font-size: 15px;
-  margin: 4px 0;
-}
-.tool-call.compaction .tool-summary,
-.tool-call.trigger .tool-summary {
-  padding: 2px 10px;
-  gap: 8px;
-}
-.tool-call.compaction .tool-summary-text,
-.tool-call.trigger .tool-summary-text,
 .tool-call.system-context .tool-summary-text {
   color: inherit;
 }
-/* Hovering furniture shouldn't light up the way a tool call does. */
-.tool-call.compaction .tool-summary:hover,
-.tool-call.trigger .tool-summary:hover {
-  background: var(--bg-soft);
-}
-.tool-call.trigger .tool-summary {
-  text-align: left;
-}
-.tool-call.trigger .tool-summary-text {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.tool-call.compaction .tool-detail,
-.tool-call.trigger .tool-detail {
-  border-top: 0;
-  padding: 2px 10px 6px 22px;
-}
-/* One body style for every furniture row: message font, not the tool monospace. */
-.tool-call.compaction .tool-detail,
-.tool-call.trigger .tool-detail {
-  font-family:
-    'Figtree Variable',
-    'Inter Variable',
-    -apple-system,
-    system-ui,
-    sans-serif;
-  font-size: var(--text-min);
-  color: var(--ink-2);
-}
-/* A resolved goal: the target glyph and label take the goal colour so a win
-   reads as a win while the row stays collapsed furniture. */
-.tool-call.goal-met .goal-outcome-icon,
-.tool-call.goal-met .tool-summary-text {
-  color: var(--goal-met);
-}
-.tool-call.goal-met .tool-summary-text {
-  font-weight: 600;
-}
-.tool-call.goal-impossible .goal-outcome-icon {
-  color: var(--ink-3);
-}
-.goal-outcome-icon {
-  flex: 0 0 auto;
-}
-.tool-call.compaction .tool-detail code,
-.tool-call.trigger .tool-detail code {
-  font-family: inherit;
-  font-size: inherit;
-}
 /* spec/02 § System-reminder disclosure — what a turn actually saw beyond what
    it visibly typed, folded into the same quiet-furniture treatment as
-   `.compaction`/`.trigger`: collapsed by default, sits at the turn it
+   the quiet lines: collapsed by default, sits at the turn it
    affected, no colour or attention-grabbing. This is for verification when
    something looks off, not something read every time. */
 .system-context-group {
@@ -5485,21 +5326,6 @@ button.view-file-download {
   flex: 0 0 auto;
 }
 
-/* spec/02 § Per-turn process — a reply Claude Code wrote itself, shown quietly
-   and attributed so it never reads as the agent speaking. */
-.synthetic-notice {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 4px 0;
-  padding: 2px 10px;
-  color: var(--ink-3);
-  /* The same size as the other furniture rows (.tool-call.trigger). */
-  font-size: 15px;
-}
-.synthetic-notice-source {
-  font-weight: 500;
-}
 
 /* spec/14 § Message links — the Summarise icon next to a link, and the card
    its summary opens in. */
@@ -6086,7 +5912,7 @@ button.view-file-download {
 
 /* Flex children don't collapse margins the way block siblings do, so every
    entry's own trailing margin (`.msg`'s 28px turn separation, `.tool-call`'s
-   10px row gap, `.tool-call.compaction`'s 4px, etc.) used to ADD to
+   10px row gap, `.sysline-group`'s 16px, etc.) used to ADD to
    `.chat-stream`'s 40px bottom padding instead of being absorbed by it — the
    last entry sat up to 68px+ above the composer, and the gap changed size
    depending on which entry kind happened to end the chat (todo: "gap is too
@@ -10580,10 +10406,14 @@ button.set-row-open:focus-visible {
   background: var(--bg-elevated);
 }
 /* Claude accounts lead with their Auto box: ticked, the account is in the
-   order "Pick the account by" walks; unticked, it runs only when a chat picks
+   order "Order to use accounts" walks; unticked, it runs only when a chat picks
    it, so it has no handle or rank (spec/10 § Choosing an account). */
 .set-acct.with-auto {
   grid-template-columns: 16px 18px 24px minmax(0, 1fr) auto;
+}
+/* A provider with one account has no order to take part in: name and menu only. */
+.set-acct.solo {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .acct-auto {
   width: 16px;
@@ -10768,11 +10598,29 @@ button.set-row-open:focus-visible {
 .set-bar-reset a {
   color: var(--accent-strong);
 }
-.usage-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 0 16px 12px;
+.pv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.pv-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--ink-3);
+  padding: 12px 16px 8px;
+}
+.pv-table td {
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+}
+.pv-table th:not(:first-child),
+.pv-table td:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+.pv-num {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
   font-size: var(--text-min);
 }
 .set-bar-row {
@@ -12897,6 +12745,9 @@ main.empty-state p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.voice-note-overlay[data-starting='true'] .vn-pill {
+  opacity: 0.55;
+}
 .vn-transcript[data-sending='true'] {
   opacity: 0.5;
 }
@@ -13075,6 +12926,11 @@ main.empty-state p {
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--voice) 35%, transparent);
     filter: brightness(1.12);
   }
+}
+/* Starting: the mic is opening and nothing is heard yet. Dim and steady, with
+   none of the live flash, so it reads as "not yet" until the first sound lands. */
+.voice-note-btn.starting {
+  opacity: 0.55;
 }
 /* Transcribing: steady, not flashing, so it reads as waiting rather than live. */
 .voice-note-btn.active.busy {
@@ -14228,6 +14084,14 @@ input.browse-filter {
   align-items: baseline;
   gap: 8px;
   overflow: hidden;
+}
+.vb-follow-up {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  color: #a9d391;
+  font-variant-numeric: tabular-nums;
 }
 .vb-tag {
   font-size: var(--text-min);
@@ -17298,13 +17162,10 @@ select.permission-mode.is-pending {
 }
 .snooze-sheet {
   position: relative;
-  width: min(540px, calc(100vw - 24px));
+  width: min(400px, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 22px 24px 18px;
+  padding: 20px 8px 10px;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -17313,23 +17174,30 @@ select.permission-mode.is-pending {
 }
 .snooze-sheet h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: 24px;
+  line-height: 1.2;
 }
 .snooze-sheet-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
+  padding: 0 16px 12px;
 }
 .snooze-sheet-titles {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
   min-width: 0;
 }
+.snooze-sheet-titles > span {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
 .snooze-cog {
   display: inline-flex;
-  padding: 6px;
+  padding: 4px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -17339,157 +17207,90 @@ select.permission-mode.is-pending {
 .snooze-cog:hover {
   color: var(--ink);
 }
-.snooze-sheet-titles > span {
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
-.snooze-presets {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.snooze-back {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  margin-bottom: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--text-min);
+  cursor: pointer;
 }
-.snooze-preset {
+.snooze-back:hover {
+  color: var(--ink);
+}
+.snooze-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
+  background: none;
   color: var(--ink);
   font: inherit;
-  cursor: pointer;
+  font-size: 15px;
   text-align: left;
+  cursor: pointer;
 }
-.snooze-preset:hover:not(:disabled) {
+.snooze-row:hover,
+.snooze-row:focus-visible {
   background: var(--accent-tint);
 }
-.snooze-preset:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.snooze-preset.on {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--bg-elevated);
-}
-.snooze-preset-at {
-  font-size: var(--text-min);
+.snooze-row-at {
   color: var(--ink-3);
+  font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
 }
-.snooze-preset.on .snooze-preset-at {
-  color: var(--bg-elevated);
-  opacity: 0.75;
-}
-.snooze-slider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
-.snooze-slider input {
-  flex: 1;
-  min-width: 0;
-  accent-color: var(--ink-3);
-}
-.snooze-slider input.on {
-  accent-color: var(--ink);
-}
-.snooze-slider-value {
-  min-width: 64px;
-  text-align: right;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.snooze-run {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--bg-soft);
-}
-.snooze-run-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 4px;
-  font-size: var(--text-min);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
-.snooze-run-head > span {
-  margin-left: auto;
-}
-.snooze-run-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 0;
-}
-.snooze-run-item .badge {
-  flex: none;
-}
-.snooze-run-item > div {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.snooze-run-item b {
-  font-weight: 500;
-}
-.snooze-run-item > div > span {
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.snooze-run-time {
-  flex: none;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-.snooze-run-others {
-  padding-top: 4px;
-  font-size: var(--text-min);
-  color: var(--ink-3);
+.snooze-sep {
+  height: 1px;
+  margin: 6px 16px;
+  background: var(--line-soft);
 }
 .snooze-rule {
+  padding: 10px 16px 6px;
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.snooze-actions {
+.snooze-step {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 16px 8px;
 }
-.snooze-actions-gap {
-  flex: 1;
-}
-.snooze-ghost {
-  padding: 0 14px;
-  min-height: 40px;
-  border: 0;
-  background: transparent;
-  color: var(--ink-3);
+.snooze-goal {
+  width: 100%;
+  min-height: 96px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  color: var(--ink);
   font: inherit;
-  cursor: pointer;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: none;
+}
+.snooze-goal:focus {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -1px;
+}
+.snooze-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 .snooze-primary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  padding: 0 16px;
+  padding: 0 18px;
   border: 0;
   border-radius: var(--radius);
   background: var(--ink);
@@ -17503,15 +17304,16 @@ select.permission-mode.is-pending {
   cursor: default;
 }
 
-/* Snoozed chats folded into their project (spec/04 § Snooze) */
-.snooze-away {
-  display: flex;
+/* A project's snoozed chats as one row under it (spec/04 § Snooze) */
+.sb-snoozed-row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
   align-items: center;
-  gap: 10px;
+  gap: 0 8px;
   width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
-  margin: 2px var(--sb-inset-right) 6px var(--sb-inset);
-  padding: 8px 12px;
-  border: 1px dashed var(--line);
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 8px 14px;
+  border: 0;
   border-radius: var(--radius);
   background: transparent;
   color: var(--ink-3);
@@ -17520,12 +17322,13 @@ select.permission-mode.is-pending {
   text-align: left;
   cursor: pointer;
 }
-.snooze-away-count {
-  color: var(--ink);
-  font-weight: 500;
+.sb-snoozed-row:hover {
+  background: var(--accent-tint);
 }
-.snooze-away-back {
-  margin-left: auto;
+.sb-snoozed-row svg {
+  justify-self: center;
+}
+.sb-snoozed-row-back {
   font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
 }
@@ -17549,27 +17352,11 @@ select.permission-mode.is-pending {
 }
 
 /* Back from a snooze (spec/04 § Snooze → Back) */
-.snooze-back-pill {
-  flex: none;
-  margin-left: 8px;
-  padding: 1px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-  font-size: var(--text-min);
-  font-weight: 600;
-  text-transform: none;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-.folder-head:has(.snooze-back-pill) .folder-head-toggle {
-  flex: none;
-}
-.sb-row.snooze-back-row {
-  box-shadow: inset 3px 0 0 var(--accent-tint);
-}
 .snooze-back-line {
   grid-column: 2 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: var(--text-min);
   white-space: nowrap;
   color: var(--ink-3);
@@ -20838,14 +20625,6 @@ button.set-row-open.vs-more-btn {
   margin-left: auto;
   color: var(--ink-3);
 }
-.host-line {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  margin: 12px 0;
-}
 .delivery-status.pending[data-waiting='true'] {
   opacity: 0.62;
 }
@@ -20885,6 +20664,9 @@ button.set-row-open.vs-more-btn {
   flex: none;
   margin-top: 3px;
   color: #fff;
+}
+.dictation-popup[data-phase='starting'] .dp-icon {
+  opacity: 0.45;
 }
 .dictation-popup .dp-icon[data-live='true'] {
   animation: dp-pulse 1.1s ease-in-out infinite;
@@ -20985,4 +20767,263 @@ button.set-row-open.vs-more-btn {
   max-height: 50vh;
   overflow-y: auto;
   padding: 0 16px 12px;
+}
+
+/* Tasks view (spec/14 § Tasks view). */
+
+/* A task: drawn on the chat row's own grid (badge · name · slot), so it sits on
+   the sidebar's one column. Its name is the semibold line; its chats follow,
+   their labels stepped in under the task name. */
+.task-row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  grid-template-rows: minmax(24px, auto);
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 14px;
+  margin: 2px var(--sb-inset-right) 0 var(--sb-inset);
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.task-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-row .row-tools { display: none; gap: 2px; }
+.task-row:hover, .task-row.is-hover { background: var(--bg-soft); }
+.task-row:hover .row-tools, .task-row.is-hover .row-tools { display: inline-flex; }
+.task-row:hover .task-count, .task-row.is-hover .task-count { display: none; }
+.task-count { font-weight: 400; }
+
+.task-tick {
+  width: 16px; height: 16px; padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-3);
+  background: transparent;
+  display: grid; place-items: center;
+  color: transparent;
+  cursor: pointer;
+}
+.task-tick:hover, .task-row.is-hover .task-tick { border-color: var(--accent); color: var(--accent); }
+.task.is-done .task-tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.task.is-done .task-row .name { color: var(--ink-3); text-decoration: line-through; font-weight: 400; }
+.task.is-done .task-chats .sb-row { opacity: .45; }
+.undo-chip {
+  font: inherit; font-size: var(--text-min); font-weight: 500;
+  border: 1px solid var(--line); background: var(--bg-elevated); color: var(--ink-2);
+  border-radius: 999px; padding: 1px 10px; cursor: pointer;
+}
+
+/* Chats under a task: the highlight keeps the column, the label steps in. */
+.task-chats .sb-row { padding-left: 40px; }
+.task-chats { margin-bottom: 4px; }
+.task-empty {
+  display: flex; align-items: center; gap: 8px;
+  width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 6px 14px 6px 40px;
+  border: 0; background: transparent; border-radius: var(--radius);
+  font: inherit; font-size: 14px; color: var(--ink-3); cursor: pointer; text-align: left;
+}
+.task-empty:hover { background: var(--bg-soft); color: var(--ink-2); }
+
+/* Typing a new task in place. */
+.task-new .task-tick { cursor: default; }
+.task-input {
+  font: inherit; font-weight: 400; color: var(--ink);
+  border: 1px solid var(--accent); border-radius: var(--radius-sm);
+  padding: 2px 6px; background: var(--bg-elevated); min-width: 0; grid-column: 2 / -1;
+  outline: none;
+}
+
+.add-area {
+  display: flex; align-items: center; gap: 6px;
+  margin: 6px 0 4px; padding: 6px 20px;
+  border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: var(--text-min); color: var(--ink-3);
+}
+.add-area:hover { color: var(--ink-2); }
+
+/* Three options now share the grouping switch. */
+[data-testid="sidebar-grouping"] button { flex: 1; }
+
+/* Move to task: the chat's current task carries a tick. */
+.context-menu-item.is-current { font-weight: 600; }
+.menu-tick { margin-left: auto; color: var(--accent); }
+
+/* New chat: the task chip, with an × to start it outside the task. */
+.task-chip { display: inline-flex; align-items: center; gap: 6px; }
+.task-chip-x {
+  border: 0; background: transparent; color: inherit; font: inherit;
+  font-size: 15px; line-height: 1; padding: 0; cursor: pointer; opacity: .8;
+}
+
+
+.context-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line-soft);
+}
+
+/* Waiting page (spec/14 § Waiting view) */
+.waiting-list {
+  list-style: none;
+  margin: 0;
+  padding: 12px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.waiting-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) 1fr auto auto;
+  gap: 16px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.waiting-row:hover {
+  background: var(--bg-elevated);
+}
+.waiting-chat {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.waiting-what {
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.waiting-chip {
+  font-size: var(--text-min);
+  color: var(--ink-faint);
+}
+.waiting-when {
+  font-variant-numeric: tabular-nums;
+  min-width: 90px;
+  text-align: right;
+}
+.waiting-empty {
+  padding: 28px;
+  color: var(--ink-faint);
+}
+@media (max-width: 640px) {
+  .waiting-row {
+    grid-template-columns: 1fr auto;
+  }
+  .waiting-what {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Transcript lines (spec/14 § System lines): what Patch or the agent layer says
+   in a chat, one quiet row each. Tone colours the icon and label only. */
+.sysline-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 16px 0;
+}
+.sysline {
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--ink-3);
+  padding: 1px 0;
+}
+.sysline .sl-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.sysline .sl-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.sysline button.sl-main {
+  cursor: pointer;
+}
+.sysline svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 3.5px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sysline .sl-label {
+  min-width: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.sysline .sl-detail {
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.sysline .sl-chev {
+  width: 13px;
+  height: 13px;
+  margin: 5.5px 0 0 -2px;
+  opacity: 0.6;
+  transition: transform 0.12s;
+}
+.sysline .sl-chev.open {
+  transform: rotate(90deg);
+}
+.sysline .sl-action {
+  margin-left: 4px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.sysline .sl-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.sysline .sl-body {
+  margin: 2px 0 6px 26px;
+  font-size: var(--text-min);
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sysline .sl-body code {
+  font-family: inherit;
+  font-size: inherit;
+}
+.sysline.ok svg:first-child,
+.sysline.ok .sl-label {
+  color: var(--goal-met);
+}
+.sysline.warn svg:first-child {
+  color: var(--waiting);
+}
+.sysline.bad svg:first-child,
+.sysline.bad .sl-label {
+  color: var(--danger);
 }

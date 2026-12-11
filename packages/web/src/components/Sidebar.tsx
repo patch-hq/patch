@@ -32,6 +32,7 @@ import { GettingStartedCard } from './GettingStarted.js';
 import { type PermissionMode, SPECIAL_THREAD_IDS } from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
 import { ProjectSnoozeMenu } from './ProjectSnoozeMenu.js';
+import { ProjectSnoozedRow } from './ProjectSnoozedRow.js';
 import { SidebarViewMenu } from './SidebarViewMenu.js';
 import { SidebarSortMenu } from './SidebarSortMenu.js';
 import { BatchPanel } from './BatchPanel.js';
@@ -39,14 +40,13 @@ import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useBatchView } from '../stores/batchStore.js';
-import { useExperimental } from '../stores/preferencesStore.js';
+import { useExperimental, useExperimentalTasks } from '../stores/preferencesStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { connectionSummary, hostsDown } from '../lib/connectionSummary.js';
 import { api } from '../api/rest.js';
 import type { ChatRow, SectionCounts } from '../stores/types.js';
 import { snoozedRowsForStore } from '../lib/snoozedRows.js';
-import { folderBackPill } from '../lib/snoozeBack.js';
 import {
   groupByStatus,
   groupChats,
@@ -58,7 +58,11 @@ import {
   type FrozenOrder,
   type Grouped,
   type SidebarGrouping,
+  effectiveGrouping,
+  groupByTasks,
 } from '../lib/chatGroups.js';
+import { TasksList, areaKey, UNSORTED_KEY } from './TasksList.js';
+import { useTasksStore } from '../stores/tasksStore.js';
 import { openPath, openRef } from '../lib/open.js';
 import { folderBasename, projectLabel } from '../lib/projectLabel.js';
 import { ChatRowView } from './SidebarChatRow.js';
@@ -148,7 +152,8 @@ export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): 
   const chatSort = useUiStore((s) => s.chatSort);
   const manualOrder = useUiStore((s) => s.manualOrder);
   const folderOrder = useUiStore((s) => s.folderOrder);
-  const grouping = useUiStore((s) => s.grouping);
+  const storedGrouping = useUiStore((s) => s.grouping);
+  const grouping = effectiveGrouping(storedGrouping, useExperimentalTasks());
   const groupSort = useUiStore((s) => s.groupSort);
   const fresh = useMemo(
     () =>
@@ -575,17 +580,35 @@ function RegularSidebar({
     () => (grouping === 'status' ? groupByStatus(view.folders) : []),
     [grouping, view.folders],
   );
-  const listedGroups = grouping === 'status' ? statusGroups : view.folders;
-  const selectableOrder = useMemo(
+  const taskAreas = useTasksStore((s) => s.areas);
+  const taskList = useTasksStore((s) => s.tasks);
+  const tasksView = useMemo(
     () =>
-      activeSearch !== null
-        ? []
-        : [
-            ...view.pinned,
-            ...listedGroups.flatMap((f) => (collapsedFolders.includes(f.key) ? [] : f.rows)),
-          ].map((c) => c.chatId),
-    [view, listedGroups, collapsedFolders, activeSearch],
+      grouping === 'tasks' ? groupByTasks(view.pinned, view.folders, taskAreas, taskList) : null,
+    [grouping, view.pinned, view.folders, taskAreas, taskList],
   );
+  // Pinned chats that sit in a task are drawn under it, not in Pinned.
+  const pinnedShown = useMemo(
+    () =>
+      tasksView ? view.pinned.filter((c) => !tasksView.pinnedInTask.has(c.chatId)) : view.pinned,
+    [view.pinned, tasksView],
+  );
+  const listedGroups = grouping === 'status' ? statusGroups : view.folders;
+  const selectableOrder = useMemo(() => {
+    if (activeSearch !== null) return [];
+    if (tasksView !== null) {
+      // Drawn order: Pinned, then each open area's tasks, then Unsorted.
+      const tasksDrawn = tasksView.areas.flatMap((a) =>
+        collapsedFolders.includes(areaKey(a.id)) ? [] : a.tasks.flatMap((t) => t.rows),
+      );
+      const unsorted = collapsedFolders.includes(UNSORTED_KEY) ? [] : tasksView.unsorted;
+      return [...pinnedShown, ...tasksDrawn, ...unsorted].map((c) => c.chatId);
+    }
+    return [
+      ...view.pinned,
+      ...listedGroups.flatMap((f) => (collapsedFolders.includes(f.key) ? [] : f.rows)),
+    ].map((c) => c.chatId);
+  }, [view, listedGroups, collapsedFolders, activeSearch, tasksView, pinnedShown]);
   useEffect(() => {
     useSelectionStore.getState().setOrder(selectableOrder);
   }, [selectableOrder]);
@@ -704,9 +727,9 @@ function RegularSidebar({
         ) : (
           <>
             {/* Pinned chats — drag order, newly pinned on top. */}
-            {!showSidebarSkeleton && view.pinned.length > 0 ? (
+            {!showSidebarSkeleton && pinnedShown.length > 0 ? (
               <section className="sb-pinned" data-testid="pinned-section">
-                {view.pinned.map((c) => (
+                {pinnedShown.map((c) => (
                   <ChatRowView key={c.chatId} row={c} pinned />
                 ))}
                 <div className="pinned-div" />
@@ -795,12 +818,26 @@ function RegularSidebar({
                   </section>
                 );
               })}
+            {!showSidebarSkeleton && tasksView !== null ? (
+              <TasksList
+                view={tasksView}
+                collapsedFolders={collapsedFolders}
+                toggleCollapsed={toggleFolderCollapsed}
+                renderRow={(c) => <ChatRowView key={c.chatId} row={c} />}
+                renderUnsortedRow={(c) => (
+                  <ChatRowView
+                    key={c.chatId}
+                    row={c}
+                    project={projectLabel(c.folder, c.hostId, view.folders, hostNames)}
+                  />
+                )}
+              />
+            ) : null}
             {!showSidebarSkeleton &&
               grouping === 'project' &&
-              view.folders.map(({ key, hostId, folder, rows }) => {
+              view.folders.map(({ key, hostId, folder, rows, snoozed }) => {
                 const collapsed = collapsedFolders.includes(key);
                 const projectName = projectLabel(folder, hostId, view.folders, hostNames);
-                const backPill = folderBackPill(rows);
                 return folderBasename(folder) === '' ? (
                   <section key={key} className="sb-folder" data-testid="folder-section-unfiled">
                     {rows.map((c) => (
@@ -878,11 +915,6 @@ function RegularSidebar({
                           {rows.length}
                         </span>
                       ) : null}
-                      {backPill === null ? null : (
-                        <span className="snooze-back-pill" data-testid={`folder-back-${folder}`}>
-                          {backPill}
-                        </span>
-                      )}
                       <span className="folder-head-actions">
                         <button
                           type="button"
@@ -918,6 +950,7 @@ function RegularSidebar({
                       </span>
                     </div>
                     {collapsed ? null : rows.map((c) => <ChatRowView key={c.chatId} row={c} />)}
+                    {collapsed ? null : <ProjectSnoozedRow folder={folder} rows={snoozed} />}
                   </section>
                 );
               })}

@@ -11,7 +11,10 @@ import { AccountRefusal, AccountState } from './accountState.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
 import { HostUpdateStuck } from './host-update-stuck.js';
+import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { RecoveryLine } from './recovery-line.js';
+import { PermissionMode } from './permission-mode.js';
+import { SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
@@ -26,6 +29,7 @@ import {
   VoiceCatalog,
   VoiceTones,
   VideoSharpness,
+  HandsFreeFollowUpSeconds,
   DEFAULT_VIDEO_SHARPNESS,
   DEFAULT_CALL_COST_WARN_USD,
   DEFAULT_CALL_COST_AUTO_STOP_USD,
@@ -89,7 +93,7 @@ import {
 import { ANTHROPIC_WORKSPACE_ID, ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
 import { HostVoiceLimit } from './providerLimit.js';
 import { HostTtsVoices, TtsBackendId } from './tts.js';
-import { AutoJobSettings, AutoJobUsageRow, DEFAULT_AUTO_JOBS } from './autoJobs.js';
+import { AutoJobSettings, DEFAULT_AUTO_JOBS } from './autoJobs.js';
 import { AcpAgentConfig, parseAcpModel } from './acpAgents.js';
 import { MODEL_ENDPOINT_ID, ModelEndpoints } from './modelEndpoints.js';
 import {
@@ -478,33 +482,34 @@ export const ChatErrorCode = openEnum([
   // spec/01 § Host outbox — the server would not record an entry a host sent for this
   // chat; it was set aside in the server's dead-letter file and the chat carries on.
   'record_refused',
+  // spec/12 § How a turn ends — the provider process exited with no result and no
+  // error. Said by the host as a fact; `message` is empty (Patch adds no words).
+  'turn_stopped',
 ]);
 /** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
 export type ChatErrorCode = (typeof ChatErrorCode.options)[number];
 
 /**
- * Chat error codes that describe a TRANSIENT condition of the control plane
- * rather than the outcome of a turn.
- *
- * Everything else in `ChatErrorCode` is a durable record: the turn really did
- * fail, and the transcript must keep saying so until the user acts on it
- * (spec/12 § No fallbacks). `daemon_unavailable` is the one that is not — the
- * server invents it when the host↔server link drops mid-turn, purely so the
- * UI unsticks instead of spinning (spec/04 § Activity), and it is emitted
- * out-of-band (`OUT_OF_BAND_SEQ`) precisely because it is NOT part of the
- * host's replayable per-chat stream. The condition it describes resolves on
- * its own: the host comes back, re-sends the interrupted turn, and the chat
- * returns to `running`/`idle` under its own steam. A surface holding the notice
- * past that point is showing a failure that is over.
- *
- * So a surface drops a transient error entry the moment the host speaks for
- * that chat again (a `chat.state` whose activity is no longer `errored`) — and
- * ONLY then. No timer, and no clearing on `host.online` alone: a host coming
- * back does not mean this chat's turn did. If the host never returns, the
- * notice stays, which is the honest outcome.
- *
- * Keep this list at exactly the codes that are self-resolving. Adding a real
- * turn failure here would silently erase it from the transcript.
+ * What the provider said about a failure, verbatim. `text` is its own error
+ * text; `status` and `type` appear only where the provider stated them (an HTTP
+ * status, an `error.type`). `name` is the provider the chat uses.
+ */
+export const ProviderError = z
+  .object({
+    name: z.string().min(1),
+    status: z.number().int().optional(),
+    type: z.string().optional(),
+    text: z.string(),
+  })
+  .strict();
+export type ProviderError = z.infer<typeof ProviderError>;
+
+/**
+ * Chat error codes that are a connection notice rather than the outcome of a
+ * turn. `daemon_unavailable` is invented by the server when the host link drops
+ * (spec/04 § Activity) and is emitted out-of-band; a surface says "Host
+ * connection lost" and drops it when the host is online again. Keep this list
+ * to codes that resolve themselves: a real turn failure here would be erased.
  */
 export const TRANSIENT_CHAT_ERROR_CODES: readonly ChatErrorCode[] = ['daemon_unavailable'];
 
@@ -644,22 +649,7 @@ const hostIdField = { hostId: HostId };
  */
 const hostIdOptionalField = { hostId: HostId.optional() };
 
-/**
- * The Claude Code permission modes Patch offers, taken as-is (spec/02 §
- * Permission mode). Patch adds no mode of its own — a value outside this set is
- * a validation failure naming the offending value, never coerced to the
- * default. `dontAsk` is deliberately absent: with no interactive prompt channel
- * it is indistinguishable from `default`, so offering both would be a choice
- * without a consequence.
- */
-export const PermissionMode = z.enum([
-  'auto',
-  'default',
-  'acceptEdits',
-  'bypassPermissions',
-  'plan',
-]);
-export type PermissionMode = z.infer<typeof PermissionMode>;
+export { PermissionMode };
 
 /**
  * Claude's thinking-effort levels (spec/02 § Agent backends, spec/04 §
@@ -722,99 +712,9 @@ export const HostBackend = z
     state: z.enum(['present', 'installing', 'absent', 'logged-out', 'failed']),
     /** Why `failed`/`absent`, verbatim. Absent otherwise. */
     error: z.string().min(1).optional(),
-    /**
-     * An ACP agent's own sign-in methods that log in rather than take a key
-     * (`initialize.authMethods`), which Patch can run on this host
-     * (`acp.login_request`). Absent for every other backend, and for an agent
-     * that offers none.
-     */
-    loginMethods: z
-      .array(
-        z
-          .object({
-            id: z.string().min(1),
-            name: z.string().min(1),
-            description: z.string().optional(),
-          })
-          .strict(),
-      )
-      .optional(),
   })
   .strict();
 export type HostBackend = z.infer<typeof HostBackend>;
-
-/**
- * Where an ACP agent's own sign-in on one host stands (spec/10 § Signing in →
- * an ACP agent). The login lives in the agent's own files on that host: it is
- * never stored on the server or shared with another host.
- */
-export const AcpLoginStatus = z.enum(['starting', 'waiting', 'complete', 'failed', 'cancelled']);
-export type AcpLoginStatus = z.infer<typeof AcpLoginStatus>;
-
-/**
- * Server → host: run an ACP agent's own sign-in method (`authenticate`) on this
- * host. The host answers with `acp.login_update`s, the last one `complete`,
- * `failed` or `cancelled`. Sent only to a host that says `acpLogin`.
- */
-export const AcpLoginRequestEvent = z
-  .object({
-    type: z.literal('acp.login_request'),
-    hostId: z.string().min(1),
-    loginId: z.string().min(1),
-    agentId: z.string().min(1),
-    methodId: z.string().min(1),
-  })
-  .strict();
-export type AcpLoginRequestEvent = z.infer<typeof AcpLoginRequestEvent>;
-
-/**
- * Server → host: the address the person's browser ended on after signing in,
- * pasted on a surface. When the agent waits for its provider to redirect to a
- * loopback address on the host (`http://127.0.0.1:<port>/…`), a browser on any
- * other device cannot reach it; the host replays that address locally.
- */
-export const AcpLoginCallbackEvent = z
-  .object({
-    type: z.literal('acp.login_callback'),
-    hostId: z.string().min(1),
-    loginId: z.string().min(1),
-    url: z.string().min(1),
-  })
-  .strict();
-export type AcpLoginCallbackEvent = z.infer<typeof AcpLoginCallbackEvent>;
-
-/** Server → host: stop a sign-in that is still running. */
-export const AcpLoginCancelEvent = z
-  .object({
-    type: z.literal('acp.login_cancel'),
-    hostId: z.string().min(1),
-    loginId: z.string().min(1),
-  })
-  .strict();
-export type AcpLoginCancelEvent = z.infer<typeof AcpLoginCancelEvent>;
-
-/**
- * Host → server: how an ACP agent's sign-in on this host is going. `url` is the
- * address the agent asked the person to open and `userCode` a code to enter
- * there, as the agent gave them; `loopback` says the agent waits for a redirect
- * to an address on this host, which a browser elsewhere cannot reach, so a
- * surface offers to paste the address the browser ended on. `message` is why it
- * failed, or the agent's own words.
- */
-export const AcpLoginUpdateEvent = z
-  .object({
-    type: z.literal('acp.login_update'),
-    hostId: z.string().min(1),
-    loginId: z.string().min(1),
-    agentId: z.string().min(1),
-    status: AcpLoginStatus,
-    url: z.string().min(1).optional(),
-    userCode: z.string().min(1).optional(),
-    loopback: z.boolean().optional(),
-    message: z.string().optional(),
-  })
-  .strict();
-export type AcpLoginUpdateEvent = z.infer<typeof AcpLoginUpdateEvent>;
 
 /** State of one optional component on one host (spec/02 § Optional components). */
 export const HostComponentState = z.enum(['not-installed', 'downloading', 'installed', 'failed']);
@@ -967,6 +867,17 @@ export const ChatMessageEvent = z
      */
     unspoken: z.string().min(1).optional(),
     /**
+     * What this message is, when it is transcript furniture rather than a person's message or the
+     * agent's reply (spec/03 § System lines): one typed fact a surface words with `describeLine`.
+     * The fields below it that say the same thing (`compaction`, `permissionModeChange`,
+     * `accountSwitch`, `hostOffline`, `recovery`, `sessionGone`, `handoffLink`, `sessionChange`,
+     * `jobTrigger`, `hookTrigger`, `goalTrigger`, `error`) are what records written before this
+     * field hold, and are still written beside it for builds that predate it. Additive/optional for
+     * the same reason as `compaction`. A `line` this build cannot read (a type added after it) is
+     * dropped on parse, so the message still arrives and a surface draws its `content`.
+     */
+    line: SystemLine.optional().catch(undefined),
+    /**
      * Present ONLY on the `system` message marking a context compression
      * (spec/02 § Context compression). Additive/optional for the same reason as
      * `attachments`: a host older than the server never sends it, and the
@@ -1106,8 +1017,8 @@ export const ChatMessageEvent = z
       .strict()
       .optional(),
     /**
-     * Present ONLY on a `system` line the host writes when it recovers a turn (retrying it,
-     * or finding it cut off by a restart). `content` carries the same words, so a surface
+     * Present ONLY on a `system` line an older host wrote when it recovered a turn.
+     * `content` carries the same words, so a surface
      * that predates the field shows the plain line.
      */
     recovery: RecoveryLine.optional(),
@@ -1764,7 +1675,6 @@ export const CHAT_STATUS_STATES = [
   'queued_offline',
   'host_restarting',
   'host_offline',
-  'interrupted',
   'paused',
   'waiting_for_sign_in',
   'failed',
@@ -1785,8 +1695,6 @@ const chatStatusFields = {
   message: z.string().optional(),
   /** ms-epoch a pause lifts, when stated. */
   resetsAt: z.number().int().optional(),
-  /** ms-epoch a retry the host has scheduled goes round again, once it is timed. */
-  retryAt: z.number().int().optional(),
   /** The account a pause or sign-in is about. */
   accountId: z.string().min(1).optional(),
   /** On a status that comes from a limit: the limit, as the host reports it. */
@@ -1881,10 +1789,8 @@ export const HostChatFacts = z
     pending: z.number().int().nonnegative(),
     /** The limit a turn owed on it met; null when no turn is owed. */
     owed: OwedLimit.nullable(),
-    /** Another attempt is scheduled for a turn that met a transient error; `retryAt` is when, once it is timed. */
+    /** Retired: no host schedules a retry. Still stated, always null, until the minimum protocol next rises. */
     retrying: z.object({ retryAt: z.number().int().optional() }).strict().nullable(),
-    /** The last turn was cut off by its machine going down and nothing has continued it. */
-    interrupted: z.boolean(),
     /** The agent declared it is blocked on the user. */
     declaredQuestion: z.boolean(),
     /** When the oldest tool call still running began; null when none is. */
@@ -2077,18 +1983,6 @@ export const ChatStateEvent = z
      */
     stoppedBy: StoppedBy.optional(),
     /**
-     * Whether the host will run this errored turn again on its own — a rung
-     * of the SDK-error retry ladder is armed (spec/09 § A turn that failed).
-     * Stamped on the frame that flips the chat `errored`, so the server can
-     * tell a failure that is final from one the ladder will try again, and
-     * cleared as the next turn goes `running`.
-     *
-     * Optional, and absent means "not retrying". A host predating the field
-     * never sends it, so every rung of its ladder reads as a final failure —
-     * one notification too many per rung, never one too few.
-     */
-    turnRetrying: z.boolean().optional(),
-    /**
      * How many of this chat's running items (agents, watches, stray processes)
      * are live, and how many of those are agents. The same list `chat.running`
      * carries whole, reduced to the numbers an unwatched chat's sidebar row
@@ -2257,6 +2151,14 @@ export const ChatStateEvent = z
      * the Back state and the transcript divider. ABSENT ⇒ unchanged.
      */
     snoozeRecords: z.array(SnoozeRecord).optional(),
+    /**
+     * A snoozed chat that needs the user (a permission, a question, an error
+     * it has stopped retrying) is shown in the active list until that is dealt
+     * with, then drops back into its snooze (spec/04 § Snooze). The host
+     * derives it; surfaces read it. ABSENT ⇒ unchanged; a host predating the
+     * field never sends it, which surfaces read as not shown.
+     */
+    snoozeShown: z.boolean().optional(),
     /**
      * ms epoch the chat's current run began, or `null` when it is not running.
      * Shown as the elapsed time in the snooze sheet. ABSENT ⇒ unchanged.
@@ -2647,6 +2549,7 @@ export const ChatErrorEvent = z
       .object({
         code: ChatErrorCode,
         message: z.string(),
+        provider: ProviderError.optional(),
       })
       .strict(),
     /**
@@ -2868,12 +2771,16 @@ const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const VOICE_START_MESSAGES_MIN = 1;
 export const VOICE_START_MESSAGES_MAX = 100;
 export const DEFAULT_VOICE_START_MESSAGES = 10;
-export const DIRECT_CALL_VAD_THRESHOLD_MIN = 0.1;
-export const DIRECT_CALL_VAD_THRESHOLD_MAX = 0.9;
+export const DIRECT_CALL_VAD_THRESHOLD_MIN = 0;
+export const DIRECT_CALL_VAD_THRESHOLD_MAX = 1;
 export const DIRECT_CALL_TURN_COMPLETE_MIN = 0.1;
 export const DIRECT_CALL_TURN_COMPLETE_MAX = 0.9;
+export const STT_NO_SPEECH_THRESHOLD_MIN = 0.1;
+export const STT_NO_SPEECH_THRESHOLD_MAX = 0.9;
 export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
 export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
+export const DIRECT_CALL_TURN_END_QUIET_MS_MIN = 500;
+export const DIRECT_CALL_TURN_END_QUIET_MS_MAX = 30_000;
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
 export const DICTATION_PAUSE_SECONDS_MAX = 30;
 /** The pauses Settings offers; any value in range can be set through the CLI. */
@@ -2992,6 +2899,8 @@ export const SharedSettings = z
     experimentalInbox: z.boolean(),
     /** Whether the Triage page is shown; Settings → Experimental features. */
     experimentalTriage: z.boolean().default(false),
+    /** Whether the Tasks grouping is shown (spec/04 § Tasks); Settings → Experimental features. */
+    experimentalTasks: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3154,7 +3063,7 @@ export const SharedSettings = z
     dictationTurnDetection: z.boolean(),
     /**
      * Direct calls: Silero's speech probability at or above which the microphone
-     * is speech (spec/07 § Direct calls). Absent is Silero's default, 0.5; absent
+     * is speech (spec/07 § Direct calls). Absent is Pipecat's default, 0.7; absent
      * rather than defaulted so a build from before it existed still reads settings.
      */
     directCallVadThreshold: z
@@ -3162,12 +3071,26 @@ export const SharedSettings = z
       .min(DIRECT_CALL_VAD_THRESHOLD_MIN)
       .max(DIRECT_CALL_VAD_THRESHOLD_MAX)
       .optional(),
-    /** Direct calls: speech shorter than this many ms is not an utterance and does not cut a reply being read. Absent is Silero's default, 250. */
+    /** Direct calls: speech shorter than this many ms is not an utterance and does not cut a reply being read. Absent is Pipecat's default, 200. */
     directCallMinSpeechMs: z
       .number()
       .int()
       .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
       .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
+      .optional(),
+    /** Direct calls: speech this long, heard while a reply is being read, stops it (barge-in). Absent is Pipecat's `start_secs`, 200. */
+    directCallInterruptMinSpeechMs: z
+      .number()
+      .int()
+      .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
+      .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
+      .optional(),
+    /** Direct calls: this much quiet ends the turn whatever Smart Turn says. Absent is Pipecat Smart Turn's `stop_secs`, 3000. */
+    directCallTurnEndQuietMs: z
+      .number()
+      .int()
+      .min(DIRECT_CALL_TURN_END_QUIET_MS_MIN)
+      .max(DIRECT_CALL_TURN_END_QUIET_MS_MAX)
       .optional(),
     /**
      * Direct calls: Smart Turn's probability at or above which the speaker has
@@ -3179,6 +3102,17 @@ export const SharedSettings = z
       .number()
       .min(DIRECT_CALL_TURN_COMPLETE_MIN)
       .max(DIRECT_CALL_TURN_COMPLETE_MAX)
+      .optional(),
+    /**
+     * Speech to text: a segment a Whisper-family engine itself calls not speech
+     * (its `no_speech_prob` above this) is dropped (spec/07 § Not mistaking noise
+     * for speech). Absent is OpenAI Whisper's own default, 0.6; absent so a build
+     * from before it existed still reads settings.
+     */
+    sttNoSpeechThreshold: z
+      .number()
+      .min(STT_NO_SPEECH_THRESHOLD_MIN)
+      .max(STT_NO_SPEECH_THRESHOLD_MAX)
       .optional(),
     /** Absent until one is chosen: each host then uses its Kokoro default. */
     kokoroVoice: z.string().min(1).optional(),
@@ -3270,11 +3204,6 @@ export const SharedSettings = z
     /** What a turn does after it pauses on a temporary limit (`LimitBehaviour`). */
     limitBehaviour: LimitBehaviour,
     /**
-     * Whether an interrupted turn is continued as soon as its host is back,
-     * without waiting for the Continue action (spec/12 § Continue). Off by default.
-     */
-    autoContinueInterrupted: z.boolean(),
-    /**
      * Whether hosts install a published host build on their own (spec/02 §
      * Self-update). Off: a host stays on its build until someone presses Update
      * for it (or Update all) in Settings → Updates.
@@ -3319,11 +3248,15 @@ export const SharedSettings = z
       .refine((m) => new Set(m).size === m.length, 'a model is named twice'),
     /**
      * How a turn picks its account, per provider (spec/10 § Choosing an
-     * account). `acp` covers every ACP agent's accounts, each agent ordered on
-     * its own; absent reads as `priority` (a settings file from before it).
+     * account). `acp` is one strategy per ACP agent, by agent id; an agent
+     * with none reads as `priority`.
      */
     accountStrategy: z
-      .object({ claude: AccountStrategy, codex: AccountStrategy, acp: AccountStrategy.optional() })
+      .object({
+        claude: AccountStrategy,
+        codex: AccountStrategy,
+        acp: z.record(z.string().min(1), AccountStrategy).optional(),
+      })
       .strict(),
     /**
      * The Claude account chat titles and status summaries run on (spec/10 §
@@ -3348,6 +3281,12 @@ export const SharedSettings = z
      * either side after which a call pauses. 0 is off.
      */
     pauseWhenQuietMinutes: PauseWhenQuietMinutes.default(0),
+    /**
+     * Hands-free follow-up window (spec/07 § Session modes): seconds after Patch
+     * stops speaking in which an utterance counts as addressed without the
+     * address word. 0 is off; the default is 30.
+     */
+    handsFreeFollowUpSeconds: HandsFreeFollowUpSeconds.default(30),
   })
   .strict();
 export type SharedSettings = z.infer<typeof SharedSettings>;
@@ -3414,6 +3353,11 @@ export const EXPERIMENTAL_FEATURES = [
   },
   { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
   { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
+  {
+    key: 'experimentalTasks',
+    label: 'Tasks',
+    description: 'Group chats under your own areas and tasks, and tick tasks off.',
+  },
 ] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
@@ -3431,6 +3375,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalDictation: false,
   experimentalInbox: false,
   experimentalTriage: false,
+  experimentalTasks: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {
@@ -3484,7 +3429,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   rotationEnabled: true,
   rotationTime: '02:00',
   suppressProviderSwitchWarning: false,
-  autoContinueInterrupted: false,
   providerContextVerbosity: 'summary',
   voiceConfig: {
     speechToText: 'groq',
@@ -3540,6 +3484,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsCanCall: true,
   agentCallAutoAnswer: false,
   pauseWhenQuietMinutes: 0,
+  handsFreeFollowUpSeconds: 30,
 };
 
 /**
@@ -3622,6 +3567,8 @@ export const SharedCodexAccount = z
     identity: z.string().min(1).optional(),
     /** Codex's own `auth.json` for this login, or `null` when disconnected. */
     authJson: z.string().min(1).nullable(),
+    /** In the order (spec/10 § Choosing an account). Absent reads as on. */
+    auto: z.boolean().optional(),
   })
   .strict();
 export type SharedCodexAccount = z.infer<typeof SharedCodexAccount>;
@@ -3638,6 +3585,8 @@ export const SharedAcpAccount = z
     agentId: z.string().min(1),
     label: z.string().min(1),
     apiKey: z.string().min(1),
+    /** In the order (spec/10 § Choosing an account). Absent reads as on. */
+    auto: z.boolean().optional(),
   })
   .strict();
 export type SharedAcpAccount = z.infer<typeof SharedAcpAccount>;
@@ -3736,6 +3685,8 @@ export const SharedSecretsSummary = z
           email: z.string().min(1).optional(),
           /** The account's one state, derived by the server (spec/10 § Account states). */
           state: AccountState.optional(),
+          /** In the order (spec/10 § Choosing an account). Absent reads as on. */
+          auto: z.boolean().optional(),
         })
         .strict(),
     ),
@@ -3763,6 +3714,8 @@ export const SharedSecretsSummary = z
             last4: z.string().min(1).max(4).optional(),
             /** The account's one state, derived by the server (spec/10 § Account states). */
             state: AccountState.optional(),
+            /** In the order (spec/10 § Choosing an account). Absent reads as on. */
+            auto: z.boolean().optional(),
           })
           .strict(),
       )
@@ -4248,6 +4201,12 @@ export const HostInfoEvent = z
      * waiting, and once the host is on the new build.
      */
     updateStuck: HostUpdateStuck.optional(),
+    /** The update record's projection; `updateStuck` and the fields above are derived from it for older readers. */
+    update: HostUpdateStatus.optional(),
+    /** The PATH chats run with: resolving, resolved, or why it could not be read. */
+    userEnv: UserEnvState.optional(),
+    /** Whether the agent sandbox works on this host. */
+    sandbox: SandboxState.optional(),
     /** Applies to NEW chats on this host (spec/02 § Permission mode). */
     permissionModeDefault: PermissionMode,
     /** How many of this host's chats carry a per-chat override. */
@@ -4276,11 +4235,6 @@ export const HostInfoEvent = z
      * sent one.
      */
     scriptPayload: z.boolean().optional(),
-    /**
-     * This host can run an ACP agent's own sign-in (`acp.login_request`).
-     * Optional: an older host never says, and is never asked.
-     */
-    acpLogin: z.boolean().optional(),
     /**
      * This host delivers finished chats to the Manager (`manager.finished_run`).
      * Optional: an older host never says, and is never sent one; its chats are
@@ -4401,8 +4355,6 @@ export const HostInfoEvent = z
     chatNameInterval: z.number().int().nonnegative().optional(),
     /** Which automatic AI jobs this host runs (`SharedSettings.autoJobs`). */
     autoJobs: AutoJobSettings,
-    /** What each automatic AI job has used on this host, from its own log. */
-    autoJobUsage: z.array(AutoJobUsageRow),
     /**
      * Whether this host will automatically retry a turn that was blocked by a
      * Claude API usage/rate limit (`host.settings` § autoResumeRateLimit).
@@ -5249,6 +5201,12 @@ export const ChatSpawnRequestEvent = z
      * has no last-used model, and a spawn there naming none is an error saying
      * so — resolved on the host, not defaulted here.
      */
+    /**
+     * Surface → server only (spec/04 § Tasks): file the new chat under this
+     * task. The server records it and STRIPS the field before relaying, so a
+     * host never sees it.
+     */
+    taskId: z.string().min(1).optional(),
     model: z.string().min(1).optional(),
     /**
      * SDK `query()` permission mode (CLI `--dangerously-skip-permissions` →
@@ -5314,7 +5272,7 @@ export type ChatSettingsEvent = z.infer<typeof ChatSettingsEvent>;
 export const CONTINUE_TEXT = 'Continue';
 
 /**
- * Surface → server → host: Continue on an interrupted turn (spec/12 §
+ * Surface → server → host: Continue on a failed turn (spec/12 §
  * Continue). The host carries the turn on through a visible message in the
  * chat; nothing is added to it unseen.
  */
@@ -5794,6 +5752,69 @@ export const NewChatDraftBody = z
   })
   .strict();
 export type NewChatDraftBody = z.infer<typeof NewChatDraftBody>;
+
+// ---- Tasks (spec/04 § Tasks, spec/03 § Tasks) — server-owned, never relayed to a host ----
+
+const TaskName = z.string().trim().min(1).max(200);
+
+/** An area: a named heading tasks sit under. */
+export const TaskArea = z.object({ id: z.string().min(1), name: TaskName }).strict();
+export type TaskArea = z.infer<typeof TaskArea>;
+
+/** An open task and the chats filed under it, in display order. */
+export const TaskItem = z
+  .object({
+    id: z.string().min(1),
+    areaId: z.string().min(1),
+    name: TaskName,
+    chatIds: z.array(z.string().min(1)),
+  })
+  .strict();
+export type TaskItem = z.infer<typeof TaskItem>;
+
+/** Server → surfaces: the whole open list, on connect and after every change. */
+export const TasksStateEvent = z
+  .object({
+    type: z.literal('tasks.state'),
+    areas: z.array(TaskArea),
+    tasks: z.array(TaskItem),
+    /** Set when `tasks.json` could not be read; the lists are then empty. */
+    loadError: z.string().optional(),
+  })
+  .strict();
+export type TasksStateEvent = z.infer<typeof TasksStateEvent>;
+
+export const TaskOp = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('area.create'), id: z.string().min(1), name: TaskName }).strict(),
+  z.object({ kind: z.literal('area.rename'), id: z.string().min(1), name: TaskName }).strict(),
+  z.object({ kind: z.literal('area.delete'), id: z.string().min(1) }).strict(),
+  z
+    .object({
+      kind: z.literal('task.create'),
+      id: z.string().min(1),
+      areaId: z.string().min(1),
+      name: TaskName,
+    })
+    .strict(),
+  z.object({ kind: z.literal('task.rename'), id: z.string().min(1), name: TaskName }).strict(),
+  z
+    .object({ kind: z.literal('task.move'), id: z.string().min(1), areaId: z.string().min(1) })
+    .strict(),
+  z.object({ kind: z.literal('task.delete'), id: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('task.complete'), id: z.string().min(1) }).strict(),
+  z
+    .object({
+      kind: z.literal('chat.assign'),
+      chatId: z.string().min(1),
+      taskId: z.string().min(1).nullable(),
+    })
+    .strict(),
+]);
+export type TaskOp = z.infer<typeof TaskOp>;
+
+/** Surface → server: one change to the list. */
+export const TasksOpEvent = z.object({ type: z.literal('tasks.op'), op: TaskOp }).strict();
+export type TasksOpEvent = z.infer<typeof TasksOpEvent>;
 
 /** Surface → server: this new-chat draft now looks like `draft`. Whitespace-only text is a remove. */
 export const NewChatDraftSetEvent = z
@@ -7815,55 +7836,6 @@ export const PatchToolLogEntryEvent = z
   .strict();
 export type PatchToolLogEntryEvent = z.infer<typeof PatchToolLogEntryEvent>;
 
-/** One reading of an account's limit windows, kept so Usage can chart how it went down. */
-export const UsageSample = z
-  .object({
-    ts: z.number().int().nonnegative(),
-    accountId: z.string().min(1),
-    label: z.string().min(1),
-    /** 0..1 fraction of each window spent, as the probe reported it. */
-    session: z.number().min(0).max(1).optional(),
-    week: z.number().min(0).max(1).optional(),
-    sessionResetsAt: z.number().optional(),
-    weekResetsAt: z.number().optional(),
-  })
-  .strict();
-export type UsageSample = z.infer<typeof UsageSample>;
-
-/** One chat's token total over a window, summed from its turn records. */
-export const ChatTokenUsage = z
-  .object({
-    chatId: z.string().min(1),
-    name: z.string().optional(),
-    tokens: z.number().int().nonnegative(),
-    costUsd: z.number().nonnegative(),
-    turns: z.number().int().nonnegative(),
-  })
-  .strict();
-export type ChatTokenUsage = z.infer<typeof ChatTokenUsage>;
-
-/** Server → host: this host's usage history and per-chat tokens for a window. */
-export const PatchUsageReadRequestEvent = z
-  .object({
-    type: z.literal('patch.usage.read.request'),
-    requestId: z.string().min(1),
-    since: z.number().int().nonnegative(),
-    until: z.number().int().nonnegative(),
-  })
-  .strict();
-export type PatchUsageReadRequestEvent = z.infer<typeof PatchUsageReadRequestEvent>;
-
-export const PatchUsageReadResponseEvent = z
-  .object({
-    type: z.literal('patch.usage.read.response'),
-    requestId: z.string().min(1),
-    ...hostIdField,
-    samples: z.array(UsageSample),
-    chats: z.array(ChatTokenUsage),
-  })
-  .strict();
-export type PatchUsageReadResponseEvent = z.infer<typeof PatchUsageReadResponseEvent>;
-
 export const PatchStopEvent = z
   .object({
     type: z.literal('patch.stop'),
@@ -8612,7 +8584,10 @@ export const ChatTurnEndedEvent = z
     outcome: TurnOutcome,
     /** On a `stopped` outcome: who ended it (a newer message counts as `other`). */
     stoppedBy: StoppedBy.optional(),
-    error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
+    error: z
+      .object({ code: ChatErrorCode, message: z.string(), provider: ProviderError.optional() })
+      .strict()
+      .optional(),
     branchId: z.string().min(1).optional(),
   })
   .strict();
@@ -8772,6 +8747,25 @@ export const PatchQueuePullResponseEvent = z
   })
   .strict();
 export type PatchQueuePullResponseEvent = z.infer<typeof PatchQueuePullResponseEvent>;
+
+/**
+ * Server → host: whether the server's queue holds work for the chats named (a
+ * message waiting, or one in flight to the host). Sent when that changes and in
+ * reply to each `host.queue_input`. With `complete`, `chats` is every chat the
+ * server holds work for and any other chat of the host is held for nothing:
+ * sent on attach, so a hold the server no longer has does not survive it. Not an
+ * inbox event: it states the present, so a later frame replaces an earlier one.
+ * A snooze until done waits while a chat is held. A host older than this event
+ * drops it as an unknown type.
+ */
+export const ChatQueueHeldEvent = z
+  .object({
+    type: z.literal('chat.queue_held'),
+    chats: z.array(z.object({ chatId: z.string().min(1), held: z.boolean() }).strict()),
+    complete: z.boolean().optional(),
+  })
+  .strict();
+export type ChatQueueHeldEvent = z.infer<typeof ChatQueueHeldEvent>;
 
 // `patch.skills.request` is server-originated: it backs
 // `GET /api/skills?folder=&hostId=` (the job-editor's Skill picker, the
@@ -9033,7 +9027,7 @@ export const PatchLinkSummaryResponseEvent = z
 export type PatchLinkSummaryResponseEvent = z.infer<typeof PatchLinkSummaryResponseEvent>;
 
 // `patch.goal_draft.request` is server-originated: it backs
-// `POST /api/chats/:id/goal-draft`, the goal that "Snooze until complete" offers a
+// `POST /api/chats/:id/goal-draft`, the goal that "Until done" offers a
 // chat that has none (spec/04 § Snooze). The host writes the goal from the chat's
 // own conversation and only returns it; nothing is set until the user accepts or
 // edits it. NO FALLBACK: a draft that could not be written is `ok:false` with a
@@ -10243,6 +10237,8 @@ export const ChatSearchHit = z
     section: ChatSearchSection,
     pinned: z.boolean(),
     snoozedUntil: z.number().int().nullable(),
+    /** The snoozed chat needs the user, so it is listed as active (`section` is not `snoozed`). ABSENT ⇒ not shown. */
+    snoozeShown: z.boolean().optional(),
     lastUpdated: z.number().int(),
     /**
      * The job that created the chat (spec/08 § Action), filled in by the
@@ -11958,6 +11954,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   NewChatDraftListEvent,
   NewChatDraftAttachmentsChangedEvent,
   NewChatDraftAttachmentsListEvent,
+  TasksStateEvent,
+  TasksOpEvent,
   // Host controls (spec/03 § Host events)
   HostRenameEvent,
   HostSetManagerEvent,
@@ -11989,10 +11987,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   SettingsSecretUpdateEvent,
   SettingsAdoptRequestEvent,
   SettingsAdoptResponseEvent,
-  AcpLoginRequestEvent,
-  AcpLoginCallbackEvent,
-  AcpLoginCancelEvent,
-  AcpLoginUpdateEvent,
   SettingsAccountSignedInEvent,
   HostClaudeSettingsSetEvent,
   HostClaudeMemorySetEvent,
@@ -12092,8 +12086,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchBrowserUseRequestEvent,
   PatchBrowserUseResponseEvent,
   PatchToolLogEntryEvent,
-  PatchUsageReadRequestEvent,
-  PatchUsageReadResponseEvent,
   PatchStopEvent,
   PatchStopResponseEvent,
   PatchJobCreateEvent,
@@ -12143,6 +12135,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostManagerHandoverEvent,
   PatchQueuePullRequestEvent,
   PatchQueuePullResponseEvent,
+  ChatQueueHeldEvent,
   PatchSkillsRequestEvent,
   PatchSkillsResponseEvent,
   PatchModelsRequestEvent,
@@ -12327,6 +12320,8 @@ export const EVENT_SCHEMAS = {
   'new_chat_draft.list': NewChatDraftListEvent,
   'new_chat_draft.attachments_changed': NewChatDraftAttachmentsChangedEvent,
   'new_chat_draft.attachments_list': NewChatDraftAttachmentsListEvent,
+  'tasks.state': TasksStateEvent,
+  'tasks.op': TasksOpEvent,
   'host.rename': HostRenameEvent,
   'host.set_manager': HostSetManagerEvent,
   'host.removed': HostRemovedEvent,
@@ -12357,10 +12352,6 @@ export const EVENT_SCHEMAS = {
   'settings.secret_update': SettingsSecretUpdateEvent,
   'settings.adopt.request': SettingsAdoptRequestEvent,
   'settings.adopt.response': SettingsAdoptResponseEvent,
-  'acp.login_request': AcpLoginRequestEvent,
-  'acp.login_callback': AcpLoginCallbackEvent,
-  'acp.login_cancel': AcpLoginCancelEvent,
-  'acp.login_update': AcpLoginUpdateEvent,
   'settings.account_signed_in': SettingsAccountSignedInEvent,
   'host.claude_settings_set': HostClaudeSettingsSetEvent,
   'host.claude_memory_set': HostClaudeMemorySetEvent,
@@ -12458,8 +12449,6 @@ export const EVENT_SCHEMAS = {
   'patch.browser_use.request': PatchBrowserUseRequestEvent,
   'patch.browser_use.response': PatchBrowserUseResponseEvent,
   'patch.tool_log.entry': PatchToolLogEntryEvent,
-  'patch.usage.read.request': PatchUsageReadRequestEvent,
-  'patch.usage.read.response': PatchUsageReadResponseEvent,
   'patch.stop': PatchStopEvent,
   'patch.stop.response': PatchStopResponseEvent,
   'patch.job_create': PatchJobCreateEvent,
@@ -12509,6 +12498,7 @@ export const EVENT_SCHEMAS = {
   'host.manager_handover': HostManagerHandoverEvent,
   'patch.queue_pull.request': PatchQueuePullRequestEvent,
   'patch.queue_pull.response': PatchQueuePullResponseEvent,
+  'chat.queue_held': ChatQueueHeldEvent,
   'patch.skills.request': PatchSkillsRequestEvent,
   'patch.skills.response': PatchSkillsResponseEvent,
   'patch.models.request': PatchModelsRequestEvent,

@@ -31,26 +31,32 @@ import {
   Check,
 } from 'lucide-react';
 import { CloseIcon, DeleteIcon } from './icons.js';
-import { chatStatusLabel, isSnoozeUntilComplete, errorCopy, SPECIAL_THREAD_IDS } from '@patch/wire';
+import {
+  chatStatusLabel,
+  isSnoozeUntilComplete,
+  errorCopy,
+  formatWakeAt,
+  rowBack,
+  snoozeStateLine,
+  SPECIAL_THREAD_IDS,
+} from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { filesFromDataTransfer } from '../lib/dropFiles.js';
 import { api, ApiError } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
-import type { ChatRow, DisplayBadge } from '../stores/types.js';
-import { formatWakeTime } from './SnoozeMenu.js';
+import { isSnoozed, type ChatRow, type DisplayBadge } from '../stores/types.js';
 import { Link } from 'react-router-dom';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
-import { rowBack } from '../lib/snoozeBack.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { applySnooze, snoozeUntilComplete } from '../lib/snoozeApply.js';
-import { distinctPresets, snoozePresets } from '../lib/snoozePresets.js';
+import { moveToTaskItem, tasksOn as tasksOnNow } from './taskMenu.js';
+import { chatName, snooze, snoozeUntilDone } from '../lib/snoozeApply.js';
+import { chosenNow, currentChoices } from '../lib/snoozePresets.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import {
@@ -178,12 +184,12 @@ export const ChatRowView = memo(function ChatRowView({
   // is no secondary line.
   const rawPreview = archived ? row.preview : null;
   const preview = rawPreview ? stripMarkdown(rawPreview) : null;
-  // spec/04 § Snooze → Back: a chat back from a snooze carries an inset and, if
-  // it did anything, a line saying what.
+  // spec/04 § Snooze → Back: a chat back from a snooze says what it did.
   const back = snoozed || archived || deleted || hidden ? null : rowBack(row);
+  const stateLine =
+    !snoozed && row.snoozeShown && isSnoozed(row) ? snoozeStateLine(row.snoozedUntil!) : null;
   const cls = [
     'sb-row',
-    back ? 'snooze-back-row' : '',
     pinned ? 'pinned' : '',
     special ? 'special' : '',
     // spec/06 § Disabled — a turned-off special thread greys out in the
@@ -433,6 +439,7 @@ export const ChatRowView = memo(function ChatRowView({
         icon: <Target size={14} aria-hidden />,
         run: () => void applySetGoal(),
       },
+      ...(tasksOnNow() ? [moveToTaskItem(row.chatId)] : []),
       ...(snoozed
         ? []
         : [
@@ -442,26 +449,27 @@ export const ChatRowView = memo(function ChatRowView({
               icon: <Clock size={14} aria-hidden />,
               run: () => undefined,
               submenu: [
-                ...distinctPresets(
-                  snoozePresets({
-                    morningHour: usePreferencesStore.getState().preferences.snoozeMorningHour,
-                    eveningHour: usePreferencesStore.getState().preferences.snoozeEveningHour,
-                  }),
-                ).map((preset) => ({
-                  id: `snooze-${preset.id}`,
-                  label: preset.label,
-                  icon: <Clock size={14} aria-hidden />,
-                  run: () =>
-                    applySnooze({
-                      targets: [row],
-                      until: preset.resolve(),
-                      name: stripMarkdown(deriveChatTitle(row.name)),
-                      isProject: false,
-                    }),
-                })),
+                ...currentChoices()
+                  .filter((c) => c.id !== 'until-done')
+                  .map((c) => ({
+                    id: `snooze-${c.id}`,
+                    label: c.label,
+                    icon: <Clock size={14} aria-hidden />,
+                    run: () => {
+                      const fresh = chosenNow(c.id);
+                      if (fresh) {
+                        snooze({
+                          targets: [row],
+                          until: fresh.until,
+                          name: chatName(row),
+                          scope: 'chat',
+                        });
+                      }
+                    },
+                  })),
                 {
                   id: 'snooze-custom',
-                  label: 'Choose time…',
+                  label: 'Pick a time…',
                   icon: <Clock size={14} aria-hidden />,
                   run: () =>
                     useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
@@ -476,7 +484,7 @@ export const ChatRowView = memo(function ChatRowView({
               id: 'snooze-until-done',
               label: 'Snooze until done',
               icon: <Clock size={14} aria-hidden />,
-              run: () => snoozeUntilComplete(row),
+              run: () => snoozeUntilDone(row),
             },
           ]),
       ...(hidden
@@ -677,6 +685,12 @@ export const ChatRowView = memo(function ChatRowView({
             {back.line.text}
           </span>
         ) : null}
+        {stateLine ? (
+          <span className="snooze-back-line" data-testid={`snooze-state-${row.chatId}`}>
+            <Clock size={12} aria-hidden />
+            {stateLine}
+          </span>
+        ) : null}
         {hostLabel && !special ? (
           <span className="preview" data-testid={`row-host-${row.chatId}`}>
             {hostLabel}
@@ -690,7 +704,7 @@ export const ChatRowView = memo(function ChatRowView({
             <span className="when-time mono" data-testid={`snooze-when-${row.chatId}`}>
               {row.snoozedUntil === null
                 ? ''
-                : `${isSnoozeUntilComplete(row.snoozedUntil) ? 'until ' : ''}${formatWakeTime(row.snoozedUntil, row.goal !== null)}`}
+                : `${isSnoozeUntilComplete(row.snoozedUntil) ? 'until ' : ''}${formatWakeAt(row.snoozedUntil)}`}
             </span>
             <button
               type="button"

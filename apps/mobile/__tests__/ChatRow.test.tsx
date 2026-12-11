@@ -412,12 +412,12 @@ describe('ChatRowItem — tray order', () => {
 });
 
 describe('ChatRowItem — snoozed wake time', () => {
-  it("shows 'when done' in the slot for an until-complete snooze", () => {
+  it("shows 'done' in the slot for an until-complete snooze", () => {
     const r = renderRN(show(makeRow({ chatId: 'c8', snoozedUntil: SNOOZE_UNTIL_COMPLETE })));
     const slot = findHost(r.root, byTestId('wake-time-c8'));
-    expect(slot.props.accessibilityLabel).toBe('Snoozed until when done');
+    expect(slot.props.accessibilityLabel).toBe('Snoozed until done');
     const text = findHost(slot, (i) => i.type === 'Text');
-    expect(text.children[0]).toBe('when done');
+    expect(text.children[0]).toBe('done');
   });
 
   it('shows the wake time compactly in the right-hand slot, with no extra line', () => {

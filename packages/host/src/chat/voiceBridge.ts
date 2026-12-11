@@ -1,3 +1,4 @@
+import { callNoteLine } from '@patch/wire';
 import type { ChatPermissionRequestEvent, ChatVoiceHandoffEvent, WireEvent } from '@patch/wire';
 import type { StartFacts, StartMessage } from '../audio/voiceAgent.js';
 import { noteBlock } from '../notes.js';
@@ -89,7 +90,7 @@ export class VoiceBridge {
   /** A quiet `[call]` line in the chat: the call summary, or a hand-off marker. */
   recordCallNote(chatId: string, line: string): void {
     this.requireChat(chatId);
-    this.host.events.notice(chatId, `[call] ${line}`);
+    this.host.events.notice(chatId, `[call] ${line}`, callNoteLine(line));
   }
 
   /** An answer a call was owed, landing once it has ended (spec/07 § Answers after hang-up). */

@@ -102,7 +102,7 @@ describe('chatStore reducer', () => {
       jobTrigger: true,
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl[0]?.jobTrigger).toBe(true);
+    expect(tl[0]?.line).toMatchObject({ type: 'trigger', source: 'job' });
   });
 
   it('chat.message with no jobTrigger leaves the field absent', () => {
@@ -116,7 +116,7 @@ describe('chatStore reducer', () => {
       seq: 0,
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl[0]?.jobTrigger).toBeUndefined();
+    expect(tl[0]?.line).toBeUndefined();
   });
 
   it("marks words said in a call, the user's and the voice's, and strips the host tag", () => {
@@ -2135,10 +2135,10 @@ describe('chatStore — chat.note (spec/04 § Notes to the agent)', () => {
     s.applyEvent(note); // a replay re-delivers it
     const list = useChatStore.getState().timelines['c1'] ?? [];
     expect(list.map((e) => [e.kind, e.seq])).toEqual([
-      ['note', 1],
+      ['line', 1],
       ['message', 2],
     ]);
-    expect(list[0]).toMatchObject({ noteLabel: 'Goal set', content: 'Keep going.' });
+    expect(list[0]?.line).toEqual({ type: 'note', label: 'Goal set', text: 'Keep going.' });
     expect(list[1]).not.toHaveProperty('systemContext');
     expect(useChatStore.getState().chats['c1']?.lastSeq).toBe(2);
   });
@@ -2952,9 +2952,8 @@ describe('chatStore — live voice-note transcription', () => {
   });
 
   // spec/02 § Context compression — the boundary rides in on an ordinary
-  // system chat.message. It is the `compaction` payload, not the role, that
-  // makes it its own kind of transcript entry.
-  it('turns a chat.message carrying compaction figures into a compaction entry', () => {
+  // system chat.message; the record becomes a compaction line.
+  it('turns a chat.message carrying compaction figures into a compaction line', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
     s.applyEvent({
@@ -2968,13 +2967,12 @@ describe('chatStore — live voice-note transcription', () => {
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(1);
     expect(tl[0]).toMatchObject({
-      kind: 'compaction',
-      content: 'Context compressed · from 168k',
-      compaction: { trigger: 'auto', preTokens: 168165 },
+      kind: 'line',
+      line: { type: 'compaction', trigger: 'auto', preTokens: 168165 },
     });
   });
 
-  it('leaves a system message with no compaction figures an ordinary message', () => {
+  it('draws a system message with no structure as a plain notice line', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
     s.applyEvent({
@@ -2985,15 +2983,15 @@ describe('chatStore — live voice-note transcription', () => {
       seq: 1,
     });
     expect(useChatStore.getState().timelines['c1']?.[0]).toMatchObject({
-      kind: 'message',
-      role: 'system',
+      kind: 'line',
+      line: { type: 'notice', text: 'connection restored' },
     });
   });
 
   // spec/02 § Permission mode — the record of a mid-conversation mode change
-  // rides in the same way, and is its own kind of transcript entry rather than
-  // a system message anyone would read as the agent talking.
-  it('turns a chat.message carrying permissionModeChange into a permission_mode entry', () => {
+  // rides in the same way, and is an approval-mode line rather than a system
+  // message anyone would read as the agent talking.
+  it('turns a chat.message carrying permissionModeChange into an approval-mode line', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
     s.applyEvent({
@@ -3007,10 +3005,9 @@ describe('chatStore — live voice-note transcription', () => {
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(1);
     expect(tl[0]).toMatchObject({
-      kind: 'permission_mode',
+      kind: 'line',
       seq: 4,
-      content: 'Permission mode → acceptEdits',
-      permissionMode: 'acceptEdits',
+      line: { type: 'approval_mode', mode: 'acceptEdits' },
     });
     expect(useChatStore.getState().chats['c1']?.lastSeq).toBe(4);
   });
@@ -3032,9 +3029,8 @@ describe('chatStore — live voice-note transcription', () => {
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl[0]).toMatchObject({
-      kind: 'permission_mode',
-      permissionMode: 'plan',
-      permissionModeChangeAutomatic: true,
+      kind: 'line',
+      line: { type: 'approval_mode', mode: 'plan', automatic: true },
     });
   });
 
@@ -3050,7 +3046,7 @@ describe('chatStore — live voice-note transcription', () => {
       permissionModeChange: 'acceptEdits',
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl[0]?.permissionModeChangeAutomatic).toBeUndefined();
+    expect(tl[0]?.line).toEqual({ type: 'approval_mode', mode: 'acceptEdits' });
   });
 
   it('draws one line when the same record is replayed twice', () => {
@@ -3128,10 +3124,10 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
       causeSeq: 0,
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
-    expect(tl).toHaveLength(1); // no separate error row
-    expect(tl[0]?.turnFailed).toBe(true);
-    expect(tl[0]?.turnErrorMessage).toBe('boom');
-    expect(tl[0]?.turnFailedSeq).toBe(1);
+    // The turn is marked, and the failure is its own row after it.
+    expect(tl).toHaveLength(2);
+    expect(tl[0]?.turnFailure).toEqual({ seq: 1, code: 'sdk_error', message: 'boom' });
+    expect(tl[1]).toMatchObject({ kind: 'error', turnSeq: 0, turnFailure: { seq: 1 } });
   });
 
   it('sdk_error with no causeSeq (older host) falls back to the newest un-failed user message', () => {
@@ -3159,9 +3155,9 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     const second = tl.find((e) => e.content === 'second');
     const first = tl.find((e) => e.content === 'first');
-    expect(second?.turnFailed).toBe(true);
-    expect(first?.turnFailed).toBeUndefined();
-    expect(tl.some((e) => e.kind === 'error')).toBe(false);
+    expect(second?.turnFailure?.message).toBe('boom again');
+    expect(first?.turnFailure).toBeUndefined();
+    expect(tl.filter((e) => e.kind === 'error' && e.turnSeq === undefined)).toHaveLength(0);
   });
 
   it('a replayed chat.error at the same seq does not re-search or double-apply', () => {
@@ -3211,7 +3207,7 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(2);
-    expect(tl.find((e) => e.kind === 'message')?.turnFailed).toBeUndefined();
+    expect(tl.find((e) => e.kind === 'message')?.turnFailure).toBeUndefined();
     expect(tl.find((e) => e.kind === 'error')?.errorCode).toBe('daemon_unavailable');
   });
 
@@ -3614,22 +3610,15 @@ describe('chatStore — provider-switch handoff rows (spec/04 § Handoff budget)
     },
   };
 
-  it('a handoff divider is furniture carrying the host wording, drawn once on a replay', () => {
+  it('a provider switch is a line, drawn once on a replay', () => {
     useChatStore.getState().applyEvent(divider);
     useChatStore.getState().applyEvent(divider);
     const entries = useChatStore.getState().timelines['c1']!;
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ kind: 'handoff', content: divider.content });
-  });
-
-  it('a switch without a handoff stays the quiet empty divider it was', () => {
-    useChatStore.getState().applyEvent({
-      ...divider,
-      content: '',
-      sessionChange: { harness: 'codex', model: 'x', seededMessages: 2 },
+    expect(entries[0]).toMatchObject({
+      kind: 'line',
+      line: { type: 'provider_switch', harness: 'codex', seededMessages: 12 },
     });
-    const entries = useChatStore.getState().timelines['c1'] ?? [];
-    expect(entries.some((e) => e.kind === 'handoff')).toBe(false);
   });
 
   it('a linked-chat row remembers the chat it points at', () => {
@@ -3642,8 +3631,8 @@ describe('chatStore — provider-switch handoff rows (spec/04 § Handoff budget)
       handoffLink: { chatId: 'c2' },
     });
     expect(useChatStore.getState().timelines['c1']![0]).toMatchObject({
-      kind: 'handoff_link',
-      linkedChatId: 'c2',
+      kind: 'line',
+      line: { type: 'linked_chat', chatId: 'c2' },
     });
   });
 

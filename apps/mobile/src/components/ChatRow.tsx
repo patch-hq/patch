@@ -36,8 +36,14 @@ import { StatusBadge } from './StatusBadge';
 import { previewLine } from '../lib/badge';
 import { deriveChatTitle } from '../lib/labels';
 import { useAmbiguousHostLabel } from '../lib/hostLabel';
-import { formatWakeTime, formatWakeTimeCompact } from '../lib/snooze';
-import { chatStatusLabel, rowBack } from '@patch/wire';
+import { formatWakeTimeCompact } from '../lib/snooze';
+import {
+  chatStatusLabel,
+  formatWakeAt,
+  inSnoozedSection,
+  rowBack,
+  snoozeStateLine,
+} from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { useChatRow, useChatStore } from '../stores/chatStore';
 import {
@@ -55,6 +61,8 @@ interface Props {
   to?: Href;
   /** Search results: the matched snippet, drawn as a line under the title. */
   matchLine?: React.ReactElement | null;
+  /** The second line, in place of the preview (Tasks grouping's Unsorted rows name their project here). */
+  subLine?: string;
   /** Search results: called when the row opens its chat, to clear the search. */
   onOpened?: () => void;
 }
@@ -244,13 +252,15 @@ export const ChatRowItem = React.memo(function ChatRowItem({
   return row === undefined ? null : <ChatRowView row={row} {...rest} />;
 });
 
-function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElement {
+function ChatRowView({ row, to, matchLine, subLine, onOpened }: Props): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const badge = useChatBadge(row);
   // Back from a snooze (spec/04 § Snooze → Back): only on a row that is drawn live,
   // never in the Snoozed section or Archived.
   const back = isSnoozed(row) || row.status === 'archived' ? null : rowBack(row);
+  // A snoozed chat that needs you is drawn live, with a quiet line saying it is snoozed.
+  const stateLine = row.snoozeShown && isSnoozed(row) ? snoozeStateLine(row.snoozedUntil!) : null;
 
   const activeId = useChatStore((s) => s.activeChatId);
   const isActive = activeId === row.chatId;
@@ -332,7 +342,6 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
           backgroundColor: isActive ? colors.accentTint : colors.paperRaised,
           borderColor: isActive ? colors.accentSoft : colors.lineSoft,
           borderWidth: 1,
-          // A chat back from a snooze is marked by its back line, not an edge bar.
           borderRadius: radii.md,
         }}
       >
@@ -402,6 +411,17 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
                 {back.line.text}
               </Text>
             ) : null}
+            {stateLine ? (
+              <View
+                testID={`snooze-state-${row.chatId}`}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: 2 }}
+              >
+                <AlarmClock size={12} color={colors.ink3} />
+                <Text numberOfLines={1} style={{ ...typography.meta, color: colors.ink3 }}>
+                  {stateLine}
+                </Text>
+              </View>
+            ) : null}
             {statusLabel ? (
               <Text
                 testID={`row-status-${row.chatId}`}
@@ -410,7 +430,7 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
                   ...typography.meta,
                   marginTop: 2,
                   color:
-                    statusLabel.kind === 'updating' || statusLabel.kind === 'interrupted'
+                    statusLabel.kind === 'updating'
                       ? colors.waiting
                       : statusLabel.kind === 'failed' || statusLabel.kind === 'not_sent'
                         ? colors.red
@@ -418,6 +438,14 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
                 }}
               >
                 {statusLabel.text}
+              </Text>
+            ) : subLine !== undefined ? (
+              <Text
+                testID={`row-sub-${row.chatId}`}
+                numberOfLines={1}
+                style={{ ...typography.meta, color: colors.ink3, marginTop: 2 }}
+              >
+                {subLine}
               </Text>
             ) : hostLabel || preview ? (
               <Text
@@ -437,13 +465,12 @@ function ChatRowView({ row, to, matchLine, onOpened }: Props): React.ReactElemen
           </View>
         </Pressable>
 
-        {/* Wake time, in the row's right-hand timestamp slot. A snoozed row is
-            only ever drawn in the Snoozed section (spec/15 ## Chats tab §6), so
-            this is that section's wake time — compact, with no extra line. */}
-        {row.snoozedUntil !== null && isSnoozed(row) ? (
+        {/* Wake time, in the row's right-hand timestamp slot: the Snoozed section's
+            rows (spec/15 ## Chats tab §6), compact, with no extra line. */}
+        {row.snoozedUntil !== null && inSnoozedSection(row) ? (
           <View
             testID={`wake-time-${row.chatId}`}
-            accessibilityLabel={`Snoozed until ${formatWakeTime(row.snoozedUntil, Boolean(row.goal))}`}
+            accessibilityLabel={`Snoozed until ${formatWakeAt(row.snoozedUntil)}`}
             style={{ flexDirection: 'row', alignItems: 'center', marginLeft: space.sm }}
           >
             <AlarmClock size={12} color={colors.ink3} />

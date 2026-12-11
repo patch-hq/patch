@@ -32,9 +32,14 @@ export function VoiceNoteOverlay(): JSX.Element | null {
   // while the user is still speaking: an unchanging `…` is indistinguishable
   // from a dead mic (the user — "voice note … does not record"). Until there IS a
   // transcript, the same single line tracks the mic level instead (spec/07).
-  const level = note.transcript ? 0 : levelBucket(note.level);
+  const level = note.transcript || note.starting ? 0 : levelBucket(note.level);
   return (
-    <div className="voice-note-overlay" data-testid="voice-note-overlay" role="status">
+    <div
+      className="voice-note-overlay"
+      data-testid="voice-note-overlay"
+      data-starting={note.starting ? 'true' : 'false'}
+      role="status"
+    >
       <div className="vn-pill">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -46,7 +51,7 @@ export function VoiceNoteOverlay(): JSX.Element | null {
           data-sending={note.sending ? 'true' : 'false'}
           data-level={String(level)}
         >
-          {note.transcript || '…'}
+          {note.starting ? 'Starting…' : note.transcript || '…'}
         </div>
       </div>
     </div>

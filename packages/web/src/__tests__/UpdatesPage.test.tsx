@@ -124,7 +124,6 @@ function stubFetch(report: Partial<VersionReport> | null, status = 200): ReturnT
         : json({ error: 'unauthenticated' }, status);
     }
     if (u.includes('/api/settings')) return json(SETTINGS_PAYLOAD);
-    if (u.includes('/api/usage-report')) return json({ samples: [], chats: [] });
     if (u.includes('/api/secrets')) return json({ secrets: [] });
     return json({ ok: true });
   });
@@ -309,12 +308,12 @@ describe('UpdatesPage', () => {
   });
 });
 
-function UsageSettingsTab(): JSX.Element {
+function ProvidersSettingsTab(): JSX.Element {
   const [tabId] = useState(() => {
-    openRef({ kind: 'settings', page: 'usage' });
+    openRef({ kind: 'settings', page: 'providers' });
     return focusedTab(useLayoutStore.getState())!.id;
   });
-  return <SettingsRoute page="usage" tabId={tabId} />;
+  return <SettingsRoute page="providers" tabId={tabId} />;
 }
 
 describe('Settings nav → Updates pip', () => {
@@ -323,7 +322,7 @@ describe('Settings nav → Updates pip', () => {
     render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <UsageSettingsTab />
+          <ProvidersSettingsTab />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -341,7 +340,7 @@ describe('Settings nav → Updates pip', () => {
     reportHost('host-a', { hostName: 'laptop', updateAvailable: false });
     const qc = renderAtUsage();
     await reportLanded(qc);
-    expect(screen.getByTestId('settings-usage')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-providers')).toBeInTheDocument();
     expect(screen.getByTestId('settings-nav-updates')).toBeInTheDocument();
     expect(screen.queryByTestId('settings-nav-updates-pip')).toBeNull();
   });

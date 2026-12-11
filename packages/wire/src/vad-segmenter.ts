@@ -1,24 +1,25 @@
 // Cuts a direct call's microphone into utterances from Silero's per-window
 // speech probabilities (spec/07 § Direct calls). No loudness is looked at: the
-// model decides what is speech. The rules are Silero's own (`get_speech_timestamps`):
+// model decides what is speech. Every window is either speech (probability at
+// or above `threshold`) or quiet, so however high the threshold, an utterance
+// always ends once the speaker stops: there is no band between the two that
+// holds one open. `minSpeechMs` of speech makes it real, and a stretch that
+// never got there is dropped once speech has stopped for `MIN_SILENCE_MS`.
+// These are Pipecat's: `start_secs` 0.2, `stop_secs` 0.2 with Smart Turn.
 //
-//   speech starts at a window whose probability is at or above `threshold`;
-//   quiet is a window under `threshold - 0.15` (windows between the two leave
-//   the quiet count alone); `minSpeechMs` of speech makes it real, and a stretch
-//   that never got there is dropped once speech has stopped for `MIN_SILENCE_MS`.
-//
-// Speech that has stopped for `MIN_SILENCE_MS` (Silero's own end of a speech
-// segment) calls `onPause` with the utterance so far; nothing else ends an
-// utterance except the caller, through `cut` or `flush`. There is no longer
-// quiet timeout and no maximum length.
+// Speech that has stopped for `MIN_SILENCE_MS` calls `onPause` with the
+// utterance so far, and the caller (Smart Turn) decides whether to end it with
+// `cut` or `flush`. If it does not, `TURN_END_QUIET_MS` of quiet calls `onPause`
+// again as `final`: the turn ends whatever Smart Turn thinks (Pipecat Smart
+// Turn's `stop_secs`). There is no maximum length.
 //
 // Time is counted in windows of 512 samples (32 ms), never wall-clock.
 
 import {
   DEFAULT_MIN_SPEECH_MS,
+  DEFAULT_TURN_END_QUIET_MS,
   DEFAULT_VAD_THRESHOLD,
   SILERO_WINDOW_MS,
-  VAD_NEGATIVE_MARGIN,
 } from './silero-vad.js';
 
 export interface VadSegmenterOptions {
@@ -26,16 +27,21 @@ export interface VadSegmenterOptions {
   threshold?: number;
   /** Speech shorter than this is not an utterance (and does not stop a reply being read). */
   minSpeechMs?: number;
+  /** This much quiet after speech ends the turn whatever the caller said. */
+  turnEndQuietMs?: number;
+  /** The quiet after speech at which `onPause` first fires. Default `MIN_SILENCE_MS`; Infinity never asks. */
+  pauseMs?: number;
   /**
    * Silero has stopped hearing speech (`MIN_SILENCE_MS` of quiet after it).
-   * Fires once per stretch of quiet with the utterance so far; the caller
-   * decides whether it is finished and, if so, ends it with `cut(seq)`.
+   * Fires at the stop with the utterance so far, and again with `final` at
+   * `turnEndQuietMs`; the caller decides whether it is finished and, if so,
+   * ends it with `cut(seq)`. It must end it when `final`.
    */
-  onPause: (pcm: Int16Array, seq: number) => void;
+  onPause: (pcm: Int16Array, seq: number, final: boolean) => void;
 }
 
-/** Silero's `min_silence_duration_ms` default: speech has stopped after this much quiet, and speech that never reached `minSpeechMs` is dropped. */
-export const MIN_SILENCE_MS = 100;
+/** Pipecat's `stop_secs` with Smart Turn: speech has stopped after this much quiet, and speech that never reached `minSpeechMs` is dropped. */
+export const MIN_SILENCE_MS = 200;
 /** Silero's `speech_pad_ms` default: audio kept either side of the speech. */
 export const SPEECH_PAD_MS = 30;
 
@@ -50,6 +56,10 @@ export interface VadSegmenter {
   push(window: Int16Array, probability: number): void;
   /** True once the speech has lasted `minSpeechMs`, until the utterance ends. */
   readonly speaking: boolean;
+  /** How long the model has called this utterance speech so far, in ms. */
+  readonly voicedMs: number;
+  /** The audio of the utterance so far (empty when none is running). */
+  audio(): Int16Array;
   /** End the utterance now, unless speech has been heard since the pause numbered `seq`. */
   cut(seq: number): Utterance | null;
   /** End the utterance now whatever came before (null if it was not speech). */
@@ -70,10 +80,11 @@ function concat(chunks: Int16Array[]): Int16Array {
 
 export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   const threshold = opts.threshold ?? DEFAULT_VAD_THRESHOLD;
-  const negThreshold = Math.max(threshold - VAD_NEGATIVE_MARGIN, 0.01);
   const w = SILERO_WINDOW_MS;
   const minSpeechWindows = Math.ceil((opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS) / w);
   const minSilenceWindows = Math.ceil(MIN_SILENCE_MS / w);
+  const pauseWindows = Math.ceil((opts.pauseMs ?? MIN_SILENCE_MS) / w);
+  const turnEndWindows = Math.ceil((opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS) / w);
   const padWindows = Math.ceil(SPEECH_PAD_MS / w);
 
   let pad: Int16Array[] = [];
@@ -103,6 +114,12 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
     get speaking(): boolean {
       return confirmed;
     },
+    get voicedMs(): number {
+      return voiced * w;
+    },
+    audio() {
+      return concat(chunks);
+    },
     cut(seq) {
       if (!confirmed || seq !== heard) return null;
       return finish();
@@ -129,17 +146,18 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
         quiet = 0;
         paused = false;
         if (voiced >= minSpeechWindows) confirmed = true;
-      } else if (probability < negThreshold) {
+      } else {
         quiet++;
       }
       if (!confirmed && quiet >= minSilenceWindows) {
         reset();
         return;
       }
-      if (confirmed && !paused && quiet >= minSilenceWindows) {
+      if (confirmed && !paused && quiet >= pauseWindows) {
         paused = true;
-        opts.onPause(concat(chunks), heard);
+        opts.onPause(concat(chunks), heard, false);
       }
+      if (confirmed && quiet === turnEndWindows) opts.onPause(concat(chunks), heard, true);
     },
   };
 }

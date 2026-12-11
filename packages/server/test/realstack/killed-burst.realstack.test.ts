@@ -23,13 +23,13 @@ for (const delayMs of [300, 500, 700, 900, 1100, 1400]) {
       await sleep(delayMs);
       await st.killHost();
       await st.startHost();
-      // Each chat settles: its last message answered, or Interrupted (cut off). Running
+      // Each chat settles: its last message answered, or failed as stopped (cut off). Running
       // or idle with nothing said is the bug.
-      await until('every chat answered or Interrupted', 120_000, () =>
+      await until('every chat answered or stopped', 120_000, () =>
         chats.every(
           ({ s, chat }, i) =>
             s.frames('chat.message', chat).some((m) => m.content === `reply: second-${i}`) ||
-            s.status(chat) === 'interrupted',
+            s.status(chat) === 'failed',
         ),
       );
       await sleep(2_000);
@@ -99,7 +99,7 @@ check(
     await until('every chat settled on a fresh read of the chat list', 90_000, async () => {
       for (const { chat } of chats) {
         const a = await activity(chat);
-        if (a !== 'idle' && a !== 'interrupted') return false;
+        if (a !== 'idle' && a !== 'failed') return false;
       }
       return true;
     });

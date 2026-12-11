@@ -10,11 +10,10 @@
 // per-IP bucket (`rl`); the untrusted webhook ingress routes keep theirs (see
 // jobs/ingress-rate-limit.ts).
 
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import rrulePkg from 'rrule';
-import { verifySurfaceCredential } from '@patch/auth';
 import { describeRecurrence } from '@patch/wire';
 import { jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
 import type { WireEvent } from '@patch/wire';
@@ -28,28 +27,9 @@ import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
 import { JobValidationError } from './validate.js';
 import type { JobDispatcher } from './dispatcher.js';
+import { authed } from '../http/authed.js';
 
 const { RRule } = rrulePkg;
-
-async function requireAuth(req: FastifyRequest, registry: Registry): Promise<void> {
-  const generic = (): Error & { statusCode?: number } => {
-    const e = new Error('unauthenticated') as Error & { statusCode?: number };
-    e.statusCode = 401;
-    return e;
-  };
-  const account = registry.getAccount();
-  if (!account) throw generic();
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) throw generic();
-  const jwt = authHeader.slice('Bearer '.length).trim();
-  let claims;
-  try {
-    claims = await verifySurfaceCredential(jwt, { userPublicKey: account.userPublicKey });
-  } catch {
-    throw generic();
-  }
-  if (registry.isRevoked(claims.surface_id)) throw generic();
-}
 
 export interface JobRoutesDeps {
   logger: Logger;
@@ -187,440 +167,323 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
   // the job next runs successfully (alerts.ts).
   if (deps.jobAlerts) {
     const alerts = deps.jobAlerts;
-    app.get('/api/job-alerts', async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: 'unauthenticated' });
-      }
-      return { alerts: alerts.list() };
-    });
-    app.delete<{ Params: { jobId: string } }>('/api/job-alerts/:jobId', async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return reply
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: 'unauthenticated' });
-      }
-      if (!alerts.dismiss(req.params.jobId))
-        return reply.code(404).send({ error: 'no such alert' });
-      return { ok: true };
-    });
+    app.get(
+      '/api/job-alerts',
+      authed(deps.registry, async () => {
+        return { alerts: alerts.list() };
+      }),
+    );
+    app.delete(
+      '/api/job-alerts/:jobId',
+      authed<{ Params: { jobId: string } }>(deps.registry, async (req, reply) => {
+        if (!alerts.dismiss(req.params.jobId))
+          return reply.code(404).send({ error: 'no such alert' });
+        return { ok: true };
+      }),
+    );
   }
 
   // The enabled scheduled jobs that re-prompt a chat, for its persistent job
   // bar. Only cron and recurrence triggers have a "next fire"; webhook, todoist
   // and follows jobs fire on events, so there is nothing to count down to.
-  app.get<{ Params: { chatId: string } }>('/api/chats/:chatId/jobs', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      /* v8 ignore next 4 */
-      return reply
-        .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-        .send({ error: (e as Error).message });
-    }
-    if (!deps.nextFires) return reply.code(503).send({ error: 'no scheduler wired' });
-    const jobs: ChatJobTick[] = [];
-    for (const job of deps.jobs.list()) {
-      if (!jobFires(job) || !jobTargetsChat(job, req.params.chatId)) continue;
-      const t = job.trigger;
-      if (t.type !== 'cron' && t.type !== 'recurrence') continue;
-      const [next, after] = deps.nextFires(job);
-      jobs.push({
-        jobId: job.id,
-        name: job.name,
-        trigger: t.type,
-        schedule: t.type === 'cron' ? t.expression : t.rrule,
-        nextFireAt: next ? next.getTime() : null,
-        periodMs: next && after ? after.getTime() - next.getTime() : null,
-      });
-    }
-    return reply.code(200).send({ jobs });
-  });
-
-  app.get('/api/jobs', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic() helper,
-          // which always sets statusCode=401 explicitly — this fallback is unreachable
-          // given the current implementation.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    return reply.code(200).send({ jobs: deps.jobs.list().map((j) => asListEntry(j, deps)) });
-  });
-
-  app.get<{ Params: { id: string } }>('/api/jobs/:id', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic() helper,
-          // which always sets statusCode=401 explicitly — this fallback is unreachable
-          // given the current implementation.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const job = deps.jobs.get(req.params.id);
-    if (!job) return reply.code(404).send({ error: 'job not found' });
-    return reply.code(200).send(withCounts(job, deps.jobCounts));
-  });
-
-  app.post('/api/jobs', rl, async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic() helper,
-          // which always sets statusCode=401 explicitly — this fallback is unreachable
-          // given the current implementation.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const parsed = JobCreateBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-    }
-    const chatGate = validateActionChatId(parsed.data, deps.chatRegistry);
-    if (!chatGate.ok) {
-      if (chatGate.transient) {
-        return reply.code(503).header('retry-after', '2').send({
-          error: 'chat registry not seeded yet — the host link is still coming up; retry shortly',
+  app.get(
+    '/api/chats/:chatId/jobs',
+    authed<{ Params: { chatId: string } }>(deps.registry, async (req, reply) => {
+      if (!deps.nextFires) return reply.code(503).send({ error: 'no scheduler wired' });
+      const jobs: ChatJobTick[] = [];
+      for (const job of deps.jobs.list()) {
+        if (!jobFires(job) || !jobTargetsChat(job, req.params.chatId)) continue;
+        const t = job.trigger;
+        if (t.type !== 'cron' && t.type !== 'recurrence') continue;
+        const [next, after] = deps.nextFires(job);
+        jobs.push({
+          jobId: job.id,
+          name: job.name,
+          trigger: t.type,
+          schedule: t.type === 'cron' ? t.expression : t.rrule,
+          nextFireAt: next ? next.getTime() : null,
+          periodMs: next && after ? after.getTime() - next.getTime() : null,
         });
       }
-      return reply.code(400).send({ error: 'invalid body', issues: [chatGate.issue] });
-    }
-    let job;
-    try {
-      // The store is the single semantic gate (cron / JSONata) shared with the
-      // host UDS surface — see jobs/validate.ts.
-      job = deps.jobs.create(parsed.data);
-    } catch (err) {
-      if (err instanceof JobValidationError) {
-        return reply.code(400).send({
-          error: 'invalid body',
-          issues: [
-            {
-              code: z.ZodIssueCode.custom,
-              path: err.field.split('.'),
-              message: err.message,
-            },
-          ],
-        });
+      return reply.code(200).send({ jobs });
+    }),
+  );
+
+  app.get(
+    '/api/jobs',
+    authed(deps.registry, async (req, reply) => {
+      return reply.code(200).send({ jobs: deps.jobs.list().map((j) => asListEntry(j, deps)) });
+    }),
+  );
+
+  app.get(
+    '/api/jobs/:id',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      const job = deps.jobs.get(req.params.id);
+      if (!job) return reply.code(404).send({ error: 'job not found' });
+      return reply.code(200).send(withCounts(job, deps.jobCounts));
+    }),
+  );
+
+  app.post(
+    '/api/jobs',
+    rl,
+    authed(deps.registry, async (req, reply) => {
+      const parsed = JobCreateBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      throw err;
-    }
-    deps.logger.info(
-      { jobId: job.id, name: job.name, trigger: job.trigger.type, action: job.action.type },
-      'jobs: created',
-    );
-    return reply.code(201).send(job);
-  });
-
-  app.patch<{ Params: { id: string } }>('/api/jobs/:id', rl, async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic() helper,
-          // which always sets statusCode=401 explicitly — this fallback is unreachable
-          // given the current implementation.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    if (!deps.jobs.get(req.params.id)) {
-      return reply.code(404).send({ error: 'job not found' });
-    }
-    const parsed = JobPatchBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-    }
-    const chatGate = validateActionChatId(parsed.data, deps.chatRegistry);
-    if (!chatGate.ok) {
-      if (chatGate.transient) {
-        return reply.code(503).header('retry-after', '2').send({
-          error: 'chat registry not seeded yet — the host link is still coming up; retry shortly',
-        });
+      const chatGate = validateActionChatId(parsed.data, deps.chatRegistry);
+      if (!chatGate.ok) {
+        if (chatGate.transient) {
+          return reply.code(503).header('retry-after', '2').send({
+            error: 'chat registry not seeded yet — the host link is still coming up; retry shortly',
+          });
+        }
+        return reply.code(400).send({ error: 'invalid body', issues: [chatGate.issue] });
       }
-      return reply.code(400).send({ error: 'invalid body', issues: [chatGate.issue] });
-    }
-    let job;
-    try {
-      job = deps.jobs.patch(req.params.id, parsed.data);
-    } catch (err) {
-      if (err instanceof JobValidationError) {
-        return reply.code(400).send({
-          error: 'invalid body',
-          issues: [
-            {
-              code: z.ZodIssueCode.custom,
-              path: err.field.split('.'),
-              message: err.message,
-            },
-          ],
-        });
+      let job;
+      try {
+        // The store is the single semantic gate (cron / JSONata) shared with the
+        // host UDS surface — see jobs/validate.ts.
+        job = deps.jobs.create(parsed.data);
+      } catch (err) {
+        if (err instanceof JobValidationError) {
+          return reply.code(400).send({
+            error: 'invalid body',
+            issues: [
+              {
+                code: z.ZodIssueCode.custom,
+                path: err.field.split('.'),
+                message: err.message,
+              },
+            ],
+          });
+        }
+        throw err;
       }
-      throw err;
-    }
-    return reply.code(200).send(job);
-  });
-
-  app.delete<{ Params: { id: string } }>('/api/jobs/:id', rl, async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic() helper,
-          // which always sets statusCode=401 explicitly — this fallback is unreachable
-          // given the current implementation.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
+      deps.logger.info(
+        { jobId: job.id, name: job.name, trigger: job.trigger.type, action: job.action.type },
+        'jobs: created',
       );
-    }
-    const ok = deps.jobs.delete(req.params.id);
-    if (!ok) return reply.code(404).send({ error: 'job not found' });
-    return reply.code(204).send();
-  });
+      return reply.code(201).send(job);
+    }),
+  );
 
-  app.post<{ Params: { id: string } }>('/api/jobs/:id/enable', rl, async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic() helper,
-          // which always sets statusCode=401 explicitly — this fallback is unreachable
-          // given the current implementation.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    if (!deps.jobs.get(req.params.id)) {
-      return reply.code(404).send({ error: 'job not found' });
-    }
-    return reply.code(200).send(deps.jobs.enable(req.params.id));
-  });
+  app.patch(
+    '/api/jobs/:id',
+    rl,
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      if (!deps.jobs.get(req.params.id)) {
+        return reply.code(404).send({ error: 'job not found' });
+      }
+      const parsed = JobPatchBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const chatGate = validateActionChatId(parsed.data, deps.chatRegistry);
+      if (!chatGate.ok) {
+        if (chatGate.transient) {
+          return reply.code(503).header('retry-after', '2').send({
+            error: 'chat registry not seeded yet — the host link is still coming up; retry shortly',
+          });
+        }
+        return reply.code(400).send({ error: 'invalid body', issues: [chatGate.issue] });
+      }
+      let job;
+      try {
+        job = deps.jobs.patch(req.params.id, parsed.data);
+      } catch (err) {
+        if (err instanceof JobValidationError) {
+          return reply.code(400).send({
+            error: 'invalid body',
+            issues: [
+              {
+                code: z.ZodIssueCode.custom,
+                path: err.field.split('.'),
+                message: err.message,
+              },
+            ],
+          });
+        }
+        throw err;
+      }
+      return reply.code(200).send(job);
+    }),
+  );
 
-  app.post<{ Params: { id: string } }>('/api/jobs/:id/disable', rl, async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic() helper,
-          // which always sets statusCode=401 explicitly — this fallback is unreachable
-          // given the current implementation.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    if (!deps.jobs.get(req.params.id)) {
-      return reply.code(404).send({ error: 'job not found' });
-    }
-    return reply.code(200).send(deps.jobs.disable(req.params.id));
-  });
+  app.delete(
+    '/api/jobs/:id',
+    rl,
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      const ok = deps.jobs.delete(req.params.id);
+      if (!ok) return reply.code(404).send({ error: 'job not found' });
+      return reply.code(204).send();
+    }),
+  );
+
+  app.post(
+    '/api/jobs/:id/enable',
+    rl,
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      if (!deps.jobs.get(req.params.id)) {
+        return reply.code(404).send({ error: 'job not found' });
+      }
+      return reply.code(200).send(deps.jobs.enable(req.params.id));
+    }),
+  );
+
+  app.post(
+    '/api/jobs/:id/disable',
+    rl,
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      if (!deps.jobs.get(req.params.id)) {
+        return reply.code(404).send({ error: 'job not found' });
+      }
+      return reply.code(200).send(deps.jobs.disable(req.params.id));
+    }),
+  );
 
   // Manual run (spec/08 ## Manual run): fires the job's action once, right
   // now, for trying it out while building/editing without waiting for its
   // real trigger or enabling it first. Reuses the dispatcher's single firing
   // path — indistinguishable from a real fire once sent, except `trigger:
   // 'manual'` on the run entry the dispatcher itself writes.
-  app.post<{ Params: { id: string } }>('/api/jobs/:id/run', rl, async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic() helper,
-          // which always sets statusCode=401 explicitly — this fallback is unreachable
-          // given the current implementation.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const saved = deps.jobs.get(req.params.id);
-    if (!saved) return reply.code(404).send({ error: 'job not found' });
-    // Optional `{ draft }`: a patch body fired in place of the saved job,
-    // without saving it (spec/08 § Manual run). No body runs the saved job.
-    let job = saved;
-    const rawBody = req.body as { draft?: unknown } | undefined | null;
-    if (rawBody && rawBody.draft !== undefined) {
-      const parsed = JobPatchBody.safeParse(rawBody.draft);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-      }
-      const chatGate = validateActionChatId(parsed.data, deps.chatRegistry);
-      if (!chatGate.ok) {
-        return reply.code(chatGate.transient ? 503 : 400).send({
-          error: chatGate.transient ? 'chat registry not seeded yet' : 'invalid body',
-          ...(chatGate.transient ? {} : { issues: [chatGate.issue] }),
-        });
-      }
-      try {
-        job = deps.jobs.preview(saved.id, parsed.data);
-      } catch (err) {
-        if (err instanceof JobValidationError) {
-          return reply.code(400).send({
-            error: 'invalid body',
-            issues: [
-              { code: z.ZodIssueCode.custom, path: err.field.split('.'), message: err.message },
-            ],
+  app.post(
+    '/api/jobs/:id/run',
+    rl,
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      const saved = deps.jobs.get(req.params.id);
+      if (!saved) return reply.code(404).send({ error: 'job not found' });
+      // Optional `{ draft }`: a patch body fired in place of the saved job,
+      // without saving it (spec/08 § Manual run). No body runs the saved job.
+      let job = saved;
+      const rawBody = req.body as { draft?: unknown } | undefined | null;
+      if (rawBody && rawBody.draft !== undefined) {
+        const parsed = JobPatchBody.safeParse(rawBody.draft);
+        if (!parsed.success) {
+          return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+        }
+        const chatGate = validateActionChatId(parsed.data, deps.chatRegistry);
+        if (!chatGate.ok) {
+          return reply.code(chatGate.transient ? 503 : 400).send({
+            error: chatGate.transient ? 'chat registry not seeded yet' : 'invalid body',
+            ...(chatGate.transient ? {} : { issues: [chatGate.issue] }),
           });
         }
-        throw err;
+        try {
+          job = deps.jobs.preview(saved.id, parsed.data);
+        } catch (err) {
+          if (err instanceof JobValidationError) {
+            return reply.code(400).send({
+              error: 'invalid body',
+              issues: [
+                { code: z.ZodIssueCode.custom, path: err.field.split('.'), message: err.message },
+              ],
+            });
+          }
+          throw err;
+        }
       }
-    }
-    if (!deps.dispatcher) return reply.code(503).send({ error: 'dispatcher not configured' });
-    // Same payload shape a cron fire carries (spec/08 ## Manual run), so an
-    // action's mustache template renders the same way it would from a real
-    // cron tick. No filter evaluation and no `enabled` check — a manual run
-    // is the user directly asking "do the action", not simulating an inbound
-    // event a filter should judge, and testing before enabling is the point.
-    const nowMs = deps.nowMs ?? ((): number => Date.now());
-    const payload = { payload: { firedAt: new Date(nowMs()).toISOString() } };
-    try {
-      const result = deps.dispatcher.dispatch(job, payload, 'manual');
-      return reply.code(200).send({ status: result.status, fireId: result.id });
-    } catch (err) {
-      deps.logger.error(
-        { jobId: job.id, err: (err as Error).message },
-        'jobs: manual run dispatch threw',
-      );
-      return reply.code(502).send({ error: 'dispatch failed', message: (err as Error).message });
-    }
-  });
-
-  // Group 10 MAJOR (DX-M4): job runs + webhook ingress logs.
-  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
-    '/api/jobs/:id/runs',
-    async (req, reply) => {
+      if (!deps.dispatcher) return reply.code(503).send({ error: 'dispatcher not configured' });
+      // Same payload shape a cron fire carries (spec/08 ## Manual run), so an
+      // action's mustache template renders the same way it would from a real
+      // cron tick. No filter evaluation and no `enabled` check — a manual run
+      // is the user directly asking "do the action", not simulating an inbound
+      // event a filter should judge, and testing before enabling is the point.
+      const nowMs = deps.nowMs ?? ((): number => Date.now());
+      const payload = { payload: { firedAt: new Date(nowMs()).toISOString() } };
       try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return (
-          reply
-            // Defensive: requireAuth always throws via its internal generic() helper,
-            // which always sets statusCode=401 explicitly — this fallback is unreachable
-            // given the current implementation.
-            /* v8 ignore next */
-            .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-            .send({ error: (e as Error).message })
+        const result = deps.dispatcher.dispatch(job, payload, 'manual');
+        return reply.code(200).send({ status: result.status, fireId: result.id });
+      } catch (err) {
+        deps.logger.error(
+          { jobId: job.id, err: (err as Error).message },
+          'jobs: manual run dispatch threw',
         );
+        return reply.code(502).send({ error: 'dispatch failed', message: (err as Error).message });
       }
-      if (!JOB_ID_REGEX.test(req.params.id)) {
-        return reply.code(400).send({ error: 'invalid jobId' });
-      }
-      // Existence check: a deleted/never-existed job must 404, consistent with
-      // the sibling GET/PATCH/DELETE/enable routes above — a client must not
-      // mistake a nonexistent job for an empty-but-real one (TH1 H1-d2-3).
-      if (!deps.jobs.get(req.params.id)) {
-        return reply.code(404).send({ error: 'job not found' });
-      }
-      if (!deps.jobLogs) return reply.code(503).send({ error: 'job logs not configured' });
-      const rawLimit = req.query?.limit;
-      const limit = rawLimit
-        ? Math.min(JOB_LOG_MAX_LIMIT, Math.max(1, Number(rawLimit) || 50))
-        : 50;
-      return reply.code(200).send({ runs: deps.jobLogs.readRuns(req.params.id, limit) });
-    },
+    }),
   );
 
-  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
+  // Group 10 MAJOR (DX-M4): job runs + webhook ingress logs.
+  app.get(
+    '/api/jobs/:id/runs',
+    authed<{ Params: { id: string }; Querystring: { limit?: string } }>(
+      deps.registry,
+      async (req, reply) => {
+        if (!JOB_ID_REGEX.test(req.params.id)) {
+          return reply.code(400).send({ error: 'invalid jobId' });
+        }
+        // Existence check: a deleted/never-existed job must 404, consistent with
+        // the sibling GET/PATCH/DELETE/enable routes above — a client must not
+        // mistake a nonexistent job for an empty-but-real one (TH1 H1-d2-3).
+        if (!deps.jobs.get(req.params.id)) {
+          return reply.code(404).send({ error: 'job not found' });
+        }
+        if (!deps.jobLogs) return reply.code(503).send({ error: 'job logs not configured' });
+        const rawLimit = req.query?.limit;
+        const limit = rawLimit
+          ? Math.min(JOB_LOG_MAX_LIMIT, Math.max(1, Number(rawLimit) || 50))
+          : 50;
+        return reply.code(200).send({ runs: deps.jobLogs.readRuns(req.params.id, limit) });
+      },
+    ),
+  );
+
+  app.get(
     '/api/jobs/:id/webhooks',
-    async (req, reply) => {
-      try {
-        await requireAuth(req, deps.registry);
-      } catch (e) {
-        return (
-          reply
-            // Defensive: requireAuth always throws via its internal generic() helper,
-            // which always sets statusCode=401 explicitly — this fallback is unreachable
-            // given the current implementation.
-            /* v8 ignore next */
-            .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-            .send({ error: (e as Error).message })
-        );
-      }
-      if (!JOB_ID_REGEX.test(req.params.id)) {
-        return reply.code(400).send({ error: 'invalid jobId' });
-      }
-      // Existence check: a deleted/never-existed job must 404, consistent with
-      // the sibling GET/PATCH/DELETE/enable routes above — a client must not
-      // mistake a nonexistent job for an empty-but-real one (TH1 H1-d2-3).
-      if (!deps.jobs.get(req.params.id)) {
-        return reply.code(404).send({ error: 'job not found' });
-      }
-      if (!deps.jobLogs) return reply.code(503).send({ error: 'job logs not configured' });
-      const rawLimit = req.query?.limit;
-      const limit = rawLimit
-        ? Math.min(JOB_LOG_MAX_LIMIT, Math.max(1, Number(rawLimit) || 50))
-        : 50;
-      return reply.code(200).send({ webhooks: deps.jobLogs.readWebhooks(req.params.id, limit) });
-    },
+    authed<{ Params: { id: string }; Querystring: { limit?: string } }>(
+      deps.registry,
+      async (req, reply) => {
+        if (!JOB_ID_REGEX.test(req.params.id)) {
+          return reply.code(400).send({ error: 'invalid jobId' });
+        }
+        // Existence check: a deleted/never-existed job must 404, consistent with
+        // the sibling GET/PATCH/DELETE/enable routes above — a client must not
+        // mistake a nonexistent job for an empty-but-real one (TH1 H1-d2-3).
+        if (!deps.jobs.get(req.params.id)) {
+          return reply.code(404).send({ error: 'job not found' });
+        }
+        if (!deps.jobLogs) return reply.code(503).send({ error: 'job logs not configured' });
+        const rawLimit = req.query?.limit;
+        const limit = rawLimit
+          ? Math.min(JOB_LOG_MAX_LIMIT, Math.max(1, Number(rawLimit) || 50))
+          : 50;
+        return reply.code(200).send({ webhooks: deps.jobLogs.readWebhooks(req.params.id, limit) });
+      },
+    ),
   );
 
   // The concurrency gate's queue for one job (spec/08 ## Concurrency), listed
   // rather than counted: `GET /api/jobs/:id` already reports the two numbers,
   // and a job sitting on a backlog needs to show WHAT is waiting.
-  app.get<{ Params: { id: string } }>('/api/jobs/:id/queue', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic() helper,
-          // which always sets statusCode=401 explicitly — this fallback is unreachable
-          // given the current implementation.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    if (!JOB_ID_REGEX.test(req.params.id)) {
-      return reply.code(400).send({ error: 'invalid jobId' });
-    }
-    // Existence check: a deleted/never-existed job must 404, consistent with
-    // the sibling GET/PATCH/DELETE/enable routes above — a client must not
-    // mistake a nonexistent job for an empty-but-real one (TH1 H1-d2-3).
-    const job = deps.jobs.get(req.params.id);
-    if (!job) {
-      return reply.code(404).send({ error: 'job not found' });
-    }
-    if (!deps.dispatcher) return reply.code(503).send({ error: 'dispatcher not configured' });
-    const view = deps.dispatcher.queue(req.params.id);
-    return reply.code(200).send({
-      // The gate only learns a job's limit when that job first fires under it,
-      // so a server that has not dispatched this one since boot holds none.
-      // The stored job answers for it then — a limited job must never read as
-      // unlimited just because it is idle.
-      concurrency: view.concurrency ?? job.concurrency ?? null,
-      inFlight: view.inFlight,
-      queued: view.queued,
-    });
-  });
+  app.get(
+    '/api/jobs/:id/queue',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      if (!JOB_ID_REGEX.test(req.params.id)) {
+        return reply.code(400).send({ error: 'invalid jobId' });
+      }
+      // Existence check: a deleted/never-existed job must 404, consistent with
+      // the sibling GET/PATCH/DELETE/enable routes above — a client must not
+      // mistake a nonexistent job for an empty-but-real one (TH1 H1-d2-3).
+      const job = deps.jobs.get(req.params.id);
+      if (!job) {
+        return reply.code(404).send({ error: 'job not found' });
+      }
+      if (!deps.dispatcher) return reply.code(503).send({ error: 'dispatcher not configured' });
+      const view = deps.dispatcher.queue(req.params.id);
+      return reply.code(200).send({
+        // The gate only learns a job's limit when that job first fires under it,
+        // so a server that has not dispatched this one since boot holds none.
+        // The stored job answers for it then — a limited job must never read as
+        // unlimited just because it is idle.
+        concurrency: view.concurrency ?? job.concurrency ?? null,
+        inFlight: view.inFlight,
+        queued: view.queued,
+      });
+    }),
+  );
 
   // ---- POST /api/jobs/recurrence/translate ----
   // The recurrence trigger's natural-language schedule input (spec/08
@@ -649,85 +512,76 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
   const RecurrenceTranslateBody = z
     .object({ hostId: z.string().min(1), phrase: z.string().min(1) })
     .strict();
-  app.post('/api/jobs/recurrence/translate', async (req, reply) => {
-    try {
-      await requireAuth(req, deps.registry);
-    } catch (e) {
-      return (
-        reply
-          // Defensive: requireAuth always throws via its internal generic()
-          // helper, which always sets statusCode=401 explicitly.
-          /* v8 ignore next */
-          .code((e as Error & { statusCode?: number }).statusCode ?? 401)
-          .send({ error: (e as Error).message })
-      );
-    }
-    const parsed = RecurrenceTranslateBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-    }
-    const { hostId, phrase } = parsed.data;
-    const unknownHost = checkRegisteredHost(deps.registry, hostId);
-    if (unknownHost) {
-      return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
-    }
-    const hostLink = deps.hostLink;
-    const idGenerator = deps.idGenerator;
-    if (!hostLink || !idGenerator) {
-      return reply.code(503).send({ error: 'host-link not configured' });
-    }
-    const requestId = idGenerator();
-    const result = await new Promise<
-      Extract<WireEvent, { type: 'patch.recurrence.translate.response' }> | 'timeout'
-    >((resolveP) => {
-      const timeout = setTimeout(() => {
-        recurrenceTranslatePending.delete(requestId);
-        resolveP('timeout');
-      }, RECURRENCE_TRANSLATE_TIMEOUT_MS);
-      recurrenceTranslatePending.set(requestId, { resolve: resolveP, timeout });
-      hostLink.send(hostId, {
-        type: 'patch.recurrence.translate.request',
-        requestId,
-        hostId,
-        phrase,
+  app.post(
+    '/api/jobs/recurrence/translate',
+    authed(deps.registry, async (req, reply) => {
+      const parsed = RecurrenceTranslateBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const { hostId, phrase } = parsed.data;
+      const unknownHost = checkRegisteredHost(deps.registry, hostId);
+      if (unknownHost) {
+        return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
+      }
+      const hostLink = deps.hostLink;
+      const idGenerator = deps.idGenerator;
+      if (!hostLink || !idGenerator) {
+        return reply.code(503).send({ error: 'host-link not configured' });
+      }
+      const requestId = idGenerator();
+      const result = await new Promise<
+        Extract<WireEvent, { type: 'patch.recurrence.translate.response' }> | 'timeout'
+      >((resolveP) => {
+        const timeout = setTimeout(() => {
+          recurrenceTranslatePending.delete(requestId);
+          resolveP('timeout');
+        }, RECURRENCE_TRANSLATE_TIMEOUT_MS);
+        recurrenceTranslatePending.set(requestId, { resolve: resolveP, timeout });
+        hostLink.send(hostId, {
+          type: 'patch.recurrence.translate.request',
+          requestId,
+          hostId,
+          phrase,
+        });
       });
-    });
-    if (result === 'timeout') {
-      return reply.code(504).send({ error: 'daemon_timeout' });
-    }
-    if (!result.ok) {
-      return reply.code(422).send({
-        error: 'translation_failed',
-        message: result.error ?? 'could not translate that phrase',
-      });
-    }
-    const rrule = result.rrule;
-    if (rrule === undefined) {
-      // Defensive: PatchRecurrenceTranslateResponseEvent's contract is that
-      // ok:true always carries rrule — unreachable given the host's own
-      // implementation (recurrenceTranslate.ts / handleRecurrenceTranslateRequest).
-      /* v8 ignore next 3 */
-      return reply.code(502).send({ error: 'host returned no rrule' });
-    }
-    // NO FALLBACK: re-validate AND re-describe whatever the host claims —
-    // never trust a model's raw output as a saved schedule. Either check
-    // failing is a translation failure, not a job the user never actually
-    // confirmed in plain English (spec/08 § Recurrence).
-    try {
-      RRule.fromString(rrule);
-    } catch (err) {
-      return reply.code(422).send({
-        error: 'translation_failed',
-        message: `model produced an invalid RRULE: ${(err as Error).message}`,
-      });
-    }
-    const description = describeRecurrence(rrule);
-    if (description === '') {
-      return reply.code(422).send({
-        error: 'translation_failed',
-        message: 'could not confirm that schedule in plain English — try rephrasing',
-      });
-    }
-    return reply.code(200).send({ rrule, description });
-  });
+      if (result === 'timeout') {
+        return reply.code(504).send({ error: 'daemon_timeout' });
+      }
+      if (!result.ok) {
+        return reply.code(422).send({
+          error: 'translation_failed',
+          message: result.error ?? 'could not translate that phrase',
+        });
+      }
+      const rrule = result.rrule;
+      if (rrule === undefined) {
+        // Defensive: PatchRecurrenceTranslateResponseEvent's contract is that
+        // ok:true always carries rrule — unreachable given the host's own
+        // implementation (recurrenceTranslate.ts / handleRecurrenceTranslateRequest).
+        /* v8 ignore next 3 */
+        return reply.code(502).send({ error: 'host returned no rrule' });
+      }
+      // NO FALLBACK: re-validate AND re-describe whatever the host claims —
+      // never trust a model's raw output as a saved schedule. Either check
+      // failing is a translation failure, not a job the user never actually
+      // confirmed in plain English (spec/08 § Recurrence).
+      try {
+        RRule.fromString(rrule);
+      } catch (err) {
+        return reply.code(422).send({
+          error: 'translation_failed',
+          message: `model produced an invalid RRULE: ${(err as Error).message}`,
+        });
+      }
+      const description = describeRecurrence(rrule);
+      if (description === '') {
+        return reply.code(422).send({
+          error: 'translation_failed',
+          message: 'could not confirm that schedule in plain English — try rephrasing',
+        });
+      }
+      return reply.code(200).send({ rrule, description });
+    }),
+  );
 }

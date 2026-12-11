@@ -19,6 +19,7 @@ export const KINDS = {
   newPad: { id: ['chatId?'], data: [] },
   triage: { id: [], data: [], singleton: true },
   inbox: { id: [], data: [], singleton: true },
+  waiting: { id: [], data: [], singleton: true },
   artifact: { id: ['chatId', 'artifactId'], data: [] },
   lifecycle: { id: ['section'], data: [] },
 } as const satisfies Record<

@@ -1,10 +1,9 @@
 import type {
   AttachmentRef,
-  MessageCompaction,
-  PermissionMode,
   QueueDelivery,
-  RecoveryLine,
   SystemContextItem,
+  SystemLine,
+  TurnFailure,
 } from '../index.js';
 
 /** One run of a turn (spec/12); `seq` is the user `chat.message` it was persisted under. */
@@ -13,8 +12,7 @@ export interface TurnAttempt {
   /** A retry asked for but not yet echoed by the host; its seq is past every real one. */
   pending?: true;
   /** Set only on an attempt that ended in failure. */
-  error?: string;
-  errorCode?: string;
+  failure?: TurnFailure;
 }
 
 /**
@@ -33,35 +31,15 @@ export interface Entry {
   attempt?: number;
   /** Carries a provider id, so an edit or side thread can fork here. */
   branchable?: boolean;
-  kind:
-    | 'message'
-    | 'tool_call'
-    | 'tool_result'
-    | 'system'
-    | 'permission'
-    | 'artifact'
-    | 'error'
-    | 'compaction'
-    | 'permission_mode'
-    | 'handoff'
-    | 'handoff_link'
-    | 'session_gone'
-    | 'note';
+  kind: 'message' | 'tool_call' | 'tool_result' | 'permission' | 'artifact' | 'error' | 'line';
   role?: 'user' | 'assistant' | 'system';
   content?: string;
-  /** The chat a `handoff_link` row points at (spec/04 § Handoff budget). */
-  linkedChatId?: string;
-  /** The label of a `note` entry; `content` is the text the model was sent. */
-  noteLabel?: string;
-  /** Figures behind a `compaction` entry; `content` is the host's one-line record. */
-  compaction?: MessageCompaction;
-  /** Legacy: leading `<system-reminder>` blocks captured out of `content`. */
-  systemContext?: SystemContextItem[];
-  permissionMode?: PermissionMode;
-  /** Claude Code made the permission-mode change itself rather than a person. */
-  permissionModeChangeAutomatic?: boolean;
   /** Machine-readable half of an `error` entry; `content` is the human half. */
   errorCode?: string;
+  /** What a `line` entry says, or what a user turn Patch started itself is (a trigger). */
+  line?: SystemLine;
+  /** Legacy: leading `<system-reminder>` blocks captured out of `content`. */
+  systemContext?: SystemContextItem[];
   tool?: string;
   toolArgs?: unknown;
   toolResult?: unknown;
@@ -84,17 +62,6 @@ export interface Entry {
   artifactPath?: string;
   /** Set only while the turn is queued: the sender's idempotency key. */
   localId?: string;
-  jobTrigger?: boolean;
-  origin?: 'machine';
-  hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
-  goalTrigger?: { reason: string };
-  /** The quiet "host was offline" line. */
-  hostOffline?: { hostName: string; from: number; to: number };
-  recovery?: RecoveryLine;
-  /** A reply Claude Code wrote itself, not the agent speaking. */
-  synthetic?: boolean;
-  /** A `system` line marking a turn that moved to another account. */
-  accountSwitch?: { from: string; to: string; until?: number };
   /** A request the call's voice agent handed to the chat's agent. */
   voiceHandoff?: boolean;
   branchSendBack?: { fromBranchId: string; fromBranchName: string | null };
@@ -117,11 +84,10 @@ export interface Entry {
   /** Reached the agent at a tool boundary of the running turn; `midTurnStep` is the calls made by then. */
   midTurn?: boolean;
   midTurnStep?: number;
-  /** Delivered and started, then failed generically. */
-  turnFailed?: boolean;
-  turnErrorMessage?: string;
-  /** The `chat.error` seq that set `turnFailed`, to dedupe a redelivered failure. */
-  turnFailedSeq?: number;
+  /** On a user message: delivered and started, then failed. On an `error` row: the failure that row draws, after the turn's last output. */
+  turnFailure?: TurnFailure;
+  /** On a turn-failure `error` row: the seq of the user message whose turn failed. */
+  turnSeq?: number;
   /** Every attempt this turn has run as, oldest first; absent when run once. */
   attempts?: TurnAttempt[];
   /** A re-sent turn that has replies or a failure from an earlier attempt to page to. */

@@ -189,6 +189,7 @@ import {
 } from '../lib/dictation';
 import { insertDictation } from '../lib/dictationInsert';
 import { dictationEngineFor } from '../lib/dictationEngine';
+import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
 import { startDictationMode, type DictationModeHandle } from '../lib/dictationMode';
 import { markDictatedSend } from '../lib/dictatedSends';
 import { ensureDictationReady } from '../lib/voiceReadiness';
@@ -1470,7 +1471,7 @@ export function Composer({
       },
       {
         chatId: dictationChatId ?? chatId,
-        segmenter: { silenceMs: prefs.dictationPauseSeconds * 1000 },
+        segmenter: dictationSpeechSettings(prefs),
         turnDetection: prefs.dictationTurnDetection,
       },
     );

@@ -83,6 +83,9 @@ export function SidebarNav(): JSX.Element {
             Inbox
           </NavRow>
         )}
+        <NavRow to={{ kind: 'waiting' }} testId="nav-waiting">
+          Waiting
+        </NavRow>
         <NavRow to={{ kind: 'pads' }} also={['pad', 'newPad']} testId="nav-pads">
           Pads
         </NavRow>

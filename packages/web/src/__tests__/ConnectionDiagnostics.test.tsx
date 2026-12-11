@@ -59,6 +59,7 @@ beforeEach(() => {
     everConnected: false,
     failedAttempts: 0,
     lastClose: null,
+    nextRetryAt: null,
   });
   useUiStore.setState({ diagnosticsOpen: false, diagnosticsBlockingClosed: false });
   resetWireCompatStats();
@@ -282,6 +283,17 @@ describe('ConnectionDiagnostics screen', () => {
     );
     expect(screen.getByTestId('check-server')).toHaveTextContent(/OK/);
     expect(screen.getByTestId('check-agent')).toHaveTextContent(/FAILED/);
+  });
+
+  it('says when the next attempt is, and nothing when none is scheduled', async () => {
+    stubFetch(HEALTHY);
+    usePresenceStore.setState({ nextRetryAt: Date.now() + 12_000 });
+    render(<ConnectionDiagnostics />);
+    expect(screen.getByTestId('diagnostics-retry-countdown')).toHaveTextContent(
+      /Trying again in 1[12]s/,
+    );
+    act(() => usePresenceStore.setState({ nextRetryAt: null }));
+    expect(screen.queryByTestId('diagnostics-retry-countdown')).toBeNull();
   });
 
   it('names the server when the server itself is unreachable', async () => {

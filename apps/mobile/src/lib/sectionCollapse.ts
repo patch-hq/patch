@@ -6,7 +6,14 @@
 
 import { store } from './credential';
 
-export type CollapsibleSection = 'hidden' | 'snoozed' | 'archived' | 'jobsExpired' | 'jobsArchived';
+export type CollapsibleSection =
+  | 'hidden'
+  | 'snoozed'
+  | 'archived'
+  | 'jobsExpired'
+  | 'jobsArchived'
+  | 'unsortedTasks'
+  | `area:${string}`;
 
 const SECTION_OPEN_PREFIX = 'patch.chats.sectionOpen:';
 

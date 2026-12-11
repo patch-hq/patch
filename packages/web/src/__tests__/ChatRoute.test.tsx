@@ -421,13 +421,7 @@ describe('ChatRoute regression', () => {
         ['c-send-not-last']: [
           ...base,
           { seq: 40, kind: 'message', role: 'user', content: 'hello', localId: 'L-nl', at: 0 },
-          {
-            seq: 41,
-            kind: 'permission_mode',
-            content: 'Permission mode: plan',
-            permissionMode: 'plan',
-            at: 0,
-          },
+          { seq: 41, kind: 'line', line: { type: 'approval_mode', mode: 'plan' }, at: 0 },
         ],
       },
     }));
@@ -886,7 +880,6 @@ describe('ChatRoute regression', () => {
           seq: 1,
           kind: 'message',
           role: 'user',
-          origin: 'machine',
           content: '[from Old name; chat c-sender] Rebased, tests green.',
         },
       ]);
@@ -910,21 +903,36 @@ describe('ChatRoute regression', () => {
       seedChat('c-agents', [
         {
           seq: 1,
-          kind: 'message',
-          role: 'system',
-          content: '[call] [reply from Angle grinder; chat c-grinder] **Wear** goggles.',
+          kind: 'line',
+          line: {
+            type: 'call_reply',
+            chatId: 'c-grinder',
+            title: 'Angle grinder',
+            text: '**Wear** goggles.',
+            failed: false,
+          },
         },
         {
           seq: 2,
-          kind: 'message',
-          role: 'system',
-          content: '[call] [failed from Garden; chat c-garden] The turn failed.',
+          kind: 'line',
+          line: {
+            type: 'call_reply',
+            chatId: 'c-garden',
+            title: 'Garden',
+            text: 'The turn failed.',
+            failed: true,
+          },
         },
         {
           seq: 3,
-          kind: 'message',
-          role: 'system',
-          content: '[call] <- "Old line": Plain **bold**.',
+          kind: 'line',
+          line: {
+            type: 'call_reply',
+            chatId: null,
+            title: 'Old line',
+            text: 'Plain **bold**.',
+            failed: false,
+          },
         },
       ]);
       renderWithChatPage('c-agents');
@@ -1979,39 +1987,6 @@ describe('ChatRoute regression', () => {
     expect(send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c-stop' });
   });
 
-  // spec/12 § Continue — the interruption line carries Continue while the server
-  // says the chat is Interrupted, and the click is a chat.continue_request.
-  it('the interrupted line has a Continue that sends chat.continue_request, only while Interrupted', () => {
-    const send = vi.fn();
-    seedChat('c-cut', [
-      { seq: 1, kind: 'message', role: 'user', content: 'go' },
-      { seq: 2, kind: 'message', role: 'system', content: 'Turn interrupted by restart' },
-    ]);
-    const setStatus = (state: string): void =>
-      useChatStore.setState((s) => ({
-        chats: {
-          ...s.chats,
-          ['c-cut']: {
-            ...s.chats['c-cut']!,
-            chatStatus: { state, since: 1 } as never,
-          },
-        },
-      }));
-    setStatus('interrupted');
-    const { unmount } = renderChat('c-cut', { send, requestHistory() {} } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws']);
-    expect(screen.getByTestId('turn-cut-off')).toHaveTextContent('Turn interrupted');
-    fireEvent.click(screen.getByTestId('turn-cut-off-continue'));
-    expect(send).toHaveBeenCalledWith({ type: 'chat.continue_request', chatId: 'c-cut' });
-    unmount();
-
-    setStatus('running');
-    renderChat('c-cut');
-    expect(screen.getByTestId('turn-cut-off')).toBeInTheDocument();
-    expect(screen.queryByTestId('turn-cut-off-continue')).not.toBeInTheDocument();
-  });
-
   it('Stop with no connected ws surfaces "not connected"', () => {
     seedChat('c-stop-nows', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
@@ -2563,71 +2538,70 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('delivery-retry')).not.toBeInTheDocument();
   });
 
-  it('a turnFailed message (sdk_error, spec/12) renders the same failed treatment as an undelivered one, with no bare error-code row', () => {
-    seedChat('c-turn-failed', [
+  // A failed turn: the user message that is marked, then the failure as its own row after it.
+  const failed = (seq: number, failure: Record<string, unknown>) => {
+    const turnFailure = { seq: seq + 1, code: 'sdk_error', message: '', ...failure };
+    return [
       {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
+        seq,
+        kind: 'message' as const,
+        role: 'user' as const,
         content: 'do the thing',
-        localId: 'L-turn',
-        turnFailed: true,
-        turnErrorMessage: 'something broke',
-        turnFailedSeq: 5,
+        localId: `L-${seq}`,
+        turnFailure,
       },
-    ]);
+      {
+        seq: seq + 1,
+        kind: 'error' as const,
+        errorCode: turnFailure.code,
+        content: turnFailure.message,
+        turnFailure,
+        turnSeq: seq,
+      },
+    ];
+  };
+
+  it('a failed turn says so in one headline, with the provider’s text behind Details', () => {
+    const provider = {
+      name: 'claude',
+      status: 400,
+      type: 'invalid_request_error',
+      text: 'prompt is too long: 250000 tokens > 200000 maximum',
+    };
+    seedChat('c-turn-failed', [...failed(1, { provider })]);
     renderChat('c-turn-failed');
-    expect(screen.getByTestId('turn-failed')).toBeInTheDocument();
-    expect(screen.getByTestId('turn-failed')).toHaveTextContent('Turn failed.');
-    // The host's text is behind the Details disclosure, not a standalone row.
-    expect(screen.getByTestId('turn-failed-detail')).toHaveTextContent('something broke');
-    expect(screen.queryByTestId('turn-failed-reason')).not.toBeInTheDocument();
+    expect(screen.getByTestId('turn-failure-head')).toHaveTextContent('Claude returned an error');
+    expect(screen.getByTestId('turn-failure-details')).toHaveTextContent(
+      '400 · invalid_request_error',
+    );
+    expect(screen.getByTestId('turn-failure-details')).toHaveTextContent('prompt is too long');
     expect(screen.queryByTestId('delivery-failed')).not.toBeInTheDocument();
   });
 
-  it('a context-length turn failure says the input is too large and that an unchanged retry will fail', () => {
-    seedChat('c-turn-ctx', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'do the thing',
-        localId: 'L-turn-ctx',
-        turnFailed: true,
-        turnErrorMessage:
-          '400 context_length_exceeded: Your input exceeds the context window of this model.',
-        turnFailedSeq: 5,
-      },
-    ]);
-    renderChat('c-turn-ctx');
-    expect(screen.getByTestId('turn-failed')).toHaveAttribute(
-      'data-failure-kind',
-      'context_length',
-    );
-    expect(screen.getByTestId('turn-failed-reason')).toHaveTextContent(/too large/i);
-    expect(screen.getByTestId('turn-failed-reason')).toHaveTextContent(/fail again/);
-    expect(screen.getByTestId('turn-retry')).toHaveTextContent('Retry anyway');
-    expect(screen.getByTestId('turn-failed-detail')).toHaveTextContent('context_length_exceeded');
+  it('a failure from a host that sends no provider shows its message verbatim', () => {
+    seedChat('c-turn-old', [...failed(1, { message: 'something broke' })]);
+    renderChat('c-turn-old');
+    expect(screen.getByTestId('turn-failure-head')).toHaveTextContent('The turn failed');
+    expect(screen.getByTestId('turn-failure-details')).toHaveTextContent('something broke');
   });
 
-  it('tapping "retry" on a turnFailed message re-runs it IN PLACE: a fresh localId naming the original seq, and no second bubble', () => {
+  it('a turn that stopped without a result is one plain line with no Details', () => {
+    seedChat('c-turn-stopped-plain', [...failed(1, { code: 'turn_stopped' })]);
+    renderChat('c-turn-stopped-plain');
+    expect(screen.getByTestId('turn-failure-head')).toHaveTextContent('stopped mid-reply');
+    expect(screen.getByTestId('turn-failure')).toHaveTextContent(
+      'The reply above may be incomplete.',
+    );
+    expect(screen.queryByTestId('turn-failure-details')).not.toBeInTheDocument();
+  });
+
+  it('tapping "retry" on a failed turn re-runs it IN PLACE: a fresh localId naming the original seq, and no second bubble', () => {
     const send = vi.fn();
-    seedChat('c-turn-retry', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'do the thing',
-        localId: 'L-turn-old',
-        turnFailed: true,
-        turnErrorMessage: 'something broke',
-        turnFailedSeq: 5,
-      },
-    ]);
+    seedChat('c-turn-retry', [...failed(1, { message: 'something broke' })]);
     renderChat('c-turn-retry', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
-    fireEvent.click(screen.getByTestId('turn-retry'));
+    fireEvent.click(screen.getByTestId('turn-failure-retry'));
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'chat.input',
@@ -2638,35 +2612,23 @@ describe('ChatRoute regression', () => {
     );
     const sentLocalId = send.mock.calls[0]?.[0]?.localId;
     expect(sentLocalId).toBeDefined();
-    expect(sentLocalId).not.toBe('L-turn-old');
+    expect(sentLocalId).not.toBe('L-1');
     // Nothing new is drawn: the host's re-sent turn folds into this bubble.
     const tl = useChatStore.getState().timelines['c-turn-retry'] ?? [];
     expect(tl.filter((e) => e.kind === 'message' && e.role === 'user')).toHaveLength(1);
     expect(tl.some((e) => e.localId === sentLocalId)).toBe(false);
   });
 
-  // spec/12 § Retry vs Continue — a turn that failed partway (e.g. out of usage
-  // an hour in) offers both: Retry restarts from the message, Continue keeps the
-  // work done so far and nudges the agent on.
-  it('a turnFailed message offers Continue, which sends a fresh nudge turn and keeps the failed bubble', () => {
+  // spec/12 § Retry vs Continue — Retry restarts from the message, Continue
+  // keeps the work done so far and nudges the agent on.
+  it('a failed turn offers Continue, which sends a fresh nudge turn and keeps the failed bubble', () => {
     const send = vi.fn();
-    seedChat('c-turn-fail-continue', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'do the long thing',
-        localId: 'L-fail-old',
-        turnFailed: true,
-        turnErrorMessage: 'something broke',
-        turnFailedSeq: 5,
-      },
-    ]);
+    seedChat('c-turn-fail-continue', [...failed(1, { message: 'something broke' })]);
     renderChat('c-turn-fail-continue', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
-    expect(screen.getByTestId('turn-retry')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('turn-failed-continue'));
+    expect(screen.getByTestId('turn-failure-retry')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('turn-failure-continue'));
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'chat.input',
@@ -2677,21 +2639,16 @@ describe('ChatRoute regression', () => {
     expect(send.mock.calls[0]?.[0]?.retryOfSeq).toBeUndefined();
   });
 
-  it('a permanent turn failure (context too large) offers no Continue', () => {
-    seedChat('c-turn-fail-perm', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'x',
-        localId: 'L-perm',
-        turnFailed: true,
-        turnErrorMessage: '400 context_length_exceeded: Your input exceeds the context window.',
-        turnFailedSeq: 5,
-      },
+  it('only the newest failed turn offers actions; an earlier one is the quiet line', () => {
+    seedChat('c-turn-fail-past', [
+      ...failed(1, { message: 'first' }),
+      { seq: 3, kind: 'message', role: 'assistant', content: 'carried on' },
+      ...failed(4, { message: 'second' }),
     ]);
-    renderChat('c-turn-fail-perm');
-    expect(screen.queryByTestId('turn-failed-continue')).not.toBeInTheDocument();
+    renderChat('c-turn-fail-past');
+    expect(screen.getAllByTestId('turn-failure')).toHaveLength(2);
+    expect(screen.getAllByTestId('turn-failure-retry')).toHaveLength(1);
+    expect(screen.getAllByTestId('turn-failure-continue')).toHaveLength(1);
   });
 
   // spec/14 § Running-turn controls — the server states how the last turn ended
@@ -2707,7 +2664,7 @@ describe('ChatRoute regression', () => {
     const line = screen.getByTestId('turn-stopped');
     expect(line).toHaveTextContent('Stopped');
     expect(screen.getByTestId('turn-stopped-continue')).toHaveTextContent('Continue');
-    expect(screen.queryByTestId('turn-failed')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('turn-failure')).not.toBeInTheDocument();
     expect(screen.queryByTestId('delivery-failed')).not.toBeInTheDocument();
   });
 
@@ -4029,397 +3986,7 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('tool-result-detail').textContent).toContain('stdout');
   });
 
-  // spec/14 § Context compression — one quiet line, not a message bubble, with
-  // the same disclosure a tool call uses.
-  it('renders a compaction as a collapsed one-line disclosure rather than a message', () => {
-    seedChat('c-compact', [
-      {
-        seq: 1,
-        kind: 'compaction',
-        content: 'Context compressed · 168k → 42k',
-        compaction: { trigger: 'auto', preTokens: 168165, postTokens: 42118, durationMs: 3200 },
-      },
-    ]);
-    renderChat('c-compact');
-    const row = screen.getByTestId('compaction');
-    expect(row.getAttribute('data-open')).toBe('false');
-    expect(screen.getByTestId('compaction-summary').textContent).toContain(
-      'Context compressed · 168k → 42k',
-    );
-    // Transcript furniture: no bubble, no role header.
-    expect(document.querySelector('.msg')).toBeNull();
-    // Collapsed means collapsed — the figures are not on screen yet.
-    expect(screen.queryByTestId('compaction-detail')).toBeNull();
-  });
-
-  it('reveals the exact figures on expand', () => {
-    seedChat('c-compact-open', [
-      {
-        seq: 1,
-        kind: 'compaction',
-        content: 'Context compressed · 168k → 42k',
-        compaction: { trigger: 'auto', preTokens: 168165, postTokens: 42118, durationMs: 3200 },
-      },
-    ]);
-    renderChat('c-compact-open');
-    fireEvent.click(screen.getByTestId('compaction-summary'));
-    const detail = screen.getByTestId('compaction-detail').textContent ?? '';
-    expect(detail).toContain('Automatic');
-    expect(detail).toContain('168,165');
-    expect(detail).toContain('42,118');
-    expect(detail).toContain('3.2s');
-    expect(screen.getByTestId('compaction').getAttribute('data-open')).toBe('true');
-  });
-
-  it('omits the counts the SDK never reported instead of showing zeroes', () => {
-    // The shape every real compaction boundary actually has.
-    seedChat('c-compact-partial', [
-      {
-        seq: 1,
-        kind: 'compaction',
-        content: 'Context compressed · from 168k',
-        compaction: { trigger: 'manual', preTokens: 168165 },
-      },
-    ]);
-    renderChat('c-compact-partial');
-    fireEvent.click(screen.getByTestId('compaction-summary'));
-    const detail = screen.getByTestId('compaction-detail').textContent ?? '';
-    expect(detail).toContain('Manual');
-    expect(detail).toContain('168,165');
-    expect(detail).not.toContain('After');
-    expect(detail).not.toContain('Took');
-  });
-
-  // spec/08 § Action, spec/14 § Automations — a job's raw trigger prompt/
-  // payload is the first user turn of a job-spawned chat, not something the user
-  // typed. It should read like transcript furniture (same disclosure as a
-  // compaction boundary), not a plain user bubble.
-  describe('job trigger turn (spec/08 § Action)', () => {
-    it('renders the first user turn of a job-spawned chat as a collapsed disclosure, not a message bubble', () => {
-      seedChat(
-        'c-job-trigger',
-        [
-          {
-            seq: 0,
-            kind: 'message',
-            role: 'user',
-            content: '{"route":"36","etaMinutes":4}',
-          },
-          {
-            seq: 1,
-            kind: 'message',
-            role: 'assistant',
-            content: 'The 36 is 4 minutes out.',
-          },
-        ],
-        { jobId: 'job_bus_watch' },
-      );
-      renderChat('c-job-trigger');
-      const row = screen.getByTestId('job-trigger');
-      expect(row.getAttribute('data-open')).toBe('false');
-      expect(screen.getByTestId('job-trigger-summary').textContent).toContain('Job fired');
-      // Transcript furniture: no user bubble for the trigger turn.
-      expect(document.querySelector('.msg-user')).toBeNull();
-      // The assistant reply still renders normally.
-      expect(screen.getByText('The 36 is 4 minutes out.')).toBeInTheDocument();
-    });
-
-    it('reveals the raw trigger content on expand', () => {
-      seedChat(
-        'c-job-trigger-open',
-        [
-          {
-            seq: 0,
-            kind: 'message',
-            role: 'user',
-            content: '{"route":"36","etaMinutes":4}',
-          },
-        ],
-        { jobId: 'job_bus_watch' },
-      );
-      renderChat('c-job-trigger-open');
-      fireEvent.click(screen.getByTestId('job-trigger-summary'));
-      expect(screen.getByTestId('job-trigger-detail').textContent).toContain(
-        '{"route":"36","etaMinutes":4}',
-      );
-      expect(screen.getByTestId('job-trigger').getAttribute('data-open')).toBe('true');
-    });
-
-    it('does NOT flag a later user turn that is a genuine reply, not a job fire', () => {
-      seedChat(
-        'c-job-trigger-followup',
-        [
-          { seq: 0, kind: 'message', role: 'user', content: 'the trigger payload' },
-          { seq: 1, kind: 'message', role: 'assistant', content: 'ack' },
-          { seq: 2, kind: 'message', role: 'user', content: 'thanks, keep watching' },
-        ],
-        { jobId: 'job_bus_watch' },
-      );
-      renderChat('c-job-trigger-followup');
-      expect(screen.getAllByTestId('job-trigger')).toHaveLength(1);
-      expect(screen.getByText('thanks, keep watching')).toBeInTheDocument();
-    });
-
-    // spec/08 § Action, spec/14 § Job trigger turn — a `continue`/`message`
-    // action's LATER fire into the chat (a Todoist item re-triggering, say)
-    // carries its own `jobTrigger` flag, set by the host from that turn's
-    // `chat.input.source.kind === 'job'`, regardless of its position in the
-    // chat — unlike the `spawn` case, which only the unambiguous first turn
-    // can be inferred for.
-    it('DOES flag a later user turn that carries its own jobTrigger flag', () => {
-      seedChat(
-        'c-job-trigger-later-fire',
-        [
-          { seq: 0, kind: 'message', role: 'user', content: 'the trigger payload' },
-          { seq: 1, kind: 'message', role: 'assistant', content: 'ack' },
-          {
-            seq: 2,
-            kind: 'message',
-            role: 'user',
-            content: '{"route":"36","etaMinutes":4}',
-            jobTrigger: true,
-          },
-        ],
-        { jobId: 'job_bus_watch' },
-      );
-      renderChat('c-job-trigger-later-fire');
-      expect(screen.getAllByTestId('job-trigger')).toHaveLength(2);
-      expect(document.querySelector('.msg-user')).toBeNull();
-    });
-
-    it('flags a jobTrigger turn even in a chat with no jobId — a `message` action can fire into any chat', () => {
-      seedChat('c-job-trigger-no-jobid', [
-        { seq: 0, kind: 'message', role: 'user', content: 'just a normal chat' },
-        {
-          seq: 1,
-          kind: 'message',
-          role: 'user',
-          content: 'a job message-action fire',
-          jobTrigger: true,
-        },
-      ]);
-      renderChat('c-job-trigger-no-jobid');
-      expect(screen.getByText('just a normal chat')).toBeInTheDocument();
-      expect(screen.getByTestId('job-trigger')).toBeInTheDocument();
-    });
-
-    it('shows a Pad delivery as system input named after the Pad, not a user bubble', () => {
-      seedChat('c-pad-input', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'user',
-          content: '[Pad] The user sent 2 changes on "Settings" (pad id: settings)\n\n1. Moved h1',
-          jobTrigger: true,
-        },
-      ]);
-      renderChat('c-pad-input');
-      expect(screen.getByTestId('job-trigger-summary').textContent).toContain(
-        '[Pad] The user sent 2 changes on "Settings" (pad id: settings)',
-      );
-      expect(document.querySelector('.msg-user')).toBeNull();
-    });
-
-    it('shows a host-started (machine origin) user turn as system input, not a user bubble', () => {
-      seedChat('c-host-input', [
-        { seq: 0, kind: 'message', role: 'user', content: 'typed by Tom' },
-        { seq: 1, kind: 'message', role: 'user', content: 'wake tick', origin: 'machine' },
-      ]);
-      renderChat('c-host-input');
-      expect(screen.getByTestId('job-trigger-summary').textContent).toContain('Automated message');
-      expect(screen.getByText('typed by Tom')).toBeInTheDocument();
-      expect(document.querySelectorAll('.msg-user')).toHaveLength(1);
-    });
-
-    it('does NOT flag the first user turn of a chat with no jobId', () => {
-      seedChat('c-no-job', [
-        { seq: 0, kind: 'message', role: 'user', content: 'just a normal chat' },
-      ]);
-      renderChat('c-no-job');
-      expect(screen.queryByTestId('job-trigger')).toBeNull();
-      expect(screen.getByText('just a normal chat')).toBeInTheDocument();
-    });
-  });
-
-  // spec/20-hooks.md § On the agent's response, spec/14 § Agent-response
-  // hooks — a `block` resubmit the host fired is transcript furniture
-  // naming the blocking hook(s), not a message the user wrote.
-  describe('hook trigger turn (spec/20-hooks.md § On the agent’s response)', () => {
-    it('renders a block resubmit as a collapsed disclosure naming the hook, not a message bubble', () => {
-      seedChat('c-hook-trigger', [
-        { seq: 0, kind: 'message', role: 'user', content: 'do the thing' },
-        {
-          seq: 1,
-          kind: 'message',
-          role: 'assistant',
-          content: 'here is a secret: sk-abc123',
-        },
-        {
-          seq: 2,
-          kind: 'message',
-          role: 'user',
-          content: '[hook: blocked]\n"no secrets": the reply contains a credential',
-          hookTrigger: { hooks: [{ hookId: 'h1', hookName: 'no secrets' }] },
-        },
-      ]);
-      renderChat('c-hook-trigger');
-      const row = screen.getByTestId('hook-trigger');
-      expect(row.getAttribute('data-open')).toBe('false');
-      expect(screen.getByTestId('hook-trigger-summary').textContent).toContain('no secrets');
-      // Transcript furniture: the resubmit turn is not a user bubble.
-      expect(screen.queryByText(/the reply contains a credential/)).toBeNull();
-    });
-
-    it('reveals the hook’s analysis verbatim on expand — the row is what the agent received', () => {
-      seedChat('c-hook-trigger-open', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'user',
-          content: '[hook: blocked]\n"no secrets": the reply contains a credential',
-          hookTrigger: { hooks: [{ hookId: 'h1', hookName: 'no secrets' }] },
-        },
-      ]);
-      renderChat('c-hook-trigger-open');
-      fireEvent.click(screen.getByTestId('hook-trigger-summary'));
-      expect(screen.getByTestId('hook-trigger-detail').textContent).toContain(
-        'the reply contains a credential',
-      );
-      expect(screen.getByTestId('hook-trigger').getAttribute('data-open')).toBe('true');
-    });
-
-    it('names more than one blocking hook when several fired together', () => {
-      seedChat('c-hook-trigger-multi', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'user',
-          content: 'combined analysis',
-          hookTrigger: {
-            hooks: [
-              { hookId: 'h1', hookName: 'no secrets' },
-              { hookId: 'h2', hookName: 'tone check' },
-            ],
-          },
-        },
-      ]);
-      renderChat('c-hook-trigger-multi');
-      const summary = screen.getByTestId('hook-trigger-summary').textContent ?? '';
-      expect(summary).toContain('no secrets');
-      expect(summary).toContain('tone check');
-    });
-
-    it('does NOT flag an ordinary turn that carries no hookTrigger', () => {
-      seedChat('c-no-hook-trigger', [
-        { seq: 0, kind: 'message', role: 'user', content: 'just a normal message' },
-      ]);
-      renderChat('c-no-hook-trigger');
-      expect(screen.queryByTestId('hook-trigger')).toBeNull();
-      expect(screen.getByText('just a normal message')).toBeInTheDocument();
-    });
-  });
-
-  // spec/04 § Goals — a `not_met` resubmit, the same collapsed-furniture
-  // treatment as a hook's `block`; a `met`/`impossible` outcome has no turn to
-  // resubmit, so it is a plain system-role row instead.
-  describe('goal verdict rows (spec/04 § Goals)', () => {
-    it('renders a not_met resubmit as a collapsed disclosure naming the reason, not a message bubble', () => {
-      seedChat('c-goal-not-met', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'user',
-          content: '[goal: not met]\nGoal: ship it\n\nTests are still red',
-          goalTrigger: { reason: 'Tests are still red' },
-        },
-      ]);
-      renderChat('c-goal-not-met');
-      const row = screen.getByTestId('goal-trigger');
-      expect(row.getAttribute('data-open')).toBe('false');
-      expect(screen.getByTestId('goal-trigger-summary').textContent).toContain(
-        'Tests are still red',
-      );
-      // Transcript furniture: the resubmit turn is not a user bubble.
-      expect(screen.queryByText(/Goal: ship it/)).toBeNull();
-    });
-
-    it('shows a long reason in the summary in full, never truncated', () => {
-      const reason = `${'The agent ended by asking a question. '.repeat(6)}Check the rerun's output.`;
-      seedChat('c-goal-long', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'user',
-          content: `[goal: not met]\nGoal: ship it\n\n${reason}`,
-          goalTrigger: { reason },
-        },
-      ]);
-      renderChat('c-goal-long');
-      expect(screen.getByTestId('goal-trigger-summary').textContent).toContain(
-        `Goal not met — ${reason}`,
-      );
-    });
-
-    it("reveals the evaluator's reason verbatim on expand", () => {
-      seedChat('c-goal-not-met-open', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'user',
-          content: '[goal: not met]\nGoal: ship it\n\nTests are still red',
-          goalTrigger: { reason: 'Tests are still red' },
-        },
-      ]);
-      renderChat('c-goal-not-met-open');
-      fireEvent.click(screen.getByTestId('goal-trigger-summary'));
-      expect(screen.getByTestId('goal-trigger-detail').textContent).toContain(
-        'Tests are still red',
-      );
-      expect(screen.getByTestId('goal-trigger').getAttribute('data-open')).toBe('true');
-    });
-
-    it('renders a met outcome as a quiet system row, labelled, expandable to the full reason', () => {
-      seedChat('c-goal-met', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'system',
-          content: '[goal: met]\nAll tests pass and the release is tagged',
-        },
-      ]);
-      renderChat('c-goal-met');
-      expect(screen.getByTestId('goal-outcome-summary').textContent).toContain('Goal met');
-      fireEvent.click(screen.getByTestId('goal-outcome-summary'));
-      expect(screen.getByTestId('goal-outcome-detail').textContent).toContain(
-        'All tests pass and the release is tagged',
-      );
-    });
-
-    it('renders an appeal and the judge answer as quiet system rows', () => {
-      seedChat('c-goal-appeal', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'system',
-          content: '[goal appeal: appealed]\nThe agent argues for "blocked": step 3 says confirm',
-        },
-        {
-          seq: 1,
-          kind: 'message',
-          role: 'system',
-          content: '[goal appeal: rejected]\nStep 3 is not in the history',
-        },
-      ]);
-      renderChat('c-goal-appeal');
-      const labels = screen.getAllByTestId('goal-appeal-summary').map((n) => n.textContent);
-      expect(labels).toEqual([
-        expect.stringContaining('Goal ruling appealed'),
-        expect.stringContaining('Appeal rejected'),
-      ]);
-      fireEvent.click(screen.getAllByTestId('goal-appeal-summary')[1]!);
-      expect(screen.getByTestId('goal-appeal-detail').textContent).toContain('not in the history');
-    });
-
+  describe('hand-offs', () => {
     describe('voice hand-off rows (spec/14 § Main chat panel — Hand-off rows)', () => {
       const handoff = {
         seq: 1,
@@ -4537,236 +4104,6 @@ describe('ChatRoute regression', () => {
         expect(screen.queryByTestId('voice-handoff-state')).toBeNull();
       });
     });
-
-    it('renders an impossible outcome labelled distinctly from met', () => {
-      seedChat('c-goal-impossible', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'system',
-          content: '[goal: impossible]\nThe target repo no longer exists',
-        },
-      ]);
-      renderChat('c-goal-impossible');
-      expect(screen.getByTestId('goal-outcome-summary').textContent).toContain('Goal impossible');
-    });
-
-    it('does NOT flag an ordinary turn that carries no goalTrigger', () => {
-      seedChat('c-no-goal-trigger', [
-        { seq: 0, kind: 'message', role: 'user', content: 'just a normal message' },
-      ]);
-      renderChat('c-no-goal-trigger');
-      expect(screen.queryByTestId('goal-trigger')).toBeNull();
-      expect(screen.getByText('just a normal message')).toBeInTheDocument();
-    });
-  });
-
-  describe('Account switch status line (spec/10 § Backend credentials)', () => {
-    it('is a muted status line, not an assistant message', () => {
-      seedChat('c-acct-switch', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'system',
-          content: 'Switched from Default to work — Default is out of credit',
-          accountSwitch: { from: 'Default', to: 'work' },
-        },
-      ]);
-      renderChat('c-acct-switch');
-      const line = screen.getByTestId('account-switch');
-      expect(line.className).toBe('call-summary-line');
-      expect(line.textContent).toBe('Switched from Default to work — Default is out of credit');
-    });
-  });
-
-  describe('Claude Code synthetic replies (spec/02 § Per-turn process)', () => {
-    it('names the resume placeholder as an interrupted turn, quoting what Claude Code inserted', () => {
-      seedChat('c-synthetic', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'system',
-          content: 'No response requested.',
-          synthetic: true,
-        },
-      ]);
-      renderChat('c-synthetic');
-      const line = screen.getByTestId('synthetic-notice');
-      expect(line.textContent).toBe(
-        '› Turn interruptedClaude Code inserted “No response requested.”',
-      );
-    });
-
-    it('shows any other synthetic reply as itself, attributed to Claude Code', () => {
-      seedChat('c-synthetic-other', [
-        {
-          seq: 0,
-          kind: 'message',
-          role: 'system',
-          content: 'Something else.',
-          synthetic: true,
-        },
-      ]);
-      renderChat('c-synthetic-other');
-      const line = screen.getByTestId('synthetic-notice');
-      expect(line.textContent).toBe('› Claude Code inserted “Something else.”');
-    });
-
-    it('does NOT treat an unflagged message with the same words as synthetic', () => {
-      seedChat('c-synthetic-quoted', [
-        { seq: 0, kind: 'message', role: 'assistant', content: 'No response requested.' },
-      ]);
-      renderChat('c-synthetic-quoted');
-      expect(screen.queryByTestId('synthetic-notice')).toBeNull();
-      expect(screen.getByText('No response requested.')).toBeInTheDocument();
-    });
-  });
-
-  it('renders an unknown/system entry kind as a plain .system line', () => {
-    seedChat('c-system', [{ seq: 1, kind: 'system', content: 'connection restored' }]);
-    renderChat('c-system');
-    expect(document.querySelector('.system')?.textContent).toBe('connection restored');
-  });
-
-  // spec/14 § Background task completions — a completion notice from the
-  // Claude Code layer underneath is its own transcript entry, badged as coming
-  // from that layer, NOT a bare system message the user has to decode.
-  it('renders a background command completion as a badged card with its exit code', () => {
-    seedChat('c-bg-cmd', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'system',
-        content: 'Background command "Build web package to compile CSS" completed (exit code 0)',
-      },
-    ]);
-    renderChat('c-bg-cmd');
-    const card = screen.getByTestId('bg-task');
-    expect(screen.getByTestId('bg-task-badge')).toBeInTheDocument();
-    expect(screen.getByTestId('bg-task-title').textContent).toBe(
-      'Build web package to compile CSS',
-    );
-    expect(card.textContent).toContain('exit 0');
-    // It must NOT also render as an ordinary message bubble.
-    expect(screen.queryByTestId('msg-content')).not.toBeInTheDocument();
-  });
-
-  it('renders a background agent completion as an agent, with no exit code', () => {
-    seedChat('c-bg-agent', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'system',
-        content: 'Agent "Diagnose 25045 test failures" completed',
-      },
-    ]);
-    renderChat('c-bg-agent');
-    const card = screen.getByTestId('bg-task');
-    expect(screen.getByTestId('bg-task-title').textContent).toBe('Diagnose 25045 test failures');
-    expect(card.textContent).toContain('agent');
-    expect(card.textContent).not.toContain('exit');
-  });
-
-  // spec/14 § Background task completions — replay (and any host on a host
-  // predating the host-side lifting) hands the surface the WHOLE raw
-  // `<task-notification>` block as a user turn. It is not something the user typed
-  // and he does not need to read it, so it renders as one quiet line with the
-  // block a chevron away — never a user bubble.
-  describe('raw task-notification user turn (spec/14 § Background task completions)', () => {
-    const RAW_COMMAND_NOTIFICATION = [
-      '<task-notification>',
-      '<task-id>baiw888mq</task-id>',
-      '<tool-use-id>toolu_019qoZTEw4vif4xvr1padB3a</tool-use-id>',
-      '<output-file>/tmp/claude-1000/9a1710c0/tasks/baiw888mq.output</output-file>',
-      '<status>completed</status>',
-      '<summary>Background command "Build web package to compile CSS" completed (exit code 0)</summary>',
-      '</task-notification>',
-    ].join('\n');
-
-    it('renders a raw notification as a collapsed badged line, not a user bubble', () => {
-      seedChat('c-raw-notif', [
-        { seq: 1, kind: 'message', role: 'user', content: RAW_COMMAND_NOTIFICATION },
-        { seq: 2, kind: 'message', role: 'assistant', content: 'The build is done.' },
-      ]);
-      renderChat('c-raw-notif');
-      const row = screen.getByTestId('bg-task-notice');
-      expect(row.getAttribute('data-open')).toBe('false');
-      expect(screen.getByTestId('bg-task-notice-summary').textContent).toContain(
-        'Background command "Build web package to compile CSS" completed (exit code 0)',
-      );
-      // Badged as coming from the layer underneath, same as a lifted completion.
-      expect(screen.getByTestId('bg-task-notice-badge')).toBeInTheDocument();
-      // Transcript furniture: no user bubble, and none of the block's plumbing
-      // (task ids, output paths) on screen while collapsed.
-      expect(document.querySelector('.msg-user')).toBeNull();
-      expect(row.textContent).not.toContain('tool-use-id');
-      expect(row.textContent).not.toContain('baiw888mq');
-      // The assistant reply reacting to it still renders normally.
-      expect(screen.getByText('The build is done.')).toBeInTheDocument();
-    });
-
-    it('reveals the whole raw block on expand', () => {
-      seedChat('c-raw-notif-open', [
-        { seq: 1, kind: 'message', role: 'user', content: RAW_COMMAND_NOTIFICATION },
-      ]);
-      renderChat('c-raw-notif-open');
-      fireEvent.click(screen.getByTestId('bg-task-notice-summary'));
-      const detail = screen.getByTestId('bg-task-notice-detail').textContent ?? '';
-      expect(detail).toContain('<task-notification>');
-      expect(detail).toContain('toolu_019qoZTEw4vif4xvr1padB3a');
-      expect(screen.getByTestId('bg-task-notice').getAttribute('data-open')).toBe('true');
-    });
-
-    it('reads as a plain "Background task" when the block carries no summary', () => {
-      // No sentence is invented for it — the raw block is still one click away.
-      seedChat('c-raw-notif-bare', [
-        {
-          seq: 1,
-          kind: 'message',
-          role: 'user',
-          content: '<task-notification>\n<status>killed</status>\n</task-notification>',
-        },
-      ]);
-      renderChat('c-raw-notif-bare');
-      expect(screen.getByTestId('bg-task-notice-summary').textContent).toContain('Background task');
-      expect(document.querySelector('.msg-user')).toBeNull();
-    });
-
-    it('takes precedence over the job-trigger treatment when it is the first user turn', () => {
-      // A job-spawned chat whose first user turn happens to be a notification
-      // must not read as the job's own trigger payload.
-      seedChat(
-        'c-raw-notif-first',
-        [{ seq: 0, kind: 'message', role: 'user', content: RAW_COMMAND_NOTIFICATION }],
-        { jobId: 'job_bus_watch' },
-      );
-      renderChat('c-raw-notif-first');
-      expect(screen.getByTestId('bg-task-notice')).toBeInTheDocument();
-      expect(screen.queryByTestId('job-trigger')).not.toBeInTheDocument();
-    });
-
-    it('leaves a user message that merely mentions the tag as an ordinary bubble', () => {
-      seedChat('c-raw-notif-mention', [
-        {
-          seq: 1,
-          kind: 'message',
-          role: 'user',
-          content: 'what does <task-notification> actually mean?',
-        },
-      ]);
-      renderChat('c-raw-notif-mention');
-      expect(screen.queryByTestId('bg-task-notice')).not.toBeInTheDocument();
-      expect(screen.getByTestId('msg-content').textContent).toContain('what does');
-    });
-  });
-
-  it('leaves an ordinary system message rendering as it did', () => {
-    seedChat('c-plain-system', [
-      { seq: 1, kind: 'message', role: 'system', content: 'Session resumed' },
-    ]);
-    renderChat('c-plain-system');
-    expect(screen.queryByTestId('bg-task')).not.toBeInTheDocument();
-    expect(screen.getByTestId('msg-content').textContent).toContain('Session resumed');
   });
 
   it('renders the empty-state graphic when a known chat has no timeline entries', () => {
@@ -5714,49 +5051,6 @@ describe('ChatRoute regression', () => {
   });
 });
 
-// spec/04 § Notes to the agent — a note is its own entry in the transcript, a
-// quiet row collapsed by default that opens to the exact text the model was sent.
-describe('ChatRoute — notes to the agent (spec/04)', () => {
-  beforeEach(() => {
-    useChatStore.getState()._reset();
-  });
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('draws a note as its own collapsed row, labelled, ahead of the message it went with', () => {
-    seedChat('c-note', [
-      {
-        seq: 0,
-        kind: 'note',
-        noteLabel: 'Goal set',
-        content: 'Keep working until it ships.',
-      },
-      { seq: 1, kind: 'message', role: 'user', content: 'carry on' },
-    ]);
-    renderChat('c-note');
-
-    const row = screen.getByTestId('note');
-    expect(row.getAttribute('data-open')).toBe('false');
-    expect(screen.getByTestId('note-summary').textContent).toContain('Goal set');
-    expect(screen.queryByText('Keep working until it ships.')).toBeNull();
-    // The message itself carries nothing out-of-band.
-    expect(screen.queryByTestId('system-context')).toBeNull();
-    expect(screen.getByText('carry on')).toBeTruthy();
-  });
-
-  it('expands on click to the exact text the model was sent', () => {
-    seedChat('c-note-2', [
-      { seq: 0, kind: 'note', noteLabel: 'Hook advice', content: 'a little terse' },
-    ]);
-    renderChat('c-note-2');
-
-    fireEvent.click(screen.getByTestId('note-summary'));
-    expect(screen.getByTestId('note').getAttribute('data-open')).toBe('true');
-    expect(screen.getByTestId('note-detail').textContent).toContain('a little terse');
-  });
-});
-
 // LEGACY records only (written before notes were their own entries): a turn's
 // captured `<system-reminder>` blocks render as a collapsed, click-to-expand box
 // at that turn, never inlined into the bubble text and never open by default.
@@ -6018,58 +5312,5 @@ describe('ChatRoute — read watermark follows real visibility, not just mount',
       document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(useChatStore.getState().chats['c-vis']!.lastReadSeq).toBe(1);
-  });
-});
-
-describe('ChatRoute — the recovery line', () => {
-  it('words a typed retry from its field, and a typed interruption offers Continue', () => {
-    seedChat('c-recovery', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'system',
-        content: '',
-        recovery: { kind: 'retrying', reason: 'error', attempt: 1, of: 3 },
-      },
-      {
-        seq: 2,
-        kind: 'message',
-        role: 'system',
-        content: '',
-        recovery: { kind: 'interrupted' },
-      },
-    ]);
-    renderChat('c-recovery');
-    expect(screen.getByTestId('recovery-line')).toHaveTextContent(
-      'Provider error, retrying (attempt 1 of 3)',
-    );
-    expect(screen.getByTestId('turn-cut-off')).toBeInTheDocument();
-  });
-});
-
-describe('ChatRoute — the host was offline line', () => {
-  it('renders the record line centred as host and clock span, not as body text', () => {
-    seedChat('c-host-line', [
-      { seq: 1, kind: 'message', role: 'system', content: 'Mac was offline 16:41 to 17:02' },
-    ]);
-    renderChat('c-host-line');
-    const line = screen.getByTestId('host-line');
-    expect(line).toHaveTextContent('Mac was offline');
-    expect(line).toHaveTextContent('16:41 to 17:02');
-  });
-
-  it('draws back-to-back lines as one outage, but keeps those with a message between', () => {
-    seedChat('c-host-run', [
-      { seq: 1, kind: 'message', role: 'system', content: 'Mac was offline 17:36 to 17:37' },
-      { seq: 2, kind: 'message', role: 'system', content: 'Mac was offline 17:38 to 18:24' },
-      { seq: 3, kind: 'message', role: 'system', content: 'Mac was offline 18:25 to 19:16' },
-      { seq: 4, kind: 'message', role: 'user', content: 'hello' },
-      { seq: 5, kind: 'message', role: 'system', content: 'Mac was offline 20:00 to 20:05' },
-    ]);
-    renderChat('c-host-run');
-    const lines = screen.getAllByTestId('host-line');
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toHaveTextContent('17:36 to 19:16');
-    expect(lines[1]).toHaveTextContent('20:00 to 20:05');
   });
 });

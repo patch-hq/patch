@@ -24,7 +24,7 @@ function setup(over: Partial<Record<string, unknown>> = {}) {
     logger: { info: vi.fn(), warn: vi.fn() },
     now: () => 1,
     emitState: vi.fn(),
-    recovery: { parkedOnCredit: () => false, accept: vi.fn(), endRetries: vi.fn() },
+    recovery: { parkedOnCredit: () => false, accept: vi.fn() },
     parks: { newTry: vi.fn() },
     delegates: { isDelegate: () => false },
     lifecycle: { userTurnAccepted: vi.fn() },
@@ -32,6 +32,7 @@ function setup(over: Partial<Record<string, unknown>> = {}) {
     turnControl: { releaseForMessage: () => 0 },
     pump: { pumping: new Set<string>(), runningTurn: new Map(), sendInput: async () => {} },
     startup: { awaitingRecovery: new Set<string>() },
+    pending: { holdQueue: vi.fn() },
     ...over,
   } as unknown as AdmissionHost;
   return { admission: new Admission(host), host, emitted, wire, state };
@@ -70,10 +71,11 @@ describe('admission', () => {
   });
 
   it('sends a message back to the queue while the chat is busy, once', () => {
-    const { admission, wire } = setup({ pump: { pumping: new Set(['c1']) } });
+    const { admission, host, wire } = setup({ pump: { pumping: new Set(['c1']) } });
     expect(admission.sendBack(req())).toBe('sent');
     expect(wire).toHaveLength(1);
     expect(admission.sentBack.has('c1')).toBe(true);
+    expect(host.pending.holdQueue).toHaveBeenCalledWith('c1');
     expect(admission.sendBack(req({ localId: 'L-old' }))).toBe(false);
   });
 

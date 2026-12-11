@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { hostLogSize, hostLogTail } from '../src/installer/service.js';
+import { hostLogSize, hostLogTail } from '../src/installer/service/index.js';
 
 describe('hostLogTail since a mark', () => {
   it('leaves out a 4401 written before the mark', () => {

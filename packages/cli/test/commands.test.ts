@@ -174,49 +174,6 @@ test('jobs list --json: REST happy path', async () => {
   );
 });
 
-test('usage --json: returns the server usage report', async () => {
-  await withSetup(
-    (req) => {
-      if (req.url === '/api/usage-report?period=week' && req.method === 'GET') {
-        return {
-          status: 200,
-          body: {
-            since: 100,
-            until: 200,
-            at: 201,
-            samples: [],
-            chats: [
-              {
-                chatId: 'C1',
-                name: 'costly chat',
-                tokens: 1234,
-                costUsd: 0,
-                turns: 3,
-                hostId: 'H1',
-              },
-            ],
-          },
-        };
-      }
-      if (req.url === '/api/hosts' && req.method === 'GET') {
-        return { status: 200, body: { hosts: [{ hostId: 'H1', hostName: 'h', online: true }] } };
-      }
-      return { status: 404, body: { error: 'not found' } };
-    },
-    async (env) => {
-      const r = await runCli(['usage', '--json'], env);
-      assert.equal(r.code, 0, `stderr=${r.stderr}`);
-      const parsed = JSON.parse(r.stdout) as {
-        chats: Array<{ tokens: number }>;
-        autoJobUsage: Array<{ job: string; month: string }>;
-      };
-      assert.equal(parsed.chats[0]?.tokens, 1234);
-      assert.equal(parsed.autoJobUsage.length, 5);
-      assert.equal(parsed.autoJobUsage[0]?.month, 'not run');
-    },
-  );
-});
-
 test('chats list --json: bad auth → exit 1 with {error}', async () => {
   await withSetup(
     () => ({ status: 401, body: { error: 'unauthenticated' } }),
@@ -1483,34 +1440,6 @@ test('chats list --json: over the host socket it works from a plain terminal, wi
     await new Promise<void>((ok) => server.close(() => ok()));
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test('patch usage lines every automatic AI job from the hosts', async () => {
-  const { autoJobLines } = await import('../src/commands/usage.js');
-  const lines = autoJobLines([
-    {
-      hostId: 'h',
-      hostName: 'h',
-      online: true,
-      autoJobUsage: [
-        {
-          job: 'title',
-          billing: 'subscription',
-          monthRuns: 2,
-          allRuns: 2,
-          monthFailed: 0,
-          allFailed: 0,
-          monthTokens: 300,
-          allTokens: 300,
-          monthUsd: null,
-          allUsd: null,
-        },
-      ],
-    },
-  ]);
-  assert.equal(lines.length, 5);
-  assert.match(lines[0]!, /Chat titles: this month 2 runs · 300 tokens · subscription/);
-  assert.match(lines[1]!, /Tool-run labels: this month not run/);
 });
 
 test('chats list: statuses read in the shared human words, never raw', async () => {

@@ -25,7 +25,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionInit } from '../src/audio/session.js';
-import type { AudioEvent, AudioSessionMode } from '@patch/wire/audio';
+import type { AudioEvent } from '@patch/wire/audio';
 import { liveToolbox } from './helpers/liveToolbox.js';
 import { FakeTimeline } from './gemini-live-session.test.js';
 
@@ -559,6 +559,26 @@ describe('ElevenLabsAgentSession — conversation', () => {
     expect(session.getState()).toBe('transcribing'); // the user is speaking over it
   });
 
+  test('hands-free: the gate interrupting a reply stops the surface and drops the rest of that reply', async () => {
+    const { deps, events, last } = makeDeps();
+    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend(transcript('hello'));
+    ws.serverSend(audioChunk(480));
+    expect(session.getState()).toBe('speaking');
+    session.interruptReply();
+    expect(events.some((e) => e.type === 'audio.barge_in')).toBe(true);
+    expect(events).toContainEqual({ type: 'audio.tts_end', sessionId: 'sess-1', bargedIn: true });
+    expect(session.getState()).toBe('listening');
+    const chunks = events.filter((e) => e.type === 'audio.tts_chunk').length;
+    ws.serverSend(audioChunk(480));
+    expect(events.filter((e) => e.type === 'audio.tts_chunk')).toHaveLength(chunks);
+    // The next turn handed to it is answered again.
+    await session.injectTranscript('patch carry on');
+    ws.serverSend(audioChunk(480));
+    expect(events.filter((e) => e.type === 'audio.tts_chunk')).toHaveLength(chunks + 1);
+  });
+
   test("an interruption puts ElevenLabs' own account of what was heard in the chat, marked as cut", async () => {
     const { deps, timeline, last } = makeDeps();
     const session = new ElevenLabsAgentSession(makeInit(), deps);
@@ -704,46 +724,8 @@ describe('ElevenLabsAgentSession — conversation', () => {
   });
 });
 
-describe('ElevenLabsAgentSession — hands-free address gating', () => {
-  const handsFree = (): Partial<SessionInit> => ({ mode: 'hands-free' as AudioSessionMode });
-
-  test('an unaddressed transcript is heard-not-sent and the agent’s reply to it is dropped', async () => {
-    const { deps, events, binary, timeline, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(handsFree()), deps);
-    const ws = await open(session, last);
-    ws.serverSend(transcript('pass me the salt'));
-    ws.serverSend(response('Sure, here you go'));
-    ws.serverSend(audioChunk(480));
-    ws.serverSend(complete);
-    expect(events).toContainEqual({
-      type: 'audio.transcript_final',
-      sessionId: 'sess-1',
-      text: 'pass me the salt',
-      addressed: false,
-    });
-    expect(binary).toHaveLength(0);
-    expect(timeline.log).toEqual([]);
-    expect(session.stats().turns).toBe(0);
-  });
-
-  test('an addressed transcript is a turn and its reply plays; suppression ends with the next turn', async () => {
-    const { deps, binary, timeline, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(handsFree()), deps);
-    const ws = await open(session, last);
-    ws.serverSend(transcript('pass me the salt'));
-    ws.serverSend(audioChunk(480));
-    ws.serverSend(complete);
-    expect(binary).toHaveLength(0);
-    ws.serverSend(transcript('Patch what time is it'));
-    ws.serverSend(response('Two.'));
-    ws.serverSend(audioChunk(480));
-    ws.serverSend(complete);
-    expect(binary).toHaveLength(1);
-    expect(timeline.log[0]).toBe('user:chat-1:Patch what time is it');
-    expect(session.stats().turns).toBe(1);
-  });
-
-  test('in a call everything is addressed', async () => {
+describe('ElevenLabsAgentSession — what it hears', () => {
+  test('every transcript is a turn: hands-free is decided before audio reaches it (hands-free-gate.ts)', async () => {
     const { deps, events, last } = makeDeps();
     const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
     ws.serverSend(transcript('pass me the salt'));

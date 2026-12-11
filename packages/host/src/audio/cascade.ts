@@ -34,6 +34,8 @@ import type { WhisperBackend, LiveTranscriptStream } from './whisper.js';
 import type { TtsBackend, TtsReply } from './tts.js';
 import type { TurnDetector } from './smartTurn.js';
 import { SMART_TURN_SAMPLE_RATE } from './smartTurn.js';
+import { FollowUpWindow } from './follow-up.js';
+import { TURN_COMPLETE } from '@patch/wire/smart-turn';
 import type { SessionInit, SessionState } from './session.js';
 import { DEFAULT_ADDRESS_WORD, isAddressed } from '@patch/wire/audio';
 import type { VoiceSessionLike, VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
@@ -78,8 +80,6 @@ const MAX_UTTERANCE_MS = 60_000;
 const MAX_PAUSE_MS = 2_000;
 /** With Smart Turn, how often a pause that sounds unfinished is asked about again. */
 const PAUSE_RECHECK_MS = 400;
-/** Smart Turn's probability that the speaker has finished, from which a pause is the end. */
-const TURN_DONE = 0.5;
 /** Rounds of tool calls one reply may take before it is stopped as a loop. */
 const MAX_TOOL_ROUNDS = 6;
 
@@ -141,7 +141,7 @@ export class CascadeSession implements VoiceSessionLike {
   private state: SessionState = 'connecting';
   private closed = false;
   private fatal = false;
-  private lastSpokeAt?: number;
+  private readonly followUp: FollowUpWindow;
   // --- mic ---
   private chain: Promise<void> = Promise.resolve();
   private preroll: Int16Array[] = [];
@@ -203,6 +203,12 @@ export class CascadeSession implements VoiceSessionLike {
     this.init = init;
     this.d = deps;
     this.now = deps.now ?? Date.now;
+    this.followUp = new FollowUpWindow({
+      ms: (init.followUpSeconds ?? 0) * 1000,
+      send: (seconds) =>
+        deps.sendAudio({ type: 'audio.follow_up', sessionId: init.sessionId, seconds }),
+      now: this.now,
+    });
     this.startedAt = this.now();
     this.mode = init.mode ?? 'call';
     this.vad = deps.makeVad();
@@ -285,8 +291,8 @@ export class CascadeSession implements VoiceSessionLike {
 
   private setState(next: SessionState): void {
     if (this.state === next) return;
-    if (this.state === 'speaking') this.lastSpokeAt = this.now();
     this.state = next;
+    this.followUp.setSpeaking(next === 'speaking');
     this.d.sendAudio({ type: 'audio.state', sessionId: this.init.sessionId, state: next });
   }
 
@@ -570,11 +576,8 @@ export class CascadeSession implements VoiceSessionLike {
     return isAddressed(
       text,
       this.init.addressWord ?? DEFAULT_ADDRESS_WORD,
-      this.state === 'speaking'
-        ? 0
-        : this.lastSpokeAt === undefined
-          ? undefined
-          : this.now() - this.lastSpokeAt,
+      this.followUp.sinceSpoke(),
+      this.followUp.ms,
     );
   }
 
@@ -594,7 +597,8 @@ export class CascadeSession implements VoiceSessionLike {
     this.nextPauseCheckMs = this.pausedMs! + PAUSE_RECHECK_MS;
     try {
       const p = await detector.probability(this.joinedUtterance());
-      if (this.pausedMs !== null && p >= TURN_DONE) await this.endUtterance();
+      if (this.pausedMs !== null && p >= (this.init.turnComplete ?? TURN_COMPLETE))
+        await this.endUtterance();
     } finally {
       this.pauseChecking = false;
     }
@@ -980,6 +984,12 @@ export class CascadeSession implements VoiceSessionLike {
     await this.userSaid(text);
   }
 
+  interruptReply(): void {
+    throw new Error(
+      'the Local pipeline runs its own voice detection and is not behind the hands-free gate',
+    );
+  }
+
   async speak(text: string): Promise<void> {
     if (this.closed || !this.ready) return;
     const speech = this.openSpeech(this.abort.signal);
@@ -992,6 +1002,7 @@ export class CascadeSession implements VoiceSessionLike {
   async close(reason: string): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.followUp.close();
     // End stops at once: no more audio, no more model, no more speech to text.
     this.abort.abort();
     void this.speech?.cancel();

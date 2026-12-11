@@ -257,7 +257,7 @@ export class ManagerFinishedCollector {
     // As the host last said: the registry's own activity is the server's verdict.
     const activity = this.lastActivity.get(chatId);
     if (activity === 'running' || activity === 'permission') return false;
-    if (chat.snoozedUntil !== null && chat.snoozedUntil > this.now()) return false;
+    if (this.deps.chats.isSnoozed(chat)) return false;
     if (chat.hidden) return false;
     // A goal keeps the chat working on its own; it is not finished yet.
     if (chat.goal !== null) return false;

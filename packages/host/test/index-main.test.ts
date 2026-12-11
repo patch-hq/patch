@@ -14,6 +14,7 @@
 // control-IPC `/stop` path, and (b) inspect the live daemon/folderRegistry/
 // secretsStore/app graph `main()` builds.
 
+import { VERSION } from '../src/version.js';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import {
   mkdtempSync,
@@ -38,7 +39,7 @@ import pino from 'pino';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
 import { generateUserKeypair, mintDaemonKey } from '@patch/auth';
 import { DEFAULT_SHARED_SETTINGS, decode, encode, type WireEvent } from '@patch/wire';
-import type { HostManifest } from '../src/selfUpdate.js';
+import type { HostManifest } from '../src/update/manifest.js';
 import { main } from '../src/index.js';
 import { handleSkillsRequest, handleFoldersBrowseRequest } from '../src/link/surfaceRequests.js';
 import {
@@ -278,6 +279,7 @@ async function startFakeServer(): Promise<FakeServer> {
   // server can also answer the host's own self-update HTTP calls — those
   // hit this same `PATCH_SERVER_URL`/port, not the WS link.
   const httpServer = createHttpServer((req, res) => {
+    httpHits.push(req.url ?? '');
     if (req.url === '/api/host/host-latest.json') {
       if (!selfUpdateManifest) {
         res.writeHead(404);
@@ -363,7 +365,7 @@ async function startFakeServer(): Promise<FakeServer> {
           hosts: [],
           accountId: 'acct-1',
           surfaceId: 'daemon-1',
-          protocol: 4,
+          protocol: 7,
         }),
       );
       current?.send(JSON.stringify({ type: 'host.online', hostId: 'd1' }));
@@ -562,6 +564,8 @@ async function bootMain(
   } = {},
 ): Promise<Boot> {
   const home = mkdtempSync(join(tmpdir(), 'patch-main-home-'));
+  // A real install keeps the version it runs, which is what a failed update rolls back to.
+  if (opts.selfUpdateManifest) mkdirSync(join(home, 'versions', VERSION), { recursive: true });
   // The server says which host runs the Manager; a test boots as that host
   // (remembered from an earlier `host.set_manager`) unless it asks not to.
   const runsManager = envOverrides['__NOT_MANAGER__'] === undefined;
@@ -656,6 +660,8 @@ async function bootMain(
     (resolve, reject) => {
       main({
         onReady: (handle) => resolve(handle),
+        // No real login shell: an interactive one reads the developer's rc files and takes seconds.
+        readShellPath: async () => '/usr/bin:/bin',
         // Never the real installer: a boot with a real backend on a machine with
         // no Claude Code would download and install it here.
         installClaudeCode: async (home) => {
@@ -1358,7 +1364,7 @@ describe('src/index.ts main() — full host boot', () => {
         10_000,
       );
 
-      // Ten loud frames (the speech-energy gate needs 8) -> utterance_start; ~600ms of silence -> utterance_end
+      // Ten loud frames -> utterance_start; ~600ms of silence -> utterance_end
       // (MockVad's 500ms hangover) -> the host transcribes (mock whisper)
       // and calls submitUserTurn, which sends the utterance in as a real
       // chat.input (proving `chatExists` said yes) and streams the reply
@@ -4100,6 +4106,8 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
   });
 });
 
+const httpHits: string[] = [];
+
 describe('src/index.ts main() — scheduled self-update actually applies', () => {
   // The bug this locks down (Todoist 6hfrHfG2PwW7CmQc, "patch send to chat
   // not working between hosts"): a cross-host feature was correct and
@@ -4144,8 +4152,8 @@ describe('src/index.ts main() — scheduled self-update actually applies', () =>
       // Nothing in this test asks for an update — no `host.update` frame, no
       // `/internal/.../update` call, no unreadable greeting. Only the
       // boot-time scheduled check is in play.
-      await waitFor(() => lines.some((l) => l.includes('self-update: scheduled apply refused')));
-      const refusal = lines.find((l) => l.includes('self-update: scheduled apply refused'))!;
+      await waitFor(() => lines.some((l) => l.includes('self-update: failed')));
+      const refusal = lines.find((l) => l.includes('self-update: failed'))!;
       expect(refusal).toContain('sha256');
       expect(refusal).toContain('does not match the manifest');
     } finally {
@@ -4182,9 +4190,12 @@ describe('src/index.ts main() — scheduled self-update actually applies', () =>
     try {
       await boot.fakeServer.waitForHello();
       boot.fakeServer.authNow();
-      await waitFor(() => lines.some((l) => l.includes('self-update: availability changed')));
+      httpHits.length = 0;
+      boot.fakeServer.authNow();
+      await waitFor(() => httpHits.includes('/api/host/host-latest.json'));
       await new Promise((r) => setTimeout(r, 300));
-      expect(lines.some((l) => l.includes('self-update: scheduled apply refused'))).toBe(false);
+      expect(httpHits).not.toContain('/api/host/patch-host-linux-x64.tar.gz');
+      expect(lines.some((l) => l.includes('self-update: failed'))).toBe(false);
     } finally {
       await boot.cleanup();
     }

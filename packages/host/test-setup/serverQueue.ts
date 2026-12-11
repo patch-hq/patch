@@ -24,13 +24,17 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
       const inFlight = new Map<string, string>();
       const free = (f: HostChatFacts | undefined): boolean =>
         f === undefined ||
-        (f.turns.length === 0 &&
-          f.requests.length === 0 &&
-          f.pending === 0 &&
-          f.owed === null &&
-          !f.retrying &&
-          !f.interrupted);
+        (f.turns.length === 0 && f.requests.length === 0 && f.pending === 0 && f.owed === null);
+      const told = new Map<string, boolean>();
       let self: actual.Daemon | undefined;
+
+      // What the server tells a host about its queue (`chat.queue_held`): when it changes, and always as the answer to a message sent back.
+      const tell = (chatId: string, always = false): void => {
+        const held = (queues.get(chatId)?.length ?? 0) > 0 || inFlight.has(chatId);
+        if ((told.get(chatId) ?? false) === held && !always) return;
+        told.set(chatId, held);
+        setTimeout(() => self!.pending.setQueueHeld([{ chatId, held }], false), 0);
+      };
 
       const release = (chatId: string): void => {
         const queue = queues.get(chatId);
@@ -62,6 +66,7 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
           else queue.push(event.event);
           queues.set(chatId, queue);
           if (inFlight.get(chatId) === localId) inFlight.delete(chatId);
+          tell(chatId, true);
         } else if (event.type === 'host.chat_facts') {
           for (const c of event.chats) {
             facts.set(c.chatId, c);
@@ -75,10 +80,14 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
         } else if (event.type === 'chat.state' && event.status && event.status !== 'active') {
           // The server drops what it holds for a chat that is archived or deleted.
           queues.delete(event.chatId);
+          inFlight.delete(event.chatId);
+          tell(event.chatId);
         } else if (event.type === 'chat.input_ack') {
           if (inFlight.get(event.chatId) === event.localId) inFlight.delete(event.chatId);
+          tell(event.chatId);
         } else if (event.type === 'chat.error' && event.rejectedLocalId !== undefined) {
           if (inFlight.get(event.chatId) === event.rejectedLocalId) inFlight.delete(event.chatId);
+          tell(event.chatId);
         }
       };
 
@@ -87,6 +96,7 @@ vi.mock('../src/chatRunner.js', async (importOriginal) => {
         const queue = queues.get(chatId) ?? [];
         const taken: ChatInputEvent[] = [];
         while (queue.length > 0 && !ownsTurn(queue[0]!)) taken.push(queue.shift()!);
+        tell(chatId);
         return taken;
       };
 

@@ -29,7 +29,6 @@ import { ConfirmModal } from './components/ConfirmModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { DevErrorOverlay } from './components/DevErrorOverlay.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
-import { SnoozeGoalDraft } from './components/SnoozeGoalDraft.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { useAppTasksStore } from './stores/appTasksStore.js';
@@ -77,6 +76,8 @@ import { focusedChatId, focusedRef, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs, type PatchWs } from './api/ws.js';
+import { useTasksStore } from './stores/tasksStore.js';
+import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
 import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
 import { focusPageSearch } from './lib/searchTarget.js';
@@ -1258,6 +1259,45 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
+  {
+    chatId: 'chat_turn_stopped',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'chat_turn_stopped-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'failed', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  {
+    chatId: 'chat_old_host_failure',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'chat_old_host_failure-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'failed', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  {
+    chatId: 'chat_failure_attempt',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'chat_failure_attempt-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
   // A chat blocked on a usage limit with NO resume armed — auto-resume off
   // (spec/12). The host publishes the structured block and no
   // `rateLimitResumingAt`, and reports the failure in patch's own words; the
@@ -1499,9 +1539,14 @@ const monitorEntries: ChatEventEntry[] = [
 // compression) — the quiet one-line disclosure that expands to the figures.
 const compactionEntry: ChatEventEntry = {
   seq: 3,
-  kind: 'compaction',
-  content: 'Context compressed · 168k → 42k',
-  compaction: { trigger: 'auto', preTokens: 168165, postTokens: 42118, durationMs: 3210 },
+  kind: 'line',
+  line: {
+    type: 'compaction',
+    trigger: 'auto',
+    preTokens: 168165,
+    postTokens: 42118,
+    durationMs: 3210,
+  },
 };
 // A permission-mode change made part-way through the conversation (spec/02 §
 // Permission mode) — the quiet rule the transcript draws where it happened,
@@ -1511,9 +1556,8 @@ const permissionModeEntries: ChatEventEntry[] = [
   { seq: 2, kind: 'message', role: 'assistant', content: 'No UK spares exist for it.' },
   {
     seq: 3,
-    kind: 'permission_mode',
-    content: 'Permission mode \u2192 acceptEdits',
-    permissionMode: 'acceptEdits',
+    kind: 'line',
+    line: { type: 'approval_mode', mode: 'acceptEdits' },
   },
   { seq: 4, kind: 'message', role: 'user', content: 'try the repair caf\u00e9s then' },
 ];
@@ -1525,10 +1569,8 @@ const permissionModeAutomaticEntries: ChatEventEntry[] = [
   { seq: 1, kind: 'message', role: 'user', content: 'run the whole refactor overnight' },
   {
     seq: 2,
-    kind: 'permission_mode',
-    content: 'Permission mode \u2192 plan (set by Claude Code)',
-    permissionMode: 'plan',
-    permissionModeChangeAutomatic: true,
+    kind: 'line',
+    line: { type: 'approval_mode', mode: 'plan', automatic: true },
   },
   { seq: 3, kind: 'message', role: 'assistant', content: 'Starting in plan mode.' },
 ];
@@ -2016,9 +2058,8 @@ const handoffEntries: ChatEventEntry[] = [
   { seq: 1, kind: 'message', role: 'user', content: 'carry on with the refactor' },
   {
     seq: 2,
-    kind: 'handoff',
-    content:
-      'Handed off to openai/gpt-6-astra \u2014 carried 120 of 4,100 entries; older history readable on demand \u00b7 ~38,000 of 190,000 tokens',
+    kind: 'line',
+    line: { type: 'provider_switch', harness: 'openai', model: 'gpt-6-astra', seededMessages: 120 },
   },
   {
     seq: 3,
@@ -2029,9 +2070,8 @@ const handoffEntries: ChatEventEntry[] = [
   },
   {
     seq: 4,
-    kind: 'handoff_link',
-    content: 'Continued in a linked fresh chat',
-    linkedChatId: 'chat_md',
+    kind: 'line',
+    line: { type: 'linked_chat', chatId: 'chat_md' },
   },
 ];
 const T0 = Date.now() - 5 * 60_000;
@@ -2315,6 +2355,35 @@ useChatStore.setState((s) => ({
       },
     ],
     chat_context_overflow: [{ seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 }],
+    chat_turn_stopped: [
+      { seq: 0, kind: 'message', role: 'user', content: 'tidy the changelog', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'On your question two, the check is part of hands-free mode. Since',
+        at: 1,
+      },
+      {
+        seq: 2,
+        kind: 'tool_call',
+        tool: 'Read',
+        toolArgs: { file_path: 'CHANGELOG.md' },
+        callId: 'call-stopped-1',
+        at: 2,
+      },
+    ],
+    chat_old_host_failure: [{ seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 }],
+    chat_failure_attempt: [
+      { seq: 0, kind: 'message', role: 'user', content: 'carry on', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'Starting the migration, then',
+        at: 1,
+      },
+    ],
     chat_limit_blocked: [
       { seq: 0, kind: 'message', role: 'user', content: 'ship the thing', at: 0 },
     ],
@@ -2747,7 +2816,12 @@ useChatStore.setState((s) => ({
         kind: 'message',
         role: 'user',
         content: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
-        jobTrigger: true,
+        line: {
+          type: 'trigger',
+          source: 'job',
+          detail: '{',
+          body: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
+        },
         at: 2,
       },
     ],
@@ -2784,7 +2858,14 @@ useChatStore.setState((s) => ({
       },
       {
         seq: 1,
-        kind: 'message',
+        kind: 'line',
+        line: {
+          type: 'background_task',
+          task: 'command',
+          description: 'Build web package to compile CSS',
+          status: 'completed',
+          exitCode: 0,
+        },
         role: 'user',
         content: [
           '<task-notification>',
@@ -3008,11 +3089,97 @@ startBackendTaskSync();
 // on the real frame — the harness otherwise runs with no live socket (`ws={null}`
 // throughout), which is why nothing captured outbound sends before.
 const wsSent: WireEvent[] = [];
+// Tasks (spec/04 § Tasks): the server owns the list and answers every op with
+// the whole `tasks.state`. The harness has no server, so it plays that part
+// here — same rules as packages/server/src/tasks.ts, minus the file.
+const harnessTasks: { areas: TaskArea[]; tasks: TaskItem[] } = {
+  areas: [
+    { id: 'area-home', name: 'Home' },
+    { id: 'area-work', name: 'Work' },
+    { id: 'area-patch', name: 'Patch' },
+  ],
+  tasks: [
+    {
+      id: 'task-veg',
+      areaId: 'area-home',
+      name: 'Plan the veg patch',
+      chatIds: ['chat_md', 'chat_table'],
+    },
+    {
+      id: 'task-boiler',
+      areaId: 'area-home',
+      name: 'Get the boiler serviced',
+      chatIds: ['chat_perm_mode'],
+    },
+    {
+      id: 'task-review',
+      areaId: 'area-work',
+      name: 'Cadence PR review flow',
+      chatIds: ['chat_bus', 'chat_loop_waiting'],
+    },
+    { id: 'task-timesheet', areaId: 'area-work', name: 'Timesheet for November', chatIds: [] },
+    { id: 'task-view', areaId: 'area-patch', name: 'Patch tasks view', chatIds: ['chat_handoff'] },
+  ],
+};
+function publishHarnessTasks(): void {
+  useTasksStore.getState().apply({
+    type: 'tasks.state',
+    areas: structuredClone(harnessTasks.areas),
+    tasks: structuredClone(harnessTasks.tasks),
+  });
+}
+function applyHarnessTaskOp(op: TaskOp): void {
+  const t = harnessTasks;
+  const unassign = (chatId: string): void => {
+    for (const k of t.tasks) k.chatIds = k.chatIds.filter((c) => c !== chatId);
+  };
+  switch (op.kind) {
+    case 'area.create':
+      t.areas.push({ id: op.id, name: op.name });
+      break;
+    case 'area.rename':
+      for (const a of t.areas) if (a.id === op.id) a.name = op.name;
+      break;
+    case 'area.delete':
+      t.areas = t.areas.filter((a) => a.id !== op.id);
+      t.tasks = t.tasks.filter((k) => k.areaId !== op.id);
+      break;
+    case 'task.create':
+      t.tasks.push({ id: op.id, areaId: op.areaId, name: op.name, chatIds: [] });
+      break;
+    case 'task.rename':
+      for (const k of t.tasks) if (k.id === op.id) k.name = op.name;
+      break;
+    case 'task.move':
+      for (const k of t.tasks) if (k.id === op.id) k.areaId = op.areaId;
+      break;
+    case 'task.delete':
+      t.tasks = t.tasks.filter((k) => k.id !== op.id);
+      break;
+    case 'task.complete': {
+      const done = t.tasks.find((k) => k.id === op.id);
+      for (const c of done?.chatIds ?? [])
+        useChatStore.getState().patchRow(c, { status: 'archived' });
+      t.tasks = t.tasks.filter((k) => k.id !== op.id);
+      break;
+    }
+    case 'chat.assign':
+      unassign(op.chatId);
+      if (op.taskId !== null) t.tasks.find((k) => k.id === op.taskId)?.chatIds.push(op.chatId);
+      break;
+  }
+  publishHarnessTasks();
+}
+publishHarnessTasks();
 (window as unknown as { __wsSent: WireEvent[] }).__wsSent = wsSent;
 // The harness has no host, so a points edit is applied here with the same
 // reducer the host runs, and answered the way the host does (`meeting.state`).
 const harnessSend = (event: WireEvent): void => {
   wsSent.push(event);
+  if (event.type === 'tasks.op') {
+    applyHarnessTaskOp(event.op);
+    return;
+  }
   if (event.type === 'meeting.action_request') {
     // The host's side of the tray: reassign, dismiss, start a chat, flip the checkbox.
     const cur = useMeetingStore.getState().byChat[event.chatId];
@@ -3167,11 +3334,61 @@ useChatStore.getState().applyEvent({
   chatId: 'chat_context_overflow',
   error: {
     code: 'sdk_error',
-    message:
-      'HTTP 400 context_length_exceeded: Your input exceeds the context window of this model. Please adjust your input and try again.',
+    message: '',
+    provider: {
+      name: 'claude',
+      status: 400,
+      type: 'invalid_request_error',
+      text: 'prompt is too long: 250312 tokens > 200000 maximum',
+    },
   },
   seq: 1,
   causeSeq: 0,
+});
+// The same turn ending three other ways: the process stopped with no result, a
+// host that states no provider, and a failure an earlier attempt kept.
+useChatStore.getState().applyEvent({
+  type: 'chat.error',
+  chatId: 'chat_turn_stopped',
+  error: { code: 'turn_stopped', message: '' },
+  seq: 3,
+  causeSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.error',
+  chatId: 'chat_old_host_failure',
+  error: {
+    code: 'sdk_error',
+    message: 'The Claude Code process ended mid-turn without finishing.',
+  },
+  seq: 1,
+  causeSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.error',
+  chatId: 'chat_failure_attempt',
+  error: {
+    code: 'sdk_error',
+    message: '',
+    provider: { name: 'claude', status: 529, type: 'overloaded_error', text: 'Overloaded' },
+  },
+  seq: 2,
+  causeSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.message',
+  chatId: 'chat_failure_attempt',
+  role: 'user',
+  content: 'carry on',
+  seq: 3,
+  retryOfSeq: 0,
+});
+useChatStore.getState().applyEvent({
+  type: 'chat.message',
+  chatId: 'chat_failure_attempt',
+  role: 'assistant',
+  content: 'Picked it up again and finished the migration.',
+  seq: 4,
 });
 // The Stop the user pressed on `chat_stopped`, with nothing queued behind it
 // (spec/14 § Running-turn controls) — the host's own event, run through the
@@ -3225,28 +3442,122 @@ useChatStore.getState().applyEvent({
   label: 'Tokens remaining',
   text: '14,900,112 tokens left',
 });
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_furniture',
-  role: 'assistant',
-  content: 'Plain message text for comparison.',
-  seq: 1,
-});
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_furniture',
-  role: 'system',
-  content: 'No response requested.',
-  seq: 2,
-  synthetic: true,
-});
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_furniture',
-  role: 'user',
-  content: 'The goal was not met: the tests still fail.',
-  seq: 3,
-  goalTrigger: { reason: 'the tests still fail' },
+// `chat_furniture`: one chat holding every kind of transcript line, through the real reducer.
+// The first run of lines is design/system-lines/system-lines.html.
+type Furniture = Pick<Extract<WireEvent, { type: 'chat.message' }>, 'role' | 'content' | 'line'>;
+const MIN = 60_000;
+const OFFLINE_FROM = new Date('2026-12-09T12:49:00').getTime();
+const furniture: Furniture[] = [
+  { role: 'user', content: 'Fix the flaky upload test and make sure CI passes.' },
+  { role: 'assistant', content: 'Looking at the upload test now.' },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'compaction', trigger: 'auto', preTokens: 182_000, postTokens: 31_000 },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'approval_mode', mode: 'acceptEdits', automatic: true },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: {
+      type: 'host_offline',
+      hostName: 'mac',
+      from: OFFLINE_FROM,
+      to: OFFLINE_FROM + 10 * MIN,
+    },
+  },
+  {
+    role: 'assistant',
+    content: 'The test races the upload callback. Fixed by awaiting the promise.',
+  },
+  {
+    role: 'user',
+    content: 'The goal was not met: the tests still fail.',
+    line: {
+      type: 'trigger',
+      source: 'goal',
+      detail: 'the tests still fail',
+      body: 'The goal was not met: the tests still fail.',
+    },
+  },
+  {
+    role: 'user',
+    content: 'lint failed',
+    line: { type: 'trigger', source: 'hook', detail: 'lint', body: 'lint failed' },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'goal_appeal', result: 'appealed', reason: 'The suite passes locally.' },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'goal_appeal', result: 'rejected', reason: 'CI is still red.' },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'goal_outcome', outcome: 'met', reason: 'CI is green.' },
+  },
+  {
+    role: 'user',
+    content: '[wake] check the deploy finished',
+    line: {
+      type: 'trigger',
+      source: 'wake',
+      detail: 'check the deploy finished',
+      body: '[wake] check the deploy finished',
+    },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'call', text: 'Call ended · 4:12 · Gemini Flash · $0.02' },
+  },
+  { role: 'system', content: '', line: { type: 'session_gone' } },
+  { role: 'assistant', content: 'The rest of the line types, for completeness.' },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'provider_switch', harness: 'codex', model: 'gpt-6', seededMessages: 42 },
+  },
+  { role: 'system', content: '', line: { type: 'linked_chat', chatId: 'chat_md' } },
+  { role: 'system', content: '', line: { type: 'account_switch', from: 'work', to: 'personal' } },
+  {
+    role: 'system',
+    content: '',
+    line: {
+      type: 'background_task',
+      task: 'command',
+      description: 'npm test',
+      status: 'failed',
+      exitCode: 1,
+    },
+  },
+  {
+    role: 'user',
+    content: '',
+    line: { type: 'agent_returned', title: 'Scout', id: 'agent-1', reply: 'Found the **race**.' },
+  },
+  {
+    role: 'system',
+    content: '',
+    line: { type: 'note', label: 'Reminder', text: 'Keep the diff small.' },
+  },
+  { role: 'system', content: '', line: { type: 'notice', text: 'Cleared · new session' } },
+];
+furniture.forEach((e, i) => {
+  useChatStore.getState().applyEvent({
+    type: 'chat.message',
+    chatId: 'chat_furniture',
+    seq: i + 1,
+    ...e,
+  });
 });
 // `chat_system_context` (spec/02 § System-reminder disclosure): a turn carrying
 // a todo-edit reminder, re-sent after a restart with the restart reminder, then
@@ -3352,7 +3663,6 @@ usePresenceStore.getState().setHosts([
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
       autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-      autoJobUsage: [],
     },
     accounts: [
       {
@@ -3477,6 +3787,34 @@ const archiveSize = Number(new URLSearchParams(window.location.search).get('arch
     if (!/\/api\/chats\/[^/?]+\/artifacts(?:\?|$)/.test(url)) return prevFetch(input, init);
     return Promise.resolve(
       new Response(JSON.stringify({ artifacts: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+  }) as typeof window.fetch;
+}
+
+// `/waiting` reads the jobs list: serve one one-off job that messages a seeded
+// chat, so the page shows an event wait beside the seeded timers. Only on that
+// route: every other page that reads the jobs list (Jobs, the job tick bar, the
+// specs that stub /api/jobs) must get its own answer, not this job.
+if (new URLSearchParams(window.location.search).get('route') === '/waiting') {
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url, window.location.origin).pathname !== '/api/jobs')
+      return prevFetch(input, init);
+    const job = {
+      id: 'j_wait1',
+      name: 'PR 412 merged',
+      enabled: true,
+      oneOff: true,
+      createdAt: Date.now() - 25 * 60_000,
+      trigger: { type: 'webhook', path: 'github', scheme: 'github' },
+      action: { type: 'message', chatId: 'chat_bus', prompt: 'the PR merged, carry on' },
+    };
+    return Promise.resolve(
+      new Response(JSON.stringify({ jobs: [job] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
@@ -4587,7 +4925,6 @@ function Harness(): JSX.Element {
         <DictationPopup />
         <FeatureSetupModal />
         <SnoozeSheet />
-        <SnoozeGoalDraft />
         <TooltipHost />
         <DevErrorOverlay />
       </MemoryRouter>

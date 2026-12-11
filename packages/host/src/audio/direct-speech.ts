@@ -12,6 +12,8 @@ import {
   type DirectTtsSound,
   type HostTtsEngine,
 } from '@patch/wire/direct-call';
+import { DEFAULT_NO_SPEECH_THRESHOLD } from '@patch/wire/silero-vad';
+import { speechOf, type VerboseTranscription } from './stt-confidence.js';
 import { withoutSymbols } from './speechText.js';
 import type { TtsBackend } from './tts.js';
 import { billedSeconds, directSttUsd, directTtsUsd } from './voiceCost.js';
@@ -39,6 +41,8 @@ export interface DirectSpeechDeps {
    * voices as the account's speech everywhere else. Read per request.
    */
   ttsBackend?: (engine: HostTtsEngine) => TtsBackend;
+  /** The account's `sttNoSpeechThreshold`, read per request; undefined is Whisper's default. */
+  noSpeechThreshold?: () => number | undefined;
   fetchImpl?: typeof fetch;
   logger: Pick<Logger, 'warn'>;
 }
@@ -99,21 +103,42 @@ export async function directTranscribe(
     // Groq's endpoint is OpenAI's: the same form, the same answer.
     const groq = req.engine === 'groq';
     const key = needKey(deps, req.engine);
-    form.append('model', req.model ?? (groq ? DEFAULT_GROQ_MODEL : DEFAULT_OPENAI_STT_MODEL));
     form.append('language', 'en');
     form.append('temperature', '0');
-    form.append('response_format', 'json');
+    const model = req.model ?? (groq ? DEFAULT_GROQ_MODEL : DEFAULT_OPENAI_STT_MODEL);
+    // Only Whisper models answer `verbose_json`, whose segments carry the model's own
+    // `no_speech_prob`. OpenAI documents `json` as the only format of its gpt-4o
+    // transcribe models, so those are read as they come, unfiltered.
+    const verbose = groq || model === 'whisper-1';
+    form.set('model', model);
+    form.append('response_format', verbose ? 'verbose_json' : 'json');
     const res = await f(groq ? GROQ_URL : OPENAI_TRANSCRIBE_URL, {
       method: 'POST',
       headers: { authorization: `Bearer ${key}` },
       body: form,
     });
     if (!res.ok) throw await failure(res);
-    const body = (await res.json()) as { text?: unknown };
+    const body = (await res.json()) as VerboseTranscription;
     if (typeof body.text !== 'string') {
       throw new DirectSpeechError('engine_failed', 'the answer had no text');
     }
-    return body.text.trim();
+    if (!verbose) return body.text.trim();
+    try {
+      const read = speechOf(
+        req.engine,
+        body,
+        deps.noSpeechThreshold?.() ?? DEFAULT_NO_SPEECH_THRESHOLD,
+      );
+      for (const r of read.rejected) {
+        deps.logger.warn(
+          { engine: req.engine, text: r.text, noSpeechProb: r.noSpeechProb },
+          'direct call: segment dropped, the model says it is not speech',
+        );
+      }
+      return read.text;
+    } catch (err) {
+      throw new DirectSpeechError('engine_failed', (err as Error).message);
+    }
   }
   if (req.engine === 'deepgram') {
     const key = needKey(deps, 'deepgram');

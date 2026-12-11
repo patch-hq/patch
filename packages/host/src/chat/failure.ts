@@ -3,11 +3,10 @@ import type {
   ChatErrorEvent,
   LimitBehaviour,
   LimitNext,
+  ProviderError,
   TurnLimit,
 } from '@patch/wire';
-import { isAccountExhausted, parseLimitResetsAt } from '../accountFailover.js';
-import { classifyFailure, isSessionAbort } from '../errorClass.js';
-import { describeTurnFailure } from '../failureCopy.js';
+import { isAccountExhausted } from '../accountFailover.js';
 import {
   harnessTraitsForModel,
   type CredentialRejection,
@@ -18,9 +17,10 @@ import { PermissionModeDowngradedError, TurnFailedError, type LimitFacts } from 
 import { HistoryWriteError } from '../chatLog.js';
 import type { ChatLastError } from '../chatState.js';
 import type { ChatPart } from './context.js';
-import { turnKey } from '../turnControl.js';
 import type { TurnRun } from './turnRun.js';
 import { runnerAcknowledged } from '../providerAck.js';
+import { TurnStoppedError } from '../turnStopped.js';
+import { providerErrorOf, type TurnError } from '../providerError.js';
 
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
 const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
@@ -32,8 +32,6 @@ export interface FailureFacts {
   historyFailure: Error | undefined;
   /** The host ended the turn on purpose (a stop, a promote). */
   stopStated: boolean;
-  /** The host slept under the turn. */
-  sleptThrough: () => boolean;
   limit: LimitFacts | undefined;
   now: number;
   limitBehaviour: LimitBehaviour;
@@ -53,7 +51,7 @@ export interface FailureFacts {
 export type FailureAction =
   | { kind: 'history'; failure: Error }
   | { kind: 'stopped' }
-  | { kind: 'cutOff' }
+  | { kind: 'turnStopped' }
   | { kind: 'failover'; failed: string | undefined; next: string }
   | {
       kind: 'limitPark';
@@ -69,7 +67,6 @@ export type FailureAction =
       sessionInvalid: boolean;
       blockedOnCredit: boolean;
       hostOutOfCredit: boolean;
-      retry: 'park' | 'ladder' | 'permanent' | 'none';
     };
 
 /** What to do about a failure, and the accounts the failover walk has now tried. */
@@ -82,7 +79,7 @@ export interface FailurePlan {
 export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
   if (f.historyFailure) return { action: { kind: 'history', failure: f.historyFailure } };
   if (f.stopStated) return { action: { kind: 'stopped' } };
-  if (f.sleptThrough()) return { action: { kind: 'cutOff' } };
+  if (err instanceof TurnStoppedError) return { action: { kind: 'turnStopped' } };
   const { limit, errMsg, traits } = f;
   const retrySafe = traits.turnRetrySafe(err);
   let hostOutOfCredit = f.hostOutOfCredit;
@@ -105,7 +102,7 @@ export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
   const stated = statedLimitOf(limit, errMsg);
   if (retrySafe && stated !== undefined) {
     // The SOONEST window, so a 5-hour session limit is not deferred to the 7-day week's reset.
-    const statedReset = limit?.resetsAt ?? parseLimitResetsAt(errMsg, f.now);
+    const statedReset = limit?.resetsAt;
     const candidates = [...f.knownResets, statedReset].filter(
       (t): t is number => t !== undefined && t > f.now,
     );
@@ -130,18 +127,10 @@ export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
   if (f.credentialRejected) return withTried({ kind: 'credentialRejected' });
   if (err instanceof PermissionModeDowngradedError)
     return withTried({ kind: 'modeDowngraded', err });
-  if (isSessionAbort(err, errMsg)) return withTried({ kind: 'sessionAbort' });
+  if (err instanceof Error && err.name === 'AbortError') return withTried({ kind: 'sessionAbort' });
   const sessionInvalid = traits.sessionLost(err);
   const blockedOnCredit = stated !== undefined || hostOutOfCredit || limit?.resetsAt !== undefined;
-  const kind = classifyFailure(errMsg).kind;
-  const retry = blockedOnCredit
-    ? 'park'
-    : sessionInvalid
-      ? 'none'
-      : kind === 'transient'
-        ? 'ladder'
-        : 'permanent';
-  return withTried({ kind: 'fail', sessionInvalid, blockedOnCredit, hostOutOfCredit, retry });
+  return withTried({ kind: 'fail', sessionInvalid, blockedOnCredit, hostOutOfCredit });
 }
 
 export type FailureHost = ChatPart<
@@ -149,22 +138,20 @@ export type FailureHost = ChatPart<
   | 'accounts'
   | 'parks'
   | 'turnControl'
-  | 'sideTurns'
   | 'startup'
   | 'specialThread'
   | 'snooze'
   | 'reportHistoryFailure',
-  'hostId' | 'accountService' | 'sleepWatch' | 'durableTurns'
+  'hostId' | 'accountService' | 'durableTurns'
 >;
 
 type LastError = ChatLastError;
 
 export interface FailureOutcome {
-  turnError: { code: ChatErrorCode; message: string } | undefined;
-  naturalEnd?: 'cut-off';
+  turnError: TurnError | undefined;
 }
 
-/** Turns a turn's failure into what the chat shows, what it owes, and what retries it. */
+/** Turns a turn's failure into what the chat shows, and what it owes. */
 export class FailureHandler {
   constructor(private readonly host: FailureHost) {}
 
@@ -209,7 +196,7 @@ export class FailureHandler {
     );
   }
 
-  /** A side track's turn failed: said on its own track, never on the chat's status, and nothing is parked, failed over or retried for it. */
+  /** A side track's turn failed: said on its own track, never on the chat's status, and nothing is parked or failed over for it. */
   private failOnTrack(chatId: string, err: unknown, turn: TurnRun): FailureOutcome {
     const { host } = this;
     if (host.turnControl.stated(chatId, turn.track) !== undefined) return { turnError: undefined };
@@ -217,19 +204,6 @@ export class FailureHandler {
     const message = history?.message ?? (err as Error).message ?? String(err);
     host.logger.error({ chatId, branchId: turn.track, err }, 'side branch turn failed');
     if (history) return { turnError: { code: 'history_write_failed', message } };
-    // A usage limit is the chat's to park; any other transient failure takes the retry ladder.
-    const limit = err instanceof TurnFailedError ? err.limit : undefined;
-    const transient =
-      statedLimitOf(limit, message) === undefined && classifyFailure(message).kind === 'transient';
-    const rung =
-      turn.policy.retries && transient
-        ? host.recovery.nextRung(chatId, turnKey(chatId, turn.track), message)
-        : undefined;
-    if (rung) {
-      turn.events.recovered(rung.line);
-      host.sideTurns.retry(turn, rung.delayMs);
-      return { turnError: { code: 'sdk_error', message } };
-    }
     turn.events.emit(this.emitError(turn, 'sdk_error', message));
     return { turnError: { code: 'sdk_error', message } };
   }
@@ -249,7 +223,6 @@ export class FailureHandler {
       historyFailure:
         host.events.historyFailure(chatId) ?? (err instanceof HistoryWriteError ? err : undefined),
       stopStated: host.turnControl.stated(chatId) !== undefined,
-      sleptThrough: () => this.sleptThrough(errMsg, turn.startedAt),
       limit,
       now: host.now(),
       limitBehaviour: host.parks.limitBehaviour,
@@ -306,14 +279,8 @@ export class FailureHandler {
       case 'stopped':
         idle();
         return { turnError: undefined };
-      case 'cutOff':
-        host.logger.warn(
-          { chatId, errMsg },
-          'turn died while the host slept — the chat is interrupted until continued',
-        );
-        // The turn may be under way at the provider: the chat waits for Continue.
-        host.recovery.markInterrupted(chatId);
-        return { turnError: undefined, naturalEnd: 'cut-off' };
+      case 'turnStopped':
+        return this.turnStopped(chatId, turn);
       case 'failover': {
         host.logger.warn(
           { chatId, spentAccount: action.failed ?? null, runningOn: action.next },
@@ -330,7 +297,6 @@ export class FailureHandler {
             ...(origin === 'machine' ? { origin } : {}),
           })
           ?.catch((e: unknown) => {
-            host.snooze.wakeIfComplete(chatId);
             host.logger.error({ chatId, err: e }, 'account failover re-run failed to start');
           });
         idle();
@@ -345,12 +311,8 @@ export class FailureHandler {
       case 'modeDowngraded':
         return this.refuseModeDowngrade(chatId, action.err, errMsg, turn);
       case 'sessionAbort':
-        // The SDK aborted a turn nobody stopped. It may have taken the prompt, so nothing is sent
-        // again: the chat reads Interrupted and Continue is the way on (spec/12 § Continue).
         host.logger.warn({ chatId, error: errMsg }, 'session aborted without a stop');
-        host.recovery.markInterrupted(chatId);
-        idle();
-        return { turnError: { code: 'sdk_error', message: errMsg } };
+        return this.turnStopped(chatId, turn);
       case 'fail':
         return this.fail(chatId, err, errMsg, limit, action, turn);
     }
@@ -387,12 +349,6 @@ export class FailureHandler {
   }
 
   /** Is the account this turn ran on out of credit? The backend's structured limit first, then the host's usage probe. */
-  private sleptThrough(errMsg: string, since: number): boolean {
-    const watch = this.host.opts.sleepWatch;
-    watch?.check();
-    return /went to sleep/i.test(errMsg) || watch?.sleptSince(since) === true;
-  }
-
   private accountOutOfCredit(chatId: string, limit: LimitFacts | undefined): boolean {
     const info = this.host.opts.accountService.limitInfo(this.host.accounts.ranOn.get(chatId));
     const probeBlocked =
@@ -421,12 +377,17 @@ export class FailureHandler {
     }));
   }
 
-  private emitError(turn: TurnRun, code: ChatErrorCode, message: string): ChatErrorEvent {
+  private emitError(
+    turn: TurnRun,
+    code: ChatErrorCode,
+    message: string,
+    provider?: ProviderError,
+  ): ChatErrorEvent {
     const { userMessageSeq: causeSeq } = turn;
     return {
       type: 'chat.error',
       chatId: turn.chatId,
-      error: { code, message },
+      error: { code, message, ...(provider ? { provider } : {}) },
       seq: turn.events.nextSeq(),
       ...(causeSeq !== undefined ? { causeSeq } : {}),
     };
@@ -443,7 +404,7 @@ export class FailureHandler {
     const { next, resumeAt, statedResetsAt } = action;
     const now = host.now();
     const hold = this.limitMet(chatId, errMsg, limit, statedResetsAt);
-    host.parks.park(chatId, 'credit', {
+    host.parks.park(chatId, {
       message: turn.prompt,
       localId: turn.localId,
       retryOfSeq: turn.anchorSeq,
@@ -467,8 +428,12 @@ export class FailureHandler {
     const detail: LastError = { code: 'sdk_error', message, at: now, outOfCredit: true };
     host.chatState.setLastError(chatId, detail);
     host.chatState.setActivity(chatId, 'errored');
+    const provider = providerErrorOf(
+      harnessTraitsForModel(host.chatState.get(chatId)?.model).backendId,
+      errMsg,
+    );
     if (resumeAt === undefined || resumeAt - now > LONG_CREDIT_WAIT_MS) {
-      turn.events.emit(this.emitError(turn, 'sdk_error', message));
+      turn.events.emit(this.emitError(turn, 'sdk_error', message, provider));
     }
     this.persistError(chatId, detail);
     host.emitState(chatId);
@@ -487,7 +452,19 @@ export class FailureHandler {
       );
       host.parks.armReset(chatId, resumeAt);
     }
-    return { turnError: { code: 'sdk_error', message } };
+    return { turnError: { code: 'sdk_error', message, provider } };
+  }
+
+  /** The agent's process ended with neither a result nor an error: said as the fact, with nothing retried. */
+  private turnStopped(chatId: string, turn: TurnRun): FailureOutcome {
+    const { host } = this;
+    const code = 'turn_stopped' as const;
+    this.recordError(chatId, { code, message: '', at: host.now() }, { status: 'errored' });
+    host.chatState.setActivity(chatId, 'errored');
+    host.emitState(chatId);
+    turn.events.emit(this.emitError(turn, code, ''));
+    host.logger.warn({ chatId }, 'the agent process ended without a result or an error');
+    return { turnError: { code, message: '' } };
   }
 
   /**
@@ -527,7 +504,7 @@ export class FailureHandler {
     turn: TurnRun,
   ): FailureOutcome {
     const { host } = this;
-    const { sessionInvalid, blockedOnCredit, retry } = action;
+    const { sessionInvalid, blockedOnCredit } = action;
     const traits = harnessTraitsForModel(host.chatState.get(chatId)?.model);
     const code: ChatErrorCode = sessionInvalid ? traits.sessionLostCode : 'sdk_error';
     if (sessionInvalid) {
@@ -567,11 +544,11 @@ export class FailureHandler {
           })
         : action.hostOutOfCredit
           ? `Usage limit reached — every account on this host is out of credit. The turn also failed with: ${errMsg}`
-          : describeTurnFailure(errMsg, { sleptThrough: false });
+          : errMsg;
     // THE PARK COMES BEFORE THE RECORD OF THE FAILURE: a restart reads a failed turn nothing owes as
     // settled, so a host that dies between the two must find the turn owed.
-    if (turn.policy.parks && retry === 'park') {
-      host.parks.park(chatId, 'credit', {
+    if (turn.policy.parks && blockedOnCredit) {
+      host.parks.park(chatId, {
         message: turn.prompt,
         localId: turn.localId,
         retryOfSeq: turn.anchorSeq,
@@ -579,14 +556,6 @@ export class FailureHandler {
         limitNext: 'ask',
         ...(block ? { limit: block } : {}),
       });
-    } else if (turn.policy.retries && retry === 'ladder') {
-      host.parks.scheduleRetry(
-        chatId,
-        turn.prompt,
-        errMsg,
-        turn.anchorSeq,
-        this.taken(chatId, turn),
-      );
     }
     const detail = {
       code,
@@ -594,7 +563,8 @@ export class FailureHandler {
       at: host.now(),
       ...(blockedOnCredit ? { outOfCredit: true as const } : {}),
     };
-    const errorEvent = this.emitError(turn, code, message);
+    const provider = providerErrorOf(traits.backendId, errMsg);
+    const errorEvent = this.emitError(turn, code, message, provider);
     if (sessionInvalid) host.chatState.setLastError(chatId, detail);
     else this.recordError(chatId, detail);
     host.chatState.setActivity(chatId, 'errored');
@@ -602,19 +572,6 @@ export class FailureHandler {
     host.emitState(chatId);
     turn.events.emit(errorEvent);
     host.logger.error({ chatId, err, code }, 'SDK run errored');
-    if (retry === 'permanent') {
-      host.logger.warn(
-        { chatId, errMsg, reason: classifyFailure(errMsg).reason },
-        'failure classified permanent — not retrying',
-      );
-    } else if (retry === 'ladder') {
-      // Loud on purpose: a failure that reaches the ladder matched no stated limit, so if it WAS a
-      // limit this is the unrecognised shape that needs teaching.
-      host.logger.warn(
-        { chatId, errMsg, limit: limit ?? null },
-        `failure matched no stated limit and no reset — transient (${classifyFailure(errMsg).reason}), on the retry ladder (scheduled above)`,
-      );
-    }
-    return { turnError: { code, message } };
+    return { turnError: { code, message, provider } };
   }
 }

@@ -7,9 +7,9 @@
 import React from 'react';
 import { AccountPage } from './AccountSections';
 import { AgentPage } from './AgentBehaviorSection';
-import { UsagePage } from './CreditSourcesSection';
 import { DevicesPage } from './DevicesSections';
-import { HostsPage, ProvidersPage } from './HostsSection';
+import { HostsPage, ServicesPage } from './HostsSection';
+import { ProvidersPage } from './ProvidersPage';
 import { McpPage } from './McpSection';
 import { MemoriesPage } from './MemoriesSection';
 import { GoalsPage } from './GoalsSection';
@@ -45,11 +45,11 @@ export interface SettingsPageEntry {
 
 export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   {
-    id: 'usage',
-    title: 'AI accounts',
+    id: 'providers',
+    title: 'Providers',
     group: 'Setup',
-    Page: UsagePage,
-    intro: "The Claude and ChatGPT accounts your agents run on, and how much of each you've used.",
+    Page: ProvidersPage,
+    intro: 'The AI accounts your chats run on.',
   },
   {
     id: 'hosts',
@@ -66,10 +66,10 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     intro: 'The phones, browsers and desktops signed in to this account.',
   },
   {
-    id: 'providers',
-    title: 'Service keys',
+    id: 'services',
+    title: 'Connected services',
     group: 'Setup',
-    Page: ProvidersPage,
+    Page: ServicesPage,
     intro:
       'Keys for voice, speech and the other outside services Patch uses. Shared by every host.',
   },
@@ -188,8 +188,11 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   },
 ];
 
-/** Old addresses that still land somewhere: the Prompts page's prompts now live on their own pages. */
-const SETTINGS_PAGE_ALIASES: Readonly<Record<string, string>> = { prompts: 'agent' };
+/** Old addresses that still land somewhere: the Prompts page's prompts now live on their own pages, and AI accounts became Providers. */
+const SETTINGS_PAGE_ALIASES: Readonly<Record<string, string>> = {
+  prompts: 'agent',
+  usage: 'providers',
+};
 
 export function settingsPage(id: string): SettingsPageEntry | null {
   const resolved = SETTINGS_PAGE_ALIASES[id] ?? id;

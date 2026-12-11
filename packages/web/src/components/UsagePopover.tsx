@@ -26,7 +26,7 @@ import {
 } from '@patch/wire';
 import { usePresenceStore, type HostAccount } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { UsageBars } from '../routes/settings/accountList.js';
+import { UsageBars } from '../routes/settings/UsageBars.js';
 import { bedrockSpendText } from '../routes/settings/bedrockAccounts.js';
 import { formatReadAt, summariseContext } from '../lib/usage.js';
 
@@ -209,7 +209,7 @@ export function UsagePopover({
       })}
       <OpenableLink
         className="usage-pop-link"
-        opens={{ kind: 'settings', page: 'usage' }}
+        opens={{ kind: 'settings', page: 'providers' }}
         onOpen={onClose}
       >
         Settings

@@ -14,7 +14,7 @@ import { z } from 'zod';
 import type { HostLink } from './host-link.js';
 import type { CronScheduler } from './jobs/cron.js';
 import type { CallOrchestrator } from './notifications/call-orchestrator.js';
-import type { WsHub } from './ws-hub.js';
+import type { SurfaceConnections } from './areas/connections.js';
 
 export interface DevDiagDeps {
   logger: Logger;
@@ -26,11 +26,11 @@ export interface DevDiagDeps {
    * The dev web surface is `kind: web`, which the orchestrator's ringer fanout
    * deliberately excludes (`RINGER_KINDS = {mobile, desktop}`), so the
    * incoming-call diag route below ALSO delivers the ring straight to the web
-   * surface via `wsHub` so the `MANAGER IS CALLING` banner is exercisable
+   * surface via `connections` so the `MANAGER IS CALLING` banner is exercisable
    * against the dev stack.
    */
   callOrchestrator?: CallOrchestrator;
-  wsHub?: WsHub;
+  connections?: SurfaceConnections;
 }
 
 const DeviceSessionBody = z
@@ -133,7 +133,7 @@ export function registerDevDiagRoutes(app: FastifyInstance, deps: DevDiagDeps): 
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
     }
-    if (!deps.callOrchestrator || !deps.wsHub) {
+    if (!deps.callOrchestrator || !deps.connections) {
       return reply.code(503).send({ error: 'call orchestrator / ws hub not configured' });
     }
     const callId = await deps.callOrchestrator.startCall({
@@ -144,7 +144,7 @@ export function registerDevDiagRoutes(app: FastifyInstance, deps: DevDiagDeps): 
     // Deliver the ring to the web surface (excluded from RINGER_KINDS), reusing
     // the orchestrator-minted callId so a subsequent Accept/Dismiss resolves the
     // same in-memory call entry.
-    deps.wsHub.sendToKind('web', {
+    deps.connections.sendToKind('web', {
       type: 'chat.call_request',
       callId,
       chatId: parsed.data.chatId,

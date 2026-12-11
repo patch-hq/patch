@@ -85,9 +85,9 @@ describe('synthetic assistant messages', () => {
     expect(assistantTexts(events)).not.toContain('No response requested.');
   });
 
-  // Hidden from the agent's voice, not from User: the gap is shown as a muted
-  // Claude Code line, so a turn that produced nothing is still visible.
-  it('shows the CLI-generated reply as a system line flagged synthetic', async () => {
+  // A real API error or limit reaches the chat through its own typed path; the CLI's own
+  // answer to itself is not forwarded at all.
+  it('forwards nothing for the CLI-generated reply', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
       { type: 'result', sessionId: 'sess' },
@@ -101,16 +101,8 @@ describe('synthetic assistant messages', () => {
     await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
 
-    const notices = events.filter(
-      (e): e is ChatMessageEvent => e.type === 'chat.message' && e.synthetic === true,
-    );
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({ role: 'system', content: 'No response requested.' });
-    // A real reply never carries the flag.
     expect(
-      events.some(
-        (e) => e.type === 'chat.message' && e.role === 'assistant' && e.synthetic === true,
-      ),
+      events.some((e) => e.type === 'chat.message' && e.content.includes('No response requested.')),
     ).toBe(false);
   });
 
@@ -126,9 +118,6 @@ describe('synthetic assistant messages', () => {
     expect(assistantTexts(events)).toContain('here you go');
   });
 
-  // The resume placeholder never crosses the SDK stream: Claude Code writes it
-  // straight into the session, so the host sees it only as a mirrored entry.
-  // It must still show — once, however many ways it arrives.
   it('an envelope with no raw SDK message is not treated as synthetic', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([

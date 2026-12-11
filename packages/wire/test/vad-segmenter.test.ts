@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createVadSegmenter, type Utterance } from '../src/vad-segmenter.js';
+import { createVadSegmenter, MIN_SILENCE_MS, type Utterance } from '../src/vad-segmenter.js';
 import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../src/events.js';
 import { directCallTurnComplete } from '../src/smart-turn.js';
-import { createSileroStepper, directCallVadSettings, SILERO_WINDOW } from '../src/silero-vad.js';
+import {
+  createSileroStepper,
+  DEFAULT_TURN_END_QUIET_MS,
+  directCallVadSettings,
+  SILERO_WINDOW,
+  sttNoSpeechThreshold,
+} from '../src/silero-vad.js';
 
 const W = SILERO_WINDOW;
 const win = (v = 1): Int16Array => new Int16Array(W).fill(v);
@@ -30,6 +36,34 @@ function feed(seg: ReturnType<typeof createVadSegmenter>, n: number, p: number):
 // 32 ms per window.
 const ms = (m: number): number => Math.ceil(m / 32);
 
+describe('VAD segmenter pauseMs and audio', () => {
+  it('asks at pauseMs instead of the default stop, and audio() is the utterance so far', () => {
+    const pauses: number[] = [];
+    const seg = createVadSegmenter({
+      pauseMs: 700,
+      onPause: (_p, seq, final) => !final && pauses.push(seq),
+    });
+    feed(seg, ms(400), 0.9);
+    feed(seg, ms(400), 0.1);
+    expect(pauses).toEqual([]);
+    feed(seg, ms(400), 0.1);
+    expect(pauses).toHaveLength(1);
+    expect(seg.audio().length).toBeGreaterThan(ms(400) * W);
+    seg.flush();
+    expect(seg.audio().length).toBe(0);
+  });
+  it('pauseMs Infinity never asks', () => {
+    const pauses: number[] = [];
+    const seg = createVadSegmenter({
+      pauseMs: Infinity,
+      onPause: (_p, seq, final) => !final && pauses.push(seq),
+    });
+    feed(seg, ms(400), 0.9);
+    feed(seg, ms(1500), 0.1);
+    expect(pauses).toEqual([]);
+  });
+});
+
 describe('VAD segmenter', () => {
   it('speech is what the model says: loud audio with a low probability is not speech', () => {
     const { seg, pauses } = make();
@@ -38,23 +72,37 @@ describe('VAD segmenter', () => {
     expect(seg.speaking).toBe(false);
   });
 
-  it('nothing ends an utterance but the caller: no quiet timeout, no maximum length', () => {
-    const { seg, pauses } = make();
+  it('no maximum length; quiet asks at the stop, then ends the turn at 3 s whatever the caller said', () => {
+    const finals: boolean[] = [];
+    const seg = createVadSegmenter({ onPause: (_p, _s, final) => finals.push(final) });
     feed(seg, 5, 0.01);
-    feed(seg, ms(150_000), 0.9); // well past two minutes
+    feed(seg, ms(150_000), 0.9);
     expect(seg.speaking).toBe(true);
-    feed(seg, ms(60_000), 0.01); // a minute of quiet
-    expect(pauses).toHaveLength(1);
-    expect(seg.speaking).toBe(true);
-    const u = seg.cut(pauses[0]!);
-    expect(u!.speechMs).toBeGreaterThanOrEqual(150_000);
-    expect(seg.speaking).toBe(false);
+    feed(seg, ms(DEFAULT_TURN_END_QUIET_MS) - 1, 0.01);
+    expect(finals).toEqual([false]);
+    feed(seg, 1, 0.01);
+    expect(finals).toEqual([false, true]);
+    feed(seg, ms(60_000), 0.01);
+    expect(finals).toEqual([false, true]);
   });
 
-  it('asks at Silero’s own stop of speech (100 ms of quiet), not after a fixed longer wait', () => {
+  it('the turn-end quiet is the setting', () => {
+    const finals: boolean[] = [];
+    const seg = createVadSegmenter({
+      turnEndQuietMs: 1000,
+      onPause: (_p, _s, final) => finals.push(final),
+    });
+    feed(seg, ms(600), 0.9);
+    feed(seg, ms(1000) - 1, 0.01);
+    expect(finals).toEqual([false]);
+    feed(seg, 1, 0.01);
+    expect(finals).toEqual([false, true]);
+  });
+
+  it('asks at the stop of speech (200 ms of quiet), not after a fixed longer wait', () => {
     const { seg, pauses } = make();
     feed(seg, ms(1000), 0.9);
-    feed(seg, ms(100) - 1, 0.01);
+    feed(seg, ms(MIN_SILENCE_MS) - 1, 0.01);
     expect(pauses).toEqual([]);
     feed(seg, 1, 0.01);
     expect(pauses).toHaveLength(1);
@@ -79,7 +127,7 @@ describe('VAD segmenter', () => {
     feed(seg, ms(200), 0.01);
     // 1 pad window + the speech + the quiet that ended it.
     const windows = cuts[0]!.pcm.length / W;
-    expect(windows).toBeLessThanOrEqual(1 + ms(500) + ms(100) + 1);
+    expect(windows).toBeLessThanOrEqual(1 + ms(500) + ms(MIN_SILENCE_MS) + 1);
   });
 
   it('the threshold is the setting: 0.6 is speech at 0.5 and not at 0.7', () => {
@@ -111,14 +159,20 @@ describe('VAD segmenter', () => {
     expect(seg.speaking).toBe(true);
   });
 
-  it('a dip between the thresholds does not count as quiet; one under it does', () => {
-    const { seg, pauses } = make();
-    feed(seg, ms(600), 0.9);
-    feed(seg, ms(5000), 0.4);
-    expect(pauses).toEqual([]);
-    feed(seg, ms(200), 0.1);
-    expect(pauses).toHaveLength(1);
-  });
+  it.each([0.1, 0.5, 0.8, 0.95])(
+    'at threshold %s noise just under it after speech ends the utterance within silenceMs',
+    (threshold) => {
+      const { seg, pauses, cuts } = make({ threshold, finished: true });
+      feed(seg, ms(600), Math.min(threshold + 0.04, 1));
+      expect(seg.speaking).toBe(true);
+      feed(seg, ms(MIN_SILENCE_MS) - 1, threshold - 0.01);
+      expect(pauses).toEqual([]);
+      feed(seg, 1, threshold - 0.01);
+      expect(pauses).toHaveLength(1);
+      expect(cuts).toHaveLength(1);
+      expect(seg.speaking).toBe(false);
+    },
+  );
 
   it('asks once per stop of speech, and cut ends it', () => {
     const { seg, pauses } = make();
@@ -190,11 +244,16 @@ describe('Silero stepper', () => {
 });
 
 describe('direct-call speech settings', () => {
-  it('absent settings are Silero’s defaults', () => {
-    expect(directCallVadSettings({})).toEqual({ threshold: 0.5, minSpeechMs: 250 });
+  it('absent settings are Pipecat’s defaults', () => {
+    expect(directCallVadSettings({})).toEqual({
+      threshold: 0.7,
+      minSpeechMs: 200,
+      interruptMinSpeechMs: 200,
+      turnEndQuietMs: 3000,
+    });
     expect(
       directCallVadSettings({ directCallVadThreshold: 0.7, directCallMinSpeechMs: 100 }),
-    ).toEqual({
+    ).toMatchObject({
       threshold: 0.7,
       minSpeechMs: 100,
     });
@@ -213,6 +272,16 @@ describe('direct-call speech preferences on the wire', () => {
     expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
     expect(SharedSettings.safeParse({ ...set, directCallVadThreshold: 1.5 }).success).toBe(false);
     expect(SharedSettings.safeParse({ ...set, directCallMinSpeechMs: 0 }).success).toBe(false);
+  });
+
+  it('the no-speech threshold: absent is Whisper’s 0.6, it round-trips, and out-of-range is refused', () => {
+    expect(DEFAULT_SHARED_SETTINGS.sttNoSpeechThreshold).toBeUndefined();
+    expect(sttNoSpeechThreshold({})).toBe(0.6);
+    expect(sttNoSpeechThreshold({ sttNoSpeechThreshold: 0.4 })).toBe(0.4);
+    const set = { ...DEFAULT_SHARED_SETTINGS, sttNoSpeechThreshold: 0.4 };
+    expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
+    expect(SharedSettings.safeParse({ ...set, sttNoSpeechThreshold: 1.5 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, sttNoSpeechThreshold: 0.01 }).success).toBe(false);
   });
 
   it('the finished threshold: absent is Smart Turn’s 0.5, it round-trips, and out-of-range is refused', () => {

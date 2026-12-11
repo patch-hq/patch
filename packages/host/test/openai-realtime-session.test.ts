@@ -464,115 +464,32 @@ describe('OpenAIRealtimeSession', () => {
     expect(session.getState()).toBe('listening');
   });
 
-  describe('hands-free (address-gated)', () => {
-    test('the provider is told not to answer or be interrupted on its own', async () => {
-      const { deps, last } = makeDeps();
-      const ws = await open(
-        new OpenAIRealtimeSession(makeInit({ mode: 'hands-free' }), deps),
-        last,
-      );
-      const td = (
-        ws.ofType('session.update')[0] as {
-          session: { audio: { input: { turn_detection: Record<string, unknown> } } };
-        }
-      ).session.audio.input.turn_detection;
-      expect(td).toMatchObject({ create_response: false, interrupt_response: false });
-    });
+  test('hands-free: the gate interrupting a reply cancels the response and cuts it like a barge-in', async () => {
+    const { deps, last, events, timeline } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend({ type: 'response.created' });
+    ws.serverSend({ type: 'response.output_audio_transcript.delta', delta: 'Once upon a time.' });
+    ws.serverSend({ ...audioDelta(48_000), item_id: 'a1' });
+    expect(session.getState()).toBe('speaking');
+    session.interruptReply();
+    expect(ws.ofType('response.cancel')).toHaveLength(1);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'audio.barge_in' }));
+    expect(events).toContainEqual({ type: 'audio.tts_end', sessionId: 'sess-1', bargedIn: true });
+    expect(session.getState()).toBe('listening');
+    // What still streams of the cancelled reply is not written.
+    ws.serverSend({ type: 'response.output_audio_transcript.delta', delta: ' The end.' });
+    ws.serverSend({ type: 'response.done', response: { status: 'cancelled' } });
+    expect(timeline.log.filter((l) => l.startsWith('reply:')).join()).not.toContain('The end.');
+  });
 
-    test('an unaddressed utterance is heard-but-not-sent and deleted from the conversation', async () => {
-      const { deps, last, events } = makeDeps();
-      const session = new OpenAIRealtimeSession(
-        makeInit({ mode: 'hands-free', addressWord: 'patch' }),
-        deps,
-      );
-      const ws = await open(session, last);
-      ws.serverSend({
-        type: 'conversation.item.input_audio_transcription.completed',
-        item_id: 'i2',
-        transcript: 'pass me the trowel',
-      });
-      expect(events).toContainEqual({
-        type: 'audio.transcript_final',
-        sessionId: 'sess-1',
-        text: 'pass me the trowel',
-        addressed: false,
-      });
-      expect(ws.ofType('conversation.item.delete')).toEqual([
-        { type: 'conversation.item.delete', item_id: 'i2' },
-      ]);
-      expect(ws.ofType('response.create')).toHaveLength(0);
-      expect(session.stats().turns).toBe(0);
-    });
-
-    test('hands-free: words reach the chat once they are addressed, not before', async () => {
-      const { deps, last, timeline } = makeDeps();
-      const session = new OpenAIRealtimeSession(
-        makeInit({ mode: 'hands-free', addressWord: 'patch' }),
-        deps,
-      );
-      const ws = await open(session, last);
-      const delta = (item_id: string, d: string) =>
-        ws.serverSend({
-          type: 'conversation.item.input_audio_transcription.delta',
-          item_id,
-          delta: d,
-        });
-      delta('room', 'pass me ');
-      delta('room', 'the trowel');
-      expect(timeline.writes).toEqual([]);
-      delta('i3', 'Patch, ');
-      delta('i3', 'what time');
-      expect(timeline.writes).toEqual(['user:Patch,', 'user:Patch, what time']);
-    });
-
-    test('an addressed utterance becomes a turn: we ask the provider to answer', async () => {
-      const { deps, last, events } = makeDeps();
-      const session = new OpenAIRealtimeSession(
-        makeInit({ mode: 'hands-free', addressWord: 'patch' }),
-        deps,
-      );
-      const ws = await open(session, last);
-      ws.serverSend({
-        type: 'conversation.item.input_audio_transcription.completed',
-        item_id: 'i3',
-        transcript: 'Hatch, what time is it',
-      });
-      expect(events).toContainEqual({
-        type: 'audio.transcript_final',
-        sessionId: 'sess-1',
-        text: 'Hatch, what time is it',
-      });
-      expect(ws.ofType('response.create')).toHaveLength(1);
-      expect(ws.ofType('conversation.item.delete')).toHaveLength(0);
-    });
-
-    test('switching mode re-configures the provider turn detection in place', async () => {
-      const { deps, last } = makeDeps();
-      const session = new OpenAIRealtimeSession(makeInit(), deps);
-      const ws = await open(session, last);
-      session.setMode('hands-free');
-      const updates = ws.ofType('session.update') as Array<{
-        session: { audio: { input: { turn_detection: Record<string, unknown> } } };
-      }>;
-      expect(updates).toHaveLength(2);
-      expect(updates[1]!.session.audio.input.turn_detection).toMatchObject({
-        create_response: false,
-      });
-      expect(session.getMode()).toBe('hands-free');
-      session.setMode('hands-free');
-      expect(ws.ofType('session.update')).toHaveLength(2);
-    });
-
-    test('in hands-free, somebody else talking over a reply does not barge in', async () => {
-      const { deps, last, events } = makeDeps();
-      const ws = await open(
-        new OpenAIRealtimeSession(makeInit({ mode: 'hands-free' }), deps),
-        last,
-      );
-      ws.serverSend(audioDelta(240));
-      ws.serverSend({ type: 'input_audio_buffer.speech_started' });
-      expect(events.some((e) => e.type === 'audio.barge_in')).toBe(false);
-    });
+  test('hands-free: interrupting when nothing is being said does nothing', async () => {
+    const { deps, last, events } = makeDeps();
+    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const ws = await open(session, last);
+    session.interruptReply();
+    expect(ws.ofType('response.cancel')).toHaveLength(0);
+    expect(events.some((e) => e.type === 'audio.barge_in')).toBe(false);
   });
 
   describe('fatal failures end the surface session (NO SILENT FALLBACK)', () => {

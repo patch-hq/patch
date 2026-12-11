@@ -233,16 +233,16 @@ describe('Voice agent', () => {
     });
   });
 
-  it('Local sends the Claude subscription group to AI accounts when the account has no Claude sign-in', async () => {
+  it('Local sends the Claude subscription group to Providers when the account has no Claude sign-in', async () => {
     setup();
     setAccountKeys({ openai: true });
     useLocal();
     renderSettings('/settings/voice');
     await screen.findByTestId('voice-local-model');
     const row = screen.getByTestId('voice-local-model-claude-subscription-addkey');
-    expect(row).toHaveTextContent('Sign in a Claude account in AI accounts');
+    expect(row).toHaveTextContent('Sign in a Claude account in Providers');
     fireEvent.click(row);
-    expect(settingsPage()).toBe('usage');
+    expect(settingsPage()).toBe('providers');
   });
 
   it('Local shows a provider with no key as a row that opens Connected services, not as absent', async () => {
@@ -261,7 +261,7 @@ describe('Voice agent', () => {
     );
     expect(screen.queryByTestId('voice-local-model-openai-addkey')).toBeNull();
     fireEvent.click(addKey);
-    expect(settingsPage()).toBe('providers');
+    expect(settingsPage()).toBe('services');
   });
 
   it('Local lists a provider’s recommended models first, then the rest, and finds one by search', async () => {

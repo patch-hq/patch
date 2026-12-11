@@ -27,6 +27,7 @@ export type StartupHost = ChatPart<
   | 'goals'
   | 'hostFacts'
   | 'refusals'
+  | 'delegates'
   | 'readHistory'
   | 'pump',
   'hostId' | 'durableTurns' | 'recordOnly'
@@ -120,7 +121,7 @@ export class Startup {
     for (const m of metas) {
       const head = m.pendingTurn;
       if (head?.waitingFor === 'credit' && this.host.chatState.loaded(m.chatId)) {
-        this.host.recovery.restoreParked(m.chatId, 'credit', head);
+        this.host.recovery.restoreParked(m.chatId, head);
       }
     }
     this.resendLogTails(metas);
@@ -152,7 +153,7 @@ export class Startup {
     for (const m of metas) {
       if (!this.host.chatState.loaded(m.chatId) || this.host.chatState.get(m.chatId)?.subagent)
         continue;
-      const tail = this.host.chatLog.read(m.chatId).slice(-LOG_TAIL_RESENT);
+      const tail = this.host.chatLog.readTail(m.chatId, LOG_TAIL_RESENT);
       const entries = recordEntries(m.chatId, tail, {
         rehydrate: (result) => this.host.chatLog.rehydrate(result),
         onUnreadable: (seq, err) =>
@@ -299,12 +300,10 @@ export class Startup {
     }
     // Say so in the chat: a record was lost, and the reader should know.
     for (const r of repaired) {
-      this.host.events.notice(
-        r.chatId,
+      const text =
         'The end of this chat’s history was cut short by an unclean shutdown; ' +
-          `an incomplete last record (${r.droppedBytes} bytes) was dropped.`,
-        { error: true },
-      );
+        `an incomplete last record (${r.droppedBytes} bytes) was dropped.`;
+      this.host.events.notice(r.chatId, text, { type: 'notice', text });
     }
     // Chats from before `preview` existed recover a snippet of their first user message; one whose transcript cannot be read keeps its folder label.
     for (const m of metas) {
@@ -333,11 +332,6 @@ export class Startup {
 
   private startHydratedWork(metas: ChatMeta[], onDemand = false): void {
     const owned = metas.filter((m) => this.host.chatState.loaded(m.chatId));
-    // A chat cut off before an earlier restart is still interrupted until its
-    // user continues it.
-    for (const m of owned) {
-      if (m.interrupted === true) this.host.recovery.restoreInterrupted(m.chatId);
-    }
     this.hideArchivedWithLiveWork(owned);
     // Owed turns first: resending one marks the chat busy, so an overdue wake loaded after it is held. Held chats are released first so the resend is not itself held.
     const held = onDemand ? [] : [...this.awaitingRecovery];
@@ -383,13 +377,14 @@ export class Startup {
       const carried = reattached.has(chatId) ? open.at(-1) : undefined;
       for (const turn of open)
         if (turn !== carried) this.host.chatLog.closeInterrupted(chatId, turn);
-      // A turn nothing carries on and nothing owes reads Interrupted.
+      // A turn nothing carries on and nothing owes was stopped with the process that ran it.
       if (
         carried === undefined &&
         !this.host.recovery.isOwed(chatId) &&
         this.host.chatState.get(chatId)?.status !== 'deleted'
       ) {
-        this.host.recovery.markInterrupted(chatId);
+        this.host.refusals.errored(chatId, 'turn_stopped', '');
+        this.host.delegates.onTurnSettled(chatId);
       }
     }
   }
@@ -402,7 +397,7 @@ export class Startup {
       metaStore: this.host.metaStore,
       now: () => this.host.now(),
       emit: (e) => this.host.events.emit(e),
-      restoreCreditPark: (chatId, turn) => this.host.recovery.restoreParked(chatId, 'credit', turn),
+      restoreCreditPark: (chatId, turn) => this.host.recovery.restoreParked(chatId, turn),
       reattachOwedTurn: (chatId, turn, localId) =>
         this.refuseVisibly(
           chatId,
@@ -414,10 +409,17 @@ export class Startup {
             ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
           }),
         ),
-      owedTurnNotReattached: (chatId, turn, localId, place) =>
-        this.refuseVisibly(chatId, this.host.recovery.restarted(chatId, turn, localId, place)),
+      owedTurnNotReattached: (chatId, turn, localId) => {
+        // A message the log never drew was not started: its first delivery is still owed.
+        // One it drew died with its process, and `resumeInterruptedTurns` reports that.
+        if ((turn.retryOfSeq ?? this.host.chatLog.drawnSeqOf(chatId, localId)) !== undefined)
+          return;
+        this.refuseVisibly(
+          chatId,
+          this.host.recovery.resend(chatId, turn, localId, { head: turn }),
+        );
+      },
       turnUnderway: (chatId) => this.host.pump.pumping.has(chatId) || this.host.runs.has(chatId),
-      hasOpenTurn: (chatId) => this.host.chatLog.leftOpenTurns(chatId).length > 0,
       turnFinished: (chatId, localId) => this.host.chatLog.turnFinished(chatId, localId),
       turnEnded: (chatId, localId) => this.host.chatLog.turnOutcome(chatId, localId) !== undefined,
     };

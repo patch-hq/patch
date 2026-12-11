@@ -18,7 +18,12 @@ import {
   VoiceInstructionsRow,
   VoiceRelayRows,
 } from './VoiceAgentGroup.js';
-import { DirectCallReplyRow, DirectCallRows, DirectCallSpeechRows } from './DirectCallsGroup.js';
+import {
+  DirectCallReplyRow,
+  DirectCallRows,
+  DirectCallSpeechRows,
+  SpeechDetectionRows,
+} from './DirectCallsGroup.js';
 import { Disclosure, Group, Pills, Row, SettingsPage } from './ui.js';
 import {
   PAUSE_WHEN_QUIET_CHOICES,
@@ -54,6 +59,9 @@ export function VoicePage(): JSX.Element {
   return (
     <SettingsPage title="Voice calls" testid="settings-voice">
       <CallGroup />
+      <Group label="Speech detection" testid="settings-speech-detection">
+        <SpeechDetectionRows />
+      </Group>
       <VideoGroup />
       <CostGroup />
       {open.has('devices') ? (

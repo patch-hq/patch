@@ -4,7 +4,7 @@ import { notificationClickPath } from './notificationTarget';
 
 test('batch and sign-in toasts never open a chat, whatever chatId they carry', () => {
   assert.equal(notificationClickPath('batch', 'batch_ready'), '/batch');
-  assert.equal(notificationClickPath('sign-in', 'account-sign-in'), '/settings/usage');
+  assert.equal(notificationClickPath('sign-in', 'account-sign-in'), '/settings/providers');
 });
 
 test('a device sign-in request toast opens no route', () => {

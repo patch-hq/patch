@@ -71,11 +71,6 @@ export class GoalRunner {
     this.refusalLimit = limit;
   }
 
-  /** Work the goal still has pending of its own: a judgement, a poll, or a timed hold. */
-  workArmed(chatId: string): boolean {
-    return this.inFlight.has(chatId) || this.pollTimers.has(chatId) || this.holdTimers.has(chatId);
-  }
-
   /** A judgement is deferred on running background work and a poll will re-check it. */
   pollArmed(chatId: string): boolean {
     return this.pollTimers.has(chatId);
@@ -211,10 +206,12 @@ export class GoalRunner {
     if (!ready.ok) return ready.refusal;
     const { condition, evaluator } = ready;
     const base = this.host.goalJudge.build(chatId, condition);
-    this.host.events.notice(
-      chatId,
-      `[goal appeal: appealed]\nThe agent argues for "${appeal.verdict}": ${appeal.argument}`,
-    );
+    const argued = `The agent argues for "${appeal.verdict}": ${appeal.argument}`;
+    this.host.events.notice(chatId, `[goal appeal: appealed]\n${argued}`, {
+      type: 'goal_appeal',
+      result: 'appealed',
+      reason: argued,
+    });
     const result = await evaluator({
       chatId,
       ...base,
@@ -227,10 +224,12 @@ export class GoalRunner {
       };
     }
     const accepted = result.verdict === appeal.verdict;
-    this.host.events.notice(
-      chatId,
-      `[goal appeal: ${accepted ? 'accepted' : 'rejected'}]\n${result.reason}`,
-    );
+    const ruled = accepted ? 'accepted' : 'rejected';
+    this.host.events.notice(chatId, `[goal appeal: ${ruled}]\n${result.reason}`, {
+      type: 'goal_appeal',
+      result: ruled,
+      reason: result.reason,
+    });
     if (!accepted) {
       return {
         accepted: false,
@@ -378,8 +377,6 @@ export class GoalRunner {
         const left = (this.inFlight.get(chatId) ?? 1) - 1;
         if (left > 0) this.inFlight.set(chatId, left);
         else this.inFlight.delete(chatId);
-        // A verdict that left the goal open and queued nothing leaves the chat stranded.
-        this.host.snooze.watchForStranded(chatId);
       }
     })();
   }
@@ -445,17 +442,17 @@ export class GoalRunner {
       : result;
   }
 
-  /** A judge that cannot answer must not leave the goal silently unchecked: say so once it fails twice running. */
+  /** A judge that cannot answer must not leave the goal silently unchecked: try once more, and say so if it fails twice running. */
   private noteFailure(chatId: string, why: string): void {
     const n = (this.failures.get(chatId) ?? 0) + 1;
     this.failures.set(chatId, n);
+    if (n === 1) this.armPoll(chatId);
     if (n !== 2) return;
     this.declare(
       chatId,
       'report',
       `Goal is not being checked: the goal judge failed ${n} turns running (${why}). The chat may stop without meeting its goal.`,
       'goal judge failure: declareStatus failed',
-      { quietIfSnoozed: true },
     );
   }
 
@@ -494,7 +491,10 @@ export class GoalRunner {
     this.recordProgress(chatId, state, turnsEvaluated, result);
     switch (result.verdict) {
       case 'waiting':
-        return this.holdWaiting(chatId, state);
+        // Nothing a watch, agent or wake will bring back: the goal is stalled, and the user is asked as for a block.
+        return this.host.pending.awaitingOutside(chatId)
+          ? this.holdWaiting(chatId, state)
+          : this.holdBlocked(chatId, state, result.reason);
       case 'blocked':
         return this.holdBlocked(chatId, state, result.reason);
       case 'refused':
@@ -538,7 +538,6 @@ export class GoalRunner {
         'report',
         `Goal check-in: off track. ${result.onTrackReason}`,
         'goal check-in: declareStatus failed',
-        { quietIfSnoozed: true },
       );
     }
   }
@@ -586,7 +585,6 @@ export class GoalRunner {
           `Goal deadlocked: the agent declined ${this.refusalLimit} times running. ${result.reason}`,
           'goal deadlock guard: declareStatus failed',
         );
-        this.host.snooze.wake(chatId);
         this.host.logger.warn(
           { chatId, limit: this.refusalLimit },
           'goal deadlock guard tripped; chat surfaced instead of pushed',
@@ -648,6 +646,7 @@ export class GoalRunner {
       chatId,
       role: 'system',
       content: `[goal: ${result.verdict}]\n${result.reason}`,
+      line: { type: 'goal_outcome', outcome: result.verdict, reason: result.reason },
       seq: this.host.events.nextSeq(chatId),
       createdAt: now,
     });
@@ -681,10 +680,9 @@ export class GoalRunner {
     kind: 'question' | 'report',
     text: string,
     failure: string,
-    opts?: { quietIfSnoozed?: boolean },
   ): void {
     void this.host.lifecycle
-      .declareStatus(chatId, kind, text, opts)
+      .declareStatus(chatId, kind, text)
       .catch((err: unknown) => this.host.events.backgroundFailure(chatId, failure, err));
   }
 

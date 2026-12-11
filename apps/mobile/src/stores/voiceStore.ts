@@ -107,6 +107,8 @@ interface VoiceState {
    * cleared by the next utterance.
    */
   callUnaddressed: string | null;
+  /** When the hands-free follow-up window closes (ms since the epoch), while it is open (`audio.follow_up`). */
+  callFollowUpUntil: number | null;
   /**
    * When the session left `connecting` (the host's first `audio.state`). The
    * call timer counts from here, not from the tap, so time spent connecting
@@ -175,6 +177,7 @@ interface VoiceState {
   setCallRoute(route: CallRoute | null): void;
   setCallMode(t: AudioSessionMode): void;
   setCallUnaddressed(t: string | null): void;
+  setCallFollowUp(until: number | null): void;
   setCallAddressWord(w: string | null): void;
   setCallEngine(e: string | null): void;
   setCallPaused(p: PauseReason | null): void;
@@ -198,6 +201,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callRoute: null,
   callMode: 'call',
   callUnaddressed: null,
+  callFollowUpUntil: null,
   callConnectedAt: null,
   callReconnectingSince: null,
   callAddressWord: null,
@@ -231,6 +235,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
       callPhase: 'connecting',
       callRoute: null,
       callUnaddressed: null,
+      callFollowUpUntil: null,
       callConnectedAt: null,
       callReconnectingSince: null,
       callPaused: null,
@@ -316,10 +321,13 @@ export const useVoiceStore = create<VoiceState>((set) => ({
     set({ callMuted: m });
   },
   setCallMode(t) {
-    set({ callMode: t, callUnaddressed: null });
+    set({ callMode: t, callUnaddressed: null, callFollowUpUntil: null });
   },
   setCallUnaddressed(t) {
     set({ callUnaddressed: t });
+  },
+  setCallFollowUp(until) {
+    set({ callFollowUpUntil: until });
   },
   setCallAddressWord(w) {
     set({ callAddressWord: w });

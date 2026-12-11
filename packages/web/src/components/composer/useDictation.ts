@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { errorCopy } from '@patch/wire';
+import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
 import { api } from '../../api/rest.js';
 import { appendWords, appendToDraft } from '../../lib/composerDraftText.js';
 import { insertDictation } from '../../lib/dictationInsert.js';
@@ -84,10 +85,13 @@ export function useDictation({
     hostId ?? undefined,
   );
   const noteActive = useVoiceStore((s) => s.note !== null);
+  const noteStarting = useVoiceStore((s) => s.note?.starting === true);
   const [livePartial, setLivePartial] = useState('');
   const pressAt = useRef<number | null>(null);
   const toggledOpen = useRef(false);
-  const [micState, setMicState] = useState<'idle' | 'recording' | 'transcribing'>('idle');
+  const [micState, setMicState] = useState<'idle' | 'starting' | 'recording' | 'transcribing'>(
+    'idle',
+  );
   const recordingRef = useRef<VoiceRecording | null>(null);
   const previewRef = useRef<DictationPreview | null>(null);
   const lastPartialRef = useRef('');
@@ -177,7 +181,7 @@ export function useDictation({
 
   async function beginRecording(): Promise<void> {
     const gen = ++recGenRef.current;
-    setMicState('recording');
+    setMicState('starting');
     setLivePartial('');
     lastPartialRef.current = '';
     publishBegin();
@@ -185,7 +189,15 @@ export function useDictation({
     recPrepareRef.current = (async () => {
       try {
         const [rec, previewChatId] = await Promise.all([
-          factory(),
+          factory().then((r) => {
+            // The recorder resolves on the first audio frame: only now is it listening.
+            if (gen === recGenRef.current) {
+              setMicState('recording');
+              if (sessionTokenRef.current !== null)
+                useDictationSessionStore.getState().setPhase(sessionTokenRef.current, 'listening');
+            }
+            return r;
+          }),
           resolveChatId ? resolveChatId() : Promise.resolve(chatId),
         ]);
         if (gen !== recGenRef.current) {
@@ -304,6 +316,7 @@ export function useDictation({
   }
 
   const [dictModeOn, setDictModeOn] = useState(false);
+  const [dictModeStarting, setDictModeStarting] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const micLevelRef = useRef(0);
   function feedMicLevel(raw: number): void {
@@ -319,6 +332,7 @@ export function useDictation({
     else mode?.stop();
     setLivePartial('');
     setDictModeOn(false);
+    setDictModeStarting(false);
     if (discard) setDictPending(0);
   }
   function startDictMode(): void {
@@ -343,7 +357,7 @@ export function useDictation({
       {
         transcribe: (c: Blob) => api.voiceTranscribe(c),
         ...(prefs.dictationTurnDetection ? { turnCheck: (c: Blob) => api.voiceTurnCheck(c) } : {}),
-        segmenter: { silenceMs: prefs.dictationPauseSeconds * 1000 },
+        segmenter: dictationSpeechSettings(prefs),
         openPreview: (pcb: DictationPreviewCallbacks) =>
           (previewFactory ?? startDictationPreview)(chatId, pcb),
       },
@@ -363,10 +377,18 @@ export function useDictation({
     );
     dictModeRef.current = mode;
     setDictModeOn(true);
+    setDictModeStarting(true);
+    void mode.ready.then(
+      () => {
+        if (dictModeRef.current === mode) setDictModeStarting(false);
+      },
+      () => undefined,
+    );
     mode.ready.catch((e: Error) => {
       if (dictModeRef.current !== mode) return;
       dictModeRef.current = null;
       setDictModeOn(false);
+      setDictModeStarting(false);
       pushError(errorCopy.title('recordingFailed'), { detail: e.message });
     });
   }
@@ -394,7 +416,7 @@ export function useDictation({
     }
     const other = useDictationSessionStore.getState().session;
     if (other && other.token !== sessionTokenRef.current) {
-      if (other.phase === 'listening') other.controls.stop();
+      if (other.phase === 'listening' || other.phase === 'starting') other.controls.stop();
       else
         pushError(errorCopy.title('dictationBusy'), {
           detail: 'The last dictation is still being read',
@@ -469,7 +491,7 @@ export function useDictation({
 
   function requestSend(): void {
     sendAfterDictationRef.current = true;
-    if (micState === 'recording') {
+    if (micState === 'recording' || micState === 'starting') {
       toggledOpen.current = false;
       pressAt.current = null;
       void commitRecording();
@@ -491,6 +513,8 @@ export function useDictation({
     livePartial,
     level: micLevel,
     modeOn: dictModeOn,
+    modeStarting: dictModeStarting,
+    noteStarting,
     modePending: dictPending,
     noteActive,
     dictationNeedsSetup,

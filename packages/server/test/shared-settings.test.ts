@@ -119,6 +119,16 @@ describe('SharedSettingsService', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('puts a ChatGPT account out of the order and back, as a Claude account', async () => {
+    const a = await service.addCodexApiKey('sk-aaaaaaaaaaaaaaaa', 'A');
+    await service.addCodexApiKey('sk-bbbbbbbbbbbbbbbb', 'B');
+    const labels = () => service.secretsSummary().codex.map((x) => `${x.label}:${x.auto ?? 'on'}`);
+    service.setAuto('codex', a.id, false);
+    expect(labels()).toEqual(['B:on', 'A:false']);
+    service.setAuto('codex', a.id, true);
+    expect(labels()).toEqual(['B:on', 'A:true']);
+  });
+
   it('starts from the defaults and reads an old preferences file as a partial one', () => {
     expect(service.current()).toMatchObject({
       ...DEFAULT_SHARED_SETTINGS,
@@ -316,6 +326,16 @@ describe('SharedSettingsService', () => {
     expect(loaded.voiceAgent.provider).toBe('openai');
     expect(loaded.voiceAgent.setups.local).toEqual(DEFAULT_VOICE_AGENT.setups.local);
     expect(loaded.voiceAgent.setups.openai).toEqual(before.openai);
+  });
+
+  it('a file that still holds the retired automatic-continue switch loads without it', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({ autoContinueInterrupted: true, defaultModel: 'claude-opus-5' }),
+    );
+    const loaded = make().current();
+    expect('autoContinueInterrupted' in loaded).toBe(false);
+    expect(loaded.defaultModel).toBe('claude-opus-5');
   });
 
   it('voice devices follow the call mode, and hosts share the one speech-to-text engine', () => {
@@ -982,7 +1002,6 @@ describe('SharedSettingsService', () => {
                 },
               },
         autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-        autoJobUsage: [],
         hostId,
         hostName: hostId,
         platform: 'darwin',

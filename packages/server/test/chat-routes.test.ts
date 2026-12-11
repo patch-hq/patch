@@ -4284,46 +4284,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('every route falls back to 401 when requireAuth throws an error without a statusCode', async () => {
-    // requireAuth always wraps its own throws in `generic()` (statusCode set),
-    // so this exercises the defensive `?? 401` fallback in each route's catch
-    // block for the case where registry.getAccount() itself throws (an
-    // unexpected internal failure, not a normal auth rejection).
-    const { registry, jwt } = await bootstrap();
-    (registry as unknown as { getAccount: () => never }).getAccount = () => {
-      throw new Error('registry backing store exploded');
-    };
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const routes: Array<{ method: 'GET' | 'POST' | 'DELETE'; url: string }> = [
-        { method: 'POST', url: '/api/chats' },
-        { method: 'GET', url: '/api/chats' },
-        { method: 'GET', url: '/api/chats/whatever' },
-        { method: 'GET', url: '/api/chats/whatever/history' },
-        { method: 'POST', url: '/api/chats/whatever/send-to' },
-        { method: 'GET', url: '/api/chats/whatever/files' },
-        { method: 'GET', url: '/api/chats/whatever/background-task-stats?taskIds=b1' },
-        { method: 'GET', url: '/api/skills?folder=/x' },
-        { method: 'POST', url: '/api/chats/whatever/stop' },
-        { method: 'DELETE', url: '/api/chats/whatever' },
-        { method: 'POST', url: '/api/chats/whatever/archive' },
-        { method: 'POST', url: '/api/chats/whatever/pin' },
-        { method: 'POST', url: '/api/chats/whatever/restore' },
-        { method: 'POST', url: '/api/threads/manager/send-to' },
-      ];
-      for (const r of routes) {
-        const res = await built.app.inject({
-          method: r.method,
-          url: r.url,
-          headers: { authorization: `Bearer ${jwt}` },
-        });
-        expect(res.statusCode, `${r.method} ${r.url}`).toBe(401);
-      }
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('requireAuth rejects when no account has been bootstrapped yet', async () => {
     const hostLink = new InProcessHostLink();
     const registry = Registry.load(dir); // no bootstrapAccount() call

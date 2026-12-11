@@ -24,7 +24,7 @@
 
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Ear, MicOff, MessageSquare, Pause, PhoneOff, Play } from 'lucide-react';
+import { Ear, MicOff, MessageSquare, Pause, PhoneOff, Play, Timer } from 'lucide-react';
 import { callElapsedMs, formatCallCost, formatUsd, type AudioSessionMode } from '@patch/wire/audio';
 import { useVoiceStore, type CostWarning } from '../stores/voiceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -85,7 +85,11 @@ export function VoiceBar(): JSX.Element | null {
   const word = addressWord.trim() === '' ? 'patch' : addressWord.trim();
   const next = NEXT_MODE[call.mode];
   const direct = call.direct;
-  const { state } = describeLine(call, '', word);
+  const followUpLeft =
+    call.mode === 'hands-free' && call.followUpUntil !== null
+      ? Math.max(0, Math.ceil((call.followUpUntil - now) / 1000))
+      : 0;
+  const { state } = describeLine({ ...call, followUp: followUpLeft > 0 }, '', word);
   // Same rows as the phone's call strip: status row, then one quiet note line.
   // A direct call's failed engine is named there, and the call stays open.
   const note = direct?.status.failure ?? callNote(call, state, word);
@@ -138,10 +142,25 @@ export function VoiceBar(): JSX.Element | null {
             <ConnectingLabel word={state === 'reconnecting' ? 'Lost contact' : 'Connecting'} />
           ) : state === 'thinking' ? (
             <span className="vb-text">Agent working</span>
+          ) : state === 'hearing' && call.mode === 'hands-free' ? (
+            <span className="vb-text" data-testid="voice-bar-hearing">
+              Hearing you
+            </span>
           ) : (
             <Waveform level={call.muted ? 0 : call.level} />
           )}
         </span>
+        {followUpLeft > 0 && state !== 'paused' && state !== 'speaking' ? (
+          <span
+            className="vb-follow-up"
+            data-testid="voice-bar-follow-up"
+            title={`Reply without saying “${word}” for ${followUpLeft} more seconds`}
+            aria-label={`Reply without saying ${word}: ${followUpLeft} seconds left`}
+          >
+            <Timer size={14} aria-hidden />
+            {followUpLeft}s
+          </span>
+        ) : null}
         <span className="vb-actions">
           {state === 'paused' ? (
             <button
@@ -264,7 +283,7 @@ function callNote(
     return `Heard “${call.unaddressed}” — not addressed, so not sent`;
   }
   if (call.mode === 'hands-free') {
-    return `Start with “${word}” — or reply within 30s of it speaking`;
+    return `Start with “${word}”`;
   }
   return null;
 }
@@ -324,6 +343,8 @@ interface LineInput {
   reconnecting: boolean;
   /** Set while the call is paused (spec/07 § Pause). */
   paused?: string | null;
+  /** The hands-free follow-up window is open: no address word is needed. */
+  followUp?: boolean;
 }
 
 /**
@@ -340,7 +361,9 @@ export function describeLine(call: LineInput, _chatName: string, addressWord: st
     return { tag: null, text: 'Speaking', state: 'speaking' };
   }
   if (call.phase === 'thinking') return { tag: null, text: 'Thinking…', state: 'thinking' };
-  if (call.transcript !== '') return { tag: null, text: 'Hearing you', state: 'hearing' };
+  if (call.transcript !== '' || call.phase === 'transcribing') {
+    return { tag: null, text: 'Hearing you', state: 'hearing' };
+  }
   if (call.unaddressed !== null) {
     return {
       tag: 'HEARD',
@@ -351,7 +374,7 @@ export function describeLine(call: LineInput, _chatName: string, addressWord: st
   if (call.phase === 'connecting') {
     return { tag: null, text: 'Connecting…', state: 'connecting' };
   }
-  if (call.mode === 'hands-free') {
+  if (call.mode === 'hands-free' && call.followUp !== true) {
     return { tag: null, text: `Waiting for you to say “${addressWord}”`, state: 'waiting' };
   }
   return { tag: null, text: 'Listening', state: 'listening' };

@@ -19,8 +19,8 @@ import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { HostSettings } from '../hostSettings.js';
 import type { HostStateStore } from '../hostState.js';
 import { withBrowserToolsEnabled } from '../mcpServers.js';
-import { describeUpdateRefusal } from '../selfUpdate.js';
-import type { SelfUpdateService } from '../selfUpdateService.js';
+import { describeUpdateRefusal } from '../update/project.js';
+import type { UpdateService } from '../update/service.js';
 import type { SleepGuard } from '../sleepGuard.js';
 import type { SpecialThreadsHost } from '../specialThreadsHost.js';
 import { chatErrorFrame } from './chatCommands.js';
@@ -39,11 +39,11 @@ export interface HostAdminDeps {
   harness: Pick<Harness, 'apply' | 'refreshMcpTools' | 'ignoreClaudeMdOff'>;
   sleepGuard: Pick<SleepGuard, 'holdWhilePluggedIn' | 'releasePluggedInHold'>;
   codexAccounts: Pick<CodexAccounts, 'runtime' | 'add' | 'refresh' | 'report'>;
-  claudeAccounts: Pick<ClaudeAccounts, 'refreshAndResume' | 'buildReport'>;
+  claudeAccounts: Pick<ClaudeAccounts, 'refreshAndOfferContinue' | 'buildReport'>;
   claude: Pick<ClaudeProvision, 'installOnRequest'>;
   components: Pick<ComponentManager, 'install' | 'remove'>;
   hostOps: HostOps;
-  selfUpdate: Pick<SelfUpdateService, 'stage' | 'update'>;
+  selfUpdate: Pick<UpdateService, 'stage' | 'update'>;
 }
 
 type BackendFrame =
@@ -212,7 +212,7 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
       if (refuseUnknownBackend(event.type, event.backendId, send)) return;
       // A person pressing Refresh asserts the situation changed, so a reading that
       // comes back spendable on a spent account is acted on at once.
-      await deps.claudeAccounts.refreshAndResume();
+      await deps.claudeAccounts.refreshAndOfferContinue();
       send(deps.claudeAccounts.buildReport());
     },
     ...rows(['host.component_install', 'host.component_remove'], (event, send) => {

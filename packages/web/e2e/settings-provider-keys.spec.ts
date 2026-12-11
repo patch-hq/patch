@@ -16,7 +16,7 @@ const DEEPGRAM_ON_DICTATION = {
 test.describe('Settings — Providers', () => {
   test('shows whether each key is set, never naming a host', async ({ page }) => {
     await stubSettingsApi(page, { preferences: DEEPGRAM_ON_DICTATION });
-    await page.goto(settingsUrl('providers'));
+    await page.goto(settingsUrl('services'));
     await expect(page.getByTestId('provider-key-gemini-status')).toHaveText('Not set');
     await expect(page.getByTestId('provider-key-groq-status')).toHaveText('Not set');
     await expect(page.getByTestId('provider-key-groq-revoke')).toHaveCount(0);
@@ -46,7 +46,7 @@ test.describe('Settings — Providers', () => {
     });
     await page.goto(settingsUrl('dictation'));
     await expect(page.getByTestId('dictation-web-1-keys')).toContainText('Needs a Deepgram key.');
-    await page.getByTestId('settings-nav-providers').click();
+    await page.getByTestId('settings-nav-services').click();
 
     await page.getByTestId('provider-key-deepgram-edit').click();
     const input = page.getByTestId('provider-key-deepgram-input');
@@ -74,7 +74,7 @@ test.describe('Settings — Providers', () => {
         ),
       },
     });
-    await page.goto(settingsUrl('providers'));
+    await page.goto(settingsUrl('services'));
     await expect(page.getByTestId('provider-key-gemini-status')).toHaveText('Set · ends LAST');
     await page.getByTestId('provider-key-gemini-revoke').click();
     const dialog = page.getByRole('dialog');
@@ -98,7 +98,7 @@ test.describe('Settings — Providers', () => {
             }
           : undefined,
     });
-    await page.goto(settingsUrl('providers'));
+    await page.goto(settingsUrl('services'));
     await page.getByTestId('provider-key-openai-edit').click();
     await page.getByTestId('provider-key-openai-input').fill('short');
     await page.getByTestId('provider-key-openai-save').click();

@@ -152,6 +152,11 @@ export interface ChatRow {
    * like `hidden`; absent is none.
    */
   snoozeRecords?: SnoozeRecord[];
+  /**
+   * A snoozed chat that needs the user is shown in the active list until that is
+   * dealt with (spec/04 § Snooze). Derived by the host; absent is not shown.
+   */
+  snoozeShown?: boolean;
   /** ms epoch the chat's current run began; `null`/absent when it is not running. */
   runningSince?: number | null;
   /**
@@ -174,8 +179,6 @@ export interface ChatRow {
    * batch. Absent or false is settled.
    */
   awaitingState?: boolean;
-  /** The host said the last failure is being retried (from `chat.state.turnRetrying`). */
-  turnRetrying?: boolean;
   /** Pending permission requests (unanswered). */
   pendingPermissions: PendingPermission[];
   /** Highest seq we've seen — the cursor history reads catch up from. */
@@ -314,7 +317,6 @@ export type DisplayBadge =
   | 'working'
   | 'permission'
   | 'errored'
-  | 'interrupted'
   | 'signin'
   | 'done'
   | 'paused'
@@ -343,7 +345,6 @@ export function deriveBadge(row: ChatRow): DisplayBadge {
   const server = statusOf(row);
   if (server === 'waiting_for_user') return 'permission';
   if (server === 'failed') return 'errored';
-  if (server === 'interrupted') return 'interrupted';
   if (server === 'waiting_for_sign_in') return 'signin';
   if (server === 'running') return 'working';
   // A state the user must act on or wait out outranks an unread mark.

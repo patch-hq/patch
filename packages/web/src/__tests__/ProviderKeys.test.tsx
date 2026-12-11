@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ProvidersPage } from '../routes/settings/ProvidersPage.js';
+import { ServicesPage } from '../routes/settings/ServicesPage.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -24,8 +24,8 @@ function renderSection(): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <SettingsFrame initialEntries={['/settings/providers']}>
-        <ProvidersPage />
+      <SettingsFrame initialEntries={['/settings/services']}>
+        <ServicesPage />
         <ErrorToasts />
         <ConfirmModal />
       </SettingsFrame>

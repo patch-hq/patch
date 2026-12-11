@@ -48,6 +48,7 @@ import {
   finishedStatusLine,
 } from '@patch/wire';
 import type { Open } from '@patch/wire';
+import { HANDS_FREE_FOLLOW_UP_CHOICES } from '@patch/wire/audio';
 type DictationPauseChoice = (typeof DICTATION_PAUSE_CHOICES)[number];
 import { SettingsSection } from '../SettingsSection';
 import { VoiceDevicesRows } from './DevicesSections';
@@ -55,6 +56,7 @@ import { SpokenSpeechRows } from './SpokenSpeech';
 import {
   AgentsCallingRows,
   CallSection,
+  SpeechDetectionSection,
   CostSection,
   InstructionsRows,
   VideoSection,
@@ -238,6 +240,20 @@ function ManagerControls({ preferences }: { preferences: AccountPreferences }): 
           />
         }
       />
+      <Row title="Hands-free follow-up" testID="hands-free-follow-up-row" stack>
+        <Chips
+          options={HANDS_FREE_FOLLOW_UP_CHOICES.map(String)}
+          selected={String(preferences.handsFreeFollowUpSeconds)}
+          labelOf={(o) => (o === '0' ? 'Off' : `${o} s`)}
+          testIDPrefix="hands-free-follow-up"
+          labelPrefix="Hands-free follow-up"
+          onSelect={(o) =>
+            writePreferences({
+              handsFreeFollowUpSeconds: Number(o) as (typeof HANDS_FREE_FOLLOW_UP_CHOICES)[number],
+            })
+          }
+        />
+      </Row>
     </>
   );
 }
@@ -418,7 +434,7 @@ export function DictationPage(): React.ReactElement {
           {(data) => (
             <>
               <ToggleRow
-                label="Detect when I've finished"
+                label="Dictation: detect when I've finished"
                 testID="dictation-turn-detection"
                 value={data.preferences.dictationTurnDetection}
                 onChange={(next) =>
@@ -491,6 +507,7 @@ export function VoicePage(): React.ReactElement {
   return (
     <SettingsPage title="Voice calls" testID="settings-page-voice">
       <CallSection />
+      <SpeechDetectionSection />
       <VideoSection />
       <CostSection />
       {open.has('devices') ? (

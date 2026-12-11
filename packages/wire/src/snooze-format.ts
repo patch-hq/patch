@@ -3,9 +3,9 @@
 // thing. Pure: all times are local to the device formatting them.
 
 import {
+  SNOOZE_UNTIL_COMPLETE,
   backRecord,
   isSnoozeUntilComplete,
-  formatSnoozeDuration,
   type SnoozeOutcome,
   type SnoozeRecord,
 } from './snooze.js';
@@ -29,6 +29,11 @@ const MONTH_NAMES = [
   'Dec',
 ];
 
+/** `9` → "9am", `17` → "5pm". */
+export function hourLabel(hour: number): string {
+  return `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`;
+}
+
 function clockOf(d: Date): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
@@ -42,13 +47,8 @@ function startOfDay(d: Date): number {
  * today, `Fri 08:00` within the next 6 days, `Thu 22 Oct` beyond that
  * (spec/14 § Snooze sheet). Always 24-hour, whatever the locale.
  */
-export function formatWakeAt(
-  at: number,
-  now: number = Date.now(),
-  /** The chat has a goal: an "until complete" snooze is waiting for it to be met. */
-  goalSet = false,
-): string {
-  if (isSnoozeUntilComplete(at)) return goalSet ? 'goal met' : 'when done';
+export function formatWakeAt(at: number, now: number = Date.now()): string {
+  if (isSnoozeUntilComplete(at)) return 'done';
   const d = new Date(at);
   const days = Math.round((startOfDay(d) - startOfDay(new Date(now))) / DAY);
   if (days === 0) return clockOf(d);
@@ -61,15 +61,6 @@ export function formatSnoozeMoment(at: number, ref: number): string {
   const d = new Date(at);
   const sameDay = startOfDay(d) === startOfDay(new Date(ref));
   return sameDay ? clockOf(d) : `${DAY_NAMES[d.getDay()]!} ${clockOf(d)}`;
-}
-
-/** `25m`, `2h 10m` — how long a run has gone on. */
-export function formatElapsed(ms: number): string {
-  const minutes = Math.max(0, Math.floor(ms / MINUTE));
-  if (minutes < 60) return `${minutes}m`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
 function clock(at: number): string {
@@ -103,20 +94,38 @@ export function outcomeLine(
   }
 }
 
-/**
- * The folder header pill: "back · snoozed 12h" for the most recent set that is
- * back in the folder, or `null` when none is.
- */
-export function folderBackPill(
-  rows: ReadonlyArray<{ snoozeRecords?: readonly SnoozeRecord[] | undefined }>,
-): string | null {
-  let latest: SnoozeRecord | null = null;
+/** A snoozed chat sits in the Snoozed section unless it needs the user, which shows it in the active list. */
+export function inSnoozedSection(
+  row: { snoozedUntil: number | null; snoozeShown?: boolean | undefined },
+  now: number = Date.now(),
+): boolean {
+  return row.snoozedUntil !== null && row.snoozedUntil > now && !row.snoozeShown;
+}
+
+/** The quiet line on a snoozed chat that needs you: "snoozed until done", "snoozed until Thu 11:00". */
+export function snoozeStateLine(until: number, now: number = Date.now()): string {
+  return `snoozed until ${formatWakeAt(until, now)}`;
+}
+
+/** A project's row for its snoozed chats: "2 snoozed", "back Thu 11:00" — `null` when it has none. */
+export function projectSnoozeLine(
+  rows: ReadonlyArray<{ snoozedUntil: number | null; snoozeShown?: boolean | undefined }>,
+  now: number = Date.now(),
+): { count: string; back: string } | null {
+  let n = 0;
+  let earliest = SNOOZE_UNTIL_COMPLETE;
   for (const r of rows) {
-    const rec = backRecord(r.snoozeRecords);
-    if (rec && (latest === null || (rec.endedAt ?? 0) > (latest.endedAt ?? 0))) latest = rec;
+    if (!inSnoozedSection(r, now)) continue;
+    n++;
+    earliest = Math.min(earliest, r.snoozedUntil!);
   }
-  if (!latest || latest.endedAt === null) return null;
-  return `back · snoozed ${formatSnoozeDuration(latest.endedAt - latest.startedAt)}`;
+  if (n === 0) return null;
+  return {
+    count: `${n} snoozed`,
+    back: isSnoozeUntilComplete(earliest)
+      ? 'back when done'
+      : `back ${formatWakeAt(earliest, now)}`,
+  };
 }
 
 /**
@@ -126,7 +135,7 @@ export function folderBackPill(
  */
 export function snoozeDividerText(record: SnoozeRecord): string {
   if (record.endedAt === null && isSnoozeUntilComplete(record.until)) {
-    return `Snoozed ${clock(record.startedAt)} – until complete`;
+    return `Snoozed ${clock(record.startedAt)} – until done`;
   }
   const end = record.endedAt ?? record.until;
   // A "snooze" that began and ended in the same minute with an error is not a

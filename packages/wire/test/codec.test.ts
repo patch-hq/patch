@@ -256,7 +256,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
         pending: 0,
         owed: null,
         retrying: null,
-        interrupted: false,
         declaredQuestion: false,
         toolSince: null,
         failed: null,
@@ -303,7 +302,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-    autoJobUsage: [],
   },
   'host.account': {
     type: 'host.account',
@@ -481,29 +479,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     kind: 'codex-signin',
     id: 'work',
   },
-  'acp.login_request': {
-    type: 'acp.login_request',
-    hostId: 'd1',
-    loginId: 'l1',
-    agentId: 'gemini',
-    methodId: 'oauth-personal',
-  },
-  'acp.login_callback': {
-    type: 'acp.login_callback',
-    hostId: 'd1',
-    loginId: 'l1',
-    url: 'http://127.0.0.1:41234/oauth2callback?code=x&state=y',
-  },
-  'acp.login_cancel': { type: 'acp.login_cancel', hostId: 'd1', loginId: 'l1' },
-  'acp.login_update': {
-    type: 'acp.login_update',
-    hostId: 'd1',
-    loginId: 'l1',
-    agentId: 'gemini',
-    status: 'waiting',
-    url: 'https://accounts.example.com/o/oauth2/auth?x=1',
-    loopback: true,
-  },
   'settings.adopt.response': {
     type: 'settings.adopt.response',
     requestId: 'ad1',
@@ -577,6 +552,12 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     draft: { id: 'draft-1', folder: '/p', text: 'hi' },
   },
   'new_chat_draft.remove': { type: 'new_chat_draft.remove', id: 'draft-1' },
+  'tasks.state': {
+    type: 'tasks.state',
+    areas: [{ id: 'a1', name: 'Home' }],
+    tasks: [{ id: 't1', areaId: 'a1', name: 'Veg patch', chatIds: ['c1'] }],
+  },
+  'tasks.op': { type: 'tasks.op', op: { kind: 'chat.assign', chatId: 'c1', taskId: 't1' } },
   'new_chat_draft.updated': {
     type: 'new_chat_draft.updated',
     draft: { id: 'draft-1', folder: '/p', text: 'hi' },
@@ -1041,19 +1022,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     since: 1_000,
     tabs: 1,
   },
-  'patch.usage.read.request': {
-    type: 'patch.usage.read.request',
-    requestId: 'r1',
-    since: 1_000,
-    until: 5_000,
-  },
-  'patch.usage.read.response': {
-    type: 'patch.usage.read.response',
-    requestId: 'r1',
-    hostId: 'host-a',
-    samples: [{ ts: 2_000, accountId: 'a1', label: 'Work', week: 0.4, weekResetsAt: 9_000 }],
-    chats: [{ chatId: 'c1', name: 'A chat', tokens: 1200, costUsd: 0.5, turns: 3 }],
-  },
   'patch.tool_log.entry': {
     type: 'patch.tool_log.entry',
     entry: {
@@ -1271,6 +1239,11 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'patch.queue_pull.response',
     requestId: 'qp1',
     items: [{ type: 'chat.input', chatId: 'c1', message: 'while you work', localId: 'L1' }],
+  },
+  'chat.queue_held': {
+    type: 'chat.queue_held',
+    chats: [{ chatId: 'c1', held: true }],
+    complete: true,
   },
   'chat.turn_started': {
     type: 'chat.turn_started',

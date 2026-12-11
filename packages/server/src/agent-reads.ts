@@ -135,6 +135,7 @@ export function peekChat(
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,
     snoozedUntil: row.snoozedUntil,
+    snoozeShown: row.snoozeShown === true,
     model: row.model,
     lastUpdated: row.lastUpdated,
     lastMessages,

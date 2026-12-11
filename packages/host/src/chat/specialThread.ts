@@ -101,10 +101,8 @@ export class SpecialThread {
     if (!meta || meta.managerPromptNoted === true) return;
     this.host.metaStore.update(chatId, (m) => ({ ...m, managerPromptNoted: true }));
     const provider = providerDescriptor(providerForModel(model)).label;
-    this.host.events.notice(
-      chatId,
-      `Manager prompt not applied · ${provider} takes no system prompt`,
-    );
+    const text = `Manager prompt not applied · ${provider} takes no system prompt`;
+    this.host.events.notice(chatId, text, { type: 'notice', text });
   }
 
   /** Point the Manager at a folder: now when idle, else at the start of its next turn. */
@@ -167,6 +165,7 @@ export class SpecialThread {
       this.host.events.notice(
         chatId,
         `The model's memory of this chat ends here: ${opts.why}. The next message starts a new session.`,
+        { type: 'session_gone' },
         { sessionGone: true },
       );
     }
@@ -191,7 +190,10 @@ export class SpecialThread {
       return;
     }
     if (opts.carry === false) {
-      this.host.events.notice(chatId, 'Cleared · new session');
+      this.host.events.notice(chatId, 'Cleared · new session', {
+        type: 'notice',
+        text: 'Cleared · new session',
+      });
       this.retireSession(chatId);
       this.host.emitState(chatId);
       return;
@@ -346,7 +348,8 @@ export class SpecialThread {
       const message = (err as Error).message;
       host.logger.error({ runId: req.runId, err: message }, 'manager-finished: not delivered');
       // The server sends these chats again; the thread says why they are late.
-      host.events.notice(manager, `Finished chats not delivered: ${message}`);
+      const text = `Finished chats not delivered: ${message}`;
+      host.events.notice(manager, text, { type: 'notice', text });
       return { ...result(0, message), recorded: true };
     }
     return result(req.chats.length);
@@ -359,10 +362,8 @@ export class SpecialThread {
     window: number,
   ): { note: string; carried: number } {
     const handoff = this.recordHandoff(chatId, carriedMessages(window));
-    this.host.events.notice(
-      chatId,
-      `${label} · the last ${carriedWords(handoff.carried)} carried over`,
-    );
+    const text = `${label} · the last ${carriedWords(handoff.carried)} carried over`;
+    this.host.events.notice(chatId, text, { type: 'notice', text });
     this.retireSession(chatId, { carried: handoff.carried });
     this.host.logger.info(
       { chatId, label, carried: handoff.carried },
@@ -390,17 +391,16 @@ export class SpecialThread {
       // Said once per path: the same setting arrives again at every restart.
       if (metaStore.read(chatId)?.folderRefused === wanted) return;
       metaStore.update(chatId, (m) => ({ ...m, folderRefused: wanted }));
-      events.notice(
-        chatId,
-        `Folder not changed: ${wanted} is not a folder on ${this.host.opts.hostName?.() ?? this.host.opts.hostId}`,
-      );
+      const text = `Folder not changed: ${wanted} is not a folder on ${this.host.opts.hostName?.() ?? this.host.opts.hostId}`;
+      events.notice(chatId, text, { type: 'notice', text });
       return;
     }
     state.folder = wanted;
     metaStore.update(chatId, (m) => ({ ...m, folder: wanted, folderRefused: undefined }));
     const hadSession = state.sessionId !== undefined;
     this.retireSession(chatId);
-    events.notice(chatId, `Folder changed · ${wanted}${hadSession ? ' · new session' : ''}`);
+    const changed = `Folder changed · ${wanted}${hadSession ? ' · new session' : ''}`;
+    events.notice(chatId, changed, { type: 'notice', text: changed });
     logger.info({ folder: wanted }, 'manager: folder changed');
     this.host.emitState(chatId);
   }

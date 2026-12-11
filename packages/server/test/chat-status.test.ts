@@ -73,14 +73,12 @@ describe('deriveStatus: every status from its facts', () => {
     ['a declared question', facts({ declaredQuestion: true }), 'waiting_for_user'],
     ['a planned restart mid-turn', facts({ turns: [turn] }), 'host_restarting', away('restarting')],
     ['a silent host mid-turn', facts({ turns: [turn] }), 'host_offline', away('offline')],
-    ['a cut-off turn', facts({ interrupted: true }), 'interrupted'],
     [
       'a turn owed on a limit',
       facts({ owed: { scope: 'session', resetsAt: 5, message: 'm' } }),
       'paused',
     ],
     ['a turn about to start', facts({ pending: 1 }), 'running'],
-    ['a retry scheduled', facts({ retrying: {}, failed: { code: 'x', message: 'y' } }), 'running'],
     [
       'a signed-out account',
       facts({ failed: { code: 'claude_oauth_missing', message: 'm' } }),
@@ -100,14 +98,6 @@ describe('deriveStatus: every status from its facts', () => {
     expect(deriveStatus(facts(), true, undefined, away('offline'))).toEqual({
       state: 'queued_offline',
       ...fields,
-    });
-  });
-
-  test('a timed retry reads running with the reason retrying and when it goes round again', () => {
-    expect(deriveStatus(facts({ retrying: { retryAt: 9_000 } }))).toEqual({
-      state: 'running',
-      reason: 'retrying',
-      retryAt: 9_000,
     });
   });
 
@@ -156,8 +146,8 @@ describe('a host snapshot replaces the host facts whole', () => {
       turns: [turn],
       requests: [ask(true)],
     });
-    const later = factsOnHostSnapshot(running, { ...AT_REST, interrupted: true });
-    expect(later.host).toEqual({ ...AT_REST, interrupted: true });
+    const later = factsOnHostSnapshot(running, { ...AT_REST, pending: 2 });
+    expect(later.host).toEqual({ ...AT_REST, pending: 2 });
   });
 
   test('a turn running clears an expired message', () => {
@@ -184,7 +174,6 @@ describe('transitions', () => {
   // spec/12 § Allowed transitions, row by row.
   test.each([
     ['idle', 'running'],
-    ['interrupted', 'running'],
     ['paused', 'running'],
     ['waiting_for_sign_in', 'running'],
     ['failed', 'running'],
@@ -203,13 +192,10 @@ describe('transitions', () => {
     ['host_restarting', 'running'],
     ['host_offline', 'running'],
     ['host_offline', 'waiting_for_user'],
-    ['host_restarting', 'interrupted'],
-    ['host_offline', 'interrupted'],
     ['host_offline', 'idle'],
     ['host_offline', 'failed'],
     ['host_offline', 'paused'],
     ['idle', 'queued_offline'],
-    ['interrupted', 'queued_offline'],
     ['failed', 'queued_offline'],
     ['queued_offline', 'running'],
     ['paused', 'idle'],
@@ -222,7 +208,6 @@ describe('transitions', () => {
     // A host going takes every chat of it, whatever it was doing.
     ['idle', 'host_offline'],
     ['idle', 'host_restarting'],
-    ['interrupted', 'host_offline'],
     ['paused', 'host_restarting'],
     ['waiting_for_sign_in', 'host_offline'],
     ['failed', 'host_offline'],
@@ -240,7 +225,6 @@ describe('transitions', () => {
     ['idle', 'failed'],
     ['failed', 'idle'],
     ['host_offline', 'host_restarting'],
-    ['paused', 'interrupted'],
   ] as const)('%s → %s is not', (from, to) => {
     expect(isAllowedTransition(from, to)).toBe(false);
   });
@@ -451,16 +435,6 @@ describe('ChatRegistry status', () => {
       markAway(reg, 'h1', null);
       reg.observe(everyChat('h1'));
       expect(status(reg)).toBe('idle');
-    });
-
-    test('a turn cut off by the host going: interrupted once the host says so', () => {
-      const { reg } = make();
-      reg.observe(spawned());
-      reg.observe(snapshot({ turns: [turn] }));
-      markAway(reg, 'h1', 'restarting');
-      markAway(reg, 'h1', null);
-      reg.observe(everyChat('h1', { interrupted: true }));
-      expect(status(reg)).toBe('interrupted');
     });
   });
 });

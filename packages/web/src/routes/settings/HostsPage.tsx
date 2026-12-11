@@ -8,7 +8,7 @@
 // name or an assumed platform: unknown must never render as known.
 
 import type { JSX } from 'react';
-import { describeUpdateStuck } from '@patch/wire';
+import { hostProblems } from '@patch/wire';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, type SharedState } from '../../api/rest.js';
@@ -42,7 +42,7 @@ import {
   useRequestedHost,
   useSettingsNav,
 } from './ui.js';
-import { ClaudeSettingsEditor } from './ProvidersPage.js';
+import { ClaudeSettingsEditor } from './ServicesPage.js';
 import { PROVIDERS, type SharedRow } from './providers.js';
 import { Toggle } from '../../components/Toggle.js';
 import { KeepRunningGroup } from './KeepRunningGroup.js';
@@ -180,10 +180,10 @@ function HostListRow({
                 }`
               : 'awaiting first report'}
           </span>
-          {report?.updateStuck ? (
+          {report && hostProblems(report).length > 0 ? (
             <span className="host-stuck-chip" data-testid={`host-${host.hostId}-update-stuck`}>
               {' · '}
-              {describeUpdateStuck(report.hostName, report.hostVersion, report.updateStuck)}
+              {hostProblems(report).join(' ')}
             </span>
           ) : null}
         </>
@@ -254,7 +254,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
     if (providerDescriptor(providerForBackendId(backendId)).hostSignIn === 'accountFlow') {
       // The provider's own sign-in is an account flow; it lives with the accounts.
       useUiStore.getState().setCodexSignInHost(host.hostId);
-      showSettingsPage('usage');
+      showSettingsPage('providers');
       return;
     }
     // A Claude account is shared by every host (spec/01 § Settings): a pasted
@@ -433,18 +433,9 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
       {report && report.backends.length > 0 ? (
         <Group testid={`host-${host.hostId}-backends`}>
           {report.backends.map((b) => {
-            const raw = isAcpBackendRow(b.id)
+            const status = isAcpBackendRow(b.id)
               ? acpBackendStatus(b)
               : backendStatus(b, sharedRows(shared, b.id));
-            const noLogin =
-              raw.needsSignIn && b.error !== undefined && /credential|claudeAiOauth/i.test(b.error);
-            const status = noLogin
-              ? {
-                  text: `${b.label} isn’t signed in on this computer`,
-                  needsSignIn: true,
-                  details: undefined,
-                }
-              : raw;
             return (
               <Row
                 key={b.id}
@@ -452,7 +443,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
                 title={b.label}
                 sub={
                   <>
-                    {[noLogin ? null : b.version, status.text].filter(Boolean).join(' · ')}
+                    {[b.version, status.text].filter(Boolean).join(' · ')}
                     {status.details !== undefined ? (
                       <>
                         {' · '}

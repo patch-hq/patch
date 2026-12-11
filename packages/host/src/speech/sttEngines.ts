@@ -8,6 +8,7 @@ import type { ComponentManager } from '../components.js';
 import type { HostConfig, HostSpeechBackend } from '../config.js';
 import { programDir } from '../installPaths.js';
 import type { ProviderKeyStore } from '../providerKeys.js';
+import type { HostSettings } from '../hostSettings.js';
 import { sidecarSpawn } from '../sidecar.js';
 import { ElevenLabsScribeBackend } from '../audio/elevenlabs-stt.js';
 import { DeepgramTranscribeBackend } from '../audio/hosted-stt.js';
@@ -28,6 +29,8 @@ export interface SttHost {
   providerKeys: Pick<ProviderKeyStore, 'get' | 'has'>;
   voice: VoiceFiles;
   logger: Logger;
+  /** Read per request: the account's no-speech threshold. */
+  settings: Pick<HostSettings, 'sttNoSpeechThreshold'>;
 }
 
 export interface SttEngine {
@@ -99,6 +102,7 @@ function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): Wh
     backend: id,
     logger: host.logger,
     groqApiKey: () => host.providerKeys.get('groq'),
+    noSpeechThreshold: () => host.settings.sttNoSpeechThreshold,
     ...(audio.parakeetModelDir !== undefined ? { parakeetModelDir: audio.parakeetModelDir } : {}),
     sherpaEntry: () => host.voice.loc().sherpaEntry,
     ...(audio.whisperLocalSidecarUrl !== undefined
@@ -143,6 +147,7 @@ function resolveProduct(
             backend: 'groq',
             logger: host.logger,
             groqApiKey: () => host.providerKeys.get('groq'),
+            noSpeechThreshold: () => host.settings.sttNoSpeechThreshold,
           }),
         );
   }

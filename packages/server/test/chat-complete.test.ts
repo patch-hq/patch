@@ -636,26 +636,6 @@ describe('ChatCompletionNotifier', () => {
       expect(messages()[0]).toMatch(/ failed: API Error: 500 Internal$/);
     });
 
-    test('a rung the retry ladder will run again is silent until the ladder ends', () => {
-      seedRunning('c1');
-      feed(state('c1', { activity: 'errored', turnRetrying: true, lastError: err('boom') }));
-      feed(state('c1', { activity: 'running' }));
-      feed(state('c1', { activity: 'errored', turnRetrying: true, lastError: err('boom') }));
-      expect(routed).toHaveLength(0);
-      feed(state('c1', { activity: 'running' }));
-      feed(state('c1', { activity: 'errored', turnRetrying: false, lastError: err('boom') }));
-      expect(routed).toHaveLength(1);
-    });
-
-    test('a retry that succeeds says finished, never failed', () => {
-      seedRunning('c1');
-      feed(state('c1', { activity: 'errored', turnRetrying: true, lastError: err('boom') }));
-      feed(state('c1', { activity: 'running' }));
-      feed(state('c1', { activity: 'idle' }));
-      expect(messages()).toHaveLength(1);
-      expect(messages().every((m) => m.includes(' finished'))).toBe(true);
-    });
-
     test('the server-invented link-lost error is not a failure', () => {
       seedRunning('c1');
       feed(

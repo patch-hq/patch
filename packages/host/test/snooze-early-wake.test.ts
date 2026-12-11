@@ -54,9 +54,9 @@ describe('a snooze never ends before its wake time', () => {
     const { daemon, folder, metaStore } = setup(() => clock);
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, T0 + 10 * MIN);
-    // The timer's clock reaches 10 min but the wall clock is 1ms short.
+    // The clock's timer fires but the wall clock is 1ms short of the wake.
     clock = T0 + 10 * MIN - 1;
-    await vi.advanceTimersByTimeAsync(10 * MIN);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(metaStore.read(chatId)?.snoozedUntil).toBe(T0 + 10 * MIN);
     expect(listed(daemon, chatId)).toBe(false);
     clock = T0 + 10 * MIN;
@@ -66,14 +66,14 @@ describe('a snooze never ends before its wake time', () => {
     daemon.shutdown();
   });
 
-  it('the wall-clock sweep does not wake a chat 1ms early, and does at the instant', async () => {
+  it('the clock does not wake a chat 1ms early, and does at the instant', async () => {
     vi.useFakeTimers();
     let clock = T0;
     const { daemon, folder, metaStore } = setup(() => clock);
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, T0 + 45_000);
     clock = T0 + 45_000 - 1;
-    await vi.advanceTimersByTimeAsync(30_000); // one sweep tick, timer not yet due
+    await vi.advanceTimersByTimeAsync(30_000); // one tick, not yet due
     expect(metaStore.read(chatId)?.snoozedUntil).toBe(T0 + 45_000);
     clock = T0 + 45_000;
     await vi.advanceTimersByTimeAsync(30_000);

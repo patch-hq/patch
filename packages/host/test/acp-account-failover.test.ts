@@ -58,6 +58,13 @@ describe('AcpAccounts', () => {
     expect(accounts.resolve('fake', priority)?.id).toBe('a2');
   });
 
+  it('leaves an account out of the order unless a chat is locked to it', () => {
+    const accounts = new AcpAccounts();
+    accounts.apply([{ ...account('a1', 'k1'), auto: false }, account('a2', 'k2')]);
+    expect(accounts.resolve('fake', priority)?.id).toBe('a2');
+    expect(accounts.resolve('fake', { ...priority, preferred: 'a1' })?.id).toBe('a1');
+  });
+
   it('a locked chat runs only on its account, and elsewhere while it is refused only under other_account', () => {
     const accounts = new AcpAccounts();
     accounts.apply([account('a1', 'k1'), account('a2', 'k2')]);
@@ -327,7 +334,7 @@ describe('a chat on an ACP agent with two accounts', () => {
 
   it('names the key refusal as a sign-in error of its own', () => {
     expect(new AcpSignedOutError('Fake ACP', 'API key not valid').message).toBe(
-      'Fake ACP refused its API key: API key not valid. Replace the key under Settings → AI accounts.',
+      'Fake ACP refused its API key: API key not valid. Replace the key under Settings → Providers.',
     );
   });
 });

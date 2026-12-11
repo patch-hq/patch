@@ -1,59 +1,23 @@
-import { formatClock } from '../../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  hasTaskNotification,
-  parseBackgroundTaskNotice,
-  parseGoalAppeal,
-  parseGoalOutcome,
-  taskNotificationSummary,
-  type BackgroundTaskNotice,
-} from '@patch/wire';
-import { parseAgentReturn, parseCallReply, parseChatSend } from '@patch/wire';
+import { isTransientChatError, isTurnFailureCode, parseChatSend } from '@patch/wire';
+import { jobSpawnLine } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
-import { hostOfflineSpan, isInterruption, recoveryLabel } from '@patch/wire';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
-import { accountSwitchLine, presentFailure } from '../../lib/usage.js';
+import { TurnFailure } from './TurnFailure.js';
 import type { ChatEventEntry, VoiceHandoffView } from '../../stores/chatStore.js';
 import { VoiceHandoffRow } from '../../components/VoiceHandoffRow.js';
 import { ASK_USER_QUESTION } from '../../lib/askUserQuestion.js';
 import { QuestionCard } from '../../components/QuestionCard.js';
-import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { ArtifactCard } from './MessageAttachments.js';
 import { MessageEntry } from './MessageEntry.js';
-import {
-  AgentReturnLine,
-  CallReplyCard,
-  CompactionLine,
-  FromChatCard,
-  GoalAppealLine,
-  GoalOutcomeLine,
-  GoalTriggerLine,
-  HandoffLinkLine,
-  HookTriggerLine,
-  JobTriggerLine,
-  PermissionModeLine,
-  SessionGoneLine,
-  SyntheticNoticeLine,
-  stripVoiceTag,
-} from './NoticeLines.js';
+import { FromChatCard, stripVoiceTag } from './NoticeLines.js';
 import { PermissionCard } from './PermissionCard.js';
-import { SystemContextText } from './messageParts.js';
+import { SystemLines } from './SystemLine.js';
 import { ToolCall } from './tools/ToolCall.js';
 import { ToolResult } from './tools/toolResult.js';
 import { TrackNav } from './trackNav.js';
-
-/** The one line a run of "host was offline" entries is drawn as: the first's start to the last's end. */
-export function offlineRunLine(span: {
-  first: ChatEventEntry;
-  last: ChatEventEntry;
-}): ChatEventEntry {
-  const from = hostOfflineSpan(span.first, formatClock)!;
-  const to = hostOfflineSpan(span.last, formatClock)!;
-  const { hostOffline: _typed, ...rest } = span.last;
-  return { ...rest, content: `${from.hostName} was offline ${from.from} to ${to.to}` };
-}
 
 // One transcript entry is one memoised render unit: the store keeps the identity of untouched entries.
 export const TimelineEntry = memo(function TimelineEntry({
@@ -68,7 +32,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   onPermission,
   onApproveAll,
   onQuestionAnswer,
-  onQuestionAnswerAndSnooze,
   onQuestionCancel,
   onQuestionActivity,
   onUnqueue,
@@ -79,7 +42,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   onRetryDelivery,
   onRetryTurn,
   onContinueTurn,
-  onContinueInterrupted,
   onEditTurn,
   branchPoint,
   editAnchor,
@@ -93,8 +55,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   chatId: string;
   /** Whether an edit or a side thread here would fork. */
   branchPoint?: { edit: boolean; side: boolean } | undefined;
-  /** Set on the newest interruption line of an Interrupted chat. */
-  onContinueInterrupted?(): void;
   /** This is the job-spawned chat's trigger turn (see `firstUserSeq` above). */
   isJobTrigger?: boolean;
   /** Where the voice hand-off this entry is stands. */
@@ -115,8 +75,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   onApproveAll(): void;
   /** The user's `AskUserQuestion` selections. */
   onQuestionAnswer(requestId: string, answers: Record<string, string>): void;
-  /** Only when the chat woke from a snooze to ask: answer, then snooze it again. */
-  onQuestionAnswerAndSnooze?(requestId: string, answers: Record<string, string>): void;
   onQuestionCancel(requestId: string): void;
   onQuestionActivity(): void;
   onUnqueue?(localId: string): void;
@@ -128,7 +86,7 @@ export const TimelineEntry = memo(function TimelineEntry({
   /** Save a queued message's edit (`chat.edit_queued_request`). */
   onEditQueued?(entry: ChatEventEntry, text: string): void;
   onRetryDelivery?(localId: string): void;
-  /** Retry a `turnFailed` message (a brand new turn, not a re-send). */
+  /** Retry a failed message (a brand new turn, not a re-send). */
   onRetryTurn?(entry: ChatEventEntry): void;
   /** Nudge a `turnStopped` chat onward with a fresh turn. */
   onContinueTurn?(): void;
@@ -145,85 +103,13 @@ export const TimelineEntry = memo(function TimelineEntry({
   attemptAt?: number;
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
 }): JSX.Element {
-  // A completion notice reported by the layer underneath is its own entry, not a system message the reader has to decode.
-  if (entry.kind === 'message' && entry.role === 'system') {
-    // A reply Claude Code wrote itself, not the agent.
-    if (entry.synthetic) return <SyntheticNoticeLine entry={entry} />;
-    // The quiet line the record keeps of a host's absence.
-    const away = hostOfflineSpan(entry, formatClock);
-    if (away) {
-      return (
-        <div className="host-line" data-testid="host-line">
-          <span>{away.hostName} was offline</span>
-          <span className="mono">{`${away.from} to ${away.to}`}</span>
-        </div>
-      );
-    }
-    // Where a turn was cut off because its machine went down, with Continue on every surface while the chat is Interrupted.
-    if (isInterruption(entry)) {
-      return (
-        <div className="delivery-status interrupted turn-stop-marker" data-testid="turn-cut-off">
-          <span>Turn interrupted</span>
-          {onContinueInterrupted ? (
-            <button
-              type="button"
-              className="delivery-retry"
-              data-testid="turn-cut-off-continue"
-              onClick={() => onContinueInterrupted()}
-            >
-              Continue
-            </button>
-          ) : null}
-        </div>
-      );
-    }
-    // The host retrying a turn, said once in its own words.
-    if (entry.recovery) {
-      return (
-        <div className="call-summary-line" data-testid="recovery-line">
-          {recoveryLabel(entry.recovery)}
-        </div>
-      );
-    }
-    // A turn that moved to another account is a status note, the same quiet line as a call's cost.
-    if (entry.accountSwitch) {
-      return (
-        <div className="call-summary-line" data-testid="account-switch">
-          {accountSwitchLine(entry.accountSwitch)}
-        </div>
-      );
-    }
-    // The one quiet line a finished call leaves.
-    if ((entry.content ?? '').startsWith('[call] ')) {
-      const reply = parseCallReply((entry.content ?? '').slice('[call] '.length));
-      if (reply) return <CallReplyCard reply={reply} />;
-      return (
-        <div className="call-summary-line" data-testid="call-summary">
-          {(entry.content ?? '').slice('[call] '.length)}
-        </div>
-      );
-    }
-    const notice = parseBackgroundTaskNotice(entry.content ?? '');
-    if (notice) return <BackgroundTaskEntry notice={notice} />;
-    // A goal resolving met/impossible marks the transcript with a quiet system-role row rather than a new agent turn.
-    const goalOutcome = parseGoalOutcome(entry.content ?? '');
-    if (goalOutcome) return <GoalOutcomeLine outcome={goalOutcome} />;
-    const goalAppeal = parseGoalAppeal(entry.content ?? '');
-    if (goalAppeal) return <GoalAppealLine appeal={goalAppeal} />;
-  }
-  // A task completion still wrapped in its raw block (the host lifts it only on the live path) gets the quiet-line treatment.
-  if (
-    entry.kind === 'message' &&
-    entry.role === 'user' &&
-    hasTaskNotification(entry.content ?? '')
-  ) {
-    return <RawBackgroundTaskLine entry={entry} />;
-  }
-  // A job's trigger turn is transcript furniture: one quiet line.
-  if (entry.kind === 'message' && entry.role === 'user' && (isJobTrigger || entry.jobTrigger)) {
-    return <JobTriggerLine entry={entry} />;
-  }
-  // A hook `block` resubmit is transcript furniture too, but names the blocking hook(s).
+  // What Patch or the agent layer said, and the turns Patch started itself: one quiet line.
+  const line =
+    entry.line ??
+    (isJobTrigger && entry.kind === 'message' && entry.role === 'user'
+      ? jobSpawnLine(entry.content ?? '')
+      : undefined);
+  if (line) return <SystemLines entries={[{ ...entry, line }]} chatId={chatId} />;
   if (entry.kind === 'message' && entry.role === 'user' && entry.voiceHandoff) {
     return (
       <VoiceHandoffRow
@@ -247,22 +133,6 @@ export const TimelineEntry = memo(function TimelineEntry({
       : (entry.content ?? '');
     return <AgentMessageCard direction="from" name={from} text={text} testid="branch-send-back" />;
   }
-  // A background `patch_agent` finishing: the host delivers its reply as a machine turn.
-  if (entry.kind === 'message' && entry.role === 'user') {
-    const agentReturn = parseAgentReturn(entry.content ?? '');
-    if (agentReturn) return <AgentReturnLine agentReturn={agentReturn} />;
-  }
-  // Anything else the host started on its own (self-wake, sweep nudge, todo advancing) is system input too, not a user bubble.
-  if (entry.kind === 'message' && entry.role === 'user' && entry.origin === 'machine') {
-    return <JobTriggerLine entry={entry} />;
-  }
-  if (entry.kind === 'message' && entry.role === 'user' && entry.hookTrigger) {
-    return <HookTriggerLine entry={entry} />;
-  }
-  // A `not_met` resubmit, the same quiet-furniture treatment as a hook's `block` (it IS one, functionally).
-  if (entry.kind === 'message' && entry.role === 'user' && entry.goalTrigger) {
-    return <GoalTriggerLine entry={entry} />;
-  }
   if (entry.kind === 'message') {
     return (
       <MessageEntry
@@ -279,7 +149,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         {...(onEditQueued ? { onEditQueued } : {})}
         {...(onRetryDelivery ? { onRetryDelivery } : {})}
         {...(onRetryTurn ? { onRetryTurn } : {})}
-        {...(onContinueTurn ? { onContinueTurn } : {})}
         {...(onEditTurn ? { onEditTurn } : {})}
         {...(branchPoint ? { branchPoint } : {})}
         {...(editAnchor ? { editAnchor } : {})}
@@ -297,41 +166,7 @@ export const TimelineEntry = memo(function TimelineEntry({
   if (entry.kind === 'artifact') {
     return <ArtifactCard entry={entry} chatId={chatId} />;
   }
-  if (entry.kind === 'compaction') {
-    return <CompactionLine entry={entry} />;
-  }
-  if (entry.kind === 'permission_mode') {
-    return <PermissionModeLine entry={entry} />;
-  }
-  if (entry.kind === 'note') {
-    return (
-      <div className="system-context-group" data-testid="note-entry">
-        <ToolDisclosure
-          testid="note"
-          variant="system-context"
-          summary={entry.noteLabel ?? 'Note'}
-          detail={<SystemContextText text={entry.content ?? ''} />}
-        />
-      </div>
-    );
-  }
-  if (entry.kind === 'handoff') {
-    return (
-      <div className="mode-change" data-testid="handoff-divider">
-        <span className="mode-change-label">{entry.content ?? ''}</span>
-      </div>
-    );
-  }
-  if (entry.kind === 'handoff_link') {
-    return <HandoffLinkLine entry={entry} />;
-  }
-  if (entry.kind === 'session_gone') {
-    return <SessionGoneLine entry={entry} chatId={chatId} />;
-  }
   // (attachments render inline within the message branch above)
-  if (entry.kind === 'tool_result') {
-    return <ToolResult entry={entry} />;
-  }
   if (entry.kind === 'permission') {
     // The agent asking the user to choose is not an approval, and gets the question card instead of Approve/Deny.
     if (entry.tool === ASK_USER_QUESTION) {
@@ -339,7 +174,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         <QuestionCard
           entry={entry}
           onAnswer={onQuestionAnswer}
-          onAnswerAndSnooze={onQuestionAnswerAndSnooze}
           onCancel={onQuestionCancel}
           onActivity={onQuestionActivity}
         />
@@ -355,70 +189,37 @@ export const TimelineEntry = memo(function TimelineEntry({
     );
   }
   if (entry.kind === 'error') {
-    // A failed turn, rendered in the transcript where the missing reply is.
+    if (isTransientChatError(entry.errorCode)) {
+      return (
+        <div className="host-line" data-testid="host-connection-lost">
+          Host connection lost
+        </div>
+      );
+    }
+    if (entry.errorCode !== undefined && isTurnFailureCode(entry.errorCode)) {
+      return (
+        <TurnFailure
+          chatId={chatId}
+          failure={entry.turnFailure ?? { code: entry.errorCode, message: entry.content ?? '' }}
+          {...(onContinueTurn
+            ? { onRetry: () => onRetryTurn?.(entry), onContinue: onContinueTurn }
+            : {})}
+        />
+      );
+    }
+    // Any other failure, in the transcript where the missing reply is.
     return (
       <div className="turn-error" role="alert" data-testid="turn-error">
-        <span className="turn-error-body">{presentFailure(entry.content ?? '')}</span>
+        <span className="turn-error-body">{entry.content}</span>
         {entry.errorCode === 'chatgpt_login_required' ? (
           <Link className="turn-error-action" to={CONNECT_PATH} data-testid="turn-error-sign-in">
             Sign in
           </Link>
-        ) : entry.errorCode !== undefined && entry.errorCode !== 'sdk_error' ? (
+        ) : entry.errorCode !== undefined ? (
           <code className="turn-error-code">{entry.errorCode}</code>
         ) : null}
       </div>
     );
   }
-  return <div className="system">{entry.content}</div>;
+  return <ToolResult entry={entry} />;
 });
-
-/** A background task the agent layer has finished. */
-function BackgroundTaskEntry({ notice }: { notice: BackgroundTaskNotice }): JSX.Element {
-  const meta = [
-    notice.kind,
-    notice.status,
-    ...(notice.exitCode === null ? [] : [`exit ${notice.exitCode}`]),
-  ].join(' · ');
-  return (
-    <div className="bg-task" data-testid="bg-task">
-      <span className="bg-task-badge" data-testid="bg-task-badge" title="Claude Code">
-        <ClaudeMark />
-      </span>
-      <span className="bg-task-title" data-testid="bg-task-title">
-        {notice.description}
-      </span>
-      <span className="bg-task-meta">{meta}</span>
-    </div>
-  );
-}
-
-/** A background task completion the surface received as a raw `<task-notification>` user turn. */
-function RawBackgroundTaskLine({ entry }: { entry: ChatEventEntry }): JSX.Element {
-  const content = entry.content ?? '';
-  return (
-    <ToolDisclosure
-      testid="bg-task-notice"
-      variant="trigger bg-task-line"
-      summary={taskNotificationSummary(content) ?? 'Background task'}
-      badge={
-        <span className="bg-task-badge" data-testid="bg-task-notice-badge" title="Claude Code">
-          <ClaudeMark />
-        </span>
-      }
-      detail={<code>{content}</code>}
-    />
-  );
-}
-
-/** Claude's burst mark, drawn so the badge needs no image asset. */
-function ClaudeMark(): JSX.Element {
-  return (
-    <svg viewBox="0 0 24 24" width="12" height="12" aria-label="Claude Code" role="img">
-      <g stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" transform="translate(12 12)">
-        {[0, 36, 72, 108, 144].map((deg) => (
-          <line key={deg} x1="0" y1="-8.5" x2="0" y2="8.5" transform={`rotate(${deg})`} />
-        ))}
-      </g>
-    </svg>
-  );
-}

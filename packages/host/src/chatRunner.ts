@@ -126,7 +126,7 @@ async function* refusedRun(refusal: {
  */
 
 export { OUT_OF_BAND_SEQ } from '@patch/wire';
-import { OUT_OF_BAND_SEQ, recoveryLabel } from '@patch/wire';
+import { OUT_OF_BAND_SEQ } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from './chatLog.js';
 import { readTrack } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
@@ -139,7 +139,6 @@ import {
   statedEndOf,
   type StopActor,
 } from './turnControl.js';
-import { RepeatFailureGuard } from './repeatFailureGuard.js';
 
 /**
  * Hard cap on events returned by a single `patch_history` page. A caller
@@ -185,8 +184,7 @@ export class Daemon implements ChatContext {
    * or the user changes it by hand — an acceptable edge case for a state that
    * is inherently transient within one turn's tool-call sequence.
    */
-  /** Turns the log shows open at start, until resume carries one on or closes it as interrupted. */
-  /** The one owner of a cut-off or owed turn (`owedTurn.ts`). */
+  /** The one owner of owed turns (`chat/recovery.ts`). */
   readonly recovery: RecoveryOwner = new RecoveryOwner({
     logger: {
       info: (...a: Parameters<Logger['info']>) => this.opts.logger.info(...a),
@@ -195,22 +193,10 @@ export class Daemon implements ChatContext {
     },
     send: (req) => this.pump.sendInput({ ...req, own: true }),
     persist: (chatId) => this.pump.persistPendingTurn(chatId),
-    emitState: (chatId) => this.emitState(chatId),
-    announce: (chatId, line) =>
-      this.chatEvents.notice(chatId, recoveryLabel(line), { recovery: line }),
-    drawnSeqOf: (chatId, localId) => this.chatLog.drawnSeqOf(chatId, localId),
-    setInterruptedFact: (chatId, interrupted) =>
-      this.opts.metaStore.update(chatId, (meta) => {
-        if (interrupted) return { ...meta, interrupted: true };
-        const { interrupted: _gone, ...rest } = meta;
-        return rest;
-      }),
     currentSessionId: (chatId) => this.chatState.get(chatId)?.sessionId,
     model: (chatId) => this.chatState.get(chatId)?.model,
     cannotContinue: (chatId, message) => this.refusals.fail(chatId, 'sdk_error', message),
-    isUnattendedChild: (chatId) => this.delegates.isUnattended(chatId),
     restartPending: (chatId) => this.startup.awaitingRecovery.has(chatId),
-    isDelegate: (chatId) => this.delegates.isDelegate(chatId),
   });
   readonly sessionProbe: SessionProbe;
   /** Where the provider keeps sessions shared across chats; absent means its own default. */
@@ -412,9 +398,6 @@ export class Daemon implements ChatContext {
   readonly files: ChatFiles;
   readonly docs: DocEditor;
 
-  /** Spots an agent re-running the same failing tool call (repeatFailureGuard.ts). */
-  readonly repeatFailures = new RepeatFailureGuard();
-
   /** Settings → Chats: which automatic AI jobs run at all (spec/02 § Automatic AI jobs). */
   autoJobs: AutoJobSettings = { ...DEFAULT_AUTO_JOBS };
 
@@ -492,11 +475,9 @@ export class Daemon implements ChatContext {
     });
     this.snooze.dispose();
     this.startup.stop();
-    this.delegates.dispose();
     this.running.dispose();
     this.strays.dispose();
     this.parks.dispose();
-    this.recovery.dispose();
     // NOT persisted away on shutdown: a parked turn is still owed, and
     // meta.json is exactly how the next host finds out about it.
     this.recovery.forgetParks();
@@ -542,18 +523,12 @@ export class Daemon implements ChatContext {
    */
   /**
    * Continue (`chat.continue_request`, spec/12 § Continue): the one way a
-   * cut-off turn carries on. An interrupted chat, or one whose last turn failed
-   * (the error row's Continue), gets one visible message; any other chat is left alone.
+   * failed turn carries on. A chat whose last turn failed (the error row's Continue)
+   * gets one visible message; any other chat is left alone.
    */
   async continueChat(chatId: string): Promise<boolean> {
-    if (
-      !this.recovery.isInterrupted(chatId) &&
-      this.chatState.get(chatId)?.activity !== 'errored'
-    ) {
-      this.opts.logger.info(
-        { chatId },
-        'continue: the chat is neither interrupted nor failed; ignored',
-      );
+    if (this.chatState.get(chatId)?.lastError == null) {
+      this.opts.logger.info({ chatId }, 'continue: the chat has not failed; ignored');
       return false;
     }
     return this.recovery.continue(chatId);
@@ -767,13 +742,11 @@ export class Daemon implements ChatContext {
       // running and be holding messages for it, and it releases them only on an
       // idle report — silence here left them queued for ever.
       await delegatesStopped;
-      if (this.parks.cancelRetryOnStop(chatId)) return;
       if (!this.pump.pumping.has(chatId) && this.chatState.get(chatId)?.activity === 'idle') {
         this.emitState(chatId);
       }
       return;
     }
-    this.repeatFailures.clear(chatId);
     const run = this.runs.get(chatId);
     if (run) await run.catch(() => undefined);
     await delegatesStopped;
@@ -1163,7 +1136,7 @@ export class Daemon implements ChatContext {
 
   emitState(chatId: string): void {
     if (!this.stopping) {
-      this.snooze.observe(chatId);
+      this.snooze.evaluate(chatId);
     }
     this.stateEvent.observe(chatId);
     const ev = this.stateEvent.build(chatId);

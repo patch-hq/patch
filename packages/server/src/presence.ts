@@ -114,7 +114,12 @@ function key(accountId: string, surfaceId: string): string {
 export class PresenceTracker {
   private readonly records = new Map<string, PresenceRecord>();
 
-  constructor(private readonly opts: { sendToPhoneAfter?: () => SendToPhoneAfter } = {}) {}
+  constructor(private opts: { sendToPhoneAfter?: () => SendToPhoneAfter } = {}) {}
+
+  /** The setting lives in the account settings, which are built after (and need) the surfaces this tracks. */
+  readSendToPhoneAfterFrom(read: () => SendToPhoneAfter): void {
+    this.opts = { ...this.opts, sendToPhoneAfter: read };
+  }
 
   private thresholdMs(scope: InputScope | undefined): number {
     const setting = this.opts.sendToPhoneAfter?.() ?? '1m';

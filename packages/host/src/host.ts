@@ -17,13 +17,15 @@ import { platform, arch } from 'node:os';
 import {
   CLAUDE_BACKEND_ID,
   type HostTtsVoices,
+  type HostUpdateStatus,
   type HostUpdateStuck,
+  type SandboxState,
+  type UserEnvState,
   type TtsBackendId,
   type Open,
 } from '@patch/wire';
 import type {
   AutoJobSettings,
-  AutoJobUsageRow,
   AwsProfileInfo,
   HostInfoEvent,
   HostBackend,
@@ -60,6 +62,12 @@ export interface HostDescriptionInput {
   updateWaitingForCalls?: boolean | undefined;
   /** The update has been held or failing long enough to tell the user. */
   updateStuck?: HostUpdateStuck | undefined;
+  /** The update record's projection. */
+  update?: HostUpdateStatus | undefined;
+  /** The PATH chats run with. */
+  userEnv?: UserEnvState | undefined;
+  /** Whether the agent sandbox works. */
+  sandbox?: SandboxState | undefined;
   permissionModeDefault: SdkPermissionMode;
   permissionOverrides: number;
   /**
@@ -71,8 +79,6 @@ export interface HostDescriptionInput {
   runsManager: boolean;
   /** This host hands a script fire its trigger event (`PATCH_PAYLOAD_FILE`). */
   scriptPayload?: boolean | undefined;
-  /** Runs an ACP agent's own sign-in (`acp.login_request`). */
-  acpLogin?: boolean | undefined;
   managerFinished?: boolean | undefined;
   managerClear?: boolean | undefined;
   /**
@@ -120,7 +126,6 @@ export interface HostDescriptionInput {
    */
   chatNameInterval?: number | undefined;
   autoJobs: AutoJobSettings;
-  autoJobUsage: AutoJobUsageRow[];
   /** Whether this host auto-resumes turns blocked by a rate limit. */
   autoResumeRateLimit?: boolean | undefined;
   /**
@@ -188,12 +193,14 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.updateRefused ? { updateRefused: input.updateRefused } : {}),
     ...(input.updateWaitingForCalls ? { updateWaitingForCalls: true } : {}),
     ...(input.updateStuck ? { updateStuck: input.updateStuck } : {}),
+    ...(input.update ? { update: input.update } : {}),
+    ...(input.userEnv ? { userEnv: input.userEnv } : {}),
+    ...(input.sandbox ? { sandbox: input.sandbox } : {}),
     permissionModeDefault: input.permissionModeDefault,
     permissionOverrides: input.permissionOverrides,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
     runsManager: input.runsManager,
     ...(input.scriptPayload !== undefined ? { scriptPayload: input.scriptPayload } : {}),
-    ...(input.acpLogin !== undefined ? { acpLogin: input.acpLogin } : {}),
     ...(input.managerFinished !== undefined ? { managerFinished: input.managerFinished } : {}),
     ...(input.managerClear !== undefined ? { managerClear: input.managerClear } : {}),
     ...(input.audioRelayHost !== undefined ? { audioRelayHost: input.audioRelayHost } : {}),
@@ -238,7 +245,6 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.voiceLimits !== undefined ? { voiceLimits: input.voiceLimits } : {}),
     ...(input.chatNameInterval !== undefined ? { chatNameInterval: input.chatNameInterval } : {}),
     autoJobs: input.autoJobs,
-    autoJobUsage: input.autoJobUsage,
     ...(input.autoResumeRateLimit !== undefined
       ? { autoResumeRateLimit: input.autoResumeRateLimit }
       : {}),

@@ -381,6 +381,14 @@ contextBridge.exposeInMainWorld('patch', {
     restart(): Promise<void> {
       return ipcRenderer.invoke('patch:local-host:restart');
     },
+    responding(): Promise<boolean> {
+      return ipcRenderer.invoke('patch:host-responding:get') as Promise<boolean>;
+    },
+    onRespondingChange(cb: (responding: boolean) => void): () => void {
+      const handler = (_: unknown, responding: boolean): void => cb(responding);
+      ipcRenderer.on('patch:host-responding:changed', handler);
+      return () => ipcRenderer.removeListener('patch:host-responding:changed', handler);
+    },
     defaultName(): Promise<string> {
       return ipcRenderer.invoke('patch:local-host:default-name') as Promise<string>;
     },

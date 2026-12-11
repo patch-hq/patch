@@ -8,6 +8,7 @@ import { EmptyChatArt } from '../EmptyChatArt';
 import { HandoffSignInCard } from './timeline/HandoffSignInCard';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { SnoozeDivider } from '../SnoozeDivider';
+import { SystemLines } from './timeline/SystemLine';
 import { TimelineItem } from './timeline/TimelineItem';
 import type { TimelineRow } from '../../lib/transcriptRows';
 import { ToolGroupItem } from './timeline/ToolGroupItem';
@@ -119,6 +120,8 @@ export function Transcript({
       const cell =
         item.kind === 'toolRun' ? (
           <ToolGroupItem calls={item.calls} chatId={chatId} />
+        ) : item.kind === 'lines' ? (
+          <SystemLines entries={item.entries} chatId={chatId} />
         ) : item.kind === 'entry' ? (
           <TimelineItem
             entry={item.entry}

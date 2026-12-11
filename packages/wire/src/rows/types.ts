@@ -27,14 +27,18 @@ interface RowBase {
   attempt?: number;
 }
 
-/** Any single entry that is not a tool call: a message, a notice, a permission card, an artifact. */
+/** Any single entry that is neither a tool call nor a line: a message, a permission card, an artifact. */
 export interface EntryRow<E extends Entry = Entry> extends RowBase {
   kind: 'entry';
   entry: E;
   /** Where the voice hand-off this message is stands. */
   handoff?: VoiceHandoffView;
-  /** Consecutive "host was offline" lines for one host, drawn as one: `entry` is the last. */
-  span?: { first: E; last: E };
+}
+
+/** A run of consecutive transcript lines, drawn as one group. */
+export interface LinesRow<E extends Entry = Entry> extends RowBase {
+  kind: 'lines';
+  entries: readonly E[];
 }
 
 /** One call with its result: a lone call, or a call that owns its row (a file card, a plan). */
@@ -75,6 +79,7 @@ export interface TurnEndRow extends RowBase {
 
 export type Row<E extends Entry = Entry> =
   | EntryRow<E>
+  | LinesRow<E>
   | ToolRow<E>
   | ToolRunRow<E>
   | SentToRow<E>
@@ -86,8 +91,6 @@ export interface ChatFacts {
   /** `lastUpdated` of the newest `chat.state` applied: an older one is a replay, not news. */
   lastUpdated: number;
   chatStatus?: ChatStatusInfo | undefined;
-  /** The host is re-running a turn it had marked failed. */
-  turnRetrying?: boolean | undefined;
   snoozeRecords?: readonly SnoozeRecord[] | undefined;
   /** The track the main transcript draws; a side branch's own question is not in it. */
   activeBranchId?: string | undefined;

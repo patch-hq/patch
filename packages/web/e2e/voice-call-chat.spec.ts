@@ -173,7 +173,7 @@ test.describe('a call is the chat, spoken', () => {
       seq: 9006,
       createdAt: Date.now(),
     });
-    const summary = page.getByTestId('call-summary');
+    const summary = page.locator('[data-line-type="call"]');
     await expect(summary).toHaveText('Call 0:52 · Gemini Flash · $0.017');
   });
 

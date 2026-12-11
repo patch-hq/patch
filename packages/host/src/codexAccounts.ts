@@ -30,6 +30,8 @@ export const CODEX_LOGIN_DEADLINE_MS = 16 * 60_000;
 interface EligibleAccount {
   id: string;
   connected: boolean;
+  /** Out of the order when false (spec/10 § Choosing an account). */
+  auto?: boolean;
   kind?: string;
   blockedUntil?: number | null;
   /** When a turn's refusal set `blockedUntil`; a usage reading's own block has none. */
@@ -622,6 +624,7 @@ export class CodexAccounts {
         adopted: false,
         store: 'file',
         kind: s.kind,
+        ...(s.auto !== undefined ? { auto: s.auto } : {}),
         ...(s.email ? { email: s.email } : {}),
         ...(s.identity ? { identity: s.identity } : {}),
         // A disconnected account stays listed and resolves nothing.
@@ -754,7 +757,7 @@ export class CodexAccounts {
       throw new Error(
         candidates.some((a) => a.connected && a.kind === 'chatgpt')
           ? 'ChatGPT usage limit exceeded. Refresh usage or wait for the account reset.'
-          : 'Your ChatGPT sign-in has expired or is missing. Sign in again in Settings > Usage.',
+          : 'Your ChatGPT sign-in has expired or is missing. Sign in again in Settings > Providers.',
       );
     return { accountId: account.id, client: await this.client(account) };
   }

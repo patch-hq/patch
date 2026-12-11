@@ -250,6 +250,10 @@ const BANNERS: {
         p.noteWsOpen('ws://harness');
         p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
         p.setConnection('reconnecting');
+        // The banner shows once a dial has failed.
+        (
+          window as unknown as { __presenceStore: { setState: (s: unknown) => void } }
+        ).__presenceStore.setState({ failedAttempts: 1 });
       }),
   },
   {
@@ -342,6 +346,10 @@ test('the top row does not move when a banner appears or goes', async ({ page })
     p.noteWsOpen('ws://harness');
     p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
     p.setConnection('reconnecting');
+    // The banner shows once a dial has failed.
+    (
+      window as unknown as { __presenceStore: { setState: (s: unknown) => void } }
+    ).__presenceStore.setState({ failedAttempts: 1 });
   });
   await expect(page.getByTestId('offline-banner')).toBeVisible();
   const during = (await page.getByTestId('sidebar-collapse').boundingBox())!;

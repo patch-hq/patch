@@ -53,7 +53,7 @@ test.describe('⋯ menu rows line up and the whole Snooze row is a button', () =
     const box = (await page.getByTestId('head-menu-snooze').boundingBox())!;
     await page.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
     await expect(page.getByTestId('snooze-sheet')).toBeVisible();
-    await expect(page.locator('.snooze-preset').first()).toBeVisible();
+    await expect(page.locator('.snooze-row').first()).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('snooze-sheet')).toHaveCount(0);
   });

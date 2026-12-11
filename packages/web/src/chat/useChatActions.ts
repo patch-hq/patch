@@ -3,9 +3,7 @@ import { CONTINUE_TEXT, errorCopy, queueRefusedCopy } from '@patch/wire';
 import type { PatchWs } from '../api/ws.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
-import { resnoozeTarget } from '../lib/resnoozeAfterAnswer.js';
 import { sendMessage } from '../lib/sendQueue.js';
-import { applySnooze } from '../lib/snoozeApply.js';
 import { isLocalIdSettled, useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -121,26 +119,6 @@ export function useChatActions(
     [handlePermission],
   );
 
-  // Answer, then snooze again for as long as the snooze that woke the chat.
-  const handleQuestionAnswerAndSnooze = useCallback(
-    (requestId: string, answers: Record<string, string>): void => {
-      const current = useChatStore.getState().chats[chatId];
-      const until = resnoozeTarget(current, Date.now());
-      if (!current || until === null) {
-        pushError(errorCopy.failed('snooze'), { detail: 'no snooze to repeat' });
-        return;
-      }
-      handlePermission(requestId, true, answers);
-      applySnooze({
-        targets: [current],
-        until,
-        name: current.name ?? 'Chat',
-        isProject: false,
-      });
-    },
-    [chatId, handlePermission, pushError],
-  );
-
   const handleQuestionCancel = useCallback(
     (requestId: string): void => {
       handlePermission(requestId, false);
@@ -252,21 +230,11 @@ export function useChatActions(
     sendMessage(chatId, CONTINUE_TEXT, [], { send: (e) => ws.send(e) });
   }, [ws, chatId, pushError]);
 
-  // Continue on an interrupted chat is its own request: the host decides how the turn carries on.
-  const handleContinueInterrupted = useCallback((): void => {
-    if (!ws) {
-      pushError(errorCopy.title('notConnected'));
-      return;
-    }
-    ws.send({ type: 'chat.continue_request', chatId });
-  }, [ws, chatId, pushError]);
-
   return {
     handlePermission,
     handleApproveAllPending,
     pendingApprovalCount,
     handleQuestionAnswer,
-    handleQuestionAnswerAndSnooze,
     handleQuestionCancel,
     handleQuestionActivity,
     handleUnqueue,
@@ -278,6 +246,5 @@ export function useChatActions(
     handleEditQueued,
     handleRetryDelivery,
     handleContinueTurn,
-    handleContinueInterrupted,
   };
 }

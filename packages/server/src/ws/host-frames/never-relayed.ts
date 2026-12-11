@@ -1,0 +1,42 @@
+import type { WireEvent } from '@patch/wire';
+
+/**
+ * Frames a host sends that no surface is ever shown: they are answered to the
+ * one caller that asked (over REST or a server-side bridge), carry credentials
+ * or whole files that must not fan out, or are the record's and the status's
+ * own bookkeeping.
+ */
+export const NEVER_RELAYED: ReadonlySet<WireEvent['type']> = new Set([
+  'patch.artifact.publish_request',
+  'patch.artifact.publish_response',
+  'patch.pad.request',
+  'patch.pad.response',
+  'patch.accounts.request',
+  'patch.accounts.response',
+  'patch.api.request',
+  'patch.api.response',
+  'patch.events.subscribe',
+  'patch.events.unsubscribe',
+  'patch.events.event',
+  'patch.host_files.response',
+  'patch.mcp_app.response',
+  'patch.link_summary.response',
+  'patch.chat_move.response',
+  'patch.folders_check.response',
+  'patch.chat_adopt.response',
+  'patch.aws_profile_check.response',
+  'host.account_spend',
+  'patch.queue_pull.request',
+  'host.record_import',
+  'chat.turn_started',
+  'chat.turn_ended',
+  // Their credential values stay server-side; surfaces learn the outcome from `settings.changed`.
+  'settings.applied',
+  'settings.secret_update',
+  'settings.adopt.response',
+  'settings.account_signed_in',
+  'web_bot_auth.sign_request',
+  'web_bot_auth.sign_response',
+  // Consumed by the host-health tracker, which explains a host going offline.
+  'host.health',
+]);

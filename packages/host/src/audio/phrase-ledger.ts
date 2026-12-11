@@ -12,7 +12,6 @@
 
 import type { Logger } from 'pino';
 import type { AudioEvent } from '@patch/wire/audio';
-import { isStockHallucination } from './partial-filter.js';
 import type { WhisperBackend } from './whisper.js';
 
 const SAMPLE_RATE = 16000;
@@ -103,7 +102,7 @@ export class PhraseLedger {
       .transcribe(pcm, { priority: 'final' })
       .then((text) => {
         const t = text.trim();
-        if (this.deps.isDead() || t.length === 0 || isStockHallucination(t)) return;
+        if (this.deps.isDead() || t.length === 0) return;
         phrase.tidied = t;
         this.deps.onChange();
       })

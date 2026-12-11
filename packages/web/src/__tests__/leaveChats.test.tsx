@@ -198,10 +198,19 @@ describe('putting the open chat away moves on', () => {
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-confirm'));
     expect(open()).toEqual(['r1', 'r3']);
     expect(focusedChatId(store())).toBe('r3');
     expect(useChatStore.getState().chats['r2']?.snoozedUntil).not.toBeNull();
+  });
+
+  it('snoozing the only chat leaves you on a new chat', () => {
+    useChatStore.getState().hydrate([row({ chatId: 'r1' })]);
+    store().load(layout(group('g1', [chat('r1')]), 'g1'));
+    mount(<ChatBar row={row({ chatId: 'r1' })} />);
+    fireEvent.click(screen.getByTestId('action-more'));
+    fireEvent.click(screen.getByTestId('head-menu-snooze'));
+    fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
+    expect(open()).toEqual(['newChat']);
   });
 
   describe('archived from another surface', () => {

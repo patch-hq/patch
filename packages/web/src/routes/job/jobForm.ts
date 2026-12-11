@@ -1,5 +1,12 @@
 import type { Dispatch, SetStateAction } from 'react';
-import type { Job, JobCreateBody, JobTrigger, JobAction, WebhookScheme } from '@patch/wire/jobs';
+import type {
+  Job,
+  JobCreateBody,
+  JobTrigger,
+  JobAction,
+  Queueing,
+  WebhookScheme,
+} from '@patch/wire/jobs';
 import type { PermissionMode } from '@patch/wire';
 import { parseRecurrenceFields } from '@patch/wire';
 import {
@@ -176,6 +183,23 @@ export interface FormState {
   concurrency: string;
   /** True when the loaded job had a limit, so emptying the field must save `null` to remove it. */
   loadedConcurrency: boolean;
+  /** How fires relate to one another (spec/08 § Queueing). `queue` with no key is the legacy `concurrency` field. */
+  queueMode: 'parallel' | 'queue' | 'append';
+  /** `queue` only — per-subject key template. Empty means one job-wide queue. */
+  queueKey: string;
+  /** True when the loaded job stored a `queueing` block, so leaving it must save `null`. */
+  loadedQueueing: boolean;
+  /** `append` only — minutes. Empty means no such reset. */
+  appendIdleMinutes: string;
+  appendResetAfterMinutes: string;
+  appendResetAfterMessages: string;
+  appendFollowActivity: boolean;
+  /** Retire the job after its first successful fire (spec/08 § One-off jobs). */
+  oneOff: boolean;
+  loadedOneOff: boolean;
+  /** Cron only — ask the host to wake before each fire (spec/08 § Wake host). */
+  wakeHost: boolean;
+  loadedWakeHost: boolean;
   /** Minutes a fire may hold its slot before it is stopped. Empty string means the server default. */
   timeoutMinutes: string;
   /** True when the loaded job had a timeout, so emptying the field must save `null` to restore the default. */
@@ -257,6 +281,17 @@ export const BASE_FORM: FormState = {
   loadedConcurrency: false,
   timeoutMinutes: '',
   loadedTimeoutMinutes: false,
+  queueMode: 'parallel',
+  queueKey: '',
+  loadedQueueing: false,
+  appendIdleMinutes: '',
+  appendResetAfterMinutes: '',
+  appendResetAfterMessages: '',
+  appendFollowActivity: false,
+  oneOff: false,
+  loadedOneOff: false,
+  wakeHost: false,
+  loadedWakeHost: false,
   gateHostId: '',
   gateFolder: '',
   gateCommand: '',
@@ -348,6 +383,32 @@ export function jobToForm(job: Job): FormState {
   if (job.concurrency !== undefined) {
     f.concurrency = String(job.concurrency);
     f.loadedConcurrency = true;
+    f.queueMode = 'queue';
+  }
+  if (job.queueing !== undefined) {
+    f.loadedQueueing = true;
+    f.queueMode = job.queueing.mode;
+    if (job.queueing.mode === 'queue') {
+      f.concurrency =
+        job.queueing.concurrency === undefined ? '' : String(job.queueing.concurrency);
+      f.queueKey = job.queueing.key ?? '';
+    } else if (job.queueing.mode === 'append') {
+      const q = job.queueing;
+      f.appendIdleMinutes = q.idleTimeoutMs === undefined ? '' : String(q.idleTimeoutMs / 60_000);
+      f.appendResetAfterMinutes =
+        q.resetAfterMs === undefined ? '' : String(q.resetAfterMs / 60_000);
+      f.appendResetAfterMessages =
+        q.resetAfterMessages === undefined ? '' : String(q.resetAfterMessages);
+      f.appendFollowActivity = q.followActivity === true;
+    }
+  }
+  if (job.oneOff !== undefined) {
+    f.oneOff = job.oneOff;
+    f.loadedOneOff = true;
+  }
+  if (job.wakeHost !== undefined) {
+    f.wakeHost = job.wakeHost;
+    f.loadedWakeHost = true;
   }
   if (job.timeoutMinutes !== undefined) {
     f.timeoutMinutes = String(job.timeoutMinutes);
@@ -405,10 +466,11 @@ export function jobToForm(job: Job): FormState {
 
 export function formToBody(form: FormState): Omit<
   JobCreateBody,
-  'concurrency' | 'timeoutMinutes'
+  'concurrency' | 'timeoutMinutes' | 'queueing'
 > & {
   concurrency?: number | null;
   timeoutMinutes?: number | null;
+  queueing?: Queueing | null;
 } {
   let trigger: JobTrigger;
   switch (form.triggerType) {
@@ -566,13 +628,11 @@ export function formToBody(form: FormState): Omit<
         : null,
     // Unticked is `null`, not omitted: a PATCH that omits the field leaves the
     // stored window alone (spec/08 § Run window).
-    // Empty is no limit. A job that HAD one saves `null` to remove it (an omitted
-    // key on PATCH leaves the stored limit alone); a new job just omits it.
-    ...(form.concurrency.trim() !== ''
-      ? { concurrency: Number(form.concurrency) }
-      : form.loadedConcurrency
-        ? { concurrency: null }
-        : {}),
+    // Queueing (spec/08 § Queueing). `concurrency` and `queueing` are two spellings of
+    // one limit and a body carrying both is refused, so whichever is not in use is
+    // cleared with `null` when the loaded job had it (an omitted key on PATCH leaves
+    // the stored value alone). A keyless queue keeps the legacy `concurrency` spelling.
+    ...queueingBody(form),
     ...(form.timeoutMinutes.trim() !== ''
       ? { timeoutMinutes: Number(form.timeoutMinutes) }
       : form.loadedTimeoutMinutes
@@ -586,7 +646,53 @@ export function formToBody(form: FormState): Omit<
           ...(form.windowDays.length > 0 ? { days: [...form.windowDays].sort() } : {}),
         }
       : null,
+    // Written only when ticked, or when the loaded job had it (so unticking saves
+    // `false`); an untouched job serialises exactly as before the field was editable.
+    ...(form.oneOff || form.loadedOneOff ? { oneOff: form.oneOff } : {}),
+    ...(form.triggerType === 'cron' && (form.wakeHost || form.loadedWakeHost)
+      ? { wakeHost: form.wakeHost }
+      : {}),
     action,
+  };
+}
+
+function minutesToMs(minutes: string): number | undefined {
+  return minutes.trim() === '' ? undefined : Math.round(Number(minutes) * 60_000);
+}
+
+function queueingBody(form: FormState): {
+  concurrency?: number | null;
+  queueing?: Queueing | null;
+} {
+  const clearConcurrency = form.loadedConcurrency ? { concurrency: null } : {};
+  const clearQueueing = form.loadedQueueing ? { queueing: null } : {};
+  if (form.queueMode === 'parallel') return { ...clearConcurrency, ...clearQueueing };
+  if (form.queueMode === 'queue') {
+    const limit = form.concurrency.trim() === '' ? undefined : Number(form.concurrency);
+    if (form.queueKey.trim() === '') {
+      return { concurrency: limit ?? 1, ...clearQueueing };
+    }
+    return {
+      queueing: {
+        mode: 'queue',
+        ...(limit !== undefined ? { concurrency: limit } : {}),
+        key: form.queueKey,
+      },
+      ...clearConcurrency,
+    };
+  }
+  const idle = minutesToMs(form.appendIdleMinutes);
+  const reset = minutesToMs(form.appendResetAfterMinutes);
+  const messages = form.appendResetAfterMessages.trim();
+  return {
+    queueing: {
+      mode: 'append',
+      ...(idle !== undefined ? { idleTimeoutMs: idle } : {}),
+      ...(reset !== undefined ? { resetAfterMs: reset } : {}),
+      ...(messages !== '' ? { resetAfterMessages: Number(messages) } : {}),
+      ...(form.appendFollowActivity ? { followActivity: true } : {}),
+    },
+    ...clearConcurrency,
   };
 }
 

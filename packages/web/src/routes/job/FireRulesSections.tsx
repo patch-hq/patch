@@ -142,26 +142,120 @@ export function LimitsSections({
     <>
       <section className="form-group" data-testid="group-concurrency">
         <h2 className="form-group-title">
-          Concurrency <span className="form-group-opt">· optional</span>
+          Queueing <span className="form-group-opt">· optional</span>
         </h2>
         <label>
-          Max fires running at once
-          <input
-            type="number"
-            min={1}
-            step={1}
-            value={form.concurrency}
+          When fires overlap
+          <select
+            value={form.queueMode}
             onChange={(e) => {
-              const next = e.target.value;
-              setForm((f) => ({ ...f, concurrency: next }));
+              const next = e.target.value as SectionProps['form']['queueMode'];
+              setForm((f) => ({ ...f, queueMode: next }));
             }}
-            placeholder="No limit"
-            data-testid="job-concurrency"
-          />
-          <p className="field-hint">
-            Further fires queue until a slot frees. Empty means no limit.
-          </p>
+            data-testid="job-queue-mode"
+          >
+            <option value="parallel">Run every fire at once</option>
+            <option value="queue">Queue — limit how many run at once</option>
+            <option value="append">Append — deliver every fire into one chat</option>
+          </select>
         </label>
+        {form.queueMode === 'queue' ? (
+          <>
+            <label>
+              Max fires running at once
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={form.concurrency}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setForm((f) => ({ ...f, concurrency: next }));
+                }}
+                placeholder="1"
+                data-testid="job-concurrency"
+              />
+              <p className="field-hint">Further fires wait until a slot frees. Empty means 1.</p>
+            </label>
+            <label>
+              Queue per subject
+              <input
+                value={form.queueKey}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setForm((f) => ({ ...f, queueKey: next }));
+                }}
+                placeholder="{{payload.event_data.id}}"
+                data-testid="job-queue-key"
+              />
+              <p className="field-hint">
+                Optional. With a key the limit applies to each subject separately: two subjects run
+                side by side, two fires for one subject run in turn.
+              </p>
+            </label>
+          </>
+        ) : null}
+        {form.queueMode === 'append' ? (
+          <>
+            <p className="field-hint">
+              Needs the “continue” action. A new chat starts when any limit below is reached; with
+              none, the chat is never reset.
+            </p>
+            <label>
+              Start a new chat after idle for (minutes)
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={form.appendIdleMinutes}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setForm((f) => ({ ...f, appendIdleMinutes: next }));
+                }}
+                data-testid="job-append-idle"
+              />
+            </label>
+            <label>
+              Start a new chat once it is this old (minutes)
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={form.appendResetAfterMinutes}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setForm((f) => ({ ...f, appendResetAfterMinutes: next }));
+                }}
+                data-testid="job-append-reset-after"
+              />
+            </label>
+            <label>
+              Start a new chat after this many fires
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={form.appendResetAfterMessages}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setForm((f) => ({ ...f, appendResetAfterMessages: next }));
+                }}
+                data-testid="job-append-messages"
+              />
+            </label>
+            <Toggle
+              checked={form.appendFollowActivity}
+              onChange={(on) => setForm((f) => ({ ...f, appendFollowActivity: on }))}
+              label="Follow the chat: append while it is working, start a new one once it has finished"
+              testid="job-append-follow-activity"
+            />
+            {form.actionType !== 'continue' ? (
+              <p className="error" data-testid="job-append-needs-continue">
+                Append only works with the “continue” action.
+              </p>
+            ) : null}
+          </>
+        ) : null}
       </section>
 
       <section className="form-group" data-testid="group-timeout">
@@ -184,6 +278,26 @@ export function LimitsSections({
           />
           <p className="field-hint">Empty means 240 (4 hours).</p>
         </label>
+      </section>
+
+      <section className="form-group" data-testid="group-lifecycle">
+        <h2 className="form-group-title">
+          Lifecycle <span className="form-group-opt">· optional</span>
+        </h2>
+        <Toggle
+          checked={form.oneOff}
+          onChange={(on) => setForm((f) => ({ ...f, oneOff: on }))}
+          label="One-off: disable the job after its first successful fire"
+          testid="job-one-off"
+        />
+        {form.triggerType === 'cron' ? (
+          <Toggle
+            checked={form.wakeHost}
+            onChange={(on) => setForm((f) => ({ ...f, wakeHost: on }))}
+            label="Wake the host a minute before each fire (macOS on power only)"
+            testid="job-wake-host"
+          />
+        ) : null}
       </section>
 
       <section className="form-group" data-testid="group-window">

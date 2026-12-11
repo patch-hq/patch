@@ -203,11 +203,12 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });
         },
-        detectTurns: prefs.dictationTurnDetection,
         turnComplete: directCallTurnComplete(prefs),
         onTiming: logTiming,
         vadThreshold: speech.threshold,
         minSpeechMs: speech.minSpeechMs,
+        interruptMinSpeechMs: speech.interruptMinSpeechMs,
+        turnEndQuietMs: speech.turnEndQuietMs,
       },
       // The agent-working sound follows this status (voiceController's call-sound loops).
       (status) => useVoiceStore.getState().setDirectStatus(status),

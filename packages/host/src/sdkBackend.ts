@@ -8,6 +8,7 @@
 
 import { spawnClaudeInGroup } from './claudeSpawn.js';
 import { DurableTurn, type DurableTurnRequest } from './durableTurn.js';
+import { TurnStoppedError } from './turnStopped.js';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -217,13 +218,6 @@ export interface SdkRunOptions {
    * counted (spec/10 § Spending caps).
    */
   onResultCost?: ((costUsd: number) => void) | undefined;
-  /**
-   * Told the tokens (and the cost, when it carries one) of a `result`, for
-   * counting what the host's own AI jobs use (autoJobUsage.ts). Unlike
-   * `onResultCost` these are the result's own figures, which for a one-shot
-   * query is the whole run.
-   */
-  onResultUsage?: ((usage: ResultUsage) => void) | undefined;
   /**
    * The most this run may spend, in US dollars: Claude Code stops the query
    * when it is exceeded (`error_max_budget_usd`). Set on every Bedrock run, so
@@ -1072,8 +1066,6 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
         // A scripted result carrying the SDK's `total_cost_usd` reports it as the real loops do.
         const cost = resultCostUsd(ev.raw);
         if (cost !== undefined) runOpts.onResultCost?.(cost);
-        const used = resultUsage(ev.raw);
-        if (used !== undefined) runOpts.onResultUsage?.(used);
         // Stamp the (stable) sessionId onto the result so the host captures
         // it and resumes into the SAME transcript next turn.
         const nativeId = entryIds.get(ev);
@@ -1320,33 +1312,6 @@ export function sdkCredential(auth: {
   return auth.bedrock !== undefined
     ? { oauthAccessToken: '', bedrock: auth.bedrock }
     : { oauthAccessToken: auth.accessToken };
-}
-
-/** What one Claude Code `result` says the run used. */
-export interface ResultUsage {
-  /** Fresh and cached input plus output tokens. */
-  tokens: number;
-  costUsd?: number;
-}
-
-/** The tokens (and `total_cost_usd`) on a Claude Code `result` message, when it carries them. */
-export function resultUsage(msg: unknown): ResultUsage | undefined {
-  if (typeof msg !== 'object' || msg === null) return undefined;
-  const m = msg as Record<string, unknown>;
-  if (m['type'] !== 'result') return undefined;
-  const u = m['usage'];
-  if (typeof u !== 'object' || u === null) return undefined;
-  const n = (k: string): number => {
-    const v = (u as Record<string, unknown>)[k];
-    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
-  };
-  const tokens =
-    n('input_tokens') +
-    n('cache_creation_input_tokens') +
-    n('cache_read_input_tokens') +
-    n('output_tokens');
-  const costUsd = resultCostUsd(msg);
-  return { tokens, ...(costUsd !== undefined ? { costUsd } : {}) };
 }
 
 /** `total_cost_usd` on a Claude Code `result` message, when it carries one. */
@@ -1960,9 +1925,7 @@ function permissionModeMismatch(
 /**
  * Turns a mismatch `permissionModeMismatch` found into either an envelope
  * noting the plan-mode exception, or a thrown `PermissionModeDowngradedError`
- * for every other target (spec/02 § Permission mode). Shared by `oneShotRun`
- * and `persistentRun` so the two paths can't drift on which target is the
- * exception.
+ * for every other target (spec/02 § Permission mode).
  */
 function permissionModeMismatchEnvelope(
   requested: string,
@@ -2480,8 +2443,6 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       if (plan.skip === -1) continue;
       // Counted before an error result throws: a failed run still cost what it cost.
       if (cost !== undefined) opts.onResultCost?.(cost);
-      const used = resultUsage(msg);
-      if (used !== undefined) opts.onResultUsage?.(used);
       // A process that listed its skills before one was added would answer
       // "unknown command" for it; reload now, before the prompt is handled.
       if (skillsMissingFromInit(msg, opts.cwd).length > 0) await q.reloadPlugins();
@@ -2506,28 +2467,17 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
     // The previous host handled the `result` before it went down, so the skip
     // above swallowed it. The turn did finish; the consumer must still hear so.
     if (skippedResult !== undefined) yield skippedResult;
-    // A stream that closes without Claude's `result` was cut (the process was
-    // killed, the connection dropped), not finished. Said out loud so the turn
-    // is retried or reported, never settled as complete with no reason.
+    // Claude's own record of the end is a `result`, or a main-thread reply that
+    // stated end_turn before the process exited cleanly. With neither, the
+    // process ended without saying how the turn went.
     if (!sawResult && !opts.abortController.signal.aborted) {
-      const exit =
-        durable?.describeCut() ??
-        (claudeExit
-          ? `claude exited code=${claudeExit.code} signal=${claudeExit.signal}`
-          : undefined);
-      // The model had already ended its turn: every word of the answer is in,
-      // and only Claude Code's closing `result` went missing. Retrying would
-      // run the same input again (a watch alert handled twice, a message sent
-      // twice), so the turn settles as done and the loss is logged instead.
-      if (lastStopReason === 'end_turn') {
-        durable?.warn(
-          { exit },
-          'claude exited after the reply ended (end_turn) without its result; settling the turn as complete',
-        );
+      const exit = durable?.endedWithoutResult() ?? claudeExit;
+      const diedBadly = exit !== undefined && (exit.code !== 0 || exit.signal !== null);
+      if (lastStopReason === 'end_turn' && !diedBadly) {
         yield { type: 'result', sessionId };
         return;
       }
-      throw new Error(cutTurnMessage(lastStopReason, exit));
+      throw new TurnStoppedError();
     }
   } finally {
     durable?.release();
@@ -2562,20 +2512,6 @@ export function noteStopReason(msg: unknown, previous: string | undefined): stri
   if (typeof m.parent_tool_use_id === 'string') return previous;
   const reason = m.message?.stop_reason;
   return typeof reason === 'string' ? reason : previous;
-}
-
-/**
- * Said when the stream closes with no `result`. Keeps the sentence the error
- * classifier matches, and adds whether the last reply had finished so the
- * reader can tell "died mid-answer" from "answered, then the process went".
- */
-export function cutTurnMessage(lastStopReason: string | undefined, exit?: string): string {
-  const base =
-    'The Claude Code process ended mid-turn without finishing (no result message). The stream was cut, not completed.';
-  const how = exit !== undefined ? ` (${exit})` : '';
-  return lastStopReason === 'end_turn'
-    ? `${base} The last reply had finished (stop reason end_turn), so the text above is likely complete; only the closing result was lost.${how}`
-    : `${base} The last reply had not finished, so the text above may be incomplete.${how}`;
 }
 
 /** How a Claude process ended: its exit code, or the signal that killed it. */
@@ -2679,129 +2615,6 @@ async function returnFromPlanMode(
   if (exited) await q.setPermissionMode(requestedMode);
 }
 
-// ---- Persistent streaming-input sessions (PATCH_PERSISTENT_SESSIONS=1) -------
-// One warm Claude Code process per chat, kept open across turns so the ~1.8s
-// process spawn is paid ONCE, not every utterance. Barge-in / stop interrupts
-// the current turn via `query.interrupt()` WITHOUT killing the process. An idle
-// session self-closes after PERSIST_IDLE_MS to free the process. Opt-in + the
-// one-shot path remains the safe fallback (a broken session is dropped + the
-// next turn re-opens fresh).
-interface PersistSession {
-  query: Query;
-  push: (prompt: string, uuid?: string) => void;
-  end: () => void;
-  cwd: string;
-  /** Which account (and Bedrock profile) the process was started on: `persistCredentialKey`. */
-  credentialKey: string;
-  /** Turns this process's running `total_cost_usd` into each result's own cost. */
-  costDelta: (msg: unknown) => number | undefined;
-  idle?: ReturnType<typeof setTimeout> | undefined;
-}
-
-/**
- * The account a warm process runs on. Its environment is fixed when it starts,
- * so a turn on another account (or another Bedrock profile, region or prefix,
- * or another endpoint) needs a process of its own: reusing it would spend the
- * old account and charge the new one.
- */
-export function persistCredentialKey(opts: SdkRunOptions): string {
-  return JSON.stringify({
-    accountId: opts.accountId ?? null,
-    bedrock:
-      opts.bedrock === undefined
-        ? null
-        : {
-            accountId: opts.bedrock.accountId,
-            awsProfile: opts.bedrock.awsProfile,
-            awsRegion: opts.bedrock.awsRegion,
-            regionPrefix: opts.bedrock.regionPrefix,
-          },
-    endpoint: opts.modelEndpoint?.baseUrl ?? null,
-  });
-}
-const PERSIST_IDLE_MS = 120_000;
-const persistSessions = new Map<string, PersistSession>();
-
-function openPersistSession(opts: SdkRunOptions, query: SdkModule['query']): PersistSession {
-  const { env, mcpServers } = buildSdkEnv(opts);
-  // Before anything starts: a settings file that would override the account refuses the run.
-  const settings = sdkFlagSettings(opts);
-  const sup = mcpServers === undefined ? undefined : new McpSupervisor({});
-  const inbox: SDKUserMessage[] = [];
-  let notify: (() => void) | null = null;
-  let ended = false;
-  const push = (prompt: string, uuid?: string): void => {
-    inbox.push({
-      type: 'user',
-      message: { role: 'user', content: prompt },
-      parent_tool_use_id: null,
-      session_id: '',
-      ...(uuid !== undefined ? { uuid } : {}),
-    } as SDKUserMessage);
-    notify?.();
-    notify = null;
-  };
-  const end = (): void => {
-    ended = true;
-    sup?.stop();
-    notify?.();
-    notify = null;
-  };
-  async function* input(): AsyncGenerator<SDKUserMessage> {
-    while (!ended) {
-      const next = inbox.shift();
-      if (next !== undefined) {
-        yield next;
-        continue;
-      }
-      await new Promise<void>((r) => (notify = r));
-    }
-  }
-  const q = query({
-    // No per-turn abortController here: barge-in/stop calls q.interrupt() so the
-    // process stays warm. `resume` only matters on (re)open; within the live
-    // session context is in-process.
-    prompt: input(),
-    options: {
-      cwd: opts.cwd,
-      resume: opts.resumeSessionId,
-      ...forkOptsFor(opts),
-      ...(opts.model !== undefined ? { model: opts.model } : {}),
-      ...(opts.maxBudgetUsd !== undefined ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
-      ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
-      permissionMode: opts.permissionMode ?? 'auto',
-      ...(opts.onPermissionRequest
-        ? {
-            canUseTool: buildCanUseTool(
-              opts.onPermissionRequest,
-              opts.cwd,
-              () => opts.permissionMode ?? 'auto',
-            ),
-          }
-        : {}),
-      ...SHARED_OPTS,
-      ...hostOpts(opts),
-      ...withMcpSupervisor(boundaryHooks(opts), sup),
-      disallowedTools: disallowedToolsFor(opts),
-      env,
-      mcpServers,
-      ...systemPromptOption(opts),
-      ...(opts.skills !== undefined ? { skills: opts.skills } : {}),
-      settings,
-      ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
-    },
-  });
-  sup?.bind(q);
-  return {
-    query: q,
-    push,
-    end,
-    cwd: opts.cwd,
-    credentialKey: persistCredentialKey(opts),
-    costDelta: createResultCostDelta(),
-  };
-}
-
 /**
  * The SDK's `systemPrompt` option for this run.
  *
@@ -2818,84 +2631,6 @@ function systemPromptOption(opts: SdkRunOptions): { systemPrompt?: SdkSystemProm
   if (!toolsPrompt) return systemPrompt ? { systemPrompt } : {};
   if (systemPrompt) return { systemPrompt: `${systemPrompt}\n\n${toolsPrompt}` };
   return { systemPrompt: { type: 'preset', preset: 'claude_code', append: toolsPrompt } };
-}
-
-// Kept while persistent session ownership is being moved into the turn lifecycle.
-export async function* persistentRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
-  const { query } = await loadSdk();
-  const chatId = opts.chatId as string;
-  let session = persistSessions.get(chatId);
-  // Re-open if absent, the working dir changed (a different cwd is a different
-  // context — never reuse) or the turn runs on another account. The host
-  // serializes turns per chat, so a session is never mid-turn when the next
-  // turn arrives.
-  if (
-    !session ||
-    session.cwd !== opts.cwd ||
-    session.credentialKey !== persistCredentialKey(opts)
-  ) {
-    if (session) session.end();
-    session = openPersistSession(opts, query);
-    persistSessions.set(chatId, session);
-  }
-  const s = session;
-  if (s.idle) {
-    clearTimeout(s.idle);
-    s.idle = undefined;
-  }
-  // Barge-in / stop interrupts THIS turn but leaves the process warm.
-  const onAbort = (): void => {
-    void s.query.interrupt().catch(() => undefined);
-  };
-  opts.abortController.signal.addEventListener('abort', onAbort, { once: true });
-  const toolNames = new Map<string, string>();
-  const limitEvents = createLimitEventMemory();
-  let lastStopReason: string | undefined;
-  try {
-    s.push(opts.prompt, opts.promptId);
-    for (;;) {
-      const next = await s.query.next();
-      if (next.done === true) {
-        persistSessions.delete(chatId);
-        if (!opts.abortController.signal.aborted) {
-          throw new Error(cutTurnMessage(lastStopReason));
-        }
-        return;
-      }
-      const msg: unknown = next.value;
-      lastStopReason = noteStopReason(msg, lastStopReason);
-      const requestedMode = opts.permissionMode ?? 'auto';
-      // The process's running total less what its earlier results reported.
-      const cost = s.costDelta(msg);
-      if (cost !== undefined) opts.onResultCost?.(cost);
-      const used = resultUsage(msg);
-      if (used !== undefined) opts.onResultUsage?.(used);
-      limitEvents.note(msg);
-      const mismatch = permissionModeMismatch(msg, requestedMode);
-      limitEvents.assertNotAnError(msg);
-      if (mismatch !== undefined) yield permissionModeMismatchEnvelope(requestedMode, mismatch);
-      const envs = translateSdkMessage(msg, toolNames);
-      yield* envs;
-      await returnFromPlanMode(s.query, envs, requestedMode);
-      if (typeof msg === 'object' && msg !== null && (msg as { type?: string }).type === 'result') {
-        break;
-      }
-    }
-  } catch (err) {
-    // NO silent recovery: drop the broken session so the next turn re-opens
-    // fresh, and rethrow so chatRunner marks the turn errored.
-    persistSessions.delete(chatId);
-    s.end();
-    throw err;
-  } finally {
-    opts.abortController.signal.removeEventListener('abort', onAbort);
-    if (persistSessions.get(chatId) === s) {
-      s.idle = setTimeout(() => {
-        s.end();
-        if (persistSessions.get(chatId) === s) persistSessions.delete(chatId);
-      }, PERSIST_IDLE_MS);
-    }
-  }
 }
 
 async function* realRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {

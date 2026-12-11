@@ -286,8 +286,8 @@ function nativeTurnDetector(mod: PatchDirectCallModule): DirectTurnDetector {
   };
 }
 
-/** Silero VAD on the phone, from the model the Patch server serves with the app. */
-function nativeVad(mod: PatchDirectCallModule): DirectVad {
+/** Silero VAD on the phone, from the model the Patch server serves with the app. Direct calls and dictation share it. */
+export function nativeVad(mod: PatchDirectCallModule): DirectVad {
   const loaded = mod.loadSileroVad(apiUrl(SILERO_VAD_MODEL.path), SILERO_VAD_MODEL.sha256);
   loaded.catch(() => undefined);
   return {
@@ -417,12 +417,9 @@ export async function startDirectCall(chatId: string, deps: DirectCallDeps = {})
   await openLine(call);
 }
 
-function speechSettings(prefs: Parameters<typeof directCallVadSettings>[0]): {
-  vadThreshold: number;
-  minSpeechMs: number;
-} {
-  const { threshold, minSpeechMs } = directCallVadSettings(prefs);
-  return { vadThreshold: threshold, minSpeechMs };
+function speechSettings(prefs: Parameters<typeof directCallVadSettings>[0]) {
+  const { threshold, ...rest } = directCallVadSettings(prefs);
+  return { vadThreshold: threshold, ...rest };
 }
 
 async function openLine(spec: Spec): Promise<void> {
@@ -450,7 +447,6 @@ async function openLine(spec: Spec): Promise<void> {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });
         },
-        detectTurns: prefs.dictationTurnDetection,
         turnComplete: directCallTurnComplete(prefs),
         ...speechSettings(prefs),
       },

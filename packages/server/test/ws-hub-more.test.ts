@@ -35,9 +35,9 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import pino from 'pino';
-import { WsHub } from '../src/ws-hub.js';
 import { PresenceTracker } from '../src/presence.js';
 import { ChatRegistry } from '../src/chat-registry.js';
+import { newPieces } from './helpers/new-hub.js';
 
 interface Harness {
   url: string;
@@ -200,7 +200,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount();
     const hostLink = new InProcessHostLink();
-    const hub = new WsHub({
+    const pieces = newPieces({
       logger: pino({ level: 'silent' }),
       registry,
       presence: new PresenceTracker(),
@@ -210,8 +210,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       // onCallResponse deliberately omitted.
     });
     expect(() => {
-      // @ts-expect-error — reaching into a private method for direct unit coverage
-      hub['handleSurfaceEvent'](
+      pieces.surfaceFrames.handle(
         {
           socket: { send: () => undefined, close: () => undefined },
           accountId: 'acc',
@@ -247,7 +246,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       const send = (obj: unknown): void => ws.send(JSON.stringify(obj));
       send({
         type: 'hello',
-        protocol: 4,
+        protocol: 6,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -257,7 +256,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       await new Promise((r) => setTimeout(r, 100));
       send({
         type: 'hello',
-        protocol: 4,
+        protocol: 6,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -295,7 +294,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -842,7 +841,7 @@ describe('WS hub — introspection + direct send helpers', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount();
     const hostLink = new InProcessHostLink();
-    const hub = new WsHub({
+    const { hub, connections } = newPieces({
       logger: pino({ level: 'silent' }),
       registry,
       presence: new PresenceTracker(),
@@ -856,20 +855,13 @@ describe('WS hub — introspection + direct send helpers', () => {
       },
       close: () => undefined,
     };
-    // Reach into the private surfaces map to install a surface backed by a
-    // throwing socket — the cheapest way to force sendTo*'s catch branches.
-    (hub as unknown as { surfaces: Map<string, Set<unknown>> }).surfaces.set(
-      'srf-throw',
-      new Set([
-        {
-          socket: throwingSocket,
-          accountId: 'acc',
-          surfaceId: 'srf-throw',
-          surfaceKind: 'web',
-          watchedChats: new Set(),
-        },
-      ]),
-    );
+    connections.addConn({
+      socket: throwingSocket,
+      accountId: 'acc',
+      surfaceId: 'srf-throw',
+      surfaceKind: 'web',
+      watchedChats: new Set(),
+    } as never);
     expect(hub.sendToSurface('srf-throw', { type: 'host.online', hostId: 'd1' })).toBe(false);
     expect(hub.sendToKinds(new Set(['web']), { type: 'host.online', hostId: 'd1' })).toBe(0);
     expect(hub.sendToKind('web', { type: 'host.online', hostId: 'd1' })).toBe(0);
@@ -905,7 +897,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -944,7 +936,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -983,7 +975,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 6,
           clientType: 'host',
           clientVersion: '0.0.0-test',
           auth: daemonKeyJwt,
@@ -1017,7 +1009,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1058,7 +1050,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 4,
+          protocol: 6,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

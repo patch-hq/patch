@@ -1,4 +1,3 @@
-import type { RepeatTrip } from '../repeatFailureGuard.js';
 import type {
   ChatErrorEvent,
   ChatMessageDeltaEvent,
@@ -24,13 +23,6 @@ function resultUsage(raw: unknown): Record<string, unknown> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** The Claude Code `uuid` a raw SDK message or transcript entry carries. */
-function rawUuid(raw: unknown): string | undefined {
-  if (typeof raw !== 'object' || raw === null) return undefined;
-  const uuid = (raw as Record<string, unknown>)['uuid'];
-  return typeof uuid === 'string' ? uuid : undefined;
-}
-
 export type EnvelopeHost = ChatPart<
   | 'accounts'
   | 'branches'
@@ -42,7 +34,6 @@ export type EnvelopeHost = ChatPart<
   | 'parks'
   | 'permissionMode'
   | 'permissions'
-  | 'repeatFailures'
   | 'todos'
   | 'chatEvents'
   | 'stopChat',
@@ -53,8 +44,6 @@ export type EnvelopeHost = ChatPart<
 export class EnvelopeHandler {
   /** The API model id behind each chat's latest context reading, to match the result's window. */
   private readonly contextModel = new Map<string, string>();
-  /** Claude Code uuids of synthetic replies already shown, per chat. */
-  private readonly syntheticShown = new Map<string, Set<string>>();
   /** The mode to go back to when the agent leaves a plan it entered on its own. */
   private readonly planModeRestore = new Map<string, SdkPermissionMode>();
 
@@ -144,26 +133,6 @@ export class EnvelopeHandler {
     host.emitState(chatId);
   }
 
-  /** A reply Claude Code wrote itself, shown once as a `synthetic` system line however many ways it reaches the host. */
-  private emitSyntheticNotice(run: TurnRun, text: string, uuid: string | undefined): void {
-    const { host } = this;
-    const { chatId } = run;
-    if (uuid !== undefined) {
-      let shown = this.syntheticShown.get(chatId);
-      if (!shown) {
-        shown = new Set();
-        this.syntheticShown.set(chatId, shown);
-      }
-      if (shown.has(uuid)) return;
-      shown.add(uuid);
-    }
-    host.logger.warn(
-      { chatId, text: text.slice(0, 200) },
-      'synthetic assistant message shown as an agent notice — the CLI generated it, the model did not',
-    );
-    run.events.notice(text, { synthetic: true });
-  }
-
   /** The chat's own turn lands in a session: the chat, and the active track it writes to, learn it. */
   private noteChatSession(run: TurnRun, sessionId: string): void {
     const { host } = this;
@@ -216,11 +185,10 @@ export class EnvelopeHandler {
     }
   }
 
-  /** What a tool call sets off in the chat around it: the goal's evidence, the repeat guard, todos, plan mode and the file browser. */
+  /** What a tool call sets off in the chat around it: the goal's evidence, todos, plan mode and the file browser. */
   private watchToolUse(chatId: string, tool: NonNullable<SdkEnvelope['tool']>): void {
     const { host } = this;
     host.goalJudge.noteToolCall(chatId, tool.callId, tool.args);
-    host.repeatFailures.onToolUse(chatId, tool.callId, tool.name, tool.args);
     host.hostFacts.emit(chatId);
     host.todos.mirrorWrite(chatId, tool.name, tool.args);
     // The agent's own `EnterPlanMode` is an immediate SDK mode change, not an approval like `ExitPlanMode`: record it, or the composer
@@ -304,8 +272,9 @@ export class EnvelopeHandler {
       case 'user':
       case 'system': {
         if (!env.content || env.content.length === 0) return;
-        // A synthetic assistant message is the CLI answering itself ("No response requested." after a usage limit): shown as a notice, not
-        // a reply. Only a message positively identified as CLI-generated: an absent `raw` (the mock backend) is a real reply.
+        // A synthetic assistant message is the CLI answering itself ("No response requested." after a usage limit), not the model: it is
+        // not forwarded. A real API error or limit reaches the chat through its own typed path. Only a message positively identified as
+        // CLI-generated is dropped: an absent `raw` (the mock backend) is a real reply.
         if (
           env.type === 'assistant' &&
           !env.compaction &&
@@ -314,7 +283,10 @@ export class EnvelopeHandler {
         ) {
           // A seq reserved by a delta would otherwise be finalised into by the next real message.
           run.pendingDelta = undefined;
-          this.emitSyntheticNotice(run, env.content, rawUuid(env.raw));
+          host.logger.warn(
+            { chatId: run.chatId, text: env.content.slice(0, 200) },
+            'synthetic assistant message dropped — the CLI generated it, the model did not',
+          );
           return;
         }
         // A streamed reply finalises at the seq its deltas reserved, or the surface renders it twice.
@@ -330,7 +302,9 @@ export class EnvelopeHandler {
           content: env.content,
           seq,
           createdAt: ts,
-          ...(env.compaction ? { compaction: env.compaction } : {}),
+          ...(env.compaction
+            ? { compaction: env.compaction, line: { type: 'compaction', ...env.compaction } }
+            : {}),
         };
         if (run.policy.settlesChat) {
           host.chatState.pushMessage(chatId, { role, content: env.content, seq, ts });
@@ -376,8 +350,6 @@ export class EnvelopeHandler {
           seq: run.events.nextSeq(),
         });
         if (!ownTurn) return;
-        const loop = host.repeatFailures.onToolResult(chatId, r.callId, isError);
-        if (loop !== undefined) this.stopRepeating(chatId, loop);
         // `ExitPlanMode` waits on the user's approval, so restoring on a denied result would announce a mode change that did not happen.
         const restore =
           r.name === 'ExitPlanMode' && !isError ? this.planModeRestore.get(chatId) : undefined;
@@ -437,28 +409,5 @@ export class EnvelopeHandler {
         return;
       }
     }
-  }
-
-  /**
-   * An agent re-ran the same failing tool call until the guard tripped: end the
-   * turn and tell the user, rather than let it hammer on (a blocked CLI can
-   * raise an OS permission dialog on every attempt).
-   */
-  private stopRepeating(chatId: string, loop: RepeatTrip): void {
-    this.host.logger.error(
-      { chatId, ...loop },
-      'agent repeated the same failing tool call; stopping',
-    );
-    this.host.chatEvents.emit({
-      type: 'notify',
-      chatId,
-      message: `Stopped: the agent ran the same failing ${loop.tool} call ${loop.count} times (${loop.summary})`,
-      priority: 'urgent',
-    });
-    void this.host
-      .stopChat(chatId, 'other')
-      .catch((err: unknown) =>
-        this.host.chatEvents.backgroundFailure(chatId, 'stopping a repeating chat failed', err),
-      );
   }
 }

@@ -78,7 +78,7 @@ test('a failed install says what failed, and View opens that host', async ({ pag
   await expect(page.getByTestId('host-d1')).toHaveClass(/selected/);
   const banner = page.getByTestId('host-stuck-d2');
   await expect(banner).toContainText(
-    'zeta can’t update to 1.0.9: still on 1.0.1, install failed: disk full',
+    'zeta can’t update to 1.0.9: still on 1.0.1, the installer failed: disk full',
   );
   await expect(page.getByTestId('host-stuck-d1')).toHaveCount(0);
   await banner.getByRole('link', { name: 'View' }).click();

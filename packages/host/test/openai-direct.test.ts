@@ -125,17 +125,6 @@ describe('minting the client secret', () => {
     await s.close('test');
   });
 
-  test('hands-free asks the server not to answer by itself', async () => {
-    const { deps, events, requests } = setup();
-    const s = new OpenAIDirectSession(init({ mode: 'hands-free' }), deps);
-    await opened(s, events);
-    expect(requests[0]!.body['session'].audio.input.turn_detection).toMatchObject({
-      create_response: false,
-      interrupt_response: false,
-    });
-    await s.close('test');
-  });
-
   test('a refusal ends the call loudly with the provider failure', async () => {
     const refuse = (async () =>
       new Response(JSON.stringify({ error: { code: 'invalid_api_key', message: 'bad key' } }), {

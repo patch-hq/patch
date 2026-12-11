@@ -5,7 +5,8 @@
 // recurrence is told again.
 
 import {
-  describeUpdateStuck,
+  describeStuckUpdate,
+  updateStatusOf,
   type HostInfoEvent,
   type NotifyEvent,
   type WireEvent,
@@ -39,17 +40,14 @@ export class HostUpdateStuckNotifier {
   }
 
   private report(host: HostInfoEvent, firstSight: boolean): void {
-    const stuck = host.updateStuck;
-    if (!stuck) {
+    const status = updateStatusOf(host);
+    const named = { ...host, hostName: this.deps.hostName(host.hostId) ?? host.hostName };
+    const message = status?.stuck ? describeStuckUpdate(named) : undefined;
+    if (!status || message === undefined) {
       this.told.delete(host.hostId);
       return;
     }
-    const message = describeUpdateStuck(
-      this.deps.hostName(host.hostId) ?? host.hostName,
-      host.hostVersion,
-      stuck,
-    );
-    const key = `${stuck.reason}|${stuck.latestVersion ?? ''}|${stuck.error ?? ''}|${host.hostVersion}`;
+    const key = `${status.outcome?.code ?? ''}|${status.wanted ?? ''}|${status.outcome?.message ?? ''}|${host.hostVersion}`;
     if (this.told.get(host.hostId) === key) return;
     this.told.set(host.hostId, key);
     // After a server restart the host reports the same stuck update again: the bell

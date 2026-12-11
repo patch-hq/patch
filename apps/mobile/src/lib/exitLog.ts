@@ -153,7 +153,11 @@ export interface LaunchFinding {
  * `previousCrashedNatively`: a native crash of the previous run was found, so
  * its stopping is explained.
  */
-export function beginSession(now = Date.now(), previousCrashedNatively = false): LaunchFinding {
+export function beginSession(
+  now = Date.now(),
+  previousCrashedNatively = false,
+  appState: string | null | undefined = AppState.currentState,
+): LaunchFinding {
   const previous = readSession();
   const build = currentBuild();
   const updateId = Updates.updateId ?? null;
@@ -187,7 +191,9 @@ export function beginSession(now = Date.now(), previousCrashedNatively = false):
     JSON.stringify({
       startedAt: now,
       lastSeenAt: now,
-      state: 'active',
+      // A process Android starts in the background (a push, a service) is not
+      // "in use": the OS reclaiming it is normal, not an unexplained exit.
+      state: appState === 'active' ? 'active' : 'background',
       build,
       updateId,
     } satisfies Session),

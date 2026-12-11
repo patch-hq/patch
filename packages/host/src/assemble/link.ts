@@ -58,8 +58,6 @@ export interface LinkDeps {
   aiJobs: Opt<Requests, 'aiJobs'>;
   mcpApps: Opt<Requests, 'mcpApps'>;
   secretsStore: Opt<Requests, 'secretsStore'>;
-  usageHistory: Opt<Requests, 'usageHistory'>;
-  chatTokens: Opt<Requests, 'chatTokens'>;
   specialThreads: ReturnType<typeof createSpecialThreadsHost>;
   harness: Opt<Admin, 'harness'>;
   sleepGuard: Opt<Admin, 'sleepGuard'>;
@@ -98,7 +96,7 @@ export function assembleLink(d: LinkDeps) {
   const { applySnapshot, answerAdopt, warmModelCatalog } = d.snapshot;
   const audioServer = d.audioServerNow;
   const { sleepGuard, claude, components, hostOps, selfUpdate, providerKeys } = d;
-  const { aiJobs, mcpApps, usageHistory, chatTokens } = d;
+  const { aiJobs, mcpApps } = d;
   const { daemon, folderRegistry, describeHost, specialThreads, harness, voice, chatVoice } = d;
   const { codexAccounts, acp, accountService, modelCatalog, modelEndpoints, routedBackend } =
     d.accounts;
@@ -201,8 +199,6 @@ export function assembleLink(d: LinkDeps) {
     folderRegistry,
     mcpApps,
     secretsStore,
-    usageHistory,
-    chatTokens,
     routedBackend,
     describeHost,
   });
@@ -217,6 +213,8 @@ export function assembleLink(d: LinkDeps) {
       },
       'host.reconciled': () => daemon.startup.resumeAfterReconciliation(),
       'patch.queue_pull.response': (event) => queuePull.handleResponse(event),
+      'chat.queue_held': (event) =>
+        daemon.pending.setQueueHeld(event.chats, event.complete === true),
       'patch.api.response': (event) => serverApiClient.handleResponse(event),
       'patch.events.event': (event) => serverEventsClient.handleEvent(event),
       'patch.accounts.response': (event) => accountsClient.handleResponse(event),
@@ -299,7 +297,6 @@ export function assembleLink(d: LinkDeps) {
       'settings.adopt.request': async (event, sender) => {
         sender(await answerAdopt(event));
       },
-      ...acp.logins.frames,
       ...hostAdmin,
       'patch.spawn': (event, sender) => handleCrossHostSpawn(event, spawnServices, sender),
     },

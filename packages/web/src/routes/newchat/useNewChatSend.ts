@@ -17,6 +17,8 @@ import { adoptNewChatDictation } from '../../stores/dictationSessionStore.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useMeetingStore } from '../../stores/meetingStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
+import { sendTaskOp, useTasksStore } from '../../stores/tasksStore.js';
+import { useChosenTask } from './useChosenTask.js';
 import {
   failureOf,
   findSpawnRejection,
@@ -58,6 +60,7 @@ export function useNewChatSend({
   const ensureChat = useChatStore((s) => s.ensureChat);
   const removeDraft = useDraftStore((s) => s.remove);
   const pushError = useUiStore((s) => s.pushError);
+  const chosenTask = useChosenTask(draftId);
   const [submitting, setSubmitting] = useState(false);
   // The first message, shown while the chat it opens is being created.
   const [pendingFirst, setPendingFirst] = useState<string | null>(null);
@@ -128,6 +131,11 @@ export function useNewChatSend({
       // Created before anything is sent into it: if the user leaves it
       // empty, it goes (spec/14 § New chat drafts).
       markUnsentNewChat(res.chatId);
+      // Started from a task (spec/14 § Tasks view): file the new chat in it.
+      if (chosenTask !== undefined) {
+        sendTaskOp({ kind: 'chat.assign', chatId: res.chatId, taskId: chosenTask.id });
+        useTasksStore.getState().setDraftTask(draftId, null);
+      }
       saveLastNewChat({ hostId: pickerHostId, folder: trimmed, model });
       return res.chatId;
     } catch (err) {

@@ -161,6 +161,11 @@ export function useExperimentalTriage(): boolean {
   return usePreferencesStore((s) => s.preferences.experimentalTriage);
 }
 
+/** Whether Tasks is on. Its own switch in Settings → Experimental features. */
+export function useExperimentalTasks(): boolean {
+  return usePreferencesStore((s) => s.preferences.experimentalTasks);
+}
+
 /** Whether one experimental feature is on. Each has its own switch in Settings → Experimental features. */
 export function useExperimental(key: ExperimentalFeatureKey): boolean {
   return usePreferencesStore((s) => s.preferences[key]);

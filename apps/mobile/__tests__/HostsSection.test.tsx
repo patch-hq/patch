@@ -598,7 +598,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       expect(useUiStore.getState().codexSignInHost).toBe('h1');
       expect(routerMock.push).toHaveBeenLastCalledWith({
         pathname: '/settings/[page]',
-        params: { page: 'usage' },
+        params: { page: 'providers' },
       });
       expect(queryHost(r.root, byTestId('host-h1-signin-token'))).toBeNull();
       useUiStore.getState().setCodexSignInHost(null);

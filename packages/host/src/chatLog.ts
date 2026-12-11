@@ -57,6 +57,22 @@ export const FSYNC_BATCH_MS = 1000;
 /** One sparse-index entry per this many records. */
 const INDEX_STRIDE = 256;
 const READ_CHUNK = 64 * 1024;
+const SAVED_INDEX_VERSION = 1;
+/** How many bytes before the saved size are kept to notice a log that was rewritten. */
+const INDEX_CHECK_BYTES = 64;
+
+/** The index as saved beside a log (`events.jsonl.idx`). */
+interface SavedIndex {
+  v: number;
+  stride: number;
+  size: number;
+  records: number;
+  indexHw: number;
+  index: IndexEntry[];
+  tail: string;
+}
+/** A synchronous pass over a chat's log longer than this is named in the host log: it freezes the event loop. */
+const SLOW_SCAN_MS = 250;
 const PREVIEW_CHARS = 200;
 
 export type ChatLogFs = Pick<
@@ -147,6 +163,8 @@ interface ChatLogState {
   /** Running max seq, maintained alongside `index`. */
   indexHw: number;
   index: IndexEntry[] | undefined;
+  /** The log size the saved index last described, so an unchanged log is not saved again. */
+  savedAtSize: number | undefined;
   turn: { turnId: string; dedupe: Set<string> } | undefined;
   /** Turns started and not yet ended, by turn id, with the branch each runs on. */
   open: Map<string, string>;
@@ -204,6 +222,7 @@ export class ChatLog {
     }
     const state = this.freshState(chatId, floor);
     this.chats.set(chatId, state);
+    const hydrateStartedAt = performance.now();
     let repaired: HydrateResult['repaired'] = null;
     let openTurns: { turnId: string; branchId: string }[] = [];
     if (this.fs.existsSync(state.path)) {
@@ -241,6 +260,13 @@ export class ChatLog {
         state.inherited.add(open.turnId);
       }
     }
+    const hydrateMs = Math.round(performance.now() - hydrateStartedAt);
+    if (hydrateMs > SLOW_SCAN_MS) {
+      this.opts.logger.warn(
+        { chatId, tookMs: hydrateMs },
+        'history log: hydrate blocked the event loop',
+      );
+    }
     return { nextSeq: state.nextSeq, repaired };
   }
 
@@ -268,6 +294,7 @@ export class ChatLog {
       records: 0,
       indexHw: -1,
       index: undefined,
+      savedAtSize: undefined,
       turn: undefined,
       open: new Map(),
       inherited: new Set(),
@@ -557,11 +584,16 @@ export class ChatLog {
    * and the new host carries on.
    */
   openTurnEvents(chatId: string): Array<{ record: LogRecord; event: LoggedEvent }> {
-    const records = this.read(chatId);
+    // The last turn start is nearly always close to the end: read a little and widen only if it is not there.
+    let records: LogRecord[] = [];
     let start = -1;
-    records.forEach((r, i) => {
-      if (r.rec.k === 'turn.start') start = i;
-    });
+    for (let n = INDEX_STRIDE; ; n *= 8) {
+      records = this.readTail(chatId, n);
+      records.forEach((r, i) => {
+        if (r.rec.k === 'turn.start') start = i;
+      });
+      if (start >= 0 || records.length < n) break;
+    }
     if (start < 0) return [];
     const out: Array<{ record: LogRecord; event: LoggedEvent }> = [];
     for (const record of records.slice(start)) {
@@ -777,7 +809,9 @@ export class ChatLog {
     if (state.fd !== undefined) {
       if (state.dirty) this.fsyncState(chatId, state);
       this.fs.closeSync(state.fd);
+      state.fd = undefined;
     }
+    this.saveIndex(chatId, state);
     this.chats.delete(chatId);
   }
 
@@ -791,9 +825,10 @@ export class ChatLog {
     } catch (err) {
       firstErr = err;
     }
-    for (const state of this.chats.values()) {
+    for (const [chatId, state] of this.chats.entries()) {
       if (state.fd !== undefined) this.fs.closeSync(state.fd);
       state.fd = undefined;
+      this.saveIndex(chatId, state);
     }
     this.chats.clear();
     if (firstErr !== undefined) throw firstErr;
@@ -1037,13 +1072,85 @@ export class ChatLog {
     return out;
   }
 
+  private indexPath(state: ChatLogState): string {
+    return `${state.path}.idx`;
+  }
+
+  /**
+   * The index saved beside the log, if it still describes the log's first
+   * `size` bytes. The log only ever grows, so a saved index is the start of the
+   * right one: what it lacks is what was appended since. A file shorter than
+   * the saved size, or whose bytes just before it differ, was cut or rewritten
+   * and the saved index is not used.
+   */
+  private loadSavedIndex(chatId: string, state: ChatLogState): SavedIndex | null {
+    const path = this.indexPath(state);
+    if (!this.fs.existsSync(path)) return null;
+    try {
+      const saved = JSON.parse(this.fs.readFileSync(path, 'utf8') as string) as SavedIndex;
+      if (saved.v !== SAVED_INDEX_VERSION || saved.stride !== INDEX_STRIDE) return null;
+      if (!Number.isInteger(saved.size) || saved.size <= 0 || !Array.isArray(saved.index))
+        return null;
+      const fd = this.fs.openSync(state.path, 'r');
+      try {
+        if (this.fs.fstatSync(fd).size < saved.size) return null;
+        const len = Math.min(saved.size, INDEX_CHECK_BYTES);
+        const buf = Buffer.alloc(len);
+        this.fs.readSync(fd, buf, 0, len, saved.size - len);
+        if (buf[len - 1] !== 0x0a || buf.toString('base64') !== saved.tail) return null;
+      } finally {
+        this.fs.closeSync(fd);
+      }
+      return saved;
+    } catch (err) {
+      this.opts.logger.warn(
+        { chatId, path, err: (err as Error).message },
+        'history log: the saved index is unreadable; scanning the whole log',
+      );
+      return null;
+    }
+  }
+
+  /** Save the index for the next start. It can be rebuilt, so a failure is logged and nothing more. */
+  private saveIndex(chatId: string, state: ChatLogState): void {
+    if (!state.index || state.records === 0 || state.savedAtSize === state.size) return;
+    try {
+      const len = Math.min(state.size, INDEX_CHECK_BYTES);
+      const buf = Buffer.alloc(len);
+      const fd = this.fs.openSync(state.path, 'r');
+      try {
+        this.fs.readSync(fd, buf, 0, len, state.size - len);
+      } finally {
+        this.fs.closeSync(fd);
+      }
+      const saved: SavedIndex = {
+        v: SAVED_INDEX_VERSION,
+        stride: INDEX_STRIDE,
+        size: state.size,
+        records: state.records,
+        indexHw: state.indexHw,
+        index: state.index,
+        tail: buf.toString('base64'),
+      };
+      this.writeFileAtomic(this.indexPath(state), Buffer.from(JSON.stringify(saved), 'utf8'));
+      state.savedAtSize = state.size;
+    } catch (err) {
+      this.opts.logger.warn(
+        { chatId, err: (err as Error).message },
+        'history log: the index could not be saved; the next start scans the whole log',
+      );
+    }
+  }
+
   private ensureIndex(chatId: string, state: ChatLogState): void {
     if (state.index) return;
-    const index: IndexEntry[] = [];
-    let hw = -1;
-    let records = 0;
-    let size = 0;
-    this.forEachLine(chatId, state.path, 0, (line, offset) => {
+    const startedAt = performance.now();
+    const saved = this.loadSavedIndex(chatId, state);
+    const index: IndexEntry[] = saved ? [...saved.index] : [];
+    let hw = saved ? saved.indexHw : -1;
+    let records = saved ? saved.records : 0;
+    let size = saved ? saved.size : 0;
+    this.forEachLine(chatId, state.path, size, (line, offset) => {
       size = offset + Buffer.byteLength(line, 'utf8') + 1;
       const rec = this.parseOrSkip(chatId, line);
       if (rec === null) return;
@@ -1055,6 +1162,34 @@ export class ChatLog {
     state.indexHw = hw;
     state.records = records;
     if (state.fd === undefined) state.size = size;
+    if (saved && size === saved.size) state.savedAtSize = size;
+    const tookMs = Math.round(performance.now() - startedAt);
+    if (tookMs > SLOW_SCAN_MS) {
+      this.opts.logger.warn(
+        { chatId, tookMs, records, bytes: size, fromSavedIndex: saved !== null },
+        'history log: indexing blocked the event loop',
+      );
+    }
+    this.saveIndex(chatId, state);
+  }
+
+  /**
+   * The last `n` records, read from near the end of the log through the index
+   * rather than from its first byte.
+   */
+  readTail(chatId: string, n: number): LogRecord[] {
+    const state = this.stateOf(chatId);
+    if (!this.fs.existsSync(state.path)) return [];
+    this.ensureIndex(chatId, state);
+    const idx = state.index!;
+    const from = Math.max(0, idx.length - (Math.ceil(n / INDEX_STRIDE) + 1));
+    const start = idx[from]?.offset ?? 0;
+    const out: LogRecord[] = [];
+    this.forEachLine(chatId, state.path, start, (line) => {
+      const rec = this.parseOrSkip(chatId, line);
+      if (rec !== null) out.push(rec);
+    });
+    return out.slice(-n);
   }
 
   private forEachLine(

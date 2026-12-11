@@ -5,7 +5,6 @@
 // Unread filter's FIFO ordering + the "held row" release-on-navigate rule.
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   renderRN,
@@ -107,16 +106,9 @@ function row(overrides: Partial<HydrateRow> & { chatId: string }): HydrateRow {
   };
 }
 
-// The view dropdown is an OptionPicker: closed by default, showing only the
-// current selection's label. A test opens it by pressing the trigger pill,
-// then presses the option it wants — the same two-step interaction a real tap
-// does (mirrors the job editor's own OptionPicker-driving tests).
-function openViewMenu(r: ReturnType<typeof renderRN>): void {
-  findHost(r.root, byTestId('chats-view-menu')).props['onPress']();
-}
+// The view row is a row of status chips (spec/15 § View row): one press picks a view.
 function selectView(r: ReturnType<typeof renderRN>, value: string): void {
-  openViewMenu(r);
-  findHost(r.root, byTestId(`chats-view-menu-option-${value}`)).props['onPress']();
+  actSync(() => findHost(r.root, byTestId(`chats-view-chip-${value}`)).props['onPress']());
 }
 
 beforeEach(() => {
@@ -134,35 +126,22 @@ beforeEach(() => {
   __resetRouterMock();
 });
 
-describe('Chats tab view dropdown', () => {
-  it('has no Batch option while experimental features are off', () => {
+describe('Chats tab view row', () => {
+  it('has no Batch chip while experimental features are off', () => {
     useSettingsStore.getState()._reset();
     const r = renderRN(<ChatsScreen />);
-    openViewMenu(r);
-    expect(queryHost(r.root, byTestId('chats-view-menu-option-unread'))).not.toBeNull();
-    expect(queryHost(r.root, byTestId('chats-view-menu-option-batch'))).toBeNull();
+    expect(queryHost(r.root, byTestId('chats-view-chip-unread'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('chats-view-chip-batch'))).toBeNull();
   });
 
-  it('never truncates the trigger pill label ("All chats" must not read "All cha…")', () => {
+  it('lists every chip, with All chosen by default', () => {
     const r = renderRN(<ChatsScreen />);
-    const pill = findHost(r.root, byTestId('chats-view-menu'));
-    const style = StyleSheet.flatten(
-      typeof pill.props['style'] === 'function'
-        ? pill.props['style']({ pressed: false })
-        : pill.props['style'],
-    );
-    expect(style.minWidth).toBeGreaterThanOrEqual(140);
-    const label = findAllHost(pill, byType('Text'))[0];
-    expect(StyleSheet.flatten(label.props['style']).flexShrink).toBe(0);
-  });
-
-  it('reads "All chats" by default, and lists every option when opened', () => {
-    const r = renderRN(<ChatsScreen />);
-    expect(hasText(findHost(r.root, byTestId('chats-view-menu')), 'All chats')).toBe(true);
-    openViewMenu(r);
-    for (const v of ['all', 'unread', 'working', 'waiting', 'failed', 'batch']) {
-      expect(findHost(r.root, byTestId(`chats-view-menu-option-${v}`))).toBeDefined();
+    for (const v of ['all', 'unread', 'ready', 'working', 'waiting', 'failed', 'batch']) {
+      expect(findHost(r.root, byTestId(`chats-view-chip-${v}`))).toBeDefined();
     }
+    expect(
+      findHost(r.root, byTestId('chats-view-chip-all')).props['accessibilityState'].selected,
+    ).toBe(true);
   });
 
   it('the old Chats/Batch tabs and standalone attention toggle are gone', () => {
@@ -178,7 +157,7 @@ describe('Chats tab view dropdown', () => {
     const r = renderRN(<ChatsScreen />);
     expect(findHost(r.root, byTestId('batch-view'))).toBeDefined();
     expect(hasText(r.root, 'Batch running')).toBe(true);
-    expect(() => findHost(r.root, byTestId('chats-view-menu'))).toThrow();
+    expect(() => findHost(r.root, byTestId('chats-view-row'))).toThrow();
     actSync(() => findHost(r.root, byTestId('batch-end')).props['onPress']());
     expect(endBatchSpy).toHaveBeenCalled();
   });
@@ -220,7 +199,9 @@ describe('Chats tab view dropdown', () => {
     selectView(r, 'failed');
     update(r, <></>);
     const r2 = renderRN(<ChatsScreen />);
-    expect(hasText(findHost(r2.root, byTestId('chats-view-menu')), 'Failed')).toBe(true);
+    expect(
+      findHost(r2.root, byTestId('chats-view-chip-failed')).props['accessibilityState'].selected,
+    ).toBe(true);
   });
 });
 
