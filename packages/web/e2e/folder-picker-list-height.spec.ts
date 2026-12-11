@@ -23,22 +23,19 @@ for (const height of [900, 640, 480]) {
     );
     await page.goto(NEW);
     await page.getByTestId('new-chat-folder-pill').click();
+    await page.getByTestId('folder-browse').click();
     const desktop = page.getByTestId('folder-browser-entry-Desktop');
     await expect(desktop).toBeVisible();
-    const m = await page.getByTestId('folder-popup-body').evaluate((el) => {
-      const list = el.querySelector('.folder-browser-list') as HTMLElement;
-      const head = el.querySelector('.folder-browser-bar') as HTMLElement;
-      const body = el.getBoundingClientRect();
-      const first = list.querySelector('li')!.getBoundingClientRect();
+    const m = await page.getByTestId('folder-popup').evaluate((el) => {
+      const body = el.querySelector('[data-testid="folder-popup-body"]') as HTMLElement;
+      const head = el.querySelector('.fp-crumb') as HTMLElement;
+      const first = body.querySelector('.fp-row')!.getBoundingClientRect();
       return {
-        body: body.height,
-        list: list.getBoundingClientRect().height,
-        listScroll: list.scrollHeight,
+        body: body.getBoundingClientRect().height,
         headClipped: head.getBoundingClientRect().height < head.scrollHeight - 1,
         firstRowInsideBody: first.height > 0,
       };
     });
-    expect(Math.abs(m.list - m.listScroll)).toBeLessThan(1);
     expect(m.body).toBeGreaterThanOrEqual(100);
     expect(m.headClipped).toBe(false);
     expect(m.firstRowInsideBody).toBe(true);

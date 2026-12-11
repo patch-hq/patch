@@ -25,17 +25,17 @@ describe('job defaults on the Settings Jobs page', () => {
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/jobs');
-    fireEvent.click(await screen.findByTestId('job-autonomy-prompt-default-edit'));
-    const box = screen.getByTestId('job-autonomy-prompt-default') as HTMLTextAreaElement;
+    fireEvent.click(await screen.findByTestId('prompt-job-autonomy-edit'));
+    const box = screen.getByTestId('prompt-job-autonomy-text') as HTMLTextAreaElement;
     expect(box.value).toBe(DEFAULT);
     fireEvent.change(box, { target: { value: 'House rule.' } });
-    fireEvent.click(screen.getByTestId('job-autonomy-prompt-default-save'));
+    fireEvent.click(screen.getByTestId('prompt-job-autonomy-save'));
     await waitFor(() => expect(server.writes).toEqual([{ jobAutonomyPrompt: 'House rule.' }]));
-    fireEvent.click(screen.getByTestId('job-autonomy-prompt-default-edit'));
-    expect((screen.getByTestId('job-autonomy-prompt-default') as HTMLTextAreaElement).value).toBe(
+    fireEvent.click(screen.getByTestId('prompt-job-autonomy-edit'));
+    expect((screen.getByTestId('prompt-job-autonomy-text') as HTMLTextAreaElement).value).toBe(
       'House rule.',
     );
-    fireEvent.click(screen.getByTestId('job-autonomy-prompt-default-reset'));
+    fireEvent.click(screen.getByTestId('prompt-job-autonomy-reset'));
     await waitFor(() => expect(server.writes[1]).toEqual({ jobAutonomyPrompt: DEFAULT }));
   });
 

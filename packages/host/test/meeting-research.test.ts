@@ -23,7 +23,8 @@ import {
 import { buildResearchPrompt, makeMeetingResearcher, parseResearch } from '../src/meetingGen.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
@@ -409,7 +410,7 @@ describe('POST /internal/meeting-notes', () => {
       logger,
       now: () => 1_700_000_000_000,
     });
-    return buildControl({ localKey: 'k', daemon, meetingAgentEdit: edit });
+    return buildControl(testControlDeps({ localKey: 'k', daemon, meetingAgentEdit: edit }));
   }
   type MeetingAgentNotesEdit = import('@patch/wire').MeetingAgentNotesEdit;
 

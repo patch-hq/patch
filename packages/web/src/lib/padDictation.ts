@@ -224,15 +224,15 @@ async function start(padId: string, chatId: string, label: string): Promise<void
           a.lastPartial = text;
           sessions().setPartial(a.token, text);
         },
-        onPreviewError: (m) =>
-          useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: m }),
+        // Live words are optional beside the recording; a streaming engine's
+        // failure surfaces when its finish rejects (spec/07 § Dictation into
+        // the composer).
+        onPreviewError: (m) => console.error(`[patch-voice] no live words: ${m}`),
       });
       rec.onPcm((pcm) => a.preview?.push(pcm));
     } catch (e) {
       a.preview = null;
-      useUiStore
-        .getState()
-        .pushError(errorCopy.title('liveTranscriptOff'), { detail: (e as Error).message });
+      console.error(`[patch-voice] no live words: ${(e as Error).message}`);
     }
     if (a.stopAsked) await stop(a);
   } catch (e) {

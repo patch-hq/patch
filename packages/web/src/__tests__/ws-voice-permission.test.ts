@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PatchWs, STORE_BATCH_MS } from '../api/ws.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { seedCall } from './helpers/calls.js';
 
 class FakeWS {
   static OPEN = 1;
@@ -85,8 +86,34 @@ describe('ws permission-during-voice', () => {
     ws.close();
   });
 
+  it('does NOT raise the voice banner for a permission request in a different chat than the call', async () => {
+    seedCall('c1');
+    const ws = new PatchWs('ws://test/ws');
+    ws.connect();
+    await Promise.resolve();
+    FakeWS.instances[0]!.receive({ ...PERM, chatId: 'c2' });
+    expect(useVoiceStore.getState().permission).toBeNull();
+    ws.close();
+  });
+
+  it('does NOT raise the voice banner for AskUserQuestion, even in the call chat', async () => {
+    seedCall('c1');
+    const ws = new PatchWs('ws://test/ws');
+    ws.connect();
+    await Promise.resolve();
+    FakeWS.instances[0]!.receive({
+      ...PERM,
+      request: {
+        tool: 'AskUserQuestion',
+        args: { questions: [{ header: 'h', question: 'q?', options: [], multiSelect: false }] },
+      },
+    });
+    expect(useVoiceStore.getState().permission).toBeNull();
+    ws.close();
+  });
+
   it('clears the banner when the chat leaves awaiting-permission (spoken answer parsed)', async () => {
-    useVoiceStore.getState().startCall('c1');
+    seedCall('c1');
     const ws = new PatchWs('ws://test/ws');
     ws.connect();
     await Promise.resolve();
@@ -110,7 +137,7 @@ describe('ws permission-during-voice', () => {
   // (carrying chatId) and the surface must flip the matching INLINE permission
   // card to resolved — not just dismiss the voice banner.
   it('resolves the inline card when the host echoes chat.permission_response (spoken yes)', async () => {
-    useVoiceStore.getState().startCall('c1');
+    seedCall('c1');
     const ws = new PatchWs('ws://test/ws');
     ws.connect();
     await Promise.resolve();
@@ -144,7 +171,7 @@ describe('ws permission-during-voice', () => {
   });
 
   it('resolves the inline card to denied on a spoken no echo', async () => {
-    useVoiceStore.getState().startCall('c1');
+    seedCall('c1');
     const ws = new PatchWs('ws://test/ws');
     ws.connect();
     await Promise.resolve();

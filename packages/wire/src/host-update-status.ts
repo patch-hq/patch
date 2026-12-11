@@ -141,13 +141,65 @@ export function describeStuckUpdate(report: HostReport): string | undefined {
   return status ? describeUpdateStatus(report.hostName, report.hostVersion, status) : undefined;
 }
 
-/** Everything a host reports that needs the person's attention: a stuck update, PATH, sandbox. */
-export function hostProblems(report: HostReport): string[] {
-  return [
-    describeStuckUpdate(report),
-    describeUserEnv(report.userEnv),
-    describeSandbox(report.sandbox),
-  ].filter((p): p is string => p !== undefined);
+/** What a person can do about a host problem from where they read it. */
+export type HostIssueFix =
+  | { readonly kind: 'update' }
+  | { readonly kind: 'install-backend'; readonly backendId: string };
+
+/** One thing wrong with a host, said once for every surface: what, why, and the fix if there is one. */
+export interface HostIssue {
+  readonly id: string;
+  readonly title: string;
+  readonly detail?: string;
+  readonly fix?: HostIssueFix;
+}
+
+/** Everything a host reports that needs the person's attention: a backend that is broken, a stuck update, PATH, sandbox. */
+export function hostIssues(report: HostReport): HostIssue[] {
+  const issues: HostIssue[] = [];
+  for (const b of report.backends) {
+    if (b.state !== 'failed' && !(b.state === 'absent' && b.error)) continue;
+    issues.push({
+      id: `backend:${b.id}`,
+      title: b.state === 'failed' ? `${b.label} isn’t working` : `${b.label} couldn’t install`,
+      ...(b.error ? { detail: b.error } : {}),
+      fix: { kind: 'install-backend', backendId: b.id },
+    });
+  }
+  const update = updateStatusOf(report);
+  if (update?.stuck && update.outcome?.code) {
+    const { code, message } = update.outcome;
+    issues.push({
+      id: 'update',
+      title: `Can’t update${update.wanted ? ` to ${update.wanted}` : ''}`,
+      detail: `Still on ${report.hostVersion}, ${WHY[code]}${code !== 'call' && message ? `: ${message}` : ''}`,
+      fix: { kind: 'update' },
+    });
+  }
+  const env = report.userEnv;
+  if (env?.state === 'unresolved') {
+    issues.push({ id: 'env', title: 'Couldn’t read your shell’s PATH', detail: env.reason });
+  } else if (env?.state === 'resolved' && env.refreshError) {
+    issues.push({
+      id: 'env',
+      title: 'Couldn’t refresh your shell’s PATH',
+      detail: env.refreshError,
+    });
+  }
+  if (report.sandbox?.state === 'unavailable') {
+    const { reason, remedy } = report.sandbox;
+    issues.push({
+      id: 'sandbox',
+      title: 'The agent sandbox is unavailable',
+      detail: remedy ? `${reason}. ${remedy}` : reason,
+    });
+  }
+  return issues;
+}
+
+/** An issue as one line: what it is, then why. */
+export function issueLine(issue: HostIssue): string {
+  return issue.detail ? `${issue.title}: ${issue.detail}` : issue.title;
 }
 
 /** The hosts whose update is stuck, in the order given. */
@@ -157,17 +209,4 @@ export function stuckHostReports<R extends HostReport>(
   return reports.filter(
     (r): r is R => r !== null && r !== undefined && updateStatusOf(r)?.stuck === true,
   );
-}
-
-/** What is wrong with the host's PATH, or undefined when it is fine. */
-export function describeUserEnv(env: UserEnvState | undefined): string | undefined {
-  if (!env || env.state === 'resolving') return undefined;
-  if (env.state === 'unresolved') return `couldn’t read your shell’s PATH: ${env.reason}`;
-  return env.refreshError ? `couldn’t refresh your shell’s PATH: ${env.refreshError}` : undefined;
-}
-
-/** What is wrong with the sandbox, or undefined when it works. */
-export function describeSandbox(sandbox: SandboxState | undefined): string | undefined {
-  if (!sandbox || sandbox.state === 'ready') return undefined;
-  return `the agent sandbox is unavailable: ${sandbox.reason}${sandbox.remedy ? `. ${sandbox.remedy}` : ''}`;
 }

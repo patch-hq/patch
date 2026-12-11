@@ -1,8 +1,8 @@
-import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 // Render coverage for the Chats-tab row (spec/15 § Row tools). Pins:
-//   - tap → router.push to the chat, long-press AND the ⋯ kebab both open
-//     the same row-actions sheet (showChatLongPressSheet)
-//   - active-row highlight (accentTint/accentSoft border) vs inactive styling
+//   - tap → router.push to the chat, long-press opens the row-actions sheet
+//     (showChatLongPressSheet)
+//   - active-row highlight (accentTint) vs inactive styling
+//   - the row's place in its card, and its right-hand time
 //   - the pinned-icon and folder-mono-font conditional branches
 //   - useSettledPreview: the row holds its OLD preview steady for
 //     PREVIEW_SETTLE_MS after the underlying preview changes, then updates —
@@ -35,8 +35,8 @@ import {
   toggleArchive,
   togglePin,
 } from '../src/components/ChatLongPressSheet';
-import { fonts, lightColors, typography } from '../src/lib/theme';
-import { formatWakeTimeCompact } from '../src/lib/snooze';
+import { fonts, lightColors, radii, typography } from '../src/lib/theme';
+import { compactTime } from '../src/lib/compactTime';
 
 /** A row drawn by its id from the store, as the list draws it. */
 function show(row: ChatRowT): React.ReactElement {
@@ -128,25 +128,11 @@ describe('ChatRowItem — navigation', () => {
     expect(showChatLongPressSheet).toHaveBeenCalledWith(row);
   });
 
-  it('tapping the ⋯ kebab ALSO opens the same row-actions sheet', () => {
-    const row = makeRow();
-    const r = renderRN(show(row));
-    findHost(
-      r.root,
-      (i) => i.props.accessibilityLabel === 'Chat actions for Weekend plan',
-    ).props.onPress();
-    expect(showChatLongPressSheet).toHaveBeenCalledWith(row);
-  });
-
-  it('the ⋯ kebab dims to opacity 0.5 while pressed, and back to 1 on release', () => {
+  it('has no ⋯ kebab: long-press and the swipe tray are the row tools', () => {
     const r = renderRN(show(makeRow()));
-    const kebab = (): ReturnType<typeof findHost> =>
-      findHost(r.root, (i) => i.props.accessibilityLabel === 'Chat actions for Weekend plan');
-    expect(kebab().props.style.opacity).toBe(1);
-    actSync(() => kebab().props.onPressIn());
-    expect(kebab().props.style.opacity).toBe(0.5);
-    actSync(() => kebab().props.onPressOut());
-    expect(kebab().props.style.opacity).toBe(1);
+    expect(
+      queryHost(r.root, (i) => i.props.accessibilityLabel === 'Chat actions for Weekend plan'),
+    ).toBeNull();
   });
 });
 
@@ -159,21 +145,18 @@ describe('ChatRowItem — active-row highlight', () => {
     // moves — trays behind it are separate sibling Views, not this node.
     const outer = findHost(r.root, byTestId('chat-row-surface'));
     expect(outer.props.style.backgroundColor).toBe(lightColors.paperRaised);
-    expect(outer.props.style.borderColor).toBe(lightColors.lineSoft);
   });
 
-  it('IS highlighted (accentTint bg, accentSoft border) when this row is the active chat', () => {
+  it('IS highlighted (accentTint bg) when this row is the active chat', () => {
     useChatStore.setState({ activeChatId: null });
     const inactive = renderRN(show(makeRow()));
     const inactiveStyle = findHost(inactive.root, byTestId('chat-row-surface')).props.style;
     expect(inactiveStyle.backgroundColor).toBe(lightColors.paperRaised);
-    expect(inactiveStyle.borderColor).toBe(lightColors.lineSoft);
 
     useChatStore.setState({ activeChatId: 'chat-1' });
     const active = renderRN(show(makeRow()));
     const activeStyle = findHost(active.root, byTestId('chat-row-surface')).props.style;
     expect(activeStyle.backgroundColor).toBe(lightColors.accentTint);
-    expect(activeStyle.borderColor).toBe(lightColors.accentSoft);
   });
 });
 
@@ -411,30 +394,42 @@ describe('ChatRowItem — tray order', () => {
   });
 });
 
-describe('ChatRowItem — snoozed wake time', () => {
-  it("shows 'done' in the slot for an until-complete snooze", () => {
-    const r = renderRN(show(makeRow({ chatId: 'c8', snoozedUntil: SNOOZE_UNTIL_COMPLETE })));
-    const slot = findHost(r.root, byTestId('wake-time-c8'));
-    expect(slot.props.accessibilityLabel).toBe('Snoozed until done');
-    const text = findHost(slot, (i) => i.type === 'Text');
-    expect(text.children[0]).toBe('done');
+describe('ChatRowItem — place in its card', () => {
+  const corners = (position: 'only' | 'first' | 'middle' | 'last'): number[] => {
+    const style = findHost(
+      renderRN(<ChatRowItem chatId="chat-1" position={position} />).root,
+      byTestId('chat-row-surface'),
+    ).props.style;
+    return [
+      style.borderTopLeftRadius,
+      style.borderTopRightRadius,
+      style.borderBottomLeftRadius,
+      style.borderBottomRightRadius,
+    ];
+  };
+
+  it('rounds the outer corners of a card only', () => {
+    useChatStore.setState({ chats: { 'chat-1': makeRow() } });
+    expect(corners('only')).toEqual([radii.lg, radii.lg, radii.lg, radii.lg]);
+    expect(corners('first')).toEqual([radii.lg, radii.lg, 0, 0]);
+    expect(corners('middle')).toEqual([0, 0, 0, 0]);
+    expect(corners('last')).toEqual([0, 0, radii.lg, radii.lg]);
+  });
+});
+
+describe('ChatRowItem — right-hand time', () => {
+  it("is the user's last activity by default", () => {
+    const at = Date.now() - 2 * 60 * 60_000;
+    const r = renderRN(show(makeRow({ chatId: 'c1', lastUserActivity: at })));
+    expect(findHost(r.root, byTestId('row-time-c1')).children).toContain(compactTime(at));
   });
 
-  it('shows the wake time compactly in the right-hand slot, with no extra line', () => {
-    const at = Date.now() + 60 * 60_000;
-    const r = renderRN(show(makeRow({ chatId: 'c9', snoozedUntil: at })));
-    const slot = findHost(r.root, byTestId('wake-time-c9'));
-    expect(slot.props.accessibilityLabel).toMatch(/^Snoozed until /);
-    const text = findHost(slot, (i) => i.type === 'Text');
-    expect(text.children[0]).toBe(formatWakeTimeCompact(at));
-    // No second line under the row carrying an inline Unsnooze.
-    expect(queryHost(r.root, byTestId('unsnooze-c9'))).toBeNull();
-  });
-
-  it('draws no wake time on a row that is not snoozed, or whose snooze has lapsed', () => {
-    const r1 = renderRN(show(makeRow({ chatId: 'c1', snoozedUntil: null })));
-    expect(queryHost(r1.root, byTestId('wake-time-c1'))).toBeNull();
-    const r2 = renderRN(show(makeRow({ chatId: 'c2', snoozedUntil: Date.now() - 1000 })));
-    expect(queryHost(r2.root, byTestId('wake-time-c2'))).toBeNull();
+  it('is what the screen passes, and draws nothing when that is empty', () => {
+    const row = makeRow({ chatId: 'c2' });
+    useChatStore.setState({ chats: { c2: row } });
+    const given = renderRN(<ChatRowItem chatId="c2" trailing="14:00" />);
+    expect(findHost(given.root, byTestId('row-time-c2')).children).toContain('14:00');
+    const none = renderRN(<ChatRowItem chatId="c2" trailing="" />);
+    expect(queryHost(none.root, byTestId('row-time-c2'))).toBeNull();
   });
 });

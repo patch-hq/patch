@@ -744,16 +744,15 @@ describe('Voice calls: key status', () => {
 });
 
 describe('Manager page', () => {
-  it('draws its two groups in order, with the redesign’s labels', () => {
+  it('draws its groups in order, with the redesign’s labels', () => {
     seedSettings();
     const r = renderRN(<ManagerPage />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Manager');
     const manager = findHost(r.root, byTestId('settings-manager'));
     expect(textOf(manager)).not.toContain('Enabled');
     expect(textOf(manager)).toContain('Quiet hours');
-    expect(textOf(manager)).toContain('Address word');
-    const threads = findHost(r.root, byTestId('settings-special-threads'));
-    expect(textOf(threads)).toContain('Start a fresh session daily');
+    expect(textOf(manager)).toContain('Start a fresh session daily');
+    expect(textOf(findHost(r.root, byTestId('settings-manager-calls')))).toContain('Address word');
     // No host switcher: nothing here belongs to one host.
     reportHost('other', { hostName: 'mac' });
     expect(queryHost(renderRN(<ManagerPage />).root, byTestId('host-switcher'))).toBeNull();
@@ -1293,7 +1292,7 @@ describe('Dictation page: one engine per device', () => {
       findHost(r.root, byTestId('dictation-device-phone-1-device')).props.accessibilityState
         .selected,
     ).toBe(true);
-    expect(textOf(findHost(r.root, byTestId('dictation-others-summary')))).toBe('2 active');
+    expect(textOf(findHost(r.root, byTestId('dictation-others-summary')))).toBe('2');
     expect(queryHost(r.root, byTestId('dictation-device-mac-1'))).toBeNull();
     await open(r, 'dictation-others');
     // Parakeet only in the desktop app; the phone recogniser only on a phone.
@@ -1356,45 +1355,6 @@ describe('Dictation page: one engine per device', () => {
     expect(queryHost(r.root, byTestId('host-speech-row'))).toBeNull();
     expect(queryHost(r.root, byTestId('stt-row'))).toBeNull();
   });
-
-  it('devices not used for 30 days are offered for removal together', async () => {
-    const old = Date.now() - 40 * 24 * 60 * 60 * 1000;
-    const devices = [
-      ...(DEVICES as unknown as Record<string, unknown>[]),
-      {
-        surfaceId: 'gone-1',
-        surfaceKind: 'web',
-        label: 'Old Chrome',
-        issuedAt: Math.floor(old / 1000),
-        status: 'offline',
-        lastHeartbeat: null,
-        lastSeenAt: old,
-        isCurrent: false,
-      },
-      {
-        surfaceId: 'gone-2',
-        surfaceKind: 'mobile',
-        label: 'Old phone',
-        issuedAt: Math.floor(old / 1000),
-        status: 'offline',
-        lastHeartbeat: null,
-        lastSeenAt: null,
-        isCurrent: false,
-      },
-    ] as never;
-    vi.mocked(api.revoke).mockResolvedValue({ ok: true } as never);
-    seedSettings({ devices });
-    const r = renderRN(<DictationPage />);
-    expect(textOf(findHost(r.root, byTestId('dictation-remove-unused')))).toContain(
-      'Remove 2 not used for 30 days',
-    );
-    await actAsync(async () => {
-      findHost(r.root, byTestId('dictation-remove-unused')).props.onPress();
-      await flush();
-    });
-    expect(api.revoke).toHaveBeenCalledWith('gone-1');
-    expect(api.revoke).toHaveBeenCalledWith('gone-2');
-  });
 });
 
 describe('Voice page: frame', () => {
@@ -1440,6 +1400,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     expect(queryHost(r.root, byTestId('voice-provider'))).toBeNull();
     expect(findHost(r.root, byTestId('direct-stt-row'))).toBeTruthy();
     expect(findHost(r.root, byTestId('direct-agent-row'))).toBeTruthy();
@@ -1480,6 +1441,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-vad-min-speech-400')).props.onPress();
     });
@@ -1504,6 +1466,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-interrupt-600')).props.onPress();
     });
@@ -1528,6 +1491,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-turn-end-5000')).props.onPress();
     });
@@ -1552,6 +1516,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     expect(
       findHost(r.root, byTestId('direct-turn-complete-0.5')).props.accessibilityState,
     ).toMatchObject({ selected: true });
@@ -1579,6 +1544,7 @@ describe('Voice page: frame', () => {
       preferences: { ...settingsFixture().preferences, callMode: 'direct' },
     });
     const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
     expect(findHost(r.root, byTestId('stt-no-speech-0.6')).props.accessibilityState).toMatchObject({
       selected: true,
     });

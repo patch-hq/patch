@@ -117,7 +117,10 @@ function DrawerBody(): React.ReactElement {
                       if (unreadRow) void markRead({ ids: [n.id] });
                       close();
                       if (n.hostId !== undefined) {
-                        router.push({ pathname: '/hosts/[hostId]', params: { hostId: n.hostId } });
+                        router.push({
+                          pathname: '/settings/[page]',
+                          params: { page: 'hosts', hostId: n.hostId },
+                        });
                       } else if (n.chatId !== undefined) {
                         router.push(`/chats/${n.chatId}`);
                       }

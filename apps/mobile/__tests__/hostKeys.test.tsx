@@ -18,7 +18,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ServicesPage } from '../src/components/settings/HostsSection';
+import { ServicesPage } from '../src/components/settings/ServicesPage';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { api, ApiError } from '../src/api/rest';

@@ -65,6 +65,8 @@ export type ChatEventEntry = FlatEntry & {
   hookAdvise?: { hookId: string; hookName: string; analysis?: string }[];
   /** The files an outgoing turn was sent with, as the local copies the user picked, so it shows before any upload lands. */
   localAttachments?: LocalAttachment[];
+  /** A pre-send hook check is running: the turn is stored but not yet sent. */
+  held?: boolean;
 };
 
 /** Everything the store holds for one chat, taken by `removeChat` so a refused delete can put it all back. */
@@ -133,13 +135,13 @@ interface ChatState {
   hydrate(rows: ChatListRow[]): void;
   /**
    * Bumped by every `hydrate`. A section that lazily merged rows the roster
-   * does not carry (Archived, via `mergeRows`) watches it: the wholesale
-   * replacement drops those rows, so the section fetches them again.
+   * does not carry (a lifecycle screen's pages, via `mergeRows`) watches it: the
+   * wholesale replacement drops those rows, so the screen fetches them again.
    */
   rosterGeneration: number;
   /**
    * Add or refresh rows the cold-start roster deliberately leaves out — the
-   * Archived section's lazily-fetched list (spec/15 ## Chats tab §7). Unlike
+   * lifecycle screens' lazily-fetched pages (spec/15 ## Lifecycle screens). Unlike
    * `hydrate` it touches only the rows given, keeping each existing row's local
    * fields (preview, read state), and it is NOT mirrored to the on-device cache:
    * the cache holds the cold-start roster and nothing else.

@@ -45,7 +45,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/lib/terminalPage.ts': [1, 'the xterm terminal'],
   'app/settings/job-editor.tsx': [2, 'the gate script and the command script bodies'],
   'src/components/settings/ui.tsx': [1, "Field's `code` variant, for JSON input"],
-  'src/components/settings/HostsSection.tsx': [1, 'the add-host shell command'],
+  'src/components/settings/AddHost.tsx': [1, 'the add-host shell command'],
   'src/components/ToolsList.tsx': [1, "a tool's definition"],
 };
 

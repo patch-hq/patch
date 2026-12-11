@@ -17,7 +17,8 @@ import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
 import type { ChatInputSource, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { ChatStateMap } from '../src/chatState.js';
@@ -92,11 +93,13 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
   });
 
   const jobs = new MemoryJobsStore({ now: () => Date.now() });
-  const app = await buildControl({
-    daemon,
-    jobs,
-    emitWire: (e) => upstream.push(e),
-  });
+  const app = await buildControl(
+    testControlDeps({
+      daemon,
+      jobs,
+      emitWire: (e) => upstream.push(e),
+    }),
+  );
   await app.listen({ path: socketPath });
 
   return {

@@ -29,7 +29,7 @@ import {
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT } from '../src/lib/composerHeight';
 
@@ -62,7 +62,7 @@ beforeEach(() => {
   });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {
@@ -102,7 +102,9 @@ describe('Composer — two-row layout', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const inputRow = findHost(r.root, byTestId('composer-input-row'));
     const actionsRow = findHost(r.root, byTestId('composer-actions-row'));
-    const outer = inputRow.parent!.parent!.props['style'] as Record<string, number>;
+    let box: ReactTestInstance = inputRow.parent!;
+    while (box.props['style']?.paddingTop === undefined) box = box.parent!;
+    const outer = box.props['style'] as Record<string, number>;
     expect(outer['paddingLeft'] ?? outer['paddingHorizontal'] ?? outer['padding']).toBe(10);
     expect(outer['paddingRight'] ?? outer['paddingHorizontal'] ?? outer['padding']).toBe(10);
     expect(outer['paddingTop'] ?? outer['padding']).toBe(8);

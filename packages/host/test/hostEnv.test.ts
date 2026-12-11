@@ -68,7 +68,7 @@ describe('HostEnv', () => {
     expect(env['PATH']).toBe('/bare');
   });
 
-  it('with a cache and an unreadable shell, keeps the cache and reports the error', async () => {
+  it('with a cache and an unreadable shell, keeps the cache and reports no problem', async () => {
     cache(JSON.stringify({ path: '/cached', resolvedAt: 7, shell: '/bin/zsh' }));
     const { h, env } = make(async () => {
       throw new Error('nope');
@@ -76,7 +76,7 @@ describe('HostEnv', () => {
     h.start();
     await h.refresh();
     expect(env['PATH']).toBe('/cached');
-    expect(h.state()).toEqual({ state: 'resolved', at: 7, refreshError: 'nope' });
+    expect(h.state()).toEqual({ state: 'resolved', at: 7 });
     expect(h.refusal()).toBeUndefined();
   });
 

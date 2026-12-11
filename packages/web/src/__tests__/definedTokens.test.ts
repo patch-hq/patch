@@ -113,7 +113,6 @@ function references(): { name: string; hasFallback: boolean; line: number; text:
  */
 const UNDEFINED_BASELINE: Record<string, number> = {
   '--ink-1': 11,
-  '--text-base': 1,
   '--hover': 1,
   '--font-mono': 3,
   '--border': 1,
@@ -127,11 +126,10 @@ const UNDEFINED_BASELINE: Record<string, number> = {
 };
 const SHADOWED_BASELINE: Record<string, number> = {
   '--accent-tint': 3,
-  '--accent-soft': 12,
+  '--accent-soft': 11,
   '--danger': 6,
   '--ink-1': 11,
   '--line': 1,
-  '--text-base': 1,
   '--hover': 1,
   '--radius-pill': 6,
   '--ink-2': 1,

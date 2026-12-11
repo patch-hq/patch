@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { reloadWhenStale } from '../screen/liveUpdate.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
+import { clearCalls, seedCall } from './helpers/calls.js';
 
 let stop: () => void = () => {};
 beforeEach(() => {
@@ -23,11 +24,11 @@ describe('a screen that outlives a deploy', () => {
 
   it('waits for a call to end', () => {
     const reload = vi.fn();
-    useVoiceStore.getState().startCall('c1', 'call');
+    seedCall('c1');
     stop = reloadWhenStale(reload);
     useWebUpdateStore.getState().setAvailable('assets/index-new.js');
     expect(reload).not.toHaveBeenCalled();
-    useVoiceStore.getState().endCall();
+    clearCalls();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 

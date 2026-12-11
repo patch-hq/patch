@@ -59,7 +59,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { ThinkingModelPicker } from './ThinkingModelPicker';
-import { DirectCallRows, DirectCallSpeechRows, SpeechDetectionRows } from './DirectCallsSection';
+import { DirectCallRows, FineTuning } from './DirectCallsSection';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
 import { TextPromptLink } from './PromptRows';
@@ -757,7 +757,6 @@ export function CallSection(): React.ReactElement {
             ) : (
               <>
                 <DirectCallRows devices={data.devices} preferences={data.preferences} />
-                <DirectCallSpeechRows preferences={data.preferences} />
                 <TextPromptLink layer="voice-direct-call-reply" preferences={data.preferences} />
               </>
             )}
@@ -865,9 +864,9 @@ function UsdField({
 /** What counts as speech, shared by direct calls, hands-free and dictation (spec/07 § Direct calls). */
 export function SpeechDetectionSection(): React.ReactElement {
   return (
-    <SettingsSection title="Speech detection" testID="settings-speech-detection">
+    <SettingsSection testID="settings-speech-detection">
       <WithSettings testID="speech-detection">
-        {(data) => <SpeechDetectionRows preferences={data.preferences} />}
+        {(data) => <FineTuning preferences={data.preferences} />}
       </WithSettings>
     </SettingsSection>
   );

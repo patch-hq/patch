@@ -27,6 +27,11 @@
       "import": "./dist/rows/index.js",
       "default": "./dist/rows/index.js"
     },
+    "./machine-name": {
+      "types": "./dist/machine-name.d.ts",
+      "import": "./dist/machine-name.js",
+      "default": "./dist/machine-name.js"
+    },
     "./hooks": {
       "types": "./dist/hooks.d.ts",
       "import": "./dist/hooks.js",
@@ -56,6 +61,11 @@
       "types": "./dist/dictation-segmenter.d.ts",
       "import": "./dist/dictation-segmenter.js",
       "default": "./dist/dictation-segmenter.js"
+    },
+    "./clip-speech": {
+      "types": "./dist/clip-speech.d.ts",
+      "import": "./dist/clip-speech.js",
+      "default": "./dist/clip-speech.js"
     },
     "./app-csp": {
       "types": "./dist/app-csp.d.ts",
@@ -87,10 +97,30 @@
       "import": "./dist/direct-call-runtime.js",
       "default": "./dist/direct-call-runtime.js"
     },
-    "./call-end": {
-      "types": "./dist/call-end.d.ts",
-      "import": "./dist/call-end.js",
-      "default": "./dist/call-end.js"
+    "./call-command": {
+      "types": "./dist/call-command.d.ts",
+      "import": "./dist/call-command.js",
+      "default": "./dist/call-command.js"
+    },
+    "./call-stand-in": {
+      "types": "./dist/call-stand-in.d.ts",
+      "import": "./dist/call-stand-in.js",
+      "default": "./dist/call-stand-in.js"
+    },
+    "./call-bar": {
+      "types": "./dist/call-bar.d.ts",
+      "import": "./dist/call-bar.js",
+      "default": "./dist/call-bar.js"
+    },
+    "./call-controller": {
+      "types": "./dist/call-controller.d.ts",
+      "import": "./dist/call-controller.js",
+      "default": "./dist/call-controller.js"
+    },
+    "./call-model": {
+      "types": "./dist/call-model.d.ts",
+      "import": "./dist/call-model.js",
+      "default": "./dist/call-model.js"
     },
     "./numbered-log": {
       "types": "./dist/numbered-log.d.ts",

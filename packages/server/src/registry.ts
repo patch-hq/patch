@@ -70,9 +70,11 @@ const DaemonKeyRecord = z
      * User-editable label for the host (spec/03 § Host events —
      * `host.rename` is surface → SERVER, because the server owns the registry
      * entry rather than the host). Absent until the host is renamed, in
-     * which case the host's own reported `hostName` stands.
+     * which case `reportedName` stands.
      */
     hostName: z.string().min(1).optional(),
+    /** The name the host last called itself, shown until it is renamed and while it is offline. */
+    reportedName: z.string().min(1).optional(),
     /**
      * `false` from registration until the host first reports in (`host.host`),
      * then `true`. Absent on hosts registered before this was tracked, which
@@ -504,12 +506,16 @@ export class Registry implements RevocationStoreInterface {
     const idx = this.state.daemonKeys.findIndex((d) => d.hostId === record.hostId);
     // A re-pair must not silently discard the host's user-editable name.
     const keptName = idx >= 0 ? this.state.daemonKeys[idx]?.hostName : undefined;
+    const keptReportedName = idx >= 0 ? this.state.daemonKeys[idx]?.reportedName : undefined;
     // A host that has already reported stays reported through a re-pair.
     const prior = idx >= 0 ? this.state.daemonKeys[idx] : undefined;
     const wasReported = prior !== undefined && prior.reported !== false && prior.revoked !== true;
     const merged: DaemonKeyRecord = {
       ...record,
       ...(record.hostName === undefined && keptName !== undefined ? { hostName: keptName } : {}),
+      ...(record.reportedName === undefined && keptReportedName !== undefined
+        ? { reportedName: keptReportedName }
+        : {}),
       ...(wasReported && record.reported === false ? { reported: true } : {}),
     };
     if (idx >= 0) this.state.daemonKeys[idx] = merged;
@@ -533,9 +539,10 @@ export class Registry implements RevocationStoreInterface {
     this.flush();
   }
 
-  /** The host's user-editable label, or undefined when never renamed. */
+  /** The host's label: the one it was renamed to, else the name it last reported. */
   hostName(hostId: string): string | undefined {
-    return this.getDaemonKey(hostId)?.hostName;
+    const rec = this.getDaemonKey(hostId);
+    return rec?.hostName ?? rec?.reportedName;
   }
 
   /** How the server names a host in words: its label, or its id while it has none. */
@@ -605,12 +612,13 @@ export class Registry implements RevocationStoreInterface {
       .map((d) => d.hostId);
   }
 
-  /** Record that `hostId` has reported in, so it is listed. No-op when already so. */
-  markHostReported(hostId: string): void {
+  /** Record that `hostId` has reported in under `name`, so it is listed and named while offline. */
+  markHostReported(hostId: string, name: string): void {
     const idx = this.state.daemonKeys.findIndex((d) => d.hostId === hostId);
     const rec = this.state.daemonKeys[idx];
-    if (!rec || rec.revoked === true || rec.reported !== false) return;
-    this.state.daemonKeys[idx] = { ...rec, reported: true };
+    if (!rec || rec.revoked === true) return;
+    if (rec.reported !== false && rec.reportedName === name) return;
+    this.state.daemonKeys[idx] = { ...rec, reported: true, reportedName: name };
     this.flush();
   }
 

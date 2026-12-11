@@ -13,6 +13,7 @@ import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
 import { CallLine, type CallLinePhase } from '@patch/wire/call-line';
 import { decodeAudio, encodeAudio } from '@patch/wire/audio';
+import { makeCalls } from './helpers/calls.js';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createWhisper } from '../src/audio/whisper.js';
@@ -47,7 +48,7 @@ afterEach(async () => {
 test('a 4 s stall on the socket shows lost contact and recovers on the same line', async () => {
   let providerSockets = 0;
   const agent = fakeVoiceAgent();
-  const calls: Array<{ sessionId: string; active: boolean }> = [];
+  const calls = makeCalls();
   const handle = await startAudioServer({
     host: '127.0.0.1',
     port: 0,
@@ -63,8 +64,9 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
       providerSockets += 1;
       return new (agent.geminiWsCtor as unknown as new (u: string) => WsSocket)(url);
     } as unknown as new (url: string) => WsSocket,
-    onCallSession: (info) => calls.push(info),
+    calls: calls.calls,
   });
+  calls.attach(handle);
   server = Object.assign(handle, { port: handle.address().port });
 
   const phases: CallLinePhase[] = [];
@@ -169,7 +171,7 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
   expect(phases.slice(mark)).toEqual([]);
   expect(dialled).toEqual([null]);
   expect(providerSockets).toBe(1);
-  expect(calls.map((c) => c.active)).toEqual([true]);
+  expect(calls.calls.snapshot()).toMatchObject([{ state: 'live' }]);
   expect(server.sessionById('s1')).toBeDefined();
   line.end();
   for (const ws of sockets.values()) ws.terminate();
@@ -178,7 +180,9 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
 test('ending a call whose line dropped ends the held host session at once', async () => {
   const agent = fakeVoiceAgent();
   const ended: string[] = [];
+  const calls = makeCalls();
   const handle = await startAudioServer({
+    calls: calls.calls,
     host: '127.0.0.1',
     port: 0,
     logger,
@@ -191,6 +195,7 @@ test('ending a call whose line dropped ends the held host session at once', asyn
     ...agent,
     onCallEnded: (info) => ended.push(info.init.sessionId),
   });
+  calls.attach(handle);
   server = Object.assign(handle, { port: handle.address().port });
   const ws = new WebSocket(`ws://127.0.0.1:${server.port}/audio/s1`);
   await new Promise<void>((r) => ws.once('open', () => r()));

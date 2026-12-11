@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
-import { decode, encode, type WireEvent } from '@patch/wire';
+import { decode, encode, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { hostSnapshot } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -67,7 +67,7 @@ describe('a host with no name returns from an outage', () => {
       surface.send(
         encode({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -97,7 +97,7 @@ describe('a host with no name returns from an outage', () => {
             clientType: 'host',
             clientVersion: '1',
             auth: key,
-            protocol: 6,
+            protocol: WIRE_PROTOCOL_VERSION,
             outboxEpoch: 'test',
           }),
         );

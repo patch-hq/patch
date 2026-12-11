@@ -1,4 +1,6 @@
 // Vitest setup — jsdom + jest-dom matchers.
+// The outbox keeps queued files in IndexedDB, which jsdom does not have.
+import 'fake-indexeddb/auto';
 import { useJobDraftStore } from '../stores/jobDraftStore.js';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';
@@ -57,6 +59,12 @@ vi.mock('../lib/callSound.js', () => ({
 // test loses all three. Widen the budget instead — a real failure still fails,
 // it just gets a fair hearing first.
 configure({ asyncUtilTimeout: 3_000 });
+
+// jsdom ships no object URLs; the outbox draws queued files from them.
+if (typeof URL.createObjectURL !== 'function') {
+  URL.createObjectURL = () => 'blob:test';
+  URL.revokeObjectURL = () => {};
+}
 
 // jsdom ships no ResizeObserver. ChatRoute uses one to keep the chat stream
 // pinned to the latest message as content height changes. Provide a no-op stub

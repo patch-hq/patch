@@ -23,7 +23,8 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'k'.repeat(64);
@@ -51,12 +52,14 @@ async function setup() {
   // ordinarily noise.
   const chatId = await daemon.spawner.spawn({ folder });
   await daemon.lifecycle.setArchived(chatId, true);
-  const app = await buildControl({
-    daemon,
-    jobs,
-    localKey: LOCAL_KEY,
-    emitWire: (e: WireEvent) => events.push(e),
-  });
+  const app = await buildControl(
+    testControlDeps({
+      daemon,
+      jobs,
+      localKey: LOCAL_KEY,
+      emitWire: (e: WireEvent) => events.push(e),
+    }),
+  );
   return { daemon, app, chatId, events };
 }
 

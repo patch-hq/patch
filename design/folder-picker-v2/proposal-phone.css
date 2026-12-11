@@ -1,0 +1,30 @@
+.pf-screen { position: relative; height: 100vh; overflow: hidden; }
+.pf-dim { flex: 1; background: var(--paper); }
+.pf-sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 78%; background: var(--paper-raised);
+  border-radius: 20px 20px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; }
+.pf-screen::after { content: ''; position: absolute; inset: 0 0 78% 0; background: rgba(20,16,10,.35); }
+.pf-grab { width: 36px; height: 4px; border-radius: 2px; background: var(--divider); margin: 8px auto 4px; }
+.pf-top { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 10px; gap: 8px; }
+.pf-title { font: 500 20px/1.2 Fraunces, Georgia, serif; }
+.pf-host { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--divider); font-size: 14px; color: var(--ink2); }
+.pf-search { display: flex; align-items: center; gap: 10px; margin: 0 16px 8px; padding: 0 14px; height: 48px;
+  border-radius: 12px; background: var(--bg-soft); color: var(--ink3); }
+.pf-search input { flex: 1; border: 0; background: none; font: inherit; font-size: 16px; color: var(--ink); outline: none; }
+.pf-list { flex: 1; overflow-y: auto; padding: 0 8px 8px; }
+.pf-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 12px;
+  border-radius: 12px; text-align: left; }
+.pf-row.on { background: var(--accent-tint); }
+.pf-ico { color: var(--ink3); display: grid; }
+.pf-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pf-name { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-path { font-size: 13px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-tick, .pf-use, .pf-browse, .pf-use .pf-ico, .pf-browse .pf-ico { color: var(--leaf); }
+.pf-browse { border-top: 1px solid var(--line-soft); border-radius: 0; margin-top: 4px; }
+.pf-chev { color: var(--ink-faint); display: grid; }
+.pf-crumb { justify-content: flex-start; padding-left: 4px; border-bottom: 1px solid var(--line-soft); }
+.pf-back, .pf-iconbtn { width: 44px; height: 44px; display: grid; place-items: center; color: var(--ink2); }
+.pf-crumb + .pf-list { padding-top: 6px; }
+.pf-foot { padding: 12px 16px 28px; border-top: 1px solid var(--line-soft); }
+.pf-primary { width: 100%; height: 50px; border-radius: 12px; background: var(--leaf); color: var(--on-accent);
+  font-weight: 600; font-size: 16px; }

@@ -104,7 +104,7 @@ describe('turn-end lines on the chat screen', () => {
     expect(lines(renderRN(<ChatDetailScreen />))).toEqual(['Stopped']);
   });
 
-  it('offers Continue on the newest stop, and it sends "Continue" as a message', () => {
+  it('offers Continue on the newest stop, and it sends "Continue" as a message', async () => {
     status('idle', { lastEnd: { turnId: 't1', cause: 'stopped' } });
     apply({
       type: 'chat.stopped',
@@ -117,8 +117,10 @@ describe('turn-end lines on the chat screen', () => {
     const btn = findAllHost(r.root, byTestId('turn-end-continue'));
     expect(btn).toHaveLength(1);
     actSync(() => btn[0]!.props.onPress());
-    expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'chat.input', chatId: 'c1', message: 'Continue' }),
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'chat.input', chatId: 'c1', message: 'Continue' }),
+      ),
     );
   });
 

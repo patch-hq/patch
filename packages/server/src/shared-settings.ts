@@ -1,12 +1,6 @@
 import { z } from 'zod';
 import { realMcpOAuthOps, type McpOAuthOps } from './mcp-oauth.js';
-import {
-  hostSecrets,
-  validAuthJson,
-  tokenExpiry,
-  refreshOpenAI,
-  refreshClaude,
-} from './provider-refresh.js';
+import { hostSecrets, tokenExpiry, refreshOpenAI, refreshClaude } from './provider-refresh.js';
 // Shared settings (spec/01 § Settings).
 //
 // The server is the source of truth for every setting that is not tied to one
@@ -17,7 +11,7 @@ import {
 // Four files under the data dir:
 //   settings.json        the settings (the account preferences file this grew
 //                        out of, so an old one reads as a partial settings)
-//   settings-state.json  the version, and which hosts have been imported
+//   settings-state.json  the version
 //   secrets.json         credentials and provider keys, AES-256-GCM
 //   secrets.key          that key: made on first start, nothing to configure
 //
@@ -50,13 +44,9 @@ import {
   SharedSettingsPatch,
   type AccountStrategy,
   type ClaudeCredential,
-  HARNESS_PERMISSION_MODES,
   type HostSettingsState,
   ProviderKeyId,
-  type SettingsAdoptKind,
-  type SettingsAdoptResponseEvent,
   type SettingsChangedEvent,
-  type SettingsImport,
   type SharedClaudeAccount,
   type SharedCodexAccount,
   type SharedSecretsSummary,
@@ -88,36 +78,6 @@ import { generateWebBotAuthKey, parseWebBotAuthKey } from '@patch/wire/web-bot-a
 import { AccountStateTracker } from './account-states.js';
 import { checkProviderKey, type FetchLike } from './provider-key-check.js';
 import { validateClaudeOAuthToken, type ClaudeTokenValidation } from '@patch/auth';
-
-/** Settings keys a host held before they were shared — taken from the FIRST host imported. */
-const HOST_HELD_KEYS = [
-  'kokoroVoice',
-  'ttsBackend',
-  'elevenLabsVoice',
-  'openaiVoice',
-  'geminiVoice',
-  'deepgramVoice',
-  'deepinfraKokoroVoice',
-  'deepinfraChatterboxVoice',
-  'deepinfraOrpheusVoice',
-  'deepinfraInworldVoice',
-  'cartesiaVoice',
-  'googleNeural2Voice',
-  'googleChirp3Voice',
-  'elevenLabsModel',
-  'permissionModeDefault',
-  'chatNameInterval',
-  'autoJobs',
-  'autoResumeRateLimit',
-  'limitBehaviour',
-  'questionExpiry',
-  'questionExpirySeconds',
-  'questionExpiredPrompt',
-  'harnessSystemPrompt',
-  'harnessToolsPrompt',
-  'harnessSkills',
-  'harnessMemoryEnabled',
-] as const satisfies readonly (keyof SharedSettings)[];
 
 /**
  * Keep the retired `autoResumeRateLimit` in step with `limitBehaviour`
@@ -265,7 +225,6 @@ export interface SharedSettingsOptions {
   validateOpenAIKey?: ValidateOpenAIKey;
   /** The HTTP client the provider-key checks use (tests inject one). */
   keyCheckFetch?: FetchLike;
-  adoptTimeoutMs?: number;
   refreshOpenAI?: typeof refreshOpenAI;
   refreshClaude?: typeof refreshClaude;
   /** Renews an MCP server's OAuth sign-in; tests stand in for its authorization server. */
@@ -300,14 +259,6 @@ export interface ClaudeAccountEdit {
 /** How a Bedrock account a host reports signed out reads (spec/10 § Settings). */
 export const AWS_SIGNED_OUT_MESSAGE = 'AWS sign-in expired';
 
-interface PendingAdopt {
-  hostId: string;
-  kind: SettingsAdoptKind;
-  resolve: (event: SettingsAdoptResponseEvent) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-
 /** How often saved provider keys are checked again. */
 const KEY_RECHECK_MS = 60 * 60_000;
 
@@ -320,14 +271,10 @@ export class SharedSettingsService {
   private settings: SharedSettings;
   private secrets: StoredSecrets = structuredClone(EMPTY_SHARED_SECRETS);
   private version = 0;
-  private importedHosts = new Set<string>();
   /** Hosts whose provider keys (settings and environment) are in the account's store. */
   private readonly applied = new Map<string, { version?: number; error?: string }>();
   /** Each host's latest read of the ElevenLabs speech models its calls can use (`host.host` → `voiceCatalog`). */
   private readonly speechModelReads = new Map<string, { call: string[]; listed: string[] }>();
-  private readonly pending = new Map<string, PendingAdopt>();
-  /** Hosts whose import is in flight, so a reconnect burst asks once. */
-  private readonly importing = new Set<string>();
   private readonly settingsPath: string;
   private readonly statePath: string;
   private readonly secretsPath: string;
@@ -375,12 +322,10 @@ export class SharedSettingsService {
     if (existsSync(this.statePath)) {
       const state = JSON.parse(readFileSync(this.statePath, 'utf8')) as {
         version?: number;
-        importedHosts?: string[];
         bedrockHosts?: string[];
       };
       this.version = state.version ?? 0;
       this.bedrockHosts = new Set(state.bedrockHosts ?? []);
-      this.importedHosts = new Set(state.importedHosts ?? []);
     }
     this.accountStates = new AccountStateTracker({
       path: join(opts.dataDir, 'account-states.json'),
@@ -642,7 +587,6 @@ export class SharedSettingsService {
       JSON.stringify(
         {
           version: this.version,
-          importedHosts: [...this.importedHosts],
           bedrockHosts: [...this.bedrockHosts],
         },
         null,
@@ -1070,52 +1014,19 @@ export class SharedSettingsService {
   private pushAll(): void {
     if (this.syncing) {
       for (const hostId of this.opts.onlineHostIds()) {
-        // A host still being imported gets the snapshot when its import lands:
-        // sending one first would overwrite the very accounts it is about to send.
-        if (!this.importedHosts.has(hostId)) continue;
         this.opts.sendToHost(hostId, this.snapshotFor(hostId));
       }
     }
     this.broadcastChanged();
   }
 
-  /**
-   * A host connected. Import what it held before settings were shared, once;
-   * then send it the snapshot.
-   */
+  /** A host connected: send it the snapshot. */
   hostOnline(hostId: string): void {
     if (!this.syncing) return;
-    if (this.importedHosts.has(hostId)) {
-      this.opts.sendToHost(hostId, this.snapshotFor(hostId));
-      return;
-    }
-    if (this.importing.has(hostId)) return;
-    this.importing.add(hostId);
-    void this.adopt(hostId, 'import')
-      .then((result) => {
-        if (result.kind !== 'import') throw new Error(`import answered with ${result.kind}`);
-        this.mergeImport(hostId, result.import);
-      })
-      .catch((err: Error) => {
-        // Not marked imported, so the next connect asks again rather than the
-        // host being overwritten with a snapshot that never saw its accounts.
-        this.opts.logger?.error(
-          { hostId, err: err.message },
-          'shared settings: import from host failed — it keeps its own settings until one succeeds',
-        );
-        this.applied.set(hostId, { error: `import failed: ${err.message}` });
-        this.broadcastChanged();
-      })
-      .finally(() => this.importing.delete(hostId));
+    this.opts.sendToHost(hostId, this.snapshotFor(hostId));
   }
 
   hostOffline(hostId: string): void {
-    for (const [requestId, p] of this.pending) {
-      if (p.hostId !== hostId) continue;
-      clearTimeout(p.timer);
-      this.pending.delete(requestId);
-      p.reject(new Error(`${hostId} went offline`));
-    }
     for (const [requestId, p] of this.profileChecks) {
       if (p.hostId !== hostId) continue;
       clearTimeout(p.timer);
@@ -1124,75 +1035,6 @@ export class SharedSettingsService {
         new SettingsError(409, 'host_offline', `${this.opts.hostName(hostId)} went offline`),
       );
     }
-  }
-
-  /** Fold one host's pre-sharing settings and secrets in (spec/01 § Settings). */
-  mergeImport(hostId: string, imported: SettingsImport): void {
-    this.requireSecrets();
-    const host = this.opts.hostName(hostId);
-    const first = this.importedHosts.size === 0;
-    if (first) {
-      const patch: Record<string, unknown> = {};
-      for (const key of HOST_HELD_KEYS) {
-        const value = imported.settings[key];
-        if (value !== undefined) patch[key] = value;
-      }
-      this.settings = {
-        ...this.settings,
-        ...limitBehaviourInStep(SharedSettingsPatch.parse(patch) as SharedSettingsPatch),
-      };
-    }
-    const added: string[] = [];
-    const skipped: string[] = [];
-    for (const account of imported.secrets.claude) {
-      if (!account.credential) continue;
-      const clash = this.secrets.claude.find(
-        (a) =>
-          a.credential &&
-          (a.credential.accessToken === account.credential!.accessToken ||
-            (account.credential!.organizationId !== undefined &&
-              a.credential.organizationId === account.credential!.organizationId)),
-      );
-      if (clash) {
-        skipped.push(`${account.label} (same Claude account as ${clash.label})`);
-        continue;
-      }
-      this.secrets.claude.push(this.uniqueClaude(account, host));
-      added.push(`Claude ${account.label}`);
-    }
-    for (const account of imported.secrets.codex) {
-      if (!account.authJson) continue;
-      if (account.kind === 'chatgpt' && !validAuthJson(account.authJson)) {
-        skipped.push(`${account.label} (sign-in data is not valid JSON)`);
-        continue;
-      }
-      const clash = this.secrets.codex.find(
-        (a) => account.identity !== undefined && a.identity === account.identity,
-      );
-      if (clash) {
-        skipped.push(`${account.label} (same OpenAI login as ${clash.label})`);
-        continue;
-      }
-      const idTaken = this.secrets.codex.some((a) => a.id === account.id);
-      this.secrets.codex.push({ ...account, ...(idTaken ? { id: randomUUID() } : {}) });
-      added.push(`OpenAI ${account.label}`);
-    }
-    this.importedHosts.add(hostId);
-    this.opts.logger?.info(
-      { hostId, host, first, added, skipped },
-      'shared settings: imported a host',
-    );
-    this.commit({ secrets: true });
-  }
-
-  private uniqueClaude(account: SharedClaudeAccount, host: string): SharedClaudeAccount {
-    const idTaken = this.secrets.claude.some((a) => a.id === account.id);
-    const labelTaken = this.secrets.claude.some((a) => a.label === account.label);
-    return {
-      ...account,
-      ...(idTaken ? { id: randomUUID() } : {}),
-      ...(labelTaken ? { label: `${account.label} (${host})` } : {}),
-    };
   }
 
   // ---- host frames ----
@@ -1212,14 +1054,6 @@ export class SharedSettingsService {
         }
         this.broadcastChanged();
         return;
-      case 'settings.adopt.response': {
-        const p = this.pending.get(event.requestId);
-        if (!p) return;
-        clearTimeout(p.timer);
-        this.pending.delete(event.requestId);
-        p.resolve(event);
-        return;
-      }
       case 'host.account':
         this.observeBedrockSignIn(event);
         this.accountStates.observe(event);
@@ -1275,11 +1109,7 @@ export class SharedSettingsService {
     if (before === (profiles !== undefined)) return;
     this.persist({ secrets: false });
     if (!this.secrets.claude.some((a) => a.bedrock?.hostId === hostId)) return;
-    if (
-      this.syncing &&
-      this.importedHosts.has(hostId) &&
-      this.opts.onlineHostIds().includes(hostId)
-    ) {
+    if (this.syncing && this.opts.onlineHostIds().includes(hostId)) {
       this.opts.sendToHost(hostId, this.snapshotFor(hostId));
     }
   }
@@ -1528,75 +1358,12 @@ export class SharedSettingsService {
     );
   }
 
-  /** Ask a host to send a value up (spec/01 § Settings). */
-  async adopt(
-    hostId: string,
-    kind: SettingsAdoptKind,
-    id?: string,
-  ): Promise<NonNullable<SettingsAdoptResponseEvent['result']>> {
-    if (!this.opts.onlineHostIds().includes(hostId)) {
-      throw new SettingsError(409, 'host_offline', `${this.opts.hostName(hostId)} is offline`);
-    }
-    const requestId = randomUUID();
-    const response = await new Promise<SettingsAdoptResponseEvent>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        reject(
-          new SettingsError(504, 'daemon_timeout', `${this.opts.hostName(hostId)} did not answer`),
-        );
-      }, this.opts.adoptTimeoutMs ?? 20_000);
-      this.pending.set(requestId, { hostId, kind, resolve, reject, timer });
-      this.opts.sendToHost(hostId, {
-        type: 'settings.adopt.request',
-        requestId,
-        hostId,
-        kind,
-        ...(id !== undefined ? { id } : {}),
-      });
-    });
-    if (!response.ok || !response.result) {
-      throw new SettingsError(
-        409,
-        'nothing_to_adopt',
-        response.error ?? `${kind}: the host sent nothing`,
-      );
-    }
-    return response.result;
-  }
-
-  /** Adopt a value from a host and store it as the shared one. */
-  async adoptInto(
-    hostId: string,
-    kind: Exclude<SettingsAdoptKind, 'import' | 'codex-signin'>,
-    id?: string,
-  ): Promise<void> {
-    const result = await this.adopt(hostId, kind, id);
-    switch (result.kind) {
-      case 'claude-login':
-        await this.addClaudeCredential(result.account.credential!, result.account.label);
-        return;
-      case 'codex-login':
-      case 'codex-signin':
-        this.addCodexAccount(result.account, 'adopted');
-        return;
-      default:
-        throw new Error(`unexpected adopt result ${(result as { kind: string }).kind}`);
-    }
-  }
-
   // ---- surface writes ----
 
   /** Takes the patch's input shape: it is parsed here, which fills in a field's default. */
   update(patch: z.input<typeof SharedSettingsPatch>): SharedSettings {
     const parsed = SharedSettingsPatch.safeParse(patch);
     if (!parsed.success) throw new SettingsError(400, 'invalid_input', parsed.error.message);
-    for (const [id, mode] of Object.entries(parsed.data.providerPermissionDefaults ?? {})) {
-      const modes = (HARNESS_PERMISSION_MODES as Record<string, readonly string[]>)[id];
-      if (!modes) throw new SettingsError(400, 'invalid_input', `unknown provider: ${id}`);
-      if (!modes.includes(mode)) {
-        throw new SettingsError(400, 'invalid_input', `${id} cannot run permission mode ${mode}`);
-      }
-    }
     // spec/10 § Provider settings: only a setting a provider (or ACP agent)
     // declares, and only a value it takes.
     const groups = ownSettingsGroups(parsed.data.acpAgents ?? this.settings.acpAgents);

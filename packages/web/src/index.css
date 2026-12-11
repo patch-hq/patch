@@ -461,10 +461,17 @@ body {
  * window buttons down). Here the banners are moved to the bottom of the shell
  * instead — still in flow, so they cover nothing — and the top row stays put
  * whichever banners are showing. */
-.overlay-titlebar :is(.offline-banner, .daemon-offline-banner, .desktop-update-banner) {
+.overlay-titlebar
+  :is(
+    .offline-banner,
+    .daemon-offline-banner,
+    .desktop-update-banner,
+    .host-stuck-banners,
+    .meeting-detection-banner
+  ) {
   order: 2;
 }
-.overlay-titlebar .daemon-offline-banner {
+.overlay-titlebar :is(.daemon-offline-banner, .host-stuck-banner) {
   border-bottom: 0;
   border-top: 1px solid var(--line-soft);
 }
@@ -2302,7 +2309,7 @@ body {
   min-width: 0;
   margin: 0;
   padding: 8px 32px 8px 12px;
-  font-size: var(--text-base, 14px);
+  font-size: 14px;
   line-height: 1.3;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
@@ -9523,26 +9530,10 @@ button.set-row-open:focus-visible {
   border-radius: var(--radius-sm);
   background: var(--bg-soft);
 }
-.set-pre {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--bg-panel);
-  border: 1px solid var(--line-soft);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: var(--text-min);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-/* The built-in prompt, read-only: greyed so a customised one stands out. */
-.set-pre.folded {
-  max-height: 6.2em;
+.set-preview {
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
-  mask-image: linear-gradient(to bottom, #000 55%, transparent);
-}
-.set-pre.default {
-  color: var(--ink-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .set-inline {
   display: flex;
@@ -10857,10 +10848,6 @@ main.empty-state p {
   text-decoration: underline;
   margin-left: auto;
 }
-.host-stuck-chip {
-  color: var(--waiting);
-  font-size: var(--text-min);
-}
 .row-signin {
   all: unset;
   display: inline-flex;
@@ -11584,14 +11571,6 @@ main.empty-state p {
 .folder-popup > .folder-input {
   flex: none;
 }
-.folder-popup-body > .folder-section:not(.folder-browser) {
-  flex: none;
-  max-height: 156px;
-  overflow-y: auto;
-}
-.folder-popup-body > .folder-browser {
-  flex: none;
-}
 /* The one scroll region: Recent + Browse lists. The scrollbar is styled so it
    is always drawn — macOS hides overlay scrollbars until you scroll, which left
    a fresh-Mac user with no hint that Desktop / Documents were below the fold. */
@@ -11603,7 +11582,7 @@ main.empty-state p {
   overflow-y: scroll;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 .folder-popup-body::-webkit-scrollbar {
   width: 10px;
@@ -11629,9 +11608,6 @@ main.empty-state p {
   bottom: 0;
   background: var(--bg-elevated);
 }
-.folder-popup-footer .folder-browser-use {
-  margin-top: 0;
-}
 /* Which side the pop-up opens toward is decided by measurement, not by a fixed
    guess — see lib/popupPlacement.ts. */
 .place-down {
@@ -11640,52 +11616,6 @@ main.empty-state p {
 .place-up {
   bottom: calc(100% + 4px);
 }
-/* A titled block within the picker (Recent / Browse / Or type a path). */
-.folder-section {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.folder-section + .folder-section {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-.folder-section-head {
-  margin: 0;
-  padding: 0 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink-3);
-}
-/* No inner cap: the pop-up itself is the single scroll region (see
-   .folder-popup). Nesting a second scroller here meant the Recent list and the
-   Browse list each scrolled separately inside a pop-up that also scrolled —
-   the same three-scrollbar trap the Tools dialog had. */
-.folder-popup-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* Recent-folder row — a SELECT shortcut (one tap starts here). Name + path
-   in a column on the left; a check marks the current selection on the right. */
-.folder-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
 /* ---------- Model picker (new-chat setup row) ---------- */
 
 /* Deliberately NOT a native <select> (todo "model selector is native, but folder
@@ -11912,187 +11842,133 @@ main.empty-state p {
   opacity: 0.55;
   font-style: italic;
 }
-.folder-option-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-/* Folder NAME is the primary label (bold ink); the full path is muted
-   secondary text — it must not compete with the name (spec/14 § Sidebar §8). */
-.folder-option-name {
-  font-weight: 600;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-option-path {
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-option-check {
-  flex-shrink: 0;
-  color: var(--accent);
-  font-size: var(--text-min);
-}
-.folder-option:hover {
-  background: var(--bg-soft);
-}
-.folder-option.selected {
-  background: var(--accent-tint);
-}
-.folder-option.selected .folder-option-name {
-  color: var(--ink);
-}
+/* One list, one scroll (spec/14 § New-chat setup row → folder picker). */
 .folder-popup-empty {
   margin: 0;
+  padding: 8px 10px;
   font-size: var(--text-min);
   color: var(--ink-3);
-  padding: 4px 8px;
 }
-
-/* ---------- Folder browser (spec/04 § Browsing) ---------- */
-.folder-browser-bar {
+.fp-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.folder-browser-crumb {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
-  padding: 0 8px;
-}
-.folder-browser-crumb-name {
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-browser-up {
-  flex-shrink: 0;
-  background: none;
-  border: 0;
-  color: var(--accent);
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-  padding: 2px 8px;
-}
-.folder-browser-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* Browse row — a DRILL target (opens subfolders, never selects). The trailing
-   chevron signals "go deeper"; it reads distinctly from the SELECT actions. */
-.folder-browser-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  text-align: left;
-  background: none;
+  min-height: 40px;
+  padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  color: var(--ink-2);
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
   cursor: pointer;
 }
-.folder-browser-entry:hover {
+.fp-row:hover:not(:disabled) {
   background: var(--bg-soft);
 }
-.folder-browser-entry-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-browser-entry-chevron {
-  flex-shrink: 0;
-  color: var(--ink-3);
-  font-size: 16px;
-  line-height: 1;
-}
-.folder-browser-entry:hover .folder-browser-entry-chevron {
-  color: var(--accent);
-}
-/* SELECT the currently-browsed directory — a filled accent action, visually
-   distinct from the plain drill rows above it. */
-.folder-browser-use {
-  width: 100%;
-  text-align: center;
-  background: var(--accent-tint);
-  color: var(--accent);
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-  margin-top: 4px;
-}
-.folder-browser-use:hover {
-  background: var(--accent-soft, var(--accent-tint));
-}
-
-.folder-create,
-.folder-browser-new {
-  background: transparent;
-  color: var(--accent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-  word-break: break-all;
-}
-.folder-create {
-  width: 100%;
-  margin-top: 6px;
-}
-.folder-browser-new {
-  width: 100%;
-  margin-top: 4px;
-  text-align: center;
-}
-.folder-create:hover,
-.folder-browser-new:hover {
+.fp-row.selected {
   background: var(--accent-tint);
 }
-.folder-create:disabled,
-.folder-browser-new:disabled {
+.fp-row:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.folder-browser-newform {
+.fp-ico {
+  flex: none;
+  color: var(--ink-3);
+}
+.fp-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fp-name {
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-path {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-tick,
+.fp-action,
+.fp-action .fp-ico {
+  color: var(--accent);
+}
+.fp-chev {
+  flex: none;
+  color: var(--ink-faint);
+}
+.fp-browse {
+  margin-top: 4px;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+.fp-crumb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.fp-icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.fp-icon-btn:hover {
+  background: var(--bg-soft);
+}
+.fp-newform {
+  flex: none;
   display: flex;
   gap: 6px;
-  margin-top: 4px;
 }
-.folder-browser-newform .folder-input {
+.fp-newform .folder-input {
   flex: 1;
   min-width: 0;
 }
-.folder-browser-newform .folder-browser-new {
-  width: auto;
-  margin-top: 0;
+.fp-primary,
+.fp-secondary {
+  border: 0;
+  border-radius: var(--radius-sm);
   padding: 8px 12px;
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-primary {
+  width: 100%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.fp-primary:hover {
+  background: var(--accent-strong);
+}
+.fp-secondary {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.fp-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Shared input field — white with a green focus ring (spec/14 § Palette). */
@@ -13262,207 +13138,261 @@ input.browse-filter {
   flex: 0 0 auto;
 }
 
-/* ---------- Voice bar (spec/07 § Session modes) -------------------------- */
-/* In flow at the top of the shell, not floating: a sustained session — call or
-   hands-free — takes a strip of the window for as long as it runs and says what
-   the open line is doing. There is no floating call capsule. */
-.voice-bar {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 16px;
-  background: #1f1c17;
-  color: #f4f0e4;
-  font-size: var(--text-min);
-  border-bottom: 1px solid #3a342a;
-}
-.vb-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-/* The controls keep to the right; on a narrow window they wrap onto their own
-   row rather than squeezing the status out of sight. */
-.vb-actions {
+/* ---------- Call bar (spec/07 § Session modes) ---------------------------- */
+/* In flow at the top of the shell for as long as a call or hands-free session
+   runs. On the desktop it is the window's top row: it clears the traffic lights
+   and drags the window, with its buttons punched back out. */
+.cb {
+  position: relative;
+  z-index: 6;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-left: auto;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px 14px;
+  background: var(--accent-tint);
+  border-bottom: 1px solid var(--accent-soft);
+  color: var(--ink);
+  font: 500 14px/1 'Figtree Variable', Inter, system-ui, sans-serif;
 }
-.vb-note {
-  color: #cfc8b8;
-  font-size: var(--text-min);
-  overflow-wrap: anywhere;
-}
-.vb-note-error {
-  /* A direct call's failed engine, named — on the dark bar, a light red that stays readable. */
-  color: #f0a597;
-}
-.voice-bar[data-state='heard'] .vb-note {
-  opacity: 0.75;
-  font-style: italic;
-}
-.vb-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  /* The strip is the same dark in both themes, so its inks are fixed too —
-     a theme token here went dark-on-dark in the dark theme. */
-  color: #a9d391;
-  font-weight: 600;
-  flex: 0 0 auto;
-}
-.vb-line {
-  flex: 1 1 120px;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  overflow: hidden;
-}
-.vb-follow-up {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  color: #a9d391;
-  font-variant-numeric: tabular-nums;
-}
-.vb-tag {
-  font-size: var(--text-min);
-  letter-spacing: 0.08em;
-  color: #cfc8b8;
-  flex: 0 0 auto;
-}
-.vb-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Waiting is the resting state — it should read as an instruction, not noise. */
-.voice-bar[data-state='waiting'] .vb-text,
-.voice-bar[data-state='connecting'] .vb-text,
-.voice-bar[data-state='reconnecting'] .vb-text {
-  color: #cfc8b8;
-}
-/* Heard but not sent: the mic worked, the words were dropped for want of the
-   address word. Greyed and italic, and it clears itself back to waiting. */
-.voice-bar[data-state='heard'] .vb-line {
-  opacity: 0.75;
-}
-.voice-bar[data-state='heard'] .vb-text {
-  font-style: italic;
-}
-.voice-bar[data-state='speaking'] .vb-text,
-.voice-bar[data-state='hearing'] .vb-text {
-  color: #a9d391;
-}
-/* Desktop shell (spec/07 § 2. Voice call): the bar is the window's top row, so
-   it clears the traffic lights, is tall enough not to cut them, and drags the
-   window like the title bar it replaces — with its buttons punched back out. */
-.overlay-titlebar .voice-bar {
-  padding-left: var(--overlay-titlebar-inset);
-  /* The bar is as tall as the lights need and no taller: its one row is 22px and
-     centred on the lights' centre-line, so its top is 11px above that line, and
-     nothing is below the row. */
-  padding-top: calc(var(--overlay-titlebar-lights-centre) - 11px);
-  padding-bottom: 0;
-  gap: 0;
-  min-height: calc(var(--overlay-titlebar-lights-bottom) + 3px);
-  justify-content: flex-start;
+.overlay-titlebar .cb {
+  height: 49px;
+  padding: 25px 14px 0 var(--overlay-titlebar-inset);
   -webkit-app-region: drag;
 }
-.overlay-titlebar .voice-bar > .vb-row:first-child {
-  min-height: 22px;
-}
-.overlay-titlebar .voice-bar .vb-action {
-  width: 22px;
-  height: 22px;
-}
-.overlay-titlebar .voice-bar .vb-wave {
-  height: 14px;
-}
-.overlay-titlebar .voice-bar .vb-line {
-  align-items: center;
-}
-/* A note under the row (a warning, the hands-free word) keeps its own breathing room. */
-.overlay-titlebar .voice-bar .vb-note {
-  padding: 2px 0 6px;
-}
-.overlay-titlebar .voice-bar button {
+.cb > *,
+.cb button {
   -webkit-app-region: no-drag;
 }
-.vb-wave {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px;
+.cb[data-state='paused'] {
+  background: var(--bg-soft);
+  border-bottom-color: var(--line-soft);
 }
-.vb-wave i {
-  flex: 1 1 0;
-  max-width: 3px;
-  min-height: 2px;
-  border-radius: 1px;
-  background: #a9d391;
-  opacity: 0.85;
+.cb[data-state='reconnecting'] {
+  background: var(--amber-tint);
+  border-bottom-color: var(--line);
 }
-.vb-timer,
-.vb-cost {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-variant-numeric: tabular-nums;
-  color: #cfc8b8;
-  flex: 0 0 auto;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.cb[data-state='lost'] {
+  background: var(--danger-tint);
+  border-bottom-color: var(--line);
 }
-/* Fixed slots: ticking digits and a growing cost never move what is to their right. */
-.vb-timer {
-  width: 7ch; /* h:mm:ss */
+.cb-lead {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
 }
-.vb-cost {
-  width: 10ch; /* ≈ $12.3456, or "cost unknown" clipped */
+.cb-ico {
+  display: inline-grid;
+  place-items: center;
+  color: var(--ink-2);
 }
-.vb-setup {
-  color: #cfc8b8;
-  font-size: var(--text-min);
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.cb-ico.working {
+  animation: cb-pulse 1.8s ease-in-out infinite;
 }
-.vb-action {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid #3a342a;
-  background: #2c2820;
-  color: #f4f0e4;
+.cb-ico.speaking {
+  color: var(--accent-strong);
+}
+.cb-ico.paused {
+  color: var(--ink-faint);
+}
+.cb-ico.reconnecting {
+  color: var(--amber);
+  animation: cb-pulse 1.8s ease-in-out infinite;
+}
+.cb-ico.lost {
+  color: var(--danger);
+}
+@keyframes cb-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+.cb-wave {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 2px;
+  height: 16px;
+  color: var(--accent-strong);
+}
+.cb-wave i {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  animation: cb-wave 1.1s ease-in-out infinite;
+}
+.cb-wave i:nth-child(1) {
+  animation-delay: -0.2s;
+}
+.cb-wave i:nth-child(2) {
+  animation-delay: -0.6s;
+}
+.cb-wave i:nth-child(3) {
+  animation-delay: -0.1s;
+}
+.cb-wave i:nth-child(4) {
+  animation-delay: -0.8s;
+}
+.cb-wave i:nth-child(5) {
+  animation-delay: -0.4s;
+}
+.cb-wave.idle {
+  color: var(--ink-faint);
+}
+.cb-wave.idle i {
+  animation: none;
+  transform: scaleY(0.22);
+}
+@keyframes cb-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.cb-chat {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-block;
+  max-width: 340px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  height: 24px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font: 500 14px/24px 'Figtree Variable', Inter, system-ui, sans-serif;
+  color: var(--ink);
   cursor: pointer;
-  flex: 0 0 auto;
 }
-.vb-action.muted {
-  background: #555049;
+button.cb-chat:hover {
+  background: rgba(127, 127, 127, 0.16);
 }
-.vb-action.live {
-  background: var(--voice);
-  border-color: var(--voice);
+button.cb-chat:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.cb-chat.here {
+  color: var(--ink-2);
+  cursor: default;
+}
+.cb-time {
+  position: relative;
+  font: 400 14px/24px 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+  cursor: default;
+}
+.cb-time:hover .cb-detail,
+.cb-time:focus-visible .cb-detail {
+  display: flex;
+}
+.cb-detail {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  top: 32px;
+  left: -12px;
+  min-width: 270px;
+  padding: 10px 14px;
+  gap: 6px;
+  flex-direction: column;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  font: 400 14px/1.4 'Figtree Variable', Inter, system-ui, sans-serif;
+  white-space: nowrap;
+}
+.cb-detail > div {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+}
+.cb-detail span {
+  color: var(--ink-3);
+}
+.cb-detail b {
+  font: 500 13px 'JetBrains Mono Variable', ui-monospace, monospace;
+}
+.cb-note {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.cb-note.reconnecting,
+.cb-note.warn {
+  color: var(--amber);
+}
+.cb-note.lost {
+  color: var(--danger);
+}
+.cb-acts {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.cb-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.cb-btn:hover {
+  background: rgba(127, 127, 127, 0.18);
+}
+.cb-btn:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.cb-btn.on {
+  background: var(--accent);
   color: var(--on-accent);
 }
-.vb-action[aria-disabled='true'] {
+.cb-btn[aria-label='Unmute'] {
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+.cb-btn[aria-disabled='true'] {
   opacity: 0.5;
 }
-.vb-note-warn {
-  color: #e8c77a;
+.cb-btn.end {
+  width: 36px;
+  margin-left: 8px;
+  background: var(--voice);
+  color: var(--on-accent);
+}
+.cb-btn.end:hover {
+  filter: brightness(1.1);
+}
+@media (max-width: 760px) {
+  .cb {
+    gap: 8px;
+  }
+  .cb-chat {
+    max-width: none;
+    flex: 1 1 0;
+  }
+  .cb-btn[data-testid='voice-bar-camera'],
+  .cb-btn[data-testid='voice-bar-share'] {
+    display: none;
+  }
 }
 .vb-video {
   /* A small window over the page; its place is set inline. */
@@ -13506,11 +13436,6 @@ input.browse-filter {
   background: var(--voice);
   color: var(--on-accent);
   font-size: var(--text-min);
-}
-.vb-action.end {
-  background: var(--voice);
-  border-color: var(--voice);
-  color: var(--on-accent);
 }
 /* --- Usage, where the work happens ---------------------------------------
    A crumb on the New chat header (spec/14 §8 New-chat setup row), and the
@@ -18326,59 +18251,6 @@ a.drop-target,
 .welcome-footer > .welcome-secondary + .welcome-primary {
   margin-left: 0;
 }
-/* Switch rows (Keep Patch running). */
-.welcome-switches {
-  display: grid;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-}
-.welcome-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 16px;
-  font-size: 15px;
-  cursor: pointer;
-}
-.welcome-switch + .welcome-switch {
-  border-top: 1px solid var(--line);
-}
-.welcome-switch input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.welcome-switch-track {
-  width: 38px;
-  height: 22px;
-  border-radius: 11px;
-  background: var(--line);
-  position: relative;
-  flex: none;
-}
-.welcome-switch-track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-.welcome-switch input:checked + .welcome-switch-track {
-  background: var(--accent);
-}
-.welcome-switch input:checked + .welcome-switch-track::after {
-  left: 18px;
-}
-.welcome-switch input:focus-visible + .welcome-switch-track {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 /* A step that is already done (notifications). */
 .welcome-status {
   display: flex;
@@ -18795,31 +18667,6 @@ a.drop-target,
 }
 
 /* Settings → Hosts: the collapsed optional section. The summary is a row. */
-.set-optional > summary {
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  position: relative;
-  padding-right: 40px;
-}
-.set-optional > summary::after {
-  content: '›';
-  position: absolute;
-  right: 18px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--ink-faint);
-  font-size: 18px;
-}
-.set-optional[open] > summary::after {
-  transform: translateY(-50%) rotate(90deg);
-}
-.set-optional > summary::-webkit-details-marker {
-  display: none;
-}
 
 /* Getting started: the sidebar card and the panel it opens. */
 .gs-card {
@@ -19267,9 +19114,6 @@ button.set-row-open.vs-more-btn {
 .vs-more-btn .set-row-text {
   flex: 1;
   min-width: 0;
-}
-.vs-kids .set-row .set-row-title {
-  padding-left: 14px;
 }
 .vs-chip {
   font-size: var(--text-min);
@@ -20255,4 +20099,82 @@ button.set-row-open.vs-more-btn {
 .sysline.bad svg:first-child,
 .sysline.bad .sl-label {
   color: var(--danger);
+}
+
+/* Settings → Hosts: an accordion of hosts (design/settings-hosts). */
+.hs-host {
+  border-top: 1px solid var(--line-soft);
+}
+.hs-host:first-child {
+  border-top: 0;
+}
+.hs-sum {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+.hs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.hs-dot.off {
+  background: var(--ink-3);
+}
+.hs-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.hs-chev {
+  color: var(--ink-3);
+  font-size: 14px;
+  transition: transform 0.15s;
+}
+.hs-host.open .hs-chev {
+  transform: rotate(90deg);
+}
+.hs-warn {
+  color: var(--waiting);
+}
+.hs-body {
+  padding: 0 16px 6px 36px;
+}
+.hs-body .set-row {
+  padding-left: 0;
+  padding-right: 0;
+}
+.hs-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 0 10px;
+}
+.hs-name {
+  width: 180px;
+  max-width: 100%;
+  font-family: inherit;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+@media (max-width: 520px) {
+  .hs-body {
+    padding-left: 16px;
+  }
+  .hs-name {
+    width: 130px;
+  }
 }

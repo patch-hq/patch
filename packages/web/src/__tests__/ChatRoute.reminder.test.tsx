@@ -16,7 +16,7 @@ import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -82,7 +82,7 @@ describe('ChatRoute — /remind command + reminder banner', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 

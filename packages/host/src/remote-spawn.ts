@@ -12,7 +12,7 @@
 // real chatId or a loud error naming the host.
 
 import type { ChatErrorCode, WireEvent } from '@patch/wire';
-import { RemoteSpawnError } from './control.js';
+import { RemoteSpawnError } from './control/errors.js';
 import { FolderNotFoundError } from './chat/errors.js';
 import { NoModelCatalogueError } from './chat/errors.js';
 

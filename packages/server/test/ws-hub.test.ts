@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
-import { CLOSE_SERVER_RESTARTING, restartingVersion } from '@patch/wire';
+import { CLOSE_SERVER_RESTARTING, restartingVersion, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -129,7 +129,7 @@ describe('WS hub auth gate', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -326,7 +326,7 @@ describe('WS hub auth gate', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1314,7 +1314,7 @@ describe('WS hub relay', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1437,7 +1437,7 @@ describe('WS hub relay', () => {
     ws.send(
       JSON.stringify({
         type: 'hello',
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -1539,7 +1539,7 @@ describe('WS hub relay', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1994,7 +1994,13 @@ async function connectExpectClose(
     ws.once('error', rej);
   });
   ws.send(
-    JSON.stringify({ type: 'hello', clientType, clientVersion: '0.0.0-test', auth, protocol: 6 }),
+    JSON.stringify({
+      type: 'hello',
+      clientType,
+      clientVersion: '0.0.0-test',
+      auth,
+      protocol: WIRE_PROTOCOL_VERSION,
+    }),
   );
   return new Promise<number>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('no close in time')), 3000);
@@ -2046,7 +2052,7 @@ describe('going-away notice carries the version (spec/12)', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

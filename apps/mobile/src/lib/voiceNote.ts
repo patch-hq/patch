@@ -52,16 +52,15 @@ function startNotePreview(chatId: string, gen: number): void {
         useVoiceStore.getState().setVoiceNotePartial(text);
       }
     },
-    (m) => useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: m }),
+    // Optional beside the note's clip (spec/07 § Dictation into the composer): logged, not shown.
+    (m) => console.error(`[patch-voice] no live words: ${m}`),
   );
   _preview = preview;
   startMicCapture(
     (pcm) => preview.push(pcm),
-    (m) => useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: m }),
+    (m) => console.error(`[patch-voice] no live words: ${m}`),
   ).catch((e: unknown) => {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('liveTranscriptOff'), { detail: (e as Error).message });
+    console.error(`[patch-voice] no live words: ${(e as Error).message}`);
   });
 }
 
@@ -243,7 +242,7 @@ export async function endVoiceNote(send: boolean): Promise<void> {
         dedupeAgainstPersisted: true,
       });
       // The upload already returned 200 — the turn IS delivered (the host
-      // injected it). This is not a deliveryTracker-managed typed input and no
+      // injected it). This is not an outbox typed input and no
       // live user `chat.message` will arrive to reconcile it, so clear the
       // optimistic "Sending…" mark now rather than leaving a perpetual spinner.
       chat.clearDelivery(chatId, localId);

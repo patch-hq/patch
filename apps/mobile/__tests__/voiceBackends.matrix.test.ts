@@ -111,11 +111,14 @@ async function openCall(chatId: string, mode: AudioSessionMode): Promise<FakeCal
   return sock;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   installFakeWebSocket();
   FakeWebSocket.reset();
   FakeCallTransport.reset();
   vi.clearAllMocks();
+  const calls = await import('./testUtils/calls');
+  calls.fakeHost();
+  calls.clearCalls();
   seq.n = 0;
   useVoiceStore.setState({
     activeSession: null,
@@ -131,7 +134,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   const { endVoiceCall } = await import('../src/lib/voiceCall');
-  await endVoiceCall();
+  endVoiceCall();
   restoreWebSocket();
 });
 
@@ -161,6 +164,7 @@ for (const mode of ['call', 'hands-free'] as const) {
             [
               'accountId',
               'addressWord',
+              'callId',
               'chatId',
               'minSpeechMs',
               'mode',

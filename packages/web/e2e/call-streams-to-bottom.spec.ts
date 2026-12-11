@@ -31,11 +31,23 @@ test('rate-limited in-place edits of spoken turns keep the chat on the bottom', 
   await expect.poll(gap, { timeout: 4000 }).toBeLessThan(2);
 
   await page.evaluate(() => {
-    (
-      window as unknown as { __voiceStore: { getState(): { startCall(c: string): void } } }
-    ).__voiceStore
-      .getState()
-      .startCall('chat_long_history');
+    const w = window as unknown as {
+      __voiceStore: { getState(): { applyCallRecord(r: object, surfaceId: string): void } };
+    };
+    w.__voiceStore.getState().applyCallRecord(
+      {
+        callId: 'scroll-call',
+        kind: 'agent',
+        chatId: 'chat_long_history',
+        state: 'live',
+        surfaceId: 'harness-self',
+        surfaceKind: 'web',
+        sessionId: null,
+        startedAt: Date.now(),
+        rev: 1,
+      },
+      'harness-self',
+    );
   });
   await expect.poll(gap, { timeout: 4000 }).toBeLessThan(2);
 

@@ -119,7 +119,9 @@ describe('the top row stylesheet', () => {
     // Banners are no longer a drag region: they sit at the bottom of the shell
     // (`order`) so the top row stays level with the traffic lights. Their
     // buttons still opt out of drag so they take clicks.
-    expect(css).toMatch(/\.overlay-titlebar :is\(\.offline-banner,[^)]*\)\s*\{[^}]*order:\s*2;/);
+    expect(css).toMatch(
+      /\.overlay-titlebar\s+:is\(\s*\.offline-banner,[^)]*\)\s*\{[^}]*order:\s*2;/,
+    );
     expect(css).toMatch(
       /\.overlay-titlebar \.banner-diagnose\s*\{[^}]*-webkit-app-region:\s*no-drag;/,
     );

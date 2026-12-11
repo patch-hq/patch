@@ -68,12 +68,18 @@ describe('voice device control on the server', () => {
 
   async function start(opts: {
     managerChat: boolean;
+    experimentalScreens?: boolean;
     timezone?: string;
     nowMs?: () => number;
   }): Promise<void> {
     dir = mkdtempSync(join(tmpdir(), 'patch-device-control-'));
-    if (opts.timezone)
-      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ timezone: opts.timezone }));
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        experimentalScreens: opts.experimentalScreens ?? true,
+        ...(opts.timezone ? { timezone: opts.timezone } : {}),
+      }),
+    );
     user = generateUserKeypair();
     registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
@@ -112,7 +118,6 @@ describe('voice device control on the server', () => {
       hostVersion: '0.1.0',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      permissionOverrides: 0,
       runsManager: true,
       audioRelayHost: `127.0.0.1:${(upstream.address() as AddressInfo).port}`,
       backends: [],
@@ -442,6 +447,15 @@ describe('voice device control on the server', () => {
         (x.event as unknown as { requestId: string }).requestId === requestId,
     )!.event as unknown as { ok: boolean; message: string };
   };
+
+  it('refuses screen and TV tools until Screens and TV is switched on', async () => {
+    await start({ managerChat: true, experimentalScreens: false });
+    for (const action of ['list', 'tv_status']) {
+      const refused = screensAsk({ action });
+      expect(refused.ok).toBe(false);
+      expect(refused.message).toContain('Experimental features → Screens and TV');
+    }
+  });
 
   it('a screen is told what it shows and every timer; a page shown by the host reaches it and its dismissal removes it', async () => {
     await start({ managerChat: true });

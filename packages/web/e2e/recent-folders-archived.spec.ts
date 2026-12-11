@@ -73,12 +73,12 @@ test.describe('Recent projects survives archiving a project’s last chat', () =
     await page.getByTestId(`recent-folder-start-${ARCHIVED_ONLY}`).click();
     // Landed on the new-chat view with the project selected, not on an empty
     // "Choose a folder…" state.
-    const pill = page.getByTestId('new-chat-folder-pill');
+    const chosen = page.getByTestId('new-chat-setup').locator('.folder-quick[aria-pressed="true"]');
     // The new-chat route mounts the editor stack behind it, which on a loaded
     // host takes longer than the 5s default to first paint.
-    await expect(pill).toBeVisible({ timeout: 15_000 });
-    await expect(pill).toContainText('retired');
-    await expect(pill).not.toContainText('Choose a folder');
+    await expect(chosen).toBeVisible({ timeout: 15_000 });
+    await expect(chosen).toContainText('retired');
+    await expect(page.getByTestId('folder-invite')).toHaveCount(0);
   });
 
   test('the × still forgets a roster-derived project', async ({ page }) => {

@@ -167,6 +167,8 @@ const ReportedTts = z
     where: SpeechEngineWhere,
     models: z.array(z.string().min(1)),
     voices: z.array(z.string().min(1)),
+    /** The provider's name for a voice, where it has one that is not the id. */
+    voiceNames: z.record(z.string().min(1), z.string().min(1)).optional(),
     listProblem: z.string().min(1).optional(),
   })
   .strict();
@@ -229,6 +231,8 @@ export function cloudSpeechEnginesFromHosts(
   };
   const ids = (items: readonly { id: string }[] | undefined): string[] =>
     (items ?? []).map((i) => i.id);
+  const named = (items: readonly { id: string; label: string }[] | undefined) =>
+    Object.fromEntries((items ?? []).filter((i) => i.label !== i.id).map((i) => [i.id, i.label]));
   const stt: ReportedSttEngine[] = [];
   const tts: ReportedTtsEngine[] = [];
   for (const engine of CLOUD_STT_ENGINES) {
@@ -262,6 +266,7 @@ export function cloudSpeechEnginesFromHosts(
         where: 'cloud',
         models: [HOST_TTS_MODEL[engine]],
         voices: list.voices,
+        voiceNames: list.names,
         ...(list.problem ? { listProblem: list.problem } : {}),
       });
       continue;
@@ -273,6 +278,7 @@ export function cloudSpeechEnginesFromHosts(
       where: 'cloud',
       models: ids(r.entry?.speechModels),
       voices: ids(engine === 'openai' ? r.entry?.speechVoices : r.entry?.voices),
+      voiceNames: named(engine === 'openai' ? undefined : r.entry?.voices),
       ...(r.listProblem ? { listProblem: r.listProblem } : {}),
     });
   }
@@ -287,7 +293,7 @@ export function cloudSpeechEnginesFromHosts(
 function hostEngineVoices(
   engine: HostTtsEngine,
   hosts: readonly CatalogHost[],
-): { voices: string[]; problem?: string } {
+): { voices: string[]; names: Record<string, string>; problem?: string } {
   const reads = [...hosts]
     .sort((a, b) => Number(b.online) - Number(a.online))
     .flatMap((h) => {
@@ -295,15 +301,22 @@ function hostEngineVoices(
       return r ? [{ h, r }] : [];
     });
   const ok = reads.find((x) => 'voices' in x.r);
-  if (ok && 'voices' in ok.r) return { voices: ok.r.voices.map((v) => v.id) };
+  if (ok && 'voices' in ok.r) {
+    const { voices } = ok.r;
+    return {
+      voices: voices.map((v) => v.id),
+      names: Object.fromEntries(voices.filter((v) => v.name !== v.id).map((v) => [v.id, v.name])),
+    };
+  }
   const failed = reads[0];
   if (failed && 'error' in failed.r) {
     return {
       voices: [],
+      names: {},
       problem: `the voice list could not be read (${failed.h.hostName}: ${failed.r.error})`,
     };
   }
-  return { voices: [], problem: 'the voice list has not been read yet' };
+  return { voices: [], names: {}, problem: 'the voice list has not been read yet' };
 }
 
 /**
@@ -503,12 +516,26 @@ export type DirectCallResolution =
   | { ok: true; call: ResolvedDirectCall }
   | { ok: false; reason: string; settings: boolean };
 
-/** The one-line summary Settings and the call bar show (`Parakeet · Kokoro voice`). */
+export interface DirectEngines {
+  hearing: string;
+  voice: string;
+}
+
+/** The engines a call hears and speaks with, as the call bar's detail names them. */
+export function directCallEngines(call: {
+  stt: { engine: Open<DirectSttEngine> };
+  tts: { engine: Open<DirectTtsEngine> };
+}): DirectEngines {
+  return { hearing: sttEngineLabel(call.stt.engine), voice: ttsEngineLabel(call.tts.engine) };
+}
+
+/** The one-line summary Settings shows (`Parakeet · Kokoro voice`). */
 export function directCallSummary(call: {
   stt: { engine: Open<DirectSttEngine> };
   tts: { engine: Open<DirectTtsEngine> };
 }): string {
-  return `${sttEngineLabel(call.stt.engine)} · ${ttsEngineLabel(call.tts.engine)} voice`;
+  const { hearing, voice } = directCallEngines(call);
+  return `${hearing} · ${voice} voice`;
 }
 
 /** The label for a decoded engine, which may be one a newer build added: shown as itself. */
@@ -652,12 +679,6 @@ export function resolveDirectCall(
   };
 }
 
-/** Bar label while the chat agent works: `Agent working · 0:42`. */
-export function agentWorkingLabel(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `Agent working · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
 /**
  * Cut a reply into the pieces read aloud one after another, so the first
  * sentence plays while the next is being made. Markdown that reads badly
@@ -788,7 +809,7 @@ export interface DirectCallSteps {
     engine: Open<DirectTtsChoice> | undefined;
   };
   ttsModel: { options: string[]; value: string | undefined };
-  voice: { options: string[]; value: string | undefined };
+  voice: { options: string[]; value: string | undefined; names: Record<string, string> };
   /** The stored sound of the chosen cloud engine (defaults are the description's). */
   sound: SoundValues;
   /** What this device's calls run on (`Parakeet → ElevenLabs`), or `Set up`. */
@@ -844,7 +865,11 @@ export function directCallSteps(
       engine: ttsEngine,
     },
     ttsModel: { options: tts?.models ?? [], value: setup?.tts?.model },
-    voice: { options: tts?.voices ?? [], value: setup?.tts?.voice },
+    voice: {
+      options: tts?.voices ?? [],
+      value: setup?.tts?.voice,
+      names: tts?.voiceNames ?? {},
+    },
     sound: setup?.tts?.sound ?? {},
     summary: resolved.ok ? directCallSummary(resolved.call) : 'Set up',
     // A list that could not be read is shown at its step (Settings' list line), not again here.

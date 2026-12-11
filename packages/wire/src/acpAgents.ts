@@ -88,7 +88,7 @@ export type AcpAgentConfig = z.infer<typeof AcpAgentConfig>;
 export const BUILTIN_ACP_AGENTS: readonly AcpAgentConfig[] = [
   {
     id: 'gemini',
-    label: 'Gemini CLI',
+    label: 'Gemini',
     command: 'gemini',
     args: ['--acp'],
     keys: { GEMINI_API_KEY: 'gemini' },

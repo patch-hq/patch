@@ -239,7 +239,6 @@ describe('job alerts through a running server', () => {
       expect((await call('GET', '/api/job-alerts')).json.alerts).toEqual([]);
     } finally {
       built.wsHub.shutdown();
-      built.callOrchestrator.shutdown();
       await built.app.close();
     }
   });

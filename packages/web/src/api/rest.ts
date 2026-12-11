@@ -9,6 +9,10 @@ import type {
   AttachmentRef,
   AuthOkHost,
   BackgroundTaskStat,
+  BulkRequest,
+  BulkResponse,
+  ChatQueryRequest,
+  ChatQueryResponse,
   ChatSearchResponse,
   DocAction,
   DocView,
@@ -20,6 +24,7 @@ import type {
   TodoItem,
   ToolLogEntry,
   ManagerFinishedStatus,
+  ServerInfo,
 } from '@patch/wire';
 import type { GoalPlan } from '../stores/types.js';
 
@@ -38,7 +43,7 @@ import {
 } from '@patch/wire';
 import { loadCredential } from '../lib/credential.js';
 import { hookImages } from '../lib/hookImages.js';
-import type { OutgoingFile } from '../lib/sendQueue.js';
+import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
 import { ndjsonLines } from '@patch/wire/direct-call-runtime';
@@ -174,28 +179,6 @@ function pageParams(opts: LifecyclePageOpts): string {
 const HOOK_CHECK_TIMEOUT_MS = 20_000;
 /** Whole-request ceiling for one attachment upload (body transfer + host store). */
 const ATTACHMENT_UPLOAD_TIMEOUT_MS = 60_000;
-
-/**
- * End a call as the page closes (spec/07 § Ending a call). `keepalive` lets the
- * request finish after the page is gone; the socket the end normally rides on
- * is closed by then. The answer is not waited for: there is no page to show it.
- */
-export function endCallOnPageClose(chatId: string, sessionId: string): void {
-  const cred = loadCredential();
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
-  if (cred) headers.authorization = `Bearer ${cred}`;
-  fetch('/api/voice/end', {
-    method: 'POST',
-    keepalive: true,
-    headers,
-    body: JSON.stringify({
-      type: 'voice.end_call_request',
-      chatId,
-      sessionId,
-      requestId: `end-${sessionId}`,
-    }),
-  }).catch((err: Error) => console.error('ending the call on page close failed', err));
-}
 
 export interface HostJoinStart {
   code: string;
@@ -526,6 +509,7 @@ export const api = {
   // "Version & updates" panel — spec/11 § Version reporting.
   // Validated at the boundary: a partial report must reach the panel's error state,
   // not render as "all layers agree".
+  server: () => request<ServerInfo>('/api/server'),
   version: async () => assertVersionReport(await request<unknown>('/api/version')),
   setReleaseChannel: (channel: 'stable' | 'dev') =>
     request<{ channel: 'stable' | 'dev' }>('/api/release-channel', {
@@ -856,6 +840,12 @@ export const api = {
       method: 'POST',
       body: { hostId, folder },
     }),
+  // spec/04 § Chat query — one page of the chats a query selects; `limit: 0` is the count.
+  queryChats: (req: ChatQueryRequest) =>
+    request<ChatQueryResponse<ChatSummaryRow>>('/api/chats/query', { method: 'POST', body: req }),
+  // spec/04 § Bulk actions — a refused `expectedTotal` is an ApiError 409 whose body carries the current `total`.
+  bulkChats: (req: BulkRequest) =>
+    request<BulkResponse>('/api/chats/bulk', { method: 'POST', body: req }),
   archiveChat: (chatId: string, archived: boolean) =>
     request<unknown>(`/api/chats/${chatId}/archive`, {
       method: 'POST',
@@ -1326,11 +1316,6 @@ export const api = {
       method: 'PUT',
       body: { strategy },
     }),
-  adoptAccount: (backendId: SharedBackendId, hostId: string) =>
-    request<SharedState>(`/api/accounts/${backendId}/adopt`, {
-      method: 'POST',
-      body: { hostId },
-    }),
   // The Manager's home host (spec/06 § Changing home). Moving it is a visible
   // handover: fetch the draft, let the user edit or clear it, then PUT it.
   managerHome: () => request<{ hostId: string | null }>('/api/manager/home'),
@@ -1350,17 +1335,6 @@ export const api = {
     request<{ ok: true; hosts: AuthOkHost[] }>(`/api/hosts/${encodeURIComponent(hostId)}`, {
       method: 'DELETE',
     }),
-  // spec/11 § Replacing a host: what would move, which folders the new host
-  // lacks and where the session files are; then the replacement itself.
-  replaceHostPlan: (hostId: string, withHostId: string) =>
-    request<ReplaceHostPlan>(
-      `/api/hosts/${encodeURIComponent(hostId)}/replace?with=${encodeURIComponent(withHostId)}`,
-    ),
-  replaceHost: (hostId: string, withHostId: string, withoutFolders: string[]) =>
-    request<{ ok: true; moved: number; withoutFolders: string[]; hosts: AuthOkHost[] }>(
-      `/api/hosts/${encodeURIComponent(hostId)}/replace`,
-      { method: 'POST', body: { with: withHostId, withoutFolders } },
-    ),
   // The account's secrets (spec/15 § Settings tab — Secrets). The host owns
   // the store and injects the values into chats; the server serves its
   // published mirror and round-trips writes to the host (PUT upserts one,
@@ -1840,18 +1814,4 @@ export interface BatchRecord {
 export interface BatchResponse {
   batch: BatchRecord | null;
   carryover: string[];
-}
-
-/** spec/11 § Replacing a host — `GET /api/hosts/:hostId/replace?with=`. */
-export interface ReplaceHostPlan {
-  from: { hostId: string; name: string };
-  to: { hostId: string; name: string };
-  chats: number;
-  folders: Array<{ folder: string; chats: number; present: boolean }>;
-  missing: string[];
-  sessions: Array<{ provider: string; path: string; chats: number }>;
-  /** The old host's Patch home the session paths assume; a host does not report its own. */
-  assumedHome: string;
-  /** Jobs whose action or gate runs on the old host: they move to the new one. */
-  jobs: Array<{ jobId: string; name: string }>;
 }

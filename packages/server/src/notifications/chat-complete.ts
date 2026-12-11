@@ -57,6 +57,8 @@ export interface ChatCompletionNotifierDeps {
   logger: Pick<Logger, 'info' | 'warn'>;
   jobs?: ChatCompletionJobGate;
   batch?: ChatCompletionBatchGate;
+  /** A call's line is up on the chat: it reads the replies aloud, so a finished turn is not news. */
+  callLiveOnChat?: (chatId: string) => boolean;
 }
 
 export class ChatCompletionNotifier {
@@ -194,6 +196,9 @@ export class ChatCompletionNotifier {
     const status = event.status ?? chat?.status ?? 'active';
     if (status !== 'active') return this.skip(chatId, `chat is ${status}`);
     if (this.quietReason(event)) return;
+    if (this.deps.callLiveOnChat?.(chatId) === true) {
+      return this.skip(chatId, 'a call is live on the chat');
+    }
 
     const name = chat?.name ?? chat?.preview ?? 'unnamed chat';
     // spec/09 § What the message says. The trailing text is taken from the best

@@ -9,8 +9,8 @@
 // CALLS (modes 2 & 3) still use the streaming audio session (lib/audioSession),
 // stubbed via the audio-opener seam.
 
-import { callEnds } from '../lib/callEnds.js';
-import { setActiveWs } from '../api/ws.js';
+import { callCommands } from '../lib/callCommands.js';
+import { clearCalls, fakeHost, reviseCall } from './helpers/calls.js';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { playCallSound, syncCallSoundLoop } from '../lib/callSound.js';
 
@@ -28,8 +28,8 @@ vi.mock('../lib/direct/directCall.js', async (importOriginal) => ({
   startDirectCall: vi.fn(async () => {}),
 }));
 
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import {
-  __setAudioOpenerForTests,
   __setRecorderFactoryForTests,
   __setPreviewFactoryForTests,
   startVoiceNote,
@@ -117,6 +117,13 @@ function stubRecording(): VoiceRecording {
   };
 }
 
+/** Start a call and wait for the host's record to bring the line up. */
+async function up(...args: Parameters<typeof startVoiceCall>): Promise<void> {
+  lastCallbacks = null;
+  await startVoiceCall(...args);
+  await vi.waitFor(() => expect(lastCallbacks).not.toBeNull());
+}
+
 describe('voiceController', () => {
   beforeEach(() => {
     endSpy = vi.fn();
@@ -138,6 +145,8 @@ describe('voiceController', () => {
       };
     });
     useUiStore.getState().clearToasts();
+    fakeHost();
+    clearCalls();
     useVoiceStore.setState({ note: null, call: null, session: null, permission: null });
     useChatStore.getState().hydrate([
       {
@@ -179,6 +188,7 @@ describe('voiceController', () => {
     __setRecorderFactoryForTests(null);
     __setPreviewFactoryForTests(null);
     voiceNoteSpy.mockRestore();
+    vi.restoreAllMocks();
   });
 
   // ========================= VOICE NOTES (D1) =============================
@@ -231,24 +241,24 @@ describe('voiceController', () => {
       expect(useVoiceStore.getState().note?.transcript).toBe('');
     });
 
-    it('a live-leg failure is surfaced loudly and does not stop the recording', async () => {
+    it('a live-leg failure is not shown and does not stop the recording', async () => {
       await startVoiceNote('c1', 'toggle');
       previewCbs!.onPreviewError('socket closed');
       expect(
         useUiStore
           .getState()
           .errors.some((t) => /live transcript off.*socket closed/i.test(toastText(t))),
-      ).toBe(true);
+      ).toBe(false);
       await sendVoiceNote();
       expect(voiceNoteSpy).toHaveBeenCalled();
     });
 
-    it('a live leg that throws on open is surfaced, and the note still records and sends', async () => {
+    it('a live leg that throws on open is not shown, and the note still records and sends', async () => {
       __setPreviewFactoryForTests(() => {
         throw new Error('no token');
       });
       await startVoiceNote('c1', 'toggle');
-      expect(useUiStore.getState().errors.some((t) => /no token/.test(toastText(t)))).toBe(true);
+      expect(useUiStore.getState().errors.some((t) => /no token/.test(toastText(t)))).toBe(false);
       await sendVoiceNote();
       expect(voiceNoteSpy).toHaveBeenCalled();
     });
@@ -489,7 +499,7 @@ describe('voiceController', () => {
   });
 
   it('does not start a voice note while already on a call', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     await startVoiceNote('c2', 'ptt');
     expect(useVoiceStore.getState().note).toBeNull();
   });
@@ -497,7 +507,7 @@ describe('voiceController', () => {
   // ========================= VOICE CALLS ==================================
 
   it('voice call: mute toggles the session mute; end tears it down', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     expect(useVoiceStore.getState().call?.chatId).toBe('c1');
     toggleCallMute();
     expect(useVoiceStore.getState().call?.muted).toBe(true);
@@ -507,28 +517,24 @@ describe('voiceController', () => {
     expect(endSpy).toHaveBeenCalledWith('ended');
   });
 
-  it('a call sounds when it connects and again when it ends, from either end', async () => {
+  it('a call sounds when it connects and again when it ends, ', async () => {
     const sound = vi.mocked(playCallSound);
     sound.mockClear();
-    await startVoiceCall('c1');
+    await up('c1');
     // Connected is the host acknowledging the session, not the socket opening.
     expect(sound.mock.calls).toEqual([]);
     lastCallbacks?.onState?.('listening', 'sess-1');
     expect(sound.mock.calls).toEqual([['connected']]);
     endVoiceCall();
     expect(sound.mock.calls).toEqual([['connected'], ['ended']]);
-    // The call moving to another device sounds too, and a call that is not live makes no sound.
-    await startVoiceCall('c1');
-    lastCallbacks?.onState?.('listening', 'sess-1');
-    lastCallbacks?.onClose('transferred');
-    expect(sound.mock.calls.map((c) => c[0])).toEqual(['connected', 'ended', 'connected', 'ended']);
+    // Ending an ended call is silent.
     endVoiceCall();
-    expect(sound).toHaveBeenCalledTimes(4);
+    expect(sound).toHaveBeenCalledTimes(2);
   });
 
   it('the passed to agent sound plays when the voice agent passes a request on', async () => {
     const sound = vi.mocked(playCallSound);
-    await startVoiceCall('c1');
+    await up('c1');
     sound.mockClear();
     lastCallbacks?.onPassedToAgent?.();
     expect(sound.mock.calls).toEqual([['passed-to-agent']]);
@@ -537,7 +543,7 @@ describe('voiceController', () => {
 
   it('the switch-over sound plays when a provider session limit carries the call on', async () => {
     const sound = vi.mocked(playCallSound);
-    await startVoiceCall('c1');
+    await up('c1');
     sound.mockClear();
     lastCallbacks?.onCallSwitched?.();
     expect(sound.mock.calls).toEqual([['switched']]);
@@ -545,36 +551,40 @@ describe('voiceController', () => {
   });
 
   it('the call bar follows the voice agent to another chat', async () => {
-    await startVoiceCall('c1');
-    lastCallbacks?.onChatSwitched?.('c2');
+    await up('c1');
+    const record = Object.values(useVoiceStore.getState().calls.calls)[0]!;
+    reviseCall(record, { chatId: 'c2' });
     expect(useVoiceStore.getState().call?.chatId).toBe('c2');
     endVoiceCall();
   });
 
-  it('a call the agent ends is a clean hang-up: sound, cleared, no redial', async () => {
-    const sound = vi.mocked(playCallSound);
-    await startVoiceCall('c1');
-    sound.mockClear();
+  it('a call the agent ends is a clean hang-up: the line closes, nothing redials, the host ends the call', async () => {
+    await up('c1');
     lastCallbacks?.onClose('ended_by_agent');
+    expect(useVoiceStore.getState().call).not.toBeNull();
+    const record = Object.values(useVoiceStore.getState().calls.calls)[0]!;
+    reviseCall(record, { state: 'ended' });
     expect(useVoiceStore.getState().call).toBeNull();
-    expect(sound.mock.calls).toEqual([['ended']]);
+    expect(endSpy).toHaveBeenCalled();
   });
 
-  it('a call that drops redials by itself, naming the session it was on so the host resumes it', async () => {
+  it('a call that drops redials by itself, naming the call it is on so the host resumes it', async () => {
     vi.useFakeTimers();
     try {
-      const opened: Array<{ resumes?: string }> = [];
+      const opened: Array<string | undefined> = [];
       __setAudioOpenerForTests(async (o) => {
-        opened.push({ ...(o.resumes !== undefined ? { resumes: o.resumes } : {}) });
+        opened.push(o.callId);
         return stubOpener(o);
       });
-      await startVoiceCall('c1');
+      await up('c1');
       lastCallbacks?.onState?.('listening', 'sess-1');
       lastCallbacks?.onClose();
       expect(useVoiceStore.getState().call).not.toBeNull();
       expect(useVoiceStore.getState().call?.phase).toBe('connecting');
       await vi.advanceTimersByTimeAsync(CALL_RESUME_DELAYS_MS[0] ?? 0);
-      expect(opened).toEqual([{}, { resumes: 'sess-1' }]);
+      expect(opened).toHaveLength(2);
+      expect(opened[1]).toBe(opened[0]);
+      expect(opened[1]).toEqual(expect.any(String));
       expect(useVoiceStore.getState().call).not.toBeNull();
     } finally {
       vi.useRealTimers();
@@ -583,13 +593,13 @@ describe('voiceController', () => {
   });
 
   it('the agent-working cue plays while the agent works and stops the moment it speaks', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     lastCallbacks?.onState?.('listening', 'sess-1');
     useVoiceStore.setState((s) => ({
       call: s.call && {
         ...s.call,
         direct: {
-          setup: 'x',
+          engines: { hearing: 'x', voice: 'y' },
           status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
         },
       },
@@ -612,7 +622,7 @@ describe('voiceController', () => {
     vi.useFakeTimers();
     try {
       const sound = vi.mocked(playCallSound);
-      await startVoiceCall('c1');
+      await up('c1');
       lastCallbacks?.onState?.('listening', 'sess-1');
       sound.mockClear();
       vi.mocked(syncCallSoundLoop).mockClear();
@@ -663,7 +673,7 @@ describe('voiceController', () => {
   it('the host going away mid-call redials rather than hanging up', async () => {
     vi.useFakeTimers();
     try {
-      await startVoiceCall('c1');
+      await up('c1');
       lastCallbacks?.onState?.('listening', 'sess-1');
       lastCallbacks?.onError('host_unreachable: h1 went offline mid-session');
       lastCallbacks?.onClose();
@@ -677,11 +687,11 @@ describe('voiceController', () => {
   it('a call whose resume window runs out ends with the ended sound, and never opens a fresh session', async () => {
     vi.useFakeTimers();
     try {
-      await startVoiceCall('c1');
+      await up('c1');
       lastCallbacks?.onState?.('listening', 'sess-1');
-      const opened: Array<{ resumes?: string }> = [];
+      const opened: Array<string | undefined> = [];
       __setAudioOpenerForTests(async (o) => {
-        opened.push({ ...(o.resumes !== undefined ? { resumes: o.resumes } : {}) });
+        opened.push(o.callId);
         throw new Error('host unreachable');
       });
       lastCallbacks?.onClose();
@@ -692,7 +702,7 @@ describe('voiceController', () => {
       expect(tries).toBeGreaterThan(1);
       await vi.advanceTimersByTimeAsync(10 * CALL_RESUME_WINDOW_MS);
       expect(opened).toHaveLength(tries);
-      expect(opened.every((o) => o.resumes === 'sess-1')).toBe(true);
+      expect(new Set(opened).size).toBe(1);
     } finally {
       vi.useRealTimers();
       endVoiceCall();
@@ -701,7 +711,7 @@ describe('voiceController', () => {
 
   it("the call log goes to the host before the call ends (the heartbeat echo is the session's own)", async () => {
     sendSpy.mockClear();
-    await startVoiceCall('c1');
+    await up('c1');
     lastCallbacks?.onState?.('listening', 'sess-1');
     lastCallbacks?.onHeartbeat?.({ type: 'audio.heartbeat', sessionId: 'sess-1', n: 0 });
     expect(sendSpy).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'audio.heartbeat' }));
@@ -721,7 +731,7 @@ describe('voiceController', () => {
   it('a heartbeat that stops shows lost contact; the session is not hung up or redialled', async () => {
     vi.useFakeTimers();
     try {
-      await startVoiceCall('c1');
+      await up('c1');
       lastCallbacks?.onState?.('listening', 'sess-1');
       lastCallbacks?.onHeartbeat?.({ type: 'audio.heartbeat', sessionId: 'sess-1', n: 0 });
       endSpy.mockClear();
@@ -738,107 +748,29 @@ describe('voiceController', () => {
     }
   });
 
-  it('End while the line is reconnecting reaches the host through the server', async () => {
-    const wsSend = vi.fn();
-    setActiveWs({ send: wsSend } as never);
-    try {
-      await startVoiceCall('c1');
-      lastCallbacks?.onState?.('listening', 'sess-1');
-      lastCallbacks?.onClose?.('closed');
-      expect(useVoiceStore.getState().call?.reconnecting).toBe(true);
-      endVoiceCall();
-      expect(wsSend).toHaveBeenCalledWith({
-        type: 'voice.end_call_request',
-        chatId: 'c1',
-        sessionId: 'sess-1',
-        requestId: 'end-sess-1',
-      });
-      expect(useVoiceStore.getState().call).toBeNull();
-    } finally {
-      callEnds.reset();
-      setActiveWs(null);
-    }
+  it('End while the line is reconnecting asks the host to end the call', async () => {
+    await up('c1');
+    lastCallbacks?.onState?.('listening', 'sess-1');
+    lastCallbacks?.onClose?.('closed');
+    expect(useVoiceStore.getState().call?.reconnecting).toBe(true);
+    endVoiceCall();
+    expect(callCommands.request).toHaveBeenCalledWith({ op: 'end', callId: expect.any(String) });
+    expect(useVoiceStore.getState().call).toBeNull();
   });
 
-  it('a call that fails before the host answers ends its session on the host, not held for 2 minutes', async () => {
-    const wsSend = vi.fn();
-    setActiveWs({ send: wsSend } as never);
-    try {
-      await startVoiceCall('c1');
-      // Never acknowledged: the host errors before its first turn state.
-      lastCallbacks?.onError('backend unavailable');
-      expect(useVoiceStore.getState().call).toBeNull();
-      expect(wsSend).toHaveBeenCalledWith({
-        type: 'voice.end_call_request',
-        chatId: 'c1',
-        sessionId: 'sess-1',
-        requestId: 'end-sess-1',
-      });
-    } finally {
-      callEnds.reset();
-      setActiveWs(null);
-    }
+  it('a call that fails before the host answers is ended on the host, not held for 2 minutes', async () => {
+    await up('c1');
+    // Never acknowledged: the host errors before its first turn state.
+    lastCallbacks?.onError('backend unavailable');
+    expect(useVoiceStore.getState().call).toBeNull();
+    expect(callCommands.request).toHaveBeenCalledWith({ op: 'end', callId: expect.any(String) });
   });
 
-  it('End while still connecting ends the session the dial opened', async () => {
-    const wsSend = vi.fn();
-    setActiveWs({ send: wsSend } as never);
-    try {
-      await startVoiceCall('c1');
-      endVoiceCall();
-      expect(wsSend).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'voice.end_call_request', sessionId: 'sess-1' }),
-      );
-    } finally {
-      callEnds.reset();
-      setActiveWs(null);
-    }
-  });
-
-  it('closing the page while the call is connecting ends it too', async () => {
-    const fetchSpy = vi.fn().mockResolvedValue(new Response('{}'));
-    vi.stubGlobal('fetch', fetchSpy);
-    try {
-      await startVoiceCall('c1');
-      window.dispatchEvent(new Event('pagehide'));
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(
-        JSON.parse((fetchSpy.mock.calls[0] as [string, RequestInit])[1].body as string),
-      ).toMatchObject({
-        sessionId: 'sess-1',
-      });
-    } finally {
-      endVoiceCall();
-      callEnds.reset();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('closing the page ends the call at once through a keepalive request, not the 120 s hold', async () => {
-    const fetchSpy = vi.fn().mockResolvedValue(new Response('{}'));
-    vi.stubGlobal('fetch', fetchSpy);
-    try {
-      await startVoiceCall('c1');
-      lastCallbacks?.onState?.('listening', 'sess-1');
-      window.dispatchEvent(new Event('pagehide'));
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe('/api/voice/end');
-      expect(init.method).toBe('POST');
-      expect(init.keepalive).toBe(true);
-      expect(JSON.parse(init.body as string)).toEqual({
-        type: 'voice.end_call_request',
-        chatId: 'c1',
-        sessionId: 'sess-1',
-        requestId: 'end-sess-1',
-      });
-      endVoiceCall();
-      // Once the call is over, a page close is nobody's business.
-      window.dispatchEvent(new Event('pagehide'));
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it('End while still connecting ends the call the dial started', async () => {
+    await up('c1');
+    endVoiceCall();
+    expect(callCommands.request).toHaveBeenCalledWith({ op: 'end', callId: expect.any(String) });
+    expect(endSpy).toHaveBeenCalled();
   });
 
   it("the browser's audio devices changing mid-call goes into the call log", async () => {
@@ -846,7 +778,7 @@ describe('voiceController', () => {
     Object.defineProperty(navigator, 'mediaDevices', { value: devices, configurable: true });
     try {
       sendSpy.mockClear();
-      await startVoiceCall('c1');
+      await up('c1');
       lastCallbacks?.onState?.('listening', 'sess-1');
       lastCallbacks?.onHeartbeat?.({ type: 'audio.heartbeat', sessionId: 'sess-1', n: 0 });
       devices.dispatchEvent(new Event('devicechange'));
@@ -873,7 +805,7 @@ describe('voiceController', () => {
         opened.push(Date.now());
         return stubOpener(o);
       });
-      await startVoiceCall('c1');
+      await up('c1');
       lastCallbacks?.onState?.('listening', 'sess-1');
       lastCallbacks?.onClose();
       document.dispatchEvent(new Event('visibilitychange'));
@@ -886,7 +818,7 @@ describe('voiceController', () => {
   });
 
   it('barge-in: while the agent speaks, a user utterance flips the call back to listening', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     lastCallbacks?.onTtsStart();
     expect(useVoiceStore.getState().call?.agentSpeaking).toBe(true);
     lastCallbacks?.onBargeIn();
@@ -900,7 +832,7 @@ describe('voiceController', () => {
       throw new Error('mic denied');
     });
     await startVoiceCall('c1');
-    expect(useVoiceStore.getState().call).toBeNull();
+    await vi.waitFor(() => expect(useVoiceStore.getState().call).toBeNull());
     expect(useUiStore.getState().errors[0]).toMatchObject({
       message: 'Call failed',
       detail: 'mic denied',
@@ -909,7 +841,7 @@ describe('voiceController', () => {
 
   it('D3: a tts_unavailable audio error opens read-aloud setup and ends the call', async () => {
     useUiStore.getState().clearToasts();
-    await startVoiceCall('c1');
+    await up('c1');
     lastCallbacks?.onError('tts_unavailable: ECONNREFUSED 127.0.0.1:5019');
     expect(useVoiceStore.getState().call).toBeNull();
     expect(endSpy).toHaveBeenCalledWith('ended');
@@ -920,7 +852,7 @@ describe('voiceController', () => {
 
   it('a non-TTS onError from the call session pushes the generic toast and ends the call', async () => {
     useUiStore.getState().clearToasts();
-    await startVoiceCall('c1');
+    await up('c1');
     vi.mocked(playCallSound).mockClear();
     lastCallbacks?.onError('backend unavailable');
     expect(vi.mocked(playCallSound).mock.calls).toEqual([['failed']]);
@@ -967,7 +899,7 @@ describe('voiceController', () => {
   });
 
   it('a call stays on the chat it was started on: starting one from another chat does not move it', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     await startVoiceCall('c2');
     expect(useVoiceStore.getState().call?.chatId).toBe('c1');
     expect(endSpy).not.toHaveBeenCalled();
@@ -976,13 +908,13 @@ describe('voiceController', () => {
   it('starting a call ends any in-flight voice note first', async () => {
     await startVoiceNote('c1', 'ptt');
     expect(useVoiceStore.getState().note).not.toBeNull();
-    await startVoiceCall('c1');
+    await up('c1');
     expect(useVoiceStore.getState().note).toBeNull();
     expect(useVoiceStore.getState().call).not.toBeNull();
   });
 
   it('onTranscriptPartial updates the live call transcript and last line', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     lastCallbacks?.onTranscriptPartial('check on');
     expect(useVoiceStore.getState().call?.transcript).toBe('check on');
     expect(useVoiceStore.getState().call?.lastLine).toBe('check on');
@@ -990,7 +922,7 @@ describe('voiceController', () => {
   });
 
   it('onTranscriptFinal writes nothing into the chat: the host’s own message is the transcript', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     const before = (useChatStore.getState().timelines['c1'] ?? []).length;
     lastCallbacks?.onTranscriptFinal('  hello there  ', true);
     expect(useVoiceStore.getState().call?.transcript).toBe('');
@@ -999,7 +931,7 @@ describe('voiceController', () => {
   });
 
   it('onTtsStart labels the speaker from the target chat name', async () => {
-    await startVoiceCall('c2');
+    await up('c2');
     lastCallbacks?.onTtsStart();
     expect(useVoiceStore.getState().call?.speaker).toBe('KITCHEN');
     lastCallbacks?.onTtsEnd(false);
@@ -1007,24 +939,24 @@ describe('voiceController', () => {
   });
 
   it('onTtsStart falls back to "AGENT" when the target chat is unknown', async () => {
-    await startVoiceCall('unknown-chat');
+    await up('unknown-chat');
     lastCallbacks?.onTtsStart();
     expect(useVoiceStore.getState().call?.speaker).toBe('AGENT');
   });
 
   it('onLevel updates the call level meter', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     lastCallbacks?.onLevel(0.77);
     expect(useVoiceStore.getState().call?.level).toBe(0.77);
   });
 
   it('the call session onClose stub runs without error', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     expect(() => lastCallbacks?.onClose()).not.toThrow();
   });
 
   it('onTranscriptFinal/onTtsStart after the call has ended (race) do not throw', async () => {
-    await startVoiceCall('c1');
+    await up('c1');
     const cb = lastCallbacks!;
     endVoiceCall();
     expect(useVoiceStore.getState().call).toBeNull();
@@ -1040,12 +972,15 @@ describe('voiceController', () => {
 describe('startCall follows the account call mode', () => {
   beforeEach(() => {
     vi.mocked(startDirectCall).mockClear();
+    fakeHost();
+    clearCalls();
     useVoiceStore.setState({ note: null, call: null, session: null, permission: null });
     __setAudioOpenerForTests(stubOpener);
   });
   afterEach(() => {
     __setAudioOpenerForTests(null);
     endVoiceCall({ silent: true });
+    vi.restoreAllMocks();
     usePreferencesStore.setState({ loaded: false });
   });
 

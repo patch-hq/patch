@@ -522,7 +522,7 @@ test("the page is given this computer's id and name for its hello", () => {
   const main = readFileSync(join(here, 'main.ts'), 'utf8');
   assert.match(preload, /sendSync\(['"]patch:device-identity['"]\)/);
   assert.match(main, /ipcMain\.on\(['"]patch:device-identity['"]/);
-  assert.match(main, /deviceId: machineId\(\), deviceName: friendlyComputerName\(\)/);
+  assert.match(main, /deviceId: machineId\(\), deviceName: machineName\(\)/);
 });
 
 test('preload.ts exposes pathForFile through webUtils.getPathForFile', () => {

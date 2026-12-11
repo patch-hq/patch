@@ -23,7 +23,7 @@ import { getDesktopBridge } from './desktopBridge.js';
 import { getActiveWs } from '../api/ws.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { sendMessage } from './sendQueue.js';
+import { sendMessage } from './outbox.js';
 import { permissionDeliveryTracker } from './permissionDeliveryTracker.js';
 
 function isConnected(): boolean {
@@ -36,7 +36,7 @@ function handleSend(payload: NotificationSendPayload): boolean {
   if (!isConnected()) return false;
 
   if (intent.kind === 'reply') {
-    sendMessage(chatId, intent.text, []);
+    void sendMessage(chatId, intent.text, []);
     return true;
   }
 

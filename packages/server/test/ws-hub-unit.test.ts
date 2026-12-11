@@ -6,7 +6,6 @@
 //     one of the already-handled auth-failure cases)
 //   - the deps.nowSec override branch (app.ts never wires this — only a
 //     directly-constructed WsHub can exercise it)
-//   - onCallResponse's configured (true) branch
 //   - onHostEvent's forSurfaceId-found success path
 //   - terminateSurface's two defensive catch branches (throwing socket)
 //
@@ -22,7 +21,7 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import type WebSocket from 'ws';
-import { encode, type WireEvent } from '@patch/wire';
+import { encode, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
@@ -145,7 +144,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: 'd1',
           deviceName: 'Test',
@@ -200,7 +199,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -244,7 +243,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -293,7 +292,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
         Buffer.from(
           encode({
             type: 'hello',
-            protocol: 6,
+            protocol: WIRE_PROTOCOL_VERSION,
             clientType: 'surface-web',
             deviceId: randomUUID(),
             deviceName: 'Test',
@@ -340,7 +339,7 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -366,39 +365,6 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
     const forwarded = hostLink.sent.find((s) => s.event.type === 'chat.input');
     expect(forwarded).toBeDefined();
     expect((forwarded!.event as { localId: string }).localId).toBe('L-frag');
-  });
-});
-
-describe('WsHub — onCallResponse configured (true branch)', () => {
-  it('invokes the configured onCallResponse callback for chat.call_response', () => {
-    const registry = Registry.load(makeDir());
-    registry.bootstrapAccount();
-    const received: Array<{ surfaceId: string; event: WireEvent }> = [];
-    const pieces = newPieces({
-      logger: silentLogger,
-      registry,
-      presence: new PresenceTracker(),
-      hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
-      idGenerator: () => 'id-1',
-      onCallResponse: (surfaceId, event) => {
-        received.push({ surfaceId, event });
-      },
-    });
-    const fakeConn = {
-      socket: { send: () => undefined, close: () => undefined },
-      accountId: 'acc',
-      surfaceId: 'srf-caller',
-      surfaceKind: 'mobile' as const,
-      watchedChats: new Set<string>(),
-    };
-    pieces.surfaceFrames.handle(
-      fakeConn as never,
-      { type: 'chat.call_response', callId: 'call-1', response: 'accept' } as WireEvent,
-      silentLogger,
-    );
-    expect(received).toHaveLength(1);
-    expect(received[0]).toMatchObject({ surfaceId: 'srf-caller' });
   });
 });
 
@@ -501,7 +467,7 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -519,7 +485,7 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
       Buffer.from(
         encode({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

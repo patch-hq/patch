@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CodexAccounts, selectCodexAccount, codexUsage } from '../src/codexAccounts.js';
@@ -159,23 +159,6 @@ describe('CodexAccounts — the list is the server’s (spec/01 § Settings)', (
     writeFileSync(join(root, 'a', 'auth.json'), login('new'));
     expect(accounts.refreshedLogins()).toEqual([{ accountId: 'a', authJson: login('new') }]);
     expect(accounts.refreshedLogins()).toEqual([]);
-    await accounts.close();
-  });
-
-  it('refuses the import rather than send a login it cannot read', async () => {
-    const { accounts, root } = boot();
-    await accounts.applyShared([{ id: 'a', label: 'A', kind: 'chatgpt', authJson: login('ta') }]);
-    rmSync(join(root, 'a', 'auth.json'));
-    expect(() => accounts.exportAll()).toThrow(/could not read the Codex login for A/);
-    await accounts.close();
-  });
-
-  it('exports every login it holds for the one import', async () => {
-    const { accounts } = boot();
-    await accounts.applyShared([{ id: 'a', label: 'A', kind: 'chatgpt', authJson: login('ta') }]);
-    expect(accounts.exportAll()).toEqual([
-      { id: 'a', label: 'A', kind: 'chatgpt', authJson: login('ta') },
-    ]);
     await accounts.close();
   });
 });

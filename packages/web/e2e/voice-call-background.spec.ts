@@ -103,7 +103,10 @@ test('a call in a background tab answers its heartbeats, and resumes a dropped l
   await page.goto('/app/dev-harness.html?chat=thread_manager&ws=fake&shell=1');
   await page.getByTestId('call-btn').click();
   const bar = page.getByTestId('voice-bar');
-  await expect(bar).toHaveAttribute('data-state', 'listening');
+  await expect(bar).toHaveAttribute('data-state', 'live');
+  // The bar is up as the call is placed; the line is the host's answer to the first frame.
+  await expect.poll(() => sessions.length).toBe(1);
+  await expect.poll(() => sessions[0]!.sessionId).not.toBe('');
 
   // Into the background: hidden, and the page's own timers throttled to a minute.
   await page.evaluate(() => {
@@ -132,10 +135,11 @@ test('a call in a background tab answers its heartbeats, and resumes a dropped l
   await expect.poll(() => sessions.length, { timeout: 8_000 }).toBe(2);
   const second = sessions[1]!;
   await expect.poll(() => second.sent[0]?.type).toBe('audio.session_start');
-  // The redial names the session it was last live on, so the host resumes it.
-  expect(second.sent[0]).toMatchObject({ resumes: 'sess_1' });
+  // The redial names the call, so the host puts it back on the session it held.
+  expect(first.sent[0]?.callId).toBeTruthy();
+  expect(second.sent[0]?.callId).toBe(first.sent[0]?.callId);
   expect(await page.evaluate(() => document.visibilityState)).toBe('hidden');
   // …and the resumed line is live: its heartbeats are answered too, still hidden.
   await expect.poll(() => echoes(second), { timeout: 5_000 }).toBeGreaterThan(3);
-  await expect(bar).toHaveAttribute('data-state', 'listening');
+  await expect(bar).toHaveAttribute('data-state', 'live');
 });

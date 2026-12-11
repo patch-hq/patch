@@ -1,4 +1,4 @@
-// Settings → Chats → Account for titles and status: the shared
+// Settings → Chats → Account: the shared
 // `backgroundAccount` (spec/10 § Choosing an account), Automatic or any Claude
 // account by its label.
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -9,7 +9,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import * as write from '../routes/settings/sharedWrite.js';
 import { loadShared } from './sharedHelpers.js';
 
-describe('Settings → Chats → Account for titles and status', () => {
+describe('Settings → Chats → Account', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -47,9 +47,7 @@ describe('Settings → Chats → Account for titles and status', () => {
       </SettingsFrame>,
     );
     const select = screen.getByTestId('background-account-select') as HTMLSelectElement;
-    expect(screen.getByTestId('background-account')).toHaveTextContent(
-      'Account for automatic jobs',
-    );
+    expect(screen.getByTestId('background-account')).toHaveTextContent('Account');
     expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([
       ['auto', 'Automatic'],
       ['a1', 'Personal'],
@@ -58,7 +56,7 @@ describe('Settings → Chats → Account for titles and status', () => {
     ]);
     expect(select.value).toBe('auto');
     fireEvent.change(select, { target: { value: 'b1' } });
-    expect(spy).toHaveBeenCalledWith('account for automatic jobs', { backgroundAccount: 'b1' });
+    expect(spy).toHaveBeenCalledWith('account', { backgroundAccount: 'b1' });
   });
 
   it('shows the account the setting names', () => {

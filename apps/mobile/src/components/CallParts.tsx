@@ -1,10 +1,12 @@
 // Shared pieces of the call UI (spec/15 § Voice states): the ticking clock,
-// the status dot and the neutral "Connecting…" label. Used by both the
-// in-chat call bar and the on-call pill so the two always read alike.
+// the status dot, the call strip's status icon and the mic waveform.
 
 import React from 'react';
-import { Animated, Easing, Text } from 'react-native';
-import { fonts } from '../lib/theme';
+import { Animated, Easing, View } from 'react-native';
+import { Bot, Pause, Volume2, WifiOff } from 'lucide-react-native';
+import type { CallStatusIcon } from '@patch/wire/call-bar';
+import { useMicLevelStore } from '../stores/micLevelStore';
+import { useTheme } from '../lib/theme';
 
 /** Re-renders every `intervalMs` while `active`, returning the current time. */
 export function useNow(active: boolean, intervalMs = 1000): number {
@@ -16,31 +18,6 @@ export function useNow(active: boolean, intervalMs = 1000): number {
     return () => clearInterval(t);
   }, [active, intervalMs]);
   return now;
-}
-
-/**
- * `Connecting` with dots that count up — motion that says "working on it",
- * in the neutral ink, so it can never be mistaken for the live states.
- */
-export function ConnectingLabel({
-  color,
-  word = 'Connecting',
-}: {
-  color: string;
-  /** `Lost contact` while a dropped line is being resumed (spec/07 § A dropped call comes back). */
-  word?: 'Connecting' | 'Lost contact';
-}): React.ReactElement {
-  const [dots, setDots] = React.useState(1);
-  React.useEffect(() => {
-    const t = setInterval(() => setDots((d) => (d % 3) + 1), 400);
-    return () => clearInterval(t);
-  }, []);
-  return (
-    <Text testID="call-connecting" style={{ color, fontFamily: fonts.bodyMedium, fontSize: 15 }}>
-      {word}
-      {word === 'Connecting' ? '.'.repeat(dots) : ''}
-    </Text>
-  );
 }
 
 /** A dot that pulses while the mic is live, and holds still otherwise. */
@@ -88,5 +65,148 @@ export function StatusDot({
         opacity: pulse,
       }}
     />
+  );
+}
+
+/** Opacity or scale that eases between 1 and `low` and back, for as long as `active`. */
+function useBreath(active: boolean, low: number, ms: number, delayMs = 0): Animated.Value {
+  const value = React.useRef(new Animated.Value(1)).current;
+  React.useEffect(() => {
+    if (!active) {
+      value.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(delayMs),
+        Animated.timing(value, { toValue: low, duration: ms / 2, useNativeDriver: true }),
+        Animated.timing(value, { toValue: 1, duration: ms / 2, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [active, low, ms, delayMs, value]);
+  return value;
+}
+
+const WAVE_DELAYS = [0, 220, 480, 100, 660];
+
+function Bar({ delayMs, idle, color }: { delayMs: number; idle: boolean; color: string }) {
+  const scale = useBreath(!idle, 0.3, 1100, delayMs);
+  return (
+    <Animated.View
+      style={{
+        width: 2.5,
+        height: 16,
+        borderRadius: 2,
+        backgroundColor: color,
+        transform: [{ scaleY: idle ? 0.22 : scale }],
+      }}
+    />
+  );
+}
+
+function Breathing({ children }: { children: React.ReactNode }): React.ReactElement {
+  return <Animated.View style={{ opacity: useBreath(true, 0.4, 1800) }}>{children}</Animated.View>;
+}
+
+const LABELS: Record<CallStatusIcon, string> = {
+  listening: 'Listening',
+  idle: 'Listening',
+  working: 'Agent working',
+  speaking: 'Speaking',
+  paused: 'Paused',
+  reconnecting: 'Reconnecting',
+  lost: 'Connection lost',
+};
+
+/** What the line is doing, as the call strip's leading icon. */
+export function StatusIcon({ icon }: { icon: CallStatusIcon }): React.ReactElement {
+  const colors = useTheme();
+  const label = LABELS[icon];
+  const box = { width: 22, height: 24, alignItems: 'center', justifyContent: 'center' } as const;
+  if (icon === 'listening' || icon === 'idle') {
+    return (
+      <View
+        accessibilityRole="image"
+        accessibilityLabel={label}
+        style={{ ...box, flexDirection: 'row', gap: 2 }}
+      >
+        {WAVE_DELAYS.map((d) => (
+          <Bar
+            key={d}
+            delayMs={d}
+            idle={icon === 'idle'}
+            color={icon === 'idle' ? colors.inkFaint : colors.leafSoft}
+          />
+        ))}
+      </View>
+    );
+  }
+  const color = {
+    working: colors.ink2,
+    speaking: colors.leafSoft,
+    paused: colors.inkFaint,
+    reconnecting: colors.amber,
+    lost: colors.red,
+  }[icon];
+  const Icon = {
+    working: Bot,
+    speaking: Volume2,
+    paused: Pause,
+    reconnecting: WifiOff,
+    lost: WifiOff,
+  }[icon];
+  const glyph = <Icon size={18} color={color} />;
+  return (
+    <View accessibilityRole="image" accessibilityLabel={label} style={box}>
+      {icon === 'working' || icon === 'reconnecting' ? <Breathing>{glyph}</Breathing> : glyph}
+    </View>
+  );
+}
+
+const WAVE_BARS = 40;
+const WAVE_TICK_MS = 80;
+
+/** Heights 0..1 of a rolling window of the mic level; the newest enters on the right. */
+export function Waveform({
+  active,
+  color,
+}: {
+  active: boolean;
+  color: string;
+}): React.ReactElement {
+  const [bars, setBars] = React.useState<number[]>(() => new Array<number>(WAVE_BARS).fill(0));
+  React.useEffect(() => {
+    const t = setInterval(() => {
+      const level = active ? useMicLevelStore.getState().level : 0;
+      setBars((prev) => [...prev.slice(1), level]);
+    }, WAVE_TICK_MS);
+    return () => clearInterval(t);
+  }, [active]);
+  return (
+    <View
+      testID="call-wave"
+      accessibilityLabel="Listening"
+      style={{
+        flex: 1,
+        height: 22,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+      }}
+    >
+      {bars.map((v, i) => (
+        <View
+          key={i}
+          style={{
+            width: 2,
+            height: 2 + Math.min(1, Math.max(0, v)) * 20,
+            borderRadius: 1,
+            backgroundColor: color,
+          }}
+        />
+      ))}
+    </View>
   );
 }

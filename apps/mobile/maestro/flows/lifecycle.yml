@@ -1,0 +1,41 @@
+# Maestro flow for the Chats tab's ⋯ menu and its lifecycle screens (spec/15 ## Lifecycle
+# screens): open each screen from the menu, then come back to the Chats tab.
+#
+# Usage (local):
+#   maestro test apps/mobile/maestro/flows/lifecycle.yml \
+#     --env CRED=eyJhbGciOiJFZERTQSJ9... --env SERVER=<origin>
+
+appId: dev.patchhq.app
+---
+- launchApp:
+    clearState: true
+- openLink: 'patch://?credential=${CRED}&server=${SERVER}'
+- assertVisible: 'patch'
+
+# The menu: five tiles, desktop's order.
+- tapOn:
+    id: 'chats-menu-button'
+- assertVisible: 'Hidden'
+- assertVisible: 'Archived'
+- assertVisible: 'Snoozed'
+- assertVisible: 'Deleted'
+- assertVisible: 'Automations'
+- takeScreenshot: 01-lifecycle-menu
+
+# Each tile opens its screen; back lands on the Chats tab, menu closed.
+- tapOn:
+    id: 'lifecycle-tile-snoozed'
+- assertVisible: 'Snoozed'
+- takeScreenshot: 02-snoozed
+- tapOn: 'Back'
+- assertVisible: 'patch'
+- assertNotVisible: 'Automations'
+
+- tapOn:
+    id: 'chats-menu-button'
+- tapOn:
+    id: 'lifecycle-tile-archived'
+- assertVisible: 'Archived'
+- takeScreenshot: 03-archived
+- tapOn: 'Back'
+- assertVisible: 'patch'

@@ -6,7 +6,7 @@
 // Surfaces:
 //   - dispatches into chatStore / presenceStore / voiceStore
 //   - exposes `send(event)` for outbound (chat.input, chat.permission_response,
-//     chat.archive_request, chat.pin_request, chat.call_response, etc.)
+//     chat.archive_request, chat.pin_request, call.command, etc.)
 
 import { deviceIdentity } from '../lib/deviceIdentity.js';
 import { reloadForCurrentBundle, __resetReloadGuardForTests } from '../lib/clientTooOld.js';
@@ -27,7 +27,7 @@ import {
   type WireEvent,
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
-import { loadCredential, decodeSurfaceClaims } from '../lib/credential.js';
+import { loadCredential } from '../lib/credential.js';
 import { focusedChatId, visibleChatIds } from '../model/select.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -48,11 +48,12 @@ import { useSignInStore } from '../stores/signInStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { takeSignInConfirm } from '../lib/signInConfirm.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { observeDelivery, outbox, sendMessage } from '../lib/outbox.js';
 import { lateAnswerMessage } from '../lib/lateAnswer.js';
-import { sendMessage } from '../lib/sendQueue.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
-import { callEnds } from '../lib/callEnds.js';
+import { callCommands } from '../lib/callCommands.js';
+import { callSurface } from '../lib/callSurface.js';
+import { playCallSound } from '../lib/callSound.js';
 import { showServerNotify } from '../lib/serverNotify.js';
 import { onServerVersion, runningBundle } from '../lib/liveUpdate.js';
 import { getAutoUpdateHosts } from '../lib/autoUpdatePref.js';
@@ -310,12 +311,10 @@ export class PatchWs {
     this.ws?.close();
     this.ws = null;
     usePresenceStore.getState().setConnection('offline');
-    // App teardown — drop all delivery timers so nothing leaks. (A transient
-    // socket-level 'close' does NOT reset: pending inputs must survive to be
-    // redelivered on reconnect.)
-    deliveryTracker.reset();
+    // App teardown — drop the delivery timers so nothing leaks. (The outbox
+    // keeps its turns: they outlive the socket.)
     permissionDeliveryTracker.reset();
-    callEnds.reset();
+    callCommands.reset();
   }
 
   private attachVisibility(): void {
@@ -664,11 +663,11 @@ export class PatchWs {
       // before the drop was never delivered. The surface is the source of truth
       // until it sees an ack: redeliver every still-pending input now that the
       // link is back (same localId; the host dedups).
-      deliveryTracker.onReconnect();
+      outbox.reconnected();
       // Same reasoning for permission/question responses — see
       // permissionDeliveryTracker.ts.
       permissionDeliveryTracker.onReconnect();
-      callEnds.onReconnect();
+      callCommands.onReconnect();
     });
 
     ws.addEventListener('message', (msg) => {
@@ -959,7 +958,7 @@ export class PatchWs {
       // would never arrive — redeliver every still-pending input so
       // queued-while-offline turns land promptly and any lost one heals
       // (idempotent; the host dedups). spec/12.
-      deliveryTracker.onReconnect();
+      outbox.reconnected();
       return;
     }
     if (event.type === 'host.offline') {
@@ -1211,61 +1210,22 @@ export class PatchWs {
       useVoiceStore.getState().setDeviceSession(event.deviceId, event.name, event.active);
       return;
     }
-    // spec/07 § A call can move between devices — a call live on another
-    // surface is offered for switching here. This surface's own call is not.
-    // The server's whole set of live calls (greeting, a host reconnecting or
-    // going offline): replace the list, so a call whose end was missed goes.
-    if (event.type === 'voice.call_ended') {
-      callEnds.answered(event.requestId);
+    // spec/07 § A call is a record — the hosts' calls, whole on connect and one at a
+    // time as they change. This surface's own call is the one it holds the line of.
+    if (event.type === 'call.set' || event.type === 'call.record') {
+      const { lostCall, rang } = callSurface.apply(event);
+      if (lostCall) playCallSound('ended');
+      if (rang) ringIncoming();
       return;
     }
-    if (event.type === 'voice.calls') {
-      const self = decodeSurfaceClaims()?.surfaceId;
-      useVoiceStore.getState().setRemoteCalls(event.calls.filter((c) => c.surfaceId !== self));
-      return;
-    }
-    if (event.type === 'voice.call') {
-      if (event.surfaceId === decodeSurfaceClaims()?.surfaceId) return;
-      const { type: _type, active, ...call } = event;
-      useVoiceStore.getState().setRemoteCall(call, active);
-      return;
-    }
-    if (event.type === 'chat.call_request') {
-      useVoiceStore.getState().setIncoming({
-        callId: event.callId,
-        chatId: event.chatId,
-        message: event.message,
-        receivedAt: Date.now(),
-      });
-      // Window-raise + chime per spec/14 ## Manager incoming-call UX.
-      // In the Electron desktop shell the renderer's window.focus() cannot
-      // foreground a backgrounded window on macOS — route through the main
-      // process via the preload bridge. Fall through to window.focus() for the
-      // plain browser surface (where it does bring the tab forward).
-      const bridge = getDesktopBridge();
-      if (bridge?.requestRaise) {
-        bridge.requestRaise();
-      } else {
-        window.focus();
-      }
-      try {
-        playChime();
-      } catch {
-        // chime is best-effort; don't crash the dispatcher
-      }
+    if (event.type === 'call.ack') {
+      callCommands.acked(event.requestId);
       return;
     }
     // spec/09 § Reaching the user — under `auto-notify` a call is spoken aloud
     // rather than ringing. Nothing is accepted and nothing is answered.
     if (event.type === 'chat.speak') {
       void speakInterrupt(event.callId, event.chatId, event.message);
-      return;
-    }
-    if (event.type === 'chat.call_winner' || event.type === 'chat.call_timeout') {
-      const incoming = useVoiceStore.getState().incomingCall;
-      if (incoming && incoming.callId === event.callId) {
-        useVoiceStore.getState().setIncoming(null);
-      }
       return;
     }
     // spec/07 ## Permission prompts during voice: if a voice note or call is
@@ -1275,7 +1235,11 @@ export class PatchWs {
     // diff-rail path below for file-edit tools.
     if (event.type === 'chat.permission_request') {
       const voice = useVoiceStore.getState();
-      if (voice.note !== null || voice.call !== null) {
+      // spec/07 ## Permission prompts during voice: only the chat the session is
+      // on, and never a question — AskUserQuestion is answered by picking an
+      // option on its card, so a yes/no here could only approve an empty answer.
+      const sessionChatId = voice.call?.chatId ?? voice.note?.chatId ?? null;
+      if (sessionChatId === event.chatId && event.request.tool !== 'AskUserQuestion') {
         const req = event.request;
         const summary = req.description ?? `Approve ${req.tool}?`;
         voice.setPermission({ requestId: event.requestId, chatId: event.chatId, summary });
@@ -1361,7 +1325,7 @@ export class PatchWs {
             event.chatId
           ]?.find((e) => e.kind === 'permission' && e.requestId === event.requestId);
         const late = card ? lateAnswerMessage(card) : null;
-        if (late !== null) sendMessage(event.chatId, late, []);
+        if (late !== null) void sendMessage(event.chatId, late, []);
       }
       useChatStore
         .getState()
@@ -1417,7 +1381,7 @@ export class PatchWs {
     // state settle in one pass.
     // Stays SYNCHRONOUS: the tracker's timers are keyed to when the event
     // actually arrived, not to when the store next commits.
-    deliveryTracker.observe(event);
+    observeDelivery(event);
     // A history page is one frame carrying many entries (spec/03 § Chat
     // history). Unpack it into the same queue the live path uses — same
     // events, same order, same reducer — and commit immediately rather than
@@ -1514,6 +1478,25 @@ export class PatchWs {
       const span = this.history.span(chatId);
       if (span) void saveEvents(chatId, events, span);
     }
+  }
+}
+
+/** Window-raise + chime per spec/14 ## Manager incoming-call UX. */
+function ringIncoming(): void {
+  // In the Electron desktop shell the renderer's window.focus() cannot
+  // foreground a backgrounded window on macOS — route through the main
+  // process via the preload bridge. Fall through to window.focus() for the
+  // plain browser surface (where it does bring the tab forward).
+  const bridge = getDesktopBridge();
+  if (bridge?.requestRaise) {
+    bridge.requestRaise();
+  } else {
+    window.focus();
+  }
+  try {
+    playChime();
+  } catch {
+    // chime is best-effort; don't crash the dispatcher
   }
 }
 

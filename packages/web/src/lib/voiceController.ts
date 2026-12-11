@@ -6,33 +6,24 @@
 // spec/07 ## Voice-input modes / ## Barge-in / ## Permission prompts during
 // voice / ## Focus-follow.
 
-import { callClock } from './callClock.js';
-import { callEnds } from './callEnds.js';
-import { startCallVideo, stopCallVideo } from './callVideo.js';
+import { callSurface, mySurfaceId, quiet } from './callSurface.js';
+import { setLaunch } from './callDriver.js';
+import { stopCallVideo } from './callVideo.js';
 import { playCallSound, syncCallSoundLoop } from './callSound.js';
-import { CallLine, type CallLinePhase } from '@patch/wire/call-line';
-import { openAudioSession, type AudioSessionDeps } from './audioSession.js';
-import { handsFreeSpeechSettings } from '@patch/wire/smart-turn';
 import { modeRequiresAddress, videoSupport, type AudioSessionMode } from '@patch/wire/audio';
+import type { PauseReason } from '@patch/wire/call-model';
+import { remoteCallOnChat } from '../stores/voiceStore.js';
+import type { AudioSessionDeps } from './audioSession.js';
 import { startDictationPreview, type DictationPreview } from './dictationPreview.js';
 import { startRecording, type VoiceRecording, type VoiceRecorderDeps } from './voiceRecorder.js';
-import { api, endCallOnPageClose } from '../api/rest.js';
+import { api } from '../api/rest.js';
 import { useVoiceStore, type VoiceNoteGesture } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { ensureVoiceReady } from './voiceReadiness.js';
-import { openFeatureSetup } from './featureSetup.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { addressWordOrNull, usePreferencesStore } from '../stores/preferencesStore.js';
-import type { PauseReason } from '../stores/voiceStore.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { watchCallHeadphones } from './callHeadphones.js';
-import {
-  endDirectCall,
-  startDirectCall,
-  pauseDirectCall,
-  resumeDirectCall,
-  setDirectCallMuted,
-} from './direct/directCall.js';
+import { setDirectCallMuted, startDirectCall } from './direct/directCall.js';
 import { errorCopy } from '@patch/wire';
 
 // The looping call sounds follow the call's state (spec/07 § Call sounds):
@@ -59,14 +50,6 @@ useVoiceStore.subscribe((s) => {
   );
 });
 
-/** Test seam: inject the audio-session opener (defaults to the real one). Used
- *  by the CALL path (mode 2/3), which is genuinely bidirectional/streaming. */
-type Opener = typeof openAudioSession;
-let openImpl: Opener = openAudioSession;
-export function __setAudioOpenerForTests(o: Opener | null): void {
-  openImpl = o ?? openAudioSession;
-}
-
 /** Test seam: inject the mic recorder factory used by the NOTE path (mode 1). */
 type RecorderFactory = (deps?: VoiceRecorderDeps) => Promise<VoiceRecording>;
 let recorderImpl: RecorderFactory = startRecording;
@@ -91,29 +74,6 @@ function endNotePreview(): void {
   activePreview = null;
 }
 
-function speakerFor(chatId: string): string {
-  const chat = useChatStore.getState().chats[chatId];
-  return (chat?.name ?? 'AGENT').toUpperCase();
-}
-
-/**
- * The host could not speak the agent's replies. When the read-aloud voice has
- * simply not been downloaded there, that is first use: the setup window opens
- * (spec/07 § First use). When it is installed and still failed, that is a real
- * failure and is reported as one — nothing substitutes another voice.
- */
-function onTtsUnavailable(detail: string): void {
-  const chatId = useVoiceStore.getState().call?.chatId;
-  const hostId = chatId !== undefined ? useChatStore.getState().chats[chatId]?.hostId : undefined;
-  const host = hostId !== undefined ? usePresenceStore.getState().hosts[hostId] : undefined;
-  const kokoro = host?.host?.components.find((c) => c.id === 'kokoro');
-  if (kokoro?.state === 'installed') {
-    useUiStore.getState().pushError(errorCopy.failed('read aloud'), { detail: detail });
-    return;
-  }
-  openFeatureSetup('readAloud', { hostId });
-}
-
 // --------------------------------------------------------------------------
 // Mode 1 — voice note (single turn)
 // --------------------------------------------------------------------------
@@ -126,8 +86,8 @@ function onTtsUnavailable(detail: string): void {
  * and never aborts the recording it decorates.
  */
 function startNotePreview(chatId: string, rec: VoiceRecording): void {
-  const fail = (message: string): void =>
-    useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: message });
+  // Optional beside the note's clip (spec/07 § Dictation into the composer): logged, not shown.
+  const fail = (message: string): void => console.error(`[patch-voice] no live words: ${message}`);
   try {
     const preview = previewImpl(chatId, {
       onPartial: (text) => {
@@ -344,9 +304,8 @@ export function cancelVoiceNote(): void {
 /**
  * What every call button does: start a call on `chatId` the way the account's
  * `callMode` says (spec/07 § Two kinds of call). The mode is read here, once,
- * so no call button chooses for itself. Hands-free, a call an agent places and
- * taking a call over are voice agent sessions by their nature and use
- * `startVoiceCall` directly.
+ * so no call button chooses for itself. Hands-free and a call with video are
+ * voice agent sessions by their nature and use `startVoiceCall` directly.
  */
 export async function startCall(chatId: string): Promise<void> {
   const { preferences, loaded } = usePreferencesStore.getState();
@@ -359,7 +318,10 @@ export async function startCall(chatId: string): Promise<void> {
 }
 
 /**
- * Open a persistent bidirectional voice call on `chatId`.
+ * Ask for a persistent bidirectional voice call on `chatId`. The call is the
+ * host's record of it (spec/07 § A call is a record): once it comes back this
+ * surface holds its line and opens it. A call already on the chat anywhere moves
+ * here instead of starting a second.
  *
  * `mode` (spec/07 § Session modes) is what the session opens in: `call` is the
  * phone call, `waiting` is a call with gaps, `working` is the locked-phone mode
@@ -370,15 +332,13 @@ export async function startVoiceCall(
   chatId: string,
   mode: AudioSessionMode = 'call',
   deps?: AudioSessionDeps,
-  opts: { takeOver?: boolean; callReason?: string; video?: 'camera' } = {},
+  opts: { callReason?: string; video?: 'camera'; answers?: string } = {},
 ): Promise<void> {
   // A paused call holds no session (spec/07 § Pause): a new call replaces it.
   if (useVoiceStore.getState().call?.paused != null) endVoiceCall({ silent: true });
   const store = useVoiceStore.getState();
-  if (store.call) {
-    // Already on a call: it stays on the chat it was started on, wherever the user goes.
-    return;
-  }
+  // Already on a call: it stays on the chat it was started on, wherever the user goes.
+  if (store.call) return;
   // spec/07 § Readiness — checked before dialling, so a missing key or engine
   // is an invitation to set it up and not a call that fails.
   if (
@@ -400,270 +360,28 @@ export async function startVoiceCall(
     }
   }
   store.endNote();
-  store.startCall(chatId, mode);
-  await placeCall(chatId, deps, opts);
-  // A video call: the call opens, then the camera (spec/07 § Video on a call). A refused camera
-  // is said, and the call goes on as a voice call.
-  if (opts.video !== undefined) {
-    await startCallVideo(opts.video).catch((e: Error) =>
-      useUiStore.getState().pushError(errorCopy.title('cameraFailed'), { detail: e.message }),
-    );
-  }
-}
-
-/**
- * Put a line under the call in the store and dial it: a new call, or a paused
- * one resuming (a fresh session, not a redial — nothing dropped).
- */
-async function placeCall(
-  chatId: string,
-  deps: AudioSessionDeps | undefined,
-  opts: { takeOver?: boolean; callReason?: string },
-): Promise<void> {
-  let firstDial: Promise<void> = Promise.resolve();
-  const l: CallLine = new CallLine(
-    {
-      dial: (attempt, resumes) => {
-        // A redial goes to the chat the call is on now: the voice agent may have switched it.
-        const onChat = useVoiceStore.getState().call?.chatId ?? chatId;
-        const opening = openCallSession(l, attempt, onChat, deps, {
-          takeOver: opts.takeOver === true && attempt === 1,
-          resumes,
-          // Never repeated on a redial: the voice already opened with it.
-          ...(opts.callReason !== undefined && resumes === null
-            ? { callReason: opts.callReason }
-            : {}),
-        });
-        if (attempt === 1) firstDial = opening;
-      },
-      hangUp: (attempt) => {
-        if (sessionAttempt !== attempt) return;
-        const s = useVoiceStore.getState().session;
-        useVoiceStore.getState().setSession(null);
-        s?.end('lost');
-      },
-      send: (attempt, frame) => {
-        const s = useVoiceStore.getState().session;
-        return sessionAttempt === attempt && s !== null && s.send(frame);
-      },
-      phase: onLinePhase,
-      contact: onLineContact,
-      cost: (cost) => useVoiceStore.getState().setCallCost(cost),
-    },
-    callClock,
+  store.setIntent({ mode });
+  setLaunch({
+    ...(deps !== undefined ? { deps } : {}),
+    ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
+    ...(opts.video !== undefined ? { video: opts.video } : {}),
+  });
+  callSurface.request(
+    opts.answers === undefined
+      ? { op: 'start', chatId, kind: 'agent' }
+      : { op: 'accept', callId: opts.answers },
   );
-  line = l;
-  watchCallEnvironment(l);
-  l.start();
-  await firstDial;
 }
 
-/**
- * The open call's line (spec/07 § A dropped call comes back): it decides when
- * an attempt is live or lost, redials, and keeps the call log. This module
- * opens each attempt's session and plays what the line says.
- */
-let line: CallLine | null = null;
-/** The attempt whose session is in the store. */
-let sessionAttempt = 0;
-let unwatchEnvironment: (() => void) | null = null;
-
-/** What the page can tell the line: the browser's audio devices changing goes into the log. */
-function watchCallEnvironment(l: CallLine): void {
-  unwatchEnvironment?.();
-  const onDevices = (): void => l.audioStopped('output_device_changed', 'audio devices changed');
-  const media = (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
-  media?.addEventListener?.('devicechange', onDevices);
-  // Closing the tab or window is a deliberate hang-up, like End; only a lost
-  // network is held for the line to come back.
-  const onPageHide = (): void => {
-    const chatId = useVoiceStore.getState().call?.chatId;
-    if (chatId !== undefined && l.sessionId !== null) endCallOnPageClose(chatId, l.sessionId);
-  };
-  window.addEventListener('pagehide', onPageHide);
-  unwatchEnvironment = () => {
-    media?.removeEventListener?.('devicechange', onDevices);
-    window.removeEventListener('pagehide', onPageHide);
-  };
+/** Move the call another surface holds on `chatId` here (spec/07 § A call can move between devices). */
+export function switchCallHere(chatId: string): void {
+  const remote = remoteCallOnChat(useVoiceStore.getState().calls, chatId, mySurfaceId());
+  if (remote !== undefined) callSurface.request({ op: 'move', callId: remote.callId });
 }
 
-/**
- * Silence on a line that is still open (spec/07 § A dropped call comes back):
- * the bar shows Lost contact and the reconnecting sound plays until the host is
- * heard again. Nothing is torn down; only the transport closing loses the line.
- */
-function onLineContact(heard: boolean): void {
-  useVoiceStore.getState().setCallReconnecting(!heard);
-  if (heard) playCallSound('reconnected');
-}
-
-function onLinePhase(next: CallLinePhase, prev: CallLinePhase, reason?: string): void {
-  const store = useVoiceStore.getState();
-  if (next === 'live') {
-    store.setCallReconnecting(false);
-    playCallSound(prev === 'reconnecting' ? 'reconnected' : 'connected');
-    heardSomething();
-    return;
-  }
-  if (next === 'reconnecting') {
-    // Nothing said while the line is down is kept: the dead attempt's
-    // session goes, and the next attempt tries to resume the same one.
-    store.setCallReconnecting(true);
-    const dead = store.session;
-    store.setSession(null);
-    dead?.end('lost');
-    store.setCallPhase('connecting');
-    return;
-  }
-  if (next === 'ended') {
-    // The resume window ran out: the call ends, and never starts another by itself.
-    endVoiceCall();
-    return;
-  }
-  // failed — loud, and the call is over. NO FALLBACK.
-  if ((reason as string).includes('tts_unavailable')) onTtsUnavailable(reason as string);
-  else useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: reason as string });
-  playCallSound('failed');
-  endVoiceCall({ silent: true });
-}
-
-async function openCallSession(
-  l: CallLine,
-  attempt: number,
-  chatId: string,
-  deps: AudioSessionDeps | undefined,
-  opts: { takeOver: boolean; resumes: string | null; callReason?: string },
-): Promise<void> {
-  const addressWord = addressWordOrNull();
-  const prefs = usePreferencesStore.getState().preferences;
-  const followUpSeconds = prefs.handsFreeFollowUpSeconds;
-  const current = (): boolean => line === l && l.isCurrent(attempt);
-  try {
-    const session = await openImpl({
-      chatId,
-      role: 'voice-call',
-      mode: useVoiceStore.getState().call?.mode ?? 'call',
-      ...(addressWord !== null ? { addressWord } : {}),
-      ...(followUpSeconds > 0 ? { followUpSeconds } : {}),
-      speech: handsFreeSpeechSettings(prefs),
-      ...(opts.takeOver ? { takeOver: true } : {}),
-      ...(opts.resumes !== null ? { resumes: opts.resumes } : {}),
-      ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
-      deps: deps ?? {},
-      callbacks: {
-        onTranscriptPartial: (t) => {
-          if (!current()) return;
-          heardSomething();
-          const s = useVoiceStore.getState();
-          s.setCallTranscript(t);
-          s.setCallLine('YOU', t);
-        },
-        onTranscriptFinal: (t, addressed) => {
-          if (current()) heardSomething();
-          const s = useVoiceStore.getState();
-          s.setCallTranscript('');
-          // Heard but not sent (spec/07 § Session modes): show it greyed so the
-          // user can see the mic is alive and see why nothing happened, and do
-          // NOT echo it into the chat — it never became a turn.
-          if (!addressed) {
-            s.setCallUnaddressed(t);
-            return;
-          }
-          l.turn('transcript');
-          s.setCallUnaddressed(null);
-          s.setCallLine('YOU', t);
-        },
-        onSessionId: (id) => l.dialled(attempt, id),
-        onState: (st, sessionId) => {
-          // The host's first turn state is it acknowledging the session.
-          if (st !== 'connecting') l.acked(attempt, sessionId);
-          if (st === 'transcribing') l.turn('speech_end');
-          if (current()) useVoiceStore.getState().setCallPhase(st);
-        },
-        onTtsStart: () => {
-          if (!current()) return;
-          heardSomething();
-          const s = useVoiceStore.getState();
-          const target = s.call?.chatId ?? chatId;
-          s.setCallSpeaking(true);
-          s.setCallLine(speakerFor(target), '');
-        },
-        onReplyAudio: (queuedMs) => {
-          l.turn('reply_audio');
-          l.replyAudio(attempt, queuedMs);
-        },
-        onTtsEnd: () => {
-          if (!current()) return;
-          heardSomething();
-          l.turn('reply_end');
-          useVoiceStore.getState().setCallSpeaking(false);
-        },
-        onBargeIn: () => {
-          // User spoke over the agent — TTS is cut host-side; reflect the
-          // 'listening' state so the user never sees a hung audio session.
-          if (!current()) return;
-          l.replyStopped();
-          const s = useVoiceStore.getState();
-          s.setCallSpeaking(false);
-          s.setCallLine('YOU', '');
-        },
-        onFollowUp: (seconds) => {
-          if (!current()) return;
-          useVoiceStore
-            .getState()
-            .setCallFollowUp(seconds > 0 ? Date.now() + seconds * 1000 : null);
-        },
-        onLevel: (lv) => useVoiceStore.getState().setCallLevel(lv),
-        onNotice: (m) =>
-          useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: m }),
-        onCostWarning: (w) => useVoiceStore.getState().setCostWarning(w),
-        onChatSwitched: (id) => useVoiceStore.getState().setCallChat(id),
-        onPassedToAgent: () => playCallSound('passed-to-agent'),
-        onCallSwitched: () => playCallSound('switched'),
-        onHeartbeat: (frame) => l.heartbeat(attempt, frame),
-        onError: (m) => {
-          // The host went away under the call (it restarted, or the server
-          // lost it): the line is lost, not failed. Every other error is one
-          // the host ends the call on.
-          if (m.startsWith('host_unreachable')) l.lost(attempt, 'host_unreachable', m);
-          else l.fail(attempt, m);
-        },
-        onClose: (reason) => {
-          // The host only ends a call itself when it moves to another device
-          // or the agent hangs up; any other close is the line dropping, and
-          // the line decides what that means.
-          if (!current()) return;
-          if (reason === 'transferred' || reason === 'ended_by_agent' || reason === 'ended') {
-            endVoiceCall();
-            return;
-          }
-          l.lost(attempt, 'connection_closed', 'Call dropped — the audio connection closed');
-        },
-      },
-    });
-    if (!current()) {
-      session.end('cancelled');
-      return;
-    }
-    sessionAttempt = attempt;
-    useVoiceStore.getState().setSession(session);
-  } catch (err) {
-    // A first dial that cannot open has failed; a redial tries again (the line decides).
-    l.lost(attempt, 'connection_closed', (err as Error).message);
-  }
-}
-
-/**
- * Take over the call another surface holds on `chatId`: the host ends it there
- * and this surface opens its own (spec/07 § A call can move between devices).
- */
-export function switchCallHere(chatId: string, deps?: AudioSessionDeps): Promise<void> {
-  return startVoiceCall(chatId, 'call', deps, { takeOver: true });
-}
-
-/** End the chat's call on whichever other surface holds it (spec/07 § A call can move between devices). */
-export function endRemoteCall(chatId: string, sessionId: string): void {
-  callEnds.end(chatId, sessionId);
+/** End a call another surface holds. */
+export function endRemoteCall(callId: string): void {
+  callSurface.request({ op: 'end', callId });
 }
 
 /**
@@ -684,7 +402,7 @@ export function setCallMode(next: AudioSessionMode): void {
     return;
   }
   store.setCallMode(next);
-  heardSomething();
+  quiet.heard();
   store.setCallUnaddressed(null);
   store.session?.setSessionMode(next);
 }
@@ -699,28 +417,8 @@ export function toggleCallMute(): void {
 }
 
 export function endVoiceCall(opts: { silent?: boolean } = {}): void {
-  // The line's log goes to the host while the session is still open, then the
-  // line stops: nothing it hears after this counts.
-  const sessionId = line?.sessionId ?? null;
-  const chatId = useVoiceStore.getState().call?.chatId;
-  line?.end();
-  line = null;
-  // The call's end goes to its host through the server (spec/07 § Ending a
-  // call), so it works with the audio socket down.
-  if (sessionId !== null && chatId !== undefined) callEnds.end(chatId, sessionId);
-  unwatchEnvironment?.();
-  unwatchEnvironment = null;
-  clearQuietTimer();
-  const store = useVoiceStore.getState();
-  if (store.call !== null && opts.silent !== true) playCallSound('ended');
-  // Clear the call first: ending the session can close its socket, and the close
-  // handler must find no call left to announce a second time.
-  const session = store.session;
-  stopCallVideo();
-  endDirectCall();
-  store.endCall();
-  store.setSession(null);
-  session?.end('ended');
+  if (useVoiceStore.getState().call !== null && opts.silent !== true) playCallSound('ended');
+  callSurface.endHeld();
 }
 
 // --------------------------------------------------------------------------
@@ -728,78 +426,20 @@ export function endVoiceCall(opts: { silent?: boolean } = {}): void {
 // --------------------------------------------------------------------------
 
 /**
- * Pause the call: a soft hang-up. The voice session closes, so nothing listens
- * and nothing is billed, but the call stays on the bar to resume on the same
- * chat. The host announces the session ended, so other devices do not show a
- * paused call as live, and an agent's call rings rather than speaking into it.
+ * Pause the call: a soft hang-up. The line closes, so nothing listens and
+ * nothing is billed, but the call stays on the bar to resume on the same chat.
+ * The record says so to every device, and an agent's call rings rather than
+ * speaking into it.
  */
 export function pauseVoiceCall(reason: PauseReason = 'button'): void {
-  const store = useVoiceStore.getState();
-  if (store.call === null || store.call.paused !== null) return;
-  // The line stops: its log goes to the host on the closing session, and that
-  // session's callbacks are no longer this call's.
-  line?.end();
-  line = null;
-  unwatchEnvironment?.();
-  unwatchEnvironment = null;
-  clearQuietTimer();
-  const session = store.session;
-  stopCallVideo();
-  store.setSession(null);
-  store.setCallPaused(reason);
-  store.setCallReconnecting(false);
-  store.setCallSpeaking(false);
-  store.setCallTranscript('');
-  store.setCallUnaddressed(null);
+  if (!callSurface.pause(reason)) return;
+  quiet.clear();
   playCallSound('paused');
-  session?.end('paused');
-  pauseDirectCall();
 }
 
-/**
- * Resume a paused call: a new session on the same chat with a fresh start
- * context, so a resume is not a redial (`resumes` stays off — nothing dropped).
- */
-export async function resumeVoiceCall(deps?: AudioSessionDeps): Promise<void> {
-  const store = useVoiceStore.getState();
-  const call = store.call;
-  if (call === null || call.paused === null) return;
-  store.setCallPaused(null);
-  store.setCallPhase('connecting');
-  if (call.direct) await resumeDirectCall();
-  else await placeCall(call.chatId, deps, {});
-}
-
-/**
- * Pause when quiet for (Settings → Voice calls; spec/07 § Pause): a live call in
- * which nothing has been said by either side for that long pauses. Every word
- * heard or spoken re-arms it. Hands-free is left alone — it is a line left open
- * on purpose and never ends itself on silence (spec/07 § Session modes).
- */
-// On the call's clock: a quiet call is usually one in a tab nobody is looking at.
-let quietTimer: unknown = null;
-
-function clearQuietTimer(): void {
-  if (quietTimer !== null) callClock.clearTimeout(quietTimer);
-  quietTimer = null;
-}
-
-/** Something was said on the call (or it just went live): start the quiet clock again. */
-function heardSomething(): void {
-  clearQuietTimer();
-  const minutes = usePreferencesStore.getState().preferences.pauseWhenQuietMinutes;
-  const call = useVoiceStore.getState().call;
-  if (minutes === 0 || call === null || call.paused !== null || call.mode !== 'call') return;
-  quietTimer = callClock.setTimeout(() => {
-    quietTimer = null;
-    const now = useVoiceStore.getState().call;
-    // A reply still playing is not silence; look again once it has finished.
-    if (now?.agentSpeaking === true) {
-      heardSomething();
-      return;
-    }
-    pauseVoiceCall('quiet');
-  }, minutes * 60_000);
+/** Resume a paused call: the host puts it back to connecting, and the line is dialled afresh. */
+export function resumeVoiceCall(): void {
+  callSurface.resume();
 }
 
 /**
@@ -816,12 +456,13 @@ useVoiceStore.subscribe((s, prev) => {
       mediaDevices,
       onGone: () => pauseVoiceCall('headphones'),
       onBack: () => {
-        if (useVoiceStore.getState().call?.paused === 'headphones') void resumeVoiceCall();
+        if (useVoiceStore.getState().call?.paused === 'headphones') resumeVoiceCall();
       },
     });
   } else if (s.call === null && prev.call !== null) {
     stopHeadphoneWatch?.();
     stopHeadphoneWatch = null;
-    clearQuietTimer();
+    quiet.clear();
+    stopCallVideo();
   }
 });

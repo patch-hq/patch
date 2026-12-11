@@ -97,17 +97,6 @@ export class HostInbox {
     log.ack(through);
   }
 
-  /**
-   * Replacing a host (spec/11 § Replacing a host): what is owed to `from` goes
-   * to `to`, in order, and nothing else does. Returns how many went.
-   */
-  handOver(fromHostId: string, toHostId: string): number {
-    const moving = [...this.pending(fromHostId)];
-    for (const entry of moving) this.append(toHostId, entry.surfaceId, entry.event);
-    this.forget(fromHostId);
-    return moving.length;
-  }
-
   /** A host was removed from the account: its inbox can never be delivered. */
   forget(hostId: string): void {
     if (!this.hosts.delete(hostId)) return;

@@ -14,7 +14,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
@@ -85,7 +85,7 @@ describe('ChatRoute composer isolation across navigation', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 

@@ -14,8 +14,8 @@ import {
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
-import { _resetSendQueue } from '../src/lib/sendQueue';
+import { captureSends } from './testUtils/outbox';
+import { resetOutbox } from './testUtils/outbox';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -59,9 +59,9 @@ beforeEach(() => {
   });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
   check.mockReset();
-  _resetSendQueue();
+  resetOutbox();
 });
 afterEach(() => submitSpy.mockRestore());
 

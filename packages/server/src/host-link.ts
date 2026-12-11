@@ -123,13 +123,6 @@ export interface HostLink {
    * true if a live socket was closed.
    */
   forget(hostId: string): boolean;
-  /**
-   * A host is being replaced (spec/11 § Replacing a host): what the inbox owes
-   * `fromHostId` (a person's `chat.input`, and the notice that replaced one that
-   * expired) goes to `toHostId`, in order, and nothing else does. Returns how
-   * many went.
-   */
-  handOverInbox(fromHostId: string, toHostId: string): number;
   close(): Promise<void>;
 }
 
@@ -814,13 +807,6 @@ export class InboundHostLink implements HostLink {
       }
     }
     return closedAny;
-  }
-
-  handOverInbox(fromHostId: string, toHostId: string): number {
-    const moved = this.opts.inbox.handOver(fromHostId, toHostId);
-    const to = this.hosts.get(toHostId);
-    if (moved > 0 && to?.socket) this.deliverInbox(toHostId, to.socket, true);
-    return moved;
   }
 
   forget(hostId: string): boolean {

@@ -15,6 +15,11 @@ export const cliTask: PostTask = {
         `the artifact carries no patch CLI at ${bundle}, so the patch-cli skill describes commands this host cannot run`,
       );
     }
+    if (stableNode.length === 0 || !existsSync(stableNode)) {
+      throw new Error(
+        `the host runtime is ${stableNode.length === 0 ? 'not known' : `missing at ${stableNode}`}, so a patch launcher written now would not run; the existing launcher is left as it is`,
+      );
+    }
     const binDir = join(home, '.local', 'bin');
     mkdirSync(binDir, { recursive: true });
     const launcher = join(binDir, 'patch');

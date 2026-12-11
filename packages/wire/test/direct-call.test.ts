@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TtsBackendId, type HostTtsVoices } from '../src/tts.js';
 import {
-  agentWorkingLabel,
   changeDirectCall,
   directCallSteps,
   kokoroVoiceLabel,
@@ -198,13 +197,6 @@ describe('speakablePieces', () => {
   });
 });
 
-describe('agentWorkingLabel', () => {
-  it('counts minutes and seconds', () => {
-    expect(agentWorkingLabel(42_000)).toBe('Agent working · 0:42');
-    expect(agentWorkingLabel(125_400)).toBe('Agent working · 2:05');
-  });
-});
-
 describe('cloudSpeechEnginesFromHosts', () => {
   const item = (id: string) => ({ id, label: id });
   const catalog = {
@@ -228,8 +220,14 @@ describe('cloudSpeechEnginesFromHosts', () => {
     );
     expect(r.stt).toEqual([{ engine: 'elevenlabs', where: 'cloud', models: ['scribe_v2'] }]);
     expect(r.tts).toEqual([
-      { engine: 'elevenlabs', where: 'cloud', models: ['eleven_flash_v2_5'], voices: ['v1', 'v2'] },
-      { engine: 'openai', where: 'cloud', models: ['tts-1'], voices: ['coral'] },
+      {
+        engine: 'elevenlabs',
+        where: 'cloud',
+        models: ['eleven_flash_v2_5'],
+        voices: ['v1', 'v2'],
+        voiceNames: {},
+      },
+      { engine: 'openai', where: 'cloud', models: ['tts-1'], voices: ['coral'], voiceNames: {} },
     ]);
     const merged = mergeSpeechEngines(
       { stt: [{ engine: 'parakeet', where: 'device', models: ['p'] }], tts: [] },
@@ -434,16 +432,40 @@ describe('every host speech engine is a direct-call engine', () => {
       { cartesia: true, googlecloud: true, deepinfra: false },
     );
     expect(r.tts).toEqual([
-      { engine: 'cartesia', where: 'cloud', models: ['sonic-3.6'], voices: ['c1'] },
+      { engine: 'cartesia', where: 'cloud', models: ['sonic-3.6'], voices: ['c1'], voiceNames: {} },
       {
         engine: 'google-neural2',
         where: 'cloud',
         models: ['Neural2'],
         voices: [],
+        voiceNames: {},
         listProblem: 'the voice list has not been read yet',
       },
-      { engine: 'google-chirp3', where: 'cloud', models: ['Chirp3-HD'], voices: ['g1'] },
+      {
+        engine: 'google-chirp3',
+        where: 'cloud',
+        models: ['Chirp3-HD'],
+        voices: ['g1'],
+        voiceNames: {},
+      },
     ]);
+  });
+
+  it('carries the provider’s name for a voice whose id is not a name', () => {
+    const r = cloudSpeechEnginesFromHosts(
+      [
+        host({
+          'deepinfra-chatterbox': {
+            voices: [{ id: 'default', name: 'Default voice' }, voice('tara')],
+          },
+        }),
+      ],
+      { deepinfra: true },
+    );
+    expect(r.tts.find((e) => e.engine === 'deepinfra-chatterbox')).toMatchObject({
+      voices: ['default', 'tara'],
+      voiceNames: { default: 'Default voice' },
+    });
   });
 
   it('one DeepInfra key offers all four DeepInfra engines; none without it', () => {

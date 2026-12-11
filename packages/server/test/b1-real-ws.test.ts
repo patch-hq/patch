@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
-import { decode, encode, type WireEvent } from '@patch/wire';
+import { decode, encode, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
@@ -178,7 +178,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     surface.send(
       encode({
         type: 'hello',
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -205,7 +205,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: daemonKey,
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         outboxEpoch: 'test',
       }),
     );
@@ -237,7 +237,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
         clientType: 'host',
         clientVersion: '1',
         auth: forgedKey,
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         outboxEpoch: 'test',
       }),
     );
@@ -260,7 +260,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     bad.send(
       encode({
         type: 'hello',
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -282,7 +282,7 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
     good.send(
       encode({
         type: 'hello',
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',

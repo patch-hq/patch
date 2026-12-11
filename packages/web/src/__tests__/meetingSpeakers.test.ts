@@ -4,10 +4,19 @@ const send = vi.fn();
 vi.mock('../api/ws.js', () => ({ getActiveWs: () => ({ send }) }));
 
 let onClip: (source: 'mic' | 'system', wav: string) => void = () => undefined;
+// Stopping delivers one last clip, as the real capture does, then resolves.
+let lastClip: string | null = null;
 vi.mock('../lib/meetingCapture.js', () => ({
   startMeetingCapture: (_s: unknown, cb: typeof onClip) => {
     onClip = cb;
-    return { setPaused: vi.fn(), setClipSeconds: vi.fn(), stop: vi.fn() };
+    return {
+      setPaused: vi.fn(),
+      setClipSeconds: vi.fn(),
+      stop: vi.fn(async () => {
+        await Promise.resolve();
+        if (lastClip) cb('mic', lastClip);
+      }),
+    };
   },
 }));
 
@@ -81,6 +90,21 @@ describe('meeting speaker names (desktop shell)', () => {
     );
     endMeeting('c1');
     expect(bridge.stopMeetingSpeakers).toHaveBeenCalled();
+  });
+
+  it('sends the last clip to the host before it says the meeting has ended', async () => {
+    await startMeeting('c1');
+    send.mockClear();
+    lastClip = CLIP;
+    endMeeting('c1');
+    await vi.waitFor(() =>
+      expect(send.mock.calls.map((c) => c[0].type)).toEqual([
+        'meeting.audio',
+        'meeting.control_request',
+      ]),
+    );
+    expect(send.mock.calls[1]![0].action).toBe('end');
+    lastClip = null;
   });
 
   it('says so when the call app shows no participants, and stays quiet when it does', async () => {

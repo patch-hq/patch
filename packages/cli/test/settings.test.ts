@@ -42,7 +42,7 @@ test('settings has show (default) and set', () => {
   assert.ok(!subs.includes('claude'), 'settings claude is gone');
 });
 
-test('accounts covers the whole account list: list, add, connect, disconnect, remove, order, strategy, adopt', () => {
+test('accounts covers the whole account list: list, add, connect, disconnect, remove, order, strategy', () => {
   const subs = group('accounts').commands.map((c) => c.name());
   for (const name of [
     'list',
@@ -53,7 +53,6 @@ test('accounts covers the whole account list: list, add, connect, disconnect, re
     'remove',
     'order',
     'strategy',
-    'adopt',
     'add-bedrock',
     'set',
   ]) {
@@ -111,13 +110,12 @@ test('keys has list (default), set and revoke', () => {
   for (const name of ['list', 'set', 'revoke']) assert.ok(subs.includes(name), `keys ${name}`);
 });
 
-test('none of them takes a host to change — only adopt names one to read from', () => {
+test('none of them takes a host to change — only a Bedrock account names one', () => {
   for (const name of ['settings', 'accounts', 'keys']) {
     for (const cmd of group(name).commands) {
       const takesHost = cmd.options.some((o) => o.long === '--host');
       // A Bedrock account runs on one host's AWS profile, so adding one names it.
-      const readsFromHost =
-        name === 'accounts' && (cmd.name() === 'adopt' || cmd.name() === 'add-bedrock');
+      const readsFromHost = name === 'accounts' && cmd.name() === 'add-bedrock';
       assert.equal(takesHost, readsFromHost, `${name} ${cmd.name()} --host`);
     }
   }

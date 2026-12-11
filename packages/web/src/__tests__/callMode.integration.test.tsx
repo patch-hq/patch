@@ -13,9 +13,11 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { __setAudioOpenerForTests, endVoiceCall } from '../lib/voiceController.js';
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
+import { endVoiceCall } from '../lib/voiceController.js';
 import type { AudioSession } from '../lib/audioSession.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { clearCalls, fakeHost } from './helpers/calls.js';
 
 // Readiness (which keys a host holds) is its own tested concern, not this one's.
 vi.mock('../lib/voiceReadiness.js', async (orig) => ({
@@ -71,7 +73,9 @@ function renderComposer(): void {
 
 beforeEach(() => {
   opened = [];
-  useVoiceStore.setState({ call: null, session: null, note: null });
+  fakeHost();
+  clearCalls();
+  useVoiceStore.setState({ session: null, note: null });
   setAccountKeys({ groq: true, openai: true });
   usePresenceStore.setState({ hosts: { h1: host }, surfaceId: 's1' });
   usePresenceStore.getState().setConnection('connected');

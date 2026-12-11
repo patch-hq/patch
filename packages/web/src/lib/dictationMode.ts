@@ -82,6 +82,11 @@ export function startDictationMode(
         (v) => v.reset(),
         () => undefined,
       ),
+    close: () =>
+      void vadLoad.then(
+        (v) => v.close?.(),
+        () => undefined,
+      ),
   };
   const segmenter = createDictationSegmenter({
     vad,
@@ -112,8 +117,8 @@ export function startDictationMode(
         onPartial: (text) => {
           if (!stopped && preview) cb.onPartial?.(text);
         },
-        onPreviewError: (m) =>
-          cb.onError(`voice: live transcript unavailable (still recording): ${m}`),
+        // Optional: each utterance is uploaded whole (spec/07 § Dictation mode).
+        onPreviewError: (m) => console.error(`[patch-voice] no live words: ${m}`),
       });
       preview.push(pcm);
     },
@@ -186,13 +191,19 @@ export function startDictationMode(
       if (stopped) return;
       // The windows still waiting on the model are judged before the rest is sent.
       closeMic();
-      void segmenter.flush().then((rest) => {
-        if (rest && !cancelled) enqueue(rest);
-      });
+      void segmenter
+        .flush()
+        .then((rest) => {
+          if (rest && !cancelled) enqueue(rest);
+        })
+        .finally(() => vad.close?.());
     },
     cancel(): void {
       cancelled = true;
-      if (!stopped) closeMic();
+      if (!stopped) {
+        closeMic();
+        void segmenter.flush().finally(() => vad.close?.());
+      }
     },
   };
 }

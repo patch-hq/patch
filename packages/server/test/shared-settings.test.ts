@@ -19,12 +19,7 @@ import {
   mintSurfaceCredential,
   type ClaudeTokenValidation,
 } from '@patch/auth';
-import {
-  DEFAULT_SHARED_SETTINGS,
-  EMPTY_SHARED_SECRETS,
-  SettingsChangedEvent,
-  type WireEvent,
-} from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, SettingsChangedEvent, type WireEvent } from '@patch/wire';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import {
@@ -78,18 +73,6 @@ describe('SharedSettingsService', () => {
       dataDir: dir,
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
-        // An online host answers an import at once with nothing held.
-        if (event.type === 'settings.adopt.request' && event.kind === 'import') {
-          queueMicrotask(() =>
-            service.handleHostEvent({
-              type: 'settings.adopt.response',
-              requestId: event.requestId,
-              hostId,
-              ok: true,
-              result: { kind: 'import', import: { settings: {}, secrets: EMPTY_SHARED_SECRETS } },
-            }),
-          );
-        }
       },
       onlineHostIds: () => online,
       broadcast: (e) => broadcasts.push(e),
@@ -99,7 +82,6 @@ describe('SharedSettingsService', () => {
         k.startsWith('sk-')
           ? { ok: true }
           : { ok: false, message: 'OpenAI refused the key (HTTP 401)' },
-      adoptTimeoutMs: 200,
       ...extra,
     });
   let service: SharedSettingsService;
@@ -418,17 +400,11 @@ describe('SharedSettingsService', () => {
     expect(() => make()).toThrow(/not valid settings/);
   });
 
-  it('imports a new host once, then sends it the snapshot', async () => {
+  it('sends a connecting host the snapshot, without the web bot key', () => {
     online = ['d1'];
     service.hostOnline('d1');
-    await new Promise((r) => setTimeout(r, 10));
-    expect(sent[0]!.event).toMatchObject({ type: 'settings.adopt.request', kind: 'import' });
-    expect(snapshots('d1')).toHaveLength(1);
-    expect(snapshots('d1')[0]!.event.secrets).not.toHaveProperty('webBotAuthKey');
-    // The next connect goes straight to the snapshot.
-    sent = [];
-    service.hostOnline('d1');
     expect(sent.map((s) => s.event.type)).toEqual(['settings.snapshot']);
+    expect(snapshots('d1')[0]!.event.secrets).not.toHaveProperty('webBotAuthKey');
   });
 
   it('still snapshots every host when one ChatGPT account holds malformed authJson, and says so', async () => {
@@ -458,45 +434,6 @@ describe('SharedSettingsService', () => {
     expect(snap).toHaveLength(1);
     expect(snap[0]!.event.secrets.codex.map((a) => a.id)).toEqual(['good']);
     expect(service.changedEvent().problem).toContain('Broken');
-  });
-
-  it('refuses to import a ChatGPT account whose authJson is not JSON', () => {
-    service.mergeImport('d1', {
-      settings: {},
-      secrets: {
-        ...EMPTY_SHARED_SECRETS,
-        codex: [{ id: 'bad', label: 'Broken', kind: 'chatgpt', authJson: 'not json' }],
-      },
-    });
-    expect(service.accountIds('codex')).toEqual([]);
-  });
-
-  it('takes host-held settings from the FIRST host imported only', () => {
-    service.mergeImport('d1', {
-      settings: { permissionModeDefault: 'plan', questionExpirySeconds: 60, defaultModel: 'x' },
-      secrets: EMPTY_SHARED_SECRETS,
-    });
-    service.mergeImport('d2', {
-      settings: { permissionModeDefault: 'default' },
-      secrets: EMPTY_SHARED_SECRETS,
-    });
-    const s = service.current();
-    expect(s.permissionModeDefault).toBe('plan');
-    expect(s.questionExpirySeconds).toBe(60);
-    // The server already held the default model; a host does not overwrite it.
-    expect(s.defaultModel).toBe(DEFAULT_SHARED_SETTINGS.defaultModel);
-  });
-
-  it('stores a per-provider permission default and refuses one the provider cannot run', () => {
-    expect(service.current().providerPermissionDefaults).toEqual({});
-    service.update({ providerPermissionDefaults: { codex: 'bypassPermissions' } });
-    expect(service.current().providerPermissionDefaults).toEqual({ codex: 'bypassPermissions' });
-    expect(() => service.update({ providerPermissionDefaults: { codex: 'auto' } })).toThrow(
-      /codex cannot run permission mode auto/,
-    );
-    expect(() => service.update({ providerPermissionDefaults: { nope: 'plan' } })).toThrow(
-      /unknown provider/,
-    );
   });
 
   it("stores a provider's own settings and refuses an unknown one or an out-of-range value", () => {
@@ -665,50 +602,6 @@ describe('SharedSettingsService', () => {
     expect(() => make()).toThrow(/call/);
   });
 
-  it('merges two hosts’ accounts, dropping a second copy of the same Claude account', () => {
-    service.mergeImport('d1', {
-      settings: {},
-      secrets: {
-        claude: [
-          {
-            id: 'default',
-            label: 'Default',
-            credential: { accessToken: TOKEN_A, organizationId: 'org-a' },
-          },
-        ],
-        codex: [],
-        providerKeys: { groq: GROQ },
-      },
-    });
-    service.mergeImport('d2', {
-      settings: {},
-      secrets: {
-        claude: [
-          // Same organisation under another label: the same pool of credit.
-          {
-            id: 'default',
-            label: 'Default',
-            credential: { accessToken: 'other', organizationId: 'org-a' },
-          },
-          {
-            id: 'default2',
-            label: 'Default',
-            credential: { accessToken: TOKEN_B, organizationId: 'org-b' },
-          },
-          { id: 'gone', label: 'Old', credential: null },
-        ],
-        codex: [],
-        providerKeys: { groq: 'gsk_should_not_replace_the_first_one' },
-      },
-    });
-    const claude = service.secretsSummary().claude;
-    expect(claude.map((a) => a.organizationId)).toEqual(['org-a', 'org-b']);
-    // A label that would read twice is told apart by the host it came from.
-    expect(claude.map((a) => a.label)).toEqual(['Default', 'Default (mac)']);
-    // Provider keys are the account's alone: a host's import never brings one in.
-    expect(service.secretsSummary().providerKeys.find((k) => k.id === 'groq')?.set).toBe(false);
-  });
-
   it('never writes a secret in plaintext, and reads it back with the key', async () => {
     await service.addClaude(TOKEN_A, 'Work');
     service.setProviderKey('groq', GROQ);
@@ -785,14 +678,13 @@ describe('SharedSettingsService', () => {
     expect(make().changedEvent().problem).toMatch(/secrets\.key is not a key/);
   });
 
-  it('bumps the version and pushes every change to imported hosts and every surface', () => {
-    service.mergeImport('d1', { settings: {}, secrets: EMPTY_SHARED_SECRETS });
-    online = ['d1', 'd2']; // d2 not imported yet — it must not be overwritten
+  it('bumps the version and pushes every change to online hosts and every surface', () => {
+    online = ['d1', 'd2'];
     sent = [];
     const before = service.currentVersion();
     service.update({ chatNameInterval: 5 });
     expect(service.currentVersion()).toBe(before + 1);
-    expect(snapshots().map((s) => s.hostId)).toEqual(['d1']);
+    expect(snapshots().map((s) => s.hostId)).toEqual(['d1', 'd2']);
     expect(snapshots('d1')[0]!.event.settings.chatNameInterval).toBe(5);
     expect(broadcasts.at(-1)!.settings.chatNameInterval).toBe(5);
   });
@@ -839,7 +731,6 @@ describe('SharedSettingsService', () => {
 
   it('refuses a host refresh that could overwrite the server credential', async () => {
     const acct = await service.addClaude(TOKEN_A, 'A');
-    service.mergeImport('d1', { settings: {}, secrets: EMPTY_SHARED_SECRETS });
     online = ['d1'];
     sent = [];
     service.handleHostEvent({
@@ -904,8 +795,8 @@ describe('SharedSettingsService', () => {
     );
   });
 
-  it('an already-imported host is sent the snapshot and asked for nothing: it holds no provider key', async () => {
-    online = ['d1'];
+  it('a connecting host is sent the snapshot and asked for nothing: it holds no provider key', () => {
+    online = [];
     const sent: string[] = [];
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
@@ -916,18 +807,8 @@ describe('SharedSettingsService', () => {
       keyCheckFetch: providerAnswers(200),
     });
     svc.setProviderKey('groq', GROQ);
-    writeFileSync(
-      join(dir, 'settings-state.json'),
-      JSON.stringify({ version: 1, importedHosts: ['d1'] }),
-    );
-    const reloaded: SharedSettingsService = new SharedSettingsService({
-      hostName: (id) => id,
-      dataDir: dir,
-      sendToHost: (_hostId, event) => void sent.push(event.type),
-      onlineHostIds: () => online,
-      broadcast: () => undefined,
-    });
-    reloaded.hostOnline('d1');
+    online = ['d1'];
+    svc.hostOnline('d1');
     expect(sent).toEqual(['settings.snapshot']);
   });
 
@@ -964,24 +845,6 @@ describe('SharedSettingsService', () => {
     });
   });
 
-  it('refuses to adopt from an offline host, and times out a silent one', async () => {
-    await expect(service.adoptInto('d9', 'claude-login')).rejects.toMatchObject({
-      code: 'host_offline',
-    });
-    online = ['d9'];
-    const silent = new SharedSettingsService({
-      hostName: (id) => id,
-      dataDir: dir,
-      sendToHost: () => undefined,
-      onlineHostIds: () => online,
-      broadcast: () => undefined,
-      adoptTimeoutMs: 20,
-    });
-    await expect(silent.adoptInto('d9', 'claude-login')).rejects.toMatchObject({
-      code: 'daemon_timeout',
-    });
-  });
-
   describe('the ElevenLabs speech model', () => {
     const hostWith = (hostId: string, models: string[] | null, refused: string[] = []): WireEvent =>
       ({
@@ -1009,7 +872,6 @@ describe('SharedSettingsService', () => {
         hostVersion: '0.1.1',
         updateAvailable: false,
         permissionModeDefault: 'default',
-        permissionOverrides: 0,
         defaultModel: 'claude-opus-5',
         runsManager: false,
         backends: [],
@@ -1401,26 +1263,11 @@ describe('shared settings routes', () => {
   it('PATCH /api/settings writes a shared setting and sends it to an imported host', async () => {
     const { built, auth, link } = await boot();
     try {
-      // The host answers its import with nothing held.
-      const original = link.sendTo.bind(link);
       const seen: WireEvent[] = [];
+      const original = link.sendTo.bind(link);
       link.sendTo = (hostId, surfaceId, event) => {
         original(hostId, surfaceId, event);
         seen.push(event);
-        if (event.type === 'settings.adopt.request') {
-          queueMicrotask(() =>
-            link.emit(
-              {
-                type: 'settings.adopt.response',
-                requestId: event.requestId,
-                hostId,
-                ok: true,
-                result: { kind: 'import', import: { settings: {}, secrets: EMPTY_SHARED_SECRETS } },
-              },
-              hostId,
-            ),
-          );
-        }
       };
       link.addOnlineHost('d1');
       await new Promise((r) => setTimeout(r, 20));

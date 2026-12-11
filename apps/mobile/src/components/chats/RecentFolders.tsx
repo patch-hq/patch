@@ -1,0 +1,49 @@
+// Recent projects (spec/14 § Sidebar 4b, spec/15 ## Chats tab): the folders that have
+// a chat but no card above, most recently active first. Each is an entry point:
+// tapping it starts a new chat there.
+
+import React from 'react';
+import { Text, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
+import { folderLabels } from '@patch/wire';
+import { cardPos } from '../../lib/chatList';
+import { useChatFolders } from '../../lib/chatFolders';
+import { typography, useTheme } from '../../lib/theme';
+import { CardRow } from './Card';
+import { ProjectHeader } from './ProjectCard';
+
+const RECENT_FOLDERS = 5;
+
+export function RecentFolders({ shown }: { shown: readonly string[] }): React.ReactElement | null {
+  const colors = useTheme();
+  const router = useRouter();
+  const folders = useChatFolders();
+  const recent = (folders ?? [])
+    .filter((f) => !shown.includes(f.folder))
+    .sort((a, b) => b.lastUpdated - a.lastUpdated)
+    .slice(0, RECENT_FOLDERS);
+  if (recent.length === 0) return null;
+  const labels = folderLabels(recent.map((f) => f.folder));
+  return (
+    <View testID="recent-folders">
+      <ProjectHeader label="Recent projects" />
+      {recent.map((f, i) => (
+        <CardRow
+          key={`${f.hostId}:${f.folder}`}
+          pos={cardPos(i, recent.length)}
+          testID={`recent-folder-${f.folder}`}
+          onPress={() =>
+            router.push({
+              pathname: '/new-chat',
+              params: { folder: f.folder, hostId: f.hostId },
+            } as Href)
+          }
+        >
+          <Text numberOfLines={1} style={{ ...typography.rowTitle, color: colors.ink, flex: 1 }}>
+            {labels[i]}
+          </Text>
+        </CardRow>
+      ))}
+    </View>
+  );
+}

@@ -28,8 +28,7 @@ import { authed } from './http/authed.js';
 export const AGENT_PAGE_PATH = '/agent';
 export const WEB_BOT_AUTH_STATUS_PATH = '/api/web-bot-auth';
 
-function isPublicAuthority(protocol: string, authority: string): boolean {
-  if (protocol !== 'https' || authority.length === 0) return false;
+function isPublicAuthority(authority: string): boolean {
   let hostname: string;
   try {
     hostname = new URL(`https://${authority}`).hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -107,6 +106,8 @@ export function registerWebBotAuthRoutes(
   app: FastifyInstance,
   opts: {
     keyB64: () => string;
+    /** The configured public address of this server; empty when it has none. */
+    publicUrl: () => string;
     hostLink: HostLink;
     registry: Registry;
     settings: () => SharedSettings;
@@ -184,20 +185,23 @@ export function registerWebBotAuthRoutes(
   app.get(
     WEB_BOT_AUTH_STATUS_PATH,
     authed(opts.registry, async (req, reply) => {
-      const forwardedHost = String(req.headers['x-forwarded-host'] ?? '')
-        .split(',')[0]
-        ?.trim();
-      const authority = forwardedHost || req.headers.host || '';
-      const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '')
-        .split(',')[0]
-        ?.trim();
-      const protocol = forwardedProto || (req.protocol === 'https' ? 'https' : 'http');
-      const origin = `${protocol}://${authority}`;
+      const configured = opts.publicUrl().replace(/\/+$/, '');
+      let url: URL | null = null;
+      try {
+        url = configured ? new URL(configured) : null;
+      } catch {
+        // reported below as not usable
+      }
+      const origin = url?.origin ?? '';
+      const issue = !configured
+        ? 'No public address is configured (set PATCH_PUBLIC_URL)'
+        : !url || url.protocol !== 'https:' || !isPublicAuthority(url.host)
+          ? `The configured public address ${configured} is not a public https URL`
+          : null;
       const key = parseWebBotAuthKey(opts.keyB64());
-      const ready = isPublicAuthority(protocol, authority);
       return reply.code(200).send({
-        ready,
-        issue: ready ? null : 'Web Bot Auth requires a publicly accessible HTTPS server',
+        ready: issue === null,
+        issue,
         origin,
         agentUrl: `${origin}${AGENT_PAGE_PATH}`,
         directoryUrl: `${origin}${DIRECTORY_PATH}`,

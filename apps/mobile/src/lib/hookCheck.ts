@@ -8,7 +8,6 @@ import type { HookCheckResponse, HookRunResult } from '@patch/wire/hooks';
 import * as FileSystem from 'expo-file-system/legacy';
 import { HOOK_IMAGES_MAX, HOOK_IMAGE_MAX_BASE64, type HookImage } from '@patch/wire/hooks';
 import { apiUrl } from '../config';
-import type { PendingAttachment } from '../stores/composerAttachmentStore';
 import { downscaleImage } from './imageResize';
 import { loadCredential } from './credential';
 
@@ -24,6 +23,16 @@ function unchecked(error: string): HookCheckResponse {
   };
 }
 
+/** What a hook needs to know of an attachment to look at it. */
+export interface HookAttachment {
+  kind: 'image' | 'file';
+  name: string;
+  mimeType: string;
+  uri?: string;
+  width?: number;
+  height?: number;
+}
+
 const HOOK_IMAGE_TYPES: readonly string[] = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
 /**
@@ -32,7 +41,7 @@ const HOOK_IMAGE_TYPES: readonly string[] = ['image/jpeg', 'image/png', 'image/g
  * sent is named in `problems` — never silently dropped.
  */
 async function hookImages(
-  attachments: readonly PendingAttachment[],
+  attachments: readonly HookAttachment[],
 ): Promise<{ images: HookImage[]; problems: string[] }> {
   const images: HookImage[] = [];
   const problems: string[] = [];
@@ -71,7 +80,7 @@ async function hookImages(
 export async function checkHooks(
   chatId: string,
   message: string,
-  attachments: readonly PendingAttachment[] = [],
+  attachments: readonly HookAttachment[] = [],
 ): Promise<HookCheckResponse> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), HOOK_CHECK_TIMEOUT_MS);

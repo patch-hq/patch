@@ -213,15 +213,12 @@ describe('Agent page: Permission mode', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('sets a default for Codex among only the modes it can run', async () => {
+  it('says which providers start a new chat on Ask first instead', async () => {
     const r = await renderAgent();
-    expect(textOf(get(r, 'permission-default-codex'))).toBe('Ask first');
-    await openPicker(r, 'permission-default-codex');
-    expect(query(r, 'permission-default-codex-option-auto')).toBeNull();
-    await pick(r, 'permission-default-codex', 'bypassPermissions');
-    expect(api.setPreferences).toHaveBeenCalledWith({
-      providerPermissionDefaults: { codex: 'bypassPermissions' },
-    });
+    expect(textOf(get(r, 'permission-row'))).toContain(
+      'ChatGPT and ACP agent chats start on Ask first.',
+    );
+    expect(query(r, 'permission-default-codex')).toBeNull();
   });
 
   it('offers exactly the five SDK modes', async () => {

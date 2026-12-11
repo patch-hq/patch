@@ -8,7 +8,7 @@ import { api } from '../api/rest.js';
 import { ownDictationEngine } from '../lib/ownDictation.js';
 import { startDictationPreview } from '../lib/dictationPreview.js';
 import { startRecording, type VoiceRecording } from '../lib/voiceRecorder.js';
-import { sendMessage } from '../lib/sendQueue.js';
+import { sendMessage } from '../lib/outbox.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 
 /** Engines whose words arrive live, so the live session is the transcript. */
@@ -44,12 +44,15 @@ export async function startDictation(chatId: string, hooks: DictationHooks): Pro
     );
   }
   const rec: VoiceRecording = await startRecording();
+  const streaming = STREAMING.includes(engine);
   const preview = startDictationPreview(chatId, {
     onPartial: hooks.onPartial,
-    onPreviewError: hooks.onError,
+    // Live words are optional beside the recording unless the stream is the transcript.
+    onPreviewError: streaming
+      ? hooks.onError
+      : (m) => console.error(`[patch-voice] no live words: ${m}`),
   });
   rec.onPcm((pcm) => preview.push(pcm));
-  const streaming = STREAMING.includes(engine);
   return {
     async finish() {
       try {
@@ -70,5 +73,5 @@ export async function startDictation(chatId: string, hooks: DictationHooks): Pro
 /** Put dictated words into the chat as a message. Empty words are an error, not a send. */
 export function sendDictation(chatId: string, text: string): void {
   if (text === '') throw new Error('Nothing was heard, so nothing was sent.');
-  sendMessage(chatId, text, []);
+  void sendMessage(chatId, text, []);
 }

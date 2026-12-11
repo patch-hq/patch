@@ -1,12 +1,25 @@
-import { errorCopy, type AttachmentRef } from '@patch/wire';
+import type { AttachmentRef } from '@patch/wire';
 import { api } from '../api/rest.js';
 import {
   useComposerAttachmentStore,
   waitForAttachmentUpload,
   type DraftAttachment,
 } from '../stores/composerAttachmentStore.js';
-import { useUiStore } from '../stores/uiStore.js';
-import type { OutgoingFile } from './sendQueue.js';
+
+/**
+ * A file a turn is sent with. `ref` is set once it is uploaded already; `refPromise`
+ * stands for an attach-time upload still running when Send was pressed. `file` is
+ * the local copy — absent when another surface attached it.
+ */
+export interface OutgoingFile {
+  file?: File;
+  name: string;
+  kind: 'image' | 'file';
+  /** Object URL of the local copy (images) — drawn in the stream while it uploads. */
+  previewUrl?: string;
+  ref?: AttachmentRef;
+  refPromise?: Promise<AttachmentRef>;
+}
 
 /** A rejection nobody awaits yet must not raise an unhandled-rejection warning; whoever awaits still sees it. */
 function silenceUnlessAwaited(p: Promise<unknown>): void {
@@ -46,35 +59,6 @@ export function outgoingFiles(draftKey: string, pending: DraftAttachment[]): Out
   return pending.map((a) =>
     toOutgoingFile(a, a.status === 'uploading' ? waitForOwnUpload(draftKey, a) : undefined),
   );
-}
-
-/** A new chat's files, moved from its draft to the chat just created. */
-export async function promotedFiles(
-  draftKey: string,
-  realChatId: string,
-  pending: DraftAttachment[],
-): Promise<OutgoingFile[]> {
-  let promotedById = new Map<string, AttachmentRef>();
-  try {
-    const { refs } = await api.promoteNewChatDraftAttachments(draftKey, realChatId);
-    promotedById = new Map(refs.map((r) => [r.id, r]));
-  } catch (err) {
-    useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
-  }
-  return pending.map((a) => {
-    const promoted = promotedById.get(a.key);
-    if (promoted) return { ...toOutgoingFile(a), ref: promoted };
-    if (a.status !== 'uploading') return toOutgoingFile(a);
-    const refPromise = waitForAttachmentUpload(draftKey, a.key).then(async (settled) => {
-      if (settled?.status !== 'uploaded') throw new Error(`attachment upload failed: ${a.name}`);
-      const { refs } = await api.promoteNewChatDraftAttachments(draftKey, realChatId);
-      const match = refs.find((r) => r.id === settled.key);
-      if (!match) throw new Error(`attachment upload failed: ${a.name}`);
-      return match;
-    });
-    silenceUnlessAwaited(refPromise);
-    return toOutgoingFile(a, refPromise);
-  });
 }
 
 /** `pending` has been sent: take it off the draft, and off the server's listing for an existing chat. */

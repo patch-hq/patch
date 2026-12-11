@@ -79,7 +79,6 @@ async function startServer(
     built,
     close: async () => {
       built.wsHub.shutdown();
-      built.callOrchestrator.shutdown();
       await built.app.close();
     },
   };

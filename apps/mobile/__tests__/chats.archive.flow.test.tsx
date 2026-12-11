@@ -1,8 +1,7 @@
-// Archiving a conversation on the phone, end to end through the Chats tab
-// (spec/04 § Lifecycle): the row's swipe tray archives it, it leaves the
-// active list for the Archived section, the tray there unarchives it, a
-// refused request puts it back with a toast, and another surface's
-// `chat.state` moves it live. Unit coverage of the pieces lives in
+// Archiving a conversation on the phone, end to end (spec/04 § Lifecycle): the
+// row's swipe tray archives it and it leaves the Chats tab, the tray on the
+// Archived screen unarchives it, a refused request puts it back with a toast,
+// and another surface's `chat.state` moves it live. Unit coverage of the pieces lives in
 // ChatRow / ChatLongPressSheet / chatStore tests; this file drives the screen
 // the user sees, with the real store, rows and toggle — only the network is
 // mocked.
@@ -19,29 +18,26 @@ import {
   touchRows,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
+import LifecycleScreen from '../app/lifecycle/[kind]';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { __resetRouterMock } from './stubs/expo-router';
+import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { setSectionOpen } from '../src/lib/sectionCollapse';
 import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-const { countsSpy, listArchivedSpy, listHiddenSpy, archiveChatSpy } = vi.hoisted(() => ({
-  countsSpy: vi.fn(),
-  listArchivedSpy: vi.fn(),
-  listHiddenSpy: vi.fn(),
+const { listChatsPageSpy, archiveChatSpy } = vi.hoisted(() => ({
+  listChatsPageSpy: vi.fn(),
   archiveChatSpy: vi.fn(),
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    chatSectionCounts: countsSpy,
-    listArchivedChats: listArchivedSpy,
-    listHiddenChats: listHiddenSpy,
+    listChatsPage: listChatsPageSpy,
+    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
     archiveChat: archiveChatSpy,
   },
 }));
@@ -79,11 +75,7 @@ function trayButton(r: ReturnType<typeof renderRN>, name: string, label: string)
 
 beforeEach(() => {
   __clearAllMmkv();
-  countsSpy
-    .mockReset()
-    .mockResolvedValue({ archived: 0, snoozed: 0, hidden: 0, deleted: 0, automations: 0 });
-  listArchivedSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
-  listHiddenSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
+  listChatsPageSpy.mockReset().mockResolvedValue({ chats: [], nextCursor: null });
   archiveChatSpy.mockReset().mockResolvedValue(undefined);
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
@@ -96,31 +88,28 @@ beforeEach(() => {
   __resetRouterMock();
 });
 
+const archivedScreen = (): ReturnType<typeof renderRN> => {
+  __setLocalSearchParams({ kind: 'archived' });
+  return renderRN(<LifecycleScreen />);
+};
+
 describe('archiving from the Chats tab', () => {
-  it('the tray Archive moves the chat out of its folder into Archived and tells the server', async () => {
-    setSectionOpen('archived', true);
+  it('the tray Archive takes the chat out of its project and tells the server', async () => {
     useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Plan the trip' })]);
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
-    expect(hasText(r.root, 'Archived ▾')).toBe(true);
     expect(texts(r).filter((t) => t === 'Plan the trip')).toHaveLength(1);
 
     touchRows(r.root);
-
     actSync(() => trayButton(r, 'Plan the trip', 'Archive chat').props.onPress());
     await actAsync(async () => {});
 
     expect(archiveChatSpy).toHaveBeenCalledWith('c1', true);
     expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
-    // Still drawn exactly once — now below the Archived header, offering Unarchive.
-    const t = texts(r);
-    expect(t.filter((x) => x === 'Plan the trip')).toHaveLength(1);
-    expect(t.indexOf('Plan the trip')).toBeGreaterThan(t.indexOf('Archived ▾'));
-    expect(trayButton(r, 'Plan the trip', 'Unarchive chat')).toBeTruthy();
+    expect(hasText(r.root, 'Plan the trip')).toBe(false);
   });
 
-  it('archiving one chat leaves its neighbours in the active list', async () => {
-    setSectionOpen('archived', true);
+  it('archiving one chat leaves its neighbours in the list', async () => {
     useChatStore
       .getState()
       .hydrate([
@@ -132,14 +121,12 @@ describe('archiving from the Chats tab', () => {
     touchRows(r.root);
     actSync(() => trayButton(r, 'Put me away', 'Archive chat').props.onPress());
     await actAsync(async () => {});
-    const t = texts(r);
-    expect(t.indexOf('Keep me')).toBeLessThan(t.indexOf('Archived ▾'));
-    expect(t.indexOf('Put me away')).toBeGreaterThan(t.indexOf('Archived ▾'));
+    expect(hasText(r.root, 'Keep me')).toBe(true);
+    expect(hasText(r.root, 'Put me away')).toBe(false);
     expect(useChatStore.getState().chats['c1']!.status).toBe('active');
   });
 
-  it('a refused archive puts the chat back in the active list and raises an error', async () => {
-    setSectionOpen('archived', true);
+  it('a refused archive puts the chat back in the list and raises an error', async () => {
     archiveChatSpy.mockRejectedValue(new Error('host offline'));
     useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Plan the trip' })]);
     const r = renderRN(<ChatsScreen />);
@@ -149,18 +136,16 @@ describe('archiving from the Chats tab', () => {
     await actAsync(async () => {});
 
     expect(useChatStore.getState().chats['c1']!.status).toBe('active');
-    const t = texts(r);
-    expect(t.indexOf('Plan the trip')).toBeLessThan(t.indexOf('Archived ▾'));
+    expect(hasText(r.root, 'Plan the trip')).toBe(true);
     expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
       'Archive failed: host offline',
     );
   });
 });
 
-describe('unarchiving from the Archived section', () => {
-  it("opening Archived lists the server's chats; their tray Unarchive returns them to the active list", async () => {
-    countsSpy.mockResolvedValue({ archived: 1, snoozed: 0, hidden: 0, deleted: 0, automations: 0 });
-    listArchivedSpy.mockResolvedValue({
+describe('unarchiving from the Archived screen', () => {
+  it("lists the server's chats; their tray Unarchive takes them off the screen", async () => {
+    listChatsPageSpy.mockResolvedValue({
       chats: [
         {
           chatId: 'a1',
@@ -179,29 +164,23 @@ describe('unarchiving from the Archived section', () => {
       ],
       nextCursor: null,
     });
-    const r = renderRN(<ChatsScreen />);
+    const r = archivedScreen();
     await actAsync(async () => {});
-    expect(hasText(r.root, 'Old project')).toBe(false);
-    const header = findAllHost(r.root, byType('Pressable')).find((p) => hasText(p, 'Archived ▸'))!;
-    actSync(() => header.props.onPress());
-    await actAsync(async () => {});
+    expect(listChatsPageSpy).toHaveBeenCalledWith('archived=only', { limit: 30 });
     expect(hasText(r.root, 'Old project')).toBe(true);
 
     touchRows(r.root);
-
     actSync(() => trayButton(r, 'Old project', 'Unarchive chat').props.onPress());
     await actAsync(async () => {});
 
     expect(archiveChatSpy).toHaveBeenCalledWith('a1', false);
     expect(useChatStore.getState().chats['a1']!.status).toBe('active');
-    const t = texts(r);
-    expect(t.indexOf('Old project')).toBeLessThan(t.indexOf('Archived ▾'));
+    expect(hasText(r.root, 'Old project')).toBe(false);
   });
 });
 
 describe('archiving on another surface', () => {
-  it('a chat.state flip to archived moves the row into Archived, and back on unarchive', async () => {
-    setSectionOpen('archived', true);
+  it('a chat.state flip to archived takes the row off the Chats tab, and back on unarchive', async () => {
     useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Shared chat' })]);
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
@@ -218,12 +197,10 @@ describe('archiving on another surface', () => {
       );
 
     flip('archived', 10);
-    let t = texts(r);
-    expect(t.indexOf('Shared chat')).toBeGreaterThan(t.indexOf('Archived ▾'));
+    expect(hasText(r.root, 'Shared chat')).toBe(false);
     expect(archiveChatSpy).not.toHaveBeenCalled();
 
     flip('active', 20);
-    t = texts(r);
-    expect(t.indexOf('Shared chat')).toBeLessThan(t.indexOf('Archived ▾'));
+    expect(hasText(r.root, 'Shared chat')).toBe(true);
   });
 });

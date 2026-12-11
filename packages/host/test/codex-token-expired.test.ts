@@ -36,9 +36,7 @@ rl.on('line', line => {
   );
   writeFileSync(
     join(root, 'accounts.json'),
-    JSON.stringify([
-      { id: 'a', label: 'Sub', home, adopted: false, store: 'file', kind: 'chatgpt' },
-    ]),
+    JSON.stringify([{ id: 'a', label: 'Sub', home, store: 'file', kind: 'chatgpt' }]),
   );
   const accounts = new CodexAccounts({ root, hostId: 'h', onChange: () => {}, executable });
   const count = () => (existsSync(spawns) ? readFileSync(spawns, 'utf8').length : 0);
@@ -83,5 +81,21 @@ it('does not retry on a timer, however long it has been', async () => {
   await accounts.refresh();
   spy.mockRestore();
   expect(count()).toBe(1);
+  await accounts.close();
+});
+
+it('keeps the account sound when only the allowance read fails', async () => {
+  const { accounts, home } = setup();
+  const exe = join(home, '..', 'codex');
+  writeFileSync(
+    exe,
+    readFileSync(exe, 'utf8').replace(
+      'unexpected status 401 Unauthorized: Provided authentication token is expired (token_expired)',
+      'failed to fetch codex rate limits',
+    ),
+  );
+  await accounts.refresh();
+  expect(accounts.report().accounts![0]).toMatchObject({ connected: true });
+  expect(accounts.report().accounts![0]!.error).toBeUndefined();
   await accounts.close();
 });

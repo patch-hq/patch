@@ -95,7 +95,13 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
   // The shell fills the panel in place of the setup screen and composer.
   const [terminalTakesPanel, setTerminalTakesPanel] = useState(false);
   const terminalOn = terminalAllowed && terminalTakesPanel;
-  const [openPicker, setOpenPicker] = useState<'folder' | 'model' | null>(null);
+  const [openPicker, setOpenPickerState] = useState<'folder' | 'model' | null>(null);
+  // Text the folder picker opens with: the missing path a send was refused for.
+  const [folderSeed, setFolderSeed] = useState('');
+  const setOpenPicker = (open: 'folder' | 'model' | null): void => {
+    if (open !== 'folder') setFolderSeed('');
+    setOpenPickerState(open);
+  };
 
   const choice = useFolderChoice({ draftId, folderParam });
   const { homeFolder } = choice;
@@ -107,7 +113,10 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
     choice,
     modelChoice,
     continuedFrom,
-    askForFolder: () => setOpenPicker('folder'),
+    askForFolder: (seed) => {
+      setFolderSeed(seed ?? '');
+      setOpenPickerState('folder');
+    },
   });
 
   function chooseFolder(path: string): void {
@@ -273,6 +282,7 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
                 continuedFrom={continuedFrom}
                 openPicker={openPicker}
                 setOpenPicker={setOpenPicker}
+                folderSeed={folderSeed}
                 onChooseFolder={chooseFolder}
               />
             </div>

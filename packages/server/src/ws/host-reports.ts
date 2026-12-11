@@ -84,7 +84,7 @@ export class HostReports {
   /** Cache a host's self-description; returns what surfaces are shown. */
   noteHost(event: HostInfoEvent): HostInfoEvent {
     this.hostInfo.set(event.hostId, event);
-    this.deps.registry.markHostReported(event.hostId);
+    this.deps.registry.markHostReported(event.hostId, event.hostName);
     this.lastSeenAt.set(event.hostId, Date.now());
     return this.withServerOwnedFields(event);
   }

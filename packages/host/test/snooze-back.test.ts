@@ -168,28 +168,9 @@ describe('snooze records and outcome', () => {
     second.daemon.shutdown();
   });
 
-  it('an agent’s patch_send_to ends the snooze and the chat comes back (not cleared)', async () => {
+  it('an agent’s patch_send_to does not end a snooze', async () => {
     const { daemon, folder } = setup();
     const id = await daemon.spawner.spawn({ folder });
-    await daemon.snooze.set(id, T0 + 60_000);
-    await daemon.admission.submitInput({
-      chatId: id,
-      message: 'hi',
-      localId: 'L1',
-      origin: 'machine',
-      fromAgent: true,
-    });
-    await sleep(40);
-    expect(daemon.chatState.get(id)?.snoozedUntil).toBeNull();
-    expect(last(daemon, id).endedAt).not.toBeNull();
-    expect(last(daemon, id).backCleared).toBe(false);
-    daemon.shutdown();
-  });
-
-  it('an agent’s patch_send_to does not end a snooze while the chat has a goal', async () => {
-    const { daemon, folder } = setup();
-    const id = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setGoal(id, 'ship it');
     await daemon.snooze.set(id, T0 + 60_000);
     await daemon.admission.submitInput({
       chatId: id,

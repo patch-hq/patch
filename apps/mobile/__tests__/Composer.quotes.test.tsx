@@ -15,7 +15,7 @@ import {
   getComposerDraft,
   useComposerDraftStore,
 } from '../src/lib/composerDraft';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 
 const { skillsSpy } = vi.hoisted(() => ({ skillsSpy: vi.fn() }));
 // Message hooks have their own tests (Composer.hooks.test.tsx); here the check passes.
@@ -76,7 +76,7 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
   skillsSpy.mockReset();
   skillsSpy.mockResolvedValue({
     skills: ['plant'],

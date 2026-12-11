@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { looksLikeSerial } from '../routes/settings/HostsPage.js';
+import { looksLikeSerial } from '../routes/settings/hostLabels.js';
 
 describe('looksLikeSerial', () => {
   it('flags machine serials', () => {

@@ -60,6 +60,8 @@ describe('ChatCompletionNotifier', () => {
   let warnings: unknown[];
   /** spec/14 § Batch mode — chatIds the running batch currently holds. */
   let batchMembers: Set<string>;
+  /** chatIds a call's line is up on, whose replies it reads aloud. */
+  let callsLive: Set<string>;
 
   beforeEach(() => {
     chats = new ChatRegistry({ logger });
@@ -69,6 +71,7 @@ describe('ChatCompletionNotifier', () => {
     jobs = new Map();
     warnings = [];
     batchMembers = new Set();
+    callsLive = new Set();
     const router = {
       route: async (event: NotifyEvent, opts: RouteOptions = {}) => {
         routed.push({ event, opts });
@@ -89,6 +92,7 @@ describe('ChatCompletionNotifier', () => {
         job: (jobId) => jobs.get(jobId) ?? null,
       },
       batch: { isSuppressedMember: (chatId) => batchMembers.has(chatId) },
+      callLiveOnChat: (chatId) => callsLive.has(chatId),
     });
   });
 
@@ -712,6 +716,33 @@ describe('ChatCompletionNotifier', () => {
   // spec/09 § Chat completion — a running batch's member is skipped for both
   // completion and failure (spec/14 § Batch mode): that suppression is the
   // whole feature, and the batch's own check-in notification stands in.
+  describe('a chat with a call live on it (spec/07 § A call is a record)', () => {
+    test('a finished turn is silent: the call read the reply aloud', () => {
+      callsLive.add('c1');
+      seedRunning('c1');
+      feed(state('c1', { activity: 'idle' }));
+      expect(routed).toEqual([]);
+    });
+
+    test('a failed turn still rings: nothing was read aloud', () => {
+      callsLive.add('c1');
+      seedRunning('c1');
+      feed(state('c1', { activity: 'errored', lastError: { message: 'boom' } }));
+      expect(routed).toHaveLength(1);
+    });
+
+    test('another chat, or the same chat once the call is over, notifies', () => {
+      callsLive.add('c1');
+      seedRunning('c2');
+      feed(state('c2', { activity: 'idle' }));
+      expect(routed).toHaveLength(1);
+      callsLive.delete('c1');
+      seedRunning('c1');
+      feed(state('c1', { activity: 'idle' }));
+      expect(routed).toHaveLength(2);
+    });
+  });
+
   describe('a running batch member (spec/14 § Batch mode)', () => {
     test('a completed turn is silent for a batch member', () => {
       batchMembers.add('c1');

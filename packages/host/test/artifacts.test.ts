@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { ArtifactPublisher, ArtifactLinkOfflineError } from '../src/artifacts.js';
@@ -53,15 +54,17 @@ async function setup(opts: { publishFails?: boolean } = {}) {
   const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
   await new Promise((r) => setTimeout(r, 20));
   const published: PublishCall[] = [];
-  const app = await buildControl({
-    localKey: LOCAL_KEY,
-    daemon,
-    publishArtifact: async (req: PublishCall) => {
-      published.push(req);
-      if (opts.publishFails) throw new Error('host link offline');
-      return { url: `/api/chats/${req.chatId}/artifact/${req.artifactId}` };
-    },
-  });
+  const app = await buildControl(
+    testControlDeps({
+      localKey: LOCAL_KEY,
+      daemon,
+      publishArtifact: async (req: PublishCall) => {
+        published.push(req);
+        if (opts.publishFails) throw new Error('host link offline');
+        return { url: `/api/chats/${req.chatId}/artifact/${req.artifactId}` };
+      },
+    }),
+  );
   return { app, daemon, chatId, folder, events, published };
 }
 
@@ -221,35 +224,6 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       });
       expect(res.statusCode).toBe(502);
       expect(events.some((e) => e.type === 'chat.artifact')).toBe(false);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('503s when no publish hook is wired (no silent no-op)', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'patch-artifact-nohook-'));
-    const folder = mkdtempSync(join(tmpdir(), 'patch-artifact-nohook-folder-'));
-    const sdk = createMockSdkBackend();
-    const daemon = new Daemon({
-      hostId: 'd1',
-      metaStore: createMetaStore(home),
-      sdkBackend: sdk,
-      accountService: fakeAccountService(),
-      emit: () => undefined,
-      logger: silent,
-    });
-    const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
-    await new Promise((r) => setTimeout(r, 20));
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon });
-    try {
-      writeFileSync(join(folder, 'x.html'), '<p>x</p>', 'utf8');
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'x.html' },
-      });
-      expect(res.statusCode).toBe(503);
     } finally {
       await app.close();
     }

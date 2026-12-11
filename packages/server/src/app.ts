@@ -20,6 +20,7 @@ import { buildManagerArea } from './areas/manager.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
+import { buildServerInfoArea } from './areas/server-info.js';
 import { buildUpdatesArea } from './areas/updates.js';
 import { buildVoiceArea } from './areas/voice.js';
 import { buildWebArea } from './areas/web.js';
@@ -98,8 +99,6 @@ export interface BuildOptions {
   voiceNoteTimeoutMs?: number;
   /** How long a direct call's cloud speech waits for the chat's host. Tests shorten it. */
   directSpeechTimeoutMs?: number;
-  /** How long a host has to answer a step of replacing a host. Tests shorten it. */
-  hostReplaceTimeoutMs?: number;
   /** Inject a jobs store (tests); otherwise constructed from dataDir. */
   jobsStore?: JobsInterface;
   /** Inject a composer-draft store (tests); otherwise constructed from dataDir. */
@@ -121,8 +120,6 @@ export interface BuildOptions {
   pushBackend?: PushBackend;
   /** Data-only push sender (tests); production posts to Expo. */
   sendPushData?: (tokens: string[], data: Record<string, string>) => Promise<{ failed: string[] }>;
-  /** How long a call rings before it is given up on (default 30000). */
-  callTimeoutMs?: number;
   /** Inject a pairing-nonce store (tests); otherwise an in-memory store. */
   pairingNonceStore?: import('@patch/auth').PairingNonceStore;
   /** Inject the Claude token check (tests). */
@@ -199,7 +196,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const activity = buildActivityArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core);
-  const notifications = buildNotificationsArea(app, opts, core, settings, devices, jobs);
+  const notifications = buildNotificationsArea(app, core, settings, devices, jobs, (chatId) =>
+    hub.callLiveOnChat(chatId),
+  );
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
     settings,
@@ -214,10 +213,10 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
-    jobs,
     downloadsDir: downloads.dir,
   });
   buildUpdatesArea(app, core, { hub, downloads, web });
+  buildServerInfoArea(app, core);
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
   const artifacts = buildArtifactsArea(app, core);
   buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });

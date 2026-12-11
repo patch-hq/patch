@@ -450,7 +450,7 @@ with `ANTHROPIC_BASE_URL`, with no Claude account: the turn carries the endpoint
 key (or a placeholder for a keyless endpoint) and never a Claude credential, so a
 Claude login stored on the host is never sent to the endpoint. The list is a shared setting;
 a key is a shared secret, written once, sent to hosts in the snapshot and never
-shown again. The models an endpoint names, or else lists at `/models`, appear
+shown again. The models an endpoint names, or else lists at `/models` (`/v1/models` for an Anthropic-compatible one, whose base URL has no version), appear
 under its harness in the catalogue, and an unreachable endpoint is reported
 against that harness, naming it. Titles and goal checks for a chat on an
 endpoint run on the chat's own model, so nothing calls a paid API the user did
@@ -1191,7 +1191,7 @@ position and answers `host.inbox_ack`. A message that starts a turn counts as
 applied once the host has accepted it (`chat.input_ack`), not when the turn
 ends. A position it has already applied is only acknowledged again; a message
 it cannot apply is reported in the chat. Numbering of a chat's entries comes
-from the host's own log; a host taking over a chat (replace host, Manager home)
+from the host's own log; a host taking over a chat (Manager home)
 continues from the server's high-water mark, read once at the handover.
 
 A turn runs with the link down: its events wait in the outbox, which survives a
@@ -1321,7 +1321,7 @@ A chat's shell commands carry `PATCH_CHAT_ID` in their environment. An environme
 
 A stray is reported with its command line and when it started. One scan of the process table finds every chat's strays. It runs when the host starts, so a stray started before a restart is listed at once, and when a chat could have started one: after a turn ends or a Bash call returns (a couple of seconds later, so a burst is one scan). Only a process whose parent is init or a subreaper can be a stray, so the scan reads a process's environment only for those. While any stray is running the host re-checks just those processes every few seconds, because it cannot be told that a process it did not start has exited; that costs what the strays do, not what the host's process table does. When none is running the scanning stops. The host remembers each stray it has seen, in memory only, so one that exits is reported as ended, with when the host noticed, rather than vanishing. The ended time is the host's observation, not the process's own. Stopping one signals it and everything it started, and only if that id is currently one of that chat's strays, so a surface cannot make the host signal an arbitrary process.
 
-Detection reads `/proc`, so it is Linux only. Where there is none, nothing is scanned and the host says so once about itself, not about any chat: `host.host` carries `strayProcesses: 'unsupported'` and Settings → Hosts shows a muted line `Can't detect stray processes on this host` on that host's page (`14-design-web.md`, `15-design-mobile.md`). A chat on it has no strays and no warning. A scan that fails on a host that has `/proc` is reported on the chat's list as a problem, never as an empty list.
+Detection reads `/proc`, so it is Linux only. Where there is none, nothing is scanned: a chat on it has no strays and no warning. A scan that fails on a host that has `/proc` is reported on the chat's list as a problem, never as an empty list.
 
 Nothing else on a user message is chat-visible. Tool results and the turn's own prompt echo arrive the same way and are not transcript entries.
 

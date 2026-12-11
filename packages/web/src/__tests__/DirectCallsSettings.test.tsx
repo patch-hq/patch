@@ -30,7 +30,13 @@ const MAC: SpeechEngineReport = {
       models: ['kokoro-82m'],
       voices: ['af_heart', 'bm_george'],
     },
-    { engine: 'elevenlabs', where: 'cloud', models: ['eleven_flash_v2_5'], voices: ['v-rachel'] },
+    {
+      engine: 'elevenlabs',
+      where: 'cloud',
+      models: ['eleven_flash_v2_5'],
+      voices: ['v-rachel'],
+      voiceNames: { 'v-rachel': 'Rachel - Calm' },
+    },
   ],
 };
 
@@ -131,8 +137,6 @@ describe('Direct calls', () => {
       'Speech to text',
       'Agent',
       'Text to speech',
-      'Speech needed to interrupt',
-      'Wait before replying',
       'How the agent answers on a call',
       'Pause when quiet for',
     ]);
@@ -249,21 +253,28 @@ describe('Direct calls', () => {
     expect(server.writes[0]).toEqual({ directCall: { stt: { engine: 'device' } } });
   });
 
-  it('speech detection is its own section, shown whichever way a call is answered', async () => {
+  it('thresholds and timings are folded under Fine tuning, Default until one is picked', async () => {
     setup();
     renderSettings('/settings/voice');
     const group = await screen.findByTestId('settings-speech-detection');
+    expect(screen.getByTestId('speech-fine-tuning-summary')).toHaveTextContent('Default');
+    expect(screen.queryByTestId('direct-vad-threshold')).toBeNull();
+    fireEvent.click(screen.getByTestId('speech-fine-tuning-toggle'));
     expect([...group.querySelectorAll('.set-row-title')].map((t) => t.textContent)).toEqual([
+      'Fine tuning',
       'Speech sensitivity threshold',
       'Shortest speech that counts',
       'Finished-speaking threshold',
       'No-speech confidence',
+      'Speech needed to interrupt',
+      'Wait before replying',
     ]);
   });
 
   it('speech detection: Pipecat’s defaults show until picked, and each pick is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
     const slider = await screen.findByTestId('direct-vad-threshold');
     expect(slider).toHaveValue('0.7');
     expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.70');
@@ -288,6 +299,7 @@ describe('Direct calls', () => {
   it('finished-speaking threshold: Smart Turn’s 0.5 shows until picked, and a pick is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
     expect(await screen.findByTestId('direct-turn-complete-0.5')).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -299,6 +311,7 @@ describe('Direct calls', () => {
   it('no-speech confidence: Whisper’s 0.6 shows until picked, and a pick is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
     expect(await screen.findByTestId('stt-no-speech-0.6')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByTestId('stt-no-speech-0.4'));
     await waitFor(() => expect(server.writes).toContainEqual({ sttNoSpeechThreshold: 0.4 }));
@@ -307,9 +320,9 @@ describe('Direct calls', () => {
   it('a cloud engine: its model, voice and sound — ElevenLabs shows tone, stability, similarity, style and speed', async () => {
     setup(CLOUD);
     renderSettings('/settings/voice');
-    expect(((await screen.findByTestId('direct-voice')) as HTMLSelectElement).value).toBe(
-      'v-rachel',
-    );
+    const voice = (await screen.findByTestId('direct-voice')) as HTMLSelectElement;
+    expect(voice.value).toBe('v-rachel');
+    expect(voice.selectedOptions[0]).toHaveTextContent('Rachel - Calm');
     // How it sounds is folded until opened.
     expect(screen.queryByTestId('direct-tone')).toBeNull();
     fireEvent.click(screen.getByTestId('direct-sound-toggle'));

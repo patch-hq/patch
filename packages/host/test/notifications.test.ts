@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -95,12 +96,14 @@ describe('UDS /internal/notify', () => {
   it('emits a notify wire event when caller chat exists', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -126,12 +129,14 @@ describe('UDS /internal/notify', () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, Date.now() + 3_600_000);
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -147,16 +152,18 @@ describe('UDS /internal/notify', () => {
     }
   });
 
-  it('an urgent notify ends the snooze, and says the chat is no longer snoozed', async () => {
+  it('an urgent notify shows a snoozed chat as needing the user and keeps the snooze', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, Date.now() + 3_600_000);
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -165,8 +172,13 @@ describe('UDS /internal/notify', () => {
         payload: { message: 'disk full', priority: 'urgent', callerChatId: chatId },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ ok: true });
-      expect(daemon.chatState.get(chatId)?.snoozedUntil).toBeNull();
+      expect(res.json()).toMatchObject({ ok: true, snoozed: true });
+      expect(daemon.chatState.get(chatId)?.snoozedUntil).not.toBeNull();
+      expect(daemon.chatState.get(chatId)?.declaredStatus).toMatchObject({
+        kind: 'report',
+        text: 'disk full',
+      });
+      expect(daemon.stateEvent.build(chatId)?.snoozeShown).toBe(true);
       expect(upstream.some((e) => e.type === 'notify' && e.chatId === chatId)).toBe(true);
     } finally {
       await app.close();
@@ -175,7 +187,7 @@ describe('UDS /internal/notify', () => {
 
   it('returns 404 for unknown caller', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
@@ -195,12 +207,14 @@ describe('UDS /internal/notify', () => {
   it('passes deepLink through onto the emitted notify wire event', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -230,12 +244,14 @@ describe('UDS /internal/notify', () => {
   it('omits deepLink from the emitted wire event when not given', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -256,12 +272,14 @@ describe('UDS /internal/call', () => {
   it('emits a patch.call wire event for the caller chat by default', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -281,12 +299,14 @@ describe('UDS /internal/call', () => {
     const { daemon, jobs, folder, upstream } = setup();
     const callerId = await daemon.spawner.spawn({ folder });
     const targetId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -305,17 +325,19 @@ describe('UDS /internal/call', () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const spoken: string[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-      interruptOpenCall: (text) => {
-        spoken.push(text);
-        return true;
-      },
-      agentsCanCall: () => false,
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+        interruptOpenCall: (text) => {
+          spoken.push(text);
+          return true;
+        },
+        agentsCanCall: () => false,
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -337,13 +359,15 @@ describe('UDS /internal/call', () => {
   it('with Agents can call you on, rings as before', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      emitWire: (e) => upstream.push(e),
-      agentsCanCall: () => true,
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+        agentsCanCall: () => true,
+      }),
+    );
     try {
       await app.inject({
         method: 'POST',

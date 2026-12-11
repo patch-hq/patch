@@ -1,6 +1,6 @@
 // Group 7: REST chat routes (POST /api/chats, GET /api/chats[/:id]).
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1542,7 +1542,6 @@ describe('chat REST routes', () => {
       hostVersion: '1.0.0',
       updateAvailable: false,
       permissionModeDefault: 'auto',
-      permissionOverrides: 0,
       runsManager: true,
       ...(managerClear ? { managerClear: true } : {}),
       backends: [],
@@ -3047,6 +3046,48 @@ describe('chat REST routes', () => {
         expect(sent.event.model).toBe('claude-fancy');
         expect(sent.event.permissionMode).toBe('plan');
       }
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('POST /api/chats with a repeated localId returns the first chat and spawns once', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    try {
+      const post = (localId: string) =>
+        built.app.inject({
+          method: 'POST',
+          url: '/api/chats',
+          headers: { authorization: `Bearer ${jwt}` },
+          payload: { hostId: 'd1', folder: '/work/x', localId },
+        });
+      const spawnRequests = () =>
+        hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request');
+      const spawn = async (localId: string) => {
+        const before = spawnRequests().length;
+        const reply = post(localId);
+        await vi.waitFor(() => expect(spawnRequests()).toHaveLength(before + 1));
+        const { event } = spawnRequests()[before]! as unknown as {
+          event: { hostId: string; chatId: string; folder: string };
+        };
+        hostLink.emit({
+          type: 'chat.spawned',
+          hostId: event.hostId,
+          chatId: event.chatId,
+          folder: event.folder,
+        });
+        return (await reply).json() as { chatId: string };
+      };
+      const first = await spawn('draft-1');
+      const again = await post('draft-1');
+      const other = await spawn('draft-2');
+      expect(again.statusCode).toBe(202);
+      expect((again.json() as { chatId: string }).chatId).toBe(first.chatId);
+      expect(other.chatId).not.toBe(first.chatId);
+      expect(first.chatId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+      expect(spawnRequests()).toHaveLength(2);
     } finally {
       await built.app.close();
     }

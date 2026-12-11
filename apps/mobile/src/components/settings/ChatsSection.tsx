@@ -7,10 +7,9 @@ import { Alert } from 'react-native';
 import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
 import { patchShared } from './sharedWrite';
-import { Chips, Field, Row, ToggleRow, WithSettings } from './ui';
+import { Chips, Field, Muted, Row, ToggleRow, ToggleSwitch, WithSettings } from './ui';
 import {
   accountsForBackend,
-  AUTO_JOB_HELP,
   AUTO_JOB_LABEL,
   AUTO_JOB_SWITCHES,
   BACKGROUND_ACCOUNT_AUTO,
@@ -75,16 +74,14 @@ function BackgroundAccountRow({
   // A setting naming an account this list no longer holds is shown as it is, never re-read as Automatic.
   if (!labels.has(current)) labels.set(current, `${current} (not held)`);
   return (
-    <Row title="Account for titles and status" testID="background-account" stack>
+    <Row title="Account" testID="background-account" stack>
       <Chips
         options={[...labels.keys()]}
         selected={current}
         labelOf={(id) => labels.get(id) ?? id}
         testIDPrefix="background-account"
-        labelPrefix="Account for titles and status"
-        onSelect={(id) =>
-          void patchShared('Account for titles and status', { backgroundAccount: id })
-        }
+        labelPrefix="Account"
+        onSelect={(id) => void patchShared('Account', { backgroundAccount: id })}
       />
     </Row>
   );
@@ -96,10 +93,10 @@ function SmallJobModelsRow({ saved }: { saved: readonly string[] }): React.React
   const [draft, setDraft] = React.useState(text);
   React.useEffect(() => setDraft(text), [text]);
   return (
-    <Row title="Models for small jobs" testID="small-job-models" stack>
+    <Row title="Models" testID="small-job-models" stack>
       <Field
         testID="small-job-models-input"
-        accessibilityLabel="Models for small jobs"
+        accessibilityLabel="Models"
         value={draft}
         onChangeText={setDraft}
         onBlur={() => {
@@ -110,11 +107,9 @@ function SmallJobModelsRow({ saved }: { saved: readonly string[] }): React.React
             setDraft(text);
             return;
           }
-          void patchShared('Models for small jobs', { smallJobModels: parsed.models }).then(
-            (ok) => {
-              if (!ok) setDraft(text);
-            },
-          );
+          void patchShared('Models', { smallJobModels: parsed.models }).then((ok) => {
+            if (!ok) setDraft(text);
+          });
         }}
       />
     </Row>
@@ -157,12 +152,11 @@ export function ChatsPage(): React.ReactElement {
       <WithSettings testID="chats">
         {(data) => (
           <>
-            <SettingsSection testID="settings-chats">
+            <SettingsSection title="Automatic jobs" testID="settings-chats">
               {AUTO_JOB_SWITCHES.map((job) => (
                 <ToggleRow
                   key={job}
                   label={AUTO_JOB_LABEL[job]}
-                  subtitle={AUTO_JOB_HELP[job]}
                   testID={`auto-job-${job}`}
                   value={data.preferences.autoJobs[job]}
                   onChange={(next) =>
@@ -180,9 +174,10 @@ export function ChatsPage(): React.ReactElement {
                 )}
               />
               <SmallJobModelsRow saved={data.preferences.smallJobModels} />
+            </SettingsSection>
+            <SettingsSection title="Snooze wake times" testID="settings-snooze">
               <Row
-                title="Snooze morning hour"
-                subtitle="Tomorrow and Next Monday wake at this hour (0–23)"
+                title="Morning"
                 right={
                   <HourField
                     testID="snooze-morning-hour"
@@ -195,8 +190,7 @@ export function ChatsPage(): React.ReactElement {
                 }
               />
               <Row
-                title="Snooze evening hour"
-                subtitle="The same-day evening preset wakes at this hour (0–23)"
+                title="Evening"
                 right={
                   <HourField
                     testID="snooze-evening-hour"
@@ -210,20 +204,25 @@ export function ChatsPage(): React.ReactElement {
               />
             </SettingsSection>
             <SettingsSection title="Cleanup" testID="settings-cleanup">
-              <ToggleRow
-                label="Never delete chats or agent worktrees"
-                testID="cleanup-never"
-                value={data.preferences.cleanupPeriodDays === 0}
-                onChange={(never) =>
-                  void patchShared('Cleanup period', {
-                    cleanupPeriodDays: never ? 0 : DEFAULT_CLEANUP_PERIOD_DAYS,
-                  })
-                }
-              />
               <Row
-                title="Delete chats and stale agent worktrees after (days)"
+                title="Delete old chats and worktrees after (days)"
                 testID="cleanup-period"
-                right={<CleanupDaysField days={data.preferences.cleanupPeriodDays} />}
+                right={
+                  <>
+                    <CleanupDaysField days={data.preferences.cleanupPeriodDays} />
+                    <Muted>Never</Muted>
+                    <ToggleSwitch
+                      testID="cleanup-never-toggle"
+                      label="Never delete"
+                      value={data.preferences.cleanupPeriodDays === 0}
+                      onChange={(never) =>
+                        void patchShared('Cleanup period', {
+                          cleanupPeriodDays: never ? 0 : DEFAULT_CLEANUP_PERIOD_DAYS,
+                        })
+                      }
+                    />
+                  </>
+                }
               />
             </SettingsSection>
           </>

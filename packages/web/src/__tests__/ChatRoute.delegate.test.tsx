@@ -11,7 +11,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 
 const getDelegateHistory = vi.fn(async () => ({
@@ -135,7 +135,7 @@ describe('ChatRoute — agent return row', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
   });
 
   it('renders a delivered agent result as a muted system row, expandable, not a user bubble', () => {
@@ -183,7 +183,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 

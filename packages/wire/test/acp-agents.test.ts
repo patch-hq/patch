@@ -3,10 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   AcpAgentConfig,
-  acpBackendStatus,
   acpModelId,
   compactModelLabel,
-  isAcpBackendRow,
   parseAcpModel,
   resolveAcpAgents,
   SharedSettings,
@@ -41,17 +39,5 @@ describe('ACP agent configuration', () => {
     });
     expect(compactModelLabel('acp/gemini/gemini-2.5-pro')).toBe('gemini-2.5-pro');
     expect(compactModelLabel('acp/gemini/x', 'Gemini CLI · Pro')).toBe('Gemini CLI · Pro');
-  });
-
-  it('reads an agent’s Settings row from the host’s report, with no sign-in button', () => {
-    expect(isAcpBackendRow('acp:gemini')).toBe(true);
-    expect(isAcpBackendRow('codex')).toBe(false);
-    expect(acpBackendStatus({ state: 'present' })).toEqual({ text: 'Ready', needsSignIn: false });
-    expect(acpBackendStatus({ state: 'logged-out' }).text).toMatch(/Settings → Connected services/);
-    expect(acpBackendStatus({ state: 'failed', error: 'boom' })).toEqual({
-      text: 'Not working on this machine',
-      needsSignIn: false,
-      details: 'boom',
-    });
   });
 });

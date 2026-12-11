@@ -20,7 +20,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { _resetSendQueue } from '../src/lib/sendQueue';
+import { resetOutbox } from './testUtils/outbox';
 
 vi.mock('../src/lib/hookCheck', async (orig) => ({
   ...(await orig<typeof import('../src/lib/hookCheck')>()),
@@ -89,7 +89,7 @@ beforeEach(() => {
     surfaceId: null,
   });
   useChatStore.getState()._reset();
-  _resetSendQueue();
+  resetOutbox();
   useComposerAttachmentStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   uploadSpy

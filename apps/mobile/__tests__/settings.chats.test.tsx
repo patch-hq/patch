@@ -175,7 +175,7 @@ describe('mobile Settings → Chats — Models for small jobs', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ cleanupPeriodDays: 14 });
     vi.mocked(api.setPreferences).mockClear();
     await actAsync(async () => {
-      get('cleanup-never').props.onValueChange(true);
+      get('cleanup-never-toggle').props.onValueChange(true);
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ cleanupPeriodDays: 0 });

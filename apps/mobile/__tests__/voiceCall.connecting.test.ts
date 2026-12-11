@@ -9,11 +9,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { FakeCallTransport } from './testUtils/fakeCallTransport';
 import { __emitAppStateChange } from './stubs/react-native';
+import { callCommands } from '../src/lib/callCommands';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { api } from '../src/api/rest';
 
-import { callEnds } from '../src/lib/callEnds';
 const { wsSend } = vi.hoisted(() => ({ wsSend: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));
 vi.mock('../src/api/rest', () => ({
@@ -81,6 +81,7 @@ import {
 } from '../src/lib/voiceCall';
 import { onVoiceServiceAction, startVoiceAudioService } from '../src/lib/voiceAudioService';
 import { toastText } from './helpers/errorTitle';
+import { clearCalls, fakeHost } from './testUtils/calls';
 
 const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -93,7 +94,8 @@ function stateFrame(state: string): string {
 }
 
 beforeEach(() => {
-  callEnds.reset();
+  fakeHost();
+  clearCalls();
   vi.useFakeTimers();
   FakeCallTransport.reset();
   vi.clearAllMocks();
@@ -113,7 +115,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await endVoiceCall();
+  endVoiceCall();
   vi.useRealTimers();
 });
 
@@ -135,13 +137,14 @@ describe('connecting → failed after the timeout', () => {
     // The bar stays up (activeSession kept) so the error and Retry show.
     expect(st.activeSession).not.toBeNull();
     expect(FakeCallTransport.last().close).toHaveBeenCalled();
-    expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+    // The call is paused on the host, not over: its service stays for Retry.
+    expect(stopVoiceAudioServiceMock).not.toHaveBeenCalled();
     expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
       'Call failed: no answer from the host after 15s',
     );
   });
 
-  it('a call that fails before the host answered ends its session on the host at once, with the bar still up', async () => {
+  it('a call that fails before the host answered pauses on the host, with the bar still up', async () => {
     startVoiceCall('c1');
     await flush();
     FakeCallTransport.last().emitOpen();
@@ -149,28 +152,17 @@ describe('connecting → failed after the timeout', () => {
     vi.advanceTimersByTime(CALL_ACK_TIMEOUT_MS);
     await flush();
     expect(useVoiceStore.getState().activeSession).not.toBeNull();
-    // The host may have opened the session; it must not hold it for a resume nobody makes.
-    expect(wsSend).toHaveBeenCalledWith({
-      type: 'voice.end_call_request',
-      chatId: 'c1',
-      sessionId: 'sess-1',
-      requestId: 'end-sess-1',
-    });
-  });
-
-  it('records the session it dialled on disk, so a reload or kill mid-call still ends it', async () => {
-    const { recordedCallSessions } = await import('../src/lib/callRecord');
-    startVoiceCall('c1');
-    await flush();
-    expect(recordedCallSessions()).toMatchObject({ 'sess-1': 'c1' });
+    expect(callCommands.request).toHaveBeenCalledWith(
+      expect.objectContaining({ op: 'pause', callId: expect.any(String) }),
+    );
   });
 
   it('End while still connecting ends the session the dial opened', async () => {
     startVoiceCall('c1');
     await flush();
-    await endVoiceCall();
-    expect(wsSend).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'voice.end_call_request', sessionId: 'sess-1' }),
+    endVoiceCall();
+    expect(callCommands.request).toHaveBeenCalledWith(
+      expect.objectContaining({ op: 'end', callId: expect.any(String) }),
     );
   });
 
@@ -288,7 +280,7 @@ describe('connecting → failed after the timeout', () => {
     vi.advanceTimersByTime(CALL_ACK_TIMEOUT_MS);
     await flush();
     expect(playCueMock.mock.calls.map((c) => c[0])).toEqual(['failed']);
-    await endVoiceCall();
+    endVoiceCall();
     expect(playCueMock.mock.calls.map((c) => c[0])).toEqual(['failed']);
 
     playCueMock.mockClear();
@@ -297,7 +289,7 @@ describe('connecting → failed after the timeout', () => {
     FakeCallTransport.last().emitOpen();
     await flush();
     FakeCallTransport.last().emitMessage(stateFrame('listening'));
-    await endVoiceCall();
+    endVoiceCall();
     expect(playCueMock.mock.calls.map((c) => c[0])).toEqual(['connected', 'ended']);
   });
 
@@ -362,7 +354,7 @@ describe('connecting → failed after the timeout', () => {
   it('an ended call’s stale timeout does nothing', async () => {
     startVoiceCall('c1');
     await flush();
-    await endVoiceCall();
+    endVoiceCall();
     vi.advanceTimersByTime(CALL_ACK_TIMEOUT_MS);
     expect(useVoiceStore.getState().activeSession).toBeNull();
     expect(useVoiceStore.getState().callError).toBeNull();
@@ -466,20 +458,20 @@ describe('a dropped call says so', () => {
     expect(FakeCallTransport.instances.length).toBe(before + 1);
   });
 
-  it('a redial names the session it was last live on so the host can resume it; a first dial does not', async () => {
+  it('a redial dials the same call as the first dial', async () => {
     startVoiceCall('c1');
     const sock = await liveCall();
-    const first = JSON.parse(String(sock.sent[0])) as { resumes?: string };
-    expect(first.resumes).toBeUndefined();
+    const first = JSON.parse(String(sock.sent[0])) as { callId?: string };
+    expect(first.callId).toEqual(expect.any(String));
     sock.emitClose(1006);
     vi.advanceTimersByTime(CALL_RESUME_DELAYS_MS[0]);
     await flush();
     const again = FakeCallTransport.last();
     again.emitOpen();
     await flush();
-    const start = JSON.parse(String(again.sent[0])) as { type: string; resumes?: string };
+    const start = JSON.parse(String(again.sent[0])) as { type: string; callId?: string };
     expect(start.type).toBe('audio.session_start');
-    expect(start.resumes).toEqual(expect.any(String));
+    expect(start.callId).toBe(first.callId);
   });
 
   it('a call whose resume window runs out ends with the ended sound, and never dials a new session', async () => {
@@ -526,7 +518,7 @@ describe('a dropped call says so', () => {
     const sock = await liveCall();
     sock.emitClose(1006);
     const before = FakeCallTransport.instances.length;
-    await endVoiceCall();
+    endVoiceCall();
     vi.advanceTimersByTime(60_000);
     await flush();
     expect(FakeCallTransport.instances.length).toBe(before);
@@ -573,7 +565,7 @@ describe('a dropped call says so', () => {
     await flush();
     FakeCallTransport.last().emitOpen();
     await flush();
-    await endVoiceCall();
+    endVoiceCall();
     expect(useVoiceStore.getState().activeSession).toBeNull();
     expect(useVoiceStore.getState().callError).toBeNull();
   });
@@ -630,9 +622,8 @@ describe('a setup superseded while its audio service starts', () => {
     );
     startVoiceCall('c1');
     await flush();
-    // The connect watchdog (or the user ending the call) ends this attempt
-    // while the foreground service is still coming up.
-    vi.advanceTimersByTime(CALL_ACK_TIMEOUT_MS);
+    // The user ends the call while the foreground service is still coming up.
+    endVoiceCall();
     await flush();
     finishService();
     await flush(20);
@@ -649,7 +640,8 @@ describe('ending a call whose audio service will not stop', () => {
     await flush();
     stopVoiceAudioServiceMock.mockRejectedValueOnce(new Error('service not running'));
 
-    await endVoiceCall();
+    endVoiceCall();
+    await flush();
 
     expect(useVoiceStore.getState().activeSession).toBeNull();
     expect(logged).toHaveBeenCalledWith('call audio service:', 'service not running');
@@ -776,13 +768,10 @@ describe('the line under a call (heartbeat and call log)', () => {
     sock.emitClose(1006);
     expect(useVoiceStore.getState().callReconnectingSince).not.toBeNull();
     wsSend.mockClear();
-    await endVoiceCall();
-    expect(wsSend).toHaveBeenCalledWith({
-      type: 'voice.end_call_request',
-      chatId: 'c1',
-      sessionId: 'sess-1',
-      requestId: 'end-sess-1',
-    });
+    endVoiceCall();
+    expect(callCommands.request).toHaveBeenCalledWith(
+      expect.objectContaining({ op: 'end', callId: expect.any(String) }),
+    );
     expect(useVoiceStore.getState().activeSession).toBeNull();
   });
 
@@ -821,15 +810,13 @@ describe('the line under a call (heartbeat and call log)', () => {
     ]);
     expect(entries[1]).toMatchObject({ speechToTextMs: 200, modelMs: 500, voiceMs: 800 });
     expect(entries[3]).toMatchObject({ heartbeats: 2, rttMs: { min: 40, avg: 41, max: 42 } });
-    await endVoiceCall();
+    endVoiceCall();
     const frames = sentFrames(again);
     const endLog = frames.filter((f) => f.type === 'audio.call_log').at(-1);
     expect((endLog?.entries as Array<{ kind: string }>).map((e) => e.kind)).toEqual(['quality']);
     // The end itself is not a frame on the socket: it goes through the server.
     expect(frames.map((f) => f.type)).not.toContain('audio.session_end');
-    expect(wsSend).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'voice.end_call_request' }),
-    );
+    expect(callCommands.request).toHaveBeenCalledWith(expect.objectContaining({ op: 'end' }));
   });
 });
 
@@ -848,5 +835,7 @@ describe('a silent microphone', () => {
     expect(useVoiceStore.getState().callError).toBeNull();
     expect(useVoiceStore.getState().activeSession).not.toBeNull();
     expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
+    // A notice about the mic, never titled as the call having failed.
+    expect(useUiStore.getState().errors.map((e) => e.message)).not.toContain('Call failed');
   });
 });

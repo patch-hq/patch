@@ -1,0 +1,5 @@
+{ "screens": [
+  { "id": "a", "name": "A · spacing, outlined chips", "path": "mockup-a.html" },
+  { "id": "b", "name": "B · dividers, filled chips", "path": "mockup-b.html" },
+  { "id": "c", "name": "C · engines by controls", "path": "mockup-c.html" }
+] }

@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { EMPTY_SHARED_SECRETS, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { SharedSettingsService } from '../src/shared-settings.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -44,18 +44,6 @@ describe('ACP accounts in the shared settings', () => {
       dataDir: dir,
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
-        // An online host answers its one-time import at once, holding nothing.
-        if (event.type === 'settings.adopt.request' && event.kind === 'import') {
-          queueMicrotask(() =>
-            svc.handleHostEvent({
-              type: 'settings.adopt.response',
-              requestId: event.requestId,
-              hostId,
-              ok: true,
-              result: { kind: 'import', import: { settings: {}, secrets: EMPTY_SHARED_SECRETS } },
-            }),
-          );
-        }
       },
       onlineHostIds: () => online,
       broadcast: () => undefined,
@@ -74,14 +62,14 @@ describe('ACP accounts in the shared settings', () => {
   it('signs Gemini CLI in with a key the provider accepts, and never shows the key', async () => {
     const svc = make();
     const account = await svc.addAcpAccount('gemini', `  ${KEY_A} `);
-    expect(account).toMatchObject({ agentId: 'gemini', label: 'Gemini CLI', apiKey: KEY_A });
+    expect(account).toMatchObject({ agentId: 'gemini', label: 'Gemini', apiKey: KEY_A });
     // Validated with the agent's free, read-only check before it was stored.
     expect(checked).toEqual([{ url: expect.stringContaining('generativelanguage'), key: KEY_A }]);
     expect(svc.secretsSummary().acp).toEqual([
       {
         id: account.id,
         agentId: 'gemini',
-        label: 'Gemini CLI',
+        label: 'Gemini',
         last4: '1111',
         state: { state: 'ready' },
       },
@@ -90,7 +78,7 @@ describe('ACP accounts in the shared settings', () => {
     // Encrypted at rest.
     expect(everythingOnDisk(dir)).not.toContain(KEY_A);
     // A second account is named apart from the first.
-    expect((await svc.addAcpAccount('gemini', KEY_B)).label).toBe('Gemini CLI 2');
+    expect((await svc.addAcpAccount('gemini', KEY_B)).label).toBe('Gemini 2');
   });
 
   it('stores nothing for a key the provider refuses or could not check', async () => {

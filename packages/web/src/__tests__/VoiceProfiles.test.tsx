@@ -97,11 +97,11 @@ describe('Settings → Voice calls → Who is speaking', () => {
     fireEvent.click(await screen.findByTestId('voice-profile-p1-access-guest'));
     await waitFor(() => expect(lastProfiles(server.writes)[0]!.access).toBe('guest'));
     fireEvent.click(screen.getByTestId('voice-profile-p1-voice-toggle'));
-    // Default shows the guest default now that she is a guest; Custom saves her own prompt.
+    // The preview shows the guest default now that she is a guest; Edit saves her own prompt.
     expect(screen.getByTestId('prompt-voice-profile-p1-prompt-shown').textContent).toBe(
       'You are speaking with a guest.',
     );
-    fireEvent.click(screen.getByTestId('prompt-voice-profile-p1-prompt-mode-custom'));
+    fireEvent.click(screen.getByTestId('prompt-voice-profile-p1-prompt-edit'));
     fireEvent.change(screen.getByTestId('prompt-voice-profile-p1-prompt-text'), {
       target: { value: 'Keep it simple.' },
     });
@@ -114,7 +114,7 @@ describe('Settings → Voice calls → Who is speaking', () => {
     const server = serve();
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('voice-instructions-section-toggle'));
-    fireEvent.click(await screen.findByTestId('prompt-voice-guest-mode-custom'));
+    fireEvent.click(await screen.findByTestId('prompt-voice-guest-edit'));
     fireEvent.change(screen.getByTestId('prompt-voice-guest-text'), {
       target: { value: 'A visitor.' },
     });

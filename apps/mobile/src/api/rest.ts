@@ -27,6 +27,7 @@ import type {
   PermissionMode,
   ReminderEvery,
   VersionReport,
+  ServerInfo,
   StatusKind,
   TodoItem,
   BedrockRegionPrefix,
@@ -182,6 +183,9 @@ async function uploadMultipart(
   }
   return parsed as { ok: true; ref: UploadedAttachment };
 }
+
+/** The query a paged lifecycle list asks the server for. */
+export type PagedChatFilter = 'archived=only' | 'hidden=only' | 'deleted=only' | 'automations=only';
 
 export interface ChatListEntry {
   chatId: string;
@@ -506,6 +510,7 @@ export const api = {
   // (spec/11 § Version reporting), for Settings → Version & updates details.
   // Validated at the boundary, as on web: a partial report must reach the
   // panel's error state, not render as "all layers agree".
+  server: () => request<ServerInfo>('/api/server'),
   version: async (): Promise<VersionReport> =>
     assertVersionReport(await request<unknown>('/api/version')),
   // PATCH /api/settings — write account preferences (partial body), the same
@@ -513,8 +518,8 @@ export const api = {
   setPreferences: (patch: Partial<AccountPreferences>) =>
     request<{ preferences: AccountPreferences }>('/api/settings', { method: 'PATCH', body: patch }),
   // GET /api/chats — `snoozed=include` because the phone DRAWS snoozed chats in
-  // their own section (spec/15 § Chats tab) rather than hiding them. The default
-  // response omits them entirely, which would leave the Snoozed section empty
+  // their own screen (spec/15 § Lifecycle screens) rather than hiding them. The default
+  // response omits them entirely, which would leave the Snoozed screen empty
   // until a live `chat.state` happened to arrive.
   listChats: () => request<{ chats: ChatListEntry[] }>('/api/chats?snoozed=include'),
   // GET /api/chats/:id — one chat by id, whatever its state. The roster above is
@@ -522,20 +527,21 @@ export const api = {
   // opened from a push or a link is found this way; a 404 means the server has
   // no record of it.
   getChat: (chatId: string) => request<ChatListEntry>(`/api/chats/${encodeURIComponent(chatId)}`),
-  // GET /api/chats?archived=only and ?hidden=only — the Archived and Hidden
-  // sections' own lists, fetched when a section opens or a search starts (spec/15
-  // ## Chats tab §§5, 7). The cold-start roster above excludes both, and both are
+  // GET /api/chats?<filter>=only — one lifecycle screen's own list (spec/15 ##
+  // Lifecycle screens). The cold-start roster above excludes all four and each is
   // unbounded, so each is paged by position (spec/01 § GET /api/chats): `cursor`
   // is the previous page's `nextCursor`, opaque here.
-  listArchivedChats: (opts: { limit: number; cursor?: string }) =>
+  listChatsPage: (filter: PagedChatFilter, opts: { limit: number; cursor?: string }) =>
     request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
-      `/api/chats?archived=only&limit=${opts.limit}` +
+      `/api/chats?${filter}&limit=${opts.limit}` +
         (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
     ),
-  listHiddenChats: (opts: { limit: number; cursor?: string }) =>
-    request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
-      `/api/chats?hidden=only&limit=${opts.limit}` +
-        (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
+  // GET /api/chats/folders — every folder holding a non-deleted chat, archived
+  // included (spec/04 § Folder roster): O(folders), so the Recent folders list
+  // survives archiving a project's last chat.
+  listChatFolders: () =>
+    request<{ folders: { folder: string; hostId: string; lastUpdated: number }[] }>(
+      '/api/chats/folders',
     ),
   // Global chat search (spec/03 § Chat search): names and full transcript text
   // across every chat on every host. The caller trims and enforces
@@ -570,6 +576,8 @@ export const api = {
     preferredAccountId?: string;
     /** The chat this one continues — set when the draft was a linked chat's (spec/04 § Provider switches). */
     continuedFrom?: string;
+    /** Makes the spawn idempotent: a repeat names the chat the first one made. */
+    localId?: string;
   }) =>
     retryOnNetworkFailure(() =>
       request<{ chatId: string; folder: string; status: 'pending' }>('/api/chats', {
@@ -599,18 +607,6 @@ export const api = {
     request<unknown>(`/api/chats/${chatId}/archive`, { method: 'POST', body: { archived } }),
   pinChat: (chatId: string, pinned: boolean) =>
     request<unknown>(`/api/chats/${chatId}/pin`, { method: 'POST', body: { pinned } }),
-  // GET /api/chats/counts — bare lifecycle-section totals (spec/04 § Section
-  // counts). The Archived and Hidden headers' numbers come from here, not from
-  // the store: the phone never lists either at cold start, so a locally-derived
-  // count would read `0` for a section that is full.
-  chatSectionCounts: () =>
-    request<{
-      archived: number;
-      snoozed: number;
-      hidden: number;
-      deleted: number;
-      automations: number;
-    }>('/api/chats/counts'),
   // Last lines of a task's combined stdout+stderr, for the detail sheet's log.
   watchOutput: (chatId: string, taskId: string, tail = 200) =>
     request<{ output: string }>(
@@ -1055,6 +1051,16 @@ export const api = {
         dir ? `&dir=${encodeURIComponent(dir)}` : ''
       }`,
     ),
+  // Make a folder (and missing parents) on the host; returns its listing.
+  createFolder: (hostId: string, dir: string) =>
+    request<{
+      hostId: string;
+      dir: string | null;
+      parent: string | null;
+      entries: Array<{ name: string; path: string }>;
+    }>(`/api/folders/create?hostId=${encodeURIComponent(hostId)}&dir=${encodeURIComponent(dir)}`, {
+      method: 'POST',
+    }),
   // Host files (spec/03 § Host files, spec/15 § Host files and terminal): a
   // host's filesystem by ABSOLUTE path, with no chat in between. No `path`
   // lists the host user's home, and the answer says where that is.
@@ -1276,11 +1282,6 @@ export const api = {
       method: 'PUT',
       body: { strategy },
     }),
-  adoptAccount: (backendId: SharedBackendId, hostId: string) =>
-    request<SharedState>(`/api/accounts/${backendId}/adopt`, {
-      method: 'POST',
-      body: { hostId },
-    }),
   // The Manager's home host (spec/06 § Changing home). Moving it is a visible
   // handover: fetch the draft, let the user edit or clear it, then PUT it.
   managerHome: () => request<{ hostId: string | null }>('/api/manager/home'),
@@ -1300,17 +1301,6 @@ export const api = {
     request<{ ok: true; hosts: AuthOkHost[] }>(`/api/hosts/${encodeURIComponent(hostId)}`, {
       method: 'DELETE',
     }),
-  // spec/11 § Replacing a host: what would move, which folders the new host
-  // lacks and where the session files are; then the replacement itself.
-  replaceHostPlan: (hostId: string, withHostId: string) =>
-    request<ReplaceHostPlan>(
-      `/api/hosts/${encodeURIComponent(hostId)}/replace?with=${encodeURIComponent(withHostId)}`,
-    ),
-  replaceHost: (hostId: string, withHostId: string, withoutFolders: string[]) =>
-    request<{ ok: true; moved: number; withoutFolders: string[]; hosts: AuthOkHost[] }>(
-      `/api/hosts/${encodeURIComponent(hostId)}/replace`,
-      { method: 'POST', body: { with: withHostId, withoutFolders } },
-    ),
   // Skills available in a folder's `.claude/skills` (job-editor Skill picker
   // and its Edit link, the composer's `/` menu and skill chips). `paths`
   // names the absolute file each skill is defined in, keyed by name; absent
@@ -1369,18 +1359,4 @@ export interface BatchRecord {
 export interface BatchResponse {
   batch: BatchRecord | null;
   carryover: string[];
-}
-
-/** spec/11 § Replacing a host — `GET /api/hosts/:hostId/replace?with=`. */
-export interface ReplaceHostPlan {
-  from: { hostId: string; name: string };
-  to: { hostId: string; name: string };
-  chats: number;
-  folders: Array<{ folder: string; chats: number; present: boolean }>;
-  missing: string[];
-  sessions: Array<{ provider: string; path: string; chats: number }>;
-  /** The old host's Patch home the session paths assume; a host does not report its own. */
-  assumedHome: string;
-  /** Jobs whose action or gate runs on the old host: they move to the new one. */
-  jobs: Array<{ jobId: string; name: string }>;
 }

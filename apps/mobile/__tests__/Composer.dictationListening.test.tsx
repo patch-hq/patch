@@ -17,6 +17,7 @@ import {
   byTestId,
   byType,
   findHost,
+  findAllHost,
   queryHost,
   renderRN,
   textOf,
@@ -171,7 +172,7 @@ describe('Composer — starting a dictation puts the keyboard away', () => {
     const { factory } = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     await actAsync(() => mic(r)['onPress']!());
-    expect(findHost(r.root, byType('TextInput')).props['editable']).toBe(true);
+    expect(findHost(r.root, byType('TextInput')).props['editable']).not.toBe(false);
   });
 });
 
@@ -260,7 +261,10 @@ describe('Composer — dictation shown inside the input', () => {
     await actAsync(() => mic(r)['onPress']!());
     expect(findHost(r.root, byTestId('composer-add'))).toBeTruthy();
     expect(findHost(r.root, byTestId('composer-model-pill'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('dictation-grip'))).toBeTruthy();
+    // One line above the input — no status strip and no resize grip (spec/15 § Composer).
+    expect(findHost(r.root, byTestId('dictation-line'))).toBeTruthy();
+    expect(findAllHost(r.root, byTestId('dictation-grip'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('dictation-mode-status'))).toHaveLength(0);
   });
 
   it('goes the moment the dictation is cleared', async () => {

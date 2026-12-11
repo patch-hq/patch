@@ -8,7 +8,9 @@ import React from 'react';
 import { AccountPage } from './AccountSections';
 import { AgentPage } from './AgentBehaviorSection';
 import { DevicesPage } from './DevicesSections';
-import { HostsPage, ServicesPage } from './HostsSection';
+import { HostsPage } from './HostsSection';
+import { ServerPage } from './ServerSection';
+import { ServicesPage } from './ServicesPage';
 import { ProvidersPage } from './ProvidersPage';
 import { McpPage } from './McpSection';
 import { MemoriesPage } from './MemoriesSection';
@@ -50,6 +52,13 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     group: 'Setup',
     Page: ProvidersPage,
     intro: 'The AI accounts your chats run on.',
+  },
+  {
+    id: 'server',
+    title: 'Server',
+    group: 'Setup',
+    Page: ServerPage,
+    intro: 'Where your chats are kept.',
   },
   {
     id: 'hosts',

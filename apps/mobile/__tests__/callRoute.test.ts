@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { waitForCallRoute } from '../src/lib/callRoute';
-
-const session = { sessionId: 's', chatId: 'c', audioUrl: '', startedAt: 0 };
+import { clearCalls, seedCall } from './testUtils/calls';
 
 describe('waitForCallRoute', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    useVoiceStore.getState().setActive(session);
+    clearCalls();
+    seedCall('c');
   });
   afterEach(() => vi.useRealTimers());
 

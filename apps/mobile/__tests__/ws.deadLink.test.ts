@@ -102,3 +102,26 @@ describe('connect timeout', () => {
     ws.close();
   });
 });
+
+describe('frame from a replaced socket (#1951)', () => {
+  it('is ignored, so nothing is sent on the still-connecting successor', () => {
+    const ws = new PatchWs('ws://test/ws');
+    ws.connect();
+    const first = FakeWebSocket.last();
+    first.emitOpen();
+    // A replaced socket's close handler is detached in practice; keep the old
+    // one able to deliver a late frame.
+    first.close.mockImplementation(() => {});
+    ws.reconnectNow();
+    const second = FakeWebSocket.last();
+    expect(second).not.toBe(first);
+    // React Native throws INVALID_STATE_ERR when sending while CONNECTING.
+    second.send.mockImplementation(() => {
+      throw new Error('INVALID_STATE_ERR');
+    });
+
+    expect(() => first.emitMessage(authOk)).not.toThrow();
+    expect(second.send).not.toHaveBeenCalled();
+    ws.close();
+  });
+});

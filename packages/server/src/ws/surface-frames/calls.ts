@@ -1,16 +1,16 @@
-import type { ChatCallResponseEvent } from '@patch/wire';
-import type { LiveCalls } from '../live-calls.js';
+import { encode } from '@patch/wire';
+import type { CallRelay } from '../call-relay.js';
 import type { FrameTable } from './table.js';
 
 export interface CallFrameDeps {
-  calls: Pick<LiveCalls, 'endFromSurface'>;
-  /** The call orchestrator's side of a surface accepting or declining a call. */
-  onCallResponse?: (surfaceId: string, event: ChatCallResponseEvent) => void;
+  calls: Pick<CallRelay, 'command' | 'legacyEnd' | 'legacyAnswer'>;
 }
 
 export function callFrames(deps: CallFrameDeps): FrameTable {
   return {
-    'voice.end_call_request': (event, conn) => deps.calls.endFromSurface(conn, event),
-    'chat.call_response': (event, conn) => deps.onCallResponse?.(conn.surfaceId, event),
+    'call.command': (event, conn) => conn.socket.send(encode(deps.calls.command(conn, event))),
+    'voice.end_call_request': (event, conn) =>
+      conn.socket.send(encode(deps.calls.legacyEnd(conn.surfaceId, event))),
+    'chat.call_response': (event, conn) => deps.calls.legacyAnswer(conn, event),
   };
 }

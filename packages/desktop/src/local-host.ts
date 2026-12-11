@@ -7,19 +7,12 @@
 // lifetime. Nothing here talks to the host afterwards; once it is running it
 // is a host like any other, and Settings → Hosts shows it from the server.
 
-import { execFile, execFileSync, spawn } from 'node:child_process';
-import { hostname } from 'node:os';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The launchd label the installer registers (`installer/service/`). */
 export const HOST_SERVICE_LABEL = 'io.github.patch-hq.host';
-
-/** Labels an older install carries until its next update (`installer/service/`). */
-export const LEGACY_HOST_SERVICE_LABELS = [
-  'me.tomchambers.patch-host',
-  'me.tomchambers.patch-daemon',
-] as const;
 
 export interface LocalHostStatus {
   /** Whether a host service is installed for this user on this Mac. */
@@ -38,7 +31,7 @@ export interface LocalHostInstallResult {
 }
 
 /** The systemd user units the installer writes on Linux (`installer/service/`). */
-export const HOST_SYSTEMD_UNITS = ['patch-host.service', 'patch-daemon.service'] as const;
+export const HOST_SYSTEMD_UNITS = ['patch-host.service'] as const;
 
 /** Where the installer leaves its service definition on this platform. */
 function serviceFiles(home: string, platform: NodeJS.Platform): string[] {
@@ -47,7 +40,7 @@ function serviceFiles(home: string, platform: NodeJS.Platform): string[] {
     return HOST_SYSTEMD_UNITS.map((u) => join(units, u));
   }
   const agents = join(home, 'Library', 'LaunchAgents');
-  return [HOST_SERVICE_LABEL, ...LEGACY_HOST_SERVICE_LABELS].map((l) => join(agents, `${l}.plist`));
+  return [join(agents, `${HOST_SERVICE_LABEL}.plist`)];
 }
 
 export function localHostStatus(
@@ -62,11 +55,8 @@ export function localHostStatus(
     // A damaged file is reported, not thrown: thrown, it failed every "is a
     // host installed" check and the quit handler with them.
     try {
-      const parsed = JSON.parse(readFileSync(identityFile, 'utf8')) as {
-        hostId?: unknown;
-        daemonId?: unknown; // written by a host that predates the rename; phase 3b drops it
-      };
-      const id = parsed.hostId ?? parsed.daemonId;
+      const parsed = JSON.parse(readFileSync(identityFile, 'utf8')) as { hostId?: unknown };
+      const id = parsed.hostId;
       if (typeof id === 'string') hostId = id;
     } catch (err) {
       identityError = `${identityFile} could not be read: ${(err as Error).message}`;
@@ -153,46 +143,6 @@ export function installLocalHost(opts: {
   });
 }
 
-/**
- * The name the person gave this computer (macOS Sharing → Computer Name), never
- * the network hostname (`WC-M-K0X7P0RV6C`). Elsewhere the pretty hostname, then
- * the plain one without its domain.
- */
-export function friendlyComputerName(
-  run: (cmd: string, args: string[]) => string = (cmd, args) =>
-    execFileSync(cmd, args, { encoding: 'utf8' }),
-  platform: NodeJS.Platform = process.platform,
-  host: string = hostname(),
-): string {
-  const tryRun = (cmd: string, args: string[]): string => {
-    try {
-      return run(cmd, args).trim();
-    } catch {
-      return '';
-    }
-  };
-  const named =
-    platform === 'darwin'
-      ? tryRun('/usr/sbin/scutil', ['--get', 'ComputerName'])
-      : platform === 'linux'
-        ? tryRun('hostnamectl', ['--pretty'])
-        : '';
-  const chosen = named || host.replace(/\.local$/, '').split('.')[0] || host;
-  // A managed Mac is often named after its serial; its model says more.
-  if (platform === 'darwin' && looksLikeSerial(chosen)) {
-    const model = /Model Name:\s*(.+)/
-      .exec(tryRun('/usr/sbin/system_profiler', ['SPHardwareDataType']))?.[1]
-      ?.trim();
-    if (model) return model;
-  }
-  return chosen;
-}
-
-/** A machine serial (`WC-M-K0X7P0RV6C`) rather than a name someone chose. */
-export function looksLikeSerial(name: string): boolean {
-  return /^(?=.*\d)(?=.*[A-Z])[A-Z0-9][A-Z0-9-]{7,}$/.test(name);
-}
-
 /** Runs one command and says whether it succeeded; injectable so tests never touch launchd or systemd. */
 export type RunCommand = (cmd: string, args: string[]) => Promise<{ ok: boolean; output: string }>;
 
@@ -209,8 +159,8 @@ export const realRunCommand: RunCommand = (cmd, args) =>
  * process alone would only bring it back); starting it brings up a fresh one.
  */
 export interface HostProcess {
-  /** End the host process. `keepOff` also keeps it from starting at login until `start`. */
-  stop(opts?: { keepOff?: boolean }): Promise<void>;
+  /** End the host process. */
+  stop(): Promise<void>;
   /** Start the host if it is not running. A running host is left alone. */
   start(): Promise<void>;
   /** Kill the host process and start a fresh one, whatever state it is in. */
@@ -234,10 +184,7 @@ export function hostProcess(opts: {
     const unit = HOST_SYSTEMD_UNITS[0];
     const sc = (verb: string): Promise<void> => must('systemctl', ['--user', verb, unit]);
     return {
-      async stop(o) {
-        if (o?.keepOff) await sc('disable');
-        await sc('stop');
-      },
+      stop: () => sc('stop'),
       async start() {
         await sc('enable');
         await sc('start');
@@ -258,7 +205,7 @@ export function hostProcess(opts: {
   };
   const bringUp = async (kill: boolean): Promise<void> => {
     requirePlist();
-    // A turn-off disabled the label; starting turns it back on.
+    // Clears a disable left by an earlier turn-off.
     await lc(['enable', target]);
     if (!(await loaded())) {
       // RunAtLoad starts it as it is bootstrapped.
@@ -268,8 +215,7 @@ export function hostProcess(opts: {
     await lc(['kickstart', ...(kill ? ['-k'] : []), target]);
   };
   return {
-    async stop(o) {
-      if (o?.keepOff) await lc(['disable', target]);
+    async stop() {
       if (!(await loaded())) return;
       await lc(['bootout', target]);
       // bootout returns before launchd has finished removing the job.

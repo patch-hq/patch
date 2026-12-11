@@ -168,20 +168,4 @@ export class ChatSettings {
       { touch: false },
     );
   }
-
-  /**
-   * How many of this host's chats are running on something other than the mode
-   * a chat created right now would be stamped with (`host.host`). Every chat
-   * carries a mode, so counting chats that HAVE one would only ever report the
-   * chat count.
-   */
-  permissionOverrideCount(): number {
-    const { host } = this;
-    const dflt = host.permissionMode.default();
-    let n = 0;
-    for (const c of host.chatState.list()) {
-      if (c.permissionMode !== undefined && c.permissionMode !== dflt) n++;
-    }
-    return n;
-  }
 }

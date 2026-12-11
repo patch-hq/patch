@@ -132,3 +132,15 @@ export function permissionModeOptionLabel(
   const names = ids.map((id) => PROVIDERS.find((p) => p.id === id)!.label);
   return `${label} (${names.join(' and ')} only)`;
 }
+
+/**
+ * What a new-chat default does not reach: the providers that cannot run `mode`
+ * start on Ask first instead, said once under the setting. Null when every
+ * provider can run it.
+ */
+export function permissionModeStartNote(mode: PermissionMode): string | null {
+  const names = PROVIDERS.filter((p) => !providerModes(p.id).includes(mode)).map((p) => p.label);
+  return names.length > 0
+    ? `${names.join(' and ')} chats start on ${PERMISSION_MODE_COPY.default.label}.`
+    : null;
+}

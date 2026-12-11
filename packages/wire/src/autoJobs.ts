@@ -32,12 +32,5 @@ export const DEFAULT_AUTO_JOBS: AutoJobSettings = {
 export const AUTO_JOB_LABEL: Record<AutoJobSwitch, string> = {
   title: 'Chat titles',
   toolRunLabels: 'Tool-run labels',
-  sendBackSummary: 'Branch send-back summaries',
-};
-
-/** What each switched job does, said once for Settings. */
-export const AUTO_JOB_HELP: Record<AutoJobSwitch, string> = {
-  title: 'Name a chat from its first reply',
-  toolRunLabels: 'Label each run of tool calls',
-  sendBackSummary: 'Summarise a side branch when it sends its conclusion back',
+  sendBackSummary: 'Branch summaries',
 };

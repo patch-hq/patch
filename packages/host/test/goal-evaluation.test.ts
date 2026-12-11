@@ -447,7 +447,10 @@ describe('maybeEvaluateGoal — relentless until met, stopped only by a deadlock
 
   it('uses the refusal limit Settings gives', async () => {
     const evaluateGoal = vi.fn(
-      async (): Promise<GoalVerdict> => ({ verdict: 'refused', reason: 'no' }),
+      async (): Promise<GoalVerdict> => ({
+        verdict: 'refused',
+        reason: 'no',
+      }),
     );
     const { daemon, folder } = setup(evaluateGoal);
     daemon.goals.setRefusalLimit(2);
@@ -488,7 +491,10 @@ describe('maybeEvaluateGoal — deferred while patch_watch is running', () => {
   // "running" → "exited" transition `watch.count` reads.
   it('skips evaluation while a watch is running and runs it once the watch finishes', async () => {
     const evaluateGoal = vi.fn(
-      async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
+      async (): Promise<GoalVerdict> => ({
+        verdict: 'met',
+        reason: 'done',
+      }),
     );
     const lines: string[] = [];
     const logger = pino({ level: 'warn' }, { write: (l: string) => void lines.push(l) });
@@ -524,7 +530,10 @@ describe('maybeEvaluateGoal — deferred while patch_watch is running', () => {
 describe('maybeEvaluateGoal — deferred while a one-shot wake is armed', () => {
   it('waits for a pending one-shot wake, but a looping wake does not hold the judge', async () => {
     const evaluateGoal = vi.fn(
-      async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
+      async (): Promise<GoalVerdict> => ({
+        verdict: 'met',
+        reason: 'done',
+      }),
     );
     const { daemon, folder } = setup(evaluateGoal, { goalWatchPollMs: 5_000 });
     const oneShot = await daemon.spawner.spawn({ folder });
@@ -550,7 +559,10 @@ describe('maybeEvaluateGoal — deferred while a one-shot wake is armed', () => 
 describe('maybeEvaluateGoal — deferred on a watch across a host restart', () => {
   it('re-arms the deferral poll on boot so the goal is judged once the watch finishes', async () => {
     const evaluateGoal = vi.fn(
-      async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
+      async (): Promise<GoalVerdict> => ({
+        verdict: 'met',
+        reason: 'done',
+      }),
     );
     const first = setup(evaluateGoal, { goalWatchPollMs: 300 });
     const chatId = await first.daemon.spawner.spawn({ folder: first.folder });
@@ -611,7 +623,10 @@ describe('maybeEvaluateGoal — patch_delegate', () => {
       },
     };
     const evaluateGoal = vi.fn(
-      async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
+      async (): Promise<GoalVerdict> => ({
+        verdict: 'met',
+        reason: 'done',
+      }),
     );
     const { daemon, folder } = setup(evaluateGoal, { backend, goalWatchPollMs: 50 });
     const chatId = await daemon.spawner.spawn({ folder });
@@ -844,7 +859,10 @@ describe('maybeEvaluateGoal — default check-in', () => {
 
   it('judges the goal once the check-in is due even though a watch never ends', async () => {
     const evaluateGoal = vi.fn(
-      async (): Promise<GoalVerdict> => ({ verdict: 'met', reason: 'done' }),
+      async (): Promise<GoalVerdict> => ({
+        verdict: 'met',
+        reason: 'done',
+      }),
     );
     const { daemon, folder } = setup(evaluateGoal, { goalWatchPollMs: 200 });
     const chatId = await daemon.spawner.spawn({ folder });
@@ -899,21 +917,6 @@ describe('goal judge — background work and snooze', () => {
     const text = daemon.goalJudge.build(chatId, 'goal').background;
     expect(text).toContain('RUNNING watch: waiting on Apple');
     expect(text).not.toContain('No background task is running now');
-    daemon.shutdown();
-  });
-
-  it('an off-track check-in on a snoozed chat shows it like any report and leaves the snooze', async () => {
-    const evaluateGoal: EvaluateGoal = async () => ({ verdict: 'met', reason: 'done' });
-    const { daemon, folder } = setup(evaluateGoal);
-    const chatId = await daemon.spawner.spawn({ folder });
-    await tick();
-    await daemon.goals.setGoal(chatId, 'Do the thing');
-    await daemon.snooze.set(chatId, Date.now() + 3_600_000);
-    await daemon.lifecycle.declareStatus(chatId, 'report', 'Goal check-in: off track');
-    const after = daemon.chatState.get(chatId)!;
-    expect(after.snoozedUntil).not.toBeNull();
-    expect(after.declaredStatus?.text).toContain('off track');
-    expect(daemon.stateEvent.build(chatId)?.snoozeShown).toBe(true);
     daemon.shutdown();
   });
 });

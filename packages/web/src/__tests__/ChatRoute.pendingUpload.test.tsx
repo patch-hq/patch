@@ -12,7 +12,7 @@
 //     the message in the stream AT ONCE, its image drawn from the local copy,
 //     marked `Uploading 0/1` — nothing is on the wire yet
 //   - once every upload has landed the turn goes out as an ordinary send, with
-//     every ref, under the bubble's own localId — sendQueue WAITS for the
+//     every ref, under the bubble's own localId — the outbox WAITS for the
 //     already-running attach-time upload rather than starting a second one
 //   - a failed upload leaves the message `Not uploaded`, toasts the error, and
 //     offers Retry (upload the same file again, then send) and × (discard)
@@ -27,8 +27,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
-import { _resetSendQueue } from '../lib/sendQueue.js';
+import { observeDelivery, resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import * as imageResizeModule from '../lib/imageResize.js';
 import { api, type UploadedAttachment } from '../api/rest.js';
@@ -103,10 +102,9 @@ describe('ChatRoute — a message with attachments shows at once, pending, while
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
-    setActiveWs(null);
-    _resetSendQueue();
     send = vi.fn();
     ws = { send, requestHistory: vi.fn() } as unknown as Ws;
+    setActiveWs(ws);
     let n = 0;
     vi.stubGlobal('URL', {
       ...URL,
@@ -120,7 +118,7 @@ describe('ChatRoute — a message with attachments shows at once, pending, while
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -206,8 +204,11 @@ describe('ChatRoute — a message with attachments shows at once, pending, while
 
     fireEvent.click(within(msg).getByTestId('upload-retry'));
     await waitFor(() => expect(uploads).toHaveLength(2));
+    // The file comes back from the outbox's stored bytes: same file, not the same object.
     const firstFile = vi.mocked(api.uploadAttachment).mock.calls[0]![1];
-    expect(vi.mocked(api.uploadAttachment).mock.calls[1]![1]).toBe(firstFile);
+    expect(vi.mocked(api.uploadAttachment).mock.calls[1]![1]).toMatchObject({
+      name: firstFile.name,
+    });
     await act(async () => uploads[1]!.resolve(ref('p1', 'photo.png')));
     await waitFor(() => expect(inputs(send)).toHaveLength(1));
     expect(inputs(send)[0]).toMatchObject({ message: 'hi', attachments: [{ id: 'p1' }] });
@@ -248,6 +249,13 @@ describe('ChatRoute — a message with attachments shows at once, pending, while
     expect(inputs(send)).toHaveLength(0);
     await waitFor(() => expect(uploads).toHaveLength(1));
     await act(async () => uploads[0]!.resolve(ref('p1', 'photo.png')));
+    // The host takes the first turn before the second goes out.
+    await waitFor(() => expect(inputs(send)).toHaveLength(1));
+    observeDelivery({
+      type: 'chat.input_ack',
+      chatId: 'c-pu-order',
+      localId: inputs(send)[0]!.localId,
+    });
     await waitFor(() => expect(inputs(send)).toHaveLength(2));
     expect(inputs(send).map((i) => i.message)).toEqual(['first', 'second']);
   });

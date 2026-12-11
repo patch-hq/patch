@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { settingsUrl, stubSettingsApi } from './settingsHarness';
 
 // spec/14 § Host update stuck: a host whose update is held or failing says so on
-// every screen until it updates, and the host row in Settings → Hosts says why.
+// every screen until it updates, and the host in Settings → Hosts says why, with a fix.
 
 type Stuck = { reason: 'call' | 'install'; latestVersion?: string; error?: string; since: number };
 
@@ -33,27 +33,29 @@ test.beforeEach(async ({ page }) => {
 test('nothing is shown while the update is merely available', async ({ page }) => {
   await report(page, { updateAvailable: true, hostVersion: '1.0.1' });
   await expect(page.getByTestId('host-update-stuck-banner')).toHaveCount(0);
-  await expect(page.getByTestId('host-d1-update-stuck')).toHaveCount(0);
+  await expect(page.getByTestId('host-d1-issue-update')).toHaveCount(0);
 });
 
-test('a call holding the update shows on every screen and on the host row, then clears', async ({
+test('a call holding the update shows on every screen and on the open host, then clears', async ({
   page,
 }) => {
   const stuck: Stuck = { reason: 'call', latestVersion: '1.0.9', since: Date.now() };
   await report(page, { updateAvailable: true, hostVersion: '1.0.1', updateStuck: stuck });
   const banner = page.getByTestId('host-stuck-d1');
   await expect(banner).toContainText(
-    'dev-host can’t update to 1.0.9: still on 1.0.1, held by a call that has not ended',
+    'dev-host: Can’t update to 1.0.9: Still on 1.0.1, held by a call that has not ended',
   );
-  await expect(page.getByTestId('host-d1-update-stuck')).toContainText('held by a call');
+  await page.getByTestId('host-d1-toggle').click();
+  await expect(page.getByTestId('host-d1-issue-update')).toContainText('held by a call');
+  await expect(page.getByTestId('host-d1-issue-update-fix')).toBeVisible();
 
   await report(page, { updateAvailable: false, hostVersion: '1.0.9', updateStuck: undefined });
   await expect(page.getByTestId('host-update-stuck-banner')).toHaveCount(0);
-  await expect(page.getByTestId('host-d1-update-stuck')).toHaveCount(0);
+  await expect(page.getByTestId('host-d1-issue-update')).toHaveCount(0);
 });
 
 test('a failed install says what failed, and View opens that host', async ({ page }) => {
-  // A second host, so opening it is a change of selection rather than a no-op.
+  // A second host, so opening it is a visible change.
   await page.evaluate(() => {
     const w = window as unknown as {
       __presenceStore: {
@@ -75,13 +77,13 @@ test('a failed install says what failed, and View opens that host', async ({ pag
       updateStuck: { reason: 'install', latestVersion: '1.0.9', error: 'disk full', since: 1 },
     });
   });
-  await expect(page.getByTestId('host-d1')).toHaveClass(/selected/);
+  await expect(page.getByTestId('host-d2-toggle')).toHaveAttribute('aria-expanded', 'false');
   const banner = page.getByTestId('host-stuck-d2');
   await expect(banner).toContainText(
-    'zeta can’t update to 1.0.9: still on 1.0.1, the installer failed: disk full',
+    'zeta: Can’t update to 1.0.9: Still on 1.0.1, the installer failed: disk full',
   );
   await expect(page.getByTestId('host-stuck-d1')).toHaveCount(0);
   await banner.getByRole('link', { name: 'View' }).click();
-  await expect(page.getByTestId('host-d2')).toHaveClass(/selected/);
-  await expect(page.getByTestId('host-d1')).not.toHaveClass(/selected/);
+  await expect(page.getByTestId('host-d2-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('host-d2-issue-update')).toContainText('disk full');
 });

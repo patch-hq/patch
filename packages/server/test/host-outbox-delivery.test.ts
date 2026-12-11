@@ -4,6 +4,7 @@
 // the host and a restart of the server. Real server, real host link, real
 // outbox file.
 
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -176,7 +177,7 @@ describe('host outbox delivery', () => {
         clientType: 'host',
         clientVersion: '0.0.0-test',
         auth: daemonKey,
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         outboxEpoch: 'silent',
       }),
     );

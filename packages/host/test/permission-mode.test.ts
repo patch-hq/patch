@@ -72,18 +72,12 @@ describe('permission mode: a chat is stamped at creation and keeps it', () => {
     expect(daemon.permissionMode.of(chatId)).toBe('plan');
   });
 
-  it('a provider with its own default is stamped with it; others keep the host default', async () => {
+  it('a chat on a model that cannot run the default is stamped Ask first; others keep it', async () => {
     const { daemon, folder } = setup({ permissionModeDefault: 'auto' });
-    daemon.permissionMode.setProviderDefaults({ codex: 'bypassPermissions' });
     const codex = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5' });
-    expect(daemon.permissionMode.of(codex)).toBe('bypassPermissions');
+    expect(daemon.permissionMode.of(codex)).toBe('default');
     const claude = await daemon.spawner.spawn({ folder });
     expect(daemon.permissionMode.of(claude)).toBe('auto');
-  });
-
-  it('a provider default its provider cannot run is refused, not quietly swapped', () => {
-    const { daemon } = setup();
-    expect(() => daemon.permissionMode.setProviderDefaults({ codex: 'auto' })).toThrow(/codex/);
   });
 
   it('a spawn naming a mode is stamped with that, not the host default', async () => {
@@ -188,7 +182,6 @@ describe("permission mode: a chat's mode survives a host restart", () => {
     restarted.startup.hydrate();
 
     expect(restarted.permissionMode.of(chatId)).toBe('bypassPermissions');
-    expect(restarted.settings.permissionOverrideCount()).toBe(1);
     expect(metaStore.read(chatId)?.permissionMode).toBe('bypassPermissions');
   });
 
@@ -300,6 +293,14 @@ describe('permission mode: degraded to fit the model, out loud', () => {
     expect(notice).toContain("'auto'");
     expect(notice).toContain("'default'");
     expect(notice).toContain('claude-haiku-4-5-20251001');
+  });
+
+  it('degrades a ChatGPT chat the same way, from the same rule', async () => {
+    const { daemon, folder, events } = setup({ permissionModeDefault: 'auto' });
+    const chatId = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5' });
+    daemon.permissionMode.set(chatId, 'auto');
+    expect(daemon.permissionMode.forTurn(chatId, 'openai/gpt-5', 'token')).toBe('default');
+    expect(systemMessages(events).some((c) => c.includes("'auto'"))).toBe(true);
   });
 
   it('says it ONCE, not on every turn of a long chat', async () => {

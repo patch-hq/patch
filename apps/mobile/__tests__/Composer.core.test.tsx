@@ -18,6 +18,8 @@ import {
   findAllHost,
   byLabel,
   byType,
+  byTestId,
+  actSync,
   renderRN,
   update,
   flushMicrotasks,
@@ -31,7 +33,7 @@ import {
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 // Message hooks have their own tests (Composer.hooks.test.tsx); here the check passes.
@@ -72,7 +74,7 @@ beforeEach(() => {
   });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {
@@ -153,9 +155,11 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     setPresence('connected', 'online');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     expect(findHost(r.root, byLabel('Add to message')).props['disabled']).toBe(false);
-    expect(findHost(r.root, byLabel('Dictate into message')).props['disabled']).toBe(false);
+    expect(findHost(r.root, byLabel('Dictate into message')).props['accessibilityState']).toEqual({
+      disabled: false,
+    });
     const input = findHost(r.root, byType('TextInput'));
-    expect(input.props['editable']).toBe(true);
+    expect(input.props['editable']).not.toBe(false);
     input.props['onChangeText']('hi');
     update(r, <Composer chatId="c1" folder="work" />);
     expect(findHost(r.root, byLabel('Send message')).props['disabled']).toBe(false);
@@ -169,9 +173,11 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     const attachButtons = findAllHost(r.root, byLabel(`Attach unavailable — ${reason}`));
     expect(attachButtons).toHaveLength(1);
     for (const b of attachButtons) expect(b.props['disabled']).toBe(true);
-    expect(findHost(r.root, byLabel(`Dictate unavailable — ${reason}`)).props['disabled']).toBe(
-      true,
-    );
+    // The mic is never a disabled Pressable — that would let the tap fall
+    // through to the text field and raise the keyboard (spec/15 § Composer).
+    expect(
+      findHost(r.root, byLabel(`Dictate unavailable — ${reason}`)).props['accessibilityState'],
+    ).toEqual({ disabled: true });
     const input = findHost(r.root, byType('TextInput'));
     input.props['onChangeText']('hi');
     update(r, <Composer chatId="c1" folder="work" />);
@@ -190,15 +196,15 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     for (const b of findAllHost(r.root, byLabel('Attach unavailable — Connecting…'))) {
       expect(b.props['disabled']).toBe(true);
     }
-    expect(findHost(r.root, byLabel('Dictate unavailable — Connecting…')).props['disabled']).toBe(
-      true,
-    );
+    expect(
+      findHost(r.root, byLabel('Dictate unavailable — Connecting…')).props['accessibilityState'],
+    ).toEqual({ disabled: true });
     const input = findHost(r.root, byType('TextInput'));
     expect(input.props['placeholder']).toBe('Connecting…');
     // Typing AND sending stay possible while the link is down (Todoist
     // 6hWrcpCQFqXGJpF6) — a send here queues and flushes on reconnect, same
     // as daemon-offline (spec/12).
-    expect(input.props['editable']).toBe(true);
+    expect(input.props['editable']).not.toBe(false);
     input.props['onChangeText']('hi');
     update(r, <Composer chatId="c1" folder="work" />);
     const send = findHost(r.root, byLabel('Send message (queued until the agent reconnects)'));
@@ -250,11 +256,17 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
       String(p.props['accessibilityLabel']).startsWith('Attach unavailable'),
     );
     expect(img?.props['onPress']).toBeUndefined();
+    // The mic keeps its handlers (so a tap never falls through to the text
+    // field), and each one does nothing while it is unavailable.
     const mic = findAllHost(r.root, byType('Pressable')).find((p) =>
       String(p.props['accessibilityLabel']).startsWith('Dictate unavailable'),
-    );
-    expect(mic?.props['onPress']).toBeUndefined();
-    expect(mic?.props['onLongPress']).toBeUndefined();
+    )!;
+    actSync(() => {
+      (mic.props['onPress'] as () => void)();
+      (mic.props['onLongPress'] as () => void)();
+    });
+    expect(findAllHost(r.root, byTestId('dictation-line'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('mic-menu-keep-dictating'))).toHaveLength(0);
   });
 });
 
@@ -297,14 +309,16 @@ describe('Composer — attach/mic button pressed-style branches (enabled)', () =
 
   it('shows the pressed background on the mic button', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
+    // The pressed circle is drawn inside the mic's wider touch area.
+    const circle = (): { backgroundColor: string } =>
+      findAllHost(findHost(r.root, byLabel('Dictate into message')), byType('View'))[0]!.props[
+        'style'
+      ] as { backgroundColor: string };
     const btn = findHost(r.root, byLabel('Dictate into message'));
-    expect((btn.props['style'] as { backgroundColor: string }).backgroundColor).toBe('transparent');
-    btn.props['onPressIn']();
-    const pressed = findHost(r.root, byLabel('Dictate into message'));
-    expect((pressed.props['style'] as { backgroundColor: string }).backgroundColor).toBe(
-      colors.divider,
-    );
-    pressed.props['onPressOut']();
+    expect(circle().backgroundColor).toBe('transparent');
+    actSync(() => btn.props['onPressIn']());
+    expect(circle().backgroundColor).toBe(colors.divider);
+    actSync(() => btn.props['onPressOut']());
   });
 });
 
@@ -312,7 +326,7 @@ describe('Composer — dictation never blurs/disables the input (spec/07 § Dict
   it('the text input stays editable regardless of mic state — dictation has no overlay to protect', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const input = findHost(r.root, byType('TextInput'));
-    expect(input.props['editable']).toBe(true);
+    expect(input.props['editable']).not.toBe(false);
   });
 });
 

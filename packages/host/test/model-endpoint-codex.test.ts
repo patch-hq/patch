@@ -9,6 +9,8 @@ import pino from 'pino';
 // OpenAI-compatible endpoint. No paid API is called anywhere.
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -89,6 +91,8 @@ describe('a chat on an OpenAI-compatible endpoint, at the Codex protocol boundar
       model: 'qwen3:8b',
       modelProvider: 'patch-ollama',
       config: {
+        // Ollama answers a tool call with an empty tool name when the request offers a hosted tool.
+        web_search: 'disabled',
         model_providers: {
           'patch-ollama': {
             name: 'Ollama',
@@ -315,6 +319,29 @@ describe('the endpoint catalogue', () => {
       model: 'a/b',
       baseUrl: 'https://x/api',
     });
+  });
+
+  it('lists an Anthropic-compatible endpoint at /v1/models, its base URL having no version', async () => {
+    const asked: string[] = [];
+    const server = createServer((req, res) => {
+      asked.push(req.url ?? '');
+      res.writeHead(req.url === '/v1/models' ? 200 : 404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'qwen2.5:3b' }] }));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const registry = new ModelEndpointRegistry();
+      const { port } = server.address() as AddressInfo;
+      registry.apply([
+        { id: 'ollama', label: 'Ollama', api: 'anthropic', baseUrl: `http://127.0.0.1:${port}` },
+      ]);
+      expect(await registry.models(registry.list()[0]!)).toEqual([
+        { id: 'claude/endpoint/ollama/qwen2.5:3b', label: 'qwen2.5:3b · Ollama (Claude Code)' },
+      ]);
+      expect(asked).toEqual(['/v1/models']);
+    } finally {
+      server.close();
+    }
   });
 
   it('reports an endpoint it cannot reach, naming it', async () => {

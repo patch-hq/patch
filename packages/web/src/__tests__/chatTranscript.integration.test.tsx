@@ -35,7 +35,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import {
   __setRecorderFactoryForTests,
@@ -287,7 +287,7 @@ beforeEach(() => {
     surfaceId: null,
     hosts: {},
   });
-  deliveryTracker.reset();
+  resetOutbox();
   setActiveWs(null);
 });
 
@@ -295,7 +295,7 @@ afterEach(() => {
   cleanup();
   __setRecorderFactoryForTests(null);
   voiceNoteSpy.mockRestore();
-  deliveryTracker.reset();
+  resetOutbox();
   setActiveWs(null);
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -520,9 +520,16 @@ describe('integration: stopping a turn with nothing queued marks it stopped and 
     fireEvent.change(input, { target: { value: 'refactor the scheduler' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(bubbleTexts()).toContain('refactor the scheduler'));
+    await waitFor(() =>
+      expect(sentInputs(fake).some((e) => e.message === 'refactor the scheduler')).toBe(true),
+    );
     const firstLocalId = sentInputs(fake).find(
       (e) => e.message === 'refactor the scheduler',
     )!.localId;
+    // The host takes the turn, which frees the chat's lane for the next one.
+    act(() => {
+      fake.receive({ type: 'chat.input_ack', chatId: 'c1', localId: firstLocalId } as WireEvent);
+    });
 
     // The turn starts and half-streams a reply.
     act(() => {
@@ -591,6 +598,14 @@ describe('integration: send-while-running queues then drains', () => {
     fireEvent.change(input, { target: { value: 'turn one' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(bubbleTexts()).toContain('turn one'));
+    await waitFor(() => expect(sentInputs(fake).some((e) => e.message === 'turn one')).toBe(true));
+    act(() => {
+      fake.receive({
+        type: 'chat.input_ack',
+        chatId: 'c1',
+        localId: sentInputs(fake).find((e) => e.message === 'turn one')!.localId,
+      } as WireEvent);
+    });
     echoTurn(fake, 'c1', 'turn one', 0);
     act(() => {
       fake.receive({
@@ -606,6 +621,7 @@ describe('integration: send-while-running queues then drains', () => {
     fireEvent.change(input, { target: { value: 'turn two' } });
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(bubbleTexts()).toContain('turn two'));
+    await waitFor(() => expect(sentInputs(fake).some((e) => e.message === 'turn two')).toBe(true));
     const turnTwoId = sentInputs(fake).find((e) => e.message === 'turn two')!.localId;
     act(() => {
       fake.receive({

@@ -5,6 +5,7 @@
 // Also: pinned-by-pinnedAt sort order (group 8 task 4).
 
 import { markAway } from './helpers/hostAway.js';
+import { listChats } from './helpers/list-chats.js';
 import { describe, it, expect } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { ChatRegistry, type ChatSummary } from '../src/chat-registry.js';
@@ -47,9 +48,11 @@ describe('ChatRegistry phantom-row gating', () => {
     });
     // Default (active-only) list: a normal archived chat would be excluded, but
     // the special thread is included.
-    expect(reg.list().some((c) => c.chatId === 'thread_manager')).toBe(true);
+    expect(listChats(reg).some((c) => c.chatId === 'thread_manager')).toBe(true);
     // Archived-only view does NOT list it — it is the Manager's own slot, not the archive.
-    expect(reg.list({ archivedOnly: true }).some((c) => c.chatId === 'thread_manager')).toBe(false);
+    expect(listChats(reg, { section: 'archived' }).some((c) => c.chatId === 'thread_manager')).toBe(
+      false,
+    );
   });
 
   it('mirrors pendingWake from chat.state, and lets it clear (patch/todo.md — wake bar)', () => {
@@ -174,7 +177,7 @@ describe('ChatRegistry pinnedAt-aware ordering', () => {
       pinnedAt: 200,
       status: 'active',
     });
-    const ordered = reg.list().map((c) => c.chatId);
+    const ordered = listChats(reg).map((c) => c.chatId);
     expect(ordered).toEqual(['newer-pin', 'older-pin']);
   });
 
@@ -222,7 +225,7 @@ describe('ChatRegistry pinnedAt-aware ordering', () => {
       pinned: false,
       status: 'active',
     });
-    const ordered = reg.list().map((c) => c.chatId);
+    const ordered = listChats(reg).map((c) => c.chatId);
     expect(ordered).toEqual(['pinned-old-active', 'fresh-unpinned']);
   });
 });
@@ -245,13 +248,15 @@ describe('ChatRegistry soft-delete (E5)', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     spawnActive(reg, 'c1');
     reg.setDeleted('c1', true);
-    expect(reg.list().some((c) => c.chatId === 'c1')).toBe(false);
-    expect(reg.list({ includeArchived: true }).some((c) => c.chatId === 'c1')).toBe(false);
-    expect(reg.list({ archivedOnly: true }).some((c) => c.chatId === 'c1')).toBe(false);
-    expect(reg.list({ deletedOnly: true }).map((c) => c.chatId)).toEqual(['c1']);
+    expect(listChats(reg).some((c) => c.chatId === 'c1')).toBe(false);
+    expect(listChats(reg, { section: ['active', 'archived'] }).some((c) => c.chatId === 'c1')).toBe(
+      false,
+    );
+    expect(listChats(reg, { section: 'archived' }).some((c) => c.chatId === 'c1')).toBe(false);
+    expect(listChats(reg, { section: 'deleted' }).map((c) => c.chatId)).toEqual(['c1']);
     reg.setDeleted('c1', false);
-    expect(reg.list().some((c) => c.chatId === 'c1')).toBe(true);
-    expect(reg.list({ deletedOnly: true }).length).toBe(0);
+    expect(listChats(reg).some((c) => c.chatId === 'c1')).toBe(true);
+    expect(listChats(reg, { section: 'deleted' }).length).toBe(0);
   });
 
   it('setDeleted on an unknown chat is a no-op', () => {
@@ -271,8 +276,8 @@ describe('ChatRegistry soft-delete (E5)', () => {
       lastUpdated: 5,
       status: 'deleted',
     });
-    expect(reg.list().some((c) => c.chatId === 'c2')).toBe(false);
-    expect(reg.list({ deletedOnly: true }).map((c) => c.chatId)).toEqual(['c2']);
+    expect(listChats(reg).some((c) => c.chatId === 'c2')).toBe(false);
+    expect(listChats(reg, { section: 'deleted' }).map((c) => c.chatId)).toEqual(['c2']);
   });
 
   it('reserved special threads never appear in the deleted-only view', () => {
@@ -286,7 +291,9 @@ describe('ChatRegistry soft-delete (E5)', () => {
       lastUpdated: 1,
       status: 'active',
     });
-    expect(reg.list({ deletedOnly: true }).some((c) => c.chatId === 'thread_manager')).toBe(false);
+    expect(listChats(reg, { section: 'deleted' }).some((c) => c.chatId === 'thread_manager')).toBe(
+      false,
+    );
   });
 });
 
@@ -524,7 +531,7 @@ describe('ChatRegistry list() sort-comparator edge cases', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedChat(reg, 'older', { pinned: false, pinnedAt: null, lastUpdated: 100 });
     seedChat(reg, 'newer', { pinned: false, pinnedAt: null, lastUpdated: 200 });
-    expect(reg.list().map((c) => c.chatId)).toEqual(['newer', 'older']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['newer', 'older']);
   });
 
   // Array.prototype.sort's comparator argument order (which item lands in
@@ -534,21 +541,21 @@ describe('ChatRegistry list() sort-comparator edge cases', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedChat(reg, 'p', { pinned: true, pinnedAt: 1, lastUpdated: 1 });
     seedChat(reg, 'u', { pinned: false, pinnedAt: null, lastUpdated: 2 });
-    expect(reg.list().map((c) => c.chatId)).toEqual(['p', 'u']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['p', 'u']);
   });
 
   it('pinned sorts before unpinned (insertion order: unpinned, pinned)', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedChat(reg, 'u', { pinned: false, pinnedAt: null, lastUpdated: 2 });
     seedChat(reg, 'p', { pinned: true, pinnedAt: 1, lastUpdated: 1 });
-    expect(reg.list().map((c) => c.chatId)).toEqual(['p', 'u']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['p', 'u']);
   });
 
   it('two pinned chats both with pinnedAt=null fall back to lastUpdated desc', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedChat(reg, 'pinned-older', { pinned: true, pinnedAt: null, lastUpdated: 100 });
     seedChat(reg, 'pinned-newer', { pinned: true, pinnedAt: null, lastUpdated: 200 });
-    expect(reg.list().map((c) => c.chatId)).toEqual(['pinned-newer', 'pinned-older']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['pinned-newer', 'pinned-older']);
   });
 
   // Same engine-ordering concern for the ap===null / bp===null legs.
@@ -556,21 +563,21 @@ describe('ChatRegistry list() sort-comparator edge cases', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedChat(reg, 'null-pin', { pinned: true, pinnedAt: null, lastUpdated: 999 });
     seedChat(reg, 'real-pin', { pinned: true, pinnedAt: 50, lastUpdated: 1 });
-    expect(reg.list().map((c) => c.chatId)).toEqual(['real-pin', 'null-pin']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['real-pin', 'null-pin']);
   });
 
   it('null-pinnedAt sorts after real pinnedAt (insertion order: real, null)', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedChat(reg, 'real-pin', { pinned: true, pinnedAt: 50, lastUpdated: 1 });
     seedChat(reg, 'null-pin', { pinned: true, pinnedAt: null, lastUpdated: 999 });
-    expect(reg.list().map((c) => c.chatId)).toEqual(['real-pin', 'null-pin']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['real-pin', 'null-pin']);
   });
 
   it('two pinned chats with equal pinnedAt fall back to lastUpdated desc', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedChat(reg, 'equal-older', { pinned: true, pinnedAt: 50, lastUpdated: 100 });
     seedChat(reg, 'equal-newer', { pinned: true, pinnedAt: 50, lastUpdated: 200 });
-    expect(reg.list().map((c) => c.chatId)).toEqual(['equal-newer', 'equal-older']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['equal-newer', 'equal-older']);
   });
 });
 
@@ -595,15 +602,14 @@ describe('ChatRegistry list() filter options on ordinary (non-special) chats', (
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedPlain(reg, 'active-1', 'active');
     seedPlain(reg, 'archived-1', 'archived');
-    expect(reg.list({ archivedOnly: true }).map((c) => c.chatId)).toEqual(['archived-1']);
+    expect(listChats(reg, { section: 'archived' }).map((c) => c.chatId)).toEqual(['archived-1']);
   });
 
   it('includeArchived=true returns both active and archived ordinary chats', () => {
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedPlain(reg, 'active-1', 'active');
     seedPlain(reg, 'archived-1', 'archived');
-    const ids = reg
-      .list({ includeArchived: true })
+    const ids = listChats(reg, { section: ['active', 'archived'] })
       .map((c) => c.chatId)
       .sort();
     expect(ids).toEqual(['active-1', 'archived-1']);
@@ -613,7 +619,7 @@ describe('ChatRegistry list() filter options on ordinary (non-special) chats', (
     const reg = new ChatRegistry({ logger: silentLogger() });
     seedPlain(reg, 'active-1', 'active');
     seedPlain(reg, 'archived-1', 'archived');
-    expect(reg.list().map((c) => c.chatId)).toEqual(['active-1']);
+    expect(listChats(reg).map((c) => c.chatId)).toEqual(['active-1']);
   });
 });
 
@@ -790,7 +796,7 @@ describe('ChatRegistry job-chat links (Automations group)', () => {
       status: 'active',
       folder: '/a',
     });
-    const rows = reg.list({ automationsOnly: true });
+    const rows = listChats(reg, { section: 'automations' });
     expect(rows.map((c) => c.chatId)).toEqual(['a1', 'a2']);
   });
 
@@ -800,9 +806,9 @@ describe('ChatRegistry job-chat links (Automations group)', () => {
       jobChatLinks: fakeLinks({ thread_manager: 'j_1' }),
     });
     reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'thread_manager', folder: '/x' });
-    expect(reg.list({ automationsOnly: true }).some((c) => c.chatId === 'thread_manager')).toBe(
-      false,
-    );
+    expect(
+      listChats(reg, { section: 'automations' }).some((c) => c.chatId === 'thread_manager'),
+    ).toBe(false);
   });
 });
 

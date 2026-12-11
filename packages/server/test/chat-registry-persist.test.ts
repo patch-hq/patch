@@ -61,6 +61,19 @@ describe('ChatRegistry persistence', () => {
     });
   });
 
+  test('the chat a spawn localId made is found again after a restart and a chat.state', () => {
+    const first = make();
+    first.observe(spawned('c1'));
+    first.recordSpawnLocalId('c1', 'draft-1');
+    first.observe(state('c1', 'idle'));
+    first.flush();
+
+    const second = make();
+    expect(second.chatForSpawnLocalId('draft-1')?.chatId).toBe('c1');
+    second.remove('c1');
+    expect(second.chatForSpawnLocalId('draft-1')).toBeUndefined();
+  });
+
   test('a restored chat takes chat.state without being announced again', () => {
     const first = make();
     first.observe(spawned('c1'));

@@ -3,6 +3,7 @@
 // call reaches the provider untouched, a session that takes no video says so,
 // the cost warning and the shut-off reach the surface.
 
+import { makeCalls } from './helpers/calls.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach } from 'vitest';
@@ -97,6 +98,7 @@ describe('audio server — video and spend guards', () => {
     limits: CostLimits = { warnUsd: 100 },
   ): Promise<AudioServerHandle & { port: number }> {
     const handle = await startAudioServer({
+      calls: makeCalls().calls,
       makeTimeline: () => ({ userSaid() {}, beginReply: () => ({ set() {}, finish() {} }) }),
       voiceAgentLink: fakeVoiceAgentLink().link,
       voiceToolbox: emptyToolbox(),

@@ -8,7 +8,7 @@ import { errorCopy } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Row, SettingsPage } from './ui.js';
-import { LayerEditor } from './AgentPage.js';
+import { PromptRow } from './PromptRow.js';
 import { patchShared } from './sharedWrite.js';
 import { useModelOptions } from './modelOptions.js';
 
@@ -19,18 +19,14 @@ export function JobsPage(): JSX.Element {
       <Group label="Defaults for all jobs" testid="job-defaults-group">
         <JobDefaultModelRow />
         <AgentDefaultModelRow />
-        <LayerEditor
+        <PromptRow
+          id="job-autonomy"
           title="Autonomy prompt"
-          sub={prompt.split('\n')[0] ?? ''}
-          initial={prompt}
-          testid="job-autonomy-prompt-default"
-          placeholder={DEFAULT_JOB_AUTONOMY_PROMPT}
+          defaultText={DEFAULT_JOB_AUTONOMY_PROMPT}
+          current={prompt}
           onSave={(text) => patchShared('autonomy prompt', { jobAutonomyPrompt: text })}
-          onReset={
-            prompt === DEFAULT_JOB_AUTONOMY_PROMPT
-              ? undefined
-              : () =>
-                  patchShared('autonomy prompt', { jobAutonomyPrompt: DEFAULT_JOB_AUTONOMY_PROMPT })
+          onDefault={() =>
+            patchShared('autonomy prompt', { jobAutonomyPrompt: DEFAULT_JOB_AUTONOMY_PROMPT })
           }
         />
       </Group>

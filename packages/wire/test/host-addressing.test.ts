@@ -250,7 +250,6 @@ describe("a host's self-description", () => {
     hostVersion: '0.1.0',
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions' as const,
-    permissionOverrides: 0,
     runsManager: false,
     audioRelayHost: '127.0.0.1:3003',
     backends: [],
@@ -317,7 +316,6 @@ describe('the greeting carries every registered host', () => {
     hostVersion: '0.1.0',
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions' as const,
-    permissionOverrides: 2,
     runsManager: true,
     audioRelayHost: '127.0.0.1:3003',
     backends: [

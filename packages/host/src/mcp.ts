@@ -882,7 +882,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         'you are already mid-conversation. Visible to the user the whole time, via a bar above the chat. ' +
         'Optionally `then` queues goals that start, in order, each when the one before is met; ' +
         '`remindEvery` restates the goal to you every N turns or minutes; `checkInEvery` has the ' +
-        'evaluator also judge whether the work is on track every N turns or minutes (off track surfaces the chat).',
+        'evaluator also judge whether the work is on track every N turns or minutes (off track is told to the agent, so it corrects course without the user).',
       inputSchema: {
         condition: z.string().min(1),
         then: z.array(z.string().min(1)).max(50).optional(),

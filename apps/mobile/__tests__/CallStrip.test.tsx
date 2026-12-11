@@ -1,10 +1,10 @@
 // Call strip (spec/15 § Voice states — Voice call): one strip pinned at the top
-// of every screen while a call runs — On call · length · waveform · mute · end.
-// Tapping it returns to the call's chat. No Call/Hands-free switch (it lives in
-// the call button's menu). Connecting is neutral; a failure shows its reason
-// and Retry.
+// of every screen while a call runs — status icon · chat title · length ·
+// controls. The icon and tint come from the call's record and the line; the
+// title returns to the call's chat; the timer opens the engines and cost.
 
 import React from 'react';
+import { pausedClock } from '@patch/wire/audio';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   actSync,
@@ -18,6 +18,7 @@ import {
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useMicLevelStore } from '../src/stores/micLevelStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
+import { useChatStore } from '../src/stores/chatStore';
 
 const { endVoiceCallSpy, retrySpy, setCallMutedSpy, pauseSpy, resumeSpy, speakerSpy } = vi.hoisted(
   () => ({
@@ -38,6 +39,11 @@ vi.mock('../src/lib/voiceCall', () => ({
   toggleCallSpeaker: speakerSpy,
 }));
 
+const route = vi.hoisted(() => ({ pathname: '/' }));
+vi.mock('../src/lib/currentRoute', () => ({
+  useCurrentRoute: () => ({ ready: true, pathname: route.pathname, id: undefined }),
+}));
+
 import { CallStrip } from '../src/components/CallStrip';
 
 const T0 = new Date('2026-09-24T10:00:00Z').getTime();
@@ -46,6 +52,17 @@ function renderRN(el: React.ReactElement): ReturnType<typeof renderRNRaw> {
   const r = renderRNRaw(el);
   mounted.push(r);
   return r;
+}
+
+function setPaused(p: 'quiet' | null): void {
+  useVoiceStore.setState((st) => {
+    const clock = pausedClock(
+      { pausedAt: st.callPausedAt, pausedMs: st.callPausedMs },
+      p !== null,
+      Date.now(),
+    );
+    return { callPaused: p, callPausedAt: clock.pausedAt, callPausedMs: clock.pausedMs };
+  });
 }
 
 function call(extra: Partial<ReturnType<typeof useVoiceStore.getState>> = {}): void {
@@ -75,6 +92,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   __resetRouterMock();
   useMicLevelStore.getState().reset();
+  route.pathname = '/';
+  useChatStore.setState({ chats: {} });
   useVoiceStore.setState({ activeSession: null, callError: null, callConnectedAt: null });
 });
 
@@ -83,166 +102,171 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const state = (r: ReturnType<typeof renderRNRaw>): unknown =>
+  findHost(r.root, byTestId('call-strip')).props['accessibilityLabel'];
+const iconLabel = (r: ReturnType<typeof renderRNRaw>): boolean =>
+  queryHost(r.root, byLabel('Agent working')) !== null;
+const press = (r: ReturnType<typeof renderRNRaw>, label: string): void =>
+  findHost(r.root, byLabel(label)).props['onPress']();
+
 describe('CallStrip', () => {
   it('renders nothing with no call', () => {
     expect(renderRN(<CallStrip />).toJSON()).toBeNull();
   });
 
-  it('reads On call with the length after it, and a waveform instead of "Listening"', () => {
+  it('listening shows the waveform icon, the chat name and a timer that counts', () => {
+    useChatStore.setState({
+      chats: { thread_manager: { chatId: 'thread_manager', name: null, folder: '/x' } as never },
+    });
     call();
     const r = renderRN(<CallStrip />);
-    expect(findHost(r.root, byTestId('call-phase')).props['accessibilityLabel']).toBe('On call');
+    expect(state(r)).toBe('live');
+    expect(queryHost(r.root, byLabel('Listening'))).not.toBeNull();
+    expect(textOf(findHost(r.root, byTestId('call-title')))).toBe('Manager');
     expect(textOf(findHost(r.root, byTestId('call-timer')))).toBe('0:00');
-    expect(queryHost(r.root, byTestId('call-wave'))).not.toBeNull();
     actSync(() => {
       vi.advanceTimersByTime(83_000);
     });
     expect(textOf(findHost(r.root, byTestId('call-timer')))).toBe('1:23');
   });
 
-  it('shows the running cost after the length, "≈" when it is an estimate, and nothing before one is known', () => {
-    call();
-    const r = renderRN(<CallStrip />);
-    expect(queryHost(r.root, byTestId('call-cost'))).toBeNull();
-    actSync(() => useVoiceStore.getState().setCallCost({ usd: 0.0234, estimate: false }));
-    expect(textOf(findHost(r.root, byTestId('call-cost')))).toBe('$0.023');
-    actSync(() => useVoiceStore.getState().setCallCost({ usd: 0.12, estimate: true }));
-    expect(textOf(findHost(r.root, byTestId('call-cost')))).toBe('≈ $0.12');
-  });
-
-  it('the waveform follows the mic level and goes flat when muted', () => {
-    call();
-    const r = renderRN(<CallStrip />);
-    actSync(() => {
-      useMicLevelStore.setState({ level: 1 });
-      vi.advanceTimersByTime(200);
-    });
-    const heights = (): number[] =>
-      (
-        findHost(r.root, byTestId('call-wave')).children as unknown as Array<{
-          props: { style: { height: number } };
-        }>
-      ).map((c) => c.props.style.height);
-    expect(heights().at(-1)).toBe(22);
-    actSync(() => useVoiceStore.setState({ callMuted: true }));
-    actSync(() => {
-      vi.advanceTimersByTime(200);
-    });
-    expect(heights().at(-1)).toBe(2);
-  });
-
-  it('hands-free is named in the head, and shows the address-word hint on a second line', () => {
-    call({ callMode: 'hands-free' });
-    const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-phase')))).toBe('Hands-free');
-    expect(textOf(findHost(r.root, byTestId('call-hint')))).toBe('Start with “patch”');
-  });
-
-  it('hands-free says Hearing you while the host’s VAD hears speech, in place of the waveform', () => {
-    call({ callMode: 'hands-free', callPhase: 'transcribing' });
-    const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-hearing')))).toBe('Hearing you');
-    expect(queryHost(r.root, byTestId('call-wave'))).toBeNull();
-  });
-
-  it('shows the follow-up window with the seconds left, counting down', () => {
-    call({ callMode: 'hands-free', callFollowUpUntil: T0 + 24_000 });
-    const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-follow-up')))).toBe('24s');
-    actSync(() => {
-      vi.advanceTimersByTime(5_000);
-    });
-    expect(textOf(findHost(r.root, byTestId('call-follow-up')))).toBe('19s');
-    actSync(() => {
-      vi.advanceTimersByTime(20_000);
-    });
-    expect(queryHost(r.root, byTestId('call-follow-up'))).toBeNull();
-  });
-
-  it('shows no follow-up countdown in a call, or while Patch is speaking', () => {
-    call({ callMode: 'call', callFollowUpUntil: T0 + 24_000 });
-    const r = renderRN(<CallStrip />);
-    expect(queryHost(r.root, byTestId('call-follow-up'))).toBeNull();
-    actSync(() => useVoiceStore.setState({ callMode: 'hands-free', callPhase: 'speaking' }));
-    expect(queryHost(r.root, byTestId('call-follow-up'))).toBeNull();
-  });
-
-  it('carries no Call/Hands-free switch', () => {
-    call();
-    const r = renderRN(<CallStrip />);
-    expect(queryHost(r.root, byTestId('call-mode-switch'))).toBeNull();
-  });
-
-  it('a hand-off running reads Agent working in place of the waveform', () => {
+  it('the agent working shows the bot, except on the call’s own chat, which shows it itself', () => {
     call({ callPhase: 'thinking' });
     const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-working')))).toBe('Agent working');
-    expect(queryHost(r.root, byTestId('call-wave'))).toBeNull();
+    expect(iconLabel(r)).toBe(true);
+    route.pathname = '/chats/thread_manager';
+    actSync(() => useVoiceStore.setState({ callMuted: false }));
+    actSync(() => r.update(<CallStrip />));
+    expect(iconLabel(r)).toBe(false);
   });
 
-  it('connecting is its own state: counting dots, no clock, no waveform', () => {
-    call({ callPhase: 'connecting', callConnectedAt: null });
+  it('speaking shows its own icon', () => {
+    call({ callPhase: 'speaking' });
     const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-connecting')))).toBe('Connecting.');
-    expect(queryHost(r.root, byTestId('call-timer'))).toBeNull();
-    expect(queryHost(r.root, byTestId('call-wave'))).toBeNull();
+    expect(queryHost(r.root, byLabel('Speaking'))).not.toBeNull();
   });
 
-  it('a dropped line reads Lost contact with the clock held where it dropped', () => {
+  it('the title returns to the call’s chat, and is plain text when already there', () => {
+    call();
+    const r = renderRN(<CallStrip />);
+    findHost(r.root, byTestId('call-title')).props['onPress']();
+    expect(routerMock.navigate).toHaveBeenCalledWith('/chats/thread_manager');
+    route.pathname = '/chats/thread_manager';
+    actSync(() => r.update(<CallStrip />));
+    expect(findHost(r.root, byTestId('call-title')).props['onPress']).toBeUndefined();
+  });
+
+  it('not on the call’s chat from a screen that is not a chat, or another chat', () => {
+    call();
+    route.pathname = '/settings';
+    const r = renderRN(<CallStrip />);
+    expect(findHost(r.root, byTestId('call-title')).props['onPress']).toBeDefined();
+    route.pathname = '/chats/other';
+    actSync(() => r.update(<CallStrip />));
+    expect(findHost(r.root, byTestId('call-title')).props['onPress']).toBeDefined();
+  });
+
+  it('the timer opens the card with the mode and cost, and closes it again', () => {
+    call({ callCost: { usd: 0.0234, estimate: false } });
+    const r = renderRN(<CallStrip />);
+    expect(queryHost(r.root, byTestId('call-details'))).toBeNull();
+    findHost(r.root, byTestId('call-timer')).props['onPress']();
+    expect(textOf(findHost(r.root, byTestId('call-details')))).toBe('ModeCallCost$0.023');
+    findHost(r.root, byTestId('call-timer')).props['onPress']();
+    expect(queryHost(r.root, byTestId('call-details'))).toBeNull();
+  });
+
+  it('a direct call’s card names the engines that hear and speak', () => {
+    call({
+      callDirect: {
+        engines: { hearing: 'Groq Whisper', voice: 'ElevenLabs' },
+        status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
+      },
+    });
+    const r = renderRN(<CallStrip />);
+    findHost(r.root, byTestId('call-timer')).props['onPress']();
+    expect(textOf(findHost(r.root, byTestId('call-details')))).toBe(
+      'HearingGroq WhisperVoiceElevenLabsModeDirect call',
+    );
+  });
+
+  it('a direct call shows what its own line is doing, and names a failed engine', () => {
+    const status = { line: 'sending' as const, workingSince: null, failure: null, pending: 0 };
+    call({ callDirect: { engines: { hearing: 'a', voice: 'b' }, status } });
+    const r = renderRN(<CallStrip />);
+    expect(iconLabel(r)).toBe(true);
+    actSync(() =>
+      useVoiceStore.getState().setDirectStatus({ ...status, failure: 'OpenAI failed — HTTP 429' }),
+    );
+    expect(textOf(findHost(r.root, byTestId('call-note')))).toBe('OpenAI failed — HTTP 429');
+    expect(queryHost(r.root, byTestId('call-mute'))).not.toBeNull();
+  });
+
+  it('muting lights the mute button and flattens the icon', () => {
+    call({ callMuted: true });
+    const r = renderRN(<CallStrip />);
+    expect(findHost(r.root, byTestId('call-mute')).props['accessibilityState']).toEqual({
+      selected: true,
+    });
+    press(r, 'Unmute');
+    expect(setCallMutedSpy).toHaveBeenCalledWith(false);
+  });
+
+  it('mute, pause and end are wired', () => {
+    call();
+    const r = renderRN(<CallStrip />);
+    press(r, 'Mute');
+    expect(setCallMutedSpy).toHaveBeenCalledWith(true);
+    press(r, 'Pause call');
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    press(r, 'End call');
+    expect(endVoiceCallSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a dropped line is amber, says Reconnecting…, holds the clock and offers only End', () => {
     call({ callPhase: 'connecting', callReconnectingSince: T0 + 65_000 });
     vi.setSystemTime(T0 + 90_000);
     const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-connecting')))).toBe('Lost contact');
+    expect(state(r)).toBe('reconnecting');
+    expect(textOf(findHost(r.root, byTestId('call-word')))).toBe('Reconnecting…');
     expect(textOf(findHost(r.root, byTestId('call-timer')))).toBe('1:05');
-    expect(queryHost(r.root, byTestId('call-wave'))).toBeNull();
+    expect(queryHost(r.root, byTestId('call-mute'))).toBeNull();
+    expect(queryHost(r.root, byTestId('call-end'))).not.toBeNull();
   });
 
-  it('a failure while reconnecting shows the failure, not Lost contact', () => {
-    call({ callPhase: 'connecting', callReconnectingSince: T0, callError: 'host gone' });
+  it('a failed call is red, says Connection lost once, and offers Retry and End', () => {
+    call({
+      callPhase: 'connecting',
+      callReconnectingSince: T0,
+      callError: 'Call dropped — the audio connection closed',
+    });
     const r = renderRN(<CallStrip />);
-    expect(queryHost(r.root, byTestId('call-connecting'))).toBeNull();
-  });
-
-  it('carries no live words: the call’s words are in the chat, the strip shows the unaddressed line', () => {
-    call({ callMode: 'hands-free', callUnaddressed: 'old' });
-    const r = renderRN(<CallStrip />);
-    expect(queryHost(r.root, byTestId('call-partial'))).toBeNull();
-    expect(textOf(findHost(r.root, byTestId('call-unaddressed')))).toContain('not addressed');
-  });
-
-  it('tapping the strip returns to the call’s chat', () => {
-    call();
-    const r = renderRN(<CallStrip />);
-    findHost(r.root, byTestId('call-strip-open')).props['onPress']();
-    expect(routerMock.navigate).toHaveBeenCalledWith('/chats/thread_manager');
-  });
-
-  it('mute and end are wired', () => {
-    call();
-    const r = renderRN(<CallStrip />);
-    findHost(r.root, byLabel('Mute')).props['onPress']();
-    expect(setCallMutedSpy).toHaveBeenCalledWith(true);
-    findHost(r.root, byLabel('End call')).props['onPress']();
-    expect(endVoiceCallSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('a failed call shows the reason and Retry, and End still works', () => {
-    call({ callError: 'Call dropped — the audio connection closed' });
-    const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-phase')))).toBe('Call problem');
-    expect(textOf(findHost(r.root, byTestId('call-error')))).toContain('Call dropped');
-    expect(queryHost(r.root, byTestId('call-partial'))).toBeNull();
-    findHost(r.root, byLabel('Retry call')).props['onPress']();
+    expect(state(r)).toBe('lost');
+    expect(textOf(findHost(r.root, byTestId('call-word')))).toBe('Connection lost');
+    expect(queryHost(r.root, byTestId('call-note'))).toBeNull();
+    press(r, 'Retry call');
     expect(retrySpy).toHaveBeenCalledTimes(1);
-    findHost(r.root, byLabel('End call')).props['onPress']();
+    press(r, 'End call');
     expect(endVoiceCallSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('pause sits beside end and pauses the call', () => {
-    call();
+  it('connecting has no timer yet', () => {
+    call({ callPhase: 'connecting', callConnectedAt: null });
     const r = renderRN(<CallStrip />);
-    findHost(r.root, byLabel('Pause call')).props['onPress']();
-    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(queryHost(r.root, byTestId('call-timer'))).toBeNull();
+  });
+
+  it('a paused call is grey with Resume and End only, whatever paused it', () => {
+    call({ callPaused: 'headphones' });
+    const r = renderRN(<CallStrip />);
+    expect(state(r)).toBe('paused');
+    expect(queryHost(r.root, byLabel('Paused'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('call-mute'))).toBeNull();
+    expect(queryHost(r.root, byTestId('call-pause'))).toBeNull();
+    press(r, 'Resume call');
+    expect(resumeSpy).toHaveBeenCalledTimes(1);
+    press(r, 'End call');
+    expect(endVoiceCallSpy).toHaveBeenCalledTimes(1);
   });
 
   it('the timer stops while the call is paused and carries on from where it was after Resume', () => {
@@ -253,82 +277,23 @@ describe('CallStrip', () => {
       vi.advanceTimersByTime(65_000);
     });
     expect(timer()).toBe('1:05');
-    actSync(() => useVoiceStore.getState().setCallPaused('quiet'));
+    actSync(() => setPaused('quiet'));
     actSync(() => {
       vi.advanceTimersByTime(190_000);
     });
     expect(timer()).toBe('1:05');
-    actSync(() => useVoiceStore.getState().setCallPaused(null));
+    actSync(() => setPaused(null));
     actSync(() => {
       vi.advanceTimersByTime(10_000);
     });
     expect(timer()).toBe('1:15');
   });
 
-  it('a call held for another call reads On hold', () => {
-    call({ callPaused: 'held' });
+  it('words the spend warning on the strip when the host raises one', () => {
+    call({ callCostWarning: { usd: 1.9, passedUsd: 1, endsAtUsd: 2 } });
     const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-paused')))).toBe('On hold');
-  });
-
-  it('a paused call reads Paused with Resume and End, and nothing else', () => {
-    call({ callPaused: 'headphones' });
-    const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-paused')))).toBe('Paused');
-    expect(queryHost(r.root, byTestId('call-wave'))).toBeNull();
-    expect(queryHost(r.root, byTestId('call-mute'))).toBeNull();
-    expect(queryHost(r.root, byTestId('call-pause'))).toBeNull();
-    expect(queryHost(r.root, byTestId('call-partial'))).toBeNull();
-    findHost(r.root, byLabel('Resume call')).props['onPress']();
-    expect(resumeSpy).toHaveBeenCalledTimes(1);
-    findHost(r.root, byLabel('End call')).props['onPress']();
-    expect(endVoiceCallSpy).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('a direct call on the strip', () => {
-  const status = { line: 'listening' as const, workingSince: null, failure: null, pending: 0 };
-  it('says direct, shows the setup, and counts the agent working', () => {
-    call({ callDirect: { setup: 'Android · ElevenLabs voice', status } });
-    const r = renderRN(<CallStrip />);
-    expect(findHost(r.root, byTestId('call-phase')).props['accessibilityLabel']).toBe(
-      'On call · direct',
-    );
-    expect(textOf(findHost(r.root, byTestId('call-direct-setup')))).toBe(
-      'Android · ElevenLabs voice',
-    );
-    actSync(() =>
-      useVoiceStore
-        .getState()
-        .setDirectStatus({ ...status, line: 'working', workingSince: T0 - 42_000 }),
-    );
-    expect(textOf(findHost(r.root, byTestId('call-direct-status')))).toBe('Agent working · 0:42');
-  });
-
-  it('names a failed engine, and the call stays up with its controls', () => {
-    call({
-      callDirect: {
-        setup: 'Android · OpenAI voice',
-        status: { ...status, failure: 'OpenAI failed — HTTP 429' },
-      },
-    });
-    const r = renderRN(<CallStrip />);
-    expect(textOf(findHost(r.root, byTestId('call-direct-failure')))).toBe(
-      'OpenAI failed — HTTP 429',
-    );
-    expect(queryHost(r.root, byTestId('call-mute'))).not.toBeNull();
-  });
-});
-
-describe('call strip — video and spend warnings', () => {
-  it('words the spend warning, and when the call ends by itself', async () => {
-    const { costWarningText } = await import('../src/components/CallStrip');
-    expect(costWarningText({ usd: 1.02, passedUsd: 1 })).toBe('This call has passed $1.00.');
-    expect(costWarningText({ usd: 1.9, passedUsd: 1, endsAtUsd: 2 })).toBe(
+    expect(textOf(findHost(r.root, byTestId('call-cost-warning')))).toBe(
       'This call has passed $1.00. The call ends by itself at $2.00.',
-    );
-    expect(costWarningText({ usd: 1.9, endsAtUsd: 2 })).toBe(
-      'This call has cost $1.90. The call ends by itself at $2.00.',
     );
   });
 
@@ -353,5 +318,19 @@ describe('call strip — video and spend warnings', () => {
       actSync(() => useVoiceStore.getState().setCallRoute(null));
       expect(queryHost(r.root, byTestId('call-speaker'))).toBeNull();
     });
+  });
+
+  it('the camera shows only where a camera applies: a direct call has none until one is on', () => {
+    call({
+      callDirect: {
+        engines: { hearing: 'a', voice: 'b' },
+        status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
+      },
+    });
+    const r = renderRN(<CallStrip />);
+    expect(queryHost(r.root, byTestId('call-camera-toggle'))).toBeNull();
+    actSync(() => useVoiceStore.getState().setCallVideo({ facing: 'front' }));
+    expect(queryHost(r.root, byTestId('call-camera-toggle'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('call-camera-flip'))).not.toBeNull();
   });
 });

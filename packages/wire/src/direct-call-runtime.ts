@@ -82,6 +82,8 @@ export interface DirectVad {
   probability(window: Int16Array): Promise<number>;
   /** Forget the stream so far. */
   reset(): void;
+  /** This stream is finished; its state is released. */
+  close?(): void;
 }
 
 export interface DirectCallEngines {
@@ -626,8 +628,10 @@ export function directCallCost(meter: DirectCallMeter): LiveCallCost {
 export async function reportDirectCallStart(args: {
   post: DirectCallPost;
   chatId: string;
+  /** The call's record, which the host then holds live. */
+  callId: string;
 }): Promise<void> {
-  await args.post('/api/voice/direct/start', { chatId: args.chatId });
+  await args.post('/api/voice/direct/start', { chatId: args.chatId, callId: args.callId });
 }
 
 /**

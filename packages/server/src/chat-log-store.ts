@@ -61,6 +61,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import {
+  countMessagesInFile,
   matchMessages,
   RecordTextIndex,
   searchableMessage,
@@ -271,6 +272,9 @@ export class ChatLogStore {
   /** Message text of each chat's file, for search without loading the whole record. */
   private readonly text = new RecordTextIndex();
 
+  /** User and assistant messages per chat, counted from its file on first ask and kept up as messages commit. */
+  private readonly counts = new Map<string, number>();
+
   constructor(opts: ChatLogStoreOptions) {
     this.logger = opts.logger;
     this.maxEvents = opts.maxEventsPerChat ?? MAX_EVENTS_PER_CHAT;
@@ -335,6 +339,11 @@ export class ChatLogStore {
         return 'duplicate';
       }
       outcome = 'updated';
+    }
+    // A replaced entry may have stopped being a message, so it is counted again on the next ask.
+    if (outcome === 'updated') this.counts.delete(chatId);
+    else if (searchableMessage(stored) !== null && this.counts.has(chatId)) {
+      this.counts.set(chatId, this.counts.get(chatId)! + 1);
     }
     log.set(seq, stored);
     this.setRef(chatId, seq, ref);
@@ -428,20 +437,6 @@ export class ChatLogStore {
     if (point === 'empty') return { throughNativeId: null };
     const ref = refs!.get((events[point] as { seq: number }).seq)!;
     return { throughNativeId: ref.id, fromSessionId: ref.sessionId };
-  }
-
-  /** The provider id of the latest entry that has one: names the chat's current session. */
-  lastNativeRef(chatId: string): NativeRef | undefined {
-    this.load(chatId);
-    let latest = -1;
-    let ref: NativeRef | undefined;
-    for (const [seq, r] of this.refs.get(chatId) ?? []) {
-      if (seq > latest) {
-        latest = seq;
-        ref = r;
-      }
-    }
-    return ref;
   }
 
   private turnsOf(chatId: string): Map<string, RecordedTurn> {
@@ -828,6 +823,22 @@ export class ChatLogStore {
 
   private pathOf(chatId: string): string {
     return join(this.dir as string, `${fileName(chatId)}.jsonl`);
+  }
+
+  /** User and assistant messages in the chat's record; `null` when the server holds none. */
+  messageCount(chatId: string): number | null {
+    if (!this.hasRecord(chatId)) return null;
+    let n = this.counts.get(chatId);
+    if (n === undefined) {
+      n =
+        this.dir !== null
+          ? countMessagesInFile(this.pathOf(chatId))
+          : [...(this.chats.get(chatId)?.values() ?? [])].filter(
+              (e) => searchableMessage(e) !== null,
+            ).length;
+      this.counts.set(chatId, n);
+    }
+    return n;
   }
 
   /** True when the server holds a record for the chat, without reading it. */

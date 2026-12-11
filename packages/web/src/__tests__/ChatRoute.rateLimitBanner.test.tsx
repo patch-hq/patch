@@ -9,7 +9,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { DEFAULT_SHARED_SETTINGS, type WireEvent } from '@patch/wire';
@@ -96,7 +96,7 @@ describe('ChatRoute — the limit bubble', () => {
   afterEach(() => {
     cleanup();
     resetModelCatalog();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 
