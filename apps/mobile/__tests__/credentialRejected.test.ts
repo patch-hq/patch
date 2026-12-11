@@ -14,6 +14,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PatchWs, resetWs } from '../src/api/ws';
 import { saveCredential, loadCredential, clearCredential } from '../src/lib/credential';
 import { usePresenceStore } from '../src/stores/presenceStore';
+import { useUiStore } from '../src/stores/uiStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 
 // Renewal is its own module (renewCredential.test.ts); here only its outcome matters.
@@ -149,6 +150,11 @@ describe('a 4401 that is not a revocation', () => {
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
     expect(usePresenceStore.getState().authRejected).toBe('session expired');
     expect(loadCredential()).toBeNull();
+    // The toast says it in the same words as the pairing screen.
+    expect(useUiStore.getState().errors.map((e) => [e.message, e.detail])).toContainEqual([
+      'Signed out',
+      'Its sign-in ran out and could not be renewed.',
+    ]);
   });
 
   it('keeps the pairing and tries again when the renewal gets no answer', async () => {
