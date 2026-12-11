@@ -17,6 +17,12 @@ import {
 } from './call-model.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
+import {
+  HostMemorySyncEvent,
+  HostMemoryUpEvent,
+  MemoriesChangedEvent,
+  MemoryChangesEvent,
+} from './memories.js';
 import { HostUpdateStuck } from './host-update-stuck.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { RecoveryLine } from './recovery-line.js';
@@ -415,10 +421,7 @@ export const ChatErrorCode = openEnum([
   // never read a model catalogue, so it has no last-used model to take. Said
   // out loud; NEVER silently defaulted to a hard-coded model id.
   'no_model_catalogue',
-  // spec/02 § Claude Code settings — a `host.claude_settings_set` wrote text
-  // that does not parse as JSON, or a `host.claude_memory_delete` named a
-  // memory entry that host does not have.
-  'claude_settings_invalid',
+  // spec/02 § Provider settings — the Claude Code settings text is not a JSON object.
   // RETIRED. A spawn used to be able to name the Claude account its chat ran
   // on, and this refused an id the host had no stored account for. A chat has
   // no account now — every turn resolves the host's stored keys in order and
@@ -2697,6 +2700,17 @@ export type HostUnauthenticatedEvent = z.infer<typeof HostUnauthenticatedEvent>;
  * a server is on for the voice unless named in `voiceOff`: only the turned-off
  * names are stored, so a tool the server adds later is simply on.
  */
+/** Is this text empty, or a JSON object? */
+export function isJsonObjectText(text: string): boolean {
+  if (text.trim() === '') return true;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}
+
 const McpServerBase = {
   name: z
     .string()
@@ -3260,6 +3274,25 @@ export const SharedSettings = z
     harnessSkills: z.union([z.array(z.string().min(1)), z.literal('all')]).nullable(),
     harnessMemoryEnabled: z.boolean(),
     /**
+     * The MCP servers every host adds to every chat, in order (Settings →
+     * Tools). A host that cannot start an entry says so in its report and the
+     * chat carries on without it.
+     */
+    harnessMcpServers: McpServerList,
+    /** Whether Patch's own tools server is wired into every chat. */
+    patchMcpEnabled: z.boolean(),
+    /** Patch's own tool groups switched off for the voice. */
+    voiceToolGroupsOff: z.array(ToolGroup),
+    /** Patch's own tool groups switched off for every chat's agent. */
+    agentToolGroupsOff: z.array(ToolGroup),
+    /**
+     * The text every host overlays onto its Claude Code `settings.json`
+     * (Settings → Provider settings): a JSON object, or '' for nothing. Each
+     * top-level key is written into the host's file; keys the host's file holds
+     * and this text does not are left alone.
+     */
+    claudeSettingsJson: z.string().refine(isJsonObjectText, 'must be a JSON object'),
+    /**
      * The user's edits of Patch tools' descriptions (spec/06 § Tool prompts),
      * keyed by tool name (`patch_spawn`). A tool absent here keeps the
      * description it is built with; the host hands this to the MCP child at
@@ -3513,6 +3546,11 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   smallJobModels: [...DEFAULT_SMALL_JOB_MODELS],
   harnessSkills: null,
   harnessMemoryEnabled: false,
+  harnessMcpServers: [],
+  patchMcpEnabled: true,
+  voiceToolGroupsOff: [],
+  agentToolGroupsOff: [],
+  claudeSettingsJson: '',
   accountStrategy: { claude: 'priority', codex: 'priority' },
   backgroundAccount: BACKGROUND_ACCOUNT_AUTO,
   jobAutonomyPrompt: DEFAULT_JOB_AUTONOMY_PROMPT,
@@ -4123,20 +4161,6 @@ export const SettingsSecretUpdateEvent = z
 export type SettingsSecretUpdateEvent = z.infer<typeof SettingsSecretUpdateEvent>;
 
 /**
- * Surface → host: replace that host's Claude Code `settings.json` with `text`
- * (spec/02 § Claude Code settings). Text that is not a JSON object is refused
- * with `claude_settings_invalid`, and the file is left as it was.
- */
-export const HostClaudeSettingsSetEvent = z
-  .object({
-    type: z.literal('host.claude_settings_set'),
-    hostId: z.string().min(1),
-    text: z.string(),
-  })
-  .strict();
-export type HostClaudeSettingsSetEvent = z.infer<typeof HostClaudeSettingsSetEvent>;
-
-/**
  * Host → server: a ChatGPT sign-in run on this host (`host.backend_add_account`)
  * completed. The login is the account's, not the host's, so it goes to the
  * server to be stored as a shared Codex account.
@@ -4395,19 +4419,6 @@ export const HostInfoEvent = z
      */
     harnessMemoryEnabled: z.boolean().optional(),
     /**
-     * LEGACY, for surfaces that predate `harnessMcpServers`: true iff that
-     * list holds both `playwright` and `chrome-devtools` and both are
-     * enabled. Stated unconditionally once supported; absent means the host
-     * predates it. New surfaces read `harnessMcpServers` instead.
-     */
-    harnessBrowserToolsEnabled: z.boolean().optional(),
-    /**
-     * The MCP servers this host adds to every chat, in order (Settings → MCP).
-     * Stated unconditionally once supported; absent means the host predates
-     * it, and the surface should say so rather than show an empty list.
-     */
-    harnessMcpServers: McpServerList.optional(),
-    /**
      * Entries in Claude's own config (`~/.claude.json`, `~/.claude/settings.json`)
      * this host cannot load as MCP servers, with why (Settings → MCP). Stated
      * unconditionally once supported; absent means the host predates it.
@@ -4416,21 +4427,11 @@ export const HostInfoEvent = z
       .array(z.object({ name: z.string().min(1), reason: z.string().min(1) }).strict())
       .optional(),
     /**
-     * Whether Patch's own tools server is wired into every chat on this host
-     * (Settings → MCP). Stated unconditionally once supported; absent means
-     * the host predates it.
-     */
-    patchMcpEnabled: z.boolean().optional(),
-    /**
      * Whether this host holds system sleep off while on AC power, between
      * turns as well as during them (Settings → Hosts). Absent means the host
      * predates it.
      */
     keepAwakeOnAc: z.boolean().optional(),
-    /** Patch's own tool groups switched off for the voice on this host. */
-    voiceToolGroupsOff: z.array(ToolGroup).optional(),
-    /** Patch's own tool groups switched off for every chat's agent on this host. */
-    agentToolGroupsOff: z.array(ToolGroup).optional(),
     /**
      * The tools each MCP server offered when the host last read it, by server
      * name. Stated unconditionally once supported; absent means the host predates it.
@@ -6917,21 +6918,8 @@ export const HostSettingsEvent = z
   .object({
     type: z.literal('host.settings'),
     ...hostIdField,
-    /**
-     * LEGACY, for surfaces that predate `harnessMcpServers`: set `enabled` on
-     * the two browser servers. Ignored when the same frame carries the list.
-     */
-    harnessBrowserToolsEnabled: z.boolean().optional(),
-    /** The MCP servers this host adds to every chat — host-specific commands and paths. */
-    harnessMcpServers: McpServerList.optional(),
-    /** Turn Patch's own tools server on or off for every chat on this host. */
-    patchMcpEnabled: z.boolean().optional(),
     /** Hold system sleep off while this host is on AC power (default on). */
     keepAwakeOnAc: z.boolean().optional(),
-    /** Patch's own tool groups switched off for the voice (replaces the list). */
-    voiceToolGroupsOff: z.array(ToolGroup).optional(),
-    /** Patch's own tool groups switched off for every chat's agent (replaces the list). */
-    agentToolGroupsOff: z.array(ToolGroup).optional(),
     /** Read every MCP server's tools again now. */
     refreshMcpTools: z.literal(true).optional(),
     /**
@@ -6943,6 +6931,25 @@ export const HostSettingsEvent = z
   })
   .strict();
 export type HostSettingsEvent = z.infer<typeof HostSettingsEvent>;
+
+/**
+ * Host → server, through the host outbox: what an earlier version of this host
+ * kept to itself and the account now shares (spec/01 § Settings, § Memories).
+ * The server adds what the account lacks and keeps what it has; a server
+ * entry with the same name and a different recipe wins, and this host's is
+ * kept beside it, off, named for the host.
+ */
+export const HostHandoffEvent = z
+  .object({
+    type: z.literal('host.handoff'),
+    ...hostIdField,
+    /** This host's MCP servers. */
+    harnessMcpServers: McpServerList.optional(),
+    /** The text of this host's `~/.claude/settings.json`. */
+    claudeSettingsJson: z.string().optional(),
+  })
+  .strict();
+export type HostHandoffEvent = z.infer<typeof HostHandoffEvent>;
 
 /** Surface → host: start (or resume) an optional component's download. */
 export const HostComponentInstallEvent = z
@@ -7083,103 +7090,6 @@ export const HostFolderRemoveEvent = z
   })
   .strict();
 export type HostFolderRemoveEvent = z.infer<typeof HostFolderRemoveEvent>;
-
-/**
- * One Claude Code memory entry on one host (spec/02 § Claude Code settings).
- * `project` is the encoded project-directory name under that host's
- * `~/.claude/projects/` (the same encoding Claude Code's own history uses —
- * opaque here, not decoded, so two projects can never collide into one
- * label). `name`/`description`/`type` come from the entry file's frontmatter;
- * a file with missing or unparsable frontmatter still appears, with the
- * unparsed fields blank, because the host still deleted-or-kept it either way
- * — a memory a person cannot see is not one they can decide about.
- */
-export const ClaudeMemoryEntry = z
-  .object({
-    project: z.string().min(1),
-    file: z.string().min(1),
-    name: z.string(),
-    description: z.string(),
-    memoryType: z.string(),
-    /**
-     * The project folder `project` encodes, resolved on the host's disk. The
-     * encoding turns both `/` and `-` into `-`, so it cannot be decoded by
-     * string alone. Absent when the folder no longer exists or the host
-     * predates this; a surface then shows `project` as it is.
-     */
-    projectDir: z.string().optional(),
-    /** The entry's text, frontmatter stripped. Absent: the host predates it. */
-    body: z.string().optional(),
-    /** The file's last modification, ms since epoch. Absent: the host predates it. */
-    updatedAt: z.number().optional(),
-  })
-  .strict();
-export type ClaudeMemoryEntry = z.infer<typeof ClaudeMemoryEntry>;
-
-const claudeSettingsFields = {
-  ...hostIdField,
-  /**
-   * Raw text of that host's `~/.claude/settings.json` — permissions, hooks,
-   * model, statusLine, env and anything else Claude Code itself reads from
-   * it. Carried as opaque text rather than a Patch-defined schema because
-   * Claude Code owns that shape and evolves it independently; Patch is a
-   * pass-through, not a second source of truth for it. Empty string when the
-   * host has no such file.
-   */
-  settingsJson: z.string(),
-  /** Every memory entry found under that host's `~/.claude/projects/*\/memory/`. */
-  memories: z.array(ClaudeMemoryEntry),
-};
-
-/**
- * Host → surfaces: that host's Claude Code settings.json + memory entries
- * (spec/02 § Claude Code settings). `claude_settings.list` is the full
- * snapshot sent on (re)connect; `claude_settings.updated` is the push sent
- * after a `host.claude_settings_set` / `host.claude_memory_delete` lands.
- * Both carry the COMPLETE state for one host, mirroring `folders.list` /
- * `folders.updated`.
- */
-export const ClaudeSettingsListEvent = z
-  .object({ type: z.literal('claude_settings.list'), ...claudeSettingsFields })
-  .strict();
-export type ClaudeSettingsListEvent = z.infer<typeof ClaudeSettingsListEvent>;
-
-export const ClaudeSettingsUpdatedEvent = z
-  .object({ type: z.literal('claude_settings.updated'), ...claudeSettingsFields })
-  .strict();
-export type ClaudeSettingsUpdatedEvent = z.infer<typeof ClaudeSettingsUpdatedEvent>;
-
-/**
- * Surface → host: delete one memory entry on that host — the "decide about
- * memories" control. Removes the file and its line in that project's
- * `MEMORY.md` index. A `project`/`file` pair the host does not have is
- * refused naming it, not silently ignored.
- */
-export const HostClaudeMemoryDeleteEvent = z
-  .object({
-    type: z.literal('host.claude_memory_delete'),
-    ...hostIdField,
-    project: z.string().min(1),
-    file: z.string().min(1),
-  })
-  .strict();
-export type HostClaudeMemoryDeleteEvent = z.infer<typeof HostClaudeMemoryDeleteEvent>;
-
-/**
- * Surface → host: replace one memory entry's text on that host, keeping its
- * frontmatter (name, description, type) as it was. A `project`/`file` pair the
- * host does not have is refused naming it, like the delete.
- */
-export const HostClaudeMemorySetEvent = z
-  .object({
-    type: z.literal('host.claude_memory_set'),
-    ...hostIdField,
-    project: z.string().min(1),
-    file: z.string().min(1),
-    body: z.string(),
-  })
-  .strict();
-export type HostClaudeMemorySetEvent = z.infer<typeof HostClaudeMemorySetEvent>;
 
 /**
  * Surface → host: read every stored account's usage from Anthropic now,
@@ -11740,9 +11650,6 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'host.update',
   'host.folder_add',
   'host.folder_remove',
-  'host.claude_memory_delete',
-  'host.claude_settings_set',
-  'host.claude_memory_set',
   'host.backend_add_account',
   'host.backend_usage_refresh',
   'host.voice_catalog_refresh',
@@ -11812,8 +11719,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   CallSurfaceGoneEvent,
   FoldersListEvent,
   FoldersUpdatedEvent,
-  ClaudeSettingsListEvent,
-  ClaudeSettingsUpdatedEvent,
   // Composer drafts (spec/14 § Composer — server-owned)
   ComposerDraftSetEvent,
   ComposerDraftClearEvent,
@@ -11840,6 +11745,11 @@ export const WireEvent = z.discriminatedUnion('type', [
   SigninRequestedEvent,
   SigninResolvedEvent,
   HostSettingsEvent,
+  HostHandoffEvent,
+  HostMemorySyncEvent,
+  HostMemoryUpEvent,
+  MemoryChangesEvent,
+  MemoriesChangedEvent,
   HostComponentInstallEvent,
   HostBackendInstallEvent,
   HostComponentRemoveEvent,
@@ -11850,7 +11760,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostUpdateFailedEvent,
   HostFolderAddEvent,
   HostFolderRemoveEvent,
-  HostClaudeMemoryDeleteEvent,
   SettingsSnapshotEvent,
   SettingsAppliedEvent,
   SettingsChangedEvent,
@@ -11864,8 +11773,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   CardsChangedEvent,
   SettingsSecretUpdateEvent,
   SettingsAccountSignedInEvent,
-  HostClaudeSettingsSetEvent,
-  HostClaudeMemorySetEvent,
   HostBackendAddAccountEvent,
   HostBackendUsageRefreshEvent,
   HostVoiceCatalogRefreshEvent,
@@ -12178,8 +12085,6 @@ export const EVENT_SCHEMAS = {
   'call.surface_gone': CallSurfaceGoneEvent,
   'folders.list': FoldersListEvent,
   'folders.updated': FoldersUpdatedEvent,
-  'claude_settings.list': ClaudeSettingsListEvent,
-  'claude_settings.updated': ClaudeSettingsUpdatedEvent,
   'composer_draft.set': ComposerDraftSetEvent,
   'composer_draft.clear': ComposerDraftClearEvent,
   'composer_draft.updated': ComposerDraftUpdatedEvent,
@@ -12204,6 +12109,11 @@ export const EVENT_SCHEMAS = {
   'signin.requested': SigninRequestedEvent,
   'signin.resolved': SigninResolvedEvent,
   'host.settings': HostSettingsEvent,
+  'host.handoff': HostHandoffEvent,
+  'host.memory_sync': HostMemorySyncEvent,
+  'host.memory_up': HostMemoryUpEvent,
+  'memory.changes': MemoryChangesEvent,
+  'memories.changed': MemoriesChangedEvent,
   'host.component_install': HostComponentInstallEvent,
   'host.backend_install': HostBackendInstallEvent,
   'host.component_remove': HostComponentRemoveEvent,
@@ -12214,7 +12124,6 @@ export const EVENT_SCHEMAS = {
   'host.update_failed': HostUpdateFailedEvent,
   'host.folder_add': HostFolderAddEvent,
   'host.folder_remove': HostFolderRemoveEvent,
-  'host.claude_memory_delete': HostClaudeMemoryDeleteEvent,
   'settings.snapshot': SettingsSnapshotEvent,
   'settings.applied': SettingsAppliedEvent,
   'settings.changed': SettingsChangedEvent,
@@ -12228,8 +12137,6 @@ export const EVENT_SCHEMAS = {
   'cards.changed': CardsChangedEvent,
   'settings.secret_update': SettingsSecretUpdateEvent,
   'settings.account_signed_in': SettingsAccountSignedInEvent,
-  'host.claude_settings_set': HostClaudeSettingsSetEvent,
-  'host.claude_memory_set': HostClaudeMemorySetEvent,
   'host.backend_add_account': HostBackendAddAccountEvent,
   'host.backend_usage_refresh': HostBackendUsageRefreshEvent,
   'host.voice_catalog_refresh': HostVoiceCatalogRefreshEvent,

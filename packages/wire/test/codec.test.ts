@@ -317,7 +317,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'host.settings': {
     type: 'host.settings',
     hostId: 'host-a',
-    harnessMcpServers: [],
+    refreshMcpTools: true,
   },
   'host.backend_install': {
     type: 'host.backend_install',
@@ -355,19 +355,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'host.stage': { type: 'host.stage', hostId: 'host-a', version: '0.1.5' },
   'host.folder_add': { type: 'host.folder_add', hostId: 'host-a', path: '/work/new' },
   'host.folder_remove': { type: 'host.folder_remove', hostId: 'host-a', path: '/work/old' },
-  'host.claude_memory_delete': {
-    type: 'host.claude_memory_delete',
-    hostId: 'host-a',
-    project: '/work/proj',
-    file: 'notes.md',
-  },
-  'host.claude_memory_set': {
-    type: 'host.claude_memory_set',
-    hostId: 'host-a',
-    project: '-work-proj',
-    file: 'notes.md',
-    body: 'Remember this.\n',
-  },
   'host.backend_add_account': {
     type: 'host.backend_add_account',
     hostId: 'host-a',
@@ -478,11 +465,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     requestId: 'signin-1',
     account: { id: 'c2', label: 'me@example.com', kind: 'chatgpt', authJson: '{"tokens":{}}' },
   },
-  'host.claude_settings_set': {
-    type: 'host.claude_settings_set',
-    hostId: 'host-a',
-    text: '{"model":"opus"}',
-  },
   'device.session': { type: 'device.session', deviceId: 'dev-1', name: 'kitchen', active: true },
   'voice.call': {
     type: 'voice.call',
@@ -542,18 +524,27 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     roots: ['/work/proj'],
     recent: [],
   },
-  'claude_settings.list': {
-    type: 'claude_settings.list',
+  'host.handoff': {
+    type: 'host.handoff',
     hostId: 'host-a',
-    settingsJson: '{"model":"opus"}',
-    memories: [],
+    harnessMcpServers: [],
+    claudeSettingsJson: '{"model":"opus"}',
   },
-  'claude_settings.updated': {
-    type: 'claude_settings.updated',
+  'host.memory_sync': { type: 'host.memory_sync', hostId: 'host-a', since: 0, scope: 'account' },
+  'host.memory_up': {
+    type: 'host.memory_up',
     hostId: 'host-a',
-    settingsJson: '',
-    memories: [],
+    project: 'proj',
+    put: [{ file: 'a.md', text: 'x' }],
+    del: ['m1'],
   },
+  'memory.changes': {
+    type: 'memory.changes',
+    seq: 3,
+    entries: [{ id: 'm1', scope: 'proj', file: 'a.md', text: 'x', rev: 1 }],
+    done: true,
+  },
+  'memories.changed': { type: 'memories.changed' },
   'new_chat_draft.set': {
     type: 'new_chat_draft.set',
     draft: { id: 'draft-1', folder: '/p', text: 'hi' },

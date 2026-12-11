@@ -245,6 +245,8 @@ export function isOutboxEvent(event: { type: string }): boolean {
  */
 export const HOST_OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'host.delegate_entry',
+  // What an earlier host kept to itself, handed to the account once.
+  'host.handoff',
   // What a run on a Bedrock account cost: lost, the cap would let turns past it.
   'host.account_spend',
 ]);

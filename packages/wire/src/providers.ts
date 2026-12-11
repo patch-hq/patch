@@ -123,7 +123,7 @@ export interface ProviderDescriptor {
   readonly ownConfigFormat?: 'json' | 'toml';
   /**
    * Hosts report the provider's own configuration file (Claude Code's
-   * `settings.json`, in `claude_settings.updated`), so Settings can show a value
+   * `settings.json`, the account's shared text), so Settings can show a value
    * set there when Patch has none chosen. False for a provider whose own
    * configuration no host reports.
    */
