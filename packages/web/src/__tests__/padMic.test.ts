@@ -4,11 +4,11 @@ import { activePadMic, registerPadMic, type PadMic } from '../lib/padMic.js';
 const mic = (focus: boolean): PadMic => ({ hasFocus: () => focus, toggle: async () => 'started' });
 
 describe('padMic', () => {
-  it('picks the focused Pad, else the only open one, else none', () => {
+  it('picks only the Pad holding focus; an open but unfocused Pad never takes the chord', () => {
     expect(activePadMic()).toBeNull();
     const a = mic(false);
     const offA = registerPadMic('a', a);
-    expect(activePadMic()).toBe(a);
+    expect(activePadMic()).toBeNull();
     const b = mic(true);
     const offB = registerPadMic('b', b);
     expect(activePadMic()).toBe(b);
