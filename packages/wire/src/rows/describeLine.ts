@@ -142,6 +142,12 @@ function describeGoal(line: SystemLineOf<'goal'>): LineView {
   }
 }
 
+/** A stored line of a type this build does not know draws as a plain note rather than breaking the chat. */
+function unknownLine(line: never): LineView {
+  const { type } = line as { type: string };
+  return { icon: 'note', label: type, tone: 'neutral' };
+}
+
 export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
   switch (line.type) {
     case 'compaction':
@@ -233,5 +239,7 @@ export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
       return withBody({ icon: 'note', label: line.label, tone: 'neutral' }, line.text);
     case 'notice':
       return { icon: 'info', label: line.text, tone: 'neutral' };
+    default:
+      return unknownLine(line);
   }
 }

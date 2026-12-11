@@ -17,6 +17,21 @@ const CASES: [name: string, event: ChatMessageEvent, line: SystemLine | null][] 
     system('x', { line: { type: 'session_gone' }, error: true }),
     { type: 'session_gone' },
   ],
+  [
+    'a stored goal_outcome line becomes the goal line',
+    system('x', {
+      line: { type: 'goal_outcome', outcome: 'impossible', reason: ' no access ' },
+    } as unknown as Partial<ChatMessageEvent>),
+    {
+      type: 'goal',
+      kind: 'impossible',
+      index: 0,
+      title: '',
+      done: 0,
+      total: 0,
+      reason: 'no access',
+    },
+  ],
   ['a person’s message', msg({ role: 'user', content: 'hi' }), null],
   ['an agent reply', msg({ role: 'assistant', content: 'hi' }), null],
   [
