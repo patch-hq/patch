@@ -67,6 +67,7 @@ vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { CONFIRM_TIMEOUT_MS, SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
+import { useModelSwitchStore } from '../src/stores/modelSwitchStore';
 import { Composer } from '../src/components/Composer';
 import { toastText } from './helpers/errorTitle';
 
@@ -446,6 +447,7 @@ describe('Composer model pill', () => {
       chatId: 'c1',
       model: 'claude-sonnet-5',
     });
+    expect(useModelSwitchStore.getState().marks['c1']?.to).toBe('claude-sonnet-5');
     // Pending until the host confirms: the pill reads the pick, dimmed.
     const pill = findHost(r.root, byTestId('composer-model-pill'));
     expect(textOf(pill)).toContain('Sonnet 5');

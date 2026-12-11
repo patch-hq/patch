@@ -7,6 +7,8 @@ import { FlatList, View } from 'react-native';
 import { SnoozeDivider } from '../SnoozeDivider';
 import { SystemLines } from './timeline/SystemLine';
 import { AttemptPager } from './timeline/AttemptPager';
+import { ModelSwitchRule } from './timeline/ModelSwitchRule';
+import { useModelSwitchStore } from '../../stores/modelSwitchStore';
 import { RateLimitCard } from './timeline/RateLimitCard';
 import { TimelineItem } from './timeline/TimelineItem';
 import { TrackSwitcher } from './timeline/TrackSwitcher';
@@ -76,6 +78,7 @@ export function Transcript({
   } = scroll;
   // Continue sits on the newest end only, and not while a turn is running (as on web).
   const lastEndId = row?.chatStatus?.lastEnd?.turnId;
+  const switching = useModelSwitchStore((s) => s.marks[chatId] !== undefined);
   const handoffOpen = useBrowserHandoffStore((s) => s.handoffs[chatId] !== undefined);
   const onContinue = React.useCallback(() => {
     sendMessage(chatId, CONTINUE_TEXT, []);
@@ -168,11 +171,13 @@ export function Transcript({
           queuedEntries.length > 0 ||
           row?.continuedIn !== undefined ||
           row?.chatStatus?.limit ||
+          switching ||
           row?.waitingForWakeSince != null ? (
             <View>
               <ContinuationDivider chatId={chatId} edge="end" />
               <HandoffSignInCard chatId={chatId} />
               {row ? <RateLimitCard row={row} /> : null}
+              <ModelSwitchRule chatId={chatId} />
               {row ? <WakeHoldBubble row={row} /> : null}
               {working ? <WorkingIndicator /> : null}
               {queuedEntries.map((entry, i) => (

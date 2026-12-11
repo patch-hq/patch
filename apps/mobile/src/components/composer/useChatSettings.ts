@@ -19,6 +19,8 @@ import {
 } from '../../lib/permissionModes';
 import { usePendingConfirm } from '../../lib/usePendingConfirm';
 import type { ChatRow } from '../../stores/types';
+import { useChatStore } from '../../stores/chatStore';
+import { useModelSwitchStore } from '../../stores/modelSwitchStore';
 import { useUiStore } from '../../stores/uiStore';
 
 export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -68,7 +70,10 @@ export function useChatSettings({
   const pendingModel = usePendingConfirm<string | null>({
     settled: (value) => chatModel === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
-    onFail: () => useUiStore.getState().pushError(errorCopy.title('modelNotSwitched')),
+    onFail: () => {
+      useModelSwitchStore.getState().clear(chatId);
+      useUiStore.getState().pushError(errorCopy.title('modelNotSwitched'));
+    },
   });
 
   /** A chat keeps one provider: another provider's model starts a linked chat (spec/04 § Provider switches). */
@@ -95,6 +100,10 @@ export function useChatSettings({
       return;
     }
     pendingModel.request(modelId);
+    const userCount = (useChatStore.getState().timelines[chatId] ?? []).filter(
+      (e) => e.kind === 'message' && e.role === 'user',
+    ).length;
+    useModelSwitchStore.getState().choose(chatId, chatModel, modelId, userCount);
     getWs().send({ type: 'chat.model_request', chatId, model: modelId });
   };
 
