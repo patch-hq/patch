@@ -146,7 +146,12 @@ describe('moving the server', () => {
       expect(world.fresh.current).toBeNull();
       expect(existsSync(join(world.old.config.dataDir, 'server-move.json'))).toBe(false);
       expect(await chatsHash(world.old.config.dataDir)).toBe(before);
-      expect(existsSync(join(world.root, 'new', 'data.partial'))).toBe(false);
+      // The target drops the copy after the in-flight chunks land, not at the moment of cancelling.
+      await until(
+        () => !existsSync(join(world.root, 'new', 'data.partial')),
+        30_000,
+        'copy discarded',
+      );
     }, 120_000);
 
     it('fails, and unfreezes the old server, when the target cannot install', async () => {
@@ -192,7 +197,8 @@ describe('moving the server', () => {
     it('the old server killed while frozen comes back frozen and the copy carries on', async () => {
       world = await makeWorld();
       const hold = gate();
-      const before = await rootHash(world.old.config.dataDir);
+      // A restarted server writes its own registry and logs, so only the seeded chats are compared.
+      const before = await chatsHash(world.old.config.dataDir);
       await world.addHost({
         id: 'target',
         mover: true,
@@ -210,7 +216,7 @@ describe('moving the server', () => {
         60_000,
         'done',
       );
-      expect(await rootHash(world.fresh.config.dataDir)).toBe(before);
+      expect(await chatsHash(world.fresh.config.dataDir)).toBe(before);
     }, 150_000);
 
     it('the target dying after the hand-over and before the start finishes the start when it comes back', async () => {
