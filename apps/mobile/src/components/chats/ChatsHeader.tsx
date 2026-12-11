@@ -9,12 +9,13 @@ import { useRouter, type Href } from 'expo-router';
 import { Bell, MoreHorizontal, Search, X } from 'lucide-react-native';
 import { CHATS_SEARCH_PLACEHOLDER } from '../../lib/labels';
 import { connectionDotColor, hostsDown, hostsDownSummary } from '../../lib/connection';
-import { fonts, space, typography, useTheme } from '../../lib/theme';
+import { fonts, space, TAP_TARGET, typography, useTheme } from '../../lib/theme';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { useNotificationsStore } from '../../stores/notificationsStore';
 import { showNotificationsDrawer } from '../NotificationsDrawer';
 
-export const HEADER_HEIGHT = 44;
+export const HEADER_HEIGHT = TAP_TARGET;
+const ICON = 20;
 
 export function ChatsHeader({
   searching,
@@ -42,14 +43,12 @@ export function ChatsHeader({
   const unread = useNotificationsStore((s) => s.unread);
   const hostDown = conn === 'connected' && hostsDown(hosts).length > 0;
   const dotColor = connectionDotColor(conn, colors, hostDown);
+  // Side by side, never overlapping: each button is its own TAP_TARGET square.
   const iconButton = {
-    width: HEADER_HEIGHT,
-    height: HEADER_HEIGHT,
+    width: TAP_TARGET,
+    height: TAP_TARGET,
     alignItems: 'center',
     justifyContent: 'center',
-    // Pull the touch target's padding out past the row's edge, so the glyph
-    // itself lines up with the rows' right-hand content.
-    marginRight: -space.md,
   } as const;
   return (
     <View
@@ -58,7 +57,9 @@ export function ChatsHeader({
         height: HEADER_HEIGHT,
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: space.lg,
+        paddingLeft: space.lg,
+        // The last button's glyph, not its tap area, lines up with the rows' right-hand content.
+        paddingRight: space.lg - (TAP_TARGET - ICON) / 2,
       }}
     >
       {searching ? (
@@ -88,7 +89,7 @@ export function ChatsHeader({
             accessibilityLabel="Close search"
             style={iconButton}
           >
-            <X size={20} color={colors.ink2} />
+            <X size={ICON} color={colors.ink2} />
           </Pressable>
         </>
       ) : (
@@ -104,16 +105,19 @@ export function ChatsHeader({
               }
               testID={hostDown ? 'connection-dot-host-down' : `connection-dot-${conn}`}
               onPress={() => router.push('/settings/hosts' as Href)}
-              hitSlop={12}
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: dotColor,
-                marginLeft: space.xs,
-                marginBottom: space.md,
-              }}
-            />
+              style={{ width: TAP_TARGET, height: TAP_TARGET, justifyContent: 'center' }}
+            >
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: dotColor,
+                  marginLeft: space.xs,
+                  marginBottom: space.md,
+                }}
+              />
+            </Pressable>
           )}
           <View style={{ flex: 1 }} />
           <Pressable
@@ -124,7 +128,7 @@ export function ChatsHeader({
             accessibilityState={{ expanded: menuOpen }}
             style={iconButton}
           >
-            <MoreHorizontal size={20} color={menuOpen ? colors.leafSoft : colors.ink2} />
+            <MoreHorizontal size={ICON} color={menuOpen ? colors.leafSoft : colors.ink2} />
           </Pressable>
           <Pressable
             onPress={showNotificationsDrawer}
@@ -132,7 +136,7 @@ export function ChatsHeader({
             accessibilityLabel={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
             style={iconButton}
           >
-            <Bell size={20} color={unread > 0 ? colors.ink : colors.ink2} />
+            <Bell size={ICON} color={unread > 0 ? colors.ink : colors.ink2} />
           </Pressable>
           <Pressable
             onPress={onOpenSearch}
@@ -140,7 +144,7 @@ export function ChatsHeader({
             accessibilityLabel="Search chats"
             style={iconButton}
           >
-            <Search size={20} color={colors.ink2} />
+            <Search size={ICON} color={colors.ink2} />
           </Pressable>
         </>
       )}

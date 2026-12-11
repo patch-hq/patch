@@ -160,6 +160,9 @@ export const radii = {
   pill: 999,
 } as const;
 
+/** The smallest tap area any control gets, in dp (Android's minimum touch target), at every font scale. */
+export const TAP_TARGET = 48;
+
 // One 8px-based spacing scale (spec/15 § spacing): 4 · 8 · 12 · 16 · 24 · 32 ·
 // 48. Every screen uses a scale step — no one-off pixel insets — so the app
 // reads as one system.

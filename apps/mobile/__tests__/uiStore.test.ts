@@ -11,6 +11,7 @@ beforeEach(() => {
   __clearAllMmkv();
   useUiStore.setState({
     errors: [],
+    conditions: [],
     diagnosticsOpen: false,
     diagnosticsBlockingClosed: false,
     attentionOnly: false,
@@ -20,6 +21,21 @@ beforeEach(() => {
 });
 
 describe('uiStore', () => {
+  it('a condition error is raised once while it lasts and taken down when it ends', () => {
+    const s = useUiStore.getState;
+    s().pushError(testTitle('Server out of date'), { condition: 'c' });
+    s().pushError(testTitle('Something else'));
+    s().dismissError(s().errors[0]!.id);
+    // Still the same condition: dismissed stays dismissed.
+    s().pushError(testTitle('Server out of date'), { condition: 'c' });
+    expect(s().errors.map((e) => e.message)).toEqual(['Something else']);
+    s().endCondition('c');
+    s().pushError(testTitle('Server out of date'), { condition: 'c' });
+    expect(s().errors.map((e) => e.message)).toEqual(['Something else', 'Server out of date']);
+    s().endCondition('c');
+    expect(s().errors.map((e) => e.message)).toEqual(['Something else']);
+  });
+
   it('setGrouping persists the standing choice and updates state', async () => {
     useUiStore.getState().setGrouping('status');
     expect(useUiStore.getState().grouping).toBe('status');

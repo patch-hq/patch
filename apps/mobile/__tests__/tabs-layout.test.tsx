@@ -40,6 +40,23 @@ describe('TabLayout — screen options', () => {
     expect(jobs.props.listeners).toBeUndefined();
   });
 
+  // A long label (Settings at 1.3x font scale) shrinks to fit its cell instead of being cut short.
+  it('every tab label is one line that shrinks to fit rather than truncating', () => {
+    const r = renderRN(<TabLayout />);
+    const tabs = findHost(r.root, byType('Tabs'));
+    const label = tabs.props.screenOptions.tabBarLabel({
+      focused: false,
+      color: '#111',
+      position: 'below-icon',
+      children: 'Settings',
+    });
+    expect(label.props).toMatchObject({
+      numberOfLines: 1,
+      adjustsFontSizeToFit: true,
+      children: 'Settings',
+    });
+  });
+
   it('the chats tab icon renders a MessageCircle glyph', () => {
     const r = renderRN(<TabLayout />);
     const screens = findAllHost(r.root, byType('Tabs.Screen'));
