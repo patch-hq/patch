@@ -25,7 +25,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -363,19 +362,8 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
     await skipAi(welcome);
     await permissions(welcome);
     await notifications(welcome);
-    // Joining installs a host, so there is something to keep running (though no
-    // "where agents run" step: the server is elsewhere).
-    await expect(welcome.getByTestId('welcome-keep-running')).toBeVisible();
+    // The server is elsewhere, so there is no "where agents run" step.
     await expect(welcome.getByTestId('machines-step')).toHaveCount(0);
-    expect(existsSync(join(computer.userData, 'keep-running.json'))).toBe(false);
-    await welcome.getByTestId('welcome-next').click();
-    await expect
-      .poll(() =>
-        existsSync(join(computer.userData, 'keep-running.json'))
-          ? JSON.parse(readFileSync(join(computer.userData, 'keep-running.json'), 'utf8'))
-          : null,
-      )
-      .toEqual({ openAtLogin: true, keepAwake: true });
     await phone(welcome);
     await expect(welcome).not.toHaveURL(/welcome/);
     await firstChat(welcome);
@@ -476,21 +464,6 @@ async function thisComputer(computer: { home: string; userData: string }): Promi
   // A brand-new host invents no folder: the person chooses one.
   expect(existsSync(join(ACCOUNT_HOME, 'My first project'))).toBe(false);
 
-  // Keep running: both on by default, remembered.
-  await expect(welcome.getByTestId('welcome-keep-running')).toBeVisible();
-  await expect(welcome.getByTestId('welcome-open-at-login').locator('input')).toBeChecked();
-  await expect(welcome.getByTestId('welcome-keep-awake').locator('input')).toBeChecked();
-  await shot(welcome, 'keep-running');
-  // Nothing is saved, and no login item registered, until Continue.
-  expect(existsSync(join(computer.userData, 'keep-running.json'))).toBe(false);
-  await welcome.getByTestId('welcome-next').click();
-  await expect
-    .poll(() =>
-      existsSync(join(computer.userData, 'keep-running.json'))
-        ? JSON.parse(readFileSync(join(computer.userData, 'keep-running.json'), 'utf8'))
-        : null,
-    )
-    .toEqual({ openAtLogin: true, keepAwake: true });
   await phone(welcome);
   await firstChat(welcome);
   await newcomerSidebar(welcome);

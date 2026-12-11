@@ -205,7 +205,7 @@ export function hostProcess(opts: {
   };
   const bringUp = async (kill: boolean): Promise<void> => {
     requirePlist();
-    // An older turn-off disabled the label; starting turns it back on.
+    // Clears a disable left by an earlier turn-off.
     await lc(['enable', target]);
     if (!(await loaded())) {
       // RunAtLoad starts it as it is bootstrapped.
