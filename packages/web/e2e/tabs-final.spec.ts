@@ -5,7 +5,7 @@ import { groups, openInNewTab, splitRight } from './support/layout';
 // default width, and the Pads page lines up.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_bus';
-const SHOTS = '/tmp/tabs-i';
+const SHOTS = '/tmp/tabs-j';
 
 async function fiveGroups(page: Page): Promise<void> {
   await page.goto(HARNESS);
@@ -26,6 +26,13 @@ async function expectFocusedGroupInView(page: Page): Promise<void> {
   expect(focused.x + focused.width).toBeLessThanOrEqual(strip.x + strip.width + 1);
 }
 
+async function expectEveryGroupRendered(page: Page): Promise<void> {
+  for (const group of await groups(page).all()) {
+    await expect(group.getByTestId('chat-head')).toBeVisible();
+    await expect(group.getByTestId('composer')).toBeVisible();
+  }
+}
+
 const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
 
 test('1200px: Back and Forward stay in view as the groups scroll, and a focused group is fully visible', async ({
@@ -37,6 +44,7 @@ test('1200px: Back and Forward stay in view as the groups scroll, and a focused 
   const strip = page.locator('.pane-split-row').first();
   expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   await expectFocusedGroupInView(page);
+  await expectEveryGroupRendered(page);
 
   await strip.evaluate((el) => (el.scrollLeft = el.scrollWidth));
   for (const id of ['nav-back', 'nav-forward']) {

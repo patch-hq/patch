@@ -671,6 +671,7 @@ body {
 .pane-split-row {
   flex-direction: row;
   overflow-x: auto;
+  scroll-padding-left: var(--nav-slot);
 }
 .pane-split-column {
   flex-direction: column;
@@ -765,18 +766,21 @@ body {
   position: relative;
   --row-start: 10px;
   --nav-width: 59px;
+  --nav-slot: calc(var(--row-start) + var(--nav-width));
 }
 /* Back / Forward stay put while a row of groups scrolls: they sit over the start of the
    first group's tab row, which leaves room for them. */
 .nav-fixed {
   position: absolute;
   top: 0;
-  left: var(--row-start);
+  left: 0;
   z-index: 6;
   display: flex;
   align-items: flex-end;
+  box-sizing: border-box;
+  width: var(--nav-slot);
   height: 56px;
-  padding-right: 6px;
+  padding-left: var(--row-start);
   background: var(--bg-soft);
 }
 .nav-fixed {
@@ -787,7 +791,7 @@ body {
   pointer-events: auto;
 }
 .tab-row-origin {
-  padding-left: calc(var(--row-start) + var(--nav-width));
+  padding-left: var(--nav-slot);
 }
 .pane-tab {
   position: relative;
