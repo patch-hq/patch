@@ -31,25 +31,25 @@ function row(chatId: string, name: string, over: Row = {}): Row {
 
 async function seed(page: Page, rows: Row[]): Promise<void> {
   await page.goto(HARNESS);
-  await page.evaluate((r) => {
-    const w = window as unknown as {
-      __store: {
-        getState(): { hydrate(rows: unknown[]): void; chats: Record<string, { name?: string }> };
-        subscribe(fn: () => void): void;
+  // The page navigates once more shortly after it loads (main's trace: two main-frame
+  // navigations to the same URL), which puts the harness's own chats back and drops
+  // what is seeded here. Seed, hold for a moment, and seed again if the mark is gone.
+  for (let attempt = 1; ; attempt++) {
+    await page.evaluate((r) => {
+      const w = window as unknown as {
+        __store: { getState(): { hydrate(rows: unknown[]): void } };
+        __seeded?: boolean;
       };
-      __nameLog?: string[];
-    };
-    // Diagnostic: when chat_md's name changes after this seed, record who set it.
-    const log: string[] = (w.__nameLog = []);
-    let last = '';
-    w.__store.subscribe(() => {
-      const n = w.__store.getState().chats['chat_md']?.name ?? '';
-      if (n === last) return;
-      last = n;
-      log.push(`${n} <- ${(new Error().stack ?? '').split('\n').slice(2, 7).join(' | ')}`);
-    });
-    w.__store.getState().hydrate(r);
-  }, rows);
+      w.__store.getState().hydrate(r);
+      w.__seeded = true;
+    }, rows);
+    await page.waitForTimeout(1500);
+    const kept = await page.evaluate(
+      () => (window as unknown as { __seeded?: boolean }).__seeded === true,
+    );
+    if (kept) break;
+    if (attempt === 4) throw new Error('the page kept navigating away from the seeded chats');
+  }
   // The open chat's tab shows the seeded name once the store has taken the rows; the
   // sheet reads the same store, so opening it before this can show the harness's own name.
   const open = rows.find((r) => r['chatId'] === 'chat_md');
