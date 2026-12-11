@@ -109,6 +109,7 @@ describe('the host rename commits from the field', () => {
     reportHost('host-a', { hostName: 'laptop' });
     usePresenceStore.getState().setHostOnline('host-a', true);
     renderPage();
+    fireEvent.click(screen.getByTestId('host-host-a-toggle'));
   });
 
   const field = (): HTMLInputElement =>

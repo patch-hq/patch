@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -30,13 +31,15 @@ async function setup(experimental: boolean) {
     now: () => 1_700_000_000_000,
   });
   const chatId = await daemon.spawner.spawn({ folder });
-  const app = await buildControl({
-    localKey: LOCAL_KEY,
-    daemon,
-    jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
-    emitWire: (e) => upstream.push(e),
-    experimentalPhoneControl: () => experimental,
-  });
+  const app = await buildControl(
+    testControlDeps({
+      localKey: LOCAL_KEY,
+      daemon,
+      jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }),
+      emitWire: (e) => upstream.push(e),
+      experimentalPhoneControl: () => experimental,
+    }),
+  );
   return { app, chatId, upstream };
 }
 

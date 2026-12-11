@@ -237,59 +237,6 @@
 .welcome-footer > .welcome-secondary + .welcome-primary {
   margin-left: 0;
 }
-/* Switch rows (Keep Patch running). */
-.welcome-switches {
-  display: grid;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-}
-.welcome-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 16px;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.welcome-switch + .welcome-switch {
-  border-top: 1px solid var(--line);
-}
-.welcome-switch input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.welcome-switch-track {
-  width: 38px;
-  height: 22px;
-  border-radius: 11px;
-  background: var(--line);
-  position: relative;
-  flex: none;
-}
-.welcome-switch-track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--white);
-  box-shadow: var(--shadow-sm);
-}
-.welcome-switch input:checked + .welcome-switch-track {
-  background: var(--accent);
-}
-.welcome-switch input:checked + .welcome-switch-track::after {
-  left: 18px;
-}
-.welcome-switch input:focus-visible + .welcome-switch-track {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 /* A step that is already done (notifications). */
 .welcome-status {
   display: flex;

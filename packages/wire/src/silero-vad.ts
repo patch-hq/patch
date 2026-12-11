@@ -69,6 +69,41 @@ export function createSileroStepper(run: SileroRun): SileroStepper {
   };
 }
 
+/**
+ * Many independent streams (a call, dictation, each lane of a meeting) on one
+ * model. Each stream has its own context and recurrent state, so one stream's
+ * windows never disturb another's; the model itself runs one window at a time.
+ */
+export interface SileroStreams {
+  probability(stream: number, window: Int16Array): Promise<number>;
+  reset(stream: number): void;
+  close(stream: number): void;
+}
+
+export function createSileroStreams(run: SileroRun): SileroStreams {
+  const steppers = new Map<number, SileroStepper>();
+  let tail: Promise<unknown> = Promise.resolve();
+  // One model run at a time: the runtime does not take two on one session.
+  const serial: SileroRun = (input, state) => {
+    const r = tail.then(() => run(input, state));
+    tail = r.catch(() => undefined);
+    return r;
+  };
+  const of = (stream: number): SileroStepper => {
+    let s = steppers.get(stream);
+    if (!s) {
+      s = createSileroStepper(serial);
+      steppers.set(stream, s);
+    }
+    return s;
+  };
+  return {
+    probability: (stream, window) => of(stream).probability(window),
+    reset: (stream) => of(stream).reset(),
+    close: (stream) => void steppers.delete(stream),
+  };
+}
+
 /** What Settings → Voice calls → Direct calls offers. */
 export const MIN_SPEECH_MS_CHOICES = ['100', '200', '400', '600'] as const;
 export const INTERRUPT_MIN_SPEECH_MS_CHOICES = ['200', '400', '600', '1000'] as const;

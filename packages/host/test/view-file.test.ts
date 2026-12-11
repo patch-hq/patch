@@ -20,7 +20,8 @@ import { dirname, join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import {
@@ -77,19 +78,21 @@ async function setup(opts: { publishFails?: boolean; noPublisher?: boolean } = {
   const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
   await new Promise((r) => setTimeout(r, 20));
   const published: PublishCall[] = [];
-  const app = await buildControl({
-    localKey: LOCAL_KEY,
-    daemon,
-    ...(opts.noPublisher
-      ? {}
-      : {
-          publishArtifact: async (req: PublishCall) => {
-            published.push(req);
-            if (opts.publishFails) throw new Error('host link offline');
-            return { url: `/api/chats/${req.chatId}/artifact/${req.artifactId}` };
-          },
-        }),
-  });
+  const app = await buildControl(
+    testControlDeps({
+      localKey: LOCAL_KEY,
+      daemon,
+      ...(opts.noPublisher
+        ? {}
+        : {
+            publishArtifact: async (req: PublishCall) => {
+              published.push(req);
+              if (opts.publishFails) throw new Error('host link offline');
+              return { url: `/api/chats/${req.chatId}/artifact/${req.artifactId}` };
+            },
+          }),
+    }),
+  );
   return { app, daemon, chatId, folder, events, published };
 }
 
@@ -643,22 +646,6 @@ describe('POST /internal/view_file (view_file)', () => {
       expect(res.statusCode).toBe(502);
       expect((res.json() as { error: string }).error).toBe('view_file_publish_failed');
       expect(events.find((e) => e.type === 'chat.artifact')).toBeUndefined();
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('503s when the host has no artifact publisher wired', async () => {
-    const { app, chatId, folder } = await setup({ noPublisher: true });
-    try {
-      writeFileSync(join(folder, 'x.png'), PNG_1X1);
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'x.png' },
-      });
-      expect(res.statusCode).toBe(503);
     } finally {
       await app.close();
     }

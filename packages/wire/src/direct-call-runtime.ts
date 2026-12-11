@@ -82,6 +82,8 @@ export interface DirectVad {
   probability(window: Int16Array): Promise<number>;
   /** Forget the stream so far. */
   reset(): void;
+  /** This stream is finished; its state is released. */
+  close?(): void;
 }
 
 export interface DirectCallEngines {

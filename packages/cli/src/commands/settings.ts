@@ -828,23 +828,6 @@ export function registerSettingsCommands(program: Command): void {
       });
     });
 
-  accounts
-    .command('adopt <backend>')
-    .description("Store a host's own login as a shared account")
-    .option('--host <h>', 'host name or hostId prefix (default: the only host online)')
-    .option('--json', 'JSON output')
-    .action(async (backend: string, opts: CommonOpts & { host?: string }) => {
-      await run(opts, async () => {
-        const hostId = await onlineHost(opts);
-        const id = backendOf(backend);
-        const state = await server(opts).post<SharedState>(`/api/accounts/${id}/adopt`, {
-          hostId,
-        });
-        if (opts.json) emitJson(state);
-        else printAccounts(viewOf(state), id);
-      });
-    });
-
   // ACP agents' accounts (spec/10 § Signing in): an API key per account, held
   // by the server and sent to every host.
   const acp = accounts
@@ -986,19 +969,4 @@ export function registerSettingsCommands(program: Command): void {
         else emitText(`${keyId}: revoked`);
       });
     });
-}
-
-/** `--host`, or the only host that is online when none is named. */
-async function onlineHost(opts: CommonOpts & { host?: string }): Promise<string> {
-  if (opts.host !== undefined) return resolveHost(opts);
-  const { hosts } = await server(opts).get<{
-    hosts: Array<{ hostId: string; online: boolean }>;
-  }>('/api/hosts');
-  const online = hosts.filter((h) => h.online);
-  if (online.length !== 1) {
-    throw new Error(
-      `${online.length === 0 ? 'no host is online' : 'more than one host is online'} — name one with --host`,
-    );
-  }
-  return (online[0] as { hostId: string }).hostId;
 }

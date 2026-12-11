@@ -12,8 +12,7 @@
 // what separates it from the agent process itself, whose parent is the host or
 // the durable runner.
 //
-// Reads `/proc`, so Linux only: where there is none nothing is scanned, and the
-// host says so once in its own description (`strayProcesses: 'unsupported'`).
+// Reads `/proc`, so Linux only: where there is none nothing is scanned.
 
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';

@@ -46,7 +46,7 @@ class FakeSocket extends EventEmitter {
 
 const authOk = (extra: Record<string, unknown> = {}) => ({
   type: 'auth.ok',
-  protocol: 7,
+  protocol: WIRE_PROTOCOL_VERSION,
   accountId: 'a',
   surfaceId: 'h1',
   hosts: [],

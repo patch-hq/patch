@@ -210,8 +210,6 @@ export interface ServerLink {
   send(event: WireEvent): void;
   /** Whether the link is currently authed/online. */
   isOnline(): boolean;
-  /** The most recent drop of an authenticated link and its cause, if any. */
-  lastDrop(): LinkDrop | undefined;
   /** Stop reconnecting and close any open socket. */
   close(): Promise<void>;
   /**
@@ -312,7 +310,6 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
   let inboxChain: Promise<void> = Promise.resolve();
   // Down since the host started until the first auth.ok, then since each loss.
   let offlineSince: number | null = Date.now();
-  let lastDrop: LinkDrop | undefined;
   let stopped = false;
   let attempt = 0;
   // Until when redials stay fast after the server's going-away notice (0 = none).
@@ -616,7 +613,6 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       if (ws === socket) stopHeartbeat();
       if (ws === socket) ws = undefined;
       const drop = classifyDrop(code);
-      if (wasOnline) lastDrop = drop;
       log.warn(
         { code, reason: reason.toString('utf8'), cause: drop.cause },
         `server-link: socket closed: ${describeDrop(drop)}`,
@@ -692,8 +688,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       online = false;
       if (wasOnline) offlineSince = Date.now();
       if (wasOnline) {
-        lastDrop = { at: Date.now(), cause: 'unexplained', code: 1000 };
-        opts.onDisconnected?.(lastDrop);
+        opts.onDisconnected?.({ at: Date.now(), cause: 'unexplained', code: 1000 });
       }
       socket.close();
       return true;
@@ -725,7 +720,6 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       }
       return buffer.size();
     },
-    lastDrop: () => lastDrop,
     async close(): Promise<void> {
       stopped = true;
       if (reconnectTimer) {

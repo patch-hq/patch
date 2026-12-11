@@ -9,7 +9,7 @@ import pino from 'pino';
 import WS, { WebSocketServer, type WebSocket } from 'ws';
 import { EventEmitter } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { MIN_SERVER_PROTOCOL, type WireEvent } from '@patch/wire';
+import { MIN_SERVER_PROTOCOL, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import {
   createServerLink,
   BACKOFF_SCHEDULE_MS,
@@ -246,10 +246,9 @@ describe('serverLink', () => {
     );
     link.start();
     await waitFor(() => link.isOnline());
-    expect(link.lastDrop()).toBeUndefined();
     server.dropClient();
     await waitFor(() => drops.length === 1);
-    expect(link.lastDrop()?.cause).toBe('unexplained');
+    expect(drops[0]?.cause).toBe('unexplained');
   });
 
   it('the default first reconnect backoff step is short (spec/12 ≤1s)', () => {
@@ -657,7 +656,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -710,7 +709,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -751,7 +750,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             hosts: [],
             accountId: 'a',
             surfaceId: 'daemon-1',
@@ -772,7 +771,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 7,
+        protocol: WIRE_PROTOCOL_VERSION,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -790,7 +789,7 @@ describe('serverLink', () => {
       socket.emit('open');
       const json = JSON.stringify({
         type: 'auth.ok',
-        protocol: 7,
+        protocol: WIRE_PROTOCOL_VERSION,
         hosts: [],
         accountId: 'acct-1',
         surfaceId: 'daemon-1',
@@ -825,7 +824,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -871,7 +870,7 @@ describe('serverLink', () => {
           Buffer.from(
             JSON.stringify({
               type: 'auth.ok',
-              protocol: 7,
+              protocol: WIRE_PROTOCOL_VERSION,
               hosts: [],
               accountId: 'a',
               surfaceId: 'd',
@@ -943,7 +942,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -973,7 +972,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -986,7 +985,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1039,7 +1038,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
@@ -1113,7 +1112,7 @@ describe('serverLink', () => {
     // roster fails this build's schema.
     const unreadableGreeting = JSON.stringify({
       type: 'auth.ok',
-      protocol: 7,
+      protocol: WIRE_PROTOCOL_VERSION,
       accountId: 'acct-1',
       surfaceId: 'daemon-1',
       hosts: [{ host: { type: 'host.host' } }],
@@ -1175,7 +1174,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             accountId: 'acct-1',
             surfaceId: 'daemon-1',
             hosts: [],
@@ -1264,7 +1263,7 @@ describe('serverLink', () => {
         Buffer.from(
           JSON.stringify({
             type: 'auth.ok',
-            protocol: 7,
+            protocol: WIRE_PROTOCOL_VERSION,
             hosts: [],
             accountId: 'acct-1',
             surfaceId: 'daemon-1',

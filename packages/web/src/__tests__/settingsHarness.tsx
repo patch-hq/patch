@@ -214,7 +214,6 @@ export function resetSettingsState(): void {
   // Clear any confirm/prompt left pending by a prior test (resolves its promise).
   useUiStore.getState().resolveConfirm(false);
   useUiStore.getState().resolvePrompt(null);
-  useUiStore.getState().setCodexSignInHost(null);
   useSettingsHostStore.setState({ selected: null });
   // Settings tests start with the experimental features on, so Manager is in the nav.
   usePreferencesStore.setState({

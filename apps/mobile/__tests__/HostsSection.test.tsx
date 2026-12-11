@@ -1,11 +1,11 @@
 // Settings → Hosts on mobile (design/settings-redesign; spec/15 § Settings tab,
 // spec/02 § Host identity).
 //
-// Hosts is a page: Add a host in its header, then one row per host that
-// opens that host's own page (HostDetail) — its name, Update,
-// agent backends with Sign in, optional components, Files and Terminal, and
-// Remove this host. Every edit is addressed to that one host and refused
-// up front, naming it, when it cannot hear it.
+// Hosts is a page: Add a host in its header, then one accordion row per host.
+// Opening a row shows that host's problems with their fixes, its name, version,
+// optional components, Files and Terminal, and Remove this host. Every edit is
+// addressed to that one host and refused up front, naming it, when it cannot
+// hear it.
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -21,16 +21,9 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import {
-  HostDetail,
-  HostsPage,
-  HostsSection,
-  hostSubtitle,
-  platformLabel,
-} from '../src/components/settings/HostsSection';
-import HostScreen from '../app/hosts/[hostId]/index';
+import { HostsPage, HostsSection } from '../src/components/settings/HostsSection';
+import { hostSubtitle, platformLabel, sinceLabel } from '../src/lib/hostLabels';
 import { usePresenceStore, type HostPresence } from '../src/stores/presenceStore';
-import { useUiStore } from '../src/stores/uiStore';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
@@ -68,11 +61,8 @@ vi.mock('../src/api/rest', () => {
       hostInstallCommand: vi.fn(),
       hostPairStart: vi.fn(),
       removeHost: vi.fn(),
-      replaceHostPlan: vi.fn(),
-      replaceHost: vi.fn(),
       managerHome: vi.fn(),
       addAccount: vi.fn(async () => SHARED),
-      adoptAccount: vi.fn(async () => SHARED),
     },
   };
 });
@@ -107,6 +97,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   __clearLastAlert();
   __resetRouterMock();
+  __setLocalSearchParams({});
   resetHosts();
   setSharedClaude([]);
 });
@@ -126,6 +117,12 @@ function setSharedClaude(
       },
     } as never,
   });
+}
+
+/** The Hosts list with `hostId` already open, as a link to a host opens it. */
+function openHost(hostId: string): React.ReactElement {
+  __setLocalSearchParams({ hostId });
+  return <HostsSection />;
 }
 
 // ── the list ────────────────────────────────────────────────────────────────
@@ -151,7 +148,7 @@ describe('mobile Settings → Hosts → the list', () => {
     expect(textOf(findHost(r.root, byTestId('host-quiet-status')))).toBe('awaiting first report');
   });
 
-  it('subtitles a row with platform, and online or when it was last seen', () => {
+  it('subtitles a row with platform, and online or since when it has been offline', () => {
     reportHost('mac', { hostName: 'mac', platform: 'darwin' });
     reportHost('box', { hostName: 'box', platform: 'linux', runsManager: true }, false);
     usePresenceStore.setState((s) => ({
@@ -159,7 +156,9 @@ describe('mobile Settings → Hosts → the list', () => {
     }));
     const r = render(<HostsSection />);
     expect(textOf(findHost(r.root, byTestId('host-mac-status')))).toBe('macOS · online');
-    expect(textOf(findHost(r.root, byTestId('host-box-status')))).toBe('Linux · seen 3h ago');
+    expect(textOf(findHost(r.root, byTestId('host-box-status')))).toBe(
+      `Linux · offline since ${sinceLabel(Date.now() - 3 * HOUR)}`,
+    );
   });
 
   it('leaves battery out of the subtitle, even when an older host reports it', () => {
@@ -175,75 +174,8 @@ describe('mobile Settings → Hosts → the list', () => {
     expect(platformLabel('freebsd')).toBe('freebsd');
     reportHost('w', { platform: 'win32' }, false);
     const w = usePresenceStore.getState().hosts.w!;
-    expect(hostSubtitle({ ...w, lastSeenAt: null }, 0)).toBe('Windows · seen never');
+    expect(hostSubtitle({ ...w, lastSeenAt: null }, 0)).toBe('Windows · offline');
     expect(hostSubtitle(unreported('q'))).toBe('awaiting first report');
-  });
-
-  it('says on the host row which version a stuck update is stuck on, and why', () => {
-    reportHost('mac', {
-      hostName: 'Mac',
-      hostVersion: '1.0.1',
-      updateAvailable: true,
-      updateStuck: { reason: 'call', latestVersion: '1.0.9', since: 1 },
-    });
-    const r = render(<HostsSection />);
-    expect(textOf(findHost(r.root, byTestId('host-mac-status')))).toContain(
-      'Mac can’t update to 1.0.9: still on 1.0.1, held by a call that has not ended',
-    );
-  });
-
-  it('offers Update only where a host has one, and it sends host.update', async () => {
-    reportHost('host-a', { hostName: 'laptop', updateAvailable: false });
-    reportHost('host-b', { hostName: 'beta', updateAvailable: true });
-    const r = render(<HostsSection />);
-    expect(queryHost(r.root, byTestId('host-host-a-update'))).toBeNull();
-    await actAsync(() => findHost(r.root, byTestId('host-host-b-update')).props.onPress());
-    expect(wsMock.send).toHaveBeenCalledWith({ type: 'host.update', hostId: 'host-b' });
-  });
-
-  it('Update on an offline host is disabled, with no alert', () => {
-    reportHost('h1', { hostName: 'laptop', updateAvailable: true }, false);
-    const r = render(<HostsSection />);
-    expect(findHost(r.root, byTestId('host-h1-update')).props.disabled).toBe(true);
-    expect(wsMock.send).not.toHaveBeenCalled();
-    expect(__getLastAlert()).toBeNull();
-  });
-
-  it('an update with the link to the server down is refused, saying so', async () => {
-    reportHost('h1', { hostName: 'laptop', updateAvailable: true });
-    usePresenceStore.getState().setConnection('offline');
-    const r = render(<HostsSection />);
-    await actAsync(() => findHost(r.root, byTestId('host-h1-update')).props.onPress());
-    expect(wsMock.send).not.toHaveBeenCalled();
-    expect(__getLastAlert()?.message).toMatch(/no link to the server \(offline\)/);
-  });
-
-  it('says on the host page when it cannot detect stray processes, and only then', () => {
-    reportHost('mac', { hostName: 'mac', platform: 'darwin', strayProcesses: 'unsupported' });
-    reportHost('box', { hostName: 'box', platform: 'linux' });
-    const mac = render(<HostDetail hostId="mac" />);
-    expect(textOf(findHost(mac.root, byTestId('host-mac-platform-note')))).toContain(
-      'Can’t detect stray processes on this host',
-    );
-    const box = render(<HostDetail hostId="box" />);
-    expect(textOf(findHost(box.root, byTestId('host-box-platform-note')))).not.toContain('stray');
-  });
-
-  it('tapping a row opens that host’s own page', () => {
-    reportHost('host-a', { hostName: 'laptop' });
-    usePresenceStore.setState((s) => ({ hosts: { ...s.hosts, quiet: unreported('quiet') } }));
-    const r = render(<HostsSection />);
-    findHost(r.root, byTestId('host-host-a')).props.onPress();
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/hosts/[hostId]',
-      params: { hostId: 'host-a' },
-    });
-    // A host that has not reported still opens (to be removed, if nothing else).
-    findHost(r.root, byTestId('host-quiet')).props.onPress();
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/hosts/[hostId]',
-      params: { hostId: 'quiet' },
-    });
   });
 
   it('states plainly when no host is registered', () => {
@@ -365,56 +297,131 @@ describe('mobile Settings → Hosts → Add a host', () => {
 // ── one host's page ─────────────────────────────────────────────────────────
 
 describe('mobile Settings → Hosts → a host’s page', () => {
-  it('is routed at /hosts/[hostId], titled with the host’s name', () => {
-    reportHost('h1', { hostName: 'laptop' });
-    __setLocalSearchParams({ hostId: 'h1' });
-    const r = render(<HostScreen />);
-    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('laptop');
-    expect(findHost(r.root, byTestId('host-h1-name-input')).props.value).toBe('laptop');
-    __setLocalSearchParams({});
-  });
-
-  it('an unknown or removed host says it is gone', () => {
-    const r = render(<HostDetail hostId="nope" />);
-    expect(textOf(findHost(r.root, byTestId('host-detail-gone')))).toBe(
-      'This host is no longer on the account',
-    );
-    expect(queryHost(r.root, byTestId('host-nope-remove'))).toBeNull();
-    // Not having removed it here, it does not navigate away on its own.
-    expect(routerMock.back).not.toHaveBeenCalled();
-  });
-
   it('a host that has not reported shows only that, and can still be removed', () => {
     usePresenceStore.setState({ hosts: { quiet: unreported('quiet') } });
-    const r = render(<HostDetail hostId="quiet" />);
+    const r = render(openHost('quiet'));
     expect(textOf(findHost(r.root, byTestId('host-quiet-status')))).toBe('awaiting first report');
     expect(queryHost(r.root, byTestId('host-quiet-name-input'))).toBeNull();
     expect(queryHost(r.root, byTestId('host-quiet-files'))).toBeNull();
     expect(findHost(r.root, byTestId('host-quiet-remove'))).toBeTruthy();
   });
 
-  it('states online/offline, platform and host version', () => {
+  it('shows the version with the machine it runs on', () => {
     reportHost('h1', {
       hostName: 'laptop',
-      platform: 'linux',
-      arch: 'x64',
-      hostVersion: '0.2.0',
+      platform: 'darwin',
+      arch: 'arm64',
+      hostVersion: '1.1.3110',
     });
-    const r = render(<HostDetail hostId="h1" />);
-    expect(textOf(findHost(r.root, byTestId('host-h1-status')))).toBe('Online');
-    expect(textOf(findHost(r.root, byTestId('host-h1-platform')))).toBe('Linux x64');
-    expect(textOf(r.root)).toContain('Host 0.2.0');
-    expect(queryHost(r.root, byTestId('host-h1-update'))).toBeNull();
-    reportHost('h1', { hostName: 'laptop' }, false);
-    const r2 = render(<HostDetail hostId="h1" />);
-    expect(textOf(findHost(r2.root, byTestId('host-h1-status')))).toBe('Offline');
-    expect(textOf(r2.root)).toMatch(/seen \d+s ago/);
+    const r = render(openHost('h1'));
+    expect(textOf(findHost(r.root, byTestId('host-h1-version')))).toContain(
+      '1.1.3110 · Apple Silicon',
+    );
+  });
+
+  it('opens and closes a row on tap, any number at once', () => {
+    reportHost('a', { hostName: 'alpha' });
+    reportHost('b', { hostName: 'beta' });
+    const r = render(<HostsSection />);
+    expect(queryHost(r.root, byTestId('host-a-version'))).toBeNull();
+    act(() => findHost(r.root, byTestId('host-a')).props.onPress());
+    act(() => findHost(r.root, byTestId('host-b')).props.onPress());
+    expect(findHost(r.root, byTestId('host-a-version'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('host-b-version'))).toBeTruthy();
+    act(() => findHost(r.root, byTestId('host-a')).props.onPress());
+    expect(queryHost(r.root, byTestId('host-a-version'))).toBeNull();
+  });
+
+  describe('Problems', () => {
+    it('a backend that failed to install says so, and Try again reinstalls it', async () => {
+      reportHost('h1', {
+        hostName: 'laptop',
+        backends: [
+          {
+            id: 'claude-code',
+            label: 'Claude Code',
+            state: 'failed',
+            error: 'No network connection',
+          },
+        ] as never,
+      });
+      const r = render(openHost('h1'));
+      expect(textOf(findHost(r.root, byTestId('host-h1-issue-backend:claude-code')))).toContain(
+        'No network connection',
+      );
+      await actAsync(() =>
+        findHost(r.root, byTestId('host-h1-issue-backend:claude-code-fix')).props.onPress(),
+      );
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'host.backend_install',
+        hostId: 'h1',
+        backendId: 'claude-code',
+        reinstall: true,
+      });
+    });
+
+    it('a stuck update says why, and Try again sends host.update', async () => {
+      reportHost('h1', {
+        hostName: 'laptop',
+        hostVersion: '1.0.1',
+        updateAvailable: true,
+        updateStuck: { reason: 'call', latestVersion: '1.0.9', since: 1 },
+      });
+      const r = render(openHost('h1'));
+      expect(textOf(findHost(r.root, byTestId('host-h1-issue-update')))).toContain(
+        'held by a call that has not ended',
+      );
+      await actAsync(() => findHost(r.root, byTestId('host-h1-issue-update-fix')).props.onPress());
+      expect(wsMock.send).toHaveBeenCalledWith({ type: 'host.update', hostId: 'h1' });
+    });
+
+    it('a fix on an offline host is disabled, with no alert', () => {
+      reportHost(
+        'h1',
+        {
+          hostName: 'laptop',
+          updateAvailable: true,
+          updateStuck: { reason: 'call', latestVersion: '1.0.9', since: 1 },
+        },
+        false,
+      );
+      const r = render(openHost('h1'));
+      expect(findHost(r.root, byTestId('host-h1-issue-update-fix')).props.disabled).toBe(true);
+      expect(__getLastAlert()).toBeNull();
+    });
+
+    it('a healthy host shows none', () => {
+      reportHost('h1', { hostName: 'laptop' });
+      const r = render(openHost('h1'));
+      expect(r.root.findAll((i) => /-issue-/.test(String(i.props.testID ?? '')))).toHaveLength(0);
+    });
+  });
+
+  describe('Keep awake', () => {
+    it('is a switch on macOS that sends host.settings', async () => {
+      reportHost('h1', { hostName: 'laptop', platform: 'darwin', keepAwakeOnAc: false });
+      const r = render(openHost('h1'));
+      await actAsync(() =>
+        findHost(r.root, byTestId('host-h1-keep-awake')).props.onValueChange(true),
+      );
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'host.settings',
+        hostId: 'h1',
+        keepAwakeOnAc: true,
+      });
+    });
+
+    it('is absent off macOS', () => {
+      reportHost('h1', { hostName: 'box', platform: 'linux', keepAwakeOnAc: false });
+      const r = render(openHost('h1'));
+      expect(queryHost(r.root, byTestId('host-h1-keep-awake'))).toBeNull();
+    });
   });
 
   describe('Name', () => {
     it('renames the host; Save appears only once the name changes', async () => {
       reportHost('h1', { hostName: 'laptop' });
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       const input = (): ReturnType<typeof findHost> =>
         findHost(r.root, byTestId('host-h1-name-input'));
       expect(input().props.value).toBe('laptop');
@@ -434,7 +441,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
 
     it('an empty name is refused, and the field goes back to the real name', async () => {
       reportHost('h1', { hostName: 'laptop' });
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       const input = (): ReturnType<typeof findHost> =>
         findHost(r.root, byTestId('host-h1-name-input'));
       await actAsync(() => input().props.onChangeText('  '));
@@ -450,7 +457,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
 
     it('submitting the unchanged name sends nothing', async () => {
       reportHost('h1', { hostName: 'laptop' });
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await actAsync(() =>
         findHost(r.root, byTestId('host-h1-name-input')).props.onChangeText('laptop '),
       );
@@ -463,149 +470,20 @@ describe('mobile Settings → Hosts → a host’s page', () => {
 
     it('the name of an offline host cannot be edited, with no alert', () => {
       reportHost('h1', { hostName: 'laptop' }, false);
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       expect(findHost(r.root, byTestId('host-h1-name-input')).props.editable).toBe(false);
       expect(__getLastAlert()).toBeNull();
     });
   });
 
-  it('Update sends its frame', async () => {
-    reportHost('h1', { hostName: 'laptop', updateAvailable: true });
-    const r = render(<HostDetail hostId="h1" />);
-    await actAsync(() => findHost(r.root, byTestId('host-h1-update')).props.onPress());
-    expect(wsMock.send.mock.calls.map((c) => c[0])).toEqual([
-      { type: 'host.update', hostId: 'h1' },
-    ]);
-  });
-
-  describe('Agents', () => {
-    it('is absent when the host reports no backends', () => {
-      reportHost('h1', { hostName: 'laptop' });
-      const r = render(<HostDetail hostId="h1" />);
-      expect(queryHost(r.root, byTestId('host-h1-backends'))).toBeNull();
-    });
-
-    it('says Signed in from the shared accounts, and a host fault in words with Details', async () => {
-      setSharedClaude([{ id: 'a', label: 'Work', connected: true, email: 'you@example.com' }]);
-      reportHost('h1', {
-        hostName: 'laptop',
-        backends: [
-          {
-            id: 'claude-code',
-            label: 'Claude Code',
-            version: '2.1.0',
-            state: 'logged-out',
-            error: 'run `claude login`',
-          },
-          { id: 'codex', label: 'Codex', version: null, state: 'failed', error: 'boom' },
-        ],
-      });
-      const r = render(<HostDetail hostId="h1" />);
-      expect(textOf(findHost(r.root, byTestId('host-h1-backend-claude-code')))).toBe(
-        '2.1.0 · Signed in · you@example.com',
-      );
-      expect(textOf(findHost(r.root, byTestId('host-h1-backend-codex')))).toBe(
-        'Not working on this machine',
-      );
-      expect(queryHost(r.root, byTestId('host-h1-backend-claude-code-connect'))).toBeNull();
-      expect(findHost(r.root, byTestId('host-h1-backend-codex-connect'))).toBeTruthy();
-      await actAsync(() =>
-        findHost(r.root, byTestId('host-h1-backend-codex-details-toggle')).props.onPress(),
-      );
-      expect(textOf(findHost(r.root, byTestId('host-h1-backend-codex')))).toBe(
-        'Not working on this machine — boom',
-      );
-    });
-
-    it('a logged-out Claude backend offers Sign in, adding the token for every host', async () => {
-      reportHost('h1', {
-        hostName: 'laptop',
-        backends: [{ id: 'claude-code', label: 'Claude Code', version: null, state: 'logged-out' }],
-      });
-      const r = render(<HostDetail hostId="h1" />);
-      expect(queryHost(r.root, byTestId('host-h1-signin-token'))).toBeNull();
-      await actAsync(() =>
-        findHost(r.root, byTestId('host-h1-backend-claude-code-connect')).props.onPress(),
-      );
-      const token = findHost(r.root, byTestId('host-h1-signin-token'));
-      expect(token.props.secureTextEntry).toBe(true);
-      await actAsync(() => token.props.onChangeText(' sk-1 '));
-      await actAsync(async () => {
-        findHost(r.root, byTestId('host-h1-signin-submit')).props.onPress();
-        await flush();
-      });
-      // A Claude account is shared (spec/01 § Settings): added on the server.
-      expect(api.addAccount).toHaveBeenCalledWith('claude-code', { token: 'sk-1' });
-      expect(wsMock.send).not.toHaveBeenCalled();
-      expect(queryHost(r.root, byTestId('host-h1-signin-token'))).toBeNull();
-    });
-
-    it('an empty token uses the host’s own login; Sign in again closes the form', async () => {
-      reportHost('h1', {
-        hostName: 'laptop',
-        backends: [{ id: 'claude-code', label: 'Claude Code', version: null, state: 'absent' }],
-      });
-      const r = render(<HostDetail hostId="h1" />);
-      const connect = (): ReturnType<typeof findHost> =>
-        findHost(r.root, byTestId('host-h1-backend-claude-code-connect'));
-      await actAsync(() => connect().props.onPress());
-      await actAsync(() => connect().props.onPress());
-      expect(queryHost(r.root, byTestId('host-h1-signin-token'))).toBeNull();
-      await actAsync(() => connect().props.onPress());
-      await actAsync(async () => {
-        findHost(r.root, byTestId('host-h1-signin-submit')).props.onPress();
-        await flush();
-      });
-      expect(api.adoptAccount).toHaveBeenCalledWith('claude-code', 'h1');
-    });
-
-    it('shows nothing about settings.json: it is edited under Providers', () => {
-      reportHost('h1', { hostName: 'laptop', platform: 'linux' });
-      usePresenceStore.getState().setClaudeSettings('h1', '{"model":"sonnet"}', []);
-      const r = render(<HostDetail hostId="h1" />);
-      expect(queryHost(r.root, byTestId('host-h1-claude-drift'))).toBeNull();
-      expect(queryHost(r.root, byTestId('host-h1-claude-drift-discard'))).toBeNull();
-    });
-
-    it('Sign in on an offline host is disabled, with no alert', async () => {
-      reportHost(
-        'h1',
-        {
-          hostName: 'laptop',
-          backends: [
-            { id: 'claude-code', label: 'Claude Code', version: null, state: 'logged-out' },
-          ],
-        },
-        false,
-      );
-      const r = render(<HostDetail hostId="h1" />);
-      expect(findHost(r.root, byTestId('host-h1-backend-claude-code-connect')).props.disabled).toBe(
-        true,
-      );
-      expect(__getLastAlert()).toBeNull();
-      expect(queryHost(r.root, byTestId('host-h1-signin-token'))).toBeNull();
-    });
-
-    it('Sign in on a codex backend hands off to Usage’s ChatGPT form for that host', async () => {
-      reportHost('h1', {
-        hostName: 'laptop',
-        backends: [{ id: 'codex', label: 'Codex', version: null, state: 'absent' }],
-      });
-      const r = render(<HostDetail hostId="h1" />);
-      await actAsync(() =>
-        findHost(r.root, byTestId('host-h1-backend-codex-connect')).props.onPress(),
-      );
-      expect(useUiStore.getState().codexSignInHost).toBe('h1');
-      expect(routerMock.push).toHaveBeenLastCalledWith({
-        pathname: '/settings/[page]',
-        params: { page: 'providers' },
-      });
-      expect(queryHost(r.root, byTestId('host-h1-signin-token'))).toBeNull();
-      useUiStore.getState().setCodexSignInHost(null);
-    });
-  });
-
   describe('Components', () => {
+    // Components are voice's models: shown only while voice is on.
+    beforeEach(() =>
+      useSettingsStore.setState((st) => ({
+        data: { ...st.data, preferences: { experimentalCalls: true } } as never,
+      })),
+    );
+
     const COMPONENTS = [
       { id: 'kokoro', label: 'Kokoro voice', bytes: 340 * 1024 * 1024, state: 'not-installed' },
       { id: 'whisper', label: 'Whisper', bytes: 1024, state: 'installed' },
@@ -615,13 +493,13 @@ describe('mobile Settings → Hosts → a host’s page', () => {
 
     it('is absent when the host reports none', () => {
       reportHost('h1', { hostName: 'laptop' });
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       expect(queryHost(r.root, byTestId('host-h1-components'))).toBeNull();
     });
 
     it('states each component and offers the action its state allows', () => {
       reportHost('h1', { hostName: 'laptop', components: [...COMPONENTS] });
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       const row = (id: string): string =>
         textOf(findHost(r.root, byTestId(`host-h1-component-${id}`)));
       expect(row('kokoro')).toContain('340.0 MB');
@@ -640,7 +518,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
 
     it('Install and Retry send host.component_install', async () => {
       reportHost('h1', { hostName: 'laptop', components: [...COMPONENTS] });
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await actAsync(() =>
         findHost(r.root, byTestId('host-h1-component-kokoro-install')).props.onPress(),
       );
@@ -655,7 +533,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
 
     it('Install on an offline host is refused, naming it', async () => {
       reportHost('h1', { hostName: 'laptop', components: [...COMPONENTS] }, false);
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await actAsync(() =>
         findHost(r.root, byTestId('host-h1-component-kokoro-install')).props.onPress(),
       );
@@ -665,7 +543,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
 
     it('Remove asks first; Cancel sends nothing, Remove sends host.component_remove', async () => {
       reportHost('h1', { hostName: 'laptop', components: [...COMPONENTS] });
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       const remove = (): Promise<void> =>
         actAsync(() =>
           findHost(r.root, byTestId('host-h1-component-whisper-remove')).props.onPress(),
@@ -701,7 +579,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     it('are absent while the Files and Terminal switches are off', () => {
       setExperimental(false);
       reportHost('host-a', { hostName: 'laptop' });
-      const r = render(<HostDetail hostId="host-a" />);
+      const r = render(openHost('host-a'));
       expect(r.root.findAll(byTestId('host-host-a-files'))).toHaveLength(0);
       expect(r.root.findAll(byTestId('host-host-a-terminal'))).toHaveLength(0);
     });
@@ -709,7 +587,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     it('opens that host’s Files and Terminal', () => {
       setExperimental(true);
       reportHost('host-a', { hostName: 'laptop' });
-      const r = render(<HostDetail hostId="host-a" />);
+      const r = render(openHost('host-a'));
       findHost(r.root, byTestId('host-host-a-files')).props.onPress();
       expect(routerMock.push).toHaveBeenLastCalledWith({
         pathname: '/hosts/[hostId]/files',
@@ -725,94 +603,18 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     it('are unpressable while the host is offline or the link is down', () => {
       setExperimental(true);
       reportHost('host-a', { hostName: 'laptop' }, false);
-      const offline = render(<HostDetail hostId="host-a" />);
+      const offline = render(openHost('host-a'));
       expect(findHost(offline.root, byTestId('host-host-a-files')).props.onPress).toBeUndefined();
       expect(
         findHost(offline.root, byTestId('host-host-a-terminal')).props.onPress,
       ).toBeUndefined();
       usePresenceStore.getState().setHostOnline('host-a', true);
       usePresenceStore.getState().setConnection('offline');
-      const linkDown = render(<HostDetail hostId="host-a" />);
+      const linkDown = render(openHost('host-a'));
       expect(findHost(linkDown.root, byTestId('host-host-a-files')).props.onPress).toBeUndefined();
       expect(
         findHost(linkDown.root, byTestId('host-host-a-terminal')).props.onPress,
       ).toBeUndefined();
-    });
-  });
-
-  // spec/11 § Replacing a host.
-  describe('Replace with…', () => {
-    const plan = (missing: string[]) => ({
-      from: { hostId: 'h1', name: 'laptop' },
-      to: { hostId: 'h2', name: 'other' },
-      chats: 3,
-      folders: [
-        { folder: '/work/a', chats: 2, present: true },
-        { folder: '/work/b', chats: 1, present: !missing.includes('/work/b') },
-      ],
-      missing,
-      sessions: [{ provider: 'claude', path: '~/.patch/chats/<chat id>/claude', chats: 3 }],
-      assumedHome: '~/.patch',
-      jobs: [{ jobId: 'j1', name: 'morning digest' }],
-    });
-    beforeEach(() => {
-      reportHost('h1', { hostName: 'laptop' });
-      reportHost('h2', { hostName: 'other' });
-    });
-
-    async function chooseOther(r: ReactTestRenderer): Promise<void> {
-      await actAsync(() => findHost(r.root, byTestId('host-h1-replace')).props.onPress());
-      await pressAlertButton('other');
-      await flush();
-    }
-
-    it('choosing the new host lists each folder, which are missing, and where sessions live', async () => {
-      vi.mocked(api.replaceHostPlan).mockResolvedValue(plan(['/work/b']));
-      const r = render(<HostDetail hostId="h1" />);
-      await chooseOther(r);
-      expect(api.replaceHostPlan).toHaveBeenCalledWith('h1', 'h2');
-      expect(textOf(findHost(r.root, byTestId('host-h1-replace-plan')))).toContain(
-        'other takes over 3 chats',
-      );
-      expect(textOf(findHost(r.root, byTestId('replace-folder')))).toContain('/work/a');
-      expect(textOf(findHost(r.root, byTestId('replace-folder-missing')))).toContain('/work/b');
-      expect(textOf(findHost(r.root, byTestId('replace-session')))).toContain(
-        '~/.patch/chats/<chat id>/claude',
-      );
-      expect(textOf(findHost(r.root, byTestId('replace-assumed-home')))).toContain(
-        'Assumes laptop keeps Patch in ~/.patch',
-      );
-      expect(textOf(findHost(r.root, byTestId('replace-job')))).toContain('morning digest');
-    });
-
-    it('with a folder missing it asks first, then replaces without it and drops the host', async () => {
-      vi.mocked(api.replaceHostPlan).mockResolvedValue(plan(['/work/b']));
-      vi.mocked(api.replaceHost).mockResolvedValue(undefined as never);
-      const r = render(<HostDetail hostId="h1" />);
-      await chooseOther(r);
-      await actAsync(() => findHost(r.root, byTestId('replace-confirm')).props.onPress());
-      expect(__getLastAlert()?.message).toContain('/work/b');
-      expect(api.replaceHost).not.toHaveBeenCalled();
-      await pressAlertButton('Replace');
-      await flush();
-      expect(api.replaceHost).toHaveBeenCalledWith('h1', 'h2', ['/work/b']);
-      expect(usePresenceStore.getState().hosts.h1).toBeUndefined();
-    });
-
-    it('a refusal is said in the server’s words and the host stays', async () => {
-      vi.mocked(api.replaceHostPlan).mockResolvedValue(plan([]));
-      vi.mocked(api.replaceHost).mockRejectedValue(
-        new ApiError(502, 'other could not take 1 of 3 chats', null),
-      );
-      const r = render(<HostDetail hostId="h1" />);
-      await chooseOther(r);
-      await actAsync(() => findHost(r.root, byTestId('replace-confirm')).props.onPress());
-      await flush();
-      expect(__getLastAlert()).toMatchObject({
-        title: 'Replacing the host failed',
-        message: 'other could not take 1 of 3 chats',
-      });
-      expect(usePresenceStore.getState().hosts.h1).toBeDefined();
     });
   });
 
@@ -829,7 +631,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     }
 
     it('asks first, naming the host; Cancel does nothing', async () => {
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await askToRemove(r);
       expect(__getLastAlert()).toMatchObject({
         title: 'Remove laptop?',
@@ -838,12 +640,11 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       await pressAlertButton('Cancel');
       expect(api.removeHost).not.toHaveBeenCalled();
       expect(usePresenceStore.getState().hosts.h1).toBeDefined();
-      expect(routerMock.back).not.toHaveBeenCalled();
     });
 
     it('on confirm removes it from the account, drops it here and goes back', async () => {
       vi.mocked(api.removeHost).mockResolvedValue(undefined as never);
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await askToRemove(r);
       await pressAlertButton('Remove');
       await flush();
@@ -851,7 +652,6 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       expect(usePresenceStore.getState().hosts.h1).toBeUndefined();
       // Only that host.
       expect(usePresenceStore.getState().hosts.h2).toBeDefined();
-      expect(routerMock.back).toHaveBeenCalledTimes(1);
       expect(__getLastAlert()?.title).not.toBe('Remove failed');
     });
 
@@ -862,7 +662,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
           resolve = r;
         }) as never,
       );
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await askToRemove(r);
       await pressAlertButton('Remove');
       const button = findHost(r.root, byTestId('host-h1-remove'));
@@ -872,14 +672,13 @@ describe('mobile Settings → Hosts → a host’s page', () => {
         resolve();
         await flush();
       });
-      expect(routerMock.back).toHaveBeenCalledTimes(1);
     });
 
     it('a 404 says the host is not on the account any more, and keeps it', async () => {
       vi.mocked(api.removeHost).mockRejectedValue(
         new ApiError(404, 'HTTP 404', { error: 'not_found' }),
       );
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await askToRemove(r);
       await pressAlertButton('Remove');
       await flush();
@@ -888,7 +687,6 @@ describe('mobile Settings → Hosts → a host’s page', () => {
         message: 'laptop is not on this account any more.',
       });
       expect(usePresenceStore.getState().hosts.h1).toBeDefined();
-      expect(routerMock.back).not.toHaveBeenCalled();
       // Pressable again.
       const button = findHost(r.root, byTestId('host-h1-remove'));
       expect(button.props.disabled).toBe(false);
@@ -897,13 +695,12 @@ describe('mobile Settings → Hosts → a host’s page', () => {
 
     it('any other failure says the error itself', async () => {
       vi.mocked(api.removeHost).mockRejectedValue(new ApiError(500, 'HTTP 500: boom', null));
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await askToRemove(r);
       await pressAlertButton('Remove');
       await flush();
       expect(__getLastAlert()).toMatchObject({ title: 'Remove failed', message: 'HTTP 500: boom' });
       expect(usePresenceStore.getState().hosts.h1).toBeDefined();
-      expect(routerMock.back).not.toHaveBeenCalled();
       vi.mocked(api.removeHost).mockRejectedValue(new Error('Network request failed'));
       await askToRemove(r);
       await pressAlertButton('Remove');
@@ -914,7 +711,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     // spec/06 § Changing home: the Manager never moves by itself.
     it('the Manager home is not removed: it asks for a new home first', async () => {
       vi.mocked(api.managerHome).mockResolvedValue({ hostId: 'h1' });
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await askToRemove(r);
       await flush();
       expect(__getLastAlert()).toMatchObject({
@@ -932,17 +729,10 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     it('the only host is removed without asking about the Manager', async () => {
       resetHosts();
       reportHost('h1', { hostName: 'laptop' });
-      const r = render(<HostDetail hostId="h1" />);
+      const r = render(openHost('h1'));
       await askToRemove(r);
       expect(__getLastAlert()?.title).toBe('Remove laptop?');
       expect(api.managerHome).not.toHaveBeenCalled();
-    });
-
-    it('removed from elsewhere while open (host.removed): says it is gone and goes back', async () => {
-      const r = render(<HostDetail hostId="h1" />);
-      await actAsync(() => usePresenceStore.getState().removeHost('h1'));
-      expect(findHost(r.root, byTestId('host-detail-gone'))).toBeTruthy();
-      expect(routerMock.back).toHaveBeenCalledTimes(1);
     });
   });
 });

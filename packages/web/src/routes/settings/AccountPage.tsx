@@ -10,6 +10,7 @@ import { Toggle } from '../../components/Toggle.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { patchShared } from './sharedWrite.js';
 import { useUiStore } from '../../stores/uiStore.js';
+import { OpenAtLoginRow } from './OpenAtLoginRow.js';
 import { Group, Row, SettingsPage } from './ui.js';
 
 export function AccountPage(): JSX.Element {
@@ -123,6 +124,7 @@ export function AccountPage(): JSX.Element {
         </Row>
       </Group>
       <Group label="This device" testid="settings-session">
+        <OpenAtLoginRow />
         <Row title="Deactivate this device">
           <button
             type="button"

@@ -11,7 +11,7 @@ import type { AcpRegistry } from './acpRegistry.js';
 import type { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import type { CodexAccounts } from './codexAccounts.js';
 import type { ComponentManager } from './components.js';
-import type { BuildOptions } from './control.js';
+import type { HostControls } from './control/hostSettings.js';
 import type { FolderRegistry } from './folders.js';
 import type { HostInfoEvent } from '@patch/wire';
 import { collectModels, LOCAL_FOLDER_POLICY, type HostOps } from './link/hostOps.js';
@@ -25,7 +25,7 @@ export interface LocalHostControlsDeps {
   emit: (event: WireEvent) => void;
   folderRegistry: Pick<FolderRegistry, 'split'>;
   hostOps: HostOps;
-  claudeSettingsSnapshot: NonNullable<BuildOptions['host']>['claudeSettings']['snapshot'];
+  claudeSettingsSnapshot: HostControls['claudeSettings']['snapshot'];
   claudeAccounts: Pick<ClaudeAccounts, 'buildReport'>;
   modelCatalog: ModelCatalog;
   codexAccounts: CodexAccounts;
@@ -36,7 +36,7 @@ export interface LocalHostControlsDeps {
   logger: Logger;
 }
 
-export function localHostControls(d: LocalHostControlsDeps): NonNullable<BuildOptions['host']> {
+export function localHostControls(d: LocalHostControlsDeps): HostControls {
   const componentChange = (change: () => void): void => {
     change();
     d.emit(d.describe());

@@ -113,7 +113,6 @@ export function reportHost(
     hostVersion: '0.1.375',
     updateAvailable: false,
     permissionModeDefault: 'default',
-    permissionOverrides: 0,
     runsManager: false,
     audioRelayHost: '127.0.0.1:3003',
     backends: [],

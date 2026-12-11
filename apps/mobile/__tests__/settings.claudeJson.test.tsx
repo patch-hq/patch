@@ -12,7 +12,7 @@ import {
   ClaudeSettingsEditor,
   ClaudeSettingsRow,
 } from '../src/components/settings/ClaudeSettingsSection';
-import { HostDetail, ServicesPage } from '../src/components/settings/HostsSection';
+import { ServicesPage } from '../src/components/settings/ServicesPage';
 import { CLAUDE_ACK_TIMEOUT_MS } from '../src/components/settings/accountRows';
 import { renderRN, findHost, queryHost, byTestId, textOf, actAsync } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -52,10 +52,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('Host page — settings.json row', () => {
+describe('settings.json row', () => {
   it('names the host and whether it has a file, and Edit opens the editor for that host', async () => {
     report('{"model":"opus"}');
-    const r = render(<HostDetail hostId="d1" />);
+    const r = render(<ClaudeSettingsRow host={usePresenceStore.getState().hosts['d1']!} />);
     expect(textOf(findHost(r.root, byTestId('claude-json-summary')))).toBe('Set');
     await actAsync(() => findHost(r.root, byTestId('claude-json-edit')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
@@ -77,7 +77,7 @@ describe('Host page — settings.json row', () => {
 
   it('offers no keep or discard, and no shared or per-OS layers', () => {
     report('{}');
-    const r = render(<HostDetail hostId="d1" />);
+    const r = render(<ClaudeSettingsRow host={usePresenceStore.getState().hosts['d1']!} />);
     expect(queryHost(r.root, byTestId('claude-json-keep'))).toBeNull();
     expect(queryHost(r.root, byTestId('host-d1-claude-drift'))).toBeNull();
   });

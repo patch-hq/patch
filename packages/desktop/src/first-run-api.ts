@@ -41,8 +41,6 @@ export interface FirstRunApi {
   forgetConnection(userData: string): void;
   /** Remember the credential the page now holds, so a relaunch hands over that one. */
   updateCredential(userData: string, credential: string): void;
-  /** Register or drop the server's login-time agent to match "Open at login" (macOS). */
-  setServerAtLogin(userHome: string, userData: string, on: boolean): void;
   remembered(userData: string): { connection: { mode: 'local' | 'remote' | 'relay' } } | null;
 }
 

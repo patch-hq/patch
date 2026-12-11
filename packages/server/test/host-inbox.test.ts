@@ -125,20 +125,6 @@ describe('the host inbox', () => {
     expect(open().pending('d1')).toEqual([]);
   });
 
-  it('hands a replaced host’s messages to its replacement, in order, and leaves nothing behind', () => {
-    const inbox = open();
-    inbox.append('d1', 'srf-1', input('L1'));
-    inbox.append('d1', 'srf-2', input('L2'));
-    expect(inbox.handOver('d1', 'd2')).toBe(2);
-    expect(inbox.pending('d2').map((e) => [e.position, idOf(e.event)])).toEqual([
-      [0, 'L1'],
-      [1, 'L2'],
-    ]);
-    expect(inbox.pending('d1')).toEqual([]);
-    expect(open().pending('d1')).toEqual([]);
-    expect(open().pending('d2')).toHaveLength(2);
-  });
-
   it('keeps messages in memory only when it has no data directory', () => {
     const inbox = new HostInbox({ logger });
     inbox.append('d1', 'srf-1', input('L1'));

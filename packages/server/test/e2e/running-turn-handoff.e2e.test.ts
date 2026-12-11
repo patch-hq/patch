@@ -19,7 +19,8 @@ import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import type { WireTestClient } from '@patch/wire/test-client';
 import type { BrowserManager } from '../../../host/src/browser.js';
-import { buildControl } from '../../../host/src/control.js';
+import { buildControl } from '../../../host/src/control/app.js';
+import { testControlDeps } from '../../../host/test/helpers/controlDeps.js';
 import { MemoryJobsStore } from '../../../host/src/jobs-interface.js';
 import { turnEndLine, turnEndOffersContinue, goalPausedByStop } from '@patch/wire';
 import { startHarness, until, record, type E2EHarness } from './harness.js';
@@ -112,11 +113,13 @@ async function setup(opts: { goal?: string; noHandoff?: boolean } = {}): Promise
 
   // The control socket the MCP child talks to, in front of the real Daemon.
   const sock = join(mkdtempSync(join(tmpdir(), 'ph-')), 'c.sock');
-  const app = await buildControl({
-    localKey: LOCAL_KEY,
-    daemon: harness.daemon,
-    jobs: new MemoryJobsStore(),
-  } as never);
+  const app = await buildControl(
+    testControlDeps({
+      localKey: LOCAL_KEY,
+      daemon: harness.daemon,
+      jobs: new MemoryJobsStore(),
+    } as never),
+  );
   await app.listen({ path: sock });
   closers.push(() => app.close());
 

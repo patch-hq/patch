@@ -12,7 +12,9 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl, type BuildOptions } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import type { ControlDeps } from '../src/control/deps.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -22,7 +24,7 @@ import { fakeAccountService } from '../src/testingAccountService.js';
 const LOCAL_KEY = 'local-secret';
 const silent = pino({ level: 'silent' });
 
-function setup(remote: Partial<BuildOptions> = {}) {
+function setup(remote: Partial<ControlDeps> = {}) {
   const home = mkdtempSync(join(tmpdir(), 'patch-relay-'));
   const sdk = createMockSdkBackend();
   const daemon = new Daemon({
@@ -48,16 +50,18 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
       truncated: false,
     };
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      peekFromServer: async (req) => {
-        calls.push(req);
-        return serverResult;
-      },
-      toolLogger: (entry) => logged.push(entry),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        peekFromServer: async (req) => {
+          calls.push(req);
+          return serverResult;
+        },
+        toolLogger: (entry) => logged.push(entry),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -81,15 +85,17 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
     const { daemon, jobs } = setup();
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     const asked: string[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      peekFromServer: async (req) => {
-        asked.push(req.targetChatId);
-        return { chat_state: { chatId }, events: [], truncated: false };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        peekFromServer: async (req) => {
+          asked.push(req.targetChatId);
+          return { chat_state: { chatId }, events: [], truncated: false };
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -105,14 +111,16 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
 
   it('a chat_not_found from the server surfaces as a 404, not a 502', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      peekFromServer: async () => {
-        throw new RemoteRelayError('chat_not_found', 'no such chat: chat-ghost');
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        peekFromServer: async () => {
+          throw new RemoteRelayError('chat_not_found', 'no such chat: chat-ghost');
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -128,14 +136,16 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
 
   it('a server that cannot be reached surfaces as a 502 naming the reason', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      peekFromServer: async () => {
-        throw new RemoteRelayError('host_not_registered', 'the link to the Patch server is down');
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        peekFromServer: async () => {
+          throw new RemoteRelayError('host_not_registered', 'the link to the Patch server is down');
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -152,15 +162,17 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
   it('with no callerChatId (the CLI) still reads from the server', async () => {
     const { daemon, jobs } = setup();
     const calls: unknown[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      peekFromServer: async (req) => {
-        calls.push(req);
-        return { chat_state: {}, events: [], truncated: false };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        peekFromServer: async (req) => {
+          calls.push(req);
+          return { chat_state: {}, events: [], truncated: false };
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -169,21 +181,6 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
       });
       expect(res.statusCode).toBe(200);
       expect(calls).toEqual([{ sourceChatId: 'cli', targetChatId: 'chat-on-host-b', limit: 50 }]);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('with no server to read from, answers 503', async () => {
-    const { daemon, jobs } = setup();
-    const app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/internal/peek/x',
-        headers: { authorization: `Bearer ${LOCAL_KEY}` },
-      });
-      expect(res.statusCode).toBe(503);
     } finally {
       await app.close();
     }
@@ -197,20 +194,22 @@ describe('patch_history — read from the server, whichever host owns the chat',
       events: [{ type: 'chat.message' } as unknown as WireEvent],
       nextFromSeq: 5,
     };
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      historyFromServer: async (req) => {
-        expect(req).toEqual({
-          sourceChatId: 'mgr',
-          targetChatId: 'chat-on-host-b',
-          fromSeq: 2,
-          limit: 20,
-        });
-        return serverResult;
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        historyFromServer: async (req) => {
+          expect(req).toEqual({
+            sourceChatId: 'mgr',
+            targetChatId: 'chat-on-host-b',
+            fromSeq: 2,
+            limit: 20,
+          });
+          return serverResult;
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -227,15 +226,17 @@ describe('patch_history — read from the server, whichever host owns the chat',
   it('clamps a huge limit to 200 rather than refusing', async () => {
     const { daemon, jobs } = setup();
     let asked: number | undefined;
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      historyFromServer: async (req) => {
-        asked = req.limit;
-        return { events: [] };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        historyFromServer: async (req) => {
+          asked = req.limit;
+          return { events: [] };
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -251,14 +252,16 @@ describe('patch_history — read from the server, whichever host owns the chat',
 
   it('a chat_not_found from the server surfaces as a 404', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      historyFromServer: async () => {
-        throw new RemoteRelayError('chat_not_found', 'no such chat: chat-ghost');
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        historyFromServer: async () => {
+          throw new RemoteRelayError('chat_not_found', 'no such chat: chat-ghost');
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -273,12 +276,14 @@ describe('patch_history — read from the server, whichever host owns the chat',
 
   it('rejects a malformed query', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      historyFromServer: async () => ({ events: [] }),
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        historyFromServer: async () => ({ events: [] }),
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -296,14 +301,16 @@ describe('patch_send_to — falls back to the owning host when not local', () =>
   it('calls sendToRemoteChat and reports queued on success', async () => {
     const { daemon, jobs } = setup();
     let called: unknown;
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      sendToRemoteChat: async (req) => {
-        called = req;
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        sendToRemoteChat: async (req) => {
+          called = req;
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -328,14 +335,16 @@ describe('patch_send_to — falls back to the owning host when not local', () =>
 
   it('a chat_not_found from the remote relay surfaces as a 404', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      sendToRemoteChat: async () => {
-        throw new RemoteRelayError('chat_not_found', 'no such chat: chat-ghost');
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        sendToRemoteChat: async () => {
+          throw new RemoteRelayError('chat_not_found', 'no such chat: chat-ghost');
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -354,19 +363,21 @@ describe('GET /chats/:id (patch chats get) — falls back to the owning host whe
   it('relays a peek of one event and returns the remote chat_state', async () => {
     const { daemon, jobs } = setup();
     const calls: unknown[] = [];
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      peekFromServer: async (req) => {
-        calls.push(req);
-        return {
-          chat_state: { chatId: 'chat-on-host-b', chatStatus: { state: 'idle' } },
-          events: [],
-          truncated: false,
-        };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        peekFromServer: async (req) => {
+          calls.push(req);
+          return {
+            chat_state: { chatId: 'chat-on-host-b', chatStatus: { state: 'idle' } },
+            events: [],
+            truncated: false,
+          };
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -383,14 +394,16 @@ describe('GET /chats/:id (patch chats get) — falls back to the owning host whe
 
   it('a chat_not_found from the relay is a 404', async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs,
-      peekFromServer: async () => {
-        throw new RemoteRelayError('chat_not_found', 'no such chat');
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        peekFromServer: async () => {
+          throw new RemoteRelayError('chat_not_found', 'no such chat');
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',

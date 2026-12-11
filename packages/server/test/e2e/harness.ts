@@ -59,7 +59,6 @@ import {
   handleDocConvertRequest,
   handleDocExportRequest,
 } from '../../../host/src/link/files.js';
-import { answerChatAdopt, answerFoldersCheck } from '../../../host/src/link/surfaceRequests.js';
 import { buildAll, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
 import { fakeAccountService } from '../../../host/src/testingAccountService.js';
@@ -352,7 +351,6 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
             hostVersion: '1',
             updateAvailable: false,
             permissionModeDefault: 'default',
-            permissionOverrides: 0,
             runsManager: opts.specialThreads === true && id === hostId,
             managerFinished: true,
             managerClear: true,
@@ -375,7 +373,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           dropNextInputLocalIds.delete(event.localId);
           return;
         }
-        routeInboundFrame(event, hostDaemon, transcribe, send, id);
+        routeInboundFrame(event, hostDaemon, transcribe, send);
       },
       onDisconnected: () => {
         /* nothing — the server resolves in-flight chats on its own onStatus */
@@ -503,16 +501,8 @@ function routeInboundFrame(
   daemon: Daemon,
   transcribe: (audio: Buffer, format: string) => Promise<string>,
   send: (e: WireEvent) => void,
-  selfHostId: string,
 ): void {
   switch (event.type) {
-    case 'patch.folders_check.request':
-      // spec/11 § Replacing a host — the REAL host handlers.
-      send(answerFoldersCheck(event, selfHostId));
-      return;
-    case 'patch.chat_adopt.request':
-      send(answerChatAdopt(event, daemon, silent, selfHostId));
-      return;
     case 'patch.attachment.store_request':
       handleAttachmentStore(event, daemon, send);
       return;

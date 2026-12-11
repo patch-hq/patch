@@ -1542,7 +1542,6 @@ describe('chat REST routes', () => {
       hostVersion: '1.0.0',
       updateAvailable: false,
       permissionModeDefault: 'auto',
-      permissionOverrides: 0,
       runsManager: true,
       ...(managerClear ? { managerClear: true } : {}),
       backends: [],

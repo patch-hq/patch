@@ -14,7 +14,6 @@ import LayerEditorScreen from '../app/settings/layer';
 import { TEXT_PROMPTS } from '../src/components/settings/AgentBehaviorSection';
 import MemoryScreen from '../app/settings/memory';
 import McpServerScreen from '../app/settings/mcp-server';
-import HostScreen from '../app/hosts/[hostId]/index';
 import {
   renderRN,
   findAllHost,
@@ -435,7 +434,7 @@ describe('/settings/[page]', () => {
 });
 
 describe('the pages’ own routes', () => {
-  it('layer, memory, mcp-server and a host page render their screens from params', async () => {
+  it('layer, memory and mcp-server render their screens from params', async () => {
     reportHost('d1', { hostName: 'laptop', runsManager: true, harnessMcpServers: [] });
     __setLocalSearchParams({ layer: 'system' });
     let r = render(<LayerEditorScreen />);
@@ -446,9 +445,6 @@ describe('the pages’ own routes', () => {
     __setLocalSearchParams({ hostId: 'd1' });
     r = render(<McpServerScreen />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Add server');
-    __setLocalSearchParams({ hostId: 'd1' });
-    r = render(<HostScreen />);
-    expect(findHost(r.root, byTestId('settings-host-detail'))).toBeTruthy();
   });
 
   it('the layer editor opens for every text prompt', () => {
@@ -468,7 +464,6 @@ describe('the pages’ own routes', () => {
       expect(() => renderRN(<MemoryScreen />)).toThrow(/without a hostId, project and file/);
       __setLocalSearchParams({});
       expect(() => renderRN(<McpServerScreen />)).toThrow(/without a hostId/);
-      expect(() => renderRN(<HostScreen />)).toThrow(/without a hostId/);
     } finally {
       quiet.mockRestore();
     }

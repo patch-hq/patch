@@ -45,7 +45,6 @@ rl.on('line', line => {
         id: 'original',
         label: 'My subscription',
         home: join(root, 'expired'),
-        adopted: false,
         kind: 'chatgpt',
         identity: 'pool',
       },
@@ -53,7 +52,6 @@ rl.on('line', line => {
         id: 'other',
         label: 'Other',
         home: join(root, 'other'),
-        adopted: false,
         kind: 'chatgpt',
         identity: 'other-pool',
       },
@@ -75,7 +73,6 @@ rl.on('line', line => {
     });
     expect(JSON.parse(readFileSync(file, 'utf8'))[0]).toMatchObject({
       id: 'original',
-      adopted: false,
     });
     expect(await accounts.models()).toEqual([
       { id: 'openai/test-model', label: 'Test model · ChatGPT' },

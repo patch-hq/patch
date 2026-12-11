@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { EMPTY_SHARED_SECRETS, type AwsProfileInfo, type WireEvent } from '@patch/wire';
+import type { AwsProfileInfo, WireEvent } from '@patch/wire';
 import { SharedSettingsService, type BedrockAccountInput } from '../src/shared-settings.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -41,7 +41,6 @@ const hostInfo = (hostId: string, awsProfiles?: AwsProfileInfo[]): WireEvent =>
     hostVersion: '0.1.1',
     updateAvailable: false,
     permissionModeDefault: 'default',
-    permissionOverrides: 0,
     defaultModel: 'claude-opus-5',
     runsManager: false,
     backends: [],
@@ -72,17 +71,6 @@ describe('Bedrock accounts in the shared settings', () => {
       hostName: (id) => (id === 'mac' ? 'Mac mini' : id),
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
-        if (event.type === 'settings.adopt.request' && event.kind === 'import') {
-          queueMicrotask(() =>
-            svc.handleHostEvent({
-              type: 'settings.adopt.response',
-              requestId: event.requestId,
-              hostId,
-              ok: true,
-              result: { kind: 'import', import: { settings: {}, secrets: EMPTY_SHARED_SECRETS } },
-            }),
-          );
-        }
         if (event.type === 'patch.aws_profile_check.request' && answer !== 'silent') {
           const a = answer;
           queueMicrotask(() =>
@@ -454,20 +442,6 @@ describe('Bedrock account routes', () => {
       const original = link.sendTo.bind(link);
       link.sendTo = (hostId, surfaceId, event) => {
         original(hostId, surfaceId, event);
-        if (event.type === 'settings.adopt.request') {
-          queueMicrotask(() =>
-            link.emit(
-              {
-                type: 'settings.adopt.response',
-                requestId: event.requestId,
-                hostId,
-                ok: true,
-                result: { kind: 'import', import: { settings: {}, secrets: EMPTY_SHARED_SECRETS } },
-              },
-              hostId,
-            ),
-          );
-        }
         if (event.type === 'patch.aws_profile_check.request') {
           queueMicrotask(() =>
             link.emit(

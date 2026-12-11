@@ -53,6 +53,10 @@ export const JobUpdate = JobPatchBodySchema;
 export type JobCreate = JobCreateBody;
 export type JobUpdate = JobPatchBody;
 
+/** The jobs a host reaches, with the run and webhook history every host store answers. */
+export type JobsStore = AsyncJobsInterface &
+  Required<Pick<AsyncJobsInterface, 'runs' | 'webhooks'>>;
+
 export class JobNotFoundError extends Error {
   constructor(jobId: string) {
     super(`job not found: ${jobId}`);
@@ -84,7 +88,7 @@ export interface RemoteJobsStoreOptions extends Pick<LinkPort, 'emit' | 'isLinkO
   idGen?: () => string;
 }
 
-export class RemoteJobsStore implements AsyncJobsInterface {
+export class RemoteJobsStore implements JobsStore {
   private readonly pending: PendingRequests;
 
   constructor(opts: RemoteJobsStoreOptions) {
@@ -179,7 +183,7 @@ export class RemoteJobsStore implements AsyncJobsInterface {
 // the host's MCP-tool tests can exercise the UDS surface without spinning
 // up a server.
 
-export class MemoryJobsStore implements AsyncJobsInterface {
+export class MemoryJobsStore implements JobsStore {
   private readonly jobs = new Map<string, Job>();
   private readonly idGen: () => string;
   private readonly now: () => number;
@@ -248,11 +252,11 @@ export class MemoryJobsStore implements AsyncJobsInterface {
     return this.patch(id, { enabled: false });
   }
 
-  // Back-compat shims for any caller still using the old names.
-  update(id: string, body: JobPatchBody): Job {
-    return this.patch(id, body);
+  /** Run and webhook history is kept by the server's store; this one keeps none. */
+  runs(): unknown[] {
+    return [];
   }
-  setEnabled(id: string, enabled: boolean): Job {
-    return this.patch(id, { enabled });
+  webhooks(): unknown[] {
+    return [];
   }
 }

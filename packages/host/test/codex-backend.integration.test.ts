@@ -1,12 +1,23 @@
 import pino from 'pino';
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { CodexAccounts } from '../src/codexAccounts.js';
 import { CodexSessions } from '../src/codexSessions.js';
 import { CodexBackend } from '../src/codexBackend.js';
 import type { SdkEnvelope } from '../src/sdkBackend.js';
+
+/** This machine's own Codex login, as the server would send it (spec/01 § Settings). */
+function hostLogin() {
+  const home = process.env['CODEX_HOME'] ?? join(homedir(), '.codex');
+  return {
+    id: 'host-login',
+    label: 'ChatGPT',
+    kind: 'chatgpt' as const,
+    authJson: readFileSync(join(home, 'auth.json'), 'utf8'),
+  };
+}
 
 // Opt-in subscription test. Refuses API-key authentication; never enables paid API billing.
 describe('real OpenAI backend', () => {
@@ -23,7 +34,7 @@ describe('real OpenAI backend', () => {
       const history = new CodexSessions(join(root, 'history'), pino({ level: 'silent' }));
       try {
         // This host's own Codex login, as the server would send it back (spec/01 § Settings).
-        await accounts.applyShared([await accounts.exportHostLogin()]);
+        await accounts.applyShared([hostLogin()]);
         const resolved = await accounts.resolve();
         expect((await resolved.client.request('account/read')).account.type).toBe('chatgpt');
         const models = await accounts.models();
@@ -104,7 +115,7 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
     const deadline = setTimeout(() => controller.abort(), 60000);
     try {
       // This host's own Codex login, as the server would send it back (spec/01 § Settings).
-      await accounts.applyShared([await accounts.exportHostLogin()]);
+      await accounts.applyShared([hostLogin()]);
       const models = await accounts.models();
       const model = models.find((m) => /mini|luna/.test(m.id)) ?? models[0]!;
       const backend = new CodexBackend(

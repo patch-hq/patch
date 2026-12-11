@@ -37,7 +37,7 @@ import {
 import { api } from '../api/rest.js';
 import { ErrorDetail } from '../components/ErrorDetail.js';
 import { requestInstall } from '../lib/useInstallPickedProviders.js';
-import { getDesktopBridge, type KeepRunningState } from '../lib/desktopBridge.js';
+import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { permissionModeLabel } from '../lib/permissionModeLabel.js';
 import {
   DEFAULT_PREFERENCES,
@@ -58,14 +58,7 @@ import { patchShared } from './settings/sharedWrite.js';
 export const ANDROID_APK_URL =
   'https://github.com/patch-hq/patch/releases/latest/download/Patch-android.apk';
 
-type StepId =
-  | 'machines'
-  | 'providers'
-  | 'permissions'
-  | 'model'
-  | 'notifications'
-  | 'keep-running'
-  | 'phone';
+type StepId = 'machines' | 'providers' | 'permissions' | 'model' | 'notifications' | 'phone';
 type PhonePhase = 'app' | 'pair';
 
 /** What a step may need to know to be drawn. */
@@ -79,8 +72,6 @@ interface StepProps {
 interface SlotContext {
   /** This computer runs the server itself, so the step choosing where agents run applies. */
   local: boolean;
-  /** This computer runs a host (its own server, or joined an existing Patch), so there is something to keep running. */
-  runsHost: boolean;
   /** A Mac shell can ask the system for notifications. */
   canAskNotifications: boolean;
 }
@@ -93,7 +84,6 @@ export function welcomeSlots(ctx: SlotContext): StepId[] {
     'permissions',
     'model',
     ...(ctx.canAskNotifications ? (['notifications'] as const) : []),
-    ...(ctx.runsHost ? (['keep-running'] as const) : []),
     'phone',
   ];
 }
@@ -104,7 +94,6 @@ const STEP_VIEWS: Record<StepId, (p: StepProps) => JSX.Element> = {
   permissions: (p) => <PermissionStep onNext={p.onNext} />,
   model: (p) => <ModelStep onNext={p.onNext} />,
   notifications: (p) => <NotificationsStep onNext={p.onNext} />,
-  'keep-running': (p) => <KeepRunningStep onNext={p.onNext} />,
   phone: (p) => <PhoneStep onNext={p.onNext} phase={p.phase} onPhase={p.onPhase} />,
 };
 
@@ -126,12 +115,8 @@ export function WelcomeRoute(): JSX.Element {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   // The shell says whether this computer runs the server (`local`) or joined an
-  // existing Patch (`joined`); either way it runs a host, so there is something
-  // to keep running. Only `local` chooses where agents run.
-  const machine = params.get('machine');
-  const hasKeepRunning = getDesktopBridge()?.keepRunning !== undefined;
-  const local = machine === 'local' && hasKeepRunning;
-  const runsHost = (machine === 'local' || machine === 'joined') && hasKeepRunning;
+  // existing Patch. Only `local` chooses where agents run.
+  const local = params.get('machine') === 'local' && getDesktopBridge() !== undefined;
   // With no AI connected there is no model to choose, so the step is left out.
   // Connecting one on the first step brings it back, which the dots then show.
   const anyAI = usePreferencesStore((s) => anyProviderConnected(s.shared)) === true;
@@ -139,7 +124,7 @@ export function WelcomeRoute(): JSX.Element {
   const canAskNotifications = getDesktopBridge()?.askNotifications !== undefined;
   // Every step this computer can have, in order. The dots count these, so the
   // bar is the same length whether or not an AI is connected yet.
-  const slots = welcomeSlots({ local, runsHost, canAskNotifications });
+  const slots = welcomeSlots({ local, canAskNotifications });
   // The steps actually shown: with no AI connected there is no model to choose.
   const steps = slots.filter((s) => s !== 'model' || anyAI);
   const [index, setIndex] = useState(0);
@@ -636,69 +621,6 @@ function NotificationsStep({ onNext }: { onNext: () => void }): JSX.Element {
   );
 }
 
-function KeepRunningStep({ onNext }: { onNext: () => void }): JSX.Element {
-  const bridge = getDesktopBridge()?.keepRunning;
-  const [state, setState] = useState<KeepRunningState | null>(null);
-  // What the switches show before anything is saved: both on, but only Continue
-  // saves them, so the login item is registered after the person has seen this.
-  const [draft, setDraft] = useState<{ openAtLogin: boolean; keepAwake: boolean } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    void bridge
-      ?.get()
-      .then((s) => {
-        setState(s);
-        setDraft(
-          s.chosen
-            ? { openAtLogin: s.openAtLogin, keepAwake: s.keepAwake }
-            : { openAtLogin: true, keepAwake: s.keepAwake },
-        );
-      })
-      .catch((e: Error) => setError(e.message));
-  }, [bridge]);
-  const confirm = (): void => {
-    if (!bridge || !draft || !state) return;
-    void bridge
-      .set(state.canOpenAtLogin ? draft : { keepAwake: draft.keepAwake })
-      .then(onNext)
-      .catch((e: Error) => setError(e.message));
-  };
-  return (
-    <section className="welcome-step" data-testid="welcome-keep-running">
-      <h1>Keep Patch running</h1>
-      {draft === null && !error ? (
-        <p className="welcome-note" role="status" data-testid="welcome-keep-running-loading">
-          Loading…
-        </p>
-      ) : null}
-      <div className="welcome-switches" hidden={draft === null}>
-        {state?.canOpenAtLogin === false ? null : (
-          <Toggle
-            id="welcome-open-at-login"
-            title="Open at login"
-            checked={draft?.openAtLogin ?? false}
-            disabled={draft === null}
-            onChange={(v) => setDraft((d) => d && { ...d, openAtLogin: v })}
-          />
-        )}
-        <Toggle
-          id="welcome-keep-awake"
-          title="Stay awake when plugged in"
-          checked={draft?.keepAwake ?? false}
-          disabled={draft === null}
-          onChange={(v) => setDraft((d) => d && { ...d, keepAwake: v })}
-        />
-      </div>
-      {error ? (
-        <p className="set-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <Footer onNext={confirm} ready={draft !== null} />
-    </section>
-  );
-}
-
 function PhoneStep({
   onNext,
   phase,
@@ -868,34 +790,6 @@ function Option({
         <span className="welcome-option-title">{title}</span>
         {hint ? <span className={`welcome-option-hint${warn ? ' warn' : ''}`}>{hint}</span> : null}
       </span>
-    </label>
-  );
-}
-
-function Toggle({
-  id,
-  title,
-  checked,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  title: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (v: boolean) => void;
-}): JSX.Element {
-  return (
-    <label className="welcome-switch" data-testid={id}>
-      <span>{title}</span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span className="welcome-switch-track" aria-hidden />
     </label>
   );
 }

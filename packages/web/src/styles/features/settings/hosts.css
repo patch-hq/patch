@@ -15,37 +15,7 @@
   min-width: 16ch;
   text-overflow: ellipsis;
 }
-.host-stuck-chip {
-  color: var(--waiting);
-  font-size: var(--text-min);
-}
 
-/* Settings → Hosts: the collapsed optional section. The summary is a row. */
-.set-optional > summary {
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  position: relative;
-  padding-right: 40px;
-}
-.set-optional > summary::after {
-  content: '›';
-  position: absolute;
-  right: 18px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--ink-faint);
-  font-size: var(--text-lg);
-}
-.set-optional[open] > summary::after {
-  transform: translateY(-50%) rotate(90deg);
-}
-.set-optional > summary::-webkit-details-marker {
-  display: none;
-}
 .reach-switch {
   display: inline-flex;
   align-items: center;
@@ -71,4 +41,82 @@
 .reach-switch:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Settings → Hosts: an accordion of hosts (design/settings-hosts). */
+.hs-host {
+  border-top: 1px solid var(--line-soft);
+}
+.hs-host:first-child {
+  border-top: 0;
+}
+.hs-sum {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+.hs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.hs-dot.off {
+  background: var(--ink-3);
+}
+.hs-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.hs-chev {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  transition: transform 0.15s;
+}
+.hs-host.open .hs-chev {
+  transform: rotate(90deg);
+}
+.hs-warn {
+  color: var(--waiting);
+}
+.hs-body {
+  padding: 0 16px 6px 36px;
+}
+.hs-body .set-row {
+  padding-left: 0;
+  padding-right: 0;
+}
+.hs-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 0 10px;
+}
+.hs-name {
+  width: 180px;
+  max-width: 100%;
+  font-family: inherit;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-min);
+}
+@media (max-width: 520px) {
+  .hs-body {
+    padding-left: 16px;
+  }
+  .hs-name {
+    width: 130px;
+  }
 }

@@ -502,12 +502,15 @@ test.describe('new chat header', () => {
     );
     await page.goto(NEW);
     const composer = page.getByTestId('composer-input');
-    await composer.fill('my first message');
-    await composer.press('Enter');
 
     // The harness has no backend, so unrelated background errors also stay up: pick ours.
     const toast = page.locator('.toast', { hasText: 'Choose a model' });
-    await expect(toast.locator('.t-title')).toHaveText('Choose a model');
+    // A send pressed while the page is still settling can be lost to a reload; send again.
+    await expect(async () => {
+      await composer.fill('my first message');
+      await composer.press('Enter');
+      await expect(toast.locator('.t-title')).toHaveText('Choose a model', { timeout: 3000 });
+    }).toPass({ timeout: 20_000 });
     // The title is the one sentence; the code and the host's own words are the
     // single detail line beneath it (full text on hover), not part of the title.
     const detail = page.getByTestId('toast-detail');

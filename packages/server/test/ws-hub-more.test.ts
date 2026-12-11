@@ -21,6 +21,7 @@
 //   - handleHello: no account bootstrapped / missing auth token in hello
 //   - host hello rejected when attachHost isn't wired (InProcessHostLink)
 
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -246,7 +247,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       const send = (obj: unknown): void => ws.send(JSON.stringify(obj));
       send({
         type: 'hello',
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -256,7 +257,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       await new Promise((r) => setTimeout(r, 100));
       send({
         type: 'hello',
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -294,7 +295,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -897,7 +898,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -936,7 +937,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -975,7 +976,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'host',
           clientVersion: '0.0.0-test',
           auth: daemonKeyJwt,
@@ -1009,7 +1010,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1050,7 +1051,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

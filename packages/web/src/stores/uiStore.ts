@@ -729,8 +729,6 @@ interface UiState {
   snoozeSheet: SnoozeSheetTarget | null;
   openSnoozeSheet(target: SnoozeSheetTarget): void;
   closeSnoozeSheet(): void;
-  codexSignInHost: string | null;
-  setCodexSignInHost(hostId: string | null): void;
   /** Hidden section expanded? Collapsed by default (spec/04 § Hidden). */
   hiddenOpen: boolean;
   archivedOpen: boolean;
@@ -1073,8 +1071,6 @@ const NO_LIFECYCLE_OPEN = {
 };
 
 export const useUiStore = create<UiState>((set, get) => ({
-  codexSignInHost: null,
-  setCodexSignInHost: (hostId) => set({ codexSignInHost: hostId }),
   hiddenOpen: false,
   archivedOpen: false,
   deletedOpen: false,
