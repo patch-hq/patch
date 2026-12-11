@@ -7,12 +7,13 @@
 }
 .runs-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-bottom: 18px;
 }
 .runs-head h1 {
-  flex: 1 1 auto;
+  flex: 1 1 14rem;
   min-width: 0;
   margin: 0;
   font-family: 'Fraunces Variable', serif;

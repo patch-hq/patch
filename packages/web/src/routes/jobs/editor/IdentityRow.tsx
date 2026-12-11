@@ -3,7 +3,7 @@ import type { Job } from '@patch/wire/jobs';
 import type { SectionProps } from './Field.js';
 import { NEW_GROUP, buildGroupOptions } from './pickers.js';
 
-/** The job's name is the page's title; its group sits beside it. */
+/** The job's name is the page's title; its group sits under it. */
 export function IdentityRow({
   draft,
   update,
