@@ -32,7 +32,22 @@ function row(chatId: string, name: string, over: Row = {}): Row {
 async function seed(page: Page, rows: Row[]): Promise<void> {
   await page.goto(HARNESS);
   await page.evaluate((r) => {
-    const w = window as unknown as { __store: { getState(): { hydrate(rows: unknown[]): void } } };
+    const w = window as unknown as {
+      __store: {
+        getState(): { hydrate(rows: unknown[]): void; chats: Record<string, { name?: string }> };
+        subscribe(fn: () => void): void;
+      };
+      __nameLog?: string[];
+    };
+    // Diagnostic: when chat_md's name changes after this seed, record who set it.
+    const log: string[] = (w.__nameLog = []);
+    let last = '';
+    w.__store.subscribe(() => {
+      const n = w.__store.getState().chats['chat_md']?.name ?? '';
+      if (n === last) return;
+      last = n;
+      log.push(`${n} <- ${(new Error().stack ?? '').split('\n').slice(2, 7).join(' | ')}`);
+    });
     w.__store.getState().hydrate(r);
   }, rows);
   // The open chat's header shows the seeded name once the store has taken the rows; the
@@ -94,11 +109,16 @@ test.describe('snooze sheet', () => {
           __store: { getState(): { chats: Record<string, { name?: string | null }> } };
         }
       ).__store.getState();
-      return Object.fromEntries(Object.entries(st.chats).map(([id, c]) => [id, c.name]));
+      const log = (window as unknown as { __nameLog?: string[] }).__nameLog ?? [];
+      return {
+        names: Object.fromEntries(Object.entries(st.chats).map(([id, c]) => [id, c.name])),
+        nameChanges: log,
+        navigations: performance.getEntriesByType('navigation').length,
+      };
     });
     await expect(
       page.getByTestId('snooze-sheet-subtitle'),
-      `store names when the sheet opened: ${JSON.stringify(held)}`,
+      `store when the sheet opened: ${JSON.stringify(held)}`,
     ).toHaveText('Migrate billing');
     const rows = sheet.locator('.snooze-row');
     await expect(rows.first()).toContainText('Until done');
