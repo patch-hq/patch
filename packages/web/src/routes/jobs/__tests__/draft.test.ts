@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { deepEqual, draftFromJob, duplicateDraft, isDirty, newDraft } from '../model/draft.js';
+import {
+  deepEqual,
+  draftFromJob,
+  duplicateDraft,
+  followsDraft,
+  isDirty,
+  newDraft,
+} from '../model/draft.js';
 import { makeJob } from './fixtures.js';
 
 describe('draftFromJob', () => {
@@ -72,5 +79,21 @@ describe('deepEqual', () => {
     expect(deepEqual({ a: 1 }, { a: 1, b: undefined })).toBe(false);
     expect(deepEqual([1], { 0: 1 })).toBe(false);
     expect(deepEqual(null, {})).toBe(false);
+  });
+});
+
+describe('followsDraft', () => {
+  it("is a new job that follows the parent, in the parent's place and group", () => {
+    const parent = makeJob({ id: 'p', group: 'Ops' });
+    const d = followsDraft(parent, 'any');
+    expect(d.base).toBeNull();
+    expect(d.trigger).toEqual({ type: 'follows', jobId: 'p', on: 'any' });
+    expect(d.group).toBe('Ops');
+    expect(d.action).toEqual({ type: 'spawn', hostId: 'h1', folder: '/work', prompt: '' });
+  });
+
+  it('leaves the place empty when the parent has none to give', () => {
+    const parent = makeJob({ id: 'p', action: { type: 'message', chatId: 'c1', prompt: 'x' } });
+    expect(followsDraft(parent).action).toMatchObject({ hostId: '', folder: '' });
   });
 });
