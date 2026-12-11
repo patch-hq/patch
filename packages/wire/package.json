@@ -27,6 +27,16 @@
       "import": "./dist/rows/index.js",
       "default": "./dist/rows/index.js"
     },
+    "./todo-item": {
+      "types": "./dist/todo-item.d.ts",
+      "import": "./dist/todo-item.js",
+      "default": "./dist/todo-item.js"
+    },
+    "./pending-confirm": {
+      "types": "./dist/pending-confirm.d.ts",
+      "import": "./dist/pending-confirm.js",
+      "default": "./dist/pending-confirm.js"
+    },
     "./hooks": {
       "types": "./dist/hooks.d.ts",
       "import": "./dist/hooks.js",

@@ -35,6 +35,15 @@ describe('mobile DeliveryTracker (spec/12 § Guaranteed input delivery)', () => 
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ retryOfSeq: 4 }));
   });
 
+  it('carries afterTurn on the chat.input, and on its redelivery', () => {
+    const send = vi.fn();
+    const t = new DeliveryTracker({ send });
+    t.submit('c1', 'hi', 'L1', undefined, undefined, undefined, undefined, true);
+    t.submit('c1', 'plain', 'L2');
+    expect(send.mock.calls[0]![0]).toMatchObject({ localId: 'L1', afterTurn: true });
+    expect(send.mock.calls[1]![0]).not.toHaveProperty('afterTurn');
+  });
+
   it('marks pending on submit and clears on chat.input_ack', () => {
     const send = vi.fn();
     const t = new DeliveryTracker({ send });

@@ -131,3 +131,7 @@ export const Minimize2 = icon('Minimize2');
 export const Shield = icon('Shield');
 export const StickyNote = icon('StickyNote');
 export const ArrowLeftRight = icon('ArrowLeftRight');
+export const Brain = icon('Brain');
+export const Cpu = icon('Cpu');
+export const Send = icon('Send');
+export const ListPlus = icon('ListPlus');

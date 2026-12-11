@@ -18,6 +18,9 @@ interface StoredTurn {
   text: string;
   files: Omit<OutgoingFile, 'refPromise'>[];
   disabledTools: string[];
+  /** How the turn was sent, so a restart delivers it the same way. */
+  afterTurn?: boolean;
+  interrupt?: boolean;
 }
 
 function read(): StoredTurn[] {
