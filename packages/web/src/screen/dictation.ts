@@ -44,12 +44,15 @@ export async function startDictation(chatId: string, hooks: DictationHooks): Pro
     );
   }
   const rec: VoiceRecording = await startRecording();
+  const streaming = STREAMING.includes(engine);
   const preview = startDictationPreview(chatId, {
     onPartial: hooks.onPartial,
-    onPreviewError: hooks.onError,
+    // Live words are optional beside the recording unless the stream is the transcript.
+    onPreviewError: streaming
+      ? hooks.onError
+      : (m) => console.error(`[patch-voice] no live words: ${m}`),
   });
   rec.onPcm((pcm) => preview.push(pcm));
-  const streaming = STREAMING.includes(engine);
   return {
     async finish() {
       try {

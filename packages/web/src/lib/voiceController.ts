@@ -126,8 +126,8 @@ function onTtsUnavailable(detail: string): void {
  * and never aborts the recording it decorates.
  */
 function startNotePreview(chatId: string, rec: VoiceRecording): void {
-  const fail = (message: string): void =>
-    useUiStore.getState().pushError(errorCopy.title('liveTranscriptOff'), { detail: message });
+  // Optional beside the note's clip (spec/07 § Dictation into the composer): logged, not shown.
+  const fail = (message: string): void => console.error(`[patch-voice] no live words: ${message}`);
   try {
     const preview = previewImpl(chatId, {
       onPartial: (text) => {

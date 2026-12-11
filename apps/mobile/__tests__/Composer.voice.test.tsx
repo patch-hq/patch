@@ -260,8 +260,8 @@ describe('Composer — dictation mic (tap-toggle)', () => {
   });
 });
 
-describe('Composer — a dead live preview is surfaced, not swallowed', () => {
-  it('shows an error, and the recording carries on', async () => {
+describe('Composer — a dead live preview is optional (spec/07 § Dictation into the composer)', () => {
+  it('shows no error, and the recording carries on', async () => {
     const { factory, sessions } = makeDictationFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await actAsync(() => {
@@ -270,12 +270,7 @@ describe('Composer — a dead live preview is surfaced, not swallowed', () => {
     await actAsync(() => {
       sessions[0]!.onPreviewError('the audio connection failed');
     });
-    expect(
-      useUiStore
-        .getState()
-        .errors.map((e) => toastText(e))
-        .join(' '),
-    ).toContain('Live transcript off: the audio connection failed');
+    expect(useUiStore.getState().errors).toHaveLength(0);
     // Still recording: the clear control is still there and the session was not finished.
     expect(sessions[0]!.finish).not.toHaveBeenCalled();
     expect(findHost(r.root, byLabel('Clear dictation'))).toBeTruthy();
@@ -582,7 +577,7 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
     await keepDictating(r);
     expect(calls).toHaveLength(1);
-    expect(r.root.findAllByProps({ testID: 'dictation-mode-status' }).length).toBeGreaterThan(0);
+    expect(r.root.findAllByProps({ testID: 'dictation-line' }).length).toBeGreaterThan(0);
     await actAsync(() => {
       calls[0]!.onText('first thing');
     });
@@ -595,7 +590,7 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     expect(submitSpy).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(submitSpy.mock.calls)).toContain('second thing');
     expect(calls[0]!.stop).not.toHaveBeenCalled();
-    expect(r.root.findAllByProps({ testID: 'dictation-mode-status' }).length).toBeGreaterThan(0);
+    expect(r.root.findAllByProps({ testID: 'dictation-line' }).length).toBeGreaterThan(0);
   });
 
   it('marks each dictation-mode send as dictated, and an ordinary send is not', async () => {
@@ -610,14 +605,14 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     expect(isDictatedSend(dictatedId)).toBe(true);
   });
 
-  it('shows Sending… while a transcript is pending', async () => {
+  it('shows Sending while a transcript is pending', async () => {
     const { factory, calls } = makeModeFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
     await keepDictating(r);
     await actAsync(() => {
       calls[0]!.onBusy(1);
     });
-    expect(JSON.stringify(r.toJSON())).toContain('Sending…');
+    expect(JSON.stringify(r.toJSON())).toContain('Sending');
   });
 
   it('a tap on the mic ends dictation mode', async () => {
@@ -628,7 +623,7 @@ describe('Composer — dictation mode (long-press the mic)', () => {
       mic(r)['onPress']!();
     });
     expect(calls[0]!.stop).toHaveBeenCalledOnce();
-    expect(r.root.findAllByProps({ testID: 'dictation-mode-status' })).toHaveLength(0);
+    expect(r.root.findAllByProps({ testID: 'dictation-line' })).toHaveLength(0);
   });
 
   it('the stop control ends dictation mode', async () => {
@@ -898,7 +893,7 @@ describe('Composer — dictation error paths (NO silent drop)', () => {
     expect(new Set(emptyOutcomes.map(([, , m]) => m)).size).toBe(3);
   });
 
-  it('the mic is disabled while a transcription is in flight', async () => {
+  it('the mic does nothing while a transcription is in flight, and says so', async () => {
     const { factory, sessions } = makeDictationFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await actAsync(() => {
@@ -908,11 +903,19 @@ describe('Composer — dictation error paths (NO silent drop)', () => {
     sessions[0]!.finish.mockImplementationOnce(() => new Promise((res) => (resolveFinish = res)));
     findHost(r.root, byLabel('Dictate into message')).props['onPress']();
     await flush();
-    expect(findHost(r.root, byLabel('Transcribing…')).props['disabled']).toBe(true);
+    // Not a disabled Pressable: a tap must not fall through to the text field
+    // and raise the keyboard (spec/15 § Composer).
+    const busy = findHost(r.root, byLabel('Transcribing…'));
+    expect(busy.props['accessibilityState']).toEqual({ disabled: true });
+    expect(findHost(r.root, byTestId('dictation-waiting'))).toBeTruthy();
+    await actAsync(() => busy.props['onPress']());
+    expect(sessions).toHaveLength(1);
     await actAsync(() => {
       resolveFinish({ kind: 'text', text: 'done' });
     });
-    expect(findHost(r.root, byLabel('Dictate into message')).props['disabled']).toBeFalsy();
+    expect(findHost(r.root, byLabel('Dictate into message')).props['accessibilityState']).toEqual({
+      disabled: false,
+    });
   });
 });
 
@@ -944,7 +947,7 @@ describe('Composer — dictation uses the default lib/dictation.startDictation w
 });
 
 describe('Composer — dictation mic (disabled: daemon/link down)', () => {
-  it('tap/hold on a disabled mic never start a dictation (guarded by BOTH the Pressable and the handler body)', () => {
+  it('tap/hold on an unavailable mic never start a dictation (the handler body guards; the Pressable stays live so a tap never reaches the text field)', () => {
     usePresenceStore.setState({
       connection: 'connected',
       daemon: 'offline',
@@ -959,8 +962,7 @@ describe('Composer — dictation mic (disabled: daemon/link down)', () => {
         i.type === 'Pressable' &&
         String(i.props['accessibilityLabel']).startsWith('Dictate unavailable'),
     );
-    expect(mic.props['onPress']).toBeUndefined();
-    expect(mic.props['onLongPress']).toBeUndefined();
+    expect(mic.props['accessibilityState']).toEqual({ disabled: true });
 
     const rawMic = r.root
       .findAllByType(RNPressable)

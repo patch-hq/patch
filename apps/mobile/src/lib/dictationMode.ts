@@ -110,7 +110,8 @@ export function startDictationMode(
             mine.stop();
             cb.onPartial?.('');
           }
-          cb.onError(`live transcript unavailable (still recording): ${m}`);
+          // Optional: each utterance is uploaded whole (spec/07 § Dictation mode).
+          console.error(`[patch-voice] no live words: ${m}`);
         },
       );
       preview = mine;

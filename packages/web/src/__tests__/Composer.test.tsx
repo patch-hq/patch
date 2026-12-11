@@ -2663,7 +2663,7 @@ describe('Composer', () => {
       await waitFor(() => expect(input().value).toBe('shopping: and some'));
     });
 
-    it('a broken preview leg is surfaced but the dictation still completes', async () => {
+    it('a broken preview leg is not shown, and the dictation still completes', async () => {
       const rec = makeRec();
       render(
         <Composer
@@ -2681,15 +2681,12 @@ describe('Composer', () => {
       await waitFor(() => expect(preview.opened()).toBe(1));
 
       preview.fail('wss closed');
-      await waitFor(() =>
-        expect(
-          useUiStore.getState().errors.some((e) => /live transcript off/i.test(toastText(e))),
-        ).toBe(true),
-      );
 
       // The recording was never the preview's to kill.
       fireEvent.mouseDown(mic);
       await waitFor(() => expect(input().value).toBe('still landed'));
+      // Live words are optional (spec/07 § Dictation into the composer): nothing is shown.
+      expect(useUiStore.getState().errors).toHaveLength(0);
     });
 
     it('a preview that cannot even open does not abort the recording', async () => {
@@ -2709,17 +2706,16 @@ describe('Composer', () => {
       const mic = screen.getByTestId('voice-note-btn');
       fireEvent.mouseDown(mic);
       fireEvent.mouseUp(mic);
-      await waitFor(() =>
-        expect(useUiStore.getState().errors.some((e) => toastText(e).includes('no token'))).toBe(
-          true,
-        ),
-      );
-      // Told about the preview, NOT told the mic failed — and the clip is real.
+      // Not told about the preview (it is optional), NOT told the mic failed — and the clip is real.
+      await waitFor(() => expect(screen.getByTestId('voice-note-btn')).toBeTruthy());
       expect(
         useUiStore.getState().errors.some((e) => e.message.includes('could not start recording')),
       ).toBe(false);
       fireEvent.mouseDown(mic);
       await waitFor(() => expect(input().value).toBe('recorded anyway'));
+      expect(useUiStore.getState().errors.some((e) => toastText(e).includes('no token'))).toBe(
+        false,
+      );
       expect(rec.stop).toHaveBeenCalledOnce();
     });
 

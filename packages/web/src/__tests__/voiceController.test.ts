@@ -231,24 +231,24 @@ describe('voiceController', () => {
       expect(useVoiceStore.getState().note?.transcript).toBe('');
     });
 
-    it('a live-leg failure is surfaced loudly and does not stop the recording', async () => {
+    it('a live-leg failure is not shown and does not stop the recording', async () => {
       await startVoiceNote('c1', 'toggle');
       previewCbs!.onPreviewError('socket closed');
       expect(
         useUiStore
           .getState()
           .errors.some((t) => /live transcript off.*socket closed/i.test(toastText(t))),
-      ).toBe(true);
+      ).toBe(false);
       await sendVoiceNote();
       expect(voiceNoteSpy).toHaveBeenCalled();
     });
 
-    it('a live leg that throws on open is surfaced, and the note still records and sends', async () => {
+    it('a live leg that throws on open is not shown, and the note still records and sends', async () => {
       __setPreviewFactoryForTests(() => {
         throw new Error('no token');
       });
       await startVoiceNote('c1', 'toggle');
-      expect(useUiStore.getState().errors.some((t) => /no token/.test(toastText(t)))).toBe(true);
+      expect(useUiStore.getState().errors.some((t) => /no token/.test(toastText(t)))).toBe(false);
       await sendVoiceNote();
       expect(voiceNoteSpy).toHaveBeenCalled();
     });
