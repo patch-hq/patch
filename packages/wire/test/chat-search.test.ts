@@ -43,6 +43,8 @@ describe('chat search wire', () => {
       hits: [hit()],
       total: 1,
       nextOffset: null,
+      counts: { active: 1, snoozed: 0, archived: 0, hidden: 0 },
+      indexing: null,
       hosts: [{ hostId: 'd1', hostName: null, state: 'searched' as const, searchedChats: 40 }],
     };
     expect(ChatSearchResponse.parse(res)).toEqual(res);
@@ -64,6 +66,8 @@ describe('chat search wire', () => {
       hits: [hit({ snippet: { ...hit().snippet!, seq: null, createdAt: null } })],
       total: 1,
       nextOffset: null,
+      counts: { active: 1, snoozed: 0, archived: 0, hidden: 0 },
+      indexing: { chatsDone: 3, chatsTotal: 10 },
       hosts: [{ hostId: 'd1', hostName: 'hetzner', state: 'searched', searchedChats: 1 }],
     });
     expect(r.hits[0]!.snippet!.seq).toBeNull();
@@ -75,6 +79,8 @@ describe('chat search wire', () => {
       hits: [],
       total: 0,
       nextOffset: null,
+      counts: { active: 0, snoozed: 0, archived: 0, hidden: 0 },
+      indexing: null,
       hosts: [{ hostId: 'mac', hostName: 'mac', state: 'offline' }],
     });
     expect(r.hosts[0]!.state).toBe('offline');
@@ -86,14 +92,14 @@ describe('chat search wire', () => {
     ).toThrow();
   });
 
-  it('orders hits by most recent activity, whether name or body matched', () => {
+  it('orders name matches first, then by most recent activity', () => {
     const oldName = hit({ chatId: 'a', nameMatch: true, lastUpdated: 1 });
     const newBody = hit({ chatId: 'b', lastUpdated: 50 });
     const oldBody = hit({ chatId: 'c', lastUpdated: 5 });
     const newName = hit({ chatId: 'd', nameMatch: true, lastUpdated: 9 });
     expect(
       [oldBody, oldName, newBody, newName].sort(compareChatSearchHits).map((h) => h.chatId),
-    ).toEqual(['b', 'd', 'c', 'a']);
+    ).toEqual(['d', 'a', 'b', 'c']);
   });
 
   it('breaks a recency tie on chatId, so pages never overlap', () => {
