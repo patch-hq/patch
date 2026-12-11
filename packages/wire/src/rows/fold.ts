@@ -66,18 +66,6 @@ function messageFields(e: Of<'chat.message'>, spoken: boolean): Partial<Entry> {
   return spoken ? { ...out, unspoken: e.unspoken } : out;
 }
 
-/** Tool calls made since the turn began, not counting `entry`. */
-function stepsInCurrentTurn(w: Work, entry: Entry | undefined): number {
-  let steps = 0;
-  for (let i = w.live.length - 1; i >= 0; i--) {
-    const e = w.live[i]!;
-    if (e === entry) continue;
-    if (isTurnStart(e)) break;
-    if (e.kind === 'tool_call') steps++;
-  }
-  return steps;
-}
-
 /** The attempt a reply at `seq` belongs to: the last begun by then. */
 const ownerOf = (attempts: readonly { seq: number }[], seq: number): number => {
   let owner = 0;
@@ -201,7 +189,7 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
   const spoken = isSpokenInCall(e.content);
   const held = findHeld(w, e, content, spoken);
   const fields = messageFields(e, spoken);
-  const mid = e.midTurn ? { midTurn: true, midTurnStep: stepsInCurrentTurn(w, held) } : {};
+  const mid = e.midTurn ? { midTurn: true } : {};
   if (!held) {
     const base = e.role === 'system' ? `s${e.seq}` : `m${e.seq}`;
     const attempt = attemptAt(w, e.seq);

@@ -49,7 +49,6 @@ import {
   SideThreadMarker,
   SystemContextDisclosures,
   formatMessageTime,
-  midTurnPositionLabel,
   retriedLabel,
 } from './messageParts.js';
 import { openPath } from '../../lib/open.js';
@@ -503,8 +502,7 @@ export function MessageEntry({
       canRead ||
       canRetry ||
       entry.messageAt !== undefined ||
-      attemptCount > 1 ||
-      entry.midTurn === true ? (
+      attemptCount > 1 ? (
         <div className="msg-meta" data-testid="msg-meta">
           {canSideThread || canCopy || canRead || canRetry ? (
             <span className="msg-tools" data-testid="msg-tools">
@@ -538,9 +536,6 @@ export function MessageEntry({
           ) : null}
           {entry.messageAt !== undefined ? (
             <span data-testid="msg-time">{formatMessageTime(entry.messageAt)}</span>
-          ) : null}
-          {entry.midTurn === true ? (
-            <span data-testid="msg-meta-position">{midTurnPositionLabel(entry.midTurnStep)}</span>
           ) : null}
           {agentRanTurn && metaHost !== '' ? (
             <span data-testid="msg-meta-host">{metaHost}</span>

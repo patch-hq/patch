@@ -187,7 +187,7 @@ export function ProjectSection({
         </span>
       </div>
       {collapsed ? null : rows.map((c) => <ChatRowView key={c.chatId} row={c} />)}
-      {collapsed ? null : <ProjectSnoozedRow folder={folder} rows={snoozed} />}
+      {collapsed ? null : <ProjectSnoozedRow folder={folder} hostId={hostId} rows={snoozed} />}
     </section>
   );
 }

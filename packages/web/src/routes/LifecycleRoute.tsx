@@ -18,7 +18,16 @@ import { NO_SELECTION, toggle, type Selection } from '../lib/chatQuerySelection.
 import { isNearScrollBottom } from '../lib/scrollPaging.js';
 import { useChatQuery } from '../lib/useChatQuery.js';
 
-export function LifecycleRoute({ section }: { section: string }): JSX.Element {
+/** `folder` and `host` together name the project the view starts filtered to. */
+export function LifecycleRoute({
+  section,
+  folder,
+  host,
+}: {
+  section: string;
+  folder?: string;
+  host?: string;
+}): JSX.Element {
   if (!isViewKind(section)) {
     return (
       <div className="route-error" data-testid="lifecycle-route-error">
@@ -26,12 +35,22 @@ export function LifecycleRoute({ section }: { section: string }): JSX.Element {
       </div>
     );
   }
-  return <LifecycleView key={section} kind={section} />;
+  const project = folder !== undefined && host !== undefined ? { folder, host } : null;
+  return <LifecycleView key={`${section}\0${folder}\0${host}`} kind={section} project={project} />;
 }
 
-function LifecycleView({ kind }: { kind: ViewKind }): JSX.Element {
+function LifecycleView({
+  kind,
+  project,
+}: {
+  kind: ViewKind;
+  project: { folder: string; host: string } | null;
+}): JSX.Element {
   const view = SECTION_VIEWS[kind];
-  const [chosen, setChosen] = useState<ChatQuery>({ section: view.section });
+  const [chosen, setChosen] = useState<ChatQuery>({
+    section: view.section,
+    ...(project && { filters: { folders: [project.folder], hostIds: [project.host] } }),
+  });
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
   const state = useChatQuery(viewQuery(kind, chosen));
   const host = useRef<HTMLElement | null>(null);

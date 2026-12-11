@@ -76,18 +76,21 @@ async function stubSearch(
 }
 
 test.describe('sidebar chat search', () => {
-  test('sits in the header above the view pill and fills the rows’ shared edges', async ({
+  test('opens in the brand row, in place of the wordmark, and moves nothing below it', async ({
     page,
   }) => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
-    const pill = (await page.getByTestId('sidebar-view-trigger').boundingBox())!;
+    const brand = page.locator('.sb-brand');
+    const newChat = page.getByTestId('sb-new-row');
+    const before = { brand: (await brand.boundingBox())!, newChat: (await newChat.boundingBox())! };
     const field = (await (await searchField(page)).boundingBox())!;
-    const row = (await page.locator('.sb-scroll .sb-row').first().boundingBox())!;
-    // Its own row, the top of the fixed header, above the view pill.
-    expect(pill.y).toBeGreaterThanOrEqual(field.y + field.height);
-    // Filling to the rows' shared right edge.
-    expect(Math.abs(field.x + field.width - (row.x + row.width))).toBeLessThanOrEqual(1);
+    const after = { brand: (await brand.boundingBox())!, newChat: (await newChat.boundingBox())! };
+    // Inside the brand row, which keeps its height, so New chat stays put.
+    expect(field.y).toBeGreaterThanOrEqual(after.brand.y);
+    expect(field.y + field.height).toBeLessThanOrEqual(after.brand.y + after.brand.height);
+    expect(Math.abs(after.brand.height - before.brand.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.newChat.y - before.newChat.y)).toBeLessThanOrEqual(1);
     // Wide enough to show its placeholder in full.
     const fits = await (
       await searchField(page)

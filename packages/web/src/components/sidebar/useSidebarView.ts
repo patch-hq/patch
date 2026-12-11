@@ -17,7 +17,7 @@ import {
   type TasksView,
 } from '../../lib/chatGroups.js';
 import { useChatStore } from '../../stores/chatStore.js';
-import { useExperimentalTasks } from '../../stores/preferencesStore.js';
+import { useExperimental } from '../../stores/preferencesStore.js';
 import { useSelectionStore } from '../../stores/selectionStore.js';
 import { useTasksStore } from '../../stores/tasksStore.js';
 import { useFocusedChatId } from '../../stores/layoutStore.js';
@@ -145,7 +145,7 @@ function useFilteredView(grouped: Grouped): { view: Grouped; attentionOnly: bool
 export function useSidebarView(searching: boolean): SidebarModel {
   const { grouped, holdOrder, releaseOrder } = useHeldGroups();
   const { view, attentionOnly } = useFilteredView(grouped);
-  const tasksOn = useExperimentalTasks();
+  const tasksOn = useExperimental('experimentalTasks');
   const grouping = effectiveGrouping(
     useUiStore((s) => s.grouping),
     tasksOn,

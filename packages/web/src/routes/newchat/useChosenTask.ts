@@ -1,10 +1,10 @@
 // The task a draft was started from (spec/14 § Tasks view): only while the
 // switch is on, and only if the task is still open.
-import { useExperimentalTasks } from '../../stores/preferencesStore.js';
+import { useExperimental } from '../../stores/preferencesStore.js';
 import { useTasksStore } from '../../stores/tasksStore.js';
 
 export function useChosenTask(draftId: string) {
-  const tasksOn = useExperimentalTasks();
+  const tasksOn = useExperimental('experimentalTasks');
   const draftTaskId = useTasksStore((s) => s.draftTask[draftId]);
   return useTasksStore((s) => (tasksOn ? s.tasks.find((t) => t.id === draftTaskId) : undefined));
 }

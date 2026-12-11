@@ -92,6 +92,8 @@ describe('Sidebar — snoozed chats', () => {
     expect(focusedRef(useLayoutStore.getState())).toEqual({
       kind: 'lifecycle',
       section: 'snoozed',
+      folder: '~/proj',
+      host: 'd1',
     });
   });
 

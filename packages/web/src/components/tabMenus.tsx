@@ -11,11 +11,7 @@ import type { Group, Ref, Tab } from '../model/types.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePadsStore } from '../stores/padsStore.js';
-import {
-  useExperimental,
-  useExperimentalInbox,
-  useExperimentalTriage,
-} from '../stores/preferencesStore.js';
+import { useExperimental } from '../stores/preferencesStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { renameChat } from './chatActions.js';
@@ -44,8 +40,9 @@ export function useNewTabItems(group: Group, open: boolean): ContextMenuItem[] {
   const pads = usePadsStore((s) => s.pads);
   const terminalOn = useExperimental('experimentalTerminal');
   const filesOn = useExperimental('experimentalFiles');
-  const inboxOn = useExperimentalInbox();
-  const triageOn = useExperimentalTriage();
+  const inboxOn = useExperimental('experimentalInbox');
+  const waitingOn = useExperimental('experimentalWaiting');
+  const triageOn = useExperimental('experimentalTriage');
   return useMemo(() => {
     if (!open) return [];
     const entry = (id: string, label: string, ref: Ref, section: string): ContextMenuItem => ({
@@ -103,14 +100,14 @@ export function useNewTabItems(group: Group, open: boolean): ContextMenuItem[] {
     }
     out.push(
       ...(triageOn ? [entry('new-triage', 'Triage', { kind: 'triage' }, 'Pages')] : []),
-      entry('new-waiting', 'Waiting', { kind: 'waiting' }, 'Pages'),
+      ...(waitingOn ? [entry('new-waiting', 'Waiting', { kind: 'waiting' }, 'Pages')] : []),
       ...(inboxOn ? [entry('new-inbox', 'Inbox', { kind: 'inbox' }, 'Pages')] : []),
       entry('new-pads', 'Pads', { kind: 'pads' }, 'Pages'),
       entry('new-jobs', 'Jobs', { kind: 'jobs' }, 'Pages'),
       entry('new-settings', 'Settings', { kind: 'settings' }, 'Pages'),
     );
     return out;
-  }, [open, chatId, chats, timeline, pads, terminalOn, filesOn, triageOn, inboxOn]);
+  }, [open, chatId, chats, timeline, pads, terminalOn, filesOn, triageOn, waitingOn, inboxOn]);
 }
 
 /** A tab's right-click menu: Rename (a chat), Open in new window, Close tab, Close other tabs. */

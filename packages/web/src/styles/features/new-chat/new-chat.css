@@ -1,5 +1,4 @@
-/* New chat and its caret, one segmented button with a hairline seam, then the
-   search button; the search field takes the whole row while it is open. */
+/* New chat and its caret, one segmented button with a hairline seam. */
 .sb-new {
   display: flex;
   align-items: stretch;
@@ -7,21 +6,6 @@
   flex-shrink: 0;
   position: relative;
   margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
-}
-.sb-search-btn {
-  flex-shrink: 0;
-  width: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink-2);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.sb-search-btn:hover {
-  background: var(--bg-soft);
 }
 .new-chat-row {
   display: flex;

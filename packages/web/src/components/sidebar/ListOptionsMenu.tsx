@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { useAnchoredMenu } from '../../lib/useAnchoredMenu.js';
 import { CHAT_SORTS, SIDEBAR_GROUPINGS, effectiveGrouping } from '../../lib/chatGroups.js';
-import { useExperimentalTasks } from '../../stores/preferencesStore.js';
+import { useExperimental } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 function Group<T extends string>({
@@ -44,7 +44,7 @@ function Group<T extends string>({
 /** How the list is grouped and ordered, as one menu hanging off a `Group · Sort` trigger. */
 export function ListOptionsMenu(): JSX.Element {
   const { open, toggle, close, triggerRef, menuRef } = useAnchoredMenu();
-  const tasksOn = useExperimentalTasks();
+  const tasksOn = useExperimental('experimentalTasks');
   const grouping = effectiveGrouping(
     useUiStore((s) => s.grouping),
     tasksOn,

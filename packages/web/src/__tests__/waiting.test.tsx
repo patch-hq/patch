@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import type { ChatRow } from '../stores/types.js';
 import { deriveWaiting } from '../lib/waiting.js';
+import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { WaitingPage } from '../components/WaitingPage.js';
 import { useChatStore } from '../stores/chatStore.js';
 
@@ -68,6 +69,9 @@ describe('WaitingPage', () => {
   beforeEach(() => {
     listJobs.mockReset();
     useChatStore.setState({ chats: {} });
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_PREFERENCES, experimentalWaiting: true },
+    });
   });
   afterEach(cleanup);
   const mount = (): void => {
@@ -79,6 +83,13 @@ describe('WaitingPage', () => {
       </QueryClientProvider>,
     );
   };
+
+  it('says it is off until the experimental switch is on', () => {
+    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+    mount();
+    expect(screen.getByTestId('waiting-off').textContent).toContain('Experimental features');
+    expect(listJobs).not.toHaveBeenCalled();
+  });
 
   it('says nothing is waiting when there are no waits', async () => {
     listJobs.mockResolvedValue({ jobs: [] });

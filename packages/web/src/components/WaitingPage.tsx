@@ -10,6 +10,7 @@ import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { deriveWaiting, type WaitingRow } from '../lib/waiting.js';
+import { useExperimental } from '../stores/preferencesStore.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { formatWakeCountdown } from './WakeBar.js';
 import { OpenableButton } from './OpenableLink.js';
@@ -52,6 +53,19 @@ function Row({ row, name, now }: { row: WaitingRow; name: string; now: number })
 }
 
 export function WaitingPage(): JSX.Element {
+  if (!useExperimental('experimentalWaiting')) {
+    return (
+      <main className="waiting-route pads-route" data-testid="waiting-route">
+        <p className="waiting-empty" data-testid="waiting-off">
+          Waiting is off. Turn it on in Settings → Experimental features.
+        </p>
+      </main>
+    );
+  }
+  return <WaitingList />;
+}
+
+function WaitingList(): JSX.Element {
   const chats = useChatStore((s) => s.chats);
   const now = useNow(1000);
   const { data, error, isPending } = useQuery({

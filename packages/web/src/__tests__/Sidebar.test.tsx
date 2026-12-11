@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { openRef } from '../lib/open.js';
-import { focusedRef } from '../model/select.js';
+import { findByRef, focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat } from './layoutFixtures.js';
 import { Sidebar } from '../components/Sidebar.js';
@@ -188,6 +188,15 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('archived-toggle').getAttribute('title')).toBe(
       'Archived (Ctrl+Shift+A)',
     );
+  });
+
+  it('a lifecycle icon closes its view when that view is the focused tab', () => {
+    renderInRouter();
+    const ref = { kind: 'lifecycle', section: 'archived' } as const;
+    fireEvent.click(screen.getByTestId('archived-toggle'));
+    expect(focusedRef(useLayoutStore.getState())).toEqual(ref);
+    fireEvent.click(screen.getByTestId('archived-toggle'));
+    expect(findByRef(useLayoutStore.getState(), ref)).toBeUndefined();
   });
 
   it('New chat names its chord in the tooltip only, with no tag on the button', () => {

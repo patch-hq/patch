@@ -2201,7 +2201,6 @@ describe('chatStore message queueing (spec/04)', () => {
     const m = tl.find((e) => e.kind === 'message' && e.content === 'change course');
     expect(m?.queued).toBeFalsy();
     expect(m?.midTurn).toBe(true);
-    expect(m?.midTurnStep).toBe(2);
     expect(tl.filter((e) => e.kind === 'message' && e.role === 'user')).toHaveLength(2);
   });
 

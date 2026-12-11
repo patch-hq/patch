@@ -350,26 +350,14 @@
 .msg-user.queued .content.queued-editable {
   cursor: text;
 }
-/* A queued message: the bubble with its controls on the same line, to its left.
-   The controls are always there but quiet; no status text (spec/14 § Running-turn
-   controls). */
-.msg-user.queued:not(.queued-editing) {
-  flex-direction: row;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-}
-.msg-user.queued:not(.queued-editing) .msg-content-row {
-  min-width: 0;
-  max-width: calc(100% - 150px);
-}
+/* A queued message's controls sit on their own line under the bubble, so the
+   bubble wraps exactly as it will once the message is sent. Always there but
+   quiet; no status text (spec/14 § Running-turn controls). */
 .queued-tools {
   display: inline-flex;
   gap: 4px;
   align-items: center;
-  order: -1;
-  flex: none;
-  margin: 0;
+  margin-top: 6px;
 }
 .queued-icon {
   display: inline-grid;

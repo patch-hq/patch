@@ -7,6 +7,7 @@ import type { JSX } from 'react';
 import { Archive, Clock, EyeOff, Zap } from 'lucide-react';
 import { SECTION_VIEWS, VIEW_KINDS, type ViewKind } from '@patch/wire';
 import { hrefOf } from '../layout/url.js';
+import { toggleRef } from '../lib/open.js';
 import { useOpenable } from '../lib/useOpenable.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { focusedRef } from '../model/select.js';
@@ -23,7 +24,8 @@ const ICONS: Record<ViewKind, JSX.Element> = {
 };
 
 function LifecycleIcon({ kind, count }: { kind: ViewKind; count: number | null }): JSX.Element {
-  const open = useOpenable({ kind: 'lifecycle', section: kind });
+  const ref = { kind: 'lifecycle', section: kind } as const;
+  const open = useOpenable(ref);
   const active = useLayoutStore((s) => {
     const ref = focusedRef(s);
     return ref?.kind === 'lifecycle' && ref.section === kind;
@@ -34,12 +36,16 @@ function LifecycleIcon({ kind, count }: { kind: ViewKind; count: number | null }
   return (
     <>
       <a
-        href={hrefOf({ kind: 'lifecycle', section: kind })}
+        href={hrefOf(ref)}
         className={`arch-toggle${active ? ' active' : ''}`}
         data-testid={`${kind}-toggle`}
         title={kind === 'archived' && chord ? shortcutTitle(withCount, chord) : withCount}
         aria-label={title}
-        onClick={open.onClick}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey) return open.onClick(e);
+          e.preventDefault();
+          toggleRef(ref, 'here');
+        }}
         onAuxClick={open.onAuxClick}
         onContextMenu={open.onContextMenu}
       >

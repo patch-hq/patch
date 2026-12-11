@@ -7,11 +7,7 @@ import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useOpenable } from '../lib/useOpenable.js';
 import { focusedRef } from '../model/select.js';
 import type { Kind, Ref } from '../model/types.js';
-import {
-  useExperimental,
-  useExperimentalInbox,
-  useExperimentalTriage,
-} from '../stores/preferencesStore.js';
+import { useExperimental } from '../stores/preferencesStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
@@ -51,8 +47,9 @@ function NavRow({
 
 export function SidebarNav(): JSX.Element {
   const filesNav = useExperimental('experimentalFiles');
-  const inboxOn = useExperimentalInbox();
-  const triageOn = useExperimentalTriage();
+  const inboxOn = useExperimental('experimentalInbox');
+  const waitingOn = useExperimental('experimentalWaiting');
+  const triageOn = useExperimental('experimentalTriage');
   // Below the breakpoint the sidebar is a drawer over the page: picking a page
   // from here must dismiss it or the page opens hidden behind it. Modified
   // clicks open a new window and leave this one as it was; the standalone
@@ -83,9 +80,11 @@ export function SidebarNav(): JSX.Element {
             Inbox
           </NavRow>
         )}
-        <NavRow to={{ kind: 'waiting' }} testId="nav-waiting">
-          Waiting
-        </NavRow>
+        {waitingOn && (
+          <NavRow to={{ kind: 'waiting' }} testId="nav-waiting">
+            Waiting
+          </NavRow>
+        )}
         <NavRow to={{ kind: 'pads' }} also={['pad', 'newPad']} testId="nav-pads">
           Pads
         </NavRow>

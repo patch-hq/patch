@@ -10,7 +10,7 @@ import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
-import { useExperimentalTriage } from '../stores/preferencesStore.js';
+import { useExperimental } from '../stores/preferencesStore.js';
 import { openRef } from '../lib/open.js';
 import { MIN_GROUP_WIDTH_PX } from './PaneTree.js';
 import {
@@ -200,7 +200,7 @@ export function resetTriageSession(): void {
 }
 
 export function TriagePage({ ws }: { ws: PatchWs | null }): JSX.Element {
-  const on = useExperimentalTriage();
+  const on = useExperimental('experimentalTriage');
   if (!on) {
     return (
       <main className="triage-route" data-testid="triage-route">

@@ -129,7 +129,7 @@ describe('sidebar chat search', () => {
     useUiStore.getState().closeSearch();
   });
 
-  it('opens from the search button as one focused field in place of the New chat row, marked for ⌘K/⌘F', () => {
+  it('opens from the search button as one focused field in place of the wordmark, leaving New chat, marked for ⌘K/⌘F', () => {
     useUiStore.getState().closeSearch();
     useChatStore.getState().hydrate([chat({ chatId: 'c0', name: 'a chat' })]);
     renderSidebar();
@@ -140,7 +140,8 @@ describe('sidebar chat search', () => {
     expect(field).toHaveAttribute('type', 'search');
     expect(field).toHaveAttribute('data-search-input');
     expect(field).toHaveAttribute('placeholder', 'Search chats');
-    expect(screen.queryByTestId('new-chat-fab')).toBeNull();
+    expect(screen.getByTestId('new-chat-fab')).toBeInTheDocument();
+    expect(screen.queryByTestId('conn-dot')).toBeNull();
     // Not inside the scrolling band, so it never scrolls away.
     expect(screen.getByTestId('sb-scroll')).not.toContainElement(field);
     expect(document.querySelectorAll('[data-search-input]')).toHaveLength(1);

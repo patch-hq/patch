@@ -418,16 +418,18 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
   lifecycle: {
     title: (r) => r.section.charAt(0).toUpperCase() + r.section.slice(1),
     icon: Archive,
-    path: (r) => `/lifecycle/${enc(r.section)}`,
+    path: (r) => `/lifecycle/${enc(r.section)}${query({ folder: r.folder, host: r.host })}`,
     parse: (url) => {
       const [head, section, ...rest] = segments(url);
       return head === 'lifecycle' && section && rest.length === 0
-        ? { kind: 'lifecycle', section }
+        ? { kind: 'lifecycle', section, ...pick(url, ['folder', 'host']) }
         : null;
     },
     Content: content(
       () => import('../routes/LifecycleRoute.js').then((m) => m.LifecycleRoute),
-      (Lifecycle, { ref }) => <Lifecycle section={ref.section} />,
+      (Lifecycle, { ref }) => (
+        <Lifecycle section={ref.section} folder={ref.folder} host={ref.host} />
+      ),
     ),
   },
 };

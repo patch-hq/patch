@@ -126,20 +126,26 @@
 .sb-row.is-thread-disabled {
   opacity: 0.45;
 }
-/* The Manager's pinned slot: a plain row, link on the left, voice controls on the right. */
+/* The Manager's pinned slot, link on the left and voice controls on the right.
+   The accent card sets it apart from the chats: it is the one that runs them. */
 .sb-manager {
   display: flex;
   align-items: center;
   gap: 4px;
   margin: 6px var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 2px 4px 2px 0;
+  padding: 0 4px 0 0;
+  border: 1px solid var(--accent-soft);
   border-radius: var(--radius);
-  color: var(--ink-2);
+  background: var(--accent-tint);
+  color: var(--ink);
+  font-size: var(--text-min);
   font-weight: 500;
 }
-.sb-manager:hover,
+.sb-manager:hover {
+  background: var(--accent-soft);
+}
 .sb-manager.active {
-  background: var(--bg-soft);
+  border-color: var(--accent-strong);
 }
 .sb-manager-link {
   flex: 1;

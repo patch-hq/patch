@@ -18,7 +18,7 @@ function BatchSidebar({ standalone }: { standalone: boolean }): JSX.Element {
   const { running } = useBatchView();
   return (
     <>
-      <SidebarNewRow standalone={standalone} searchable={false} />
+      <SidebarNewRow standalone={standalone} />
       {running ? null : (
         <div className="sidebar-controls">
           <SidebarViewMenu />
@@ -46,7 +46,7 @@ export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): 
       data-testid="sidebar"
       style={{ width: standalone ? '100%' : sidebarWidth }}
     >
-      <SidebarBrandRow standalone={standalone} />
+      <SidebarBrandRow standalone={standalone} searchable={!batchMode} />
       {batchMode ? (
         <BatchSidebar standalone={standalone} />
       ) : (
