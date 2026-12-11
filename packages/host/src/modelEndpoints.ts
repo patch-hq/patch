@@ -124,7 +124,8 @@ export class ModelEndpointRegistry {
   }
 
   private async listed(endpoint: ModelEndpoint): Promise<string[]> {
-    const url = `${endpoint.baseUrl}/models`;
+    // An Anthropic base URL stops short of the version (Claude Code adds `/v1`), so its list is at `/v1/models`.
+    const url = `${endpoint.baseUrl}${endpoint.api === 'anthropic' ? '/v1' : ''}/models`;
     const key = this.keys[endpoint.id];
     let res: Response;
     try {
