@@ -51,6 +51,7 @@ describe('handsFreeHint', () => {
 
   it('hands-free names the address word the session is gated on', () => {
     expect(handsFreeHint('hands-free', 'patch')).toBe('Start with “patch”');
+    expect(handsFreeHint('hands-free', 'patch')).not.toMatch(/30|reply/);
     expect(handsFreeHint('hands-free', '  jarvis ')).toContain('“jarvis”');
   });
 

@@ -558,3 +558,13 @@ export function lineStatusText(line: {
   if (line.connecting) return 'Connecting…';
   return null;
 }
+
+/**
+ * The one-line hint under a hands-free bar, the same on every surface: what
+ * makes it respond. The follow-up countdown is shown by the bar itself, so the
+ * hint carries no timing text (spec/07 § Session modes).
+ */
+export function handsFreeHintText(addressWord: string | null): string {
+  const word = addressWord?.trim();
+  return word ? `Start with “${word}”` : 'Start with your address word';
+}

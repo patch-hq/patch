@@ -3,6 +3,7 @@
 // surface names the same state the same way and the rules are unit-testable.
 
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { handsFreeHintText } from '@patch/wire/call-line';
 import type { AudioSessionMode, AudioSessionStateName } from '@patch/wire/audio';
 import { deriveChatTitle } from './labels';
 
@@ -46,8 +47,7 @@ export function callPhaseLabel(phase: AudioSessionStateName): string {
  */
 export function handsFreeHint(mode: AudioSessionMode, addressWord: string | null): string | null {
   if (mode !== 'hands-free') return null;
-  const word = addressWord?.trim();
-  return word ? `Start with “${word}”` : 'Start with your address word';
+  return handsFreeHintText(addressWord);
 }
 
 /** The name a call pill shows for the chat the call is on. */
