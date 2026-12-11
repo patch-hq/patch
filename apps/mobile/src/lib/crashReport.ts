@@ -177,8 +177,17 @@ export async function collectNativeCrash(): Promise<boolean> {
   return true;
 }
 
-/** Everything the app does at startup for crash capture. */
+let captureStarted = false;
+
+/**
+ * Everything the app does at startup for crash capture. Once per process: the
+ * root layout's effect can run again in the same process (a remount), and a
+ * second `beginSession` would read the live first session as a previous run that
+ * stopped, filing a false "unexpected exit" a moment after launch.
+ */
 export function startCrashCapture(): void {
+  if (captureStarted) return;
+  captureStarted = true;
   installGlobalCrashHandler();
   void flushPendingCrashes();
   void (async () => {
@@ -196,6 +205,11 @@ export function startCrashCapture(): void {
     if (crash) await reportNativeCrash(crash);
     if (launch.unexplained && launch.entry) await recordExit(launch.entry.detail, launch.entry.at);
   })();
+}
+
+/** Let `startCrashCapture` run again. For tests only. */
+export function resetCrashCaptureForTests(): void {
+  captureStarted = false;
 }
 
 /** Queue and send a report that is not a caught crash, when sharing is on. */

@@ -26,6 +26,7 @@ import {
   collectNativeCrash,
   startCrashCapture,
   setCrashContext,
+  resetCrashCaptureForTests,
 } from '../src/lib/crashReport';
 import { NativeModules, Platform } from 'react-native';
 import { clearExitLog, readExitLog, setTelemetryEnabled } from '../src/lib/exitLog';
@@ -41,6 +42,7 @@ beforeEach(() => {
   clearExitLog();
   setTelemetryEnabled(true);
   setCrashContext({});
+  resetCrashCaptureForTests();
   Platform.OS = 'test';
   delete (NativeModules as Record<string, unknown>)['PatchCrash'];
 });
@@ -167,6 +169,18 @@ describe('startCrashCapture', () => {
     expect(readExitLog().map((e) => e.kind)).toEqual(['crash']);
     // and the new session is not marked as crashed
     expect(JSON.parse(store().getString('patch.exitSession.v1') ?? '{}').endedBy).toBeUndefined();
+  });
+});
+
+describe('startCrashCapture twice in one process', () => {
+  it('does not file its own live session as an unexpected exit', async () => {
+    reportCrash.mockResolvedValue({ ok: true });
+    startCrashCapture();
+    await new Promise((r) => setTimeout(r, 0));
+    startCrashCapture();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(readExitLog()).toEqual([]);
+    expect(reportCrash).not.toHaveBeenCalled();
   });
 });
 
