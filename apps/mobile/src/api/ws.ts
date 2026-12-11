@@ -562,7 +562,11 @@ export class PatchWs {
     };
 
     ws.onmessage = (msg: { data: unknown }): void => {
-      if (this.ws === ws) this.lastInboundAt = Date.now();
+      // A socket already replaced (`reconnectNow`) can still deliver a frame it
+      // had in flight. Handling it would answer on the successor, which may
+      // still be CONNECTING, and `send` throws INVALID_STATE_ERR (#1951).
+      if (this.ws !== ws) return;
+      this.lastInboundAt = Date.now();
       const data = typeof msg.data === 'string' ? msg.data : '';
       let result: ReturnType<typeof decodeCompat>;
       try {
