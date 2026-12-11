@@ -86,6 +86,10 @@ export default defineConfig({
       '/audio': { target: audioProxy, ws: true },
     },
   },
+  // Only the voice workers import this, so the dev server finds it when a spec first
+  // reaches them, re-bundles its dependencies and force-reloads the page mid-test.
+  // Naming it here has it bundled before the first page load.
+  optimizeDeps: { include: ['onnxruntime-web/wasm'] },
   worker: { rollupOptions: { output: { entryFileNames: workerFileNames() } } },
   build: {
     outDir: 'dist',
