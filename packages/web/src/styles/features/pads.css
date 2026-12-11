@@ -563,21 +563,3 @@
     order: 1;
   }
 }
-/* The Pads page's group headings. They reused the Jobs list's section-head
-   class; the Jobs rebuild dropped that rule, so the page owns it now. */
-.pads-route .jobs-section-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 18px 28px 0;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  background: transparent;
-  border: 0;
-  text-align: left;
-}
