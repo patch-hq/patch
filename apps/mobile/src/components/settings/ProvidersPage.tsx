@@ -8,7 +8,7 @@
 import React from 'react';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
-import { NoticeRow } from './HostSwitcher';
+import { NoticeRow } from './hostText';
 import { ModelEndpoints } from './ModelEndpoints';
 import { ProviderCard } from './ProviderCard';
 import { SettingsPage } from './SettingsPage';

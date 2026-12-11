@@ -14,7 +14,6 @@
 import React from 'react';
 import { ScrollView, Switch, Text, View } from 'react-native';
 import { agentToolGroupOf } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore';
 import { TOOL_CATALOG, type ToolCategory } from '../lib/toolsCatalog';
 import { useToolsStore } from '../stores/toolsStore';
 import { usePresenceStore } from '../stores/presenceStore';
@@ -116,11 +115,8 @@ export function ToolsList({ chatId }: { chatId: string }): React.ReactElement {
   const disabledByChat = useToolsStore((s) => s.disabledByChat);
   const toggle = useToolsStore((s) => s.toggle);
   const disabled = disabledByChat[chatId] ?? [];
-  // Groups of Patch's tools switched off for every chat on this chat's host (Settings → Tools).
-  const groupsOff = usePresenceStore((s) => {
-    const hostId = useChatStore.getState().chats[chatId]?.hostId;
-    return hostId ? s.hosts[hostId]?.host?.agentToolGroupsOff : undefined;
-  });
+  // Groups of Patch's tools switched off for every chat (Settings → Tools).
+  const groupsOff = useSettingsStore((s) => s.data?.preferences.agentToolGroupsOff);
 
   return (
     <ScrollView testID="tools-scroll" contentContainerStyle={{ paddingBottom: space.lg }}>

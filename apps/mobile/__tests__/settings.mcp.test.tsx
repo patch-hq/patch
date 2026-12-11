@@ -1,7 +1,8 @@
-// Settings → MCP (design/settings-redesign): the picked host's MCP servers —
-// Patch built in and always on, then each of its `harnessMcpServers` with an
-// enabled switch — and the edit screen (name, command line, KEY=VALUE env,
-// Remove). Every change sends the WHOLE list, validated first.
+// Settings → Tools (design/settings-redesign): the account's MCP servers —
+// Patch built in, then each shared server with its switches — and the edit
+// screen (name, command line, KEY=VALUE env, Remove). Every change sends the
+// WHOLE list to the server, validated first; there is no host to pick, and a
+// host that cannot run a server is named only as a problem.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -19,11 +20,13 @@ import {
 } from './testUtils/render';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { pickHost, reportHost, resetHosts } from './testUtils/settingsFixtures';
+import { api } from '../src/api/rest';
+import { useSettingsStore } from '../src/stores/settingsStore';
+import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
 
-const send = vi.fn();
-vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
+vi.mock('../src/api/rest', () => ({
+  api: { setPreferences: vi.fn() },
+}));
 
 const playwright: McpServerConfig = {
   name: 'playwright',
@@ -51,16 +54,26 @@ function render(el: React.ReactElement): ReactTestRenderer {
   return r;
 }
 
+function seed(preferences: Record<string, unknown>): void {
+  const data = seedSettings();
+  useSettingsStore.setState({
+    data: { ...data, preferences: { ...data.preferences, ...preferences } },
+  });
+}
+
+const sent = (): Record<string, unknown> | undefined =>
+  vi.mocked(api.setPreferences).mock.calls[0]?.[0] as Record<string, unknown> | undefined;
+
 beforeEach(() => {
-  send.mockReset();
+  vi.mocked(api.setPreferences)
+    .mockReset()
+    .mockImplementation(async (p) => ({
+      preferences: { ...useSettingsStore.getState().data!.preferences, ...p },
+    }));
   __clearLastAlert();
   __resetRouterMock();
   resetHosts();
-  reportHost('d1', {
-    hostName: 'laptop',
-    runsManager: true,
-    harnessMcpServers: [playwright, devtools],
-  });
+  seed({ harnessMcpServers: [playwright, devtools] });
 });
 afterEach(() => {
   for (const r of mounted) r.unmount();
@@ -74,7 +87,7 @@ function pressAlert(text: string): void {
 }
 
 describe('MCP page', () => {
-  it('lists Patch, built in and always on, then the host’s servers in order', () => {
+  it('lists Patch, built in, then the account’s servers in order', () => {
     const r = render(<McpPage />);
     const rows = findAllHost(r.root, (i) =>
       /^mcp-server-[^-]+(-[a-z]+)*$/.test(String(i.props.testID)),
@@ -86,9 +99,7 @@ describe('MCP page', () => {
       'mcp-server-playwright',
       'mcp-server-chrome-devtools',
     ]);
-    const patch = findHost(r.root, byTestId('mcp-server-patch'));
-    expect(textOf(patch)).toContain('Built in');
-    expect(textOf(patch)).toContain('Always on');
+    expect(textOf(findHost(r.root, byTestId('mcp-server-patch')))).toContain('Built-in');
     expect(textOf(findHost(r.root, byTestId('mcp-server-playwright')))).toContain(
       'npx @playwright/mcp --headless',
     );
@@ -103,17 +114,28 @@ describe('MCP page', () => {
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-server-chrome-devtools-enabled')).props.onValueChange(true),
     );
-    expect(send).toHaveBeenCalledWith({
-      type: 'host.settings',
-      hostId: 'd1',
-      harnessMcpServers: [playwright, { ...devtools, enabled: true }],
-    });
+    expect(sent()).toEqual({ harnessMcpServers: [playwright, { ...devtools, enabled: true }] });
   });
 
-  it('switches are unpressable while the host is offline', () => {
-    usePresenceStore.getState().setHostOnline('d1', false);
+  it('has no host picker, and needs no host online', () => {
+    reportHost('d1', { hostName: 'laptop' }, false);
+    reportHost('d2', { hostName: 'mac' });
     const r = render(<McpPage />);
-    expect(findHost(r.root, byTestId('mcp-server-playwright-enabled')).props.disabled).toBe(true);
+    expect(queryHost(r.root, byTestId('host-switcher'))).toBeNull();
+    expect(findHost(r.root, byTestId('mcp-server-playwright-enabled')).props.disabled).toBeFalsy();
+  });
+
+  it('names a host that cannot run a server only as a problem', () => {
+    const quiet = render(<McpPage />);
+    expect(queryHost(quiet.root, byTestId('mcp-problems'))).toBeNull();
+    reportHost('d1', {
+      hostName: 'laptop',
+      mcpTools: { playwright: { error: 'spawn npx ENOENT' } },
+    });
+    const r = render(<McpPage />);
+    expect(textOf(findHost(r.root, byTestId('mcp-problem-playwright')))).toBe(
+      'playwrightNot running on laptop: spawn npx ENOENT',
+    );
   });
 
   it('tapping a server opens it; Add server opens an empty one', () => {
@@ -121,35 +143,22 @@ describe('MCP page', () => {
     findHost(r.root, byTestId('mcp-server-playwright')).props.onPress();
     expect(routerMock.push).toHaveBeenLastCalledWith({
       pathname: '/settings/mcp-server',
-      params: { hostId: 'd1', name: 'playwright' },
+      params: { name: 'playwright' },
     });
     findHost(r.root, byTestId('mcp-add')).props.onPress();
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/settings/mcp-server',
-      params: { hostId: 'd1' },
-    });
+    expect(routerMock.push).toHaveBeenLastCalledWith({ pathname: '/settings/mcp-server' });
   });
 
-  it('a host that predates the list says to update it, and offers no Add server', () => {
-    resetHosts();
-    reportHost('d1', { hostName: 'laptop' });
+  it('says settings have not loaded, and offers no Add server', () => {
+    useSettingsStore.setState({ data: null });
     const r = render(<McpPage />);
-    expect(textOf(findHost(r.root, byTestId('mcp-update')))).toBe('Update laptop to manage this');
     expect(queryHost(r.root, byTestId('mcp-add'))).toBeNull();
-  });
-
-  it('shows the picked host’s servers', () => {
-    reportHost('d2', { hostName: 'mac', harnessMcpServers: [] });
-    pickHost('d2');
-    const r = render(<McpPage />);
-    expect(queryHost(r.root, byTestId('mcp-server-playwright'))).toBeNull();
-    expect(findHost(r.root, byTestId('mcp-server-patch'))).toBeTruthy();
   });
 });
 
 describe('MCP server editor', () => {
   it('opens an existing server as its name, command line and env lines', () => {
-    const r = render(<McpServerEditor hostId="d1" name="chrome-devtools" />);
+    const r = render(<McpServerEditor name="chrome-devtools" />);
     expect(findHost(r.root, byTestId('mcp-editor-name')).props.value).toBe('chrome-devtools');
     expect(findHost(r.root, byTestId('mcp-editor-command')).props.value).toBe(
       'npx chrome-devtools-mcp',
@@ -158,22 +167,20 @@ describe('MCP server editor', () => {
   });
 
   it('Save sends the whole list with this one replaced, then goes back', async () => {
-    const r = render(<McpServerEditor hostId="d1" name="playwright" />);
+    const r = render(<McpServerEditor name="playwright" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-editor-command')).props.onChangeText('npx @playwright/mcp'),
     );
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-env')).props.onChangeText('X=1'));
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-save')).props.onPress());
-    expect(send).toHaveBeenCalledWith({
-      type: 'host.settings',
-      hostId: 'd1',
+    expect(sent()).toEqual({
       harnessMcpServers: [{ ...playwright, args: ['@playwright/mcp'], env: { X: '1' } }, devtools],
     });
     expect(routerMock.back).toHaveBeenCalledTimes(1);
   });
 
   it('adds a new server at the end', async () => {
-    const r = render(<McpServerEditor hostId="d1" name={null} />);
+    const r = render(<McpServerEditor name={null} />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Add server');
     expect(queryHost(r.root, byTestId('mcp-editor-remove'))).toBeNull();
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-name')).props.onChangeText('fs'));
@@ -181,7 +188,7 @@ describe('MCP server editor', () => {
       findHost(r.root, byTestId('mcp-editor-command')).props.onChangeText('npx fs-mcp /tmp'),
     );
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-save')).props.onPress());
-    expect(send.mock.calls[0]![0].harnessMcpServers).toEqual([
+    expect(sent()!.harnessMcpServers).toEqual([
       playwright,
       devtools,
       {
@@ -197,7 +204,7 @@ describe('MCP server editor', () => {
   });
 
   it('an invalid server is refused in words and nothing is sent', async () => {
-    const r = render(<McpServerEditor hostId="d1" name={null} />);
+    const r = render(<McpServerEditor name={null} />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-editor-name')).props.onChangeText('playwright'),
     );
@@ -213,57 +220,38 @@ describe('MCP server editor', () => {
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-env')).props.onChangeText('junk'));
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-save')).props.onPress());
     expect(textOf(findHost(r.root, byTestId('mcp-editor-error')))).toMatch(/KEY=VALUE/);
-    expect(send).not.toHaveBeenCalled();
-    expect(routerMock.back).not.toHaveBeenCalled();
-  });
-
-  it('an offline host is refused up front, naming it, and the editor stays', async () => {
-    usePresenceStore.getState().setHostOnline('d1', false);
-    const r = render(<McpServerEditor hostId="d1" name="playwright" />);
-    await actAsync(() => findHost(r.root, byTestId('mcp-editor-save')).props.onPress());
-    expect(send).not.toHaveBeenCalled();
-    expect(__getLastAlert()?.title).toBe('MCP servers failed');
-    expect(__getLastAlert()?.message).toMatch(/^laptop is offline/);
+    expect(api.setPreferences).not.toHaveBeenCalled();
     expect(routerMock.back).not.toHaveBeenCalled();
   });
 
   it('Remove asks first; confirming sends the list without it', async () => {
-    const r = render(<McpServerEditor hostId="d1" name="playwright" />);
+    const r = render(<McpServerEditor name="playwright" />);
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-remove')).props.onPress());
     expect(__getLastAlert()?.title).toBe('Remove playwright?');
     pressAlert('Cancel');
-    expect(send).not.toHaveBeenCalled();
+    expect(api.setPreferences).not.toHaveBeenCalled();
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-remove')).props.onPress());
     await actAsync(() => pressAlert('Remove'));
-    expect(send).toHaveBeenCalledWith({
-      type: 'host.settings',
-      hostId: 'd1',
-      harnessMcpServers: [devtools],
-    });
+    expect(sent()).toEqual({ harnessMcpServers: [devtools] });
     expect(routerMock.back).toHaveBeenCalledTimes(1);
   });
 
   it('Cancel goes back without sending', async () => {
-    const r = render(<McpServerEditor hostId="d1" name="playwright" />);
+    const r = render(<McpServerEditor name="playwright" />);
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-cancel')).props.onPress());
     expect(routerMock.back).toHaveBeenCalledTimes(1);
-    expect(send).not.toHaveBeenCalled();
+    expect(api.setPreferences).not.toHaveBeenCalled();
   });
 
-  it('says why it cannot edit: server gone, host predating the list, host unreported', () => {
-    let r = render(<McpServerEditor hostId="d1" name="gone" />);
+  it('says why it cannot edit: server gone, settings not loaded', () => {
+    let r = render(<McpServerEditor name="gone" />);
     expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
-      'gone is no longer on laptop',
+      'gone is no longer listed',
     );
-    reportHost('d2', { hostName: 'mac' });
-    r = render(<McpServerEditor hostId="d2" name={null} />);
+    useSettingsStore.setState({ data: null });
+    r = render(<McpServerEditor name={null} />);
     expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
-      'Update mac to manage this',
-    );
-    usePresenceStore.getState().setHostOnline('d3', true);
-    r = render(<McpServerEditor hostId="d3" name={null} />);
-    expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
-      'd3 hasn’t reported yet',
+      'Settings haven’t loaded yet',
     );
   });
 });
@@ -278,12 +266,13 @@ describe('tools for the voice', () => {
     voiceOff: ['TurnOff'],
   };
   beforeEach(() => {
-    reportHost('d1', {
-      hostName: 'laptop',
-      runsManager: true,
+    seed({
       harnessMcpServers: [home],
       voiceToolGroupsOff: ['timers'],
       agentToolGroupsOff: ['timers'],
+    });
+    reportHost('d1', {
+      hostName: 'laptop',
       mcpTools: {
         home: {
           tools: [
@@ -308,11 +297,7 @@ describe('tools for the voice', () => {
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-server-home-voice')).props.onValueChange(false),
     );
-    expect(send).toHaveBeenCalledWith({
-      type: 'host.settings',
-      hostId: 'd1',
-      harnessMcpServers: [{ ...home, voice: false }],
-    });
+    expect(sent()).toEqual({ harnessMcpServers: [{ ...home, voice: false }] });
   });
 
   it('a built-in group has a Voice switch', async () => {
@@ -320,11 +305,7 @@ describe('tools for the voice', () => {
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-group-chats-voice')).props.onValueChange(false),
     );
-    expect(send).toHaveBeenCalledWith({
-      type: 'host.settings',
-      hostId: 'd1',
-      voiceToolGroupsOff: ['timers', 'chats'],
-    });
+    expect(sent()).toEqual({ voiceToolGroupsOff: ['timers', 'chats'] });
   });
 
   it('a built-in group has an Agent switch; a group with no agent tools has none', async () => {
@@ -332,24 +313,16 @@ describe('tools for the voice', () => {
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-group-chats-enabled')).props.onValueChange(false),
     );
-    expect(send).toHaveBeenCalledWith({
-      type: 'host.settings',
-      hostId: 'd1',
-      agentToolGroupsOff: ['timers', 'chats'],
-    });
+    expect(sent()).toEqual({ agentToolGroupsOff: ['timers', 'chats'] });
     expect(r.root.findAll((n) => n.props?.testID === 'mcp-group-tasks-enabled')).toHaveLength(0);
   });
 
   it('the editor switches a tool off by name and saves only the off list', async () => {
-    const r = render(<McpServerEditor hostId="d1" name="home" />);
+    const r = render(<McpServerEditor name="home" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-tool-GetState-voice')).props.onValueChange(false),
     );
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-save')).props.onPress());
-    expect(send).toHaveBeenCalledWith({
-      type: 'host.settings',
-      hostId: 'd1',
-      harnessMcpServers: [{ ...home, voiceOff: ['TurnOff', 'GetState'] }],
-    });
+    expect(sent()).toEqual({ harnessMcpServers: [{ ...home, voiceOff: ['TurnOff', 'GetState'] }] });
   });
 });

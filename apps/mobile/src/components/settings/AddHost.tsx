@@ -6,7 +6,7 @@ import { Text, View } from 'react-native';
 import { api } from '../../api/rest';
 import { fonts, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { NoticeRow } from './HostSwitcher';
+import { NoticeRow } from './hostText';
 import { ErrorLine, Muted, Row, SettingsButton } from './ui';
 
 /** The server's refusal, said in words rather than as a code. */

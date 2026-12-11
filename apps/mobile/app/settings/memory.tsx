@@ -1,17 +1,11 @@
-// One Claude Code memory entry on one host (Settings → Memories → an entry).
+// One Claude Code memory (Settings → Memories → a memory).
 
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { MemoryDetail } from '../../src/components/settings/MemoriesSection';
 
 export default function MemoryScreen(): React.ReactElement {
-  const { hostId, project, file } = useLocalSearchParams<{
-    hostId: string;
-    project: string;
-    file: string;
-  }>();
-  if (!hostId || !project || !file) {
-    throw new Error('Memory opened without a hostId, project and file');
-  }
-  return <MemoryDetail hostId={hostId} project={project} file={file} />;
+  const { id } = useLocalSearchParams<{ id: string }>();
+  if (!id) throw new Error('Memory opened without an id');
+  return <MemoryDetail id={id} />;
 }

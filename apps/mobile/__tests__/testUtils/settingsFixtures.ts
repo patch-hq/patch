@@ -9,7 +9,6 @@ import type { SettingsResponse } from '../../src/api/rest';
 import type { PhoneDictationEngine } from '@patch/wire/audio';
 import { usePresenceStore } from '../../src/stores/presenceStore';
 import { useSettingsStore } from '../../src/stores/settingsStore';
-import { useSettingsHostChoice } from '../../src/components/settings/HostSwitcher';
 import { EXPERIMENTAL_ON } from './experimentalOn';
 
 /**
@@ -76,16 +75,10 @@ export function seedDictation(phone: PhoneDictationEngine, tidy = false): Settin
   return data;
 }
 
-/** An empty roster with a live link, and no host picked in the Settings switcher. */
+/** An empty roster with a live link. */
 export function resetHosts(connection: 'connected' | 'offline' = 'connected'): void {
   heldKeys = Object.fromEntries(ProviderKeyId.options.map((id) => [id, true]));
   usePresenceStore.setState({ hosts: {}, connection, daemon: 'unknown' });
-  useSettingsHostChoice.setState({ hostId: null });
-}
-
-/** Pick the host the per-host Settings pages show (the switcher's tap). */
-export function pickHost(hostId: string | null): void {
-  useSettingsHostChoice.setState({ hostId });
 }
 
 /** One host, online, having reported itself (`host.host`). */

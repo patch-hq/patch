@@ -24,7 +24,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import { useFolderStore } from '../src/stores/folderStore';
-import { useHostRefusalStore } from '../src/stores/hostRefusalStore';
+import { useMemoriesStore } from '../src/stores/memoriesStore';
 import { remoteCallsOf, useVoiceStore } from '../src/stores/voiceStore';
 import { callRecord, clearCalls } from './testUtils/calls';
 import { callSurface } from '../src/lib/callSurface';
@@ -777,36 +777,12 @@ describe('message dispatch', () => {
     expect(useFolderStore.getState().foldersFor('d1')).toEqual(['~/c']);
   });
 
-  // spec/02 § Claude Code settings — Settings → Hosts reads each host's
-  // settings.json + memory from these, settling on what the host holds.
-  it('claude_settings.list / .updated replace THAT host s snapshot, and survive the greeting', () => {
+  // spec/02 § Memories — the server says only that they changed; the page reads them again.
+  it('memories.changed bumps the version the Memories pages read again on', () => {
     const sock = open();
-    const memory = { project: 'p', file: 'm.md', name: 'n', description: '', memoryType: 'user' };
-    sock.emitMessage(
-      JSON.stringify({
-        type: 'claude_settings.list',
-        hostId: 'd1',
-        settingsJson: '',
-        memories: [memory],
-      }),
-    );
-    expect(usePresenceStore.getState().hosts['d1']?.claudeSettings).toEqual({
-      settingsJson: '',
-      memories: [memory],
-    });
-    sock.emitMessage(
-      JSON.stringify({
-        type: 'claude_settings.updated',
-        hostId: 'd1',
-        settingsJson: '{"a":1}',
-        memories: [],
-      }),
-    );
-    expect(usePresenceStore.getState().hosts['d1']?.claudeSettings?.settingsJson).toBe('{"a":1}');
-    usePresenceStore
-      .getState()
-      .setHosts([{ hostId: 'd1', online: true, lastSeenAt: 1, host: null, accounts: [] }]);
-    expect(usePresenceStore.getState().hosts['d1']?.claudeSettings?.settingsJson).toBe('{"a":1}');
+    const before = useMemoriesStore.getState().version;
+    sock.emitMessage(JSON.stringify({ type: 'memories.changed' }));
+    expect(useMemoriesStore.getState().version).toBe(before + 1);
   });
 
   // spec/03 § Settings — the shared settings arrive in the greeting and after every change.
@@ -854,7 +830,6 @@ describe('message dispatch', () => {
       { hostId: 'd1', online: true, lastSeenAt: 1, host: null, accounts: [] },
       { hostId: 'd2', online: false, lastSeenAt: 1, host: null, accounts: [] },
     ]);
-    usePresenceStore.getState().setClaudeSettings('d1', undefined, []);
     sock.emitMessage(JSON.stringify({ type: 'host.removed', hostId: 'd1' }));
     expect(Object.keys(usePresenceStore.getState().hosts)).toEqual(['d2']);
     expect(usePresenceStore.getState().daemon).toBe('offline');
@@ -874,36 +849,6 @@ describe('message dispatch', () => {
       .getState()
       .setHosts([{ hostId: 'd2', online: true, lastSeenAt: 1, host: null, accounts: [] }]);
     expect(Object.keys(usePresenceStore.getState().hosts)).toEqual(['d2']);
-  });
-
-  // A refused settings.json / memory edit arrives as an out-of-band chat.error
-  // addressed to no chat; the editor that sent it reads it from here.
-  it('a pending-spawn chat.error is recorded as the latest host refusal', () => {
-    const sock = open();
-    useHostRefusalStore.getState()._reset();
-    sock.emitMessage(
-      JSON.stringify({
-        type: 'chat.error',
-        chatId: 'pending-spawn',
-        error: { code: 'claude_settings_invalid', message: 'invalid JSON on d1 — x' },
-        seq: -1,
-      }),
-    );
-    expect(useHostRefusalStore.getState().last).toMatchObject({
-      code: 'claude_settings_invalid',
-      message: 'invalid JSON on d1 — x',
-    });
-    // A chat's own error is not a host refusal.
-    useHostRefusalStore.getState()._reset();
-    sock.emitMessage(
-      JSON.stringify({
-        type: 'chat.error',
-        chatId: 'c1',
-        error: { code: 'x', message: 'y' },
-        seq: 3,
-      }),
-    );
-    expect(useHostRefusalStore.getState().last).toBeNull();
   });
 
   // spec/15 § Host files and terminal — a terminal's frames go straight to its

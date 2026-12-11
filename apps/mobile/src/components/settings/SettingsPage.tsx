@@ -1,7 +1,6 @@
 // The frame every Settings page is drawn in (design/settings-redesign, phone
 // layout): a back arrow and the page title, the page's one main action on the
-// right when it has one, the host switcher under the title on pages whose
-// controls belong to one host, then the page's groups.
+// right when it has one, then the page's groups.
 //
 // A page is pushed on the root stack ABOVE the tabs, so no tab bar sits under
 // it: its scroll content pads itself past the system navigation bar's inset
@@ -14,20 +13,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { useGoBack } from '../../lib/goBack';
 import { fonts, space, textMin, useTheme } from '../../lib/theme';
-import { HostSwitcher } from './HostSwitcher';
 import { SettingsPageContext } from './pageContext';
 
 export function SettingsPage({
   title,
   testID,
   right,
-  hostSwitcher = false,
   children,
 }: {
   title: string;
   testID: string;
   right?: React.ReactNode;
-  hostSwitcher?: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
@@ -104,11 +100,6 @@ export function SettingsPage({
         >
           {meta.intro}
         </Text>
-      ) : null}
-      {hostSwitcher ? (
-        <View style={{ paddingHorizontal: space.md, paddingBottom: space.sm }}>
-          <HostSwitcher />
-        </View>
       ) : null}
       <ScrollView
         style={{ flex: 1 }}

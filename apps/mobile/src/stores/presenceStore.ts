@@ -5,7 +5,7 @@
 // The server can be reachable while the host is down.
 
 import { create } from 'zustand';
-import type { AuthOkHost, ClaudeMemoryEntry, HostAccountEvent, HostInfoEvent } from '@patch/wire';
+import type { AuthOkHost, HostAccountEvent, HostInfoEvent } from '@patch/wire';
 
 // WS link states. On first launch we are `connecting` — a neutral, quiet
 // state that must NEVER render an offline/reconnecting treatment before a
@@ -56,13 +56,6 @@ export interface HostPresence {
   /** The name the server registered the host under; names it before its own report arrives. */
   registeredName?: string | null;
   accounts: Record<string, HostAccount>;
-  /**
-   * That host's Claude Code settings.json + memory entries
-   * (`claude_settings.list` / `.updated`, spec/02 § Claude Code settings).
-   * Absent/null until the host has reported it — Settings then draws no editor
-   * rather than an empty one that would read as "this host has none".
-   */
-  claudeSettings?: { settingsJson: string; memories: ClaudeMemoryEntry[] } | null;
   /** Why the host dropped off, when the server could tell (`host.offline` reason). */
   offlineReason?: string | null;
   /** When it dropped off (ms), so a busy host can read as offline once it has been gone a while. */
@@ -169,8 +162,6 @@ interface PresenceState {
    * cached for it. It cannot reconnect without being paired again.
    */
   removeHost(hostId: string): void;
-  /** One host's Claude Code settings + memory snapshot (`claude_settings.*`). */
-  setClaudeSettings(hostId: string, settingsJson: string, memories: ClaudeMemoryEntry[]): void;
   /** A socket reached OPEN: clears the failure counters. */
   noteWsOpen(url: string): void;
   /** A socket closed (or a connect attempt failed): records why, counts it. */
@@ -215,7 +206,7 @@ export function catalogueHostId(hosts: Record<string, HostPresence>): string | n
   return (all.find((h) => h.online) ?? all[0])?.hostId ?? null;
 }
 
-export const usePresenceStore = create<PresenceState>((set, get) => ({
+export const usePresenceStore = create<PresenceState>((set) => ({
   // NO offline flash on load: start `connecting` with `unknown` host
   // presence so the first paint shows a neutral, quiet indicator.
   connection: 'connecting',
@@ -263,9 +254,6 @@ export const usePresenceStore = create<PresenceState>((set, get) => ({
         host: h.host,
         registeredName: h.registeredName ?? null,
         accounts,
-        // The greeting carries no settings snapshot; the server replays it as
-        // a separate frame right after. Keep one already received.
-        claudeSettings: get().hosts[h.hostId]?.claudeSettings ?? null,
       };
     }
     set({ hosts, daemon: anyOnline(hosts) ? 'online' : 'offline' });
@@ -321,20 +309,6 @@ export const usePresenceStore = create<PresenceState>((set, get) => ({
       const hosts = { ...s.hosts };
       delete hosts[hostId];
       return { hosts, daemon: anyOnline(hosts) ? 'online' : 'offline' };
-    });
-  },
-  setClaudeSettings(hostId, settingsJson, memories) {
-    set((s) => {
-      const prev = s.hosts[hostId] ?? blankHost(hostId);
-      return {
-        hosts: {
-          ...s.hosts,
-          [hostId]: {
-            ...prev,
-            claudeSettings: { settingsJson, memories },
-          },
-        },
-      };
     });
   },
   noteWsOpen(url) {
