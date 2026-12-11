@@ -221,7 +221,7 @@ export function ThisSurfaceSection(): React.ReactElement {
  * Settings → Account → Handover (spec/05 § Handover — Seeing why): the phone's
  * last handover decisions, newest first, read fresh each time the page opens.
  */
-export function HandoverSection(): React.ReactElement {
+function HandoverSection(): React.ReactElement {
   const [log] = React.useState(readLog);
   const [pushes] = React.useState(() => pushesToday());
   const [taskError] = React.useState(readTaskError);

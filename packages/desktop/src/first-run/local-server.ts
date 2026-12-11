@@ -235,9 +235,7 @@ export interface LocalServiceOptions extends LocalServerOptions {
  * The same server as a launchd agent of its own (spec/11 § Server on a Mac). The
  * release the app carries is installed into the home, the agent registered and
  * started, and the app is left only a window onto it: `stop` does nothing, so
- * quitting the app leaves the server running. A server this app used to start as
- * its own child (`server.pid`) is stopped once, so the agent can take its port
- * and its data folder over.
+ * quitting the app leaves the server running.
  */
 export async function startLocalService(opts: LocalServiceOptions): Promise<LocalServer> {
   const launcher = join(opts.releaseDir, 'patch-server');
@@ -251,14 +249,6 @@ export async function startLocalService(opts: LocalServiceOptions): Promise<Loca
 
   const moved = await layOutRelease(opts.home, opts.releaseDir, info.release);
   if (opts.hostArtifacts) await seed(opts.hostArtifacts, join(opts.home, 'downloads'));
-
-  // Migration: a server the app started itself holds the port and the data.
-  const pidFile = join(opts.home, 'server.pid');
-  const pid = leftoverPid(pidFile);
-  if (pid !== null) {
-    await stopLeftover(pid, origin, opts.port);
-  }
-  rmSync(pidFile, { force: true });
 
   const running = await healthz(origin);
   if (running !== null && running.gitSha !== info.gitSha && !(await opts.service.loaded())) {

@@ -77,8 +77,6 @@ const THREE = (over: Row = {}): Row[] => [
   row('w3', 'Tempo timesheet'),
 ];
 
-const IDLE = (over: Row = {}): Row[] => THREE({ chatStatus: { state: 'idle', since: 0 }, ...over });
-
 async function openSheet(page: Page): Promise<void> {
   await page.getByTestId('action-more').click();
   await page.getByTestId('head-menu-snooze').click();
@@ -183,9 +181,11 @@ test.describe('snooze sheet', () => {
     expect(calls).toEqual([]);
   });
 
-  test('Until done on a running chat snoozes without asking for a goal', async ({ page }) => {
+  test('Until done on a running chat with a goal snoozes without asking for one', async ({
+    page,
+  }) => {
     const calls = await stubSnooze(page);
-    await seed(page, THREE());
+    await seed(page, THREE({ goal: 'Finish the billing migration' }));
     await openSheet(page);
     await page.getByTestId('snooze-sheet-preset-until-done').click();
     await expect.poll(() => calls.length).toBe(1);
@@ -193,7 +193,7 @@ test.describe('snooze sheet', () => {
     await expect(page.getByTestId('snooze-sheet-goal')).toHaveCount(0);
   });
 
-  test('Until done on an idle chat with no goal drafts one, sets it, then snoozes', async ({
+  test('Until done on a chat with no goal, running or idle, drafts one, sets it, then snoozes', async ({
     page,
   }) => {
     const order: string[] = [];
@@ -209,7 +209,7 @@ test.describe('snooze sheet', () => {
       order.push('snooze');
       await route.fulfill({ json: { ok: true } });
     });
-    await seed(page, IDLE());
+    await seed(page, THREE());
     await openSheet(page);
     await page.getByTestId('snooze-sheet-preset-until-done').click();
     await expect(page.getByTestId('snooze-sheet-title')).toHaveText('Set goal to snooze');

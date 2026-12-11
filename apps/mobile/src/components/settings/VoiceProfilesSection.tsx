@@ -50,7 +50,7 @@ const MATCH_LABEL: Record<MatchLevel, string> = {
 };
 
 /** The level a stored threshold reads as: the nearest of the three. */
-export function levelOf(threshold: number): MatchLevel {
+function levelOf(threshold: number): MatchLevel {
   return MATCH_LEVELS.reduce((best, l) =>
     Math.abs(VOICE_MATCH_LEVELS[l] - threshold) < Math.abs(VOICE_MATCH_LEVELS[best] - threshold)
       ? l

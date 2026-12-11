@@ -34,7 +34,7 @@ interface SettingsState {
 }
 
 /** A read that has not answered by now is a failure, not a spinner forever. */
-export const SETTINGS_TIMEOUT_MS = 10_000;
+const SETTINGS_TIMEOUT_MS = 10_000;
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   data: null,

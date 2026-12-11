@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { settleInitialFocus } from './support/layout';
 
 // spec/14 § Row tools: the hover-revealed row actions and the folder header's
 // archive buttons must be reachable by keyboard, and must not be firable while
@@ -31,6 +32,8 @@ async function focusedTestId(page: Page): Promise<string | null> {
  * comfortably above the list's cost rather than trimmed to it.
  */
 async function tabTo(page: Page, testId: string, max = 300): Promise<void> {
+  // The composer takes its automatic focus a moment after load; tabbing before then loses the place.
+  await settleInitialFocus(page);
   for (let i = 0; i < max; i++) {
     await page.keyboard.press('Tab');
     if ((await focusedTestId(page)) === testId) return;

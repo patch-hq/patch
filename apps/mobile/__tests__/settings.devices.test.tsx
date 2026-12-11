@@ -69,6 +69,7 @@ const DEVICES: LinkedDevice[] = [
     surfaceKind: 'desktop',
     label: '',
     issuedAt: 1,
+    lastSeenAt: Date.now(),
     status: 'offline',
     lastHeartbeat: null,
     isCurrent: false,
@@ -131,13 +132,13 @@ describe('deviceSubtitle', () => {
     ).toBe('Desktop · seen 2h ago');
   });
 
-  it('says why a device cannot receive notifications', () => {
+  it('says plainly when a device cannot receive notifications', () => {
     const pushDead = { reason: 'DeviceNotRegistered', at: NOW };
     expect(deviceSubtitle({ ...base, status: 'online', pushDead }, NOW)).toBe(
-      'Desktop · Cannot receive notifications: DeviceNotRegistered',
+      'Desktop · Notifications off',
     );
     expect(deviceSubtitle({ ...base, isCurrent: true, pushDead }, NOW)).toBe(
-      'This device · Cannot receive notifications: DeviceNotRegistered',
+      'This device · Notifications off',
     );
   });
 
@@ -162,9 +163,49 @@ describe('Settings — Devices page', () => {
     expect(textOf(findHost(r.root, byTestId('link-device')))).toBe('Link a device');
     expect(findHost(r.root, byTestId('settings-devices'))).toBeTruthy();
   });
+
+  it('shows Screens and TV only while their switch is on', () => {
+    const on = seedSettings({ devices: DEVICES });
+    expect(findHost(renderRN(<DevicesPage />).root, byTestId('settings-screens'))).toBeTruthy();
+    useSettingsStore.setState({
+      data: { ...on, preferences: { ...on.preferences, experimentalScreens: false } },
+    });
+    const r = renderRN(<DevicesPage />);
+    expect(queryHost(r.root, byTestId('settings-screens'))).toBeNull();
+    expect(queryHost(r.root, byTestId('settings-tv'))).toBeNull();
+  });
 });
 
 describe('Linked devices', () => {
+  it('folds devices not used for 30 days away, and removes them together', async () => {
+    const old = Date.now() - 40 * 24 * 60 * 60 * 1000;
+    const stale = (surfaceId: string): LinkedDevice => ({
+      surfaceId,
+      surfaceKind: 'web',
+      label: surfaceId,
+      issuedAt: Math.floor(old / 1000),
+      lastSeenAt: old,
+      status: 'offline',
+      lastHeartbeat: null,
+      isCurrent: false,
+    });
+    seedSettings({ devices: [...DEVICES, stale('gone-1'), stale('gone-2')] });
+    const r = renderRN(<LinkedDevicesSection />);
+    expect(queryHost(r.root, byTestId('device-gone-1'))).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('devices-unused-summary')))).toBe('2');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('devices-unused')).props.onPress();
+      await flush();
+    });
+    expect(findHost(r.root, byTestId('device-gone-1'))).toBeTruthy();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('devices-remove-unused')).props.onPress();
+      await flush();
+    });
+    expect(api.revoke).toHaveBeenCalledWith('gone-1');
+    expect(api.revoke).toHaveBeenCalledWith('gone-2');
+  });
+
   it('is titled Linked and states the push-registration count', () => {
     seedSettings({ devices: DEVICES, push: { tokenCount: 2 } });
     const r = renderRN(<LinkedDevicesSection />);

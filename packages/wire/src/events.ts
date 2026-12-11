@@ -1913,6 +1913,15 @@ export const ChatStateEvent = z
     continuedFrom: z.string().min(1).optional(),
     continuedIn: z.string().min(1).optional(),
     /**
+     * Server-owned (spec/04 § Chat model): when the server saw the chat become
+     * archived or deleted, and how many user and assistant messages its record
+     * holds. A host never sets them; absent means the server did not see it
+     * happen, or has no record.
+     */
+    archivedAt: z.number().int().nonnegative().optional(),
+    deletedAt: z.number().int().nonnegative().optional(),
+    messageCount: z.number().int().nonnegative().optional(),
+    /**
      * The EFFECTIVE permission mode the NEXT turn will use — already resolved
      * by the host through chat override → host default → `auto`
      * (spec/02 § Permission mode). A surface renders this value directly; it
@@ -2808,6 +2817,17 @@ export const LimitBehaviour = z.enum(['resume_at_reset', 'other_account', 'switc
 export type LimitBehaviour = z.infer<typeof LimitBehaviour>;
 export const DEFAULT_LIMIT_BEHAVIOUR: LimitBehaviour = 'other_account';
 
+/** How open a chat's provider context notes start; stored as `off`, `summary` or `full`. */
+export const ContextNotesVerbosity = z.enum(['off', 'summary', 'full']);
+export type ContextNotesVerbosity = z.infer<typeof ContextNotesVerbosity>;
+
+/** How Settings names each, the same on every surface. */
+export const CONTEXT_NOTES_LABELS: Record<ContextNotesVerbosity, string> = {
+  off: 'Hidden',
+  summary: 'Collapsed',
+  full: 'Open',
+};
+
 /** How Settings names each behaviour, the same on every surface. */
 export const LIMIT_BEHAVIOUR_LABELS: Record<LimitBehaviour, string> = {
   resume_at_reset: 'Resume when the limit resets',
@@ -2901,6 +2921,8 @@ export const SharedSettings = z
     experimentalTriage: z.boolean().default(false),
     /** Whether the Tasks grouping is shown (spec/04 § Tasks); Settings → Experimental features. */
     experimentalTasks: z.boolean().default(false),
+    /** Whether Screens and TV are offered; Settings → Experimental features. */
+    experimentalScreens: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3005,7 +3027,7 @@ export const SharedSettings = z
     rotationEnabled: z.boolean(),
     rotationTime: TimeOfDay,
     suppressProviderSwitchWarning: z.boolean(),
-    providerContextVerbosity: z.enum(['off', 'summary', 'full']),
+    providerContextVerbosity: ContextNotesVerbosity,
     /**
      * Text prepended to every job's first user-turn unless the job carries its
      * own `autonomyPrompt` (spec/08 § Autonomy prompt). Read by the server per
@@ -3358,6 +3380,11 @@ export const EXPERIMENTAL_FEATURES = [
     label: 'Tasks',
     description: 'Group chats under your own areas and tasks, and tick tasks off.',
   },
+  {
+    key: 'experimentalScreens',
+    label: 'Screens and TV',
+    description: 'Screens and TVs on the Devices page, and the tools an agent uses to drive them.',
+  },
 ] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
@@ -3376,6 +3403,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalInbox: false,
   experimentalTriage: false,
   experimentalTasks: false,
+  experimentalScreens: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {
@@ -3928,6 +3956,20 @@ export const TimersChangedEvent = z
   })
   .strict();
 export type TimersChangedEvent = z.infer<typeof TimersChangedEvent>;
+
+/**
+ * Server → surfaces: a bulk action changed `count` chats (spec/04 § Bulk
+ * actions). Chat rows are not sent one by one; a surface refetches what it has
+ * open (its section list, its counts).
+ */
+export const ChatsChangedEvent = z
+  .object({
+    type: z.literal('chats.changed'),
+    action: z.enum(['archive', 'unarchive', 'delete', 'restore']),
+    count: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ChatsChangedEvent = z.infer<typeof ChatsChangedEvent>;
 
 /** The most HTML a page on a screen may hold, in characters. */
 export const SCREEN_PAGE_MAX_CHARS = 1_000_000;
@@ -11979,6 +12021,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   SettingsChangedEvent,
   NotificationsChangedEvent,
   TimersChangedEvent,
+  ChatsChangedEvent,
   TimersRequestEvent,
   TimersResponseEvent,
   ScreensRequestEvent,
@@ -12344,6 +12387,7 @@ export const EVENT_SCHEMAS = {
   'settings.changed': SettingsChangedEvent,
   'notifications.changed': NotificationsChangedEvent,
   'timers.changed': TimersChangedEvent,
+  'chats.changed': ChatsChangedEvent,
   'timers.request': TimersRequestEvent,
   'timers.response': TimersResponseEvent,
   'screens.request': ScreensRequestEvent,

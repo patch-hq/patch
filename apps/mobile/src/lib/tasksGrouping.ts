@@ -73,3 +73,22 @@ export function buildTaskEntries(input: TasksListInput): TaskListEntry[] {
   }
   return out;
 }
+
+export function taskEntryKey(e: TaskListEntry): string {
+  switch (e.kind) {
+    case 'area':
+      return `ta-${e.area.id}`;
+    case 'task':
+      return `tt-${e.task.id}`;
+    case 'task-chat':
+      return `tc-${e.chatId}`;
+    case 'task-empty':
+      return `te-${e.task.id}`;
+    case 'add-task':
+      return `tn-${e.areaId}`;
+    case 'unsorted-chat':
+      return `tu-${e.chatId}`;
+    default:
+      return `t-${e.kind}`;
+  }
+}

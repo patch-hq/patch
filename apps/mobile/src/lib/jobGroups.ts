@@ -13,7 +13,7 @@ export interface GroupableJob {
   archived?: boolean;
 }
 
-export interface JobGroups<T> {
+interface JobGroups<T> {
   /** Ordinary automations — fire for as long as they are enabled. */
   recurring: T[];
   /** One-off, not yet fired. Still live, so drawn open beside the recurring. */

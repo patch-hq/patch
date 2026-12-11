@@ -44,11 +44,7 @@ vi.mock('../src/api/rest', () => ({
     snoozeChat: snoozeChatSpy,
     draftGoal: draftGoalSpy,
     setGoal: setGoalSpy,
-    chatSectionCounts: vi
-      .fn()
-      .mockResolvedValue({ archived: 0, snoozed: 0, hidden: 0, deleted: 0, automations: 0 }),
-    listArchivedChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
-    listHiddenChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
+    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
   },
 }));
 
@@ -178,13 +174,9 @@ describe('the Snooze sheet', () => {
     expect(toast?.detail).toBeUndefined();
   });
 
-  it.each([
-    ['a goal', { goal: 'ship it' }],
-    ['agents running', { runningAgents: 1, backgroundTasks: 1 }],
-    ['a turn running', { chatStatus: { state: 'running' as const, since: 0 } }],
-  ])('Until done on a chat with %s snoozes at once with the sentinel', (_n, over) => {
+  it('Until done on a chat with a goal snoozes at once with the sentinel', () => {
     seedThree();
-    useChatStore.getState().hydrate([row('a', { name: 'Billing', ...over })]);
+    useChatStore.getState().hydrate([row('a', { name: 'Billing', goal: 'ship it' })]);
     const r = open({ kind: 'chat', chatId: 'a' });
     press(r, 'snooze-sheet-preset-until-done');
     expect(snoozeChatSpy).toHaveBeenCalledWith(
@@ -194,6 +186,19 @@ describe('the Snooze sheet', () => {
       false,
     );
     expect(draftGoalSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['agents running', { runningAgents: 1, backgroundTasks: 1 }],
+    ['a turn running', { chatStatus: { state: 'running' as const, since: 0 } }],
+  ])('Until done on a chat with %s and no goal opens the goal step', (_n, over) => {
+    draftGoalSpy.mockReturnValue(new Promise(() => {}));
+    seedThree();
+    useChatStore.getState().hydrate([row('a', { name: 'Billing', ...over })]);
+    const r = open({ kind: 'chat', chatId: 'a' });
+    press(r, 'snooze-sheet-preset-until-done');
+    expect(textOf(findHost(r.root, byTestId('snooze-sheet-title')))).toBe('Set goal to snooze');
+    expect(snoozeChatSpy).not.toHaveBeenCalled();
   });
 
   it('Until done on an idle chat with no goal opens the goal step: drafting, edit, goal set, then snoozed', async () => {
@@ -338,7 +343,7 @@ describe('the Snooze sheet', () => {
 });
 
 describe('the Chats tab', () => {
-  it('a project with snoozed chats shows one row, even when all are snoozed, that opens the Snoozed section', () => {
+  it('a project with snoozed chats closes its card with one line, even when all are snoozed, that opens the Snoozed screen', () => {
     useChatStore
       .getState()
       .hydrate([
@@ -348,13 +353,12 @@ describe('the Chats tab', () => {
       ]);
     const r = renderRN(<ChatsScreen />);
     const work = findHost(r.root, byTestId(`folder-snoozed-${FOLDER}`));
-    expect(hasText(work, '1 snoozed')).toBe(true);
-    expect(hasText(work, 'back 17:05')).toBe(true);
+    expect(hasText(work, '1 snoozed · back 17:05')).toBe(true);
     const other = findHost(r.root, byTestId('folder-snoozed-/home/tom/projects/other'));
     expect(hasText(other, 'back when done')).toBe(true);
-    expect(hasText(r.root, '/home/tom/projects/other')).toBe(true);
+    expect(findAllHost(r.root, byTestId('folder-snooze-/home/tom/projects/other'))).toHaveLength(1);
     actSync(() => other.props['onPress']());
-    expect(hasText(findHost(r.root, byTestId('snoozed-section')), 'z')).toBe(true);
+    expect(routerMock.push).toHaveBeenCalledWith('/lifecycle/snoozed');
   });
 
   it('a project with nothing snoozed has no row', () => {
@@ -370,7 +374,6 @@ describe('the Chats tab', () => {
     const r = renderRN(<ChatsScreen />);
     expect(textOf(findHost(r.root, byTestId('snooze-state-a')))).toBe('snoozed until done');
     expect(findAllHost(r.root, byTestId(`folder-snoozed-${FOLDER}`))).toHaveLength(0);
-    expect(findAllHost(r.root, byTestId('wake-time-a'))).toHaveLength(0);
   });
 
   it('the project header carries a clock that opens the project sheet', () => {

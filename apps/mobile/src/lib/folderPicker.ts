@@ -1,9 +1,8 @@
-// The folder picker sheet's pure logic (spec/15 § Folder picker sheet): one
-// search box that either filters recents or drives live path completion. Kept
-// out of React so it is unit-tested directly; the mirror of web's
-// `lib/folderPicker.ts` (spec/14 § New-chat setup row → folder picker).
+// The folder picker sheet's project list (spec/15 § Folder picker sheet). The
+// search-box and path logic it shares with web lives in @patch/wire
+// (`folder-picker.ts`).
 
-import { folderName, isJunkFolder } from '@patch/wire';
+import { folderName, folderMatches, isJunkFolder, shortHomePath } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 
 /** One folder the picker can offer, on one host. */
@@ -14,21 +13,9 @@ export interface FolderRecent {
   lastUpdated: number;
 }
 
-export interface FolderPickerRow extends FolderRecent {
+interface FolderPickerRow extends FolderRecent {
   name: string;
   shortPath: string;
-}
-
-/** `/home/tom/x` or `/Users/tom/x` → `~/x`; anything else unchanged. */
-export function shortHomePath(path: string): string {
-  const m = /^\/(home|Users)\/[^/]+(\/|$)/.exec(path);
-  if (!m) return path;
-  return `~${path.slice(m[0].length - (m[2] ? 1 : 0))}`;
-}
-
-/** Path mode starts the moment the text begins with `/` or `~`. */
-export function isPathQuery(query: string): boolean {
-  return query.startsWith('/') || query.startsWith('~');
 }
 
 /**
@@ -67,41 +54,11 @@ export function filterRows(
   query: string,
   hostId: string | 'all',
 ): FolderPickerRow[] {
-  const q = query.trim().toLowerCase();
   const out: FolderPickerRow[] = [];
   for (const r of recents) {
     if (hostId !== 'all' && r.hostId !== hostId) continue;
-    const name = folderName(r.folder);
-    const shortPath = shortHomePath(r.folder);
-    if (q && !name.toLowerCase().includes(q) && !shortPath.toLowerCase().includes(q)) continue;
-    out.push({ ...r, name, shortPath });
+    if (!folderMatches(r.folder, query)) continue;
+    out.push({ ...r, name: folderName(r.folder), shortPath: shortHomePath(r.folder) });
   }
   return out;
-}
-
-export interface PathQuery {
-  /** What to pass to the browse API: `~`, `/`, or a path without a trailing `/`. */
-  dir: string;
-  /** The partial last segment typed after the final `/`. */
-  partial: string;
-}
-
-/** `~/projects/po` → `{ dir: '~/projects', partial: 'po' }`; `~/` → `{ dir: '~', partial: '' }`. */
-export function splitPathQuery(query: string): PathQuery {
-  if (query === '~' || query === '/') return { dir: query, partial: '' };
-  const idx = query.lastIndexOf('/');
-  if (idx === -1) return { dir: query, partial: '' };
-  return { dir: query.slice(0, idx) || '/', partial: query.slice(idx + 1) };
-}
-
-/** Browse entries whose name starts with the typed partial segment. */
-export function filterPathEntries<T extends { name: string }>(entries: T[], partial: string): T[] {
-  if (!partial) return entries;
-  const p = partial.toLowerCase();
-  return entries.filter((e) => e.name.toLowerCase().startsWith(p));
-}
-
-/** The text a tapped suggestion completes to: the directory joined to the entry, ready to drill on. */
-export function completePath(dir: string, name: string): string {
-  return `${dir.endsWith('/') ? dir : `${dir}/`}${name}/`;
 }

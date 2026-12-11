@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readlinkSync,
   rmSync,
   symlinkSync,
@@ -222,10 +223,23 @@ describe('the steps after the update has taken', () => {
 
   it('--post-only runs them alone: no check, no unit, no restart', async () => {
     cpSync(artifact, join(patchHome, 'versions', '1.0.0'), { recursive: true });
+    mkdirSync(join(patchHome, 'runtime'), { recursive: true });
+    writeFileSync(join(patchHome, 'runtime', 'patch-host'), '#!/bin/sh\n');
     const { res, steps } = await run({ argv: ['--post-only'] });
     expect(res.code).toBe(EXIT.ok);
     expect(steps).toEqual([]);
     expect(current()).toBe('1.0.0');
     expect(existsSync(join(home, '.claude', 'skills', 'patch-cli', 'SKILL.md'))).toBe(true);
+    expect(readFileSync(join(home, '.local', 'bin', 'patch'), 'utf8')).toContain(
+      join(patchHome, 'runtime', 'patch-host'),
+    );
+  });
+
+  it('--post-only with no installed runtime fails and writes no launcher', async () => {
+    cpSync(artifact, join(patchHome, 'versions', '1.0.0'), { recursive: true });
+    const { res, err } = await run({ argv: ['--post-only'] });
+    expect(res.code).toBe(EXIT.failed);
+    expect(err).toContain('runtime');
+    expect(existsSync(join(home, '.local', 'bin', 'patch'))).toBe(false);
   });
 });

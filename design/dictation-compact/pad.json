@@ -1,0 +1,24 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Now",
+   "path": "index.html"
+  },
+  {
+   "id": "live",
+   "name": "Proposed: live words",
+   "path": "live.html"
+  },
+  {
+   "id": "quiet",
+   "name": "Proposed: no live words",
+   "path": "quiet.html"
+  },
+  {
+   "id": "transcribing",
+   "name": "Proposed: transcribing",
+   "path": "transcribing.html"
+  }
+ ]
+}

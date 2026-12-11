@@ -75,7 +75,7 @@ const LEGACY_SYNCED_KEY = 'patch.transcript.synced.v1';
 const FLUSH_MS = 750;
 
 /** One decision taken on a question, in the order it was taken. */
-export interface CachedResolutionStep {
+interface CachedResolutionStep {
   decision: 'approve' | 'deny';
   answers?: Record<string, string>;
 }

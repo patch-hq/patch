@@ -3,13 +3,12 @@
 // arrangement compaction.ts has for a compression boundary).
 
 import {
-  HARNESS_PERMISSION_MODES,
   isAnthropicApiKey,
   resolvePermissionModeForModel,
   type ChatMessageEvent,
   type PermissionMode,
 } from '@patch/wire';
-import { harnessModesInclude, harnessOfModel, harnessTraitsForModel } from './harnesses.js';
+import { harnessModesInclude } from './harnesses.js';
 import type { ChatPart } from './chat/context.js';
 import { setLiveRunPermissionMode } from './sdkBackend.js';
 import type { SdkPermissionMode } from './chatState.js';
@@ -36,7 +35,6 @@ export type PermissionModeHost = ChatPart<never, 'permissionModeDefault'>;
  */
 export class ChatPermissionMode {
   private hostDefault: SdkPermissionMode;
-  private providerDefaults: Record<string, SdkPermissionMode> = {};
   private readonly announcedDegrades = new Set<string>();
 
   constructor(private readonly host: PermissionModeHost) {
@@ -62,21 +60,12 @@ export class ChatPermissionMode {
     this.hostDefault = mode;
   }
 
-  /** Refuses a mode the provider cannot run rather than swapping it. */
-  setProviderDefaults(defaults: Record<string, SdkPermissionMode>): void {
-    for (const [id, mode] of Object.entries(defaults)) {
-      const modes = (HARNESS_PERMISSION_MODES as Record<string, readonly SdkPermissionMode[]>)[id];
-      if (!modes?.includes(mode)) {
-        throw new Error(`provider ${id} cannot run permission mode ${mode}`);
-      }
-    }
-    this.providerDefaults = { ...defaults };
-  }
-
-  /** The mode a new chat on `model` is stamped with: its provider's default, else the host's. */
+  /**
+   * The mode a new chat on `model` is stamped with: the host default, or Ask first where the model's
+   * provider cannot run it at all. A mode only some of that provider's models run stays as chosen and
+   * is degraded, out loud, when a turn runs (`forTurn`).
+   */
   defaultFor(model: string | null | undefined): SdkPermissionMode {
-    const own = this.providerDefaults[harnessOfModel(model)];
-    if (own !== undefined) return own;
     return harnessModesInclude(model, this.hostDefault) ? this.hostDefault : 'default';
   }
 
@@ -111,12 +100,9 @@ export class ChatPermissionMode {
    */
   forTurn(chatId: string, model: string | undefined, accessToken: string): SdkPermissionMode {
     const configured = this.of(chatId);
-    const byModel =
-      model !== undefined && harnessTraitsForModel(model).resolvesPermissionModeByModel;
-    const resolved = byModel
-      ? resolvePermissionModeForModel(configured, model)
-      : { mode: configured };
-    if (byModel && resolved.mode === 'auto' && isAnthropicApiKey(accessToken)) {
+    const resolved =
+      model === undefined ? { mode: configured } : resolvePermissionModeForModel(configured, model);
+    if (resolved.mode === 'auto' && isAnthropicApiKey(accessToken)) {
       this.announceDegrade(chatId, 'auto', 'default', model, 'apiKey');
       return 'default';
     }

@@ -336,11 +336,24 @@ the request.
 | `web_bot_auth.sign_request`  | host → server | `{hostId, requestId, authority, directoryUrl}`                                                       |
 | `web_bot_auth.sign_response` | server → host | `{hostId, requestId, ok, result?: {headers}, error?: {code, message}}` — the three signature headers |
 
+### Chat query (surface → server)
+
+`ChatQuery` (`packages/wire/src/chat-query.ts`) is the one description of which chats, in what order (`04-chats-and-folders.md` § Chat query). The REST shapes:
+
+- `POST /api/chats/query` with `{query, limit, cursor?}`, `limit` 0–200 (0 is a count), answers `{chats, total, nextCursor}`: the chat rows as `GET /api/chats/:id` returns them, the number the whole query matches, and the cursor of the next page (`null` on the last). A cursor is the position of the page's last row in the query's order; it is opaque, and refused with 400 for a query other than the one it came from. A malformed query, an unknown field or a value out of range is a 400 with the reasons.
+- `POST /api/chats/bulk` with `{action, target}`. `action` is `archive`, `unarchive`, `delete` or `restore`. `target` is `{ids}` (1–1000 chat ids) or `{query, except?, expectedTotal}`. The answer is `{done, skipped: [{chatId, reason}]}` with `reason` one of `unknown_chat`, `reserved_special_thread`, `not_applicable`; or, when a query target matches a number other than `expectedTotal`, `409 {error: 'total_changed', total}` and nothing is done.
+- `chats.changed {action, count}`, server → every surface, once after a bulk action that changed at least one chat. It carries no rows; a surface refetches the lists and counts it has open.
+- `chat.state` carries three server-owned fields a host never sends: `archivedAt`, `deletedAt` (ms epoch the server saw the chat enter the status; absent when unknown) and `messageCount` (user and assistant messages in the server's record; absent without one).
+
 ### Chat search (surface → server)
 
 Backing `GET /api/chats/search?q=&limit=&offset=` (`04-chats-and-folders.md` § Search), answered by the server from its own record of every chat, whatever state the hosts are in. The gate is the other chat routes': a live surface credential. `q` is trimmed and must be at least 2 characters; `fullText` is `true` (default) or `false` (names only; also `1`/`0`), anything else is a 400; `includeArchived` is `false` (default — archived chats are left out) or `true` (also `1`/`0`), anything else is a 400; `includeHidden` likewise (default `false` — hidden chats are left out); `limit` is 1–50 (default 20), `offset` 0–199; anything else is a 400. Hits are sorted by `lastUpdated` descending, then `chatId`, and the answer is 200 with `{query, hits[], total, nextOffset, hosts[]}` — `nextOffset` is `null` on the last page. No host is asked: `hosts[]` names every host on the account as `{hostId, hostName, state: 'searched', searchedChats}`, the number of its chats the search covered. (The other states a surface draws — `offline`, `timeout`, `error` — come only from servers that asked hosts.)
 
 A hit is `{chatId, hostId, name, preview, folder, status, section, pinned, snoozedUntil, snoozeShown?, lastUpdated, jobId, nameMatch, nameHighlights, messageMatches, snippet}`. `section` is one of `manager`, `channels`, `pinned`, `folders`, `snoozed`, `archived`. `snippet` is `null` for a name-only hit, else `{text, highlights, role: 'user'|'assistant', seq, createdAt}`, where `text` is a whitespace-collapsed window of the message with `…` marking a cut end, `seq` is the entry's seq in the record and `createdAt` the time the entry carries (both `null` for a match on the stored preview, `createdAt` also for an entry written without one), and every `highlights` / `nameHighlights` entry is a `[start, end)` character range into its string.
+
+### Server info (surface → server)
+
+`GET /api/server` → `{version, machine, dataDir, dataBytes?}`: the server's own version, the name of the machine it runs on (the name its owner gave it, never the network hostname), the folder holding its data, and that folder's size in bytes. The size is measured without blocking the server and reused for a minute; `dataBytes` is absent when it could not be measured. It backs Settings → Server (`14-design-web.md`, `15-design-mobile.md`). A server that predates it answers 404, and the page says the server is too old to show this.
 
 ### Background task stats (surface ↔ host)
 

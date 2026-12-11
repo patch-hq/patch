@@ -6,7 +6,7 @@
 import * as Application from 'expo-application';
 import * as Device from 'expo-device';
 
-export interface DeviceIdentity {
+interface DeviceIdentity {
   deviceId: string;
   deviceName: string;
 }

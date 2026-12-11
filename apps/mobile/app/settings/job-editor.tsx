@@ -1097,6 +1097,11 @@ export default function JobEditor(): React.ReactElement {
                   recents={recents}
                   hosts={pickerHosts}
                   currentHostId={form.spawnHostId || null}
+                  selected={
+                    form.spawnHostId && form.spawnFolder
+                      ? { hostId: form.spawnHostId, folder: form.spawnFolder }
+                      : null
+                  }
                   onPick={(hostId, folder) => {
                     const h = hosts[hostId];
                     if (h && !h.online) {

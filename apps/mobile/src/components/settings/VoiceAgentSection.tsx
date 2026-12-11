@@ -59,7 +59,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { ThinkingModelPicker } from './ThinkingModelPicker';
-import { DirectCallRows, DirectCallSpeechRows, SpeechDetectionRows } from './DirectCallsSection';
+import { DirectCallRows, FineTuning } from './DirectCallsSection';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
 import { TextPromptLink } from './PromptRows';
@@ -164,7 +164,7 @@ function CatalogPicker({
 }
 
 /** A slider's value as Settings shows it: `0.7`, `0.95×`. */
-export function sliderText(c: SliderControl, n: number): string {
+function sliderText(c: SliderControl, n: number): string {
   return `${Math.round(n * 100) / 100}${c.suffix ?? ''}`;
 }
 
@@ -286,7 +286,7 @@ export function SoundSlider({
 }
 
 /** Tone: raw text kept per voice. Saved when the field loses focus. */
-export function ToneRow({
+function ToneRow({
   engine,
   voice,
   tones,
@@ -415,11 +415,7 @@ export function SoundControls({
  * model, voice and how it sounds. A list says why it is empty (loading, failed,
  * no key); a good one says nothing.
  */
-export function VoiceAgentRows({
-  preferences,
-}: {
-  preferences: AccountPreferences;
-}): React.ReactElement {
+function VoiceAgentRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
   const hosted = hostedAgent(preferences.voiceAgent);
   return hosted === null ? (
     <LocalAgentRows preferences={preferences} />
@@ -761,7 +757,6 @@ export function CallSection(): React.ReactElement {
             ) : (
               <>
                 <DirectCallRows devices={data.devices} preferences={data.preferences} />
-                <DirectCallSpeechRows preferences={data.preferences} />
                 <TextPromptLink layer="voice-direct-call-reply" preferences={data.preferences} />
               </>
             )}
@@ -869,9 +864,9 @@ function UsdField({
 /** What counts as speech, shared by direct calls, hands-free and dictation (spec/07 § Direct calls). */
 export function SpeechDetectionSection(): React.ReactElement {
   return (
-    <SettingsSection title="Speech detection" testID="settings-speech-detection">
+    <SettingsSection testID="settings-speech-detection">
       <WithSettings testID="speech-detection">
-        {(data) => <SpeechDetectionRows preferences={data.preferences} />}
+        {(data) => <FineTuning preferences={data.preferences} />}
       </WithSettings>
     </SettingsSection>
   );

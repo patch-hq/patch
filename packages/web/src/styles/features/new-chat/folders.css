@@ -24,14 +24,6 @@
 .folder-popup > .folder-input {
   flex: none;
 }
-.folder-popup-body > .folder-section:not(.folder-browser) {
-  flex: none;
-  max-height: 156px;
-  overflow-y: auto;
-}
-.folder-popup-body > .folder-browser {
-  flex: none;
-}
 /* The one scroll region: Recent + Browse lists. The scrollbar is styled so it
    is always drawn — macOS hides overlay scrollbars until you scroll, which left
    a fresh-Mac user with no hint that Desktop / Documents were below the fold. */
@@ -43,7 +35,7 @@
   overflow-y: scroll;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 .folder-popup-body::-webkit-scrollbar {
   width: 10px;
@@ -69,9 +61,6 @@
   bottom: 0;
   background: var(--bg-elevated);
 }
-.folder-popup-footer .folder-browser-use {
-  margin-top: 0;
-}
 /* Which side the pop-up opens toward is decided by measurement, not by a fixed
    guess — see lib/popupPlacement.ts. */
 .place-down {
@@ -80,230 +69,133 @@
 .place-up {
   bottom: calc(100% + 4px);
 }
-/* A titled block within the picker (Recent / Browse / Or type a path). */
-.folder-section {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.folder-section + .folder-section {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-.folder-section-head {
-  margin: 0;
-  padding: 0 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink-3);
-}
-/* No inner cap: the pop-up itself is the single scroll region (see
-   .folder-popup). Nesting a second scroller here meant the Recent list and the
-   Browse list each scrolled separately inside a pop-up that also scrolled —
-   the same three-scrollbar trap the Tools dialog had. */
-.folder-popup-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* Recent-folder row — a SELECT shortcut (one tap starts here). Name + path
-   in a column on the left; a check marks the current selection on the right. */
-.folder-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  color: var(--ink-2);
-  cursor: pointer;
-}
-.folder-option-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-/* Folder NAME is the primary label (bold ink); the full path is muted
-   secondary text — it must not compete with the name (spec/14 § Sidebar §8). */
-.folder-option-name {
-  font-weight: 600;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-option-path {
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-option-check {
-  flex-shrink: 0;
-  color: var(--accent);
-  font-size: var(--text-min);
-}
-.folder-option:hover {
-  background: var(--bg-soft);
-}
-.folder-option.selected {
-  background: var(--accent-tint);
-}
-.folder-option.selected .folder-option-name {
-  color: var(--ink);
-}
+/* One list, one scroll (spec/14 § New-chat setup row → folder picker). */
 .folder-popup-empty {
   margin: 0;
+  padding: 8px 10px;
   font-size: var(--text-min);
   color: var(--ink-3);
-  padding: 4px 8px;
 }
-.folder-browser-bar {
+.fp-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.folder-browser-crumb {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
-  padding: 0 8px;
-}
-.folder-browser-crumb-name {
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-browser-up {
-  flex-shrink: 0;
-  background: none;
-  border: 0;
-  color: var(--accent);
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-  padding: 2px 8px;
-}
-.folder-browser-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* Browse row — a DRILL target (opens subfolders, never selects). The trailing
-   chevron signals "go deeper"; it reads distinctly from the SELECT actions. */
-.folder-browser-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  text-align: left;
-  background: none;
+  min-height: 40px;
+  padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  color: var(--ink-2);
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
   cursor: pointer;
 }
-.folder-browser-entry:hover {
+.fp-row:hover:not(:disabled) {
   background: var(--bg-soft);
 }
-.folder-browser-entry-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-browser-entry-chevron {
-  flex-shrink: 0;
-  color: var(--ink-3);
-  font-size: var(--text-md);
-  line-height: 1;
-}
-.folder-browser-entry:hover .folder-browser-entry-chevron {
-  color: var(--accent);
-}
-/* SELECT the currently-browsed directory — a filled accent action, visually
-   distinct from the plain drill rows above it. */
-.folder-browser-use {
-  width: 100%;
-  text-align: center;
-  background: var(--accent-tint);
-  color: var(--accent);
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-  margin-top: 4px;
-}
-.folder-browser-use:hover {
-  background: var(--accent-soft);
-}
-
-.folder-create,
-.folder-browser-new {
-  background: transparent;
-  color: var(--accent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-  word-break: break-all;
-}
-.folder-create {
-  width: 100%;
-  margin-top: 6px;
-}
-.folder-browser-new {
-  width: 100%;
-  margin-top: 4px;
-  text-align: center;
-}
-.folder-create:hover,
-.folder-browser-new:hover {
+.fp-row.selected {
   background: var(--accent-tint);
 }
-.folder-create:disabled,
-.folder-browser-new:disabled {
+.fp-row:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.folder-browser-newform {
+.fp-ico {
+  flex: none;
+  color: var(--ink-3);
+}
+.fp-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fp-name {
+  font-size: var(--text-min);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-path {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-tick,
+.fp-action,
+.fp-action .fp-ico {
+  color: var(--accent);
+}
+.fp-chev {
+  flex: none;
+  color: var(--ink-faint);
+}
+.fp-browse {
+  margin-top: 4px;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+.fp-crumb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.fp-icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.fp-icon-btn:hover {
+  background: var(--bg-soft);
+}
+.fp-newform {
+  flex: none;
   display: flex;
   gap: 6px;
-  margin-top: 4px;
 }
-.folder-browser-newform .folder-input {
+.fp-newform .folder-input {
   flex: 1;
   min-width: 0;
 }
-.folder-browser-newform .folder-browser-new {
-  width: auto;
-  margin-top: 0;
+.fp-primary,
+.fp-secondary {
+  border: 0;
+  border-radius: var(--radius-sm);
   padding: 8px 12px;
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-primary {
+  width: 100%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.fp-primary:hover {
+  background: var(--accent-strong);
+}
+.fp-secondary {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.fp-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Shared input field — white with a green focus ring (spec/14 § Palette). */

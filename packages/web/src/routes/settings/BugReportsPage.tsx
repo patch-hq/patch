@@ -12,10 +12,35 @@ import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { problemText } from './sharedWrite.js';
 import { formatAgo } from '../../lib/usage.js';
-import { Group, Note, Row, SettingsPage } from './ui.js';
+import { Disclosure, Group, Note, Row, SettingsPage } from './ui.js';
 import { errorCopy } from '@patch/wire';
 
 type Draft = ManualIssueReport;
+type Issue = NonNullable<Awaited<ReturnType<typeof api.issueReporting>>['issues']>[number];
+
+/** The newest filed issues in view; the rest fold away. */
+const SHOWN_ISSUES = 10;
+
+function issueRow(issue: Issue): JSX.Element {
+  return (
+    <Row
+      key={issue.number}
+      title={
+        <a href={issue.url} target="_blank" rel="noreferrer" className="set-link">
+          {issue.title ?? `#${issue.number}`}
+        </a>
+      }
+      sub={[
+        `#${issue.number}`,
+        issue.count > 1 ? `seen ${issue.count} times` : null,
+        formatAgo(issue.at ?? undefined),
+      ]
+        .filter((x): x is string => x !== null)
+        .join(' · ')}
+      testid={`issue-reporting-issue-${issue.number}`}
+    />
+  );
+}
 
 const CONTEXT_FIELDS: [
   keyof Draft & ('build' | 'platform' | 'surface' | 'route' | 'model'),
@@ -45,6 +70,7 @@ export function BugReportsPage(): JSX.Element {
     refetchInterval: 15_000,
   });
   const hosts = usePresenceStore((st) => st.hosts);
+  const issues = status?.issues ?? [];
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sending, setSending] = useState(false);
   const [filedUrl, setFiledUrl] = useState<string | null>(null);
@@ -138,28 +164,20 @@ export function BugReportsPage(): JSX.Element {
       </Group>
       {status ? (
         <Group label="Filed" testid="issue-reporting-filed">
-          {(status.issues ?? []).length === 0 ? (
+          {issues.length === 0 ? (
             <Note testid="issue-reporting-none">Nothing filed yet</Note>
           ) : (
-            (status.issues ?? []).map((issue) => (
-              <Row
-                key={issue.number}
-                title={
-                  <a href={issue.url} target="_blank" rel="noreferrer" className="set-link">
-                    {issue.title ?? `#${issue.number}`}
-                  </a>
-                }
-                sub={[
-                  `#${issue.number}`,
-                  issue.count > 1 ? `seen ${issue.count} times` : null,
-                  formatAgo(issue.at ?? undefined),
-                ]
-                  .filter((x): x is string => x !== null)
-                  .join(' · ')}
-                testid={`issue-reporting-issue-${issue.number}`}
-              />
-            ))
+            issues.slice(0, SHOWN_ISSUES).map(issueRow)
           )}
+          {issues.length > SHOWN_ISSUES ? (
+            <Disclosure
+              title="Older"
+              summary={`${issues.length - SHOWN_ISSUES}`}
+              testid="issue-reporting-older"
+            >
+              {issues.slice(SHOWN_ISSUES).map(issueRow)}
+            </Disclosure>
+          ) : null}
         </Group>
       ) : null}
       <Group>

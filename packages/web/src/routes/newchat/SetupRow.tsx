@@ -41,6 +41,8 @@ interface SetupRowProps {
   openPicker: 'folder' | 'model' | null;
   setOpenPicker: (open: 'folder' | 'model' | null) => void;
   onChooseFolder: (path: string) => void;
+  /** What the folder picker's search box opens holding. */
+  folderSeed: string;
 }
 
 /** One labelled row per decision, in the order taken: host, project, model, account; a row with nothing to decide is absent. */
@@ -52,6 +54,7 @@ export function SetupRow({
   openPicker,
   setOpenPicker,
   onChooseFolder,
+  folderSeed,
 }: SetupRowProps): JSX.Element {
   const chosenTask = useChosenTask(draftId);
   const folderAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -123,6 +126,7 @@ export function SetupRow({
           setOpen={(open) => setOpenPicker(open ? 'folder' : null)}
           anchorRef={folderAnchorRef}
           onChoose={onChooseFolder}
+          seed={folderSeed}
         />
         {m.noAI ? null : (
           <ModelRow

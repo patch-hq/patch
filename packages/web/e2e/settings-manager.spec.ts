@@ -45,23 +45,26 @@ test.describe('Settings → Manager', () => {
     );
   });
 
-  test('has Home, Prompts, Finished chats, Context and Manager, and no sweep or instructions', async ({
+  test('has Home, Prompts, Finished chats, Context, Manager and Calls, and no sweep or instructions', async ({
     page,
   }) => {
     const order = await page
       .locator('[data-testid="settings-manager-page"] .set-group')
       .evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-    expect(order.slice(0, 5)).toEqual([
+    expect(order.slice(0, 6)).toEqual([
       'settings-manager-home',
       'settings-manager-prompts',
       'settings-manager-wake',
       'settings-manager-context',
       'settings-manager',
+      'settings-manager-calls',
     ]);
     await expect(page.getByTestId('manager-folder')).toBeVisible();
     await expect(page.getByTestId('prompt-manager')).toBeVisible();
-    // Titles only: no explainer lines under the new rows.
-    await expect(page.getByTestId('prompt-manager').locator('.set-sub')).toHaveCount(0);
+    // Titles and the one-line preview only: no explainer lines under the new rows.
+    await expect(
+      page.getByTestId('prompt-manager').locator('.set-sub:not(.set-preview)'),
+    ).toHaveCount(0);
     await expect(page.getByTestId('manager-folder').locator('.set-sub')).toHaveCount(0);
     await expect(page.getByTestId('prompt-manager-voice')).toBeVisible();
     await expect(page.getByTestId('settings-sweep')).toHaveCount(0);
@@ -115,8 +118,8 @@ test.describe('Settings → Manager', () => {
     await expect(page.getByTestId('error-toasts')).toContainText(message);
   });
 
-  test('the Manager prompt saves as Custom', async ({ page }) => {
-    await page.getByTestId('prompt-manager-mode-custom').click();
+  test('the Manager prompt saves', async ({ page }) => {
+    await page.getByTestId('prompt-manager-edit').click();
     await page.getByTestId('prompt-manager-text').fill('Answer in one line.');
     const patch = patchOf(page);
     await page.getByTestId('prompt-manager-save').click();

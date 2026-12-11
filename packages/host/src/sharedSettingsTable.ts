@@ -80,10 +80,6 @@ function table(d: SharedSettingsDeps): Entry[] {
         );
       },
     },
-    {
-      always: true,
-      apply: (n) => daemon.permissionMode.setProviderDefaults(n.providerPermissionDefaults),
-    },
     { always: true, apply: d.applyEndpoints },
     { always: true, apply: (n) => d.acpRegistry.setConfigured(n.acpAgents) },
     { always: true, apply: (n) => d.setDefaultModel(n.defaultModel) },

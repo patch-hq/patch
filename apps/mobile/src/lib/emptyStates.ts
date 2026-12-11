@@ -3,7 +3,7 @@
 // helper text (never bare, parenthesised, or bracketed). Centralised here so
 // the copy is a single source of truth and its plainness is unit-testable.
 
-export interface EmptyStateCopy {
+interface EmptyStateCopy {
   title: string;
   body: string;
 }
@@ -46,6 +46,12 @@ export const EMPTY_STATES = {
     title: 'Nothing snoozed',
     body: 'Snoozed chats wait here until they come back.',
   },
+  hidden: { title: 'Nothing hidden', body: 'Hidden chats are listed here.' },
+  archived: { title: 'Nothing archived', body: 'Archived chats are listed here.' },
+  deleted: { title: 'Nothing deleted', body: 'Deleted chats are listed here.' },
+  automations: { title: 'No automations', body: 'Chats started by a job are listed here.' },
+  // The Chats tab's state chips (Working, Waiting on you, Failed, Ready) with no chat in that state.
+  inState: { title: 'No chats here', body: 'None are in this state right now.' },
   // The Batch view with no batch running (spec/15 § Batch view): the start picker below it.
   batch: {
     title: 'Start a batch',

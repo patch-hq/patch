@@ -138,10 +138,7 @@ export class HostEnv {
     } catch (err) {
       const reason = (err as Error).message;
       logger.error({ reason }, 'host env: could not read the login shell PATH');
-      this.current =
-        this.lastResolvedAt === undefined
-          ? { state: 'unresolved', reason }
-          : { state: 'resolved', at: this.lastResolvedAt, refreshError: reason };
+      if (this.lastResolvedAt === undefined) this.current = { state: 'unresolved', reason };
     }
     this.opts.announce();
   }

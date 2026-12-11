@@ -20,21 +20,15 @@ import {
 import { deriveBadge, isHidden, type ChatRow, type DisplayBadge } from './types';
 import { deriveChatTitle } from '../lib/labels';
 
-export type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archived';
+/** Hidden and archived chats are in no list here: the lifecycle screens hold their own pages of them. */
+type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archived';
 /**
  * What a subscriber can wait on: `structure` (which chats are listed where, and in what order), `status` (badge
- * and attention), `titles` (names and hosts), `lifecycle` (what the section counts depend on), `recent` (the
- * chats the feed follows) and `ready` (what the status-bar chip says).
+ * and attention), `titles` (names and hosts), `recent` (the chats the feed follows) and `ready` (what the
+ * status-bar chip says).
  */
-export type Channel = 'structure' | 'status' | 'titles' | 'lifecycle' | 'recent' | 'ready';
-const CHANNELS: readonly Channel[] = [
-  'structure',
-  'status',
-  'titles',
-  'lifecycle',
-  'recent',
-  'ready',
-];
+type Channel = 'structure' | 'status' | 'titles' | 'recent' | 'ready';
+const CHANNELS: readonly Channel[] = ['structure', 'status', 'titles', 'recent', 'ready'];
 
 function perChannel<T>(make: (channel: Channel) => T): Record<Channel, T> {
   return Object.fromEntries(CHANNELS.map((c) => [c, make(c)])) as Record<Channel, T>;
@@ -45,14 +39,13 @@ const FIELDS: Partial<Record<Channel, readonly (keyof Facet)[]>> = {
   structure: ['section', 'folder', 'key'],
   status: ['badge', 'pending', 'attention'],
   titles: ['name', 'title', 'hostId'],
-  lifecycle: ['lifecycle'],
 };
 type Rows = Readonly<Record<string, ChatRow>>;
 
 /** How many of the most recently active chats the phone follows besides its offline copy. */
 export const RECENT_CHATS = 30;
 
-/** Everything about a row that the list, the chip, the counts or the host label read. */
+/** Everything about a row that the list, the chip or the host label read. */
 interface Facet {
   section: Section | null;
   folder: string;
@@ -67,8 +60,6 @@ interface Facet {
   name: string | null;
   title: string;
   hostId: string;
-  /** What the section counts depend on. */
-  lifecycle: string;
   /** The chat that continues this one, whose answer decides whether this one is listed. */
   into: string | undefined;
 }
@@ -81,10 +72,9 @@ function sectionKey(section: Section, row: ChatRow): number {
       return -row.lastUserActivity;
     case 'snoozed':
       return row.snoozedUntil ?? 0;
+    case 'manager':
     case 'hidden':
     case 'archived':
-      return -row.lastUpdated;
-    case 'manager':
       return 0;
   }
 }
@@ -116,7 +106,6 @@ function facetOf(row: ChatRow, rows: Rows, now: number): Facet {
     name: row.name,
     title: deriveChatTitle(row),
     hostId: row.hostId,
-    lifecycle: `${row.status}:${row.hidden ? 'h' : ''}`,
     into: row.continuedIn,
   };
 }
@@ -127,16 +116,11 @@ function sameFacet(a: Facet, b: Facet): boolean {
 }
 
 const facets = new Map<string, Facet>();
-const sections: Record<'pinned' | 'snoozed' | 'hidden' | 'archived', string[]> = {
-  pinned: [],
-  snoozed: [],
-  hidden: [],
-  archived: [],
-};
+const sections: Record<'pinned' | 'snoozed', string[]> = { pinned: [], snoozed: [] };
 const folders = new Map<string, string[]>();
 const readyIds: string[] = [];
 const continuedBy = new Map<string, Set<string>>();
-/** Per folder, its chats in the Snoozed section. */
+/** Per folder, its chats that are snoozed. */
 const snoozedBy = new Map<string, Set<string>>();
 let manager: string | null = null;
 const attention = new Set<string>();
@@ -150,8 +134,6 @@ function bucketOf(f: Facet): string[] | null {
   switch (f.section) {
     case 'pinned':
     case 'snoozed':
-    case 'hidden':
-    case 'archived':
       return sections[f.section];
     case 'folders': {
       let list = folders.get(f.folder);
@@ -287,7 +269,7 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
       if (prev === undefined) continue;
       remove(id, prev);
       facets.delete(id);
-      changed.structure = changed.status = changed.titles = changed.lifecycle = true;
+      changed.structure = changed.status = changed.titles = true;
       changed.ready ||= prev.ready;
       changed.recent = noteUpdated(id, undefined, rows) || changed.recent;
       continue;
@@ -345,8 +327,6 @@ export const roster = {
   sectionOf: (id: string): Section | null => facets.get(id)?.section ?? null,
   pinned: (): readonly string[] => sections.pinned,
   snoozed: (): readonly string[] => sections.snoozed,
-  hidden: (): readonly string[] => sections.hidden,
-  archived: (): readonly string[] => sections.archived,
   /** The project folders and their chats, A→Z by path. */
   folders: (): [string, readonly string[]][] =>
     [...folders.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),

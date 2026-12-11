@@ -27,6 +27,11 @@
       "import": "./dist/rows/index.js",
       "default": "./dist/rows/index.js"
     },
+    "./machine-name": {
+      "types": "./dist/machine-name.d.ts",
+      "import": "./dist/machine-name.js",
+      "default": "./dist/machine-name.js"
+    },
     "./hooks": {
       "types": "./dist/hooks.d.ts",
       "import": "./dist/hooks.js",

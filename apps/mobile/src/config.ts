@@ -16,7 +16,7 @@ const ROUTE_KEY = 'patch.route.v1';
 /** The origin a relayed route's requests are addressed to. It never resolves; the transport intercepts it. */
 export const RELAY_ORIGIN = 'https://relay.patch.invalid';
 
-export type ServerRoute = { kind: 'direct'; url: string } | { kind: 'relay'; relay: PairingRelay };
+type ServerRoute = { kind: 'direct'; url: string } | { kind: 'relay'; relay: PairingRelay };
 
 export function getRoute(): ServerRoute | null {
   const raw = store().getString(ROUTE_KEY);

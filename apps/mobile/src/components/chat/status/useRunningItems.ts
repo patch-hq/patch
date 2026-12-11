@@ -126,7 +126,7 @@ function runningToStatusItem(
  * The agent's browser. While it needs the user the transcript's sign-in card speaks for it and there is no
  * row; otherwise a running row whose detail is the live card (BrowserLiveCard, also the sign-in form).
  */
-export function useBrowserItem(chatId: string): StatusItem | null {
+function useBrowserItem(chatId: string): StatusItem | null {
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
   const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
   const status = useBrowserHandoffStore((s) => s.status[chatId]);
@@ -167,7 +167,7 @@ export function useBrowserItem(chatId: string): StatusItem | null {
 }
 
 /** Jobs that re-prompt this chat on a schedule: next fire time, not a run in progress. */
-export function useJobTickItems(chatId: string): StatusItem[] {
+function useJobTickItems(chatId: string): StatusItem[] {
   const { jobs, error } = useChatJobTicks(chatId);
   const fireAt = soonestTick(jobs)?.nextFireAt ?? null;
   // A moment after a fire, fetch again so a spent one is replaced.

@@ -13,7 +13,7 @@
 /** Preset palette — same five swatches as the web annotator. */
 export const ANNOTATOR_COLORS = ['#e0393e', '#f5a623', '#3d8bfd', '#2ecc71', '#111111'] as const;
 
-export type AnnotatorMessage =
+type AnnotatorMessage =
   | { type: 'done'; png: string; width: number; height: number }
   | { type: 'cancel' }
   | { type: 'error'; message: string };

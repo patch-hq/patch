@@ -1,0 +1,80 @@
+// The lifecycle actions on one chat (spec/04 § Lifecycle): archive, unarchive,
+// soft-delete and restore, with the checks each makes. The single-chat routes
+// and the bulk action both call these, so a chat is refused for the same
+// reasons whichever way it was asked for.
+import { isReservedSpecialThread } from '@patch/wire';
+import type { ChatRoutesDeps } from './chat-routes.js';
+import { discardComposerDraftAttachments } from './attachments.js';
+
+export type LifecycleDeps = Pick<
+  ChatRoutesDeps,
+  'hostLink' | 'chatRegistry' | 'composerDrafts' | 'composerAttachments' | 'attachmentsDir'
+>;
+
+/** Why an action was not done; `message` is what the single-chat route answers with. */
+export type Refusal =
+  | { reason: 'unknown_chat' }
+  | { reason: 'reserved_special_thread'; message: string };
+
+/**
+ * Archive or unarchive. Reserved special threads hold fixed sidebar slots and
+ * have no "off the home screen" state (spec/06 § Disabled), so archiving one is
+ * refused here, not only on the host: the request is fire-and-forget and a
+ * host-side refusal would still read as success to the caller. A chat that is
+ * running is stopped as it is archived.
+ */
+export function archiveChat(
+  deps: LifecycleDeps,
+  surfaceId: string,
+  chatId: string,
+  archived: boolean,
+): Refusal | null {
+  if (archived && isReservedSpecialThread(chatId)) {
+    return {
+      reason: 'reserved_special_thread',
+      message: `cannot archive reserved special thread: ${chatId}`,
+    };
+  }
+  const row = deps.chatRegistry.get(chatId);
+  if (!row) return { reason: 'unknown_chat' };
+  if (archived && row.chatStatus?.state === 'running') {
+    deps.hostLink.send(surfaceId, { type: 'chat.stop_request', chatId });
+  }
+  deps.hostLink.send(surfaceId, { type: 'chat.archive_request', chatId, archived });
+  return null;
+}
+
+/**
+ * Recoverable soft-delete: stops the chat, tells the host, and moves the chat
+ * to the registry's Deleted section at once. The transcript on disk is
+ * untouched. Reserved special threads are part of the install's fixed
+ * structure and are never deleted.
+ */
+export function deleteChat(deps: LifecycleDeps, surfaceId: string, chatId: string): Refusal | null {
+  if (isReservedSpecialThread(chatId)) {
+    return {
+      reason: 'reserved_special_thread',
+      message: `cannot delete reserved special thread: ${chatId}`,
+    };
+  }
+  if (!deps.chatRegistry.get(chatId)) return { reason: 'unknown_chat' };
+  deps.hostLink.send(surfaceId, { type: 'chat.stop_request', chatId });
+  deps.hostLink.send(surfaceId, { type: 'chat.delete_request', chatId, deleted: true });
+  deps.chatRegistry.setDeleted(chatId, true);
+  // "One draft per chat. Deleting the chat drops it" (spec/14 § Composer), and
+  // its still-draft attachments are freed too, so nothing is orphaned on disk.
+  discardComposerDraftAttachments(deps, chatId, surfaceId);
+  deps.composerDrafts.clear(chatId);
+  return null;
+}
+
+export function restoreChat(
+  deps: LifecycleDeps,
+  surfaceId: string,
+  chatId: string,
+): Refusal | null {
+  if (!deps.chatRegistry.get(chatId)) return { reason: 'unknown_chat' };
+  deps.hostLink.send(surfaceId, { type: 'chat.delete_request', chatId, deleted: false });
+  deps.chatRegistry.setDeleted(chatId, false);
+  return null;
+}

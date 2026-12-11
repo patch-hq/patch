@@ -503,7 +503,7 @@ describe('hosts that never report in', () => {
     reg.setDaemonKey(rec('h1', 1000));
     expect(reg.listedHostIds()).toEqual([]);
     expect(reg.registeredHostIds()).toEqual(['h1']);
-    reg.markHostReported('h1');
+    reg.markHostReported('h1', 'Name');
     expect(reg.listedHostIds()).toEqual(['h1']);
   });
 
@@ -515,7 +515,7 @@ describe('hosts that never report in', () => {
     const reg = Registry.load(mkdtempSync(join(tmpdir(), 'reg-')));
     reg.setDaemonKey(rec('ghost', 1000));
     reg.setDaemonKey(rec('real', 1000));
-    reg.markHostReported('real');
+    reg.markHostReported('real', 'Name');
     const now = 1000 * 1000 + UNREPORTED_HOST_TTL_MS + 1;
     expect(reg.expireUnreportedHosts(now - 5000, UNREPORTED_HOST_TTL_MS)).toEqual([]);
     expect(reg.expireUnreportedHosts(now, UNREPORTED_HOST_TTL_MS)).toEqual(['ghost']);
@@ -529,8 +529,23 @@ describe('hosts that never report in', () => {
     const { join } = await import('node:path');
     const reg = Registry.load(mkdtempSync(join(tmpdir(), 'reg-')));
     reg.setDaemonKey(rec('h', 1000));
-    reg.markHostReported('h');
+    reg.markHostReported('h', 'Name');
     reg.setDaemonKey(rec('h', 2000));
     expect(reg.listedHostIds()).toEqual(['h']);
+  });
+
+  it('a host keeps the name it last reported across a restart, until it is renamed', async () => {
+    const { Registry } = await import('../src/registry.js');
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'reg-'));
+    const reg = Registry.load(dir);
+    reg.setDaemonKey(rec('h', 1000));
+    reg.markHostReported('h', 'studio');
+    expect(Registry.load(dir).hostName('h')).toBe('studio');
+    reg.setHostName('h', 'Studio Mac');
+    reg.markHostReported('h', 'studio-2');
+    expect(Registry.load(dir).hostName('h')).toBe('Studio Mac');
   });
 });

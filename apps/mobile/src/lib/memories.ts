@@ -43,7 +43,7 @@ export function filterMemories(
   });
 }
 
-export interface MemoryGroup {
+interface MemoryGroup {
   label: string;
   entries: ClaudeMemoryEntry[];
 }

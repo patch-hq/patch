@@ -54,15 +54,7 @@ const {
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    chatSectionCounts: vi.fn().mockResolvedValue({
-      archived: 0,
-      snoozed: 0,
-      hidden: 0,
-      deleted: 0,
-      automations: 0,
-    }),
-    listArchivedChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
-    listHiddenChats: vi.fn().mockResolvedValue({ chats: [], nextCursor: null }),
+    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
     archiveChat: archiveChatSpy,
     pinChat: pinChatSpy,
     deleteChat: deleteChatSpy,
@@ -284,13 +276,12 @@ describe('Unread option (spec/15 § Needs attention)', () => {
     expect(hasText(r.root, 'read-row')).toBe(false);
   });
 
-  it('hides Snoozed but keeps Archived while filtering', () => {
+  it('hides Drafts and Recent projects while filtering', () => {
     useChatStore.getState().hydrate([row({ chatId: 'a', folder: 'work', lastUpdated: 100 })]);
     const r = renderRN(<ChatsScreen />);
-    expect(hasText(r.root, 'Snoozed')).toBe(true);
+    expect(queryHost(r.root, byTestId('recent-folders'))).toBeNull();
     selectUnread(r);
-    expect(hasText(r.root, 'Snoozed')).toBe(false);
-    expect(hasText(r.root, 'Archived')).toBe(true);
+    expect(queryHost(r.root, byTestId('drafts-section'))).toBeNull();
   });
 
   it('shows the attention-empty state when nothing needs attention', () => {
@@ -352,7 +343,7 @@ describe('Unread option (spec/15 § Needs attention)', () => {
 });
 
 describe('State filter options (Working / Waiting on you / Failed)', () => {
-  it('Working shows only a working chat, leaving Archived visible', () => {
+  it('Working shows only a working chat', () => {
     useChatStore
       .getState()
       .hydrate([
@@ -363,8 +354,6 @@ describe('State filter options (Working / Waiting on you / Failed)', () => {
     selectView(r, 'working');
     expect(hasText(r.root, 'working-row')).toBe(true);
     expect(hasText(r.root, 'idle-row')).toBe(false);
-    // Unlike Unread, a plain state filter does not hide the other sections.
-    expect(hasText(r.root, 'Archived')).toBe(true);
   });
 
   it('Waiting on you shows only a permission-paused chat', () => {

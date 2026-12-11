@@ -487,18 +487,6 @@ describe('SharedSettingsService', () => {
     expect(s.defaultModel).toBe(DEFAULT_SHARED_SETTINGS.defaultModel);
   });
 
-  it('stores a per-provider permission default and refuses one the provider cannot run', () => {
-    expect(service.current().providerPermissionDefaults).toEqual({});
-    service.update({ providerPermissionDefaults: { codex: 'bypassPermissions' } });
-    expect(service.current().providerPermissionDefaults).toEqual({ codex: 'bypassPermissions' });
-    expect(() => service.update({ providerPermissionDefaults: { codex: 'auto' } })).toThrow(
-      /codex cannot run permission mode auto/,
-    );
-    expect(() => service.update({ providerPermissionDefaults: { nope: 'plan' } })).toThrow(
-      /unknown provider/,
-    );
-  });
-
   it("stores a provider's own settings and refuses an unknown one or an out-of-range value", () => {
     expect(service.current().providerSettings).toEqual({});
     service.update({ providerSettings: { claude: { cleanupPeriodDays: 90 } } });

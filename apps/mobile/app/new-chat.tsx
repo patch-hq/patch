@@ -536,6 +536,7 @@ export default function NewChat(): React.ReactElement {
         recents={recents}
         hosts={pickerHosts}
         currentHostId={hostId}
+        selected={hostId && folder ? { hostId, folder } : null}
         onPick={chooseFolder}
         onDismiss={() => setFolderSheetOpen(false)}
       />

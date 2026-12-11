@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './connection.js';
 
 export { welcomeUrl };
+export { machineName } from '@patch/wire/machine-name';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';
 import { APP_BUNDLE_ID } from '../app-id.js';
 import { readPrefs } from '../keep-running.js';
@@ -86,11 +87,6 @@ export function macService(userHome: string, userData: string): ServiceControl {
 /** The server agent follows the "Open at login" choice (macOS). */
 export function setServerAtLogin(userHome: string, userData: string, on: boolean): void {
   macService(userHome, userData).setAtLogin(on);
-}
-
-/** Settings → Hosts → turn the server on this Mac off (spec/11 § Server on a Mac). */
-export function turnOffLocalServer(userHome: string, userData: string): Promise<void> {
-  return macService(userHome, userData).turnOff();
 }
 
 export function launch(env: FirstRunEnv): Promise<Launch> {

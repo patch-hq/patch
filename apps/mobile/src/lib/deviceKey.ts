@@ -25,7 +25,7 @@ ed.etc.sha512Sync = (...m: Uint8Array[]): Uint8Array => sha512(ed.etc.concatByte
 const DEVICE_PRIVATE_KEY = 'patch.devicePrivateKey.v1';
 const SEED_BYTES = 32;
 
-export interface DeviceKeypair {
+interface DeviceKeypair {
   /** Ed25519 public key, raw 32 bytes, base64url (no padding). Sent to server. */
   publicKey: string;
   /** Ed25519 32-byte private seed, base64url. NEVER leaves the device. */

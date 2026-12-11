@@ -80,7 +80,7 @@ export function draftToBody(d: HookDraft): HookCreateBody {
 }
 
 /** Blank (the hook's own default) or a whole number of milliseconds, 1 or more. */
-export function timeoutOk(raw: string): boolean {
+function timeoutOk(raw: string): boolean {
   return raw.trim() === '' || /^[1-9]\d*$/.test(raw.trim());
 }
 

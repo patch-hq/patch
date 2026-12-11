@@ -112,8 +112,8 @@ export function startDictationMode(
         onPartial: (text) => {
           if (!stopped && preview) cb.onPartial?.(text);
         },
-        onPreviewError: (m) =>
-          cb.onError(`voice: live transcript unavailable (still recording): ${m}`),
+        // Optional: each utterance is uploaded whole (spec/07 § Dictation mode).
+        onPreviewError: (m) => console.error(`[patch-voice] no live words: ${m}`),
       });
       preview.push(pcm);
     },

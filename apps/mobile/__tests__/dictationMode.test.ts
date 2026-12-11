@@ -166,7 +166,7 @@ describe('mobile dictation mode', () => {
     await h.stop();
   });
 
-  it('a live preview that dies mid-speech is dropped, said, and replaced by a fresh one next utterance', async () => {
+  it('a live preview that dies mid-speech is dropped quietly, and replaced by a fresh one next utterance', async () => {
     const errors: string[] = [];
     const onErrors: Array<(m: string) => void> = [];
     const stops: Array<ReturnType<typeof vi.fn>> = [];
@@ -185,7 +185,8 @@ describe('mobile dictation mode', () => {
     await feed(speech, 400);
     expect(previewFactory).toHaveBeenCalledOnce();
     onErrors[0]!('the audio connection closed');
-    expect(errors).toHaveLength(1);
+    // Optional beside the uploaded utterance: logged, never said (spec/07 § Dictation mode).
+    expect(errors).toHaveLength(0);
     expect(stops[0]).toHaveBeenCalledOnce();
     // Still the same utterance: no reconnect storm.
     await feed(speech, 400);

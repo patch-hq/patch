@@ -143,9 +143,6 @@ test('installing registers the agent once, restarts it only when it changed, and
     lc.calls.some((c) => c.startsWith('bootout')) &&
       lc.calls.some((c) => c.startsWith('bootstrap')),
   );
-  lc.calls.length = 0;
-  await svc.turnOff();
-  assert.deepEqual(lc.calls, [`disable ${t}`, `print ${t}`, `bootout ${t}`]);
 });
 
 test('a reinstall does not bootstrap until launchd has finished removing the old agent', async () => {
@@ -203,7 +200,6 @@ function launchdStandIn(
   const children: ChildProcess[] = [];
   const svc: ServiceControl = {
     loaded: async () => children.length > 0,
-    turnOff: async () => undefined,
     setAtLogin: () => undefined,
     install: async () => {
       children.push(
@@ -248,52 +244,6 @@ test("the service starts from the home's own copy of the release and stop() leav
     );
     assert.ok(existsSync(join(home, 'versions/r-abc1234/patch-server')));
   } finally {
-    for (const c of children) c.kill('SIGKILL');
-  }
-});
-
-test('an app-started server from before the move is stopped so the agent can take its port', async () => {
-  const root = scratch();
-  const home = join(root, 'server');
-  const port = await freePort();
-  for (const d of ['data', 'downloads', 'logs']) mkdirSync(join(home, d), { recursive: true });
-  const old = release(root, 'old0000', 'old-release');
-  const child = spawn('/bin/sh', [join(old, 'patch-server')], {
-    stdio: 'ignore',
-    env: {
-      PATH: process.env['PATH'] ?? '/usr/bin:/bin',
-      ELECTRON_RUN_AS_NODE: '1',
-      PATCH_SERVER_HOME: home,
-      PATCH_NODE: process.execPath,
-      PORT: String(port),
-      HOST: '127.0.0.1',
-    },
-  });
-  child.once('exit', () => undefined); // reaped, as the app's own child is
-  writeFileSync(join(home, 'server.pid'), String(child.pid));
-  const { svc, children } = launchdStandIn(home, port);
-  try {
-    for (let i = 0; i < 100; i++) {
-      try {
-        if ((await fetch(`http://127.0.0.1:${port}/api/healthz`)).ok) break;
-      } catch {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
-    const server = await startLocalService({
-      releaseDir: release(root, 'new1111', 'new-release'),
-      home,
-      port,
-      node,
-      userHome: root,
-      appId: 'dev.test.app',
-      service: svc,
-    });
-    const body = (await (await fetch(`${server.origin}/api/healthz`)).json()) as { gitSha: string };
-    assert.equal(body.gitSha, 'new1111');
-    assert.equal(existsSync(join(home, 'server.pid')), false);
-  } finally {
-    child.kill('SIGKILL');
     for (const c of children) c.kill('SIGKILL');
   }
 });

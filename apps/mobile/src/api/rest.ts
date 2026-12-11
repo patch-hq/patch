@@ -27,6 +27,7 @@ import type {
   PermissionMode,
   ReminderEvery,
   VersionReport,
+  ServerInfo,
   StatusKind,
   TodoItem,
   BedrockRegionPrefix,
@@ -58,7 +59,7 @@ export interface HostFileEntry {
 }
 
 /** An uploaded attachment: the wire ref plus the relative URL to render it inline. */
-export type UploadedAttachment = AttachmentRef & { url: string };
+type UploadedAttachment = AttachmentRef & { url: string };
 
 export class ApiError extends Error {
   override readonly name = 'ApiError';
@@ -80,7 +81,7 @@ interface RequestInit2 extends Omit<RequestInit, 'body'> {
  * come back as `{error: <code>, message: <detail>}`; a bare code ("internal")
  * tells the user nothing, so the detail is carried through when present.
  */
-export function errorMessageFrom(parsed: unknown, status: number): string {
+function errorMessageFrom(parsed: unknown, status: number): string {
   const obj = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   const code = obj && 'error' in obj ? String(obj.error) : `HTTP ${status}`;
   const detail = obj && typeof obj.message === 'string' ? obj.message : null;
@@ -182,6 +183,9 @@ async function uploadMultipart(
   }
   return parsed as { ok: true; ref: UploadedAttachment };
 }
+
+/** The query a paged lifecycle list asks the server for. */
+export type PagedChatFilter = 'archived=only' | 'hidden=only' | 'deleted=only' | 'automations=only';
 
 export interface ChatListEntry {
   chatId: string;
@@ -391,7 +395,7 @@ export interface NotificationEntry {
   sentAt: number;
   readAt: number | null;
 }
-export interface NotificationsResponse {
+interface NotificationsResponse {
   items: NotificationEntry[];
   unread: number;
 }
@@ -403,7 +407,7 @@ export interface ChatGPTSignInStarted {
   intervalSeconds: number;
   expiresAt: number;
 }
-export type ChatGPTSignInStatus =
+type ChatGPTSignInStatus =
   | { status: 'pending'; warning?: string }
   | { status: 'complete'; state: SharedState }
   | { status: 'failed'; error: string; code: string };
@@ -506,6 +510,7 @@ export const api = {
   // (spec/11 § Version reporting), for Settings → Version & updates details.
   // Validated at the boundary, as on web: a partial report must reach the
   // panel's error state, not render as "all layers agree".
+  server: () => request<ServerInfo>('/api/server'),
   version: async (): Promise<VersionReport> =>
     assertVersionReport(await request<unknown>('/api/version')),
   // PATCH /api/settings — write account preferences (partial body), the same
@@ -513,8 +518,8 @@ export const api = {
   setPreferences: (patch: Partial<AccountPreferences>) =>
     request<{ preferences: AccountPreferences }>('/api/settings', { method: 'PATCH', body: patch }),
   // GET /api/chats — `snoozed=include` because the phone DRAWS snoozed chats in
-  // their own section (spec/15 § Chats tab) rather than hiding them. The default
-  // response omits them entirely, which would leave the Snoozed section empty
+  // their own screen (spec/15 § Lifecycle screens) rather than hiding them. The default
+  // response omits them entirely, which would leave the Snoozed screen empty
   // until a live `chat.state` happened to arrive.
   listChats: () => request<{ chats: ChatListEntry[] }>('/api/chats?snoozed=include'),
   // GET /api/chats/:id — one chat by id, whatever its state. The roster above is
@@ -522,20 +527,21 @@ export const api = {
   // opened from a push or a link is found this way; a 404 means the server has
   // no record of it.
   getChat: (chatId: string) => request<ChatListEntry>(`/api/chats/${encodeURIComponent(chatId)}`),
-  // GET /api/chats?archived=only and ?hidden=only — the Archived and Hidden
-  // sections' own lists, fetched when a section opens or a search starts (spec/15
-  // ## Chats tab §§5, 7). The cold-start roster above excludes both, and both are
+  // GET /api/chats?<filter>=only — one lifecycle screen's own list (spec/15 ##
+  // Lifecycle screens). The cold-start roster above excludes all four and each is
   // unbounded, so each is paged by position (spec/01 § GET /api/chats): `cursor`
   // is the previous page's `nextCursor`, opaque here.
-  listArchivedChats: (opts: { limit: number; cursor?: string }) =>
+  listChatsPage: (filter: PagedChatFilter, opts: { limit: number; cursor?: string }) =>
     request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
-      `/api/chats?archived=only&limit=${opts.limit}` +
+      `/api/chats?${filter}&limit=${opts.limit}` +
         (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
     ),
-  listHiddenChats: (opts: { limit: number; cursor?: string }) =>
-    request<{ chats: ChatListEntry[]; nextCursor?: string | null }>(
-      `/api/chats?hidden=only&limit=${opts.limit}` +
-        (opts.cursor === undefined ? '' : `&cursor=${encodeURIComponent(opts.cursor)}`),
+  // GET /api/chats/folders — every folder holding a non-deleted chat, archived
+  // included (spec/04 § Folder roster): O(folders), so the Recent folders list
+  // survives archiving a project's last chat.
+  listChatFolders: () =>
+    request<{ folders: { folder: string; hostId: string; lastUpdated: number }[] }>(
+      '/api/chats/folders',
     ),
   // Global chat search (spec/03 § Chat search): names and full transcript text
   // across every chat on every host. The caller trims and enforces
@@ -599,18 +605,6 @@ export const api = {
     request<unknown>(`/api/chats/${chatId}/archive`, { method: 'POST', body: { archived } }),
   pinChat: (chatId: string, pinned: boolean) =>
     request<unknown>(`/api/chats/${chatId}/pin`, { method: 'POST', body: { pinned } }),
-  // GET /api/chats/counts — bare lifecycle-section totals (spec/04 § Section
-  // counts). The Archived and Hidden headers' numbers come from here, not from
-  // the store: the phone never lists either at cold start, so a locally-derived
-  // count would read `0` for a section that is full.
-  chatSectionCounts: () =>
-    request<{
-      archived: number;
-      snoozed: number;
-      hidden: number;
-      deleted: number;
-      automations: number;
-    }>('/api/chats/counts'),
   // Last lines of a task's combined stdout+stderr, for the detail sheet's log.
   watchOutput: (chatId: string, taskId: string, tail = 200) =>
     request<{ output: string }>(
@@ -1055,6 +1049,16 @@ export const api = {
         dir ? `&dir=${encodeURIComponent(dir)}` : ''
       }`,
     ),
+  // Make a folder (and missing parents) on the host; returns its listing.
+  createFolder: (hostId: string, dir: string) =>
+    request<{
+      hostId: string;
+      dir: string | null;
+      parent: string | null;
+      entries: Array<{ name: string; path: string }>;
+    }>(`/api/folders/create?hostId=${encodeURIComponent(hostId)}&dir=${encodeURIComponent(dir)}`, {
+      method: 'POST',
+    }),
   // Host files (spec/03 § Host files, spec/15 § Host files and terminal): a
   // host's filesystem by ABSOLUTE path, with no chat in between. No `path`
   // lists the host user's home, and the answer says where that is.

@@ -94,10 +94,13 @@ describe('readPatchStore', () => {
     // user disconnected from.
     writeFileSync(storePath, 'not json{');
     expect(() => readPatchStore(opts())).toThrow(ClaudeOAuthMalformedError);
-    writeFileSync(storePath, JSON.stringify({ credential: { refreshToken: 'r' } }));
+    writeFileSync(storePath, JSON.stringify({ credential: { accessToken: 't' } }));
+    expect(() => readPatchStore(opts())).toThrow(/accounts missing/);
+    writeFileSync(
+      storePath,
+      JSON.stringify({ accounts: [{ id: 'a', label: 'A', credential: { refreshToken: 'r' } }] }),
+    );
     expect(() => readPatchStore(opts())).toThrow(/accessToken missing/);
-    writeFileSync(storePath, JSON.stringify({ credential: 'nope' }));
-    expect(() => readPatchStore(opts())).toThrow(/not an object/);
     writeFileSync(storePath, JSON.stringify(['a']));
     expect(() => readPatchStore(opts())).toThrow(ClaudeOAuthMalformedError);
     writeFileSync(storePath, JSON.stringify({ accounts: 'nope' }));
@@ -106,31 +109,6 @@ describe('readPatchStore', () => {
     expect(() => readPatchStore(opts())).toThrow(/\.id missing/);
     writeFileSync(storePath, JSON.stringify({ accounts: [{ id: 'a', credential: null }] }));
     expect(() => readPatchStore(opts())).toThrow(/\.label missing/);
-  });
-
-  it('migrates a legacy single-credential store transparently on read', () => {
-    writeFileSync(
-      storePath,
-      JSON.stringify({
-        credential: { accessToken: 'legacy-tok', email: 'legacy@example.com' },
-        seededFrom: 'CLAUDE_CODE_OAUTH_TOKEN',
-      }),
-    );
-    const store = readPatchStore(opts());
-    expect(store?.accounts).toEqual([
-      {
-        id: DEFAULT_ACCOUNT_ID,
-        label: 'legacy@example.com',
-        credential: { accessToken: 'legacy-tok', email: 'legacy@example.com' },
-      },
-    ]);
-    expect(store?.activeAccountId).toBe(DEFAULT_ACCOUNT_ID);
-    expect(store?.seededFrom).toBe('CLAUDE_CODE_OAUTH_TOKEN');
-  });
-
-  it('migrates a legacy DISCONNECTED store (credential: null) to an empty account list', () => {
-    writeFileSync(storePath, JSON.stringify({ credential: null }));
-    expect(readPatchStore(opts())).toEqual({ accounts: [], activeAccountId: null });
   });
 });
 

@@ -1,0 +1,29 @@
+.folder-picker { position: static; } .new-chat-project-cell { position: relative; }
+.fp-more { display: inline-flex; align-items: center; gap: 6px; }
+.fp-pop { position: absolute; top: calc(100% + 6px); left: 0; width: 380px; z-index: 50;
+  background: #fff; border: 1px solid var(--line, #d6cfba); border-radius: 12px;
+  box-shadow: 0 14px 32px rgba(40,30,15,.12), 0 2px 6px rgba(40,30,15,.06);
+  display: flex; flex-direction: column; max-height: 250px; overflow: hidden; }
+.fp-field { margin: 10px; padding: 9px 12px; border: 1px solid #d6cfba; border-radius: 8px;
+  font: inherit; font-size: 14px; outline: none; box-shadow: 0 0 0 2px #cad9be; border-color: #4f7a3e; }
+.fp-list { overflow-y: auto; padding: 0 6px 6px; flex: 1; }
+.fp-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0;
+  background: none; border-radius: 8px; text-align: left; font: inherit; cursor: pointer; color: #1c1814; }
+.fp-row:hover { background: #e3ecdb; }
+.fp-row.on { background: #e3ecdb; }
+.fp-ico { color: #857d72; display: grid; }
+.fp-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.fp-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-path { font-size: 12px; color: #857d72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-tick, .fp-use, .fp-browse { color: #4f7a3e; }
+.fp-use .fp-ico, .fp-browse .fp-ico { color: #4f7a3e; }
+.fp-browse { border-top: 1px solid #e3ddc8; border-radius: 0 0 8px 8px; margin-top: 4px; }
+.fp-chev { color: #b3aca0; display: grid; }
+.fp-crumb { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #e3ddc8; }
+.fp-back, .fp-newdir { border: 0; background: none; width: 32px; height: 32px; display: grid; place-items: center;
+  border-radius: 8px; color: #4a4239; cursor: pointer; }
+.fp-back:hover, .fp-newdir:hover { background: #efebde; }
+.fp-crumb .fp-list { padding-top: 6px; }
+.fp-foot { padding: 10px; border-top: 1px solid #e3ddc8; }
+.fp-primary { width: 100%; padding: 9px; border: 0; border-radius: 8px; background: #4f7a3e; color: #fff;
+  font: inherit; font-weight: 600; cursor: pointer; }

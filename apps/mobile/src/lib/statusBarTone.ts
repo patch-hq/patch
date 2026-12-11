@@ -7,7 +7,7 @@ import React from 'react';
 import { create } from 'zustand';
 import { useFocusEffect } from 'expo-router';
 
-export type StatusBarTone = 'paper' | 'raised';
+type StatusBarTone = 'paper' | 'raised';
 
 export const useStatusBarTone = create<{ tone: StatusBarTone }>(() => ({ tone: 'paper' }));
 

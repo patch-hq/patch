@@ -4,18 +4,17 @@ import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
 // Every prompt lives on the page for its feature; the old Prompts address
 // opens the Agent page, where the agent's own prompts are.
 
-test('Agent page: switch the check-in to Custom, save, and go back to the default', async ({
-  page,
-}) => {
+test('Agent page: edit the check-in, save, and reset it to the default', async ({ page }) => {
   const server = await stubSettingsApi(page);
   await page.goto(settingsUrl('prompts'));
   const shown = page.getByTestId('prompt-watch-check-in-shown');
   await expect(shown).toContainText('Background task');
-  await page.getByTestId('prompt-watch-check-in-mode-custom').click();
+  await page.getByTestId('prompt-watch-check-in-edit').click();
   await page.getByTestId('prompt-watch-check-in-text').fill('Still alive?');
   await page.getByTestId('prompt-watch-check-in-save').click();
   await expect.poll(() => server.patches).toContainEqual({ watchCheckInPrompt: 'Still alive?' });
-  await page.getByTestId('prompt-watch-check-in-mode-default').click();
+  await page.getByTestId('prompt-watch-check-in-edit').click();
+  await page.getByTestId('prompt-watch-check-in-reset').click();
   await expect
     .poll(() => server.patches)
     .toContainEqual({ watchCheckInPrompt: expect.stringContaining('Background task') });
@@ -46,13 +45,14 @@ test('Agent page: the question-timeout text is editable and resets to the defaul
   const server = await stubSettingsApi(page);
   await page.goto(settingsUrl('prompts'));
   await expect(page.getByTestId('prompt-question-expired-shown')).toContainText('Do not stop');
-  await page.getByTestId('prompt-question-expired-mode-custom').click();
+  await page.getByTestId('prompt-question-expired-edit').click();
   await page.getByTestId('prompt-question-expired-text').fill('Keep going after {seconds}s.');
   await page.getByTestId('prompt-question-expired-save').click();
   await expect
     .poll(() => server.patches)
     .toContainEqual({ questionExpiredPrompt: 'Keep going after {seconds}s.' });
-  await page.getByTestId('prompt-question-expired-mode-default').click();
+  await page.getByTestId('prompt-question-expired-edit').click();
+  await page.getByTestId('prompt-question-expired-reset').click();
   await expect
     .poll(() => server.patches)
     .toContainEqual({ questionExpiredPrompt: expect.stringContaining('Do not stop') });

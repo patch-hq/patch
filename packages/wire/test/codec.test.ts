@@ -420,6 +420,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     hosts: [{ hostId: 'host-a', appliedVersion: 3 }],
   },
   'notifications.changed': { type: 'notifications.changed', unread: 2 },
+  'chats.changed': { type: 'chats.changed', action: 'archive', count: 3 },
   'timers.changed': {
     type: 'timers.changed',
     timers: [

@@ -5,9 +5,15 @@ import {
   permissionModeHint,
   permissionModeOptionLabel,
   permissionModesForProviders,
+  permissionModeStartNote,
 } from '../src/index.js';
 
 describe('permission mode copy', () => {
+  it('says which providers start a new chat on Ask first', () => {
+    expect(permissionModeStartNote('auto')).toBe('ChatGPT and ACP agent chats start on Ask first.');
+    expect(permissionModeStartNote('default')).toBeNull();
+  });
+
   it('offers no Auto to a Codex-only user', () => {
     expect(permissionModesForProviders(['codex'])).toEqual([
       'default',

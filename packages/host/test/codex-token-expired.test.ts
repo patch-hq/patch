@@ -85,3 +85,19 @@ it('does not retry on a timer, however long it has been', async () => {
   expect(count()).toBe(1);
   await accounts.close();
 });
+
+it('keeps the account sound when only the allowance read fails', async () => {
+  const { accounts, home } = setup();
+  const exe = join(home, '..', 'codex');
+  writeFileSync(
+    exe,
+    readFileSync(exe, 'utf8').replace(
+      'unexpected status 401 Unauthorized: Provided authentication token is expired (token_expired)',
+      'failed to fetch codex rate limits',
+    ),
+  );
+  await accounts.refresh();
+  expect(accounts.report().accounts![0]).toMatchObject({ connected: true });
+  expect(accounts.report().accounts![0]!.error).toBeUndefined();
+  await accounts.close();
+});

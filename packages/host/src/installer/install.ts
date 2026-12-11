@@ -6,13 +6,19 @@
 
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { defaultHostName } from '../config.js';
+import { machineName } from '@patch/wire/machine-name';
 import { removeLegacyRuntimes } from '../migrations/legacy.js';
 import { readDaemonKey } from '../registration.js';
 import { currentVersion, versionDir } from '../update/current.js';
 import { commit, prepare } from './activate.js';
 import { parseArgs, USAGE, type Args } from './args.js';
-import { readBuildInfo, serviceManagerFor, stageArtifact, targetProblem } from './artifact.js';
+import {
+  readBuildInfo,
+  serviceManagerFor,
+  stableRuntimePath,
+  stageArtifact,
+  targetProblem,
+} from './artifact.js';
 import { EXIT, InstallerError } from './exitCodes.js';
 import { runFirstRun } from './firstRun.js';
 import { passThroughEnv, readMachineSettings, writeMachineSettings } from './machineSettings.js';
@@ -61,7 +67,7 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
         platform: ctx.platform,
         env: ctx.env,
         installDir,
-        stableNode: '',
+        stableNode: stableRuntimePath(patchHome, ctx.platform),
         previousDir: undefined,
         ...(ctx.provisionSandbox ? { provisionSandbox: ctx.provisionSandbox } : {}),
       },
@@ -77,7 +83,7 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
     return { code: EXIT.usage };
   }
   const internalToken = args.internalToken ?? stored.internalToken;
-  const host = args.hostName ?? stored.hostName ?? defaultHostName();
+  const host = args.hostName ?? stored.hostName ?? machineName();
   const firstRun =
     args.code !== undefined || !internalToken || readDaemonKey(patchHome) === undefined;
   if (firstRun) {

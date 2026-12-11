@@ -22,7 +22,6 @@ import {
   compareChatSearchHits,
   highlightRanges,
   makeSnippet,
-  parseSearchQuery,
   SPECIAL_THREAD_IDS,
   type ChatSearchSection,
   type ChatSearchHit,
@@ -31,9 +30,10 @@ import {
 } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatRegistry, ChatSummary } from './chat-registry.js';
 import type { ChatLogStore } from './chat-log-store.js';
-import { matchForm } from './record-search.js';
+import { inSection, type QueryClock } from './chat-query.js';
+import { matchChatText, parseText } from './chat-text-match.js';
 import { authed } from './http/authed.js';
 
 export interface ChatSearchRoutesDeps {
@@ -61,19 +61,14 @@ function intParam(
   return n;
 }
 
-function sectionOf(
-  chat: { chatId: string; status: string; hidden: boolean; pinned: boolean },
-  snoozed: boolean,
-): ChatSearchSection {
+/** The section a hit is drawn under: the Manager, else the first of these a chat is in. */
+function sectionOf(chat: ChatSummary, clock: QueryClock): ChatSearchSection {
   if (chat.chatId === SPECIAL_THREAD_IDS.manager) return 'manager';
-  if (chat.status === 'archived') return 'archived';
-  if (chat.hidden) return 'hidden';
-  if (snoozed) return 'snoozed';
-  return chat.pinned ? 'pinned' : 'folders';
+  const own = (['archived', 'hidden', 'snoozed', 'pinned'] as const).find((s) =>
+    inSection(chat, s, clock),
+  );
+  return own ?? 'folders';
 }
-
-const includesAll = (lower: string, terms: string[]): boolean =>
-  terms.every((t) => lower.includes(t));
 
 /**
  * Search the server's index and record. Returns every hit, ranked, and how
@@ -84,36 +79,23 @@ export function searchRecord(
   query: string,
   opts: { fullText: boolean; includeArchived: boolean; includeHidden: boolean },
 ): { hits: ChatSearchHit[]; searchedByHost: Map<string, number> } {
-  const terms = parseSearchQuery(query);
-  const idQuery = query.trim().toLowerCase();
-  const asId = /^[a-z0-9_-]+$/.test(idQuery) ? idQuery : null;
+  const text = parseText(query);
+  const { terms } = text;
   const hits: ChatSearchHit[] = [];
   const searchedByHost = new Map<string, number>();
-  // The index lists hidden chats only on their own, so they are asked for apart.
-  const rows = [
-    ...deps.chatRegistry.list({ includeArchived: true, includeSnoozed: true }),
-    ...(opts.includeHidden ? deps.chatRegistry.list({ hiddenOnly: true }) : []),
-  ];
+  const rows = deps.chatRegistry.list({
+    section: [
+      'active',
+      'snoozed',
+      ...(opts.includeArchived ? (['archived'] as const) : []),
+      ...(opts.includeHidden ? (['hidden'] as const) : []),
+    ],
+  });
   for (const chat of rows) {
-    if (chat.status === 'deleted') continue;
-    if (chat.status === 'archived' && !opts.includeArchived) continue;
-    if (chat.hidden && !opts.includeHidden) continue;
     searchedByHost.set(chat.hostId, (searchedByHost.get(chat.hostId) ?? 0) + 1);
-    if (terms.length === 0 && asId === null) continue;
-    const nameMatch =
-      chat.name !== null && terms.length > 0 && includesAll(matchForm(chat.name), terms);
-    const found = opts.fullText ? deps.chatLogStore.searchMessages(chat.chatId, terms) : null;
-    // The stored first-message preview stands in where the record holds no
-    // match (a chat whose early entries the record never received).
-    const previewMatch =
-      opts.fullText &&
-      found === null &&
-      chat.preview !== null &&
-      terms.length > 0 &&
-      includesAll(matchForm(chat.preview), terms);
-    // Pasting a chat's id finds that chat.
-    const idMatch = asId !== null && chat.chatId.toLowerCase().includes(asId);
-    if (!nameMatch && !found && !previewMatch && !idMatch) continue;
+    if (terms.length === 0 && text.id === null) continue;
+    const m = matchChatText(chat, text, deps.chatLogStore, opts.fullText);
+    if (!m.name && m.record === null && !m.preview && !m.id) continue;
     hits.push({
       chatId: chat.chatId,
       hostId: chat.hostId,
@@ -121,18 +103,18 @@ export function searchRecord(
       preview: chat.preview,
       folder: chat.folder,
       status: chat.status,
-      section: sectionOf(chat, deps.chatRegistry.isSnoozed(chat)),
+      section: sectionOf(chat, deps.chatRegistry),
       pinned: chat.pinned,
       snoozedUntil: chat.snoozedUntil,
       ...(chat.snoozeShown === true ? { snoozeShown: true } : {}),
       lastUpdated: chat.lastUpdated,
       jobId: chat.jobId,
-      nameMatch,
-      nameHighlights: nameMatch ? highlightRanges(chat.name!, terms) : [],
-      messageMatches: found?.messageMatches ?? (previewMatch ? 1 : 0),
+      nameMatch: m.name,
+      nameHighlights: m.name ? highlightRanges(chat.name!, terms) : [],
+      messageMatches: m.record?.messageMatches ?? (m.preview ? 1 : 0),
       snippet:
-        found?.snippet ??
-        (previewMatch
+        m.record?.snippet ??
+        (m.preview
           ? { ...makeSnippet(chat.preview!, terms), role: 'user', seq: null, createdAt: null }
           : null),
     });

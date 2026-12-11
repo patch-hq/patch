@@ -4,9 +4,11 @@
 // A chat the server holds no transcript for is searched by metadata only, and
 // the answer says how many those were, so a miss is never read as "not there".
 
-import { folderName, parseSearchQuery } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatQuery } from '@patch/wire';
+import type { ChatRegistry, ChatSummary } from './chat-registry.js';
 import type { ChatLogStore } from './chat-log-store.js';
+import { rankOf, rankRows } from './chat-query.js';
+import { matchChatText, parseText, relevanceOf, type TextMatch } from './chat-text-match.js';
 
 export const SEARCH_DEFAULT_LIMIT = 20;
 
@@ -41,38 +43,31 @@ export async function searchChats(
   query: string,
   limit: number = SEARCH_DEFAULT_LIMIT,
 ): Promise<ChatSearchAnswer> {
-  const terms = parseSearchQuery(query);
-  const needle = terms.join(' ');
-  const hits: Array<ChatSearchResult & { score: number; active: boolean }> = [];
+  const text = parseText(query);
+  const asked: ChatQuery = { section: 'all', text: query };
+  const found = new Map<string, { m: TextMatch; score: number }>();
+  const matched: ChatSummary[] = [];
   let chatsWithoutLog = 0;
-  for (const chat of deps.chatRegistry.list({
-    includeArchived: true,
-    includeSnoozed: true,
-    includeHidden: true,
-  })) {
+  for (const chat of deps.chatRegistry.list(asked)) {
     await new Promise<void>((resolve) => setImmediate(resolve));
+    if (!deps.chatLogStore.hasRecord(chat.chatId)) chatsWithoutLog += 1;
+    const m = matchChatText(chat, text, deps.chatLogStore);
+    if (!m.name && !m.folder && !m.summary && m.record === null) continue;
+    found.set(chat.chatId, { m, score: relevanceOf(chat, m, text) });
+    matched.push(chat);
+  }
+  const ranked = rankRows(
+    matched,
+    rankOf(asked, (id) => found.get(id)?.score ?? 0),
+  );
+  const results = ranked.slice(0, limit).map(({ row: chat }): ChatSearchResult => {
+    const { m } = found.get(chat.chatId)!;
     const matchedIn: SearchField[] = [];
-    if (chat.name?.toLowerCase().includes(needle)) matchedIn.push('name');
-    if (chat.folder.toLowerCase().includes(needle)) matchedIn.push('folder');
-    if (chat.statusSummary?.toLowerCase().includes(needle)) matchedIn.push('summary');
-    const excerpts: ChatSearchResult['excerpts'] = [];
-    if (!deps.chatLogStore.hasRecord(chat.chatId)) {
-      chatsWithoutLog += 1;
-    } else {
-      // Incremental, cached per file: never loads a whole transcript.
-      const found = deps.chatLogStore.searchMessages(chat.chatId, terms);
-      if (found) {
-        matchedIn.push('messages');
-        excerpts.push({
-          seq: found.snippet.seq ?? -1,
-          role: found.snippet.role,
-          text: found.snippet.text,
-          ts: found.snippet.createdAt,
-        });
-      }
-    }
-    if (matchedIn.length === 0) continue;
-    hits.push({
+    if (m.name) matchedIn.push('name');
+    if (m.folder) matchedIn.push('folder');
+    if (m.summary) matchedIn.push('summary');
+    if (m.record !== null) matchedIn.push('messages');
+    return {
       chatId: chat.chatId,
       hostId: chat.hostId,
       name: chat.name,
@@ -82,21 +77,18 @@ export async function searchChats(
       snoozed: deps.chatRegistry.isSnoozed(chat),
       lastUpdated: chat.lastUpdated,
       matchedIn,
-      excerpts,
-      // A title match outranks a body match; recency breaks ties.
-      score:
-        (matchedIn.includes('name') ? 4 : 0) +
-        (matchedIn.includes('summary') ? 2 : 0) +
-        (matchedIn.includes('folder') ? 1 : 0) +
-        // The chat's project is its folder's name: a hit there lists the project's chats ahead of body hits.
-        (folderName(chat.folder).toLowerCase().includes(needle) ? 3 : 0),
-      active: chat.status === 'active' && !chat.hidden && !deps.chatRegistry.isSnoozed(chat),
-    });
-  }
-  hits.sort(
-    (a, b) =>
-      b.score - a.score || Number(b.active) - Number(a.active) || b.lastUpdated - a.lastUpdated,
-  );
-  const results = hits.slice(0, limit).map(({ score: _s, active: _a, ...r }) => r);
-  return { results, truncated: hits.length > limit, chatsWithoutLog };
+      excerpts:
+        m.record === null
+          ? []
+          : [
+              {
+                seq: m.record.snippet.seq ?? -1,
+                role: m.record.snippet.role,
+                text: m.record.snippet.text,
+                ts: m.record.snippet.createdAt,
+              },
+            ],
+    };
+  });
+  return { results, truncated: ranked.length > limit, chatsWithoutLog };
 }

@@ -24,8 +24,15 @@
 
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Ear, MicOff, MessageSquare, Pause, PhoneOff, Play, Timer } from 'lucide-react';
-import { callElapsedMs, formatCallCost, formatUsd, type AudioSessionMode } from '@patch/wire/audio';
+import { Ear, Info, MicOff, MessageSquare, Pause, PhoneOff, Play, Timer } from 'lucide-react';
+import {
+  callElapsedMs,
+  formatCallCost,
+  formatUsd,
+  type AudioSessionMode,
+  type LiveCallCost,
+} from '@patch/wire/audio';
+import { handsFreeHintText } from '@patch/wire/call-line';
 import { useVoiceStore, type CostWarning } from '../stores/voiceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
@@ -92,8 +99,45 @@ export function VoiceBar(): JSX.Element | null {
   const { state } = describeLine({ ...call, followUp: followUpLeft > 0 }, '', word);
   // Same rows as the phone's call strip: status row, then one quiet note line.
   // A direct call's failed engine is named there, and the call stays open.
-  const note = direct?.status.failure ?? callNote(call, state, word);
+  const note = direct?.status.failure ?? callNote(call, state, addressWord);
   const warning = call.costWarning === null ? null : costWarningText(call.costWarning);
+  // What the line slot holds. `flat` marks the states with no live meter: on the
+  // desktop bar those draw a dotted flat line, and the words are in the status slot.
+  let lineNode: JSX.Element;
+  let flat = true;
+  if (state === 'paused') {
+    lineNode = <span className="vb-text">Paused</span>;
+  } else if (direct && call.phase !== 'connecting') {
+    if (direct.status.line === 'listening' || direct.status.line === 'hearing') {
+      lineNode = <Waveform level={call.muted ? 0 : call.level} />;
+      flat = call.muted;
+    } else {
+      lineNode = (
+        <span className="vb-text" data-testid="voice-bar-direct-status">
+          {directCallLine(direct.status, now)}
+        </span>
+      );
+    }
+  } else if (state === 'connecting' || state === 'reconnecting') {
+    lineNode = <ConnectingLabel word={state === 'reconnecting' ? 'Lost contact' : 'Connecting'} />;
+  } else if (state === 'thinking') {
+    lineNode = <span className="vb-text">Agent working</span>;
+  } else if (state === 'hearing' && call.mode === 'hands-free') {
+    lineNode = (
+      <span className="vb-text" data-testid="voice-bar-hearing">
+        Hearing you
+      </span>
+    );
+  } else {
+    lineNode = <Waveform level={call.muted ? 0 : call.level} />;
+    flat = call.muted;
+  }
+  const status = statusOf(
+    { muted: call.muted, direct: direct !== null },
+    state,
+    word,
+    direct && call.phase !== 'connecting' ? directCallLine(direct.status, now) : null,
+  );
 
   return (
     <div
@@ -104,8 +148,19 @@ export function VoiceBar(): JSX.Element | null {
       role="status"
     >
       <div className="vb-row">
-        <span className="vb-mode" data-testid="voice-bar-head">
-          {direct ? 'On call · direct' : MODE_HEAD[call.mode]}
+        <span
+          className="vb-mode"
+          data-testid="voice-bar-head"
+          title={direct ? `${MODE_HEAD[call.mode]} · direct · ${direct.setup}` : undefined}
+        >
+          {MODE_HEAD[call.mode]}
+          {direct ? <span className="vb-mode-direct"> · direct</span> : null}
+        </span>
+        <span className="vb-status" data-testid="voice-bar-status" data-tone={status.tone}>
+          <span className="vb-dot" aria-hidden />
+          <span className="vb-status-text" title={status.text}>
+            {status.text}
+          </span>
         </span>
         <span className="vb-timer" data-testid="voice-bar-timer">
           {formatStopwatch(
@@ -121,46 +176,32 @@ export function VoiceBar(): JSX.Element | null {
           <span className="vb-cost" data-testid="voice-bar-cost">
             {formatCallCost(call.cost)}
           </span>
-        ) : null}
+        ) : (
+          // Holds the cost's place on the desktop bar, so its arrival moves nothing.
+          <span className="vb-cost vb-cost-empty" aria-hidden />
+        )}
         {direct ? (
-          <span className="vb-setup" data-testid="voice-bar-setup">
-            {direct.setup}
-          </span>
-        ) : null}
-        <span className="vb-line" data-testid="voice-bar-line">
-          {state === 'paused' ? (
-            <span className="vb-text">Paused</span>
-          ) : direct && call.phase !== 'connecting' ? (
-            direct.status.line === 'listening' || direct.status.line === 'hearing' ? (
-              <Waveform level={call.muted ? 0 : call.level} />
-            ) : (
-              <span className="vb-text" data-testid="voice-bar-direct-status">
-                {directCallLine(direct.status, now)}
-              </span>
-            )
-          ) : state === 'connecting' || state === 'reconnecting' ? (
-            <ConnectingLabel word={state === 'reconnecting' ? 'Lost contact' : 'Connecting'} />
-          ) : state === 'thinking' ? (
-            <span className="vb-text">Agent working</span>
-          ) : state === 'hearing' && call.mode === 'hands-free' ? (
-            <span className="vb-text" data-testid="voice-bar-hearing">
-              Hearing you
+          <>
+            <span className="vb-setup" data-testid="voice-bar-setup">
+              {direct.setup}
             </span>
-          ) : (
-            <Waveform level={call.muted ? 0 : call.level} />
-          )}
-        </span>
-        {followUpLeft > 0 && state !== 'paused' && state !== 'speaking' ? (
-          <span
-            className="vb-follow-up"
-            data-testid="voice-bar-follow-up"
-            title={`Reply without saying “${word}” for ${followUpLeft} more seconds`}
-            aria-label={`Reply without saying ${word}: ${followUpLeft} seconds left`}
-          >
-            <Timer size={14} aria-hidden />
-            {followUpLeft}s
-          </span>
+            <EnginesSlot setup={direct.setup} cost={call.cost} />
+          </>
         ) : null}
+        <span className="vb-line" data-testid="voice-bar-line" data-flat={flat ? '' : undefined}>
+          {lineNode}
+          {followUpLeft > 0 && state !== 'paused' && state !== 'speaking' ? (
+            <span
+              className="vb-follow-up"
+              data-testid="voice-bar-follow-up"
+              title={`Reply without saying “${word}” for ${followUpLeft} more seconds`}
+              aria-label={`Reply without saying ${word}: ${followUpLeft} seconds left`}
+            >
+              <Timer size={14} aria-hidden />
+              {followUpLeft}s
+            </span>
+          ) : null}
+        </span>
         <span className="vb-actions">
           {state === 'paused' ? (
             <button
@@ -171,7 +212,7 @@ export function VoiceBar(): JSX.Element | null {
               title="Resume"
               onClick={() => void resumeVoiceCall()}
             >
-              <Play size={16} aria-hidden />
+              <Play size={18} aria-hidden />
             </button>
           ) : (
             <>
@@ -184,7 +225,7 @@ export function VoiceBar(): JSX.Element | null {
                 title={call.muted ? 'Unmute' : 'Mute'}
                 onClick={toggleCallMute}
               >
-                <MicOff size={16} aria-hidden />
+                <MicOff size={18} aria-hidden />
               </button>
               <CallVideoButtons />
               {/* One control switches the two modes without tearing the session down. A direct call has one mode. */}
@@ -198,9 +239,9 @@ export function VoiceBar(): JSX.Element | null {
                   onClick={() => setCallMode(next)}
                 >
                   {next === 'hands-free' ? (
-                    <Ear size={16} aria-hidden />
+                    <Ear size={18} aria-hidden />
                   ) : (
-                    <MessageSquare size={16} aria-hidden />
+                    <MessageSquare size={18} aria-hidden />
                   )}
                 </button>
               )}
@@ -212,7 +253,7 @@ export function VoiceBar(): JSX.Element | null {
                 title="Pause"
                 onClick={() => pauseVoiceCall()}
               >
-                <Pause size={16} aria-hidden />
+                <Pause size={18} aria-hidden />
               </button>
             </>
           )}
@@ -224,7 +265,7 @@ export function VoiceBar(): JSX.Element | null {
             title="End"
             onClick={() => endVoiceCall()}
           >
-            <PhoneOff size={16} aria-hidden />
+            <PhoneOff size={18} aria-hidden />
           </button>
         </span>
       </div>
@@ -236,13 +277,91 @@ export function VoiceBar(): JSX.Element | null {
       )}
       {note === null ? null : (
         <div
-          className={`vb-note${direct?.status.failure ? ' vb-note-error' : ''}`}
+          className={`vb-note${direct?.status.failure ? ' vb-note-error' : ''}${
+            call.unaddressed === null && !direct?.status.failure ? ' vb-note-hint' : ''
+          }`}
           data-testid="voice-bar-note"
         >
           {note}
         </div>
       )}
     </div>
+  );
+}
+
+type StatusTone = 'ok' | 'busy' | 'muted' | 'idle';
+
+/**
+ * The status slot: one short label and the colour of its dot. The desktop bar
+ * keeps it in a fixed-width slot, so it is always short (the long forms —
+ * “Waiting for you to say …”, the dropped words — are the line and the note,
+ * which the phone and web still show).
+ */
+function statusOf(
+  call: { muted: boolean; direct: boolean },
+  state: Line['state'],
+  word: string,
+  directText: string | null,
+): { text: string; tone: StatusTone } {
+  switch (state) {
+    case 'paused':
+      return { text: 'Paused', tone: 'idle' };
+    case 'reconnecting':
+      return { text: 'Lost contact', tone: 'busy' };
+    case 'connecting':
+      return { text: 'Connecting…', tone: 'busy' };
+    case 'thinking':
+      return { text: 'Thinking…', tone: 'busy' };
+    case 'speaking':
+      return { text: 'Speaking', tone: 'ok' };
+    default:
+      break;
+  }
+  // A direct call's own line (Thinking…, an agent working for a while) outranks the generic state.
+  if (
+    call.direct &&
+    directText !== null &&
+    directText !== 'Listening' &&
+    directText !== 'Hearing you'
+  ) {
+    return { text: directText, tone: directText === 'Speaking' ? 'ok' : 'busy' };
+  }
+  if (call.muted) return { text: 'Muted', tone: 'muted' };
+  if (state === 'hearing') return { text: 'Hearing you', tone: 'ok' };
+  if (state === 'waiting') return { text: `Say “${word}”`, tone: 'ok' };
+  return { text: 'Listening', tone: 'ok' };
+}
+
+/**
+ * The engines slot (desktop bar): a word and an info icon, with the provider
+ * names only in the tooltip. Folded away on a narrow window, where the same
+ * names move to the mode label's tooltip.
+ */
+function EnginesSlot({ setup, cost }: { setup: string; cost: LiveCallCost | null }): JSX.Element {
+  return (
+    <span className="vb-engines" data-testid="voice-bar-engines">
+      Direct
+      <button
+        type="button"
+        className="vb-info"
+        aria-label="Engines"
+        aria-describedby="vb-engines-pop"
+      >
+        <Info size={18} aria-hidden />
+      </button>
+      <span className="vb-engines-pop" id="vb-engines-pop" role="tooltip">
+        <span>
+          <i>Engines</i>
+          <b>{setup}</b>
+        </span>
+        {cost ? (
+          <span>
+            <i>Cost</i>
+            <b>{formatCallCost(cost)}</b>
+          </span>
+        ) : null}
+      </span>
+    </span>
   );
 }
 
@@ -276,20 +395,23 @@ function ConnectingLabel({ word }: { word: 'Connecting' | 'Lost contact' }): JSX
 function callNote(
   call: { mode: AudioSessionMode; phase: string; transcript: string; unaddressed: string | null },
   state: Line['state'],
-  word: string,
+  addressWord: string,
 ): string | null {
   if (state === 'connecting' || state === 'reconnecting' || state === 'paused') return null;
   if (call.unaddressed !== null) {
     return `Heard “${call.unaddressed}” — not addressed, so not sent`;
   }
   if (call.mode === 'hands-free') {
-    return `Start with “${word}”`;
+    return handsFreeHintText(addressWord);
   }
   return null;
 }
 
-/** Bars across the strip; the newest level enters on the right and scrolls left. */
-const WAVE_BARS = 64;
+/**
+ * Bars kept in the window; the newest level enters on the right and scrolls left.
+ * Narrow strips show the newest 64 of them; the desktop bar's wide meter shows all.
+ */
+const WAVE_BARS = 200;
 const WAVE_TICK_MS = 80;
 
 /**

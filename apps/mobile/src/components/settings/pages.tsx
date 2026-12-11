@@ -9,6 +9,7 @@ import { AccountPage } from './AccountSections';
 import { AgentPage } from './AgentBehaviorSection';
 import { DevicesPage } from './DevicesSections';
 import { HostsPage, ServicesPage } from './HostsSection';
+import { ServerPage } from './ServerSection';
 import { ProvidersPage } from './ProvidersPage';
 import { McpPage } from './McpSection';
 import { MemoriesPage } from './MemoriesSection';
@@ -23,7 +24,7 @@ import { ExperimentalPage } from './ExperimentalSection';
 import type { ExperimentalFeatureKey } from '@patch/wire';
 import { AgentIdentityPage } from './AgentIdentitySection';
 
-export type SettingsGroup = 'Setup' | 'Agents' | 'Voice' | 'Advanced' | 'App';
+type SettingsGroup = 'Setup' | 'Agents' | 'Voice' | 'Advanced' | 'App';
 
 /** The groups, in the order the list shows them. */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
@@ -34,7 +35,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   'App',
 ];
 
-export interface SettingsPageEntry {
+interface SettingsPageEntry {
   id: string;
   title: string;
   group: SettingsGroup;
@@ -50,6 +51,13 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     group: 'Setup',
     Page: ProvidersPage,
     intro: 'The AI accounts your chats run on.',
+  },
+  {
+    id: 'server',
+    title: 'Server',
+    group: 'Setup',
+    Page: ServerPage,
+    intro: 'Where your chats are kept.',
   },
   {
     id: 'hosts',
@@ -200,7 +208,7 @@ export function settingsPage(id: string): SettingsPageEntry | null {
 }
 
 /** Pages that only exist while their switch in Settings → Experimental features is on. */
-export const EXPERIMENTAL_PAGE_KEYS: Readonly<Record<string, ExperimentalFeatureKey>> = {
+const EXPERIMENTAL_PAGE_KEYS: Readonly<Record<string, ExperimentalFeatureKey>> = {
   manager: 'experimentalManager',
   voice: 'experimentalCalls',
   computer: 'experimentalComputerUse',

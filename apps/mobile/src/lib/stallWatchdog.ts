@@ -15,7 +15,7 @@ import { logExit, noteContext } from './exitLog';
 const TICK_MS = 500;
 const STALL_MS = 2_000;
 /** A stall this long is reported off the phone as well as logged on it. */
-export const REPORT_STALL_MS = 10_000;
+const REPORT_STALL_MS = 10_000;
 const MAX_CRUMBS = 8;
 
 let route = '';
@@ -48,7 +48,7 @@ export function registerOverlay(name: string): () => void {
   };
 }
 
-export function describeContext(): string {
+function describeContext(): string {
   const open = [...overlays.values()];
   return [
     `screen ${route || '(none)'}`,

@@ -1,0 +1,45 @@
+/* Proposed changes on top of the real stylesheet. */
+.proposal-goal-head { margin-bottom: 12px; }
+.proposal-goal-head h2 { margin: 0; font-size: 22px; }
+.proposal-goal-head span { color: var(--ink-3); font-size: 14px; }
+.goal-edit-modal .modal-actions { justify-content: flex-end; }
+.proposal-snoozed-line { display: flex; justify-content: space-between; gap: 8px; margin: 2px 8px 6px 18px;
+  padding: 8px 12px; border: 1px dashed var(--line-soft, #ddd6c6); border-radius: 8px;
+  color: var(--ink-3); font-size: 14px; }
+.proposal-chip { grid-column: 2 / -1; color: var(--ink); font-weight: 600; font-size: var(--text-min); white-space: nowrap; }
+@media (max-width: 760px) { .sb, .sidebar-backdrop, .set-nav { display: none !important; } }
+
+/* ---- revised snooze sheet: one list, choosing a row snoozes ---- */
+.sz { position: relative; width: min(400px, calc(100vw - 24px)); background: var(--bg-elevated); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: rgba(0,0,0,.18) 0 18px 48px; padding: 20px 8px 10px; }
+.sz-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 0 16px 12px; }
+.sz-head h2 { margin: 0; font-size: 24px; line-height: 1.2; }
+.sz-head .sub { color: var(--ink-3); font-size: 14px; margin-top: 2px; }
+.sz-head .cog { color: var(--ink-3); padding: 4px; }
+.sz-row { display: flex; justify-content: space-between; align-items: center; min-height: 46px; padding: 0 16px;
+  border-radius: var(--radius-sm); font-size: 15px; color: var(--ink); cursor: pointer; }
+.sz-row:hover, .sz-row.hl { background: var(--accent-tint); }
+.sz-row .at { color: var(--ink-3); font-size: 14px; font-variant-numeric: tabular-nums; }
+.sz-sep { height: 1px; background: var(--line-soft); margin: 6px 16px; }
+.sz-back { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 14px; margin-bottom: 6px; }
+.sz-body { padding: 4px 16px 8px; display: flex; flex-direction: column; gap: 14px; }
+.sz-goal { width: 100%; min-height: 96px; resize: none; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--paper); padding: 12px 14px; font: inherit; font-size: 15px; line-height: 1.5; color: var(--ink); }
+.sz-goal:focus { outline: 2px solid var(--accent-strong); outline-offset: -1px; }
+.sz-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.sz-btn { min-height: 40px; padding: 0 18px; border-radius: var(--radius); font: inherit; font-weight: 500; border: 0; }
+.sz-btn.pri { background: var(--ink); color: var(--bg-elevated); }
+.sz-btn.ghost { background: none; color: var(--ink-2); }
+.sz-when { display: grid; grid-template-columns: 1fr 120px; gap: 10px; }
+.sz-in { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); padding: 10px 12px; font-size: 15px; color: var(--ink); }
+
+/* ---- quieter rows ---- */
+.proposal-chip { grid-column: 2 / -1; display: inline-flex; align-items: center; gap: 5px; color: var(--ink-3);
+  font-weight: 400; font-size: var(--text-min); white-space: nowrap; }
+.proposal-chip svg { width: 12px; height: 12px; }
+.proposal-snoozed-line { display: grid; grid-template-columns: 18px 1fr auto; gap: 0 8px; align-items: center;
+  border: 0; border-radius: var(--radius); margin: 0 var(--sb-inset-right, 8px) 0 var(--sb-inset, 8px); padding: 8px 14px;
+  color: var(--ink-3); font-size: 14px; }
+.proposal-snoozed-line svg { width: 14px; height: 14px; justify-self: center; }
+.proposal-snoozed-line .t { font-size: var(--text-min); }
+.sz-rule { color: var(--ink-3); font-size: 14px; padding: 10px 16px 6px; }

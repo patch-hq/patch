@@ -62,7 +62,7 @@ export function describeError(err: unknown): { message: string; stack?: string }
 }
 
 /** Cut every field to the server's cap, keeping the head (the throw site). */
-export function fitToServerLimits(report: CrashReport): CrashReport {
+function fitToServerLimits(report: CrashReport): CrashReport {
   const out: CrashReport = { ...report };
   for (const key of Object.keys(CLIENT_CRASH_LIMITS) as (keyof typeof CLIENT_CRASH_LIMITS)[]) {
     const value = out[key];
@@ -146,7 +146,7 @@ interface PatchCrashModule {
  * PatchCrash module wrote it to disk as the process died; reading it hands it
  * over and clears it. Android only — there is nothing native to read elsewhere.
  */
-export async function takeNativeCrash(): Promise<NativeCrash | null> {
+async function takeNativeCrash(): Promise<NativeCrash | null> {
   if (Platform.OS !== 'android') return null;
   const mod = (NativeModules as Record<string, unknown>)['PatchCrash'] as
     | PatchCrashModule
@@ -219,6 +219,6 @@ function recordExit(detail: string, at: number): Promise<void> {
 }
 
 /** A long JS stall that recovered: the host log names the screen it was on. */
-export function reportStall(detail: string, at: number): void {
+function reportStall(detail: string, at: number): void {
   void share('stall', detail, false, at);
 }

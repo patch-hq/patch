@@ -204,6 +204,7 @@ export function buildHubArea(
     timers: devices.timers,
     screens: devices.screens,
     tv: devices.tv,
+    experimentalScreens: () => settings.current().experimentalScreens,
     hostLink,
     chatRegistry,
     registry,

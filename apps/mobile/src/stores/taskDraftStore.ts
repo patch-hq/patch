@@ -9,7 +9,7 @@ import { store } from '../lib/credential';
 
 const KEY = 'patch.task-drafts.v1';
 
-export interface TaskDraft {
+interface TaskDraft {
   queued: string[];
   typed: string;
 }

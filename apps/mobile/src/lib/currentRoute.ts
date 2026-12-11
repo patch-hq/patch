@@ -13,7 +13,7 @@ import React from 'react';
 import { useNavigationContainerRef } from 'expo-router';
 import { pathFromRoute } from './viewPosition';
 
-export interface CurrentRoute {
+interface CurrentRoute {
   /** The navigator has mounted: navigating is allowed. */
   ready: boolean;
   /** The focused screen's path; '' until there is one. */

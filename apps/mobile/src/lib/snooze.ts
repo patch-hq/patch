@@ -3,8 +3,7 @@
 // need a new APK, spec/15 § Row tools).
 
 import { formatWakeAt, isSnoozeUntilComplete } from '@patch/wire';
-
-const DAY = 24 * 60 * 60_000;
+import { compactTime } from './compactTime';
 
 /** Parses a typed local `YYYY-MM-DD HH:mm`; throws on malformed or past input (no fallback). */
 export function parseCustomSnooze(text: string, now: number = Date.now()): number {
@@ -20,23 +19,11 @@ export function parseCustomSnooze(text: string, now: number = Date.now()): numbe
 }
 
 /**
- * Wake time sized for a row's right-hand timestamp slot: `14:00` today, `Tue`
- * within the coming week, `30 Sep` beyond — a bare weekday a week out would
- * name today. "done" for a snooze until complete.
+ * Wake time sized for a row's right-hand timestamp slot (`compactTime`);
+ * "done" for a snooze until complete.
  */
 export function formatWakeTimeCompact(at: number): string {
-  if (isSnoozeUntilComplete(at)) return formatWakeAt(at);
-  const d = new Date(at);
-  const now = new Date();
-  if (now.toDateString() === d.toDateString()) {
-    return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  }
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-  if (at - startOfToday.getTime() < 7 * DAY) {
-    return d.toLocaleDateString(undefined, { weekday: 'short' });
-  }
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return isSnoozeUntilComplete(at) ? formatWakeAt(at) : compactTime(at);
 }
 
 /**

@@ -8,7 +8,7 @@ import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
 test('Prompts page: Enter in the autonomy prompt adds a newline', async ({ page }) => {
   await stubSettingsApi(page);
   await page.goto(settingsUrl('prompts'));
-  await page.getByTestId('prompt-job-autonomy-mode-custom').click();
+  await page.getByTestId('prompt-job-autonomy-edit').click();
   const box = page.getByTestId('prompt-job-autonomy-text');
   await box.fill('one');
   await box.press('End');
@@ -24,8 +24,8 @@ test('Jobs defaults: Enter in the autonomy prompt adds a newline', async ({ page
   );
   await page.goto('/app/dev-harness.html?route=/jobs');
   await page.getByTestId('job-defaults').locator('summary').click();
-  await page.getByTestId('job-autonomy-prompt-default-edit').click();
-  const box = page.getByTestId('job-autonomy-prompt-default');
+  await page.getByTestId('prompt-job-autonomy-edit').click();
+  const box = page.getByTestId('prompt-job-autonomy-text');
   await box.fill('one');
   await box.press('Enter');
   await box.pressSequentially('two');

@@ -11,12 +11,7 @@ export function blobUrl(chatId: string, sha: string): string {
   return `/api/chats/${encodeURIComponent(chatId)}/blob/${sha}`;
 }
 
-/** Bytes as something a person reads at a glance. */
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+export { formatBytes } from '@patch/wire';
 
 /** A whole tool result left in the blob store, as replay sends it. */
 export interface ToolBlobRef {

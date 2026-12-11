@@ -56,8 +56,6 @@ export interface CredentialRejection {
 export interface HarnessTraits {
   /** The `backendId` this provider's credentials report under (`host.unauthenticated`). */
   readonly backendId: string;
-  /** Does Patch resolve the chat's permission mode against the model (degrade rule)? */
-  readonly resolvesPermissionModeByModel: boolean;
   /** Is the parked-turn rate-limit resume sweep this provider's to run? */
   readonly rateLimitSweeps: boolean;
   /** May a failed turn be retried on another account? A provider that cannot say answers per error. */
@@ -95,7 +93,6 @@ export interface HarnessTraits {
 export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
   claude: {
     backendId: CLAUDE_BACKEND_ID,
-    resolvesPermissionModeByModel: true,
     rateLimitSweeps: true,
     turnRetrySafe: () => true,
     prepareSession: prepareClaudeSession,
@@ -121,7 +118,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
   },
   codex: {
     backendId: CODEX_BACKEND_ID,
-    resolvesPermissionModeByModel: false,
     rateLimitSweeps: false,
     turnRetrySafe: (err) => err instanceof CodexTurnError && err.retrySafe,
     // Codex keeps its threads in its own store; nothing to prepare.
@@ -142,7 +138,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
   // credential is a provider key or the agent's own sign-in.
   acp: {
     backendId: ACP_BACKEND_ID,
-    resolvesPermissionModeByModel: false,
     rateLimitSweeps: false,
     // A limit refused before any tool ran can run again on the agent's next account.
     turnRetrySafe: (err) => err instanceof AcpLimitError && err.retrySafe,

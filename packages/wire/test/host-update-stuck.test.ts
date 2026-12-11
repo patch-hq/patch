@@ -82,12 +82,9 @@ describe('stuckHostReports', () => {
 });
 
 describe('environment problems', () => {
-  it('names an unresolved PATH and a failed refresh, and nothing when fine', () => {
+  it('names an unresolved PATH, and nothing when fine or only a refresh failed', () => {
     expect(describeUserEnv({ state: 'unresolved', reason: 'timed out after 15 s' })).toBe(
       'couldn’t read your shell’s PATH: timed out after 15 s',
-    );
-    expect(describeUserEnv({ state: 'resolved', at: 1, refreshError: 'timed out' })).toContain(
-      'refresh',
     );
     expect(describeUserEnv({ state: 'resolved', at: 1 })).toBeUndefined();
     expect(describeUserEnv(undefined)).toBeUndefined();

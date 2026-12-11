@@ -170,8 +170,7 @@ export function ManagerOptions(): JSX.Element {
         />
         <PromptRow
           id="manager-voice"
-          title="Voice"
-          sub="How the Manager speaks on a call. It follows the Manager prompt above; the rules for its tools are added after."
+          title="Call prompt"
           defaultText={DEFAULT_MANAGER_VOICE_PROMPT}
           current={preferences.managerVoicePrompt}
           onSave={(text) => patchShared('Manager voice prompt', { managerVoicePrompt: text })}
@@ -244,51 +243,6 @@ export function ManagerOptions(): JSX.Element {
             onChange={(e) => write({ quietHoursEnd: e.target.value })}
           />
         </Row>
-        <Row title="Address word">
-          <input
-            id="address-word"
-            type="text"
-            aria-label="Address word"
-            className="set-word"
-            value={addressWord}
-            disabled={!loaded}
-            data-testid="manager-address-word"
-            onChange={(e) => setAddressWord(e.target.value)}
-            onBlur={() => {
-              const next = addressWord.trim();
-              if (next === '' || next === preferences.addressWord) {
-                setAddressWord(preferences.addressWord);
-                return;
-              }
-              write({ addressWord: next });
-            }}
-          />
-        </Row>
-        <Row title="Hands-free follow-up" testid="hands-free-follow-up-row">
-          <Pills
-            label="Hands-free follow-up"
-            options={FOLLOW_UP_OPTIONS}
-            labels={FOLLOW_UP_LABELS}
-            value={String(preferences.handsFreeFollowUpSeconds) as FollowUpOption}
-            disabled={!loaded}
-            testid="hands-free-follow-up"
-            onChange={(next) =>
-              write({
-                handsFreeFollowUpSeconds: Number(
-                  next,
-                ) as (typeof HANDS_FREE_FOLLOW_UP_CHOICES)[number],
-              })
-            }
-          />
-        </Row>
-      </Group>
-
-      {/* The special threads' model + scheduled session rotation. Separate from
-          "Model for new chats" because it governs a different thing — the
-          always-on threads, not ad-hoc spawns — and grew out of a real
-          incident: Manager sat on `claude-opus-5` for 18 days without a single
-          auto-compaction, running ~750k cached tokens a turn. */}
-      <Group label="Manager thread" testid="settings-special-threads">
         <Row
           title="Model"
           sub={
@@ -337,6 +291,46 @@ export function ManagerOptions(): JSX.Element {
             disabled={!loaded}
             data-testid="rotation-time"
             onChange={(e) => write({ rotationTime: e.target.value })}
+          />
+        </Row>
+      </Group>
+
+      <Group label="Calls" testid="settings-manager-calls">
+        <Row title="Address word">
+          <input
+            id="address-word"
+            type="text"
+            aria-label="Address word"
+            className="set-word"
+            value={addressWord}
+            disabled={!loaded}
+            data-testid="manager-address-word"
+            onChange={(e) => setAddressWord(e.target.value)}
+            onBlur={() => {
+              const next = addressWord.trim();
+              if (next === '' || next === preferences.addressWord) {
+                setAddressWord(preferences.addressWord);
+                return;
+              }
+              write({ addressWord: next });
+            }}
+          />
+        </Row>
+        <Row title="Hands-free follow-up" testid="hands-free-follow-up-row">
+          <Pills
+            label="Hands-free follow-up"
+            options={FOLLOW_UP_OPTIONS}
+            labels={FOLLOW_UP_LABELS}
+            value={String(preferences.handsFreeFollowUpSeconds) as FollowUpOption}
+            disabled={!loaded}
+            testid="hands-free-follow-up"
+            onChange={(next) =>
+              write({
+                handsFreeFollowUpSeconds: Number(
+                  next,
+                ) as (typeof HANDS_FREE_FOLLOW_UP_CHOICES)[number],
+              })
+            }
           />
         </Row>
       </Group>

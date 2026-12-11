@@ -40,7 +40,8 @@
 // rather than hanging.
 
 import type { Logger } from 'pino';
-import { OUT_OF_BAND_SEQ, type ChatErrorCode, type WireEvent } from '@patch/wire';
+import { OUT_OF_BAND_SEQ, type ChatErrorCode, type ChatQuery, type WireEvent } from '@patch/wire';
+import { ordered } from './chat-query.js';
 import type { HostLink } from './host-link.js';
 import type { ChatRegistry } from './chat-registry.js';
 import type { Registry } from './registry.js';
@@ -69,6 +70,8 @@ export interface CrossHostBridgeDeps {
   screens?: ScreenService;
   /** The TV's tools (`tv_*` actions of a screens request). */
   tv?: TvService;
+  /** Whether Settings → Experimental features → Screens and TV is on. */
+  experimentalScreens?: () => boolean;
 }
 
 /**
@@ -79,8 +82,18 @@ export interface CrossHostBridgeDeps {
 const RELAY_ROUTE_TTL_MS = 60_000;
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
-  const { logger, hostLink, chatRegistry, registry, activity, chatLogStore, timers, screens, tv } =
-    deps;
+  const {
+    logger,
+    hostLink,
+    chatRegistry,
+    registry,
+    activity,
+    chatLogStore,
+    timers,
+    screens,
+    tv,
+    experimentalScreens,
+  } = deps;
 
   /**
    * requestId → the host that raised a relayed `patch.spawn`, so its
@@ -323,32 +336,32 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
 
     if (event.type === 'patch.list_chats.request') {
       if (fromHostId === null) return;
-      const chats = chatRegistry
-        .list(
+      const scopeQuery: ChatQuery = {
+        section:
           event.scope === 'archived'
-            ? { archivedOnly: true }
+            ? 'archived'
             : event.scope === 'all'
-              ? { includeArchived: true, includeSnoozed: true, includeHidden: true }
+              ? 'all'
               : event.scope === 'open'
-                ? { includeSnoozed: true, includeHidden: true }
-                : {},
-        )
-        .map((c) => ({
-          chatId: c.chatId,
-          hostId: c.hostId,
-          name: c.name,
-          preview: c.preview,
-          folder: c.folder,
-          status: c.status,
-          hidden: c.hidden,
-          snoozed: chatRegistry.isSnoozed(c),
-          job: c.jobId !== null,
-          ...(c.chatStatus !== undefined ? { chatStatus: c.chatStatus } : {}),
-          pinned: c.pinned,
-          pinnedAt: c.pinnedAt,
-          lastUpdated: c.lastUpdated,
-          statusSummary: c.statusSummary,
-        }));
+                ? ['active', 'snoozed', 'hidden']
+                : 'active',
+      };
+      const chats = ordered(chatRegistry.list(scopeQuery), scopeQuery).map((c) => ({
+        chatId: c.chatId,
+        hostId: c.hostId,
+        name: c.name,
+        preview: c.preview,
+        folder: c.folder,
+        status: c.status,
+        hidden: c.hidden,
+        snoozed: chatRegistry.isSnoozed(c),
+        job: c.jobId !== null,
+        ...(c.chatStatus !== undefined ? { chatStatus: c.chatStatus } : {}),
+        pinned: c.pinned,
+        pinnedAt: c.pinnedAt,
+        lastUpdated: c.lastUpdated,
+        statusSummary: c.statusSummary,
+      }));
       hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
         type: 'patch.list_chats.response',
         sourceChatId: event.sourceChatId,
@@ -381,7 +394,13 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
           ...outcome,
         });
       };
-      if (event.action.startsWith('tv_')) {
+      if (!experimentalScreens?.()) {
+        reply({
+          ok: false,
+          message:
+            'Screens and TV are experimental: turn on Settings → Experimental features → Screens and TV first',
+        });
+      } else if (event.action.startsWith('tv_')) {
         // The TV answers over the network, so this reply comes later.
         void (
           tv

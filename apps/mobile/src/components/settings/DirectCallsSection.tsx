@@ -37,6 +37,7 @@ import {
   INTERRUPT_MIN_SPEECH_MS_CHOICES,
   MIN_SPEECH_MS_CHOICES,
   NO_SPEECH_CHOICES,
+  speechTuningIsCustom,
   sttNoSpeechThreshold,
   TURN_END_QUIET_MS_CHOICES,
 } from '@patch/wire/silero-vad';
@@ -177,10 +178,6 @@ function Steps({
   preferences: AccountPreferences;
 }): React.ReactElement {
   const steps = directCallSteps(report, preferences.directCall, preferences.voiceTones);
-  const eleven = useVoiceCatalog('elevenlabs');
-  const voiceName = (id: string): string =>
-    (eleven.state === 'ready' ? eleven.entry.voices?.find((v) => v.id === id)?.label : undefined) ??
-    id;
   const id = 'direct';
   const change = (c: DirectCallChange): void =>
     void patchShared('Direct calls', { directCall: changeDirectCall(steps, c) });
@@ -267,7 +264,7 @@ function Steps({
           <ListPicker
             options={steps.voice.options}
             value={steps.voice.value}
-            {...(tts === 'elevenlabs' ? { labelOf: voiceName } : {})}
+            labelOf={(voiceId) => steps.voice.names[voiceId] ?? voiceId}
             testID={`${id}-voice`}
             onSelect={(voice) => change({ step: 'voice', voice })}
           />
@@ -431,5 +428,25 @@ export function SpeechDetectionRows({
         />
       </Row>
     </>
+  );
+}
+
+/** The thresholds and timings behind speech detection, folded away: the defaults suit most people. */
+export function FineTuning({
+  preferences,
+}: {
+  preferences: AccountPreferences;
+}): React.ReactElement {
+  return (
+    <Disclosure
+      title="Fine tuning"
+      summary={speechTuningIsCustom(preferences) ? 'Custom' : 'Default'}
+      testID="speech-fine-tuning"
+    >
+      <SpeechDetectionRows preferences={preferences} />
+      {preferences.callMode === 'direct' ? (
+        <DirectCallSpeechRows preferences={preferences} />
+      ) : null}
+    </Disclosure>
   );
 }

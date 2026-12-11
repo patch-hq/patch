@@ -16,7 +16,7 @@
 
 import * as Linking from 'expo-linking';
 
-export type DeepLinkAction =
+type DeepLinkAction =
   | { kind: 'voice-note'; chatId: string }
   | { kind: 'call'; chatId: string }
   | { kind: 'navigate'; route: string }

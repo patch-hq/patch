@@ -467,37 +467,234 @@
 .voice-bar[data-state='hearing'] .vb-text {
   color: var(--call-accent);
 }
-/* Desktop shell (spec/07 § 2. Voice call): the bar is the window's top row, so
-   it clears the traffic lights, is tall enough not to cut them, and drags the
-   window like the title bar it replaces — with its buttons punched back out. */
+/* The desktop bar's own parts (status slot, engines slot, the cost's empty place)
+   exist in the markup everywhere but show only on the overlay title bar below;
+   the phone and web strip say the same things in the line and the note. */
+.vb-status,
+.vb-engines,
+.vb-cost-empty {
+  display: none;
+}
+.vb-wave i:nth-last-child(n + 65) {
+  display: none;
+}
+/* Desktop shell (spec/07 § 2. Voice call): the bar is the window's whole top row,
+   full width and as tall as the brand row beside it (74px, centre-line 37px), so
+   the traffic lights sit dead centre and its bottom edge lines up with the sidebar
+   header's rule. It drags the window like the title bar it replaces, with its
+   buttons punched back out. Left to right it is FIXED SLOTS — mode, status,
+   timer, cost, engines — then the meter takes what is left, then the controls:
+   nothing moves between states or as the timer and cost grow. */
 .overlay-titlebar .voice-bar {
-  padding-left: var(--overlay-titlebar-inset);
-  /* The bar is as tall as the lights need and no taller: its one row is 22px and
-     centred on the lights' centre-line, so its top is 11px above that line, and
-     nothing is below the row. */
-  padding-top: calc(var(--overlay-titlebar-lights-centre) - 11px);
-  padding-bottom: 0;
+  padding: 0 16px 0 var(--overlay-titlebar-inset);
+  /* The rule is drawn inside the 74px, like the sidebar header's, not added below it. */
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--call-line);
   gap: 0;
-  min-height: calc(var(--overlay-titlebar-lights-bottom) + 3px);
   justify-content: flex-start;
   -webkit-app-region: drag;
 }
 .overlay-titlebar .voice-bar > .vb-row:first-child {
-  min-height: 22px;
+  flex-wrap: nowrap;
+  gap: 16px;
+  height: calc(var(--overlay-titlebar-lights-centre) * 2);
+  width: 100%;
+}
+.overlay-titlebar .voice-bar .vb-row > * {
+  flex: 0 0 auto;
+}
+.overlay-titlebar .voice-bar .vb-mode {
+  width: 96px;
+  white-space: nowrap;
+}
+.overlay-titlebar .voice-bar .vb-mode-direct,
+.overlay-titlebar .voice-bar .vb-setup {
+  display: none;
+}
+.overlay-titlebar .voice-bar .vb-status {
+  width: 104px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--call-accent);
+  white-space: nowrap;
+}
+.overlay-titlebar .voice-bar .vb-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+.overlay-titlebar .voice-bar .vb-status[data-tone='busy'] {
+  color: var(--call-amber);
+}
+.overlay-titlebar .voice-bar .vb-status[data-tone='busy'] .vb-dot {
+  animation: vb-pulse 1.2s ease-in-out infinite;
+}
+.overlay-titlebar .voice-bar .vb-status[data-tone='muted'] {
+  color: var(--call-danger);
+}
+.overlay-titlebar .voice-bar .vb-status[data-tone='idle'] {
+  color: var(--call-ink-2);
+}
+@keyframes vb-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .overlay-titlebar .voice-bar .vb-status[data-tone='busy'] .vb-dot {
+    animation: none;
+  }
+}
+.overlay-titlebar .voice-bar .vb-timer {
+  width: 8ch;
+}
+.overlay-titlebar .voice-bar .vb-cost {
+  width: 10ch;
+}
+.overlay-titlebar .voice-bar .vb-cost-empty {
+  display: inline-block;
+}
+.overlay-titlebar .voice-bar .vb-engines {
+  position: relative;
+  width: 88px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--call-ink-2);
+  white-space: nowrap;
+}
+.vb-info {
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--call-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.vb-info:hover,
+.vb-info:focus-visible,
+.overlay-titlebar .voice-bar .vb-action:hover {
+  background: var(--call-line);
+}
+.vb-engines-pop {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  min-width: 320px;
+  padding: 12px 14px;
+  background: var(--call-raised);
+  border: 1px solid var(--call-line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--black) 40%, transparent);
+  flex-direction: column;
+  gap: 6px;
+  color: var(--call-ink);
+  white-space: normal;
+}
+.vb-engines:hover .vb-engines-pop,
+.vb-engines:focus-within .vb-engines-pop {
+  display: flex;
+}
+.vb-engines-pop > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+.vb-engines-pop i {
+  font-style: normal;
+  color: var(--call-ink-2);
+}
+.vb-engines-pop b {
+  font-weight: 500;
+  white-space: nowrap;
+}
+/* Narrow windows: the engines slot folds away (its names are in the mode label's tooltip). */
+@media (max-width: 1000px) {
+  .overlay-titlebar .voice-bar .vb-engines {
+    display: none;
+  }
+  .overlay-titlebar .voice-bar > .vb-row:first-child {
+    gap: 12px;
+  }
+}
+.overlay-titlebar .voice-bar .vb-actions {
+  gap: 6px;
+  margin-left: 0;
 }
 .overlay-titlebar .voice-bar .vb-action {
-  width: 22px;
-  height: 22px;
-}
-.overlay-titlebar .voice-bar .vb-wave {
-  height: 14px;
+  width: 32px;
+  height: 32px;
 }
 .overlay-titlebar .voice-bar .vb-line {
+  flex: 1 1 0;
+  min-width: 48px;
   align-items: center;
+  gap: 12px;
 }
-/* A note under the row (a warning, the hands-free word) keeps its own breathing room. */
+.overlay-titlebar .voice-bar .vb-wave {
+  height: 32px;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+.overlay-titlebar .voice-bar .vb-wave i {
+  flex: 0 0 3px;
+  max-width: none;
+}
+.overlay-titlebar .voice-bar .vb-wave i:nth-last-child(n + 65) {
+  display: initial;
+}
+@media (max-width: 820px) {
+  .overlay-titlebar .voice-bar > .vb-row:first-child {
+    gap: 8px;
+  }
+  .overlay-titlebar .voice-bar .vb-mode {
+    width: 88px;
+  }
+  .overlay-titlebar .voice-bar .vb-status {
+    width: 98px;
+  }
+  .overlay-titlebar .voice-bar .vb-actions {
+    gap: 2px;
+  }
+  /* At the narrowest the controls (up to seven, with the camera's switch) outrank the meter. */
+  .overlay-titlebar .voice-bar .vb-line {
+    min-width: 0;
+  }
+}
+/* No live meter (thinking, connecting, paused, muted): a dotted flat line, and the
+   words live in the status slot. */
+.overlay-titlebar .voice-bar .vb-line[data-flat] {
+  align-self: stretch;
+  background: radial-gradient(circle at 50% 50%, var(--call-ink-2) 1px, transparent 1.6px) 0 0 / 8px
+    100% repeat-x;
+  opacity: 0.55;
+}
+.overlay-titlebar .voice-bar .vb-line[data-flat] > :not(.vb-follow-up) {
+  display: none;
+}
+/* The hands-free hint is the status slot's “Say “patch””; every other note keeps its row. */
+.overlay-titlebar .voice-bar .vb-note-hint {
+  display: none;
+}
+/* A note under the row (a warning, a dropped utterance) keeps its own breathing room. */
 .overlay-titlebar .voice-bar .vb-note {
-  padding: 2px 0 6px;
+  padding: 0 0 8px;
 }
 .overlay-titlebar .voice-bar button {
   -webkit-app-region: no-drag;

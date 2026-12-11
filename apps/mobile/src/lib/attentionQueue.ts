@@ -1,9 +1,7 @@
-// Needs-attention filter + FIFO queue (spec/15-design-mobile.md § Needs
-// attention; spec/14-design-web.md § Chat lifecycle → Needs attention
-// toggle). Mirrors packages/web/src/lib/chatGroups.ts's `needsAttention` /
-// `sortAttentionQueue` exactly, so the phone and the sidebar can never
-// disagree about what "needs you" means or what order the queue works
-// through.
+// Needs-attention filter (spec/15-design-mobile.md § Needs attention;
+// spec/14-design-web.md § Chat lifecycle → Needs attention toggle). Mirrors
+// packages/web/src/lib/chatGroups.ts's `needsAttention` exactly, so the phone
+// and the sidebar can never disagree about what "needs you" means.
 
 import { deriveBadge } from '../stores/types';
 import type { ChatRow } from '../stores/types';
@@ -23,19 +21,4 @@ export function needsAttention(row: ChatRow): boolean {
   return (
     badge === 'done' || badge === 'permission' || badge === 'errored' || row.statusKind === 'report'
   );
-}
-
-/**
- * Orders an already-filtered needs-attention list the same way the Chats tab
- * orders its folders: the user's own last activity, newest first, chatId as the
- * tiebreak. Nothing an agent does changes that key, so a row never moves under
- * the thumb while the queue is being worked through.
- */
-export function sortAttentionQueue(rows: readonly ChatRow[]): ChatRow[] {
-  return [...rows].sort((a, b) => b.lastUserActivity - a.lastUserActivity || cmpId(a, b));
-}
-
-/** Stable, data-only tiebreaker so ties never resolve to insertion order. */
-function cmpId(a: ChatRow, b: ChatRow): number {
-  return a.chatId < b.chatId ? -1 : a.chatId > b.chatId ? 1 : 0;
 }

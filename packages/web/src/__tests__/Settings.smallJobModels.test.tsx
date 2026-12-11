@@ -1,4 +1,4 @@
-// Settings → Chats → Models for small jobs: the shared `smallJobModels`.
+// Settings → Chats → Models: the shared `smallJobModels`.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { SettingsFrame } from './helpers/settingsFrame.js';
@@ -21,7 +21,7 @@ function chats(): HTMLInputElement {
   return screen.getByTestId('small-job-models-input') as HTMLInputElement;
 }
 
-describe('Settings → Chats → Models for small jobs', () => {
+describe('Settings → Chats → Models', () => {
   it('shows the saved list in order and writes an edited one', () => {
     const spy = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
     loadShared({ settings: { smallJobModels: ['m1', 'm2'] } });

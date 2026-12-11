@@ -37,9 +37,9 @@ export interface HandoverPosition {
 }
 
 export type HandoverVia = 'push' | 'socket' | 'launch';
-export type HandoverOutcome = 'applied' | 'offered' | 'dropped' | 'stored';
+type HandoverOutcome = 'applied' | 'offered' | 'dropped' | 'stored';
 
-export interface HandoverLogEntry {
+interface HandoverLogEntry {
   at: number;
   via: HandoverVia;
   outcome: HandoverOutcome;
@@ -104,7 +104,7 @@ export function surfaceName(kind: string | undefined): string {
   }
 }
 
-export function describeWhere(p: { page: ViewPage; id?: string; seq?: number }): string {
+function describeWhere(p: { page: ViewPage; id?: string; seq?: number }): string {
   const id = p.id === undefined ? '' : ` ${p.id.slice(0, 10)}`;
   const seq = p.seq === undefined ? '' : ` at ${String(p.seq)}`;
   return `${p.page}${id}${seq}`;

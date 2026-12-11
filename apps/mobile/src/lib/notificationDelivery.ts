@@ -19,9 +19,9 @@ import { mobileBuildInfo } from './buildInfo';
 import { wsUrl } from '../config';
 
 /** How long to wait for the host's ack before giving up. */
-export const NOTIFICATION_DELIVERY_TIMEOUT_MS = 8_000;
+const NOTIFICATION_DELIVERY_TIMEOUT_MS = 8_000;
 
-export interface NotificationDeliveryOptions {
+interface NotificationDeliveryOptions {
   createWebSocket?: (url: string) => WebSocket;
   timeoutMs?: number;
 }

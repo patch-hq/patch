@@ -167,18 +167,16 @@ release the app carries into an install home laid out as in § Server
 installation, registers it as a launchd agent for the user, and starts it.
 The desktop app is only a window onto it: quitting the app leaves the server
 running, and opening the app again connects to the running server. The server
-runs while the Mac is awake; it stops when the user turns it off (Settings →
-Hosts), when the Mac sleeps and when it shuts down, and starts again at login
-and on wake. A newer desktop app installs the server release it carries and
+runs while the Mac is awake; it stops when the Mac sleeps and when it shuts
+down, and starts again at login and on wake. There is no in-app stop. A newer desktop app installs the server release it carries and
 restarts the service onto it.
 
 The agent is `io.github.patch-hq.server`, registered from
 `~/Library/LaunchAgents`, running the install home's `current/patch-server`
 with the app's own Node on a loopback port chosen once and kept. The home is the
 app's `server` folder (`data/`, `downloads/`, `logs/`, `versions/`, `current`).
-Turning the server off in Settings → Hosts stops the agent and disables its
-label, so it stays off through logins until the app is opened again, which
-enables it and starts it. A desktop install from before the agent, whose app
+Opening the app enables the label, which an older app's turn-off may have
+disabled, and starts the agent. A desktop install from before the agent, whose app
 started the server as its own child process, is migrated on its next launch:
 the child is stopped once, the same folder becomes the agent's home, and nothing
 in `data/` moves.
@@ -584,10 +582,10 @@ Rules.
 - Settings → Updates states whether Patch is up to date and offers a single
   Update control when it is not, plus Check now, the auto-update toggle and
   when it last checked. A Versions group states, for the Patch app (desktop
-  shell only) and the server, the installed version and the latest available one
+  shell only), the installed version and the latest available one
   ("Installed 0.1.317 · Latest 0.1.320"); each host row likewise shows its
   installed version and, when it is behind, the latest (the server's version —
-  hosts run in lockstep with it). The page shows no shas, drift detail or developer
+  hosts run in lockstep with it). The server's own version is on Settings → Server. The page shows no shas, drift detail or developer
   commands. Patch works out what is behind (hosts, drift, the app, the APK) and
   the one Update acts on it. Running chats never hold a host's update, so a host row has no waiting state and no
   force control. A failed read or failed shell check reads as
