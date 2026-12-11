@@ -414,7 +414,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
           .min(1)
           .optional()
           .describe(
-            "Arm a goal on the NEW chat, judged by Patch's evaluator after each of its turns. Not allowed together with `host` naming another host.",
+            "Arm a goal on the NEW chat, judged by Patch's evaluator after each of its turns.",
           ),
       },
     },

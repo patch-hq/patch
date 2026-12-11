@@ -3,8 +3,9 @@ import type { Logger } from 'pino';
 import { ChatNotFoundError, FolderNotFoundError, NoModelCatalogueError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import type { MeetingManager } from '../meeting.js';
+import type { RemoteHost } from './remoteHost.js';
 import { chatInputToSendOptions } from '../sendOptions.js';
-import { chatErrorFrame, chatFrames, createChatCommands } from './chatCommands.js';
+import { chatErrorFrame, chatFrames, createChatCommands, submitWithGoal } from './chatCommands.js';
 import type { FrameTable, Sender } from './router.js';
 import { handleSpawnRequest, type SpawnServices } from './spawnRequest.js';
 
@@ -18,6 +19,8 @@ export class SpeechNotSetUpError extends Error {
 }
 
 export interface DaemonFrameServices extends SpawnServices {
+  /** The server's read of a chat; a Manager delivery reads each finished chat's last reply through it. */
+  peekFromServer: RemoteHost['peekFromServer'];
   meetings: MeetingManager;
   /** True once a speech route is set up on this host. */
   speechSetUp: () => boolean;
@@ -101,7 +104,7 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
     ...meetingFrames(services),
     'chat.spawn_request': (e, send) => handleSpawnRequest(e, services, send),
     // Taken, not finished: the server's inbox position is acknowledged once the message is accepted.
-    'chat.input': (e) => daemon.admission.submitInput(chatInputToSendOptions(e)),
+    'chat.input': (e) => submitWithGoal(daemon, e.goal, chatInputToSendOptions(e)),
     'hook.agent_response_outcome': (e) => daemon.agentHooks.handleOutcome(e),
     'chat.tool_cancel_request': (e) => daemon.toolRuns.cancelBash(e.chatId, e.callId),
     'chat.held_input_expired': (e) =>
@@ -150,7 +153,8 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
       }
     },
     // The result goes back over the same link, never blocking the sender.
-    'manager.finished_run': async (e, send) => send(await daemon.specialThread.deliverFinished(e)),
+    'manager.finished_run': async (e, send) =>
+      send(await daemon.specialThread.deliverFinished(e, services.peekFromServer)),
     'patch.browser_view.watch': (e) =>
       browser.handoff.watch(e.chatId, e.tabId, e.watch, {
         ...(e.viewerId !== undefined ? { viewerId: e.viewerId } : {}),

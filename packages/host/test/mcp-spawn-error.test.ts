@@ -16,6 +16,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { RemoteSpawnError } from '../src/control/errors.js';
 import { testControlDeps } from './helpers/controlDeps.js';
+import { loopbackServer } from './helpers/loopbackServer.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -55,15 +56,16 @@ describe('patch_spawn as the agent sees it', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs: new MemoryJobsStore(),
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async (req) => {
+        spawnViaServer: async (req) => {
           if (req.host === 'host-logged-out') {
             throw new RemoteSpawnError(
               'no_model_catalogue',
               `patch_spawn: host ${req.host} refused: host ${req.host} has never read a model catalogue, so it has no last-used model`,
             );
           }
-          return { chatId: 'chat-on-b' };
+          return req.host === 'host-b'
+            ? { chatId: 'chat-on-b' }
+            : loopbackServer(daemon).spawnViaServer(req);
         },
       }),
     );
@@ -103,14 +105,10 @@ describe('patch_spawn as the agent sees it', () => {
       arguments: { folder, host: 'host-b' },
     })) as ToolResult;
     expect(res.isError).toBeFalsy();
-    expect(JSON.parse(res.content[0]!.text)).toMatchObject({
-      host: 'host-b',
-      created: 'remote',
-      chatId: 'chat-on-b',
-    });
+    expect(JSON.parse(res.content[0]!.text)).toEqual({ host: 'host-b', chatId: 'chat-on-b' });
   });
 
-  it('a same-host spawn returns the new chatId (short-circuit, no host named)', async () => {
+  it('a spawn naming no host returns the new chatId on this host', async () => {
     const res = (await client.callTool({
       name: 'patch_spawn',
       arguments: { folder },
@@ -121,7 +119,7 @@ describe('patch_spawn as the agent sees it', () => {
     expect(daemon.chatState.has(body.chatId)).toBe(true);
   });
 
-  it('a local spawn into a folder that does not exist is an error, not a fake chat', async () => {
+  it('a spawn into a folder that does not exist is an error, not a fake chat', async () => {
     const res = (await client.callTool({
       name: 'patch_spawn',
       arguments: { folder: '/no/such-folder-99' },

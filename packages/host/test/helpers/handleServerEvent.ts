@@ -21,6 +21,7 @@ export async function handleServerEvent(
     logger,
     buildAccountReport: unwired('buildAccountReport'),
     heldAccounts: unwired('heldAccounts'),
+    peekFromServer: unwired('peekFromServer'),
     meetings: new Proxy({} as DaemonFrameServices['meetings'], {
       get: () => {
         throw new Error('meeting mode is not available on this host');

@@ -6,15 +6,8 @@ import type { ServerApiRpc } from '../accountsClient.js';
 import { ChatNotFoundError, FolderNotFoundError, NoModelCatalogueError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import { expandHome } from '../expandHome.js';
-import { createChatCommands, type ChatCommands } from '../link/chatCommands.js';
-import {
-  INTERRUPT_UNSUPPORTED,
-  Refusal,
-  linkFailure,
-  parseCli,
-  refuse,
-  relayFailure,
-} from './errors.js';
+import { createChatCommands } from '../link/chatCommands.js';
+import { linkFailure, parseCli, refuse, relayFailure } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { SpawnBody } from './contract/index.js';
 import { spawnAccount, spawnOptions } from './spawn.js';
@@ -22,7 +15,7 @@ import type { RouteKit } from './kit.js';
 
 export interface ChatsDeps extends Pick<
   CrossChatDeps,
-  'peekFromServer' | 'stopRemoteChat' | 'heldAccounts'
+  'peekFromServer' | 'stopViaServer' | 'heldAccounts'
 > {
   daemon: Daemon;
   /** One REST call to the server over the link; an archive of a chat on another machine goes through it. */
@@ -30,11 +23,6 @@ export interface ChatsDeps extends Pick<
 }
 
 const ChatIdBody = z.object({ chatId: z.string().min(1) }).strict();
-
-/** Stops a chat on this host; a provider that cannot interrupt is a 409. */
-export async function stopOrRefuse(chats: ChatCommands, id: string): Promise<void> {
-  if (!(await chats.stop(id, { by: 'other' }))) throw new Refusal(409, INTERRUPT_UNSUPPORTED);
-}
 
 /** Distinct folders of this host's own chats, most recently used first. */
 function recentFolders(daemon: Daemon): string[] {
@@ -136,18 +124,19 @@ export function registerChats(app: FastifyInstance, _kit: RouteKit, deps: ChatsD
     });
   };
 
-  chatRoute<undefined>('stop', async (c, id) => {
-    if (c.find(id) === undefined) {
-      // Not on this host: the owner may be elsewhere. A full id only; a prefix cannot be resolved without its chat list.
-      try {
-        await deps.stopRemoteChat({ sourceChatId: 'cli', targetChatId: id });
-        return { ok: true };
-      } catch (err) {
-        const failure = relayFailure(err);
-        throw failure.status === 404 ? refuse(404, 'not found', err) : failure;
-      }
+  /** `patch stop`: the server routes it to the owning host, so a chat here and a chat elsewhere stop the same way. */
+  const stopThroughServer = async (chatId: string, notFoundCode: string): Promise<void> => {
+    try {
+      await deps.stopViaServer({ sourceChatId: 'cli', targetChatId: chatId });
+    } catch (err) {
+      const failure = relayFailure(err);
+      throw failure.status === 404 ? refuse(404, notFoundCode, err) : failure;
     }
-    await stopOrRefuse(c, id);
+  };
+
+  chatRoute<undefined>('stop', async (c, id) => {
+    // A prefix is expanded against this host's chats; the stop itself goes through the server.
+    await stopThroughServer(c.find(id) ?? id, 'not found');
     return { ok: true };
   });
 
@@ -235,13 +224,8 @@ export function registerChats(app: FastifyInstance, _kit: RouteKit, deps: ChatsD
 
   app.post('/stop-chat', async (req) => {
     const { chatId } = parseCli(ChatIdBody, req.body);
-    try {
-      await stopOrRefuse(chats, chatId);
-      return { ok: true };
-    } catch (err) {
-      if (err instanceof ChatNotFoundError) throw refuse(404, 'chat_not_found', err);
-      throw err;
-    }
+    await stopThroughServer(chatId, 'chat_not_found');
+    return { ok: true };
   });
 
   // Removes meta.json entries for chats Claude Code has lost (`patch host clean`).

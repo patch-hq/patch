@@ -1,0 +1,250 @@
+// The one route for acting on a chat: `patch_send_to`, `patch_stop` and
+// `patch_spawn` (spec/03 § Cross-chat tools). A host never acts on a chat itself,
+// even its own: it sends the frame here, the server finds the owning host (which
+// may be the caller's own), forwards it and returns that host's answer.
+//
+// The server owns the facts a caller cannot know: which host owns a chat, whether
+// it is archived, and whether its host is away. The owning host owns execution.
+
+import type { Logger } from 'pino';
+import {
+  isReservedSpecialThread,
+  type ChatErrorCode,
+  type PatchSendToEvent,
+  type PatchSendToResponseEvent,
+  type PatchSpawnEvent,
+  type PatchStopEvent,
+  type WireEvent,
+} from '@patch/wire';
+import type { ChatRegistry } from './chat-registry.js';
+import type { HostLink } from './host-link.js';
+import type { Registry } from './registry.js';
+
+/** Surface id used for server-originated frames on the host link. */
+export const BRIDGE_SURFACE_ID = 'cross-host-bridge';
+
+/** How long the server remembers which host asked, comfortably longer than any host's own wait. */
+const RELAY_ROUTE_TTL_MS = 60_000;
+
+export interface ChatActionRelayDeps {
+  logger: Logger;
+  hostLink: HostLink;
+  chatRegistry: ChatRegistry;
+  registry: Registry;
+}
+
+interface Route {
+  fromHostId: string;
+  /** Set on a send that woke an archived chat; stated back to the caller by the server. */
+  targetWasArchived: boolean;
+  timer: NodeJS.Timeout;
+}
+
+type Refusal = { code: ChatErrorCode; message: string };
+
+export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
+  const { logger, hostLink, chatRegistry, registry } = deps;
+
+  /** requestId → who is waiting. Request ids are minted per tool by each host, with their own prefix. */
+  const routes = new Map<string, Route>();
+
+  const track = (requestId: string, fromHostId: string, targetWasArchived = false): void => {
+    const timer = setTimeout(() => routes.delete(requestId), RELAY_ROUTE_TTL_MS);
+    timer.unref();
+    routes.set(requestId, { fromHostId, targetWasArchived, timer });
+  };
+
+  const take = (requestId: string): Route | undefined => {
+    const route = routes.get(requestId);
+    if (!route) return undefined;
+    clearTimeout(route.timer);
+    routes.delete(requestId);
+    return route;
+  };
+
+  /** The host that owns a chat: the Manager's host for the reserved thread, otherwise the host that reported it. */
+  const ownerOf = (chatId: string): string | null =>
+    isReservedSpecialThread(chatId)
+      ? registry.managerHostId()
+      : (chatRegistry.get(chatId)?.hostId ?? null);
+
+  const notFound = (chatId: string): Refusal => ({
+    code: 'chat_not_found',
+    message: `no such chat: ${chatId}`,
+  });
+
+  const removed = (hostId: string, subject: string): Refusal | undefined =>
+    registry.isRegisteredHost(hostId)
+      ? undefined
+      : {
+          code: 'host_not_registered',
+          message: `the computer that owns ${subject} was removed from this account, so it cannot be reached`,
+        };
+
+  const reach = (hostId: string, subject: string): Refusal | undefined =>
+    removed(hostId, subject) ??
+    (hostLink.isOnline(hostId)
+      ? undefined
+      : {
+          code: 'host_not_registered',
+          message: `host ${hostId}, which owns ${subject}, is offline`,
+        });
+
+  const answer = (toHostId: string, frame: WireEvent): void => {
+    hostLink.sendTo(toHostId, BRIDGE_SURFACE_ID, frame);
+  };
+
+  const forward = (
+    event: PatchSendToEvent | PatchStopEvent | PatchSpawnEvent,
+    fromHostId: string,
+    toHostId: string,
+    targetWasArchived = false,
+  ): void => {
+    logger.info(
+      { type: event.type, from: fromHostId, to: toHostId },
+      'relaying to the owning host',
+    );
+    track(event.requestId, fromHostId, targetWasArchived);
+    answer(toHostId, event);
+  };
+
+  const sendTo = (event: PatchSendToEvent, fromHostId: string): void => {
+    const respond = (outcome: Partial<PatchSendToResponseEvent>): void =>
+      answer(fromHostId, {
+        type: 'patch.send_to.response',
+        requestId: event.requestId,
+        sourceChatId: event.sourceChatId,
+        targetChatId: event.targetChatId,
+        ok: true,
+        ...outcome,
+      });
+    const refuse = ({ code, message }: Refusal): void => {
+      logger.warn({ from: fromHostId, target: event.targetChatId, code }, 'patch.send_to refused');
+      respond({ ok: false, error: { code, message } });
+    };
+
+    const ownerId = ownerOf(event.targetChatId);
+    if (ownerId === null) {
+      refuse(notFound(event.targetChatId));
+      return;
+    }
+    // A message wakes an archived chat, which the user does on purpose, so the sender must ask first.
+    const targetWasArchived = chatRegistry.get(event.targetChatId)?.status === 'archived';
+    if (targetWasArchived && event.confirmArchived !== true) {
+      refuse({
+        code: 'target_archived',
+        message: `chat ${event.targetChatId} was archived, which the user does on purpose, and a message would start it running again. Nothing was sent.`,
+      });
+      return;
+    }
+    const gone = removed(ownerId, `chat ${event.targetChatId}`);
+    if (gone) {
+      refuse(gone);
+      return;
+    }
+    if (!hostLink.isOnline(ownerId)) {
+      // Held on disk and delivered in order when the host returns, as a surface's message is
+      // (spec/12 § Host-offline UX): a send never refuses for an absent host.
+      hostLink.sendTo(ownerId, BRIDGE_SURFACE_ID, {
+        type: 'chat.input',
+        chatId: event.targetChatId,
+        message: event.message,
+        localId: event.localId,
+        origin: 'machine',
+        ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
+        ...(event.revealTarget ? { reveal: true } : {}),
+        ...(event.goal !== undefined ? { goal: event.goal } : {}),
+      });
+      respond({ queued: true, targetWasArchived, held: { hostName: registry.hostLabel(ownerId) } });
+      return;
+    }
+    forward(event, fromHostId, ownerId, targetWasArchived);
+  };
+
+  const stop = (event: PatchStopEvent, fromHostId: string): void => {
+    const deny = (error: Refusal): void =>
+      answer(fromHostId, {
+        type: 'patch.stop.response',
+        requestId: event.requestId,
+        sourceChatId: event.sourceChatId,
+        targetChatId: event.targetChatId,
+        ok: false,
+        error,
+      });
+    const ownerId = ownerOf(event.targetChatId);
+    if (ownerId === null) return deny(notFound(event.targetChatId));
+    const refusal = reach(ownerId, `chat ${event.targetChatId}`);
+    if (refusal) return deny(refusal);
+    forward(event, fromHostId, ownerId);
+  };
+
+  const spawn = (event: PatchSpawnEvent, fromHostId: string): void => {
+    const refusal = reach(event.hostId, `host ${event.hostId}`);
+    if (refusal) {
+      logger.warn(
+        { from: fromHostId, target: event.hostId },
+        'patch.spawn named a host it cannot reach',
+      );
+      answer(fromHostId, {
+        type: 'patch.spawn.response',
+        requestId: event.requestId,
+        sourceChatId: event.sourceChatId,
+        hostId: event.hostId,
+        folder: event.folder,
+        ok: false,
+        error: refusal,
+      });
+      return;
+    }
+    forward(event, fromHostId, event.hostId);
+  };
+
+  /** An owning host's answer, on its way back to the host whose agent is waiting inside the tool call. */
+  const relayBack = (
+    event: Extract<
+      WireEvent,
+      { type: 'patch.send_to.response' | 'patch.stop.response' | 'patch.spawn.response' }
+    >,
+    fromHostId: string | null,
+  ): void => {
+    const route = take(event.requestId);
+    if (!route) {
+      logger.warn(
+        { type: event.type, requestId: event.requestId, from: fromHostId },
+        'answer for a request this server did not relay; dropping',
+      );
+      return;
+    }
+    answer(
+      route.fromHostId,
+      event.type === 'patch.send_to.response' && route.targetWasArchived
+        ? { ...event, targetWasArchived: true }
+        : event,
+    );
+  };
+
+  const unsubscribe = hostLink.onEvent((event, fromHostId) => {
+    switch (event.type) {
+      case 'patch.send_to':
+        if (fromHostId !== null) sendTo(event, fromHostId);
+        return;
+      case 'patch.stop':
+        if (fromHostId !== null) stop(event, fromHostId);
+        return;
+      case 'patch.spawn':
+        if (fromHostId !== null) spawn(event, fromHostId);
+        return;
+      case 'patch.send_to.response':
+      case 'patch.stop.response':
+      case 'patch.spawn.response':
+        relayBack(event, fromHostId);
+        return;
+    }
+  });
+
+  return () => {
+    for (const route of routes.values()) clearTimeout(route.timer);
+    routes.clear();
+    unsubscribe();
+  };
+}

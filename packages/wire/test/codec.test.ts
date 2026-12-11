@@ -948,6 +948,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     sourceChatId: 'c1',
     folder: '/work/x',
     prompt: 'go',
+    requestId: 'req-1',
   },
   'patch.spawn.response': {
     type: 'patch.spawn.response',
@@ -1070,7 +1071,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     since: 1_000,
     tabs: 1,
   },
-  'patch.stop': { type: 'patch.stop', sourceChatId: 'c1', targetChatId: 'c2' },
+  'patch.stop': { type: 'patch.stop', sourceChatId: 'c1', targetChatId: 'c2', requestId: 'req-1' },
   'patch.stop.response': {
     type: 'patch.stop.response',
     requestId: 'r1',

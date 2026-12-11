@@ -73,7 +73,7 @@ describe('patch.spawn.response', () => {
     expect(PatchSpawnResponseEvent.safeParse({ ...ok, extra: 1 }).success).toBe(false);
   });
 
-  it('pairs with a request that can carry the same requestId', () => {
+  it('pairs with a request that carries the same requestId', () => {
     const res = PatchSpawnEvent.safeParse({
       type: 'patch.spawn',
       sourceChatId: 'chat-src',
@@ -83,7 +83,7 @@ describe('patch.spawn.response', () => {
       requestId: 'req-1',
     });
     expect(res.success).toBe(true);
-    // Omitted on the same-host audit frame, which answers to nobody.
+    // Without one there is nothing to answer.
     expect(
       PatchSpawnEvent.safeParse({
         type: 'patch.spawn',
@@ -92,6 +92,6 @@ describe('patch.spawn.response', () => {
         folder: '/work/qa',
         prompt: 'hi',
       }).success,
-    ).toBe(true);
+    ).toBe(false);
   });
 });

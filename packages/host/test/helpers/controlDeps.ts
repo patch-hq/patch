@@ -1,4 +1,5 @@
 import type { ControlDeps } from '../../src/control/deps.js';
+import { loopbackServer } from './loopbackServer.js';
 
 const notWired = (name: string): never => {
   throw new Error(`${name} not wired in this test`);
@@ -19,12 +20,10 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   daemon: obj('daemon'),
   // Sinks and settings whose neutral value is what a test always meant by leaving them out.
   emitWire: () => undefined,
-  runsManager: () => true,
-  isHostOnline: fn('isHostOnline'),
-  spawnOnRemoteHost: fn('spawnOnRemoteHost'),
+  spawnViaServer: fn('spawnViaServer'),
   heldAccounts: fn('heldAccounts'),
-  sendToRemoteChat: fn('sendToRemoteChat'),
-  stopRemoteChat: fn('stopRemoteChat'),
+  sendToViaServer: fn('sendToViaServer'),
+  stopViaServer: fn('stopViaServer'),
   peekFromServer: fn('peekFromServer'),
   historyFromServer: fn('historyFromServer'),
   listAccountChats: fn('listAccountChats'),
@@ -50,7 +49,14 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   serverLink: obj('serverLink'),
 };
 
-/** Full control deps for a test: what it supplies, and a stub that throws "not wired in this test" for the rest. */
+/**
+ * Full control deps for a test: what it supplies, and a stub that throws "not wired in this test" for the rest.
+ * Given a daemon, send, stop and spawn go through a server that hands them back to it.
+ */
 export function testControlDeps(overrides: Partial<ControlDeps> = {}): ControlDeps {
-  return { ...stubs, ...overrides };
+  const { daemon, heldAccounts } = overrides;
+  const server = daemon
+    ? loopbackServer(daemon, (model) => heldAccounts?.(model).map((a) => a.id) ?? [])
+    : {};
+  return { ...stubs, ...server, ...overrides };
 }

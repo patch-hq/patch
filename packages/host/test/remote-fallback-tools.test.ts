@@ -1,7 +1,7 @@
 // patch_peek / patch_history read from the server; patch_send_to and
 // `patch chats get` fall back to the owning host or the server when the chat
 // is not local (spec/03 § Cross-chat tools, spec/06 § Cross-chat toolset).
-// `peekFromServer`/`historyFromServer`/`sendToRemoteChat` are the injectable
+// `peekFromServer`/`historyFromServer`/`sendToViaServer` are the injectable
 // hooks production wires to the host's server link (index.ts); this file
 // exercises the UDS endpoint's use of them directly.
 
@@ -294,8 +294,8 @@ describe('patch_history — read from the server, whichever host owns the chat',
   });
 });
 
-describe('patch_send_to — falls back to the owning host when not local', () => {
-  it('calls sendToRemoteChat and reports queued on success', async () => {
+describe('patch_send_to — goes through the server', () => {
+  it('reports what the server returns', async () => {
     const { daemon, jobs } = setup();
     let called: unknown;
     const app = await buildControl(
@@ -303,8 +303,9 @@ describe('patch_send_to — falls back to the owning host when not local', () =>
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        sendToRemoteChat: async (req) => {
+        sendToViaServer: async (req) => {
           called = req;
+          return { queued: false, targetWasArchived: false };
         },
       }),
     );
@@ -337,7 +338,7 @@ describe('patch_send_to — falls back to the owning host when not local', () =>
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        sendToRemoteChat: async () => {
+        sendToViaServer: async () => {
           throw new RemoteRelayError('chat_not_found', 'no such chat: chat-ghost');
         },
       }),

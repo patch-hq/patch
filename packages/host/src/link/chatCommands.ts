@@ -6,6 +6,7 @@ import {
 } from '@patch/wire';
 import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
+import type { SendInputOptions } from '../sendOptions.js';
 import type { StopActor } from '../turnControl.js';
 
 type Wake = Parameters<Daemon['wakes']['schedule']>[1];
@@ -16,6 +17,16 @@ export interface StopOptions {
   branchId?: string;
   /** Stop every side branch's turn along with the chat's own. */
   withBranches?: boolean;
+}
+
+/** Delivers a message, arming `goal` on the chat first when there is one. */
+export async function submitWithGoal(
+  daemon: Pick<Daemon, 'goals' | 'admission'>,
+  goal: string | undefined,
+  input: SendInputOptions,
+): Promise<void> {
+  if (goal !== undefined) await daemon.goals.setGoal(input.chatId, goal);
+  await daemon.admission.submitInput(input);
 }
 
 /** Chat commands shared by the link and control API; take an id or unique prefix, throw ChatNotFoundError. */

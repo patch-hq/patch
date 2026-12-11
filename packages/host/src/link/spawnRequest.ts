@@ -13,7 +13,8 @@ import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import { describeSpawnFailure } from '../remote-spawn.js';
 import { HARNESS_TRAITS } from '../harnesses.js';
-import { chatErrorFrame } from './chatCommands.js';
+import { INTERRUPT_UNSUPPORTED } from '../control/errors.js';
+import { chatErrorFrame, createChatCommands, submitWithGoal } from './chatCommands.js';
 import type { Sender } from './router.js';
 
 export interface SpawnServices {
@@ -122,15 +123,14 @@ export async function handleSpawnRequest(
   }
 }
 
-/** Another host's agent asked for a chat here; the outcome always goes back to the caller. */
-export function handleCrossHostSpawn(
+/** A chat's agent asked for a chat here, relayed by the server; the outcome always goes back to the caller. */
+export function handleSpawn(
   event: PatchSpawnEvent,
   { daemon, logger, heldAccounts }: SpawnServices,
   sender: Sender,
 ): void {
   const { requestId, sourceChatId, folder } = event;
-  const answer = (outcome: object): void => {
-    if (requestId === undefined) return;
+  const answer = (outcome: object): void =>
     sender({
       type: 'patch.spawn.response',
       requestId,
@@ -139,45 +139,49 @@ export function handleCrossHostSpawn(
       folder,
       ...outcome,
     } as WireEvent);
-  };
   if (
     event.preferredAccountId !== undefined &&
     !heldAccounts(event.model).includes(event.preferredAccountId)
   ) {
     const message = `account ${event.preferredAccountId} is not one of ${daemon.hostId}'s accounts for this backend`;
-    logger.error({ sourceChatId }, `cross-host patch.spawn: ${message}`);
+    logger.error({ sourceChatId }, `patch.spawn: ${message}`);
     answer({ ok: false, error: { code: 'account_not_found', message } });
     return;
   }
   daemon.spawner
-    .spawn({
-      folder,
-      ...(event.model !== undefined ? { model: event.model } : {}),
-      ...(event.prompt !== '' ? { prompt: event.prompt } : {}),
-      ...(event.preferredAccountId !== undefined
-        ? { preferredAccountId: event.preferredAccountId }
-        : {}),
-      spawnedByChatId: sourceChatId,
-    })
+    .spawnWithGoal(
+      {
+        folder,
+        ...(event.model !== undefined ? { model: event.model } : {}),
+        ...(event.prompt !== '' ? { prompt: event.prompt } : {}),
+        ...(event.name !== undefined ? { name: event.name } : {}),
+        ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
+        ...(event.hidden ? { hidden: true } : {}),
+        ...(event.preferredAccountId !== undefined
+          ? { preferredAccountId: event.preferredAccountId }
+          : {}),
+        spawnedByChatId: sourceChatId,
+      },
+      event.goal,
+    )
     .then((chatId) => {
-      logger.info({ chatId, sourceChatId, folder }, 'cross-host patch.spawn created a chat here');
+      logger.info({ chatId, sourceChatId, folder }, 'patch.spawn created a chat');
       answer({ ok: true, chatId });
     })
     .catch((err: unknown) => {
       const failure = describeSpawnFailure(err);
-      logger.error({ err: failure.message, sourceChatId }, 'cross-host patch.spawn failed');
+      logger.error({ err: failure.message, sourceChatId }, 'patch.spawn failed');
       answer({ ok: false, error: failure });
     });
 }
 
-/** Cross-host `patch_send_to`. No requestId is a same-host audit record: nothing to deliver or answer. */
-export function handleCrossHostSendTo(
+/** `patch_send_to` for a chat here, relayed by the server: arms the goal, delivers, and answers whether the chat was busy. */
+export function handleSendTo(
   event: PatchSendToEvent,
   { daemon }: SpawnServices,
   sender: Sender,
 ): void {
   const { requestId, sourceChatId, targetChatId } = event;
-  if (requestId === undefined) return;
   const answer = (outcome: object): void =>
     sender({
       type: 'patch.send_to.response',
@@ -186,17 +190,18 @@ export function handleCrossHostSendTo(
       targetChatId,
       ...outcome,
     } as WireEvent);
-  daemon.admission
-    .submitInput({
-      chatId: targetChatId,
-      message: event.message,
-      localId: event.localId,
-      ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
-      origin: 'machine',
-      // Absent visibility from an older sender stays hidden.
-      fromAgent: event.revealTarget === true,
-    })
-    .then(() => answer({ ok: true }))
+  // A busy chat never refuses a message: it waits behind the running turn.
+  const activity = daemon.stateEvent.activity(targetChatId);
+  const queued = activity !== null && activity !== 'idle' && activity !== 'errored';
+  submitWithGoal(daemon, event.goal, {
+    chatId: targetChatId,
+    message: event.message,
+    localId: event.localId,
+    ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
+    origin: 'machine',
+    fromAgent: event.revealTarget,
+  })
+    .then(() => answer({ ok: true, queued }))
     .catch((err: unknown) =>
       answer({
         ok: false,
@@ -208,15 +213,14 @@ export function handleCrossHostSendTo(
     );
 }
 
-/** Cross-host `patch_stop`. No requestId is a same-host audit record. */
-export function handleCrossHostStop(
+/** `patch_stop` for a chat here, relayed by the server. */
+export function handleStop(
   event: PatchStopEvent,
-  { daemon }: SpawnServices,
+  { daemon, logger }: SpawnServices,
   sender: Sender,
 ): void {
   const { requestId, sourceChatId, targetChatId } = event;
-  if (requestId === undefined) return;
-  const answer = (error?: { code: 'chat_not_found' | 'sdk_error'; message: string }): void =>
+  const answer = (error?: { code: ChatErrorCode; message: string }): void =>
     sender({
       type: 'patch.stop.response',
       requestId,
@@ -225,14 +229,19 @@ export function handleCrossHostStop(
       ok: error === undefined,
       ...(error ? { error } : {}),
     });
-  if (!daemon.chatState.has(targetChatId)) {
-    answer({ code: 'chat_not_found', message: `no such chat: ${targetChatId}` });
-    return;
-  }
-  daemon
-    .stopChat(targetChatId, 'other')
-    .then(() => answer())
+  createChatCommands(daemon, logger)
+    .stop(targetChatId, { by: 'other' })
+    .then((stopped) =>
+      answer(
+        stopped
+          ? undefined
+          : { code: 'capability_unsupported', message: INTERRUPT_UNSUPPORTED.message },
+      ),
+    )
     .catch((err: unknown) =>
-      answer({ code: 'sdk_error', message: err instanceof Error ? err.message : String(err) }),
+      answer({
+        code: err instanceof ChatNotFoundError ? 'chat_not_found' : 'sdk_error',
+        message: err instanceof Error ? err.message : String(err),
+      }),
     );
 }

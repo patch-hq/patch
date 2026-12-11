@@ -127,8 +127,7 @@ describe('/internal/spawn account', () => {
         daemon,
         jobs,
         heldAccounts: () => HELD,
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async (req) => {
+        spawnViaServer: async (req) => {
           calls.push(req);
           return { chatId: 'c-remote' };
         },

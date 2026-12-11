@@ -498,6 +498,10 @@ export const ChatErrorCode = openEnum([
   // spec/12 § How a turn ends — the provider process exited with no result and no
   // error. Said by the host as a fact; `message` is empty (Patch adds no words).
   'turn_stopped',
+  // spec/03 § Cross-chat tools — a `patch_send_to` named an archived chat without `confirmArchived`; nothing was sent.
+  'target_archived',
+  // spec/03 § Cross-chat tools — a `patch_spawn` made the chat but could not arm its goal.
+  'goal_failed',
 ]);
 /** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
 export type ChatErrorCode = (typeof ChatErrorCode.options)[number];
@@ -4926,6 +4930,8 @@ export const ChatInputEvent = z
     voicePrefix: z.string().optional(),
     /** An agent's send that brings a hidden or snoozed chat back (`revealTarget`). */
     reveal: z.boolean().optional(),
+    /** A `patch_send_to` goal for a message held while the host was away: armed before the message is delivered. */
+    goal: z.string().min(1).optional(),
     /** The message is already in the chat at this seq (a voice hand-off): delivered without a second entry or a waiting chip. */
     drawnAtSeq: z.number().int().nonnegative().optional(),
     /** An edit forks the session at this point (spec/04 § Branching); the turn runs on the new branch. */
@@ -7238,19 +7244,19 @@ export const PatchSendToEvent = z
      * (`patch.reply.request`).
      */
     localId: z.string().min(1),
-    /** Present iff this is a cross-host relay the caller is waiting on. */
-    requestId: z.string().min(1).optional(),
+    /** What `patch.send_to.response` is matched by. */
+    requestId: z.string().min(1),
     voicePrefix: z.string().optional(),
     /**
      * Whether the host should bring the target chat back into the main list.
-     * The sending host always computes this from its own caller's hidden
-     * state before the frame leaves — a receiving host has no way to look
-     * that caller up itself, so it is carried rather than re-derived. Optional
-     * only for a sender on an older build that predates this field (spec/01 §
-     * wire compatibility); a receiver that sees it absent must NOT default to
-     * revealing — see the handler's own note.
+     * The sending host computes this from its own caller's hidden state before
+     * the frame leaves; the owning host has no way to look that caller up.
      */
-    revealTarget: z.boolean().optional(),
+    revealTarget: z.boolean(),
+    /** Armed on the recipient before the message is delivered. */
+    goal: z.string().min(1).optional(),
+    /** The sender was told the target is archived and still wants to wake it. */
+    confirmArchived: z.boolean().optional(),
   })
   .strict();
 export type PatchSendToEvent = z.infer<typeof PatchSendToEvent>;
@@ -7269,6 +7275,10 @@ export const PatchSendToResponseEvent = z
     sourceChatId: z.string().min(1),
     targetChatId: z.string().min(1),
     ok: z.boolean(),
+    /** Whether the chat was busy, so the message waits behind its running turn. Stated by the owning host. */
+    queued: z.boolean().optional(),
+    /** The chat was archived and this message started it again. Stated by the server, which owns the status. */
+    targetWasArchived: z.boolean().optional(),
     /** Present when the target's host was offline and the message is held for it until it returns. */
     held: z
       .object({ hostName: z.string().min(1) })
@@ -7339,13 +7349,14 @@ export const PatchSpawnEvent = z
     prompt: z.string(),
     /** The stored account the new chat starts on; the named host refuses one it does not hold. */
     preferredAccountId: z.string().min(1).optional(),
-    /**
-     * Correlates the named host's `patch.spawn.response` with THIS call.
-     * Present only when the frame is a cross-host REQUEST the caller is waiting
-     * on; a same-host `patch.spawn` is only an audit record of a chat that was
-     * already created in-process, so there is nothing to answer.
-     */
-    requestId: z.string().min(1).optional(),
+    /** Correlates the named host's `patch.spawn.response` with THIS call. */
+    requestId: z.string().min(1),
+    name: z.string().min(1).optional(),
+    permissionMode: PermissionMode.optional(),
+    /** Run out of the main list, as a job's chat does. */
+    hidden: z.boolean().optional(),
+    /** Armed on the new chat before its first turn. */
+    goal: z.string().min(1).optional(),
   })
   .strict();
 export type PatchSpawnEvent = z.infer<typeof PatchSpawnEvent>;
@@ -7695,11 +7706,8 @@ export const PatchStopEvent = z
     type: z.literal('patch.stop'),
     sourceChatId: z.string().min(1),
     targetChatId: z.string().min(1),
-    /**
-     * Present iff this is a cross-host relay the caller is waiting on (same
-     * convention as `patch.send_to`); absent is a same-host audit record.
-     */
-    requestId: z.string().min(1).optional(),
+    /** What `patch.stop.response` is matched by. */
+    requestId: z.string().min(1),
   })
   .strict();
 export type PatchStopEvent = z.infer<typeof PatchStopEvent>;
