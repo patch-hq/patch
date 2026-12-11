@@ -3,9 +3,19 @@ import { test, expect } from '@playwright/test';
 // Real-browser e2e for the sidebar changes, driven against the dev harness
 // (real Sidebar + real CSS, no backend). Covers: folder basename header,
 // time + row-tools placement/hover, archive-a-whole-project, and drafts.
-const HARNESS = '/app/dev-harness.html?chat=thread_manager';
+const HARNESS = '/app/dev-harness.html?chat=thread_manager&counts=route';
 
 test.describe('sidebar', () => {
+  // The harness answers the section counts with none by default, which draws no
+  // cold-storage icons; these specs are about the icons, so give each section one.
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/chats/counts', (route) =>
+      route.fulfill({
+        json: { hidden: 1, archived: 1, snoozed: 1, deleted: 1, automations: 1 },
+      }),
+    );
+  });
+
   test('folder header shows the project BASENAME, full path on hover', async ({ page }) => {
     await page.goto(HARNESS);
     // Seeded folders: /home/tom/projects/bus and /home/tom/projects/portfolio.
