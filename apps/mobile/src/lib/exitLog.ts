@@ -116,8 +116,10 @@ export function noteContext(context: string): void {
 }
 
 /** The user pressed a restart (Updates.reloadAsync): that ending is expected. */
-export function noteIntentionalRestart(): void {
-  logExit('restart', 'restarted from Settings to apply an update');
+export function noteIntentionalRestart(
+  detail = 'restarted from Settings to apply an update',
+): void {
+  logExit('restart', detail);
   writeSession({ endedBy: 'restart' });
 }
 
