@@ -177,7 +177,7 @@ export function ModelPicker({
   const popup = !open ? null : (
     <div
       ref={popupRef}
-      className={`model-popup place-${placement.direction} ${portalled ? 'is-portalled' : ''}`}
+      className={`menu model-popup place-${placement.direction} ${portalled ? 'is-portalled' : ''}`}
       style={
         portalled && anchorRect !== null
           ? placement.direction === 'down'
@@ -270,7 +270,7 @@ export function ModelPicker({
                     <li key={m.id}>
                       <button
                         type="button"
-                        className={`model-option ${m.id === selected ? 'selected' : ''} ${spent ? 'is-spent' : ''}`}
+                        className={`menu-item model-option ${m.id === selected ? 'selected' : ''} ${spent ? 'is-spent' : ''}`}
                         data-testid={`model-option-${m.id}`}
                         role="option"
                         aria-selected={m.id === selected}
@@ -309,7 +309,7 @@ export function ModelPicker({
     <div className={`model-picker ${variant === 'crumb' ? 'as-crumb' : ''}`} ref={anchorRef}>
       <button
         type="button"
-        className={`model-pill ${variant === 'crumb' ? 'as-crumb' : ''} ${pending ? 'is-pending' : ''} ${active ? 'is-active' : ''}`}
+        className={`model-pill ${variant === 'crumb' ? 'as-crumb' : 'chip'} ${pending ? 'is-pending' : ''} ${active ? 'selected' : ''}`}
         data-testid={testId}
         aria-haspopup="listbox"
         aria-expanded={open}

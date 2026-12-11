@@ -72,7 +72,7 @@ function IssueRow({ host, issue }: { host: HostPresence; issue: HostIssue }): JS
       {fix ? (
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           disabled={updating || !host.online}
           data-testid={`host-${host.hostId}-issue-${issue.id}-fix`}
           onClick={run}
@@ -169,7 +169,7 @@ function VersionRow({ host }: { host: HostPresence }): JSX.Element | null {
       {report.updateAvailable ? (
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           disabled={updating || !host.online}
           data-testid={`host-${host.hostId}-update`}
           onClick={apply}
@@ -234,7 +234,7 @@ function RemoveHost({ host }: { host: HostPresence }): JSX.Element {
     <div className="hs-actions">
       <button
         type="button"
-        className="set-btn ghost danger"
+        className="btn btn-ghost btn-danger"
         data-testid={`host-${host.hostId}-remove`}
         onClick={() => void remove()}
       >

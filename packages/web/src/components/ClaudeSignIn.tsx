@@ -125,7 +125,7 @@ export function ClaudeSignIn({
         <div className="set-inline">
           <button
             type="button"
-            className={`set-btn${primary ? ' primary' : ''}`}
+            className={`btn${primary ? ' btn-primary' : ''}`}
             data-testid="claude-signin-start"
             disabled={phase.kind === 'starting'}
             onClick={() => void start()}
@@ -163,7 +163,7 @@ export function ClaudeSignIn({
   );
   const reopen = (
     <a
-      className="set-btn ghost"
+      className="btn btn-ghost"
       href={phase.url}
       target="_blank"
       rel="noreferrer"
@@ -183,7 +183,7 @@ export function ClaudeSignIn({
           {reopen}
           <button
             type="button"
-            className="set-btn ghost"
+            className="btn btn-ghost"
             data-testid="claude-signin-cancel"
             onClick={cancel}
           >
@@ -228,7 +228,7 @@ export function ClaudeSignIn({
       <div className="set-inline">
         <button
           type="submit"
-          className="set-btn primary"
+          className="btn btn-primary"
           data-testid="claude-signin-finish"
           disabled={busy || code.trim() === ''}
         >
@@ -237,7 +237,7 @@ export function ClaudeSignIn({
         {reopen}
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="claude-signin-cancel"
           disabled={busy}
           onClick={cancel}

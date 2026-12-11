@@ -307,7 +307,7 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
               navigate() that ends the first one only happens on success. */}
           <button
             type="submit"
-            className="primary-btn"
+            className="btn btn-lg btn-primary"
             data-testid="job-save"
             disabled={saving || scheduleBlocksSave || recurrenceBlocksSave || appendBlocksSave}
             title={
@@ -325,7 +325,7 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
           {!isNew ? (
             <button
               type="button"
-              className="secondary-btn"
+              className="btn btn-lg"
               data-testid="job-run-now"
               disabled={runMut.isPending}
               onClick={() => runMut.mutate(dirty ? formToBody(form) : undefined)}
@@ -336,7 +336,7 @@ export function JobEditorRoute({ jobId, run, tabId }: JobEditorProps): JSX.Eleme
           {!isNew ? (
             <button
               type="button"
-              className="danger-btn"
+              className="btn btn-lg btn-danger"
               onClick={() => {
                 void useUiStore
                   .getState()

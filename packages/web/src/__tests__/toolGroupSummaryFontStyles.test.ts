@@ -6,10 +6,9 @@
 // (same approach as `desktopReviewStyles.test.ts`).
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCssResolved } from '../styles/readAppCss.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCssResolved();
 
 /** The declaration body of exactly one selector, comments stripped. */
 function body(selector: string): string {

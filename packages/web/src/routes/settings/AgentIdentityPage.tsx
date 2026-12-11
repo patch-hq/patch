@@ -110,7 +110,7 @@ export function AgentIdentityPage(): JSX.Element {
       <Group label="Web Bot Auth" testid="settings-identity-status">
         {error ? (
           <Row title="Identity" sub={(error as Error).message}>
-            <button type="button" className="set-btn" onClick={() => void refetch()}>
+            <button type="button" className="btn" onClick={() => void refetch()}>
               Retry
             </button>
           </Row>
@@ -169,7 +169,7 @@ export function AgentIdentityPage(): JSX.Element {
             <Row title="Bot documentation URL" sub={data.agentUrl}>
               <button
                 type="button"
-                className="set-btn"
+                className="btn"
                 data-testid="identity-copy-agent"
                 onClick={() => void copy(data.agentUrl)}
               >
@@ -179,7 +179,7 @@ export function AgentIdentityPage(): JSX.Element {
             <Row title="Signature URL" sub={data.directoryUrl}>
               <button
                 type="button"
-                className="set-btn"
+                className="btn"
                 data-testid="identity-copy-directory"
                 onClick={() => void copy(data.directoryUrl)}
               >
@@ -192,7 +192,7 @@ export function AgentIdentityPage(): JSX.Element {
             <Row title="Bot name" sub={saved.name}>
               <button
                 type="button"
-                className="set-btn"
+                className="btn"
                 data-testid="identity-copy-name"
                 onClick={() => void copy(saved.name)}
               >
@@ -200,24 +200,20 @@ export function AgentIdentityPage(): JSX.Element {
               </button>
             </Row>
             <Row title="Bot documentation URL" sub={data.agentUrl}>
-              <button type="button" className="set-btn" onClick={() => void copy(data.agentUrl)}>
+              <button type="button" className="btn" onClick={() => void copy(data.agentUrl)}>
                 Copy
               </button>
             </Row>
             <Row title="Operator" sub={saved.operator || 'Enter your name or organisation above'}>
               {saved.operator ? (
-                <button type="button" className="set-btn" onClick={() => void copy(saved.operator)}>
+                <button type="button" className="btn" onClick={() => void copy(saved.operator)}>
                   Copy
                 </button>
               ) : null}
             </Row>
             <Row title="Ownership" sub="I own this bot" />
             <Row title="Short description" sub={saved.description}>
-              <button
-                type="button"
-                className="set-btn"
-                onClick={() => void copy(saved.description)}
-              >
+              <button type="button" className="btn" onClick={() => void copy(saved.description)}>
                 Copy
               </button>
             </Row>
@@ -226,18 +222,14 @@ export function AgentIdentityPage(): JSX.Element {
             <Row title="Content use" sub="Reference" />
             <Row title="Identity attestation method" sub="web_bot_auth" />
             <Row title="Signature URL" sub={data.directoryUrl}>
-              <button
-                type="button"
-                className="set-btn"
-                onClick={() => void copy(data.directoryUrl)}
-              >
+              <button type="button" className="btn" onClick={() => void copy(data.directoryUrl)}>
                 Copy
               </button>
             </Row>
             <Note>Cloudflare shows approval and any requested changes in Submission history.</Note>
           </Group>
           <a
-            className="set-btn primary"
+            className="btn btn-primary"
             href={CLOUDFLARE_BOTBASE}
             target="_blank"
             rel="noreferrer"

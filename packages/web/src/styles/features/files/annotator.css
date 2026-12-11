@@ -1,0 +1,140 @@
+/* Screenshot markup editor (spec/14 § Composer). Full-viewport, portalled to
+   <body> for the same reason as the lightbox: `.chat-main`'s `contain: layout`
+   would otherwise clip a `position: fixed` overlay to the chat panel. */
+.annotator-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-blocking);
+  display: flex;
+  flex-direction: column;
+  background: var(--scrim-media);
+  /* Drag regions are native hit-testing by geometry, not paint order: the chat
+     header's `drag` rectangle underneath would swallow every click on the
+     toolbar (Tom, App Updates: "cannot click on top buttons"). The backdrop is
+     last in <body>, so its opt-out is folded in after the header's region. */
+  -webkit-app-region: no-drag;
+}
+.annotator-toolbar {
+  -webkit-app-region: no-drag;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--line);
+}
+/* The annotator is portalled to <body> (see .annotator-backdrop above), so its
+   toolbar sits at the window's own top-left in the Electron shell — same
+   problem the brand row solves (§ .overlay-titlebar .sb-brand, above) — and
+   without this its leftmost tool button draws directly under the traffic
+   lights. */
+.overlay-titlebar .annotator-toolbar {
+  padding-left: var(--overlay-titlebar-inset);
+}
+.annotator-tools,
+.annotator-colors,
+.annotator-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.annotator-actions {
+  margin-left: auto;
+}
+.annotator-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.annotator-tool.active {
+  background: var(--accent-tint);
+  border-color: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.annotator-color {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.annotator-color.active {
+  border-color: var(--ink);
+}
+.annotator-undo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.annotator-undo:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.annotator-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-min);
+  font-weight: 600;
+  cursor: pointer;
+}
+.annotator-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.annotator-canvas-wrap {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 16px;
+}
+.annotator-canvas {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  touch-action: none;
+  cursor: crosshair;
+  box-shadow: var(--shadow-lg);
+}
+.annotator-text-input {
+  position: absolute;
+  transform: translate(-2px, -2px);
+  background: transparent;
+  border: 1px dashed currentColor;
+  font: 700 20px sans-serif;
+  padding: 2px 4px;
+  min-width: 120px;
+  outline: none;
+}

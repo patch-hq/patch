@@ -45,7 +45,8 @@ export class HostFrames {
       event: Extract<WireEvent, { type: 'call.record' | 'call.set' }>,
       from: string | null,
     ): 'consumed' => {
-      if (from === null) logger.error({ type: event.type }, 'a call event arrived without a sending host; dropped');
+      if (from === null)
+        logger.error({ type: event.type }, 'a call event arrived without a sending host; dropped');
       else calls.fromHost(from, event);
       return 'consumed';
     };

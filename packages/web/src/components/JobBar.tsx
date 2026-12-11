@@ -45,7 +45,7 @@ export function JobBar({
       </span>
       <button
         type="button"
-        className="archived-unarchive-btn"
+        className="chip archived-unarchive-btn"
         data-testid="job-bar-link"
         title="Open job"
         onClick={open.onClick}
@@ -57,7 +57,7 @@ export function JobBar({
       {open.menu}
       <button
         type="button"
-        className="archived-unarchive-btn"
+        className="chip archived-unarchive-btn"
         data-testid="job-bar-dismiss"
         title="Dismiss"
         aria-label="Dismiss"

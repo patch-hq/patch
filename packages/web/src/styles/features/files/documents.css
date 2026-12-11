@@ -1,0 +1,274 @@
+/* Document editor (spec/14 § Document editor, step 1 of 3): same fill
+   treatment as the Monaco panes above — fills the space between the meta
+   strip and the action footer. */
+.document-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  position: relative;
+}
+.document-editor-text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  line-height: 1.6;
+  color: var(--ink);
+}
+/* Selection-to-ask popover (spec/14 § Document editor — Working with the
+   agent). Positioned by the component at the selection's own screen
+   coordinates (`position: fixed`), so only its own look lives here. */
+.document-editor-ask-popover {
+  z-index: var(--z-dropdown);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  padding: 6px 12px;
+  font-size: var(--text-min);
+  font-weight: 500;
+  color: var(--accent-strong);
+  cursor: pointer;
+}
+.document-editor-ask-popover:hover {
+  background: var(--accent-tint);
+}
+.document-editor-selection-popover {
+  z-index: var(--z-dropdown);
+  display: flex;
+  gap: 4px;
+}
+.document-editor-selection-popover .document-editor-ask-popover {
+  position: static;
+}
+/* Comments both ways (spec/14 § Document editor, step 2 of 3): the inline
+   form that replaces the popover once "Comment" is clicked. */
+.document-editor-comment-form {
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  padding: 8px;
+  width: 260px;
+}
+.document-editor-comment-form textarea {
+  resize: vertical;
+  min-height: 48px;
+  font-size: var(--text-min);
+  font-family: inherit;
+  color: var(--ink);
+  background: var(--bg-panel);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+}
+.document-editor-comment-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Modes, suggestions, comments, history (spec/14 § Document editor, step 2
+   of 3) — the meta-strip mode select and the three panels it swaps the
+   editor pane for. */
+.doc-mode-select {
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  background: var(--bg-panel);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+.doc-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-elevated);
+  padding: 12px 16px;
+}
+.doc-panel-empty {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  padding: 12px 0;
+}
+.doc-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  margin-bottom: 8px;
+}
+.doc-panel-header-actions {
+  display: flex;
+  gap: 8px;
+}
+.doc-suggestions-list,
+.doc-threads-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.doc-suggestion {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.doc-suggestion-rejected {
+  opacity: 0.5;
+}
+.doc-suggestion-diff {
+  font-size: var(--text-min);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.doc-suggestion-find {
+  text-decoration: line-through;
+  color: var(--danger);
+}
+.doc-suggestion-arrow {
+  margin: 0 6px;
+  color: var(--ink-3);
+}
+.doc-suggestion-replace {
+  color: var(--accent-strong);
+}
+.doc-suggestion-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.doc-suggestion-status {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  text-transform: capitalize;
+}
+.doc-thread {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+.doc-thread-resolved {
+  opacity: 0.6;
+}
+.doc-thread-anchor {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  font-style: italic;
+  margin-bottom: 6px;
+}
+.doc-thread-comments {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.doc-comment {
+  font-size: var(--text-min);
+  display: flex;
+  gap: 6px;
+}
+.doc-comment-author {
+  font-weight: 600;
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+.doc-comment-agent .doc-comment-author {
+  color: var(--accent-strong);
+}
+.doc-thread-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.doc-thread-reply {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+.doc-thread-reply input {
+  flex: 1;
+  font-size: var(--text-min);
+  background: var(--bg-panel);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  color: var(--ink);
+}
+.doc-history-layout {
+  display: flex;
+  height: 100%;
+  gap: 12px;
+}
+.doc-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 220px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--line-soft);
+}
+.doc-history-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 10px;
+  font-size: var(--text-min);
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.doc-history-row.selected {
+  background: var(--accent-tint);
+}
+.doc-history-author {
+  font-weight: 600;
+}
+.doc-history-time {
+  color: var(--ink-3);
+}
+.doc-history-restored {
+  font-size: var(--text-min);
+  color: var(--accent-strong);
+}
+.doc-history-preview {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.doc-history-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--text-min);
+  margin: 0;
+  color: var(--ink);
+}

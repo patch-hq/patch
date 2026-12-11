@@ -3,15 +3,7 @@
 // bottom-right corner and the + inside its bottom-left.
 
 import React from 'react';
-import {
-  Animated,
-  Easing,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Mic, Plus } from 'lucide-react-native';
 import { warmDictation } from '../../lib/dictation';
 import {

@@ -48,7 +48,7 @@ export function ConfirmModal(): JSX.Element | null {
         <div className="modal-actions">
           <button
             type="button"
-            className="modal-btn"
+            className="btn btn-lg"
             data-testid="confirm-cancel"
             onClick={() => resolveConfirm(false)}
           >
@@ -56,7 +56,7 @@ export function ConfirmModal(): JSX.Element | null {
           </button>
           <button
             type="button"
-            className={`modal-btn ${dialog.danger ? 'danger-btn' : 'primary-btn'}`}
+            className={`btn btn-lg ${dialog.danger ? 'btn-danger' : 'btn-primary'}`}
             data-testid="confirm-ok"
             autoFocus
             onClick={() => resolveConfirm(true)}

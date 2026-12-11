@@ -1,0 +1,116 @@
+.set-chip {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-soft);
+  background: var(--bg-soft);
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  font-weight: 500;
+}
+.set-chip.g {
+  background: var(--accent-tint);
+  border-color: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* Memories: search + type pills, then list | detail. */
+.set-mem-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.set-mem-filter input[type='search'] {
+  flex: 1;
+  min-width: 200px;
+}
+.set-mem {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  height: 520px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  margin-bottom: 28px;
+}
+.set-mem-list {
+  overflow-y: auto;
+  border-right: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+}
+.set-mem-list .set-note {
+  border-top: 0;
+}
+.set-mem-proj {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px 4px;
+}
+.set-mem-proj .set-label {
+  margin: 0;
+}
+.set-mem-item {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.set-mem-item:hover {
+  background: var(--bg-soft);
+}
+.set-mem-item.on {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.set-mem-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.set-mem-item b,
+.set-mem-item small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.set-mem-item b {
+  font-weight: 500;
+  font-size: var(--text-min);
+  color: var(--ink);
+}
+.set-mem-item small {
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.set-mem-detail {
+  padding: 20px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.set-mem-detail h3 {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  margin: 6px 0 0;
+}
+
+.set-mem-md {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.set-mem-md > :first-child {
+  margin-top: 0;
+}
+.set-mem-md > :last-child {
+  margin-bottom: 0;
+}
+.set-mem-detail .set-mem-body {
+  flex: 1;
+  min-height: 160px;
+}

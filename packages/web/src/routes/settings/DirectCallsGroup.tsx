@@ -162,7 +162,7 @@ function LocalTtsDownload(): JSX.Element | null {
             Not downloaded ({mb(status.downloadBytes)}).{' '}
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid="direct-tts-local-download"
               onClick={() => {
                 setError(null);

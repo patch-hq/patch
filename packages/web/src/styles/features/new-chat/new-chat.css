@@ -1,0 +1,348 @@
+/* spec/14 § Sidebar §8, § New windows — `.new-chat-fab` and its caret, one
+   segmented button with a hairline seam; the caret opens the dropdown. */
+.new-chat-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  flex-shrink: 0;
+  /* No bottom margin — one gap per seam (see `.sb`). */
+  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
+}
+.new-chat-row .new-chat-fab {
+  flex: 1;
+  margin: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.new-chat-split-toggle {
+  flex-shrink: 0;
+  width: 38px;
+  border: 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--ink);
+  color: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.new-chat-split-toggle:hover {
+  opacity: 0.85;
+}
+.new-chat-split-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: var(--z-dropdown);
+  min-width: 200px;
+}
+.new-chat-split-item {
+  padding: 8px 10px;
+}
+.new-chat-fab {
+  flex: 1;
+  margin: 0;
+}
+
+.new-chat-fab {
+  /* Leads the fixed top band, directly under the brand row (spec/14 § Sidebar
+     §8). Never shrinks — the chat list is the only band that yields. Its
+     shortcut is tooltip-only (spec/14 § Discoverability) — no chord tag. */
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 10px 8px 2px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--bg-elevated);
+  border: 0;
+  font-weight: 500;
+  cursor: pointer;
+}
+/* New-chat setup row (spec/14 §8 § New-chat setup row): the project (folder)
+   picker + model selector sit INSIDE the chat window, under the "New chat"
+   empty state — not in the header. Overflow stays visible so the picker's
+   absolutely-positioned dropdown isn't clipped. */
+.new-chat-intro {
+  /* `0 0 auto` + a safe centre: when the setup and usage are taller than the
+     panel the block grows and the stream scrolls to its end, instead of the
+     foot (usage) being clipped behind the composer. */
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 12px;
+}
+/* On a window too short for the drawing AND the setup AND the usage cards, the
+   drawing goes: the usage block is the last thing on the screen and must not
+   end up under the message box. */
+@media (max-height: 900px) {
+  .new-chat-intro .empty-chat-art {
+    display: none;
+  }
+  .new-chat-intro {
+    gap: 8px;
+  }
+  .new-chat-setup {
+    gap: 12px;
+  }
+  .new-chat-usage {
+    padding-top: 10px;
+  }
+}
+.new-chat-intro .empty-chat {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 24px;
+}
+/* The drawing scales with the window's height so the setup rows and usage cards
+   below it fit the default 1200x800 window without scrolling. */
+.new-chat-intro .empty-chat-art {
+  width: auto;
+  height: clamp(56px, 11vh, 120px);
+  margin-bottom: 4px;
+}
+/* New-chat setup (spec/14 §8): one labelled row per decision — Host,
+   Project, Model, Account — as a two-column grid, labels in a quiet right-
+   aligned column so the rows scan as a form rather than a cloud of pills. The
+   usage block sits beneath, apart from the selections. */
+.new-chat-setup-reason {
+  margin: 0;
+  text-align: center;
+  color: var(--text-muted);
+}
+.new-chat-setup-reason a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.new-chat-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 20px;
+  width: 100%;
+  max-width: 1140px;
+  padding: 0 24px;
+  overflow: visible;
+}
+.new-chat-setup-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 20px;
+  row-gap: 14px;
+  align-items: center;
+}
+.new-chat-setup-label {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  text-align: right;
+  white-space: nowrap;
+}
+.new-chat-setup-label.top {
+  /* The project cell is taller than its chips (the path line sits under them),
+     so the label lines up with the chips, not the middle of the cell. Padding
+     matches a chip's border and padding. */
+  align-self: start;
+  padding-block: 5px;
+}
+.new-chat-setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* The chips of a row and the pill after them flow together in the row; the
+   chip group exists only to scope the roving Left/Right key handler. */
+.new-chat-quick {
+  display: contents;
+}
+.folder-quick.selected .quick-sub,
+.model-quick.selected .quick-sub {
+  color: var(--on-accent);
+  opacity: 0.75;
+}
+@media (max-width: 640px) {
+  .new-chat-setup-grid {
+    grid-template-columns: 1fr;
+    row-gap: 6px;
+  }
+  .new-chat-setup-label {
+    text-align: left;
+  }
+  .new-chat-setup-row {
+    margin-bottom: 8px;
+  }
+}
+@keyframes transcribing-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.new-chat-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  text-align: center;
+}
+.new-chat-failed p {
+  margin: 0;
+}
+.new-chat-failed-title {
+  color: var(--danger);
+}
+
+/* New-chat: folder picker pop-up in the chat header (spec/14 § Sidebar §8).
+   No form/wizard — the chat composer is the entry surface. */
+.folder-picker {
+  /* The pop-up anchors to .new-chat-project-cell (full row width), not this
+     pill, whose x moves with the chips and pushed the pop-up off the edge. */
+  position: static;
+  align-self: flex-start;
+}
+.folder-pill {
+  align-self: flex-start;
+}
+.folder-pill-label {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-pill-caret {
+  color: var(--ink-3);
+}
+/* Chips in the new-chat setup rows (spec/14 §8) are `.chip`s sized to their
+   label, capped so a long folder name ellipsises. */
+.folder-quick,
+.model-quick {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folder-pill.selected .folder-pill-caret,
+.model-pill.selected .model-pill-caret {
+  color: var(--on-accent);
+  opacity: 0.75;
+}
+/* The Chat / Terminal switch, sitting under the chat header. Same control
+   idiom as the sidebar's `.batch-tabs`, sized for the content panel. */
+.terminal-tabs {
+  display: flex;
+  gap: 4px;
+  /* Sized to its two labels and left-aligned. `.batch-tabs` stretches because
+     it fills a narrow sidebar; stretched across the content panel it would be
+     an empty 1100px pill. */
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin: 8px 12px;
+  padding: 3px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.terminal-tab {
+  padding: 5px 14px;
+  font-size: var(--text-min);
+  font-weight: 600;
+  color: var(--ink-2);
+  background: transparent;
+  border: none;
+  border-radius: calc(var(--radius) - 2px);
+  cursor: pointer;
+}
+.terminal-tab:hover {
+  color: var(--ink-2);
+}
+.terminal-tab.active {
+  background: var(--bg-elevated);
+  color: var(--accent-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.new-chat-project-cell {
+  position: relative;
+  min-width: 0;
+}
+/* Out of the grid flow, so an empty Project row takes no row and no gap. */
+.new-chat-project-cell.is-empty {
+  position: absolute;
+}
+
+/* First chat with no folder: ask for one instead of failing. */
+.folder-invite {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  margin: 0 auto;
+  max-width: 520px;
+  text-align: center;
+}
+.folder-invite h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-variation-settings:
+    'opsz' 144,
+    'SOFT' 30,
+    'wght' 500;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 500;
+}
+.folder-invite-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.folder-invite-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  cursor: pointer;
+}
+.folder-invite-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+/* New chat: the task chip, with an × to start it outside the task. */
+.task-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-chip-x {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.8;
+}

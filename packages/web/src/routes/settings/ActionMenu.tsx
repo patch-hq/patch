@@ -58,13 +58,13 @@ export function ActionMenu({
         {children}
       </button>
       {open ? (
-        <div className="set-acct-menu" role="menu" data-testid={`${testid}-open`}>
+        <div className="menu set-acct-menu" role="menu" data-testid={`${testid}-open`}>
           {items.map((it) => (
             <button
               key={it.testid}
               type="button"
               role="menuitem"
-              className={`set-acct-menu-item${it.danger ? ' danger' : ''}`}
+              className={`menu-item set-acct-menu-item${it.danger ? ' danger' : ''}`}
               data-testid={it.testid}
               onClick={() => {
                 setOpen(false);

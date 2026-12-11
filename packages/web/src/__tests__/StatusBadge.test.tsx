@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readAppCss } from '../styles/readAppCss.js';
 import { render, screen } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { StatusBadge } from '../components/StatusBadge.js';
 
 describe('StatusBadge', () => {
@@ -78,7 +77,7 @@ describe('StatusBadge class-name contract', () => {
   });
 
   it('the stylesheet declares no bare state-name rule a badge could collide with', () => {
-    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    const css = readAppCss();
     // Comments stripped first — the rules above talk ABOUT `.badge.permission`.
     const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
     // Every `.badge.*` variant selector must carry the `badge-` prefix.

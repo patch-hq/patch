@@ -1,0 +1,53 @@
+/* Chips — small pill controls.
+
+   .chip            a choice among a few (the new-chat project, model and host
+                    chips), a picker's trigger (the folder and model pills), or
+                    a short action inside a banner (Unarchive, Undo)
+   .chip.selected   the pressed choice: the accent fill is the only thing saying
+                    which one is on, so it carries no caret or tick
+
+   Hover keeps contrast: an unpressed chip takes the accent wash, and a pressed
+   one deepens its fill with its text staying white. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  /* White field so it reads as editable against the panel (spec/14 § Palette). */
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-min);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--ink);
+}
+.chip.selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.chip.selected:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--on-accent);
+}
+.chip:disabled {
+  cursor: default;
+}
+/* The fade that marks an unavailable chip would wash out a SELECTED fill toward
+   the page's own background — a selected-but-offline host would read as a
+   blank blob — so only unselected chips fade; the fill speaks for itself. */
+.chip:disabled:not(.selected) {
+  opacity: 0.5;
+}
+.chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

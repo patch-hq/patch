@@ -28,7 +28,7 @@ export function PairingCode(): JSX.Element {
     return (
       <p className="muted" data-testid="pairing-code-error">
         Couldn’t issue a pairing code: {(error as Error).message}{' '}
-        <button type="button" className="set-btn" onClick={() => void refetch()}>
+        <button type="button" className="btn" onClick={() => void refetch()}>
           Retry
         </button>
       </p>

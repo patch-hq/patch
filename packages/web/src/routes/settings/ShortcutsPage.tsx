@@ -97,7 +97,7 @@ export function ShortcutsPage(): JSX.Element {
               </kbd>
               <button
                 type="button"
-                className="set-btn"
+                className="btn"
                 data-testid={`shortcut-change-${a.id}`}
                 aria-pressed={active}
                 onClick={() => change(a.id)}
@@ -107,7 +107,7 @@ export function ShortcutsPage(): JSX.Element {
               {custom ? (
                 <button
                   type="button"
-                  className="set-btn"
+                  className="btn"
                   data-testid={`shortcut-reset-${a.id}`}
                   onClick={() => setShortcutChord(a.id, null)}
                 >
@@ -123,7 +123,7 @@ export function ShortcutsPage(): JSX.Element {
           </kbd>
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid="shortcut-change-dictate"
             aria-pressed={recording === 'dictate'}
             onClick={() => change('dictate')}
