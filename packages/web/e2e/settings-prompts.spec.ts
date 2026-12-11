@@ -18,7 +18,12 @@ test('Agent page: edit the check-in, save, and reset it to the default', async (
   await expect
     .poll(() => server.patches)
     .toContainEqual({ watchCheckInPrompt: expect.stringContaining('Background task') });
-  for (const id of ['link-summary', 'job-autonomy', 'question-expired', 'tools', 'system']) {
+  for (const id of ['link-summary', 'job-autonomy', 'question-expired']) {
+    await expect(page.getByTestId(`prompt-${id}`)).toBeVisible();
+  }
+  // The tools and system prompts belong to the provider, on Provider settings.
+  await page.goto(settingsUrl('provider-settings'));
+  for (const id of ['tools', 'system']) {
     await expect(page.getByTestId(`prompt-${id}`)).toBeVisible();
   }
 });
