@@ -7443,6 +7443,7 @@ export type PatchHistoryResponseEvent = z.infer<typeof PatchHistoryResponseEvent
 export const PatchHostLogRequestEvent = z
   .object({
     type: z.literal('patch.host_log.request'),
+    requestId: z.string().min(1),
     sourceChatId: z.string().min(1),
     /** A host's name or `hostId` prefix. Exactly one of `host` and `chatId`. */
     host: z.string().min(1).optional(),
@@ -7456,6 +7457,7 @@ export type PatchHostLogRequestEvent = z.infer<typeof PatchHostLogRequestEvent>;
 export const PatchHostLogResponseEvent = z
   .object({
     type: z.literal('patch.host_log.response'),
+    requestId: z.string().min(1),
     sourceChatId: z.string().min(1),
     ok: z.boolean(),
     /** Present iff `ok`. */

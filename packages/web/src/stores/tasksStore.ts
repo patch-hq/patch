@@ -55,6 +55,8 @@ interface TasksState {
   /** Tick a task: held for the undo window, then `task.complete`. */
   tick(taskId: string): void;
   undo(taskId: string): void;
+  /** The server refused something: a sent tick it did not act on is unticked so the task is not stuck. */
+  serverRefused(): void;
   _reset(): void;
 }
 
@@ -98,7 +100,8 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     const open = new Set(event.tasks.map((t) => t.id));
     const pending = { ...get().pending };
     for (const id of Object.keys(pending)) {
-      if (open.has(id)) continue;
+      // With the file unreadable the server refuses every op, so no tick can land.
+      if (open.has(id) && event.loadError === undefined) continue;
       clearTimeout(timers.get(id));
       timers.delete(id);
       delete pending[id];
@@ -142,6 +145,12 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       const { [taskId]: _gone, ...rest } = s.pending;
       return { pending: rest };
     });
+  },
+  serverRefused() {
+    const pending = Object.fromEntries(
+      Object.entries(get().pending).filter(([, p]) => p.sentAt === null),
+    );
+    if (Object.keys(pending).length !== Object.keys(get().pending).length) set({ pending });
   },
   _reset() {
     for (const t of timers.values()) clearTimeout(t);

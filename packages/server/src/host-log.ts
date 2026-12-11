@@ -96,6 +96,7 @@ export function attachHostLogRelay(deps: HostLogRelayDeps): () => void {
       (outcome) =>
         deps.hostLink.sendTo(from, SURFACE_ID, {
           type: 'patch.host_log.response',
+          requestId: event.requestId,
           sourceChatId: event.sourceChatId,
           ...outcome,
         }),

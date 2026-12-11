@@ -9,7 +9,7 @@ export function registerCrossChat(ctx: ToolCtx): void {
     'patch_peek',
     {
       description:
-        "Read another chat's status and the latest entries of its record, from the Patch server — for a chat on ANY host, including one whose host is offline. Returns { chat_state, events, truncated, pending }: pending is what the chat is waiting on a person for (an open question or permission request); chat_state has chatId, name, folder, chatStatus (the server's status: state such as idle, running, waiting_for_user, host_offline, failed, with any reason), status (lifecycle), pinned, model, lastUpdated, lastMessages (its latest 20 user and assistant messages: role, content, seq, ts), lastMessage (the latest assistant message), lastError and eventCount (how many entries the chat has ever had); events is the latest slice of the record (default 50, up to 200 via limit); truncated:true means older entries exist — call patch_history to paginate. Use to check what a sibling chat is doing without sending a message. Read-only, no summary pass. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
+        "Read another chat's status and the latest entries of its record, from the Patch server. Returns { chat_state, events, truncated, pending }: pending is what the chat is waiting on a person for (an open question or permission request); chat_state has chatId, name, folder, chatStatus (the server's status: state such as idle, running, waiting_for_user, host_offline, failed, with any reason), status (lifecycle), pinned, model, lastUpdated, lastMessages (its latest 20 user and assistant messages: role, content, seq, ts), lastMessage (the latest assistant message), lastError and eventCount (how many entries the chat has ever had); events is the latest slice of the record (default 50, up to 200 via limit); truncated:true means older entries exist — call patch_history to paginate. Use to check what a sibling chat is doing without sending a message. Read-only, no summary pass. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
       inputSchema: {
         chatId: z.string().min(1).describe(CHAT_ID_PARAM),
         limit: z.number().int().positive().max(200).optional(),
@@ -28,7 +28,7 @@ export function registerCrossChat(ctx: ToolCtx): void {
     'patch_send_to',
     {
       description:
-        "Agent-to-agent. Deliver a message as a user-turn into another existing chat — on ANY registered host, not just this one — the recipient's agent processes it as if the human sent it. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
+        "Agent-to-agent. Deliver a message as a user-turn into another existing chat — the recipient's agent processes it as if the human sent it. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
       inputSchema: {
         chatId: z.string().min(1).describe(CHAT_ID_PARAM),
         message: z.string().min(1),
@@ -48,7 +48,7 @@ export function registerCrossChat(ctx: ToolCtx): void {
           .min(1)
           .optional()
           .describe(
-            "Arm a goal on the RECIPIENT chat (replaces any it has), judged by Patch's evaluator after each of its turns. Recipient must be on this host; otherwise the call is refused and nothing is sent.",
+            "Arm a goal on the RECIPIENT chat (replaces any it has), judged by Patch's evaluator after each of its turns.",
           ),
       },
     },

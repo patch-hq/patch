@@ -172,12 +172,11 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       // The ChatId is allocated here and the host honours it.
       const chatId = event.chatId ?? deps.idGenerator();
       // The chat is filed under its task here; the host's schema does not know the field.
+      // A task that has gone since the surface drew it is reported, and the chat still
+      // starts (Unsorted) so what the user typed is not lost.
       const { taskId, ...forHost } = event;
-      if (
-        taskId !== undefined &&
-        !applyTaskOp(deps.tasks, conn, { kind: 'chat.assign', chatId, taskId })
-      )
-        return;
+      if (taskId !== undefined)
+        applyTaskOp(deps.tasks, conn, { kind: 'chat.assign', chatId, taskId });
       conn.watchedChats.add(chatId);
       deps.hostLink.send(conn.surfaceId, { ...forHost, chatId });
     },

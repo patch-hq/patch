@@ -53,7 +53,12 @@ function world(opts: { online?: boolean; log?: string } = {}) {
   attachHostLogRelay({ logger, registry, hostLink, hostFiles, chatRegistry });
   const ask = async (request: Record<string, unknown>) => {
     handler?.(
-      { type: 'patch.host_log.request', sourceChatId: 'src', ...request } as WireEvent,
+      {
+        type: 'patch.host_log.request',
+        requestId: 'r1',
+        sourceChatId: 'src',
+        ...request,
+      } as WireEvent,
       'host-a',
     );
     await new Promise((r) => setTimeout(r, 0));

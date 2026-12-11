@@ -9,12 +9,12 @@ export function registerBackground(ctx: ToolCtx): void {
     'patch_watch',
     {
       description:
-        'Run a command as a DURABLE background task the host itself owns — the replacement for ' +
+        'Run a command as a DURABLE background task this computer owns — the replacement for ' +
         "Bash's `run_in_background` (disabled: see the tool-call denial for why). Spawns " +
-        '`command` as a detached process the host holds a real pid for, persists it, and returns ' +
-        'immediately with `{ taskId }` — it does NOT block this turn. The host polls it in the ' +
+        '`command` as a detached process this computer holds a real pid for, persists it, and returns ' +
+        'immediately with `{ taskId }` — it does NOT block this turn. Patch polls it in the ' +
         'background and, once it exits (or, with `wakeOnMatch`, whenever an output line matches), delivers a `[watch]`-prefixed message into THIS chat as a new ' +
-        'turn (survives a host restart either way — the task keeps running and is re-attached). Use ' +
+        'turn (survives a Patch restart either way — the task keeps running and is re-attached). Use ' +
         'for anything that takes longer than you want to wait: a build, a long test run, a download. ' +
         "Every line the command prints is its progress: the last one shows in the user's task strip, so print short status lines. " +
         'A `timeoutSec` is required, and every hour you are sent a check-in asking whether it is still working as intended. ' +
@@ -32,7 +32,7 @@ export function registerBackground(ctx: ToolCtx): void {
           .int()
           .positive()
           .describe(
-            'REQUIRED maximum run time in seconds. The host kills the task when it is exceeded. Pick a realistic ceiling, not a huge one.',
+            'REQUIRED maximum run time in seconds. Patch kills the task when it is exceeded. Pick a realistic ceiling, not a huge one.',
           ),
         checkInMinutes: z
           .number()
@@ -53,7 +53,7 @@ export function registerBackground(ctx: ToolCtx): void {
           .boolean()
           .optional()
           .describe(
-            'Default true: if the machine reboots while this runs, the host starts the same command again (same cwd, remaining timeout) and tells you in one line. Set false when running the command twice is not safe.',
+            'Default true: if this computer reboots while this runs, Patch starts the same command again (same cwd, remaining timeout) and tells you in one line. Set false when running the command twice is not safe.',
           ),
         cwd: z.string().min(1).optional(),
         belongsToGoal: z

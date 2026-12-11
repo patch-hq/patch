@@ -95,9 +95,9 @@ export function createServerAsk(deps: ServerAskDeps) {
         case 'patch.list_chats.response':
         case 'patch.search_chats.response':
         case 'patch.activity.response':
-        case 'patch.host_log.response':
           key = event.sourceChatId;
           break;
+        case 'patch.host_log.response':
         case 'timers.response':
         case 'screens.response':
           key = event.requestId;
@@ -121,7 +121,7 @@ export function createServerAsk(deps: ServerAskDeps) {
       const answer = await ask<PatchListChatsResponseEvent>({
         response: 'patch.list_chats.response',
         key: sourceChatId,
-        offline: 'patch_list_chats: the server link is offline; cannot list other hosts',
+        offline: 'patch_list_chats: the server link is offline; cannot list chats',
         timeoutMs: LIST_CHATS_TIMEOUT_MS,
         timeoutMessage: `listing chats: the server did not answer within ${LIST_CHATS_TIMEOUT_MS / 1000}s`,
         request: {
@@ -159,14 +159,16 @@ export function createServerAsk(deps: ServerAskDeps) {
       target: { host: string } | { chatId: string },
       lines?: number,
     ): Promise<{ hostId: string; path: string; lines: string[] }> {
+      const requestId = randomUUID();
       const answer = await ask<PatchHostLogResponseEvent>({
         response: 'patch.host_log.response',
-        key: sourceChatId,
-        offline: 'patch_host_log: the server link is offline; cannot read a host log',
+        key: requestId,
+        offline: 'patch_host_log: the server link is offline; cannot read the log',
         timeoutMs: HOST_LOG_TIMEOUT_MS,
         timeoutMessage: 'patch_host_log: the server did not answer within 30s',
         request: {
           type: 'patch.host_log.request',
+          requestId,
           sourceChatId,
           ...target,
           ...(lines !== undefined ? { lines } : {}),

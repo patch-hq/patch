@@ -36,7 +36,7 @@ export function registerBrowser(ctx: ToolCtx): void {
     'patch_browser_open',
     {
       description:
-        'Open a URL in a REAL browser on this host (Chrome/Chromium, never headless, a normal fingerprint with no automation flags) and return a tabId for the other patch_browser_* tools. If the page has not finished loading after 30 seconds (a bot check such as "verify you are human"), the tab is kept and the result carries `loading: true` — hand the tab to the user with patch_browser_handoff rather than retrying. `profile` (default "logged-in") picks which cookies it carries: "logged-in" is the ONE persistent profile shared by every chat on this host, so a site logged into once stays logged in; "logged-out" is a throwaway profile with no cookies, for a task that must run signed out. Fails clearly, with no fallback to another browser, if the host has no browser component installed. This is the entry point to the browser: the rest of the patch_browser_* tools (read, click, type, navigate, screenshot, …) are switched on for the session by the first successful call here. Use patch_browser_read next to see the page. The user can watch any tab live and take it over at any time: while they drive it your patch_browser_* calls on that tab wait, and when they hand it back the call that waited fails with `user_was_driving` — read the page again before acting, because they may have changed it.',
+        'Open a URL in a REAL browser on this computer (Chrome/Chromium, never headless, a normal fingerprint with no automation flags) and return a tabId for the other patch_browser_* tools. If the page has not finished loading after 30 seconds (a bot check such as "verify you are human"), the tab is kept and the result carries `loading: true` — hand the tab to the user with patch_browser_handoff rather than retrying. `profile` (default "logged-in") picks which cookies it carries: "logged-in" is the ONE persistent profile shared by every chat on this computer, so a site logged into once stays logged in; "logged-out" is a throwaway profile with no cookies, for a task that must run signed out. Fails clearly, with no fallback to another browser, if this computer has no browser component installed. This is the entry point to the browser: the rest of the patch_browser_* tools (read, click, type, navigate, screenshot, …) are switched on for the session by the first successful call here. Use patch_browser_read next to see the page. The user can watch any tab live and take it over at any time: while they drive it your patch_browser_* calls on that tab wait, and when they hand it back the call that waited fails with `user_was_driving` — read the page again before acting, because they may have changed it.',
       inputSchema: {
         url: z.string().min(1),
         profile: z.enum(['logged-in', 'logged-out']).optional(),
@@ -109,7 +109,7 @@ export function registerBrowser(ctx: ToolCtx): void {
 
   browserTool(
     'patch_browser_upload',
-    'Attach one or more local files (absolute paths on THIS host). `ref` (from patch_browser_read) may be a file input, or the button that opens a file chooser — it is clicked and the chooser filled. Omit `ref` when a click you already made opened a chooser (patch_browser_read says `fileChooserOpen`).',
+    'Attach one or more local files (absolute paths on THIS computer). `ref` (from patch_browser_read) may be a file input, or the button that opens a file chooser — it is clicked and the chooser filled. Omit `ref` when a click you already made opened a chooser (patch_browser_read says `fileChooserOpen`).',
     contract.browserUpload,
     {
       tabId: tabIdArg,
@@ -117,7 +117,7 @@ export function registerBrowser(ctx: ToolCtx): void {
       filePaths: z
         .array(z.string().min(1))
         .min(1)
-        .describe('Absolute paths of the files to attach, on this host.'),
+        .describe('Absolute paths of the files to attach, on this computer.'),
     },
   );
 
@@ -186,7 +186,7 @@ export function registerBrowser(ctx: ToolCtx): void {
     'patch_browser_handoff',
     {
       description:
-        'Hand a browser tab to the user so THEY can do what you must not or cannot: type a password, pass 2FA, solve a captcha, approve an OAuth consent screen. The user sees the tab live in this chat, clicks and types into it, and taps Done; this call blocks until they do (or decline, or `timeoutSeconds` passes, default 600) and returns { outcome: done|cancelled|timeout|tab_closed|callback, url }. What they see and type is NEVER shown to you, and `url` has its query and fragment removed. While the hand-off is open every other patch_browser_* tool refuses that tab. Afterwards call patch_browser_read to see where the page ended up. For an OAuth flow whose redirect is http://localhost:<port>/…, pass that port as `callbackPort` (the process listening on it must already be running on this host): the redirect is delivered to it for you without you ever seeing the authorization code, and the hand-off ends with outcome `callback`. `reason` is shown to the user — say plainly what they need to do. To let the user LOOK at a page for review (a local app on this headless host, say) set `share: true`: the call returns at once with { shared, handoffId, url }, the tab stays open to them with no timeout, you keep full use of the tab and see its content as usual, and their feedback arrives as ordinary chat messages. It ends when they close the view or the tab closes; do not combine with `callbackPort` or `timeoutSeconds`.',
+        'Hand a browser tab to the user so THEY can do what you must not or cannot: type a password, pass 2FA, solve a captcha, approve an OAuth consent screen. The user sees the tab live in this chat, clicks and types into it, and taps Done; this call blocks until they do (or decline, or `timeoutSeconds` passes, default 600) and returns { outcome: done|cancelled|timeout|tab_closed|callback, url }. What they see and type is NEVER shown to you, and `url` has its query and fragment removed. While the hand-off is open every other patch_browser_* tool refuses that tab. Afterwards call patch_browser_read to see where the page ended up. For an OAuth flow whose redirect is http://localhost:<port>/…, pass that port as `callbackPort` (the process listening on it must already be running on this computer): the redirect is delivered to it for you without you ever seeing the authorization code, and the hand-off ends with outcome `callback`. `reason` is shown to the user — say plainly what they need to do. To let the user LOOK at a page for review (a local app on this headless computer, say) set `share: true`: the call returns at once with { shared, handoffId, url }, the tab stays open to them with no timeout, you keep full use of the tab and see its content as usual, and their feedback arrives as ordinary chat messages. It ends when they close the view or the tab closes; do not combine with `callbackPort` or `timeoutSeconds`.',
       inputSchema: {
         tabId: z.string().min(1).describe(TAB_ID_PARAM),
         reason: z.string().min(1),
@@ -288,7 +288,7 @@ export function registerBrowser(ctx: ToolCtx): void {
   );
   browserTool(
     'patch_browser_downloads',
-    'Files the browser downloaded, saved on THIS host: { filename, path, bytes, state: saving|done|failed }. Give `tabId` for one tab or omit it for all. `waitSeconds` waits for downloads still saving. Open the `path` with your ordinary file tools.',
+    'Files the browser downloaded, saved on THIS computer: { filename, path, bytes, state: saving|done|failed }. Give `tabId` for one tab or omit it for all. `waitSeconds` waits for downloads still saving. Open the `path` with your ordinary file tools.',
     contract.browserDownloads,
     {
       tabId: z.string().min(1).optional().describe(TAB_ID_PARAM),
@@ -297,13 +297,13 @@ export function registerBrowser(ctx: ToolCtx): void {
   );
   browserTool(
     'patch_browser_state',
-    'Cookies and localStorage of the tab\'s browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page\'s own origin), save (write the whole state to `path` on this host, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on the host: what you set stays set.',
+    'Cookies and localStorage of the tab\'s browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page\'s own origin), save (write the whole state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on this computer: what you set stays set.',
     contract.browserState,
     {
       tabId: tabIdArg,
       action: z.enum(['get', 'set', 'save', 'load', 'clear']),
       domain: z.string().min(1).optional(),
-      path: z.string().min(1).optional().describe('save/load: an absolute path on this host.'),
+      path: z.string().min(1).optional().describe('save/load: an absolute path on this computer.'),
       cookies: z
         .union([z.array(z.record(z.unknown())), z.boolean()])
         .optional()
@@ -374,7 +374,7 @@ export function registerBrowser(ctx: ToolCtx): void {
     'patch_browser_tabs',
     {
       description:
-        'List every open browser tab on this host — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across every chat. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.',
+        'List every open browser tab on this computer — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across every chat. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.',
       inputSchema: {},
     },
     async () => run(contract.browserTabs, {}),

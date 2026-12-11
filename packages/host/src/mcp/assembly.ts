@@ -34,7 +34,7 @@ export interface PatchToolsServerOptions {
   /** The user's edits of tool descriptions, by tool name (spec/06 § Tool prompts). */
   toolPromptOverrides?: Record<string, string>;
   /**
-   * A browser tab is already open on this host as the server starts. The gated
+   * A browser tab is already open on this computer as the server starts. The gated
    * browser tools are switched on by `patch_browser_open` for the life of this
    * process, so a restarted session would otherwise lose them while its tab is
    * still there.

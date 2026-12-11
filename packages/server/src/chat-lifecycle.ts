@@ -25,7 +25,10 @@ export type Refusal =
  * running is stopped as it is archived.
  */
 export function archiveChat(
-  deps: LifecycleDeps,
+  deps: {
+    hostLink: Pick<LifecycleDeps['hostLink'], 'send'>;
+    chatRegistry: Pick<LifecycleDeps['chatRegistry'], 'get'>;
+  },
   surfaceId: string,
   chatId: string,
   archived: boolean,
