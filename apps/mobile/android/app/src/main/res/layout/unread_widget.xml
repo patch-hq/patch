@@ -21,12 +21,13 @@
         android:textColor="@color/home_green"
         android:textSize="22sp"
         android:textStyle="italic" />
-    <View
+    <ImageView
         android:layout_width="5dp"
         android:layout_height="5dp"
         android:layout_marginStart="2dp"
         android:layout_marginTop="-8dp"
-        android:background="@drawable/widget_dot" />
+        android:importantForAccessibility="no"
+        android:src="@drawable/widget_dot" />
     <TextView
         android:id="@+id/unread_count"
         android:layout_width="0dp"

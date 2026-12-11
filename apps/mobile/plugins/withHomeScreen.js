@@ -10,10 +10,18 @@ const registerPackage = require('./registerPackage');
 
 const PKG = 'dev.patchhq.app';
 
-const receiver = (name, info) => ({
-  $: { 'android:name': `${PKG}.${name}`, 'android:exported': 'true' },
-  'intent-filter': [{ action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }] }],
-  'meta-data': [{ $: { 'android:name': 'android.appwidget.provider', 'android:resource': `@xml/${info}` } }],
+const receiver = (name, info, label) => ({
+  $: {
+    'android:name': `${PKG}.${name}`,
+    'android:exported': 'true',
+    'android:label': `@string/${label}`,
+  },
+  'intent-filter': [
+    { action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }] },
+  ],
+  'meta-data': [
+    { $: { 'android:name': 'android.appwidget.provider', 'android:resource': `@xml/${info}` } },
+  ],
 });
 
 const withManifest = (config) =>
@@ -21,8 +29,8 @@ const withManifest = (config) =>
     const app = cfg.modResults.manifest.application[0];
     app.receiver = [
       ...(app.receiver ?? []),
-      receiver('CallWidgetProvider', 'call_widget_info'),
-      receiver('UnreadWidgetProvider', 'unread_widget_info'),
+      receiver('CallWidgetProvider', 'call_widget_info', 'shortcut_call_manager'),
+      receiver('UnreadWidgetProvider', 'unread_widget_info', 'unread_widget_label'),
     ];
     app.service = [
       ...(app.service ?? []),
@@ -46,9 +54,13 @@ const withFiles = (config) =>
   withDangerousMod(config, [
     'android',
     (cfg) => {
-      fs.cpSync(path.join(__dirname, 'home'), path.join(cfg.modRequest.platformProjectRoot, 'app/src/main'), {
-        recursive: true,
-      });
+      fs.cpSync(
+        path.join(__dirname, 'home'),
+        path.join(cfg.modRequest.platformProjectRoot, 'app/src/main'),
+        {
+          recursive: true,
+        },
+      );
       return cfg;
     },
   ]);

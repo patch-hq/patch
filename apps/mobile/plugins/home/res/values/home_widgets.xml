@@ -13,6 +13,7 @@
   <string name="call_widget_title" translatable="false">Call</string>
   <string name="call_widget_subtitle" translatable="false">Manager</string>
   <string name="call_widget_description" translatable="false">Call the Manager with one tap</string>
+  <string name="unread_widget_label" translatable="false">Unread</string>
   <string name="unread_widget_description" translatable="false">Chats waiting for you</string>
   <string name="unread_widget_none" translatable="false">Nothing unread</string>
   <string name="unread_widget_count" translatable="false">%d unread</string>
