@@ -138,11 +138,11 @@ describe('remote spawn coordinator', () => {
     await p;
   });
 
-  it('accepts a success that names no chat rather than inventing one', async () => {
+  it('fails a success that names no chat rather than inventing one', async () => {
     const { coord } = harness();
     const p = coord.spawn({ host: 'host-b', sourceChatId: 'mgr', folder: '/work/qa' });
     coord.resolve({ requestId: 'req-1', ok: true });
-    await expect(p).resolves.toEqual({});
+    await expect(p).rejects.toThrow(/without naming the chat/);
   });
 
   it('mints its own correlation id when none is injected', async () => {

@@ -1,17 +1,16 @@
-// Cross-host `patch_spawn`: emit the request, wait for THAT host's
-// answer (spec/03 § Cross-chat tools).
+// `patch_spawn`: emit the request, wait for the named host's answer
+// (spec/03 § Cross-chat tools). The server routes it to that host, which may be
+// this one.
 //
 // "A tool result is part of a turn in progress, so it resolves rather than
 // buffering the way `chat.input` does, and the agent decides what to do."
 //
-// NO FALLBACK. Before this existed the spawn was fire-and-forget: the tool
-// returned `created:'remote'` the moment the frame left, so a target host
-// that refused (no model catalogue, unknown folder) created nothing while the
-// calling agent was told it had succeeded — and went on orchestrating a chat
-// that did not exist. Every outcome here, including an expiry, is either the
-// real chatId or a loud error naming the host.
+// NO FALLBACK. Every outcome here, including an expiry, is either the real
+// chatId or a loud error naming the host: a tool that reported success for a
+// chat that was never created would have the agent orchestrate one that does
+// not exist.
 
-import type { ChatErrorCode, WireEvent } from '@patch/wire';
+import type { ChatErrorCode, PermissionMode, WireEvent } from '@patch/wire';
 import { RemoteSpawnError } from './control/errors.js';
 import { FolderNotFoundError } from './chat/errors.js';
 import { NoModelCatalogueError } from './chat/errors.js';
@@ -40,11 +39,15 @@ export interface RemoteSpawnRequest {
   model?: string;
   prompt?: string;
   preferredAccountId?: string;
+  name?: string;
+  permissionMode?: PermissionMode;
+  hidden?: boolean;
+  goal?: string;
 }
 
 export interface RemoteSpawnCoordinator {
-  /** Emit the request and resolve/reject on the target host's response. */
-  spawn(req: RemoteSpawnRequest): Promise<{ chatId?: string }>;
+  /** Emit the request and resolve/reject on the named host's response. */
+  spawn(req: RemoteSpawnRequest): Promise<{ chatId: string }>;
   /** Feed an inbound `patch.spawn.response` in. Unknown ids are reported, never swallowed. */
   resolve(event: {
     requestId: string;
@@ -67,13 +70,13 @@ export function createRemoteSpawnCoordinator(deps: {
     (() => `rspawn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
   const waiters = new Map<
     string,
-    (outcome: { ok: true; chatId?: string } | { ok: false; code: string; message: string }) => void
+    (outcome: { ok: true; chatId: string } | { ok: false; code: string; message: string }) => void
   >();
 
   return {
     async spawn(req) {
       const requestId = newRequestId();
-      return await new Promise<{ chatId?: string }>((resolve, reject) => {
+      return await new Promise<{ chatId: string }>((resolve, reject) => {
         const timer = setTimeout(() => {
           waiters.delete(requestId);
           reject(
@@ -87,7 +90,7 @@ export function createRemoteSpawnCoordinator(deps: {
         waiters.set(requestId, (outcome) => {
           clearTimeout(timer);
           if (outcome.ok) {
-            resolve(outcome.chatId !== undefined ? { chatId: outcome.chatId } : {});
+            resolve({ chatId: outcome.chatId });
             return;
           }
           reject(
@@ -107,6 +110,10 @@ export function createRemoteSpawnCoordinator(deps: {
           ...(req.preferredAccountId !== undefined
             ? { preferredAccountId: req.preferredAccountId }
             : {}),
+          ...(req.name !== undefined ? { name: req.name } : {}),
+          ...(req.permissionMode !== undefined ? { permissionMode: req.permissionMode } : {}),
+          ...(req.hidden !== undefined ? { hidden: req.hidden } : {}),
+          ...(req.goal !== undefined ? { goal: req.goal } : {}),
           requestId,
         });
       });
@@ -119,14 +126,18 @@ export function createRemoteSpawnCoordinator(deps: {
         return;
       }
       waiters.delete(event.requestId);
-      if (event.ok) {
-        waiter({ ok: true, ...(event.chatId !== undefined ? { chatId: event.chatId } : {}) });
+      if (event.ok && event.chatId !== undefined) {
+        waiter({ ok: true, chatId: event.chatId });
         return;
       }
       waiter({
         ok: false,
         code: event.error?.code ?? 'sdk_error',
-        message: event.error?.message ?? 'the target host refused the spawn without a reason',
+        message:
+          event.error?.message ??
+          (event.ok
+            ? 'the host reported the spawn done without naming the chat'
+            : 'the target host refused the spawn without a reason'),
       });
     },
   };

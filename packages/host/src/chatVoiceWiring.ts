@@ -9,7 +9,8 @@ import {
 import { createChatLookup, MANAGER_CHAT_ID, type ChatEntry } from './audio/chatLookup.js';
 import { createChatVoice, type ChatVoice } from './audio/chatVoice.js';
 import { createManagerVoiceTools } from './audio/managerVoice.js';
-import { createChatDelivery, type ChatDeliveryDeps } from './chatDelivery.js';
+import { createChatDelivery } from './chatDelivery.js';
+import type { RemoteHost } from './link/remoteHost.js';
 import type { Daemon } from './chatRunner.js';
 import type { HostSettings } from './hostSettings.js';
 import type { ServerApiClient } from './accountsClient.js';
@@ -36,8 +37,7 @@ export interface ChatVoiceWiringDeps {
     targetChatId: string;
     localId: string;
   }) => Promise<string>;
-  sendToRemoteChat: NonNullable<ChatDeliveryDeps['sendToRemoteChat']>;
-  emit: NonNullable<ChatDeliveryDeps['emitWire']>;
+  sendToViaServer: RemoteHost['sendToViaServer'];
   audioServer: () => AudioServerHandle | undefined;
   /** True while a device has a direct call open on the chat. */
   isDirectCall: (chatId: string) => boolean;
@@ -110,14 +110,11 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
 
   const deliver = createChatDelivery({
     daemon: {
-      admission: { submitInput: (req) => daemon().admission.submitInput(req) },
       get chatState() {
         return daemon().chatState;
       },
     },
-    runsManager: () => settings.runsManager,
-    sendToRemoteChat: deps.sendToRemoteChat,
-    emitWire: deps.emit,
+    sendToViaServer: deps.sendToViaServer,
   });
 
   const chatVoice = createChatVoice({

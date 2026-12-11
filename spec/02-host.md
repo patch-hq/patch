@@ -1158,7 +1158,7 @@ has a key for, and the one thing a person does is add the key.
 - Record writing. The host is the one writer of each of its chats' records (`01-server.md` § Responsibilities). It numbers each chat's entries (`seq`), persisting the counter after every entry, and sends them through its outbox (§ Host outbox). It keeps no copy of the record for display and never answers a surface's history request. A host taking over a chat continues numbering from the server's high-water mark for it.
 - Action execution. Server fires all triggers (cron/webhook/todoist) server-side. The server emits the same event shape a surface would (`chat.spawn_request`, `chat.input`, `notify`, tool_call) — host handles them identically to surface-originated events.
 - Notify egress. When a chat calls `patch_notify`, host forwards to the server with routing metadata.
-- Cross-chat tool execution. When a chat's agent calls `patch_send_to` / `patch_spawn` / `patch_stop`, the host executes it in-process when the target is on this host, and relays it through the server to the owning host otherwise. Cross-chat reads (`patch_peek`, `patch_history`, chat search) are sent to the server, which answers from its record (`03-wire-protocol.md` § Cross-chat tools).
+- Cross-chat tool execution. When a chat's agent calls `patch_send_to` / `patch_spawn` / `patch_stop`, the host sends it to the server, which routes it to the owning host, this one included; a host that receives one executes it and answers. Cross-chat reads (`patch_peek`, `patch_history`, chat search) are sent to the server, which answers from its record (`03-wire-protocol.md` § Cross-chat tools).
 
 Public-facing routing and push fanout belong to the server (see `01-server.md`).
 

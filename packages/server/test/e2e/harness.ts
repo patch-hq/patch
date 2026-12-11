@@ -68,6 +68,9 @@ import { Registry } from '../../src/registry.js';
 import { fakeAccountService } from '../../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
+const unwiredPeek = (): never => {
+  throw new Error('the e2e host reads no chat through the server');
+};
 
 /** Poll `pred` until true or reject after `timeoutMs`. Deterministic waiter. */
 export async function until(pred: () => boolean, timeoutMs: number, label: string): Promise<void> {
@@ -657,7 +660,7 @@ async function handleServerEvent(
         daemon.files.write(event.chatId, event.path, event.content);
         return;
       case 'manager.finished_run':
-        send(await daemon.specialThread.deliverFinished(event));
+        send(await daemon.specialThread.deliverFinished(event, unwiredPeek));
         return;
       default:
         return;

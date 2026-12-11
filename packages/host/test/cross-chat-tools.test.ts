@@ -47,7 +47,7 @@ function setup() {
 }
 
 describe('UDS internal endpoints — patch_send_to', () => {
-  it('queues input + emits patch.send_to wire event when callerChatId given', async () => {
+  it('delivers the message to the chat', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl(
@@ -67,7 +67,41 @@ describe('UDS internal endpoints — patch_send_to', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ ok: true, queued: false });
-      expect(upstream.find((e) => e.type === 'patch.send_to')).toBeDefined();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('arms the goal on the recipient before delivering, on any chat the server routes to', async () => {
+    const { daemon, jobs, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/internal/send-to',
+        headers: AUTH,
+        payload: { chatId, message: 'go', callerChatId: 'manager', goal: 'tests pass' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.text).toBe('tests pass');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('sets no goal and sends nothing when the chat is not here', async () => {
+    const { daemon, jobs } = setup();
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/internal/send-to',
+        headers: AUTH,
+        payload: { chatId: 'no-such', message: 'go', callerChatId: 'manager', goal: 'g' },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(res.json().error).toBe('chat_not_found');
     } finally {
       await app.close();
     }
@@ -164,8 +198,9 @@ describe('UDS internal endpoints — patch_send_to', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        sendToRemoteChat: async (req) => {
+        sendToViaServer: async (req) => {
           sent.push(req);
+          return { queued: false, targetWasArchived: false };
         },
       }),
     );
@@ -192,12 +227,12 @@ describe('UDS internal endpoints — patch_send_to', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        sendToRemoteChat: async (req) => {
+        sendToViaServer: async (req) => {
           ids.push(req.localId);
           calls += 1;
           if (calls === 1)
             throw new RemoteRelayError('sdk_error', 'the host did not answer in time');
-          return { hostName: 'elsewhere-host' };
+          return { queued: true, targetWasArchived: false, held: { hostName: 'elsewhere-host' } };
         },
       }),
     );
@@ -296,7 +331,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        sendToRemoteChat: async () => {
+        sendToViaServer: async () => {
           throw new RemoteRelayError('chat_not_found', 'no such chat: no-such');
         },
       }),
@@ -350,7 +385,12 @@ describe('UDS internal endpoints — patch_send_to', () => {
     let t = 0;
     const limiter = new RateLimiter({ windowMs: 60_000, max: 60, now: () => t });
     const app = await buildControl(
-      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter }),
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        rateLimiter: limiter,
+      }),
     );
     try {
       for (let i = 0; i < 60; i++) {
@@ -481,9 +521,6 @@ describe('UDS internal endpoints — patch_stop', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        stopRemoteChat: async () => {
-          throw new RemoteRelayError('chat_not_found', 'no such chat: no-such');
-        },
       }),
     );
     try {
@@ -509,12 +546,12 @@ describe('UDS internal endpoints — patch_stop', () => {
   });
 });
 
-describe('UDS internal endpoints — patch_stop on a chat owned by another host', () => {
-  it('relays to the owning host instead of 404ing', async () => {
+describe('UDS internal endpoints — patch_stop answers the server gives', () => {
+  it('goes through the server whichever host owns the chat', async () => {
     const { daemon, jobs } = setup();
-    const stopRemoteChat = vi.fn(async () => undefined);
+    const stopViaServer = vi.fn(async () => undefined);
     const app = await buildControl(
-      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, stopRemoteChat }),
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, stopViaServer }),
     );
     try {
       const res = await app.inject({
@@ -524,7 +561,7 @@ describe('UDS internal endpoints — patch_stop on a chat owned by another host'
         payload: { callerChatId: 'caller' },
       });
       expect(res.statusCode).toBe(200);
-      expect(stopRemoteChat).toHaveBeenCalledWith({
+      expect(stopViaServer).toHaveBeenCalledWith({
         sourceChatId: 'caller',
         targetChatId: 'remote-chat',
       });
@@ -535,12 +572,12 @@ describe('UDS internal endpoints — patch_stop on a chat owned by another host'
 
   it("surfaces the owner's refusal as 404 chat_not_found, and silence as an error", async () => {
     const { daemon, jobs } = setup();
-    const stopRemoteChat = vi
+    const stopViaServer = vi
       .fn()
       .mockRejectedValueOnce(new RemoteRelayError('chat_not_found', 'no such chat'))
       .mockRejectedValueOnce(new RemoteRelayError('sdk_error', 'host did not answer'));
     const app = await buildControl(
-      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, stopRemoteChat }),
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, stopViaServer }),
     );
     try {
       const call = () =>
@@ -554,18 +591,18 @@ describe('UDS internal endpoints — patch_stop on a chat owned by another host'
       expect(miss.statusCode).toBe(404);
       expect(miss.json().error).toBe('chat_not_found');
       const hung = await call();
-      expect(hung.statusCode).toBe(500);
+      expect(hung.statusCode).toBe(502);
       expect(hung.json().message).toContain('did not answer');
     } finally {
       await app.close();
     }
   });
 
-  it('the CLI route /chats/:id/stop relays too', async () => {
+  it('the CLI route /chats/:id/stop goes through the server too', async () => {
     const { daemon, jobs } = setup();
-    const stopRemoteChat = vi.fn(async () => undefined);
+    const stopViaServer = vi.fn(async () => undefined);
     const app = await buildControl(
-      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, stopRemoteChat }),
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, stopViaServer }),
     );
     try {
       const res = await app.inject({
@@ -574,7 +611,7 @@ describe('UDS internal endpoints — patch_stop on a chat owned by another host'
         headers: AUTH,
       });
       expect(res.statusCode).toBe(200);
-      expect(stopRemoteChat).toHaveBeenCalledOnce();
+      expect(stopViaServer).toHaveBeenCalledOnce();
     } finally {
       await app.close();
     }

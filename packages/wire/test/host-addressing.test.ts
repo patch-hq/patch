@@ -200,6 +200,7 @@ describe('model is optional at every spawn site', () => {
       sourceChatId: 'c1',
       folder: '/work/proj',
       prompt: 'go',
+      requestId: 'req-1',
     });
     expect(res.success).toBe(true);
   });

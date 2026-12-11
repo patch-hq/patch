@@ -12,7 +12,6 @@ import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
-import { RemoteRelayError } from '../src/remote-relay.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 // Every route buildControl registers, read off fastify as each one is added.
@@ -174,13 +173,6 @@ function wiredDeps(daemon: Daemon) {
       dropLink: () => true,
       floodBuffer: () => 5,
     } as never,
-    isHostOnline: () => false,
-    sendToRemoteChat: async (req) => {
-      throw new RemoteRelayError('chat_not_found', `chat not found: ${req.targetChatId}`);
-    },
-    stopRemoteChat: async (req) => {
-      throw new RemoteRelayError('chat_not_found', `chat not found: ${req.targetChatId}`);
-    },
     padRequest: async () => [],
     endOpenCall: async () => false,
     switchOpenCall: async () => ({ open: false }),
@@ -290,8 +282,8 @@ describe('control route table', () => {
       ['GET', `/internal/delegate?chatId=${chatId}`],
       ['POST', '/internal/spawn', { folder, callerChatId: chatId }],
       ['POST', '/internal/spawn', { folder: '/nonexistent-folder-xyz' }],
-      ['POST', '/internal/spawn', { folder, host: 'other', hidden: true, callerChatId: chatId }],
-      ['POST', '/internal/spawn', { folder, host: 'other', callerChatId: chatId }],
+      ['POST', '/internal/spawn', { folder, hidden: true, goal: 'g', callerChatId: chatId }],
+      ['POST', '/internal/spawn', { folder, name: 'n', callerChatId: chatId }],
       ['GET', '/internal/history/x?limit=5'],
       ['GET', '/internal/peek/x?limit=0'],
       ['GET', '/internal/peek/x?limit=3'],

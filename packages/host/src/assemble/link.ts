@@ -8,11 +8,7 @@ import { daemonFrames } from '../link/daemonFrames.js';
 import { createHostAdmin } from '../link/hostAdmin.js';
 import { createRequestFrames } from '../link/requestFrames.js';
 import { detach, rows } from '../link/router.js';
-import {
-  handleCrossHostSendTo,
-  handleCrossHostSpawn,
-  handleCrossHostStop,
-} from '../link/spawnRequest.js';
+import { handleSendTo, handleSpawn, handleStop } from '../link/spawnRequest.js';
 import type { CallRegistry } from '../calls/callRegistry.js';
 import { createVoiceFrames } from '../link/voiceFrames.js';
 import { PadClient } from '../pads.js';
@@ -269,6 +265,7 @@ export function assembleLink(d: LinkDeps) {
       ...detach(
         daemonFrames({
           ...spawnServices,
+          peekFromServer: remote.peekFromServer,
           meetings,
           speechSetUp: () =>
             settings.voiceConfig.meeting !== 'local' ||
@@ -282,8 +279,8 @@ export function assembleLink(d: LinkDeps) {
         describeHost,
         heldAccounts: spawnServices.heldAccounts,
       }),
-      'patch.send_to': (event, sender) => handleCrossHostSendTo(event, spawnServices, sender),
-      'patch.stop': (event, sender) => handleCrossHostStop(event, spawnServices, sender),
+      'patch.send_to': (event, sender) => handleSendTo(event, spawnServices, sender),
+      'patch.stop': (event, sender) => handleStop(event, spawnServices, sender),
     },
     hostScoped: {
       ...requestFrames.hostScoped,
@@ -299,7 +296,7 @@ export function assembleLink(d: LinkDeps) {
         });
       },
       ...hostAdmin,
-      'patch.spawn': (event, sender) => handleCrossHostSpawn(event, spawnServices, sender),
+      'patch.spawn': (event, sender) => handleSpawn(event, spawnServices, sender),
     },
   });
   // Dial the server as early as the wiring allows; emits before `auth.ok` buffer in the link.

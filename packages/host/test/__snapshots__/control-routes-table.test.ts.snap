@@ -3077,12 +3077,12 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 404,
   },
   "22 POST /internal/spawn": {
-    "body": "{"error":"hidden_remote_unsupported","message":"patch_spawn: hidden can only be set on a chat created on this machine, not on other. No chat was created."}",
-    "status": 400,
+    "body": "{"chatId":"<id>","host":"d1"}",
+    "status": 200,
   },
   "23 POST /internal/spawn": {
-    "body": "{"error":"host_offline","message":"patch_spawn: host other is not online"}",
-    "status": 409,
+    "body": "{"chatId":"<id>","host":"d1"}",
+    "status": 200,
   },
   "24 GET /internal/history/x?limit=5": {
     "body": "{"events":[]}",

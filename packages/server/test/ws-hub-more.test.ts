@@ -154,6 +154,8 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
           targetChatId: 'chat-tgt',
           message: 'm',
           localId: 'L1',
+          requestId: 'req-1',
+          revealTarget: true,
         },
         {
           type: 'patch.spawn',
@@ -161,6 +163,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
           sourceChatId: 'chat-src',
           folder: '/work',
           prompt: 'go',
+          requestId: 'req-2',
         },
         { type: 'ack', seq: 1 },
       ];

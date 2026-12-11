@@ -15,6 +15,7 @@ import { ChatNotFoundError } from '../src/chat/errors.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
+import { loopbackServer } from './helpers/loopbackServer.js';
 import { MemoryJobsStore, JobNotFoundError, JobsLinkOfflineError } from '../src/jobs-interface.js';
 import type { Job, JobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
@@ -906,7 +907,7 @@ describe('control.ts error handler', () => {
     }
   });
 
-  it('the same chatId collision on /internal/spawn is mapped to sdk_error (500), not folder_not_found', async () => {
+  it('the same chatId collision on /internal/spawn is mapped to sdk_error (502), not folder_not_found', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-ctl-dup2-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctl-dup2-folder-')));
     const daemon = new Daemon({
@@ -935,7 +936,7 @@ describe('control.ts error handler', () => {
         headers: AUTH,
         payload: { folder, callerChatId: 'caller' },
       });
-      expect(second.statusCode).toBe(500);
+      expect(second.statusCode).toBe(502);
       expect(second.json().error).toBe('sdk_error');
     } finally {
       await app.close();
@@ -1370,7 +1371,7 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
     }
   });
 
-  it('rethrows a non-ChatNotFoundError from stopChat uncaught (500)', async () => {
+  it('rethrows a non-ChatNotFoundError from stopChat uncaught (502)', async () => {
     const daemon = fakeHost({
       chatState: chatStateWith('x'),
       stopChat: async () => {
@@ -1386,7 +1387,7 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
         headers: AUTH,
         payload: { chatId: 'x' },
       });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(502);
     } finally {
       await app.close();
     }
@@ -1492,7 +1493,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        sendToRemoteChat: async () => {
+        sendToViaServer: async () => {
           throw new RemoteRelayError('chat_not_found', 'no such chat: nope');
         },
       }),
@@ -1524,49 +1525,6 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       });
       expect(res.statusCode).toBe(400);
       expect(res.json().error).toBe('invalid_input');
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('emits patch.send_to with callerChatId present', async () => {
-    const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawner.spawn({ folder });
-    const upstream: WireEvent[] = [];
-    const app = await buildControl(
-      testControlDeps({
-        localKey: LOCAL_KEY,
-        daemon,
-        jobs,
-        emitWire: (e) => upstream.push(e),
-      }),
-    );
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'with caller', callerChatId: 'mgr', localId: 'l2' },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(upstream.find((e) => e.type === 'patch.send_to')).toBeDefined();
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('without emitWire wired at all, send-to still succeeds', async () => {
-    const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'hi', callerChatId: 'mgr' },
-      });
-      expect(res.statusCode).toBe(200);
     } finally {
       await app.close();
     }
@@ -1643,7 +1601,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
           headers: AUTH,
           payload: { chatId, message: 'do X', callerChatId: 'mgr' },
         });
-      expect((await send()).statusCode).toBe(500);
+      expect((await send()).statusCode).toBe(502);
       const retry = await send();
       expect(retry.statusCode).toBe(200);
       expect(retry.json().duplicate).toBeUndefined();
@@ -1657,13 +1615,17 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     const { daemon, jobs, folder } = setup();
     const callerChatId = await daemon.spawner.spawn({ folder, hidden: true });
     const targetChatId = await daemon.spawner.spawn({ folder, hidden: true });
-    const upstream: WireEvent[] = [];
+    const sent: Array<{ revealTarget: boolean }> = [];
+    const server = loopbackServer(daemon);
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        emitWire: (e) => upstream.push(e),
+        sendToViaServer: async (req) => {
+          sent.push(req);
+          return server.sendToViaServer(req);
+        },
       }),
     );
     try {
@@ -1675,8 +1637,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(daemon.chatState.get(targetChatId)?.hidden).toBe(true);
-      const sendToEvent = upstream.find((e) => e.type === 'patch.send_to');
-      expect(sendToEvent && 'revealTarget' in sendToEvent && sendToEvent.revealTarget).toBe(false);
+      expect(sent[0]?.revealTarget).toBe(false);
     } finally {
       await app.close();
     }
@@ -1746,7 +1707,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     }
   });
 
-  it('maps a non-ChatNotFoundError from sendInput to sdk_error (500)', async () => {
+  it('maps a non-ChatNotFoundError from sendInput to sdk_error (502)', async () => {
     const daemon = fakeHost({
       sendInput: async () => {
         throw new Error('sdk exploded');
@@ -1761,7 +1722,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
         headers: AUTH,
         payload: { chatId: 'x', message: 'hi', callerChatId: 'mgr' },
       });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(502);
       expect(res.json().error).toBe('sdk_error');
     } finally {
       await app.close();
@@ -1998,46 +1959,6 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
     }
   });
 
-  it('emits patch.spawn only when both emitWire and callerChatId are present', async () => {
-    const { daemon, jobs, folder } = setup();
-    const upstream: WireEvent[] = [];
-    const app = await buildControl(
-      testControlDeps({
-        localKey: LOCAL_KEY,
-        daemon,
-        jobs,
-        emitWire: (e) => upstream.push(e),
-      }),
-    );
-    try {
-      const noCaller = await app.inject({
-        method: 'POST',
-        url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder },
-      });
-      expect(noCaller.statusCode).toBe(200);
-      expect(upstream.find((e) => e.type === 'patch.spawn')).toBeUndefined();
-
-      const withCaller = await app.inject({
-        method: 'POST',
-        url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, callerChatId: 'mgr', prompt: 'go' },
-      });
-      expect(withCaller.statusCode).toBe(200);
-      const ev = upstream.find((e) => e.type === 'patch.spawn');
-      expect(ev).toMatchObject({
-        type: 'patch.spawn',
-        hostId: 'd1',
-        sourceChatId: 'mgr',
-        folder,
-      });
-    } finally {
-      await app.close();
-    }
-  });
-
   it('rate-limits the spawn tool per callerChatId', async () => {
     const { daemon, jobs, folder } = setup();
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
@@ -2234,16 +2155,20 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
 describe('C1 Control IPC: POST /internal/stop/:id', () => {
   it('400s a zod violation', async () => {});
 
-  it('404s an unknown chat; 200s a known one; emits patch.stop only with callerChatId', async () => {
+  it('404s an unknown chat; 200s a known one, naming the caller as the source', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const upstream: WireEvent[] = [];
+    const sources: string[] = [];
+    const server = loopbackServer(daemon);
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        emitWire: (e) => upstream.push(e),
+        stopViaServer: async (req) => {
+          sources.push(req.sourceChatId);
+          return server.stopViaServer(req);
+        },
       }),
     );
     try {
@@ -2258,7 +2183,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
         headers: AUTH,
       });
       expect(okNoCaller.statusCode).toBe(200);
-      expect(upstream.find((e) => e.type === 'patch.stop')).toBeUndefined();
+      expect(sources.at(-1)).toBe('cli');
 
       const okCaller = await app.inject({
         method: 'POST',
@@ -2268,11 +2193,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
         payload: { callerChatId: 'mgr' },
       });
       expect(okCaller.statusCode).toBe(200);
-      expect(upstream.find((e) => e.type === 'patch.stop')).toMatchObject({
-        type: 'patch.stop',
-        sourceChatId: 'mgr',
-        targetChatId: chatId,
-      });
+      expect(sources.at(-1)).toBe('mgr');
     } finally {
       await app.close();
     }
@@ -2303,7 +2224,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
     }
   });
 
-  it('maps a non-ChatNotFoundError from stopChat to sdk_error (500)', async () => {
+  it('maps a non-ChatNotFoundError from stopChat to sdk_error (502)', async () => {
     const chatState = new ChatStateMap();
     chatState.set({
       chatId: 'known',
@@ -2334,7 +2255,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'POST', url: '/internal/stop/known', headers: AUTH });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(502);
       expect(res.json().error).toBe('sdk_error');
     } finally {
       await app.close();
@@ -3470,7 +3391,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
         headers: AUTH,
         payload: { chatId: 'x', message: 'hi', callerChatId: 'mgr' },
       });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(502);
       expect(res.json().message).toBe('a plain string failure');
     } finally {
       await app.close();
@@ -3518,7 +3439,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
         headers: AUTH,
         payload: { folder: '/tmp' },
       });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(502);
       expect(res.json().message).toBe('plain spawn failure');
     } finally {
       await app.close();
@@ -3557,7 +3478,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({ method: 'POST', url: '/internal/stop/known2', headers: AUTH });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(502);
       expect(res.json().message).toBe('plain stop failure');
     } finally {
       await app.close();
@@ -3587,32 +3508,6 @@ describe('POST /internal/spawn — remaining spread branches (name/model/permiss
       const state = daemon.chatState.get(chatId);
       expect(state?.model).toBe('claude-y');
       expect(state?.permissionMode).toBe('plan');
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('emits patch.spawn with prompt falling back to "" when omitted', async () => {
-    const { daemon, jobs, folder } = setup();
-    const upstream: WireEvent[] = [];
-    const app = await buildControl(
-      testControlDeps({
-        localKey: LOCAL_KEY,
-        daemon,
-        jobs,
-        emitWire: (e) => upstream.push(e),
-      }),
-    );
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, callerChatId: 'mgr' },
-      });
-      expect(res.statusCode).toBe(200);
-      const ev = upstream.find((e) => e.type === 'patch.spawn');
-      expect(ev).toMatchObject({ type: 'patch.spawn', hostId: 'd1', prompt: '' });
     } finally {
       await app.close();
     }

@@ -311,7 +311,7 @@ async function startHost(
     logger,
     ...port,
   });
-  const { webBotAuth, peekFromServer, replyFromServer, sendToRemoteChat } = remote;
+  const { webBotAuth, peekFromServer, replyFromServer, sendToViaServer } = remote;
 
   // This host's half of the cross-host audio relay: a session tunnelled over the link to the local audio WSS.
   const audioRelayBridge = new AudioRelayBridge({
@@ -420,8 +420,7 @@ async function startHost(
     serverApi: serverApiClient,
     peekFromServer,
     replyFromServer,
-    sendToRemoteChat,
-    emit,
+    sendToViaServer,
     replies: voiceReplies,
     audioServer: () => audioServer,
     isDirectCall: (chatId) => linked!.voiceFrames.onDirectCall(chatId),
@@ -494,7 +493,6 @@ async function startHost(
     chatVoice,
     voiceLookup: voiceWiring.lookup,
     isDirectCall: (chatId) => linked!.voiceFrames.onDirectCall(chatId),
-    peekFromServer,
     meetings: () => meetings,
     ...port,
   });
@@ -699,7 +697,6 @@ async function startHost(
   claude.start();
 
   const app = await assembleControl({
-    hostId: selfHostId,
     socketPath: config.socketPath,
     logger,
     lifecycle,
@@ -717,7 +714,6 @@ async function startHost(
     claudeAccounts,
     accounts,
     linked,
-    greeting,
     remote,
     serverAsk,
     serverApiClient,

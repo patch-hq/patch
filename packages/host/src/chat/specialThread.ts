@@ -10,8 +10,8 @@ import {
 } from '@patch/wire';
 import { noteBlock } from '../notes.js';
 import { readTrack } from '../readTrack.js';
-import { ChatNotFoundError } from './errors.js';
 import type { ChatPart } from './context.js';
+import type { RemoteHost } from '../link/remoteHost.js';
 import { count } from '@patch/wire';
 
 /** Longest stretch of one message a handover note carries. */
@@ -60,7 +60,7 @@ type RecordedMessage = { seq: number; role: 'user' | 'assistant'; content: strin
 
 export type SpecialThreadHost = ChatPart<
   'chatLog' | 'voice' | 'pump' | 'startup',
-  'hostId' | 'hostName' | 'peekRemoteChat'
+  'hostId' | 'hostName'
 >;
 
 /**
@@ -259,11 +259,14 @@ export class SpecialThread {
   }
 
   /** Tell the Manager which chats finished: one machine turn with a `Finished · <name>` note per chat. */
-  async deliverFinished(req: {
-    runId: string;
-    chats: ManagerFinishedChat[];
-    windowMinutes?: number;
-  }): Promise<ManagerFinishedResultEvent> {
+  async deliverFinished(
+    req: {
+      runId: string;
+      chats: ManagerFinishedChat[];
+      windowMinutes?: number;
+    },
+    peek: RemoteHost['peekFromServer'],
+  ): Promise<ManagerFinishedResultEvent> {
     const { host } = this;
     const manager = SPECIAL_THREAD_IDS.manager;
     const result = (delivered: number, error?: string): ManagerFinishedResultEvent => ({
@@ -280,7 +283,7 @@ export class SpecialThread {
       req.chats.map(async (chat) => {
         let reply: string;
         try {
-          reply = (await this.lastAssistantText(chat)) || '(no reply in its record)';
+          reply = (await this.lastAssistantText(chat, peek)) || '(no reply in its record)';
         } catch (err) {
           host.logger.warn(
             { chatId: chat.chatId, err: (err as Error).message },
@@ -408,24 +411,12 @@ export class SpecialThread {
     };
   }
 
-  /** A finished chat's last assistant message, from this host's log or the server's record via the `patch_peek` relay. */
-  private async lastAssistantText(chat: ManagerFinishedChat): Promise<string> {
-    const { host } = this;
-    if (chat.hostId === host.opts.hostId) {
-      const meta = host.metaStore.read(chat.chatId);
-      if (!meta || !host.chatState.has(chat.chatId)) throw new ChatNotFoundError(chat.chatId);
-      const branchId = meta.activeBranchId ?? host.events.branchIdFor(chat.chatId);
-      const track = readTrack(host.chatLog, chat.chatId, meta, branchId, -1);
-      for (let i = track.length - 1; i >= 0; i--) {
-        const event = track[i]!.event;
-        if (event.type === 'chat.message' && event.role === 'assistant' && event.content.trim()) {
-          return event.content;
-        }
-      }
-      return '';
-    }
-    if (!host.opts.peekRemoteChat) throw new Error('this host cannot read another host’s chats');
-    const peek = await host.opts.peekRemoteChat({
+  /** A finished chat's last assistant message, from the server's record via the `patch_peek` relay. */
+  private async lastAssistantText(
+    chat: ManagerFinishedChat,
+    peekFromServer: RemoteHost['peekFromServer'],
+  ): Promise<string> {
+    const peek = await peekFromServer({
       sourceChatId: SPECIAL_THREAD_IDS.manager,
       targetChatId: chat.chatId,
       limit: 1,

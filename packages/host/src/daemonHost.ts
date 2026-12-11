@@ -61,7 +61,6 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   chatVoice: Pick<ChatVoice, 'handoffStarted' | 'turnSpokenInCall'>;
   voiceLookup: Pick<ReturnType<typeof createChatLookup>, 'openChatsRoster'>;
   isDirectCall: (chatId: string) => boolean;
-  peekFromServer: DaemonOptions['peekRemoteChat'];
   meetings: () => Pick<MeetingManager, 'contextFor'> | undefined;
 }
 
@@ -132,7 +131,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     draftGoal: aiJobs.draftGoal,
     summarizeToolRun: aiJobs.summarizeToolRun,
     summarizeBranchSendBack: aiJobs.summarizeBranchSendBack,
-    peekRemoteChat: d.peekFromServer,
     emit: d.emit,
     recordOnly: d.send,
     logger,

@@ -3423,32 +3423,6 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
     }
   });
 
-  it('creates the chat but answers nobody when the relayed spawn carries no requestId', async () => {
-    // A `patch.spawn` with no requestId is an audit frame, not a call anyone is
-    // waiting on: the chat is still made, and no response is invented for it.
-    const boot = await bootMain();
-    try {
-      await boot.fakeServer.waitForHello();
-      boot.fakeServer.authNow();
-      const folder = makeFolder();
-      boot.fakeServer.send({
-        type: 'patch.spawn',
-        sourceChatId: 'mgr-on-host-a',
-        hostId: 'd1',
-        folder,
-        model: 'claude-3-5-haiku-20241022',
-        // Empty prompt: the chat is created idle, with no first turn.
-        prompt: '',
-      });
-      await boot.fakeServer.waitForFrame((e) => e.type === 'chat.spawned' && e.folder === folder);
-      expect(
-        boot.fakeServer.received.filter((e) => e.type === 'patch.spawn.response'),
-      ).toHaveLength(0);
-    } finally {
-      await boot.cleanup();
-    }
-  });
-
   it('reproduces the live defect: a model-less spawn on a catalogue-less host answers no_model_catalogue', async () => {
     // Exactly the observed failure — host-logged-out refused
     // `{folder, prompt}` with no model and the caller heard nothing.
@@ -3510,11 +3484,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       });
       const res = await pending;
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({
-        host: 'host-b',
-        created: 'remote',
-        chatId: 'chat-created-on-b',
-      });
+      expect(res.json()).toEqual({ host: 'host-b', chatId: 'chat-created-on-b' });
     } finally {
       await boot.cleanup();
     }
@@ -3641,6 +3611,7 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
         message: 'hello from another host',
         localId: 'manager-voice-L1',
         requestId: 'req-send-ok-1',
+        revealTarget: true,
       });
       const resp = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.send_to.response' && e.requestId === 'req-send-ok-1',
@@ -3675,6 +3646,7 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
         message: 'hello?',
         localId: 'L-missing',
         requestId: 'req-send-missing-1',
+        revealTarget: true,
       });
       const resp = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.send_to.response' && e.requestId === 'req-send-missing-1',
@@ -3691,6 +3663,8 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
     try {
       await boot.fakeServer.waitForHello();
       boot.fakeServer.authNow();
+      // The link counts as up once its auth frame has landed.
+      await new Promise((r) => setTimeout(r, 150));
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/send-to',
@@ -3727,6 +3701,8 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
     try {
       await boot.fakeServer.waitForHello();
       boot.fakeServer.authNow();
+      // The link counts as up once its auth frame has landed.
+      await new Promise((r) => setTimeout(r, 150));
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/send-to',
@@ -5134,6 +5110,25 @@ describe('handleServerEvent', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('a held message that carries a goal arms it on the chat before the message is delivered', async () => {
+    const { daemon } = makeHost();
+    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    const { sender } = captureSender();
+    await handleServerEvent(
+      {
+        type: 'chat.input',
+        chatId,
+        message: 'while you were away',
+        localId: 'H1',
+        goal: 'tests pass',
+      },
+      daemon,
+      sender,
+      silent,
+    );
+    expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.text).toBe('tests pass');
+  });
+
   it('a chat command for a chat this host does not have answers chat_not_found', async () => {
     const { daemon } = makeHost();
     const { sender, sent } = captureSender();
@@ -5539,6 +5534,8 @@ describe('src/index.ts main() — cross-host patch_stop', () => {
     try {
       await boot.fakeServer.waitForHello();
       boot.fakeServer.authNow();
+      // The link counts as up once its auth frame has landed.
+      await new Promise((r) => setTimeout(r, 150));
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/stop/chat-on-host-b',

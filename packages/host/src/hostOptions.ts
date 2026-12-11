@@ -289,16 +289,6 @@ export interface HostOptions {
     lastAssistantText: string;
   }) => Promise<string>;
   /**
-   * Cross-host peek (spec/03 § Cross-chat tools — same relay `patch_peek`
-   * uses). A finished-chats delivery reads the latest reply of a chat on
-   * another host through this.
-   */
-  peekRemoteChat?: (req: {
-    sourceChatId: string;
-    targetChatId: string;
-    limit?: number;
-  }) => Promise<{ chat_state: unknown; events: unknown[]; truncated: boolean }>;
-  /**
    * The Manager's bounded context window (spec/06 § Bounded context) —
    * how many of its own messages the model sees, reconstructed fresh from
    * that window once the full track grows past it. Mutable at runtime via

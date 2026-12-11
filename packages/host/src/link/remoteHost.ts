@@ -1,4 +1,4 @@
-// What this host asks of the server or another host: read, send to or stop a chat it does not own, spawn remotely, web bot auth.
+// What this host asks of the server: read, send to, stop or spawn a chat, wait for a reply, web bot auth. Every action on a chat goes through the server, which routes it to the owning host, this one included.
 
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
@@ -17,6 +17,13 @@ export interface RemoteHostDeps extends Pick<LinkPort, 'emit' | 'isLinkOnline'> 
 interface Target {
   sourceChatId: string;
   targetChatId: string;
+}
+
+/** What the owning host and the server say of a delivered message. `held` names the offline host it waits for. */
+export interface SendToResult {
+  queued: boolean;
+  targetWasArchived: boolean;
+  held?: { hostName: string };
 }
 
 export function createRemoteHost(d: RemoteHostDeps) {
@@ -46,7 +53,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
     'rhist',
     'patch.history.response',
   );
-  const sendTos = relay<{ hostName: string } | undefined>('rsend', 'patch.send_to.response');
+  const sendTos = relay<SendToResult>('rsend', 'patch.send_to.response');
   // The reply comes when the chat has answered, however long that takes; a dropped link fails every wait.
   const replies = relay<{ text: string }>('rreply', 'patch.reply.response', { timeoutMs: null });
   const stops = relay<undefined>('rstop', 'patch.stop.response');
@@ -55,12 +62,12 @@ export function createRemoteHost(d: RemoteHostDeps) {
     'web_bot_auth.sign_response',
   );
 
-  /** Refuse a read the server cannot answer now, in words, rather than buffering it until it times out. */
+  /** Refuse a call the server cannot take now, in words, rather than buffering it until it times out. */
   const assertServerReads = (tool: string): void => {
     if (!d.isLinkOnline()) {
       throw new RemoteRelayError(
         'host_not_registered',
-        `${tool}: the link to the Patch server is down; chats are read from the server`,
+        `${tool}: the link to the Patch server is down; chats are reached through the server`,
       );
     }
   };
@@ -79,7 +86,15 @@ export function createRemoteHost(d: RemoteHostDeps) {
       if (event.requestId !== undefined)
         histories.resolve({ ...event, requestId: event.requestId });
     },
-    'patch.send_to.response': (event) => sendTos.resolve({ ...event, result: event.held }),
+    'patch.send_to.response': (event) =>
+      sendTos.resolve({
+        ...event,
+        result: {
+          queued: event.queued ?? false,
+          targetWasArchived: event.targetWasArchived ?? false,
+          ...(event.held ? { held: event.held } : {}),
+        },
+      }),
     'patch.reply.response': (event) => replies.resolve(event),
     'patch.stop.response': (event) => stops.resolve(event),
     'web_bot_auth.sign_response': (event) => {
@@ -91,7 +106,10 @@ export function createRemoteHost(d: RemoteHostDeps) {
     frames,
     /** Fails every reply still awaited, after the link drops: the server forgets them too. */
     failReplies: (message: string): void => replies.failAll('host_not_registered', message),
-    spawnOnRemoteHost: (req: RemoteSpawnRequest): Promise<{ chatId?: string }> => spawns.spawn(req),
+    spawnViaServer: (req: RemoteSpawnRequest): Promise<{ chatId: string }> => {
+      assertServerReads('patch_spawn');
+      return spawns.spawn(req);
+    },
     webBotAuth: webBotAuthFromServer(d.serverUrl, (url, directoryUrl) =>
       signatures
         .call(
@@ -142,15 +160,18 @@ export function createRemoteHost(d: RemoteHostDeps) {
         )
         .then((result) => result.text);
     },
-    sendToRemoteChat: (
+    sendToViaServer(
       req: Target & {
         message: string;
         localId: string;
         voicePrefix?: string;
         revealTarget: boolean;
+        goal?: string;
+        confirmArchived?: boolean;
       },
-    ): Promise<{ hostName: string } | undefined> =>
-      sendTos.call(
+    ): Promise<SendToResult> {
+      assertServerReads('patch_send_to');
+      return sendTos.call(
         (requestId) => ({
           type: 'patch.send_to',
           sourceChatId: req.sourceChatId,
@@ -160,21 +181,24 @@ export function createRemoteHost(d: RemoteHostDeps) {
           requestId,
           revealTarget: req.revealTarget,
           ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
+          ...(req.goal !== undefined ? { goal: req.goal } : {}),
+          ...(req.confirmArchived ? { confirmArchived: true } : {}),
         }),
         () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
-      ),
-    stopRemoteChat: (req: Target): Promise<void> =>
-      stops
-        .call(
-          (requestId) => ({
-            type: 'patch.stop',
-            sourceChatId: req.sourceChatId,
-            targetChatId: req.targetChatId,
-            requestId,
-          }),
-          () => `patch_stop: chat ${req.targetChatId}'s host did not answer in time`,
-        )
-        .then(() => undefined),
+      );
+    },
+    async stopViaServer(req: Target): Promise<void> {
+      assertServerReads('patch_stop');
+      await stops.call(
+        (requestId) => ({
+          type: 'patch.stop',
+          sourceChatId: req.sourceChatId,
+          targetChatId: req.targetChatId,
+          requestId,
+        }),
+        () => `patch_stop: chat ${req.targetChatId}'s host did not answer in time`,
+      );
+    },
   };
 }
 export type RemoteHost = ReturnType<typeof createRemoteHost>;

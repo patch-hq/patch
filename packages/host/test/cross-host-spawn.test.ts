@@ -1,11 +1,11 @@
-// A cross-host `patch_spawn` resolves on the TARGET host's own answer
-// (spec/03 § Cross-chat tools).
+// `patch_spawn` resolves on the named host's own answer, relayed by the server
+// (spec/03 § Cross-chat tools), whichever host that is.
 //
-// The defect: `/internal/spawn` returned `{host, folder, created:'remote'}` the
-// instant the `patch.spawn` frame left this host. A target that refused the
-// spawn — "has never read a model catalogue, so it has no last-used model" —
-// created nothing, and the calling agent was told it had succeeded. Every case
-// here asserts the tool call ends in the real outcome.
+// The defect this guards: the tool returned the instant the `patch.spawn` frame
+// left this host, so a host that refused the spawn — "has never read a model
+// catalogue, so it has no last-used model" — created nothing while the calling
+// agent was told it had succeeded. Every case here asserts the tool call ends in
+// the real outcome.
 
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync } from 'node:fs';
@@ -52,8 +52,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async (req) => {
+        spawnViaServer: async (req) => {
           calls.push(req);
           return { chatId: 'chat-on-b' };
         },
@@ -67,12 +66,7 @@ describe('/internal/spawn — cross-host', () => {
         payload: { folder, host: 'host-b', callerChatId: 'mgr', prompt: 'go' },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({
-        host: 'host-b',
-        folder,
-        created: 'remote',
-        chatId: 'chat-on-b',
-      });
+      expect(res.json()).toEqual({ host: 'host-b', chatId: 'chat-on-b' });
       expect(calls[0]).toMatchObject({
         host: 'host-b',
         sourceChatId: 'mgr',
@@ -84,7 +78,7 @@ describe('/internal/spawn — cross-host', () => {
     }
   });
 
-  it('passes the named model through, and accepts an answer that names no chat', async () => {
+  it('passes the named model through', async () => {
     const { daemon, jobs, folder } = setup();
     const calls: Array<{ model?: string }> = [];
     const app = await buildControl(
@@ -92,10 +86,9 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async (req) => {
+        spawnViaServer: async (req) => {
           calls.push(req);
-          return {};
+          return { chatId: 'c' };
         },
       }),
     );
@@ -108,8 +101,6 @@ describe('/internal/spawn — cross-host', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(calls[0]?.model).toBe('claude-opus-5');
-      // No invented chatId: the answer said none, so the caller is told none.
-      expect(res.json()).toEqual({ host: 'host-b', folder, created: 'remote' });
     } finally {
       await app.close();
     }
@@ -122,8 +113,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async () => {
+        spawnViaServer: async () => {
           throw new Error('the link exploded');
         },
       }),
@@ -149,8 +139,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async () => {
+        spawnViaServer: async () => {
           // eslint-disable-next-line @typescript-eslint/only-throw-error
           throw 'relay blew up with a string';
         },
@@ -170,31 +159,6 @@ describe('/internal/spawn — cross-host', () => {
     }
   });
 
-  it('refuses a cross-host spawn with no calling chat — nothing to answer to', async () => {
-    const { daemon, jobs, folder } = setup();
-    const app = await buildControl(
-      testControlDeps({
-        localKey: LOCAL_KEY,
-        daemon,
-        jobs,
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async () => ({ chatId: 'nope' }),
-      }),
-    );
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b' },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(res.json().error).toBe('invalid_input');
-    } finally {
-      await app.close();
-    }
-  });
-
   it('fails the tool call when the target REFUSED, naming the host and the reason', async () => {
     const { daemon, jobs, folder } = setup();
     const app = await buildControl(
@@ -202,8 +166,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async () => {
+        spawnViaServer: async () => {
           throw new RemoteSpawnError(
             'no_model_catalogue',
             'patch_spawn: host host-logged-out refused: host host-logged-out has never read a model catalogue',
@@ -234,8 +197,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async () => {
+        spawnViaServer: async () => {
           throw new RemoteSpawnError(
             'folder_not_found',
             'patch_spawn: host host-b refused: no such folder',
@@ -264,8 +226,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async () => {
+        spawnViaServer: async () => {
           throw new RemoteSpawnError(
             'sdk_error',
             'patch_spawn: host host-b did not answer within 30s; the chat may or may not have been created there',
@@ -288,18 +249,15 @@ describe('/internal/spawn — cross-host', () => {
     }
   });
 
-  it('still refuses an offline host inside the turn, without going near the wire', async () => {
+  it('an offline host is refused inside the turn, as the server says', async () => {
     const { daemon, jobs, folder } = setup();
-    let relayed = false;
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        isHostOnline: () => false,
-        spawnOnRemoteHost: async () => {
-          relayed = true;
-          return {};
+        spawnViaServer: async () => {
+          throw new RemoteSpawnError('host_not_registered', 'patch_spawn: host host-b is offline');
         },
       }),
     );
@@ -311,28 +269,19 @@ describe('/internal/spawn — cross-host', () => {
         payload: { folder, host: 'host-b', callerChatId: 'mgr' },
       });
       expect(res.statusCode).toBe(409);
-      expect(res.json().error).toBe('host_offline');
-      expect(relayed).toBe(false);
+      expect(res.json().error).toBe('host_not_registered');
     } finally {
       await app.close();
     }
   });
 
-  it("short-circuits a spawn naming the CALLER's own host, in-process", async () => {
+  it("a spawn naming no host goes through the server to the caller's own host, goal and all", async () => {
     const { daemon, jobs, folder } = setup();
-    let relayed = false;
-    const upstream: WireEvent[] = [];
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
         daemon,
         jobs,
-        emitWire: (e) => upstream.push(e),
-        isHostOnline: () => true,
-        spawnOnRemoteHost: async () => {
-          relayed = true;
-          return {};
-        },
       }),
     );
     try {
@@ -340,17 +289,23 @@ describe('/internal/spawn — cross-host', () => {
         method: 'POST',
         url: '/internal/spawn',
         headers: AUTH,
-        payload: { folder, host: 'host-a', callerChatId: 'mgr' },
+        payload: {
+          folder,
+          callerChatId: 'mgr',
+          name: 'Side job',
+          goal: 'tests pass',
+          hidden: true,
+        },
       });
       expect(res.statusCode).toBe(200);
-      expect(typeof res.json().chatId).toBe('string');
-      expect(res.json().host).toBe('host-a');
-      expect(relayed).toBe(false);
-      // The audit frame for a local spawn answers to nobody, so it carries no
-      // requestId — nothing is waiting on a response for it.
-      const ev = upstream.find((e) => e.type === 'patch.spawn');
-      expect(ev).toMatchObject({ type: 'patch.spawn', hostId: 'host-a' });
-      expect(ev && 'requestId' in ev).toBe(false);
+      const { chatId, host } = res.json();
+      expect(host).toBe('host-a');
+      expect(daemon.chatState.get(chatId)).toMatchObject({
+        name: 'Side job',
+        goalSet: { goals: [{ text: 'tests pass' }] },
+        hidden: true,
+        spawnedByChatId: 'mgr',
+      });
     } finally {
       await app.close();
     }

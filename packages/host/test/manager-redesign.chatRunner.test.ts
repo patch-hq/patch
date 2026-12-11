@@ -10,7 +10,9 @@ import { SPECIAL_THREAD_IDS, type ChatStateEvent, type WireEvent } from '@patch/
 import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { carriedMessages, finishedLine } from '../src/chat/specialThread.js';
+import type { RemoteHost } from '../src/link/remoteHost.js';
 import { createMetaStore } from '../src/meta.js';
+import { readTrack } from '../src/readTrack.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
@@ -39,6 +41,28 @@ function setup(over: Partial<HostOptions> = {}) {
     ...over,
   } satisfies HostOptions);
   return { daemon, sdk, events, folder, metaStore };
+}
+
+/** `patch_peek` for a chat on this host, as the server builds it from its record. */
+function recordPeek(t: ReturnType<typeof setup>): RemoteHost['peekFromServer'] {
+  return async ({ targetChatId }) => {
+    const meta = t.metaStore.read(targetChatId);
+    if (!meta) throw new Error(`no such chat: ${targetChatId}`);
+    const branchId = meta.activeBranchId ?? t.daemon.chatEvents.branchIdFor(targetChatId);
+    const lastMessages = readTrack(t.daemon.chatLog, targetChatId, meta, branchId, -1).flatMap(
+      ({ event }) =>
+        event.type === 'chat.message' && (event.role === 'user' || event.role === 'assistant')
+          ? [{ role: event.role, content: event.content }]
+          : [],
+    );
+    const lastMessage = [...lastMessages].reverse().find((m) => m.role === 'assistant')?.content;
+    return {
+      chat_state: { lastMessages: lastMessages.slice(-4), lastMessage },
+      events: [],
+      truncated: false,
+      pending: [],
+    };
+  };
 }
 
 let n = 0;
@@ -298,11 +322,14 @@ describe('finished chats', () => {
     await turn(t, c1, 'c1-native', 'Should I use the paid timetable API?');
     t.events.length = 0;
     t.sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'mgr' }]);
-    const result = await t.daemon.specialThread.deliverFinished({
-      runId: 'r1',
-      chats: [{ chatId: c1, hostId: 'd1', folder: t.folder, name: 'Bus tracker' }],
-      windowMinutes: 30,
-    });
+    const result = await t.daemon.specialThread.deliverFinished(
+      {
+        runId: 'r1',
+        chats: [{ chatId: c1, hostId: 'd1', folder: t.folder, name: 'Bus tracker' }],
+        windowMinutes: 30,
+      },
+      recordPeek(t),
+    );
     await tick();
     expect(result).toEqual({ type: 'manager.finished_result', runId: 'r1', delivered: 1 });
     const prompt = t.sdk.lastOptions()!.prompt;
@@ -339,42 +366,54 @@ describe('finished chats', () => {
     await tick(200);
     expect(t.daemon.readHistory({ chatId: c1, fromSeq: 600 }).events.length).toBeGreaterThan(0);
     t.sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'mgr' }]);
-    await t.daemon.specialThread.deliverFinished({
-      runId: 'long',
-      chats: [{ chatId: c1, hostId: 'd1', folder: t.folder, name: 'Long' }],
-    });
+    await t.daemon.specialThread.deliverFinished(
+      {
+        runId: 'long',
+        chats: [{ chatId: c1, hostId: 'd1', folder: t.folder, name: 'Long' }],
+      },
+      recordPeek(t),
+    );
     await tick();
     const prompt = t.sdk.lastOptions()!.prompt;
     expect(prompt).toContain('The very latest reply.');
     expect(prompt).not.toContain('older reply 698');
   });
 
-  it('names the host and an unnamed chat’s folder; another host’s chat is read through the peek relay', async () => {
+  it('names the host and an unnamed chat’s folder; every chat is read through the server', async () => {
     n = 0;
-    const t = setup({
-      peekRemoteChat: async ({ targetChatId }) => {
-        if (targetChatId === 'far') {
-          return {
-            chat_state: {
-              lastMessages: [{ role: 'assistant', content: 'Done on the other host.' }],
-              lastMessage: 'Done on the other host.',
-            },
-            events: [],
-            truncated: true,
-          };
-        }
-        throw new Error('host offline');
-      },
-    });
+    const t = setup();
+    const peek: RemoteHost['peekFromServer'] = async ({ targetChatId }) => {
+      if (targetChatId === 'far') {
+        return {
+          chat_state: {
+            lastMessages: [{ role: 'assistant', content: 'Done on the other host.' }],
+            lastMessage: 'Done on the other host.',
+          },
+          events: [],
+          truncated: true,
+          pending: [],
+        };
+      }
+      throw new Error('host offline');
+    };
     await t.daemon.spawner.spawn({ folder: t.folder });
     t.sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'mgr' }]);
-    await t.daemon.specialThread.deliverFinished({
-      runId: 'r2',
-      chats: [
-        { chatId: 'far', hostId: 'd2', hostName: 'Studio Mac', folder: '/w/bus-tracker', name: '' },
-        { chatId: 'gone', hostId: 'd3', folder: '/g', name: 'Gone' },
-      ],
-    });
+    await t.daemon.specialThread.deliverFinished(
+      {
+        runId: 'r2',
+        chats: [
+          {
+            chatId: 'far',
+            hostId: 'd2',
+            hostName: 'Studio Mac',
+            folder: '/w/bus-tracker',
+            name: '',
+          },
+          { chatId: 'gone', hostId: 'd3', folder: '/g', name: 'Gone' },
+        ],
+      },
+      peek,
+    );
     await tick();
     const prompt = t.sdk.lastOptions()!.prompt;
     expect(prompt).toMatch(/^\[Note: Finished · bus-tracker\]\n/);
@@ -393,10 +432,13 @@ describe('finished chats', () => {
       throw new Error('queue full');
     };
     t.events.length = 0;
-    const result = await t.daemon.specialThread.deliverFinished({
-      runId: 'r9',
-      chats: [{ chatId: 'x', hostId: 'd2', folder: '/x', name: 'X' }],
-    });
+    const result = await t.daemon.specialThread.deliverFinished(
+      {
+        runId: 'r9',
+        chats: [{ chatId: 'x', hostId: 'd2', folder: '/x', name: 'X' }],
+      },
+      recordPeek(t),
+    );
     expect(result).toEqual({
       type: 'manager.finished_result',
       runId: 'r9',
@@ -413,10 +455,13 @@ describe('finished chats', () => {
     const manager = await t.daemon.spawner.spawn({ folder: t.folder });
     await t.daemon.lifecycle.setDisabled(manager, true);
     const calls = t.sdk.calls?.length;
-    const result = await t.daemon.specialThread.deliverFinished({
-      runId: 'r3',
-      chats: [{ chatId: 'x', hostId: 'd1', folder: '/x', name: 'X' }],
-    });
+    const result = await t.daemon.specialThread.deliverFinished(
+      {
+        runId: 'r3',
+        chats: [{ chatId: 'x', hostId: 'd1', folder: '/x', name: 'X' }],
+      },
+      recordPeek(t),
+    );
     expect(result).toMatchObject({ delivered: 0, error: 'the Manager is disabled' });
     expect(t.sdk.calls?.length).toBe(calls);
   });
