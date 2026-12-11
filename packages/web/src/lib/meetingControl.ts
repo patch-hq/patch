@@ -15,6 +15,7 @@ import {
   type ErrorTitle,
 } from '@patch/wire';
 import type { MeetingEngine } from '@patch/wire/audio';
+import { directCallVadSettings } from '@patch/wire/silero-vad';
 import { getActiveWs } from '../api/ws.js';
 import { addMeetingNote, editMeetingNote } from './meetingNotes.js';
 import { getDesktopBridge, type PatchDesktopBridge } from './desktopBridge.js';
@@ -37,7 +38,7 @@ let capture: MeetingCapture | null = null;
 // The host refused the start for want of speech: capture was opened ahead of the
 // request, so close it. The prompt starts the meeting again once a route works.
 useSpeechSetupStore.subscribe((s, prev) => {
-  if (s.request !== null && prev.request === null) stopCapture();
+  if (s.request !== null && prev.request === null) void stopCapture();
 });
 
 const SETTINGS_KEY = 'patch.meeting.liveness';
@@ -182,7 +183,7 @@ function systemFeed(bridge: PatchDesktopBridge): PcmFeed {
         onPcm(new Int16Array(copy.buffer, copy.byteOffset, copy.byteLength / 2));
       });
       const offFailed = bridge.onSystemAudioFailed?.(({ message }) => {
-        stopCapture();
+        void stopCapture();
         useUiStore
           .getState()
           .pushError(errorCopy.title('meetingAudioStopped'), { detail: message });
@@ -209,6 +210,14 @@ function rawTap(): Pick<MeetingCaptureDeps, 'onRaw'> {
     onRaw: (lane, pcm) =>
       bridge.recordMeetingChunk!(lane, new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)),
   };
+}
+
+/** Silero VAD's settings: the ones a direct call and dictation use (Settings → Voice calls → Speech detection). */
+function meetingSpeech(): { threshold: number; minSpeechMs: number } {
+  const { threshold, minSpeechMs } = directCallVadSettings(
+    usePreferencesStore.getState().preferences,
+  );
+  return { threshold, minSpeechMs };
 }
 
 async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Promise<void> {
@@ -243,6 +252,11 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
       },
       {
         clipSeconds: speedSettings(getMeetingSpeed()).clipSeconds,
+        speech: meetingSpeech(),
+        onVadError: (err) => {
+          void stopCapture();
+          report(errorCopy.title('meetingAudioStopped'), err);
+        },
         // A long silence from the far end: the call is over.
         onSilence: () => endMeeting(chatId),
         onMicError: (err) =>
@@ -271,7 +285,7 @@ export async function startMeeting(chatId: string, opts: { names?: boolean } = {
       settings: speedSettings(getMeetingSpeed()),
     });
   } catch (err) {
-    stopCapture();
+    void stopCapture();
     report(errorCopy.title('meetingNotStarted'), err);
   }
 }
@@ -306,15 +320,16 @@ export async function resumeEndedMeeting(chatId: string): Promise<void> {
     await beginCapture(chatId);
     ws().send({ type: 'meeting.control_request', chatId, action: 'resume' });
   } catch (err) {
-    stopCapture();
+    void stopCapture();
     report(errorCopy.title('meetingNotResumed'), err);
   }
 }
 
 /** Flushes the last audio first, so it reaches the host ahead of `end`. */
 export function endMeeting(chatId: string): void {
-  stopCapture();
-  ws().send({ type: 'meeting.control_request', chatId, action: 'end' });
+  void stopCapture().then(() =>
+    ws().send({ type: 'meeting.control_request', chatId, action: 'end' }),
+  );
 }
 
 /** Removes an ended meeting from the chat; the host answers with `meeting.state` null. */
@@ -416,8 +431,9 @@ export function requestMeeting(chatId: string): void {
   getActiveWs()?.send({ type: 'meeting.get_request', chatId });
 }
 
-function stopCapture(): void {
-  capture?.stop();
+/** Resolves once the last clips have been delivered. */
+function stopCapture(): Promise<void> {
+  const stopped = capture?.stop() ?? Promise.resolve();
   void getDesktopBridge()
     ?.endMeetingRecording?.()
     .then((dir) => {
@@ -428,6 +444,7 @@ function stopCapture(): void {
   stopSpeakerWatch = null;
   capture = null;
   useMeetingStore.getState().setCapturing(null);
+  return stopped;
 }
 
 /** Test seam. */

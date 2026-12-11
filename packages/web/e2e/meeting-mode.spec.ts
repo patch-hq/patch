@@ -1,13 +1,45 @@
 import { test, expect, type Page } from '@playwright/test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fakeSilero } from './support/fakeSilero.js';
 
 // Meeting mode (components/MeetingPanel.tsx, design/meeting-feed). The harness has no host, so the
 // spec plays the host's side: it reads what the surface sends from
 // `window.__wsSent` and answers by applying `meeting.state` to the store.
 
-// Chromium's fake microphone, auto-granted, so capture runs for real.
+// Chromium's fake microphone, auto-granted, so capture runs for real. It plays a
+// steady tone (its own default is a short beep once a second, which is not
+// speech long enough to count), and the Silero model is replaced by a stub.
+const TONE = join(mkdtempSync(join(tmpdir(), 'patch-meeting-')), 'tone.wav');
+{
+  const n = 16000 * 10;
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + n * 2, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(16000, 24);
+  buf.writeUInt32LE(32000, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++)
+    buf.writeInt16LE(Math.round(9000 * Math.sin((2 * Math.PI * 440 * i) / 16000)), 44 + i * 2);
+  writeFileSync(TONE, buf);
+}
 test.use({
   permissions: ['microphone'],
-  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
+  launchOptions: {
+    args: [
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      `--use-file-for-fake-audio-capture=${TONE}`,
+    ],
+  },
 });
 
 const URL_LIVE = '/app/dev-harness.html?chat=chat_tools&meeting=live';
@@ -855,6 +887,7 @@ test.describe('meeting mode — after', () => {
   });
 
   test('Resume starts listening again and asks the host to resume', async ({ page }) => {
+    await fakeSilero(page);
     await page.goto(URL_ENDED);
     await page.getByTestId('meeting-resume').click();
     await expect
@@ -867,6 +900,10 @@ test.describe('meeting mode — after', () => {
 });
 
 test.describe('meeting mode — start', () => {
+  test.beforeEach(async ({ page }) => {
+    await fakeSilero(page);
+  });
+
   test('the Meeting button sits beside Call', async ({ page }) => {
     await page.goto('/app/dev-harness.html?chat=chat_tools');
     const call = await page.getByTestId('call-btn').boundingBox();
@@ -890,6 +927,10 @@ test.describe('meeting mode — start', () => {
 });
 
 test.describe('meeting mode — capture with a real (fake) microphone', () => {
+  test.beforeEach(async ({ page }) => {
+    await fakeSilero(page);
+  });
+
   test('start asks the host to start; audio goes up as WAV clips; End flushes them before it ends', async ({
     page,
   }) => {
@@ -923,6 +964,10 @@ test.describe('meeting mode — capture with a real (fake) microphone', () => {
     // Ending flushes the partial clip ahead of the end request.
     await page.waitForTimeout(3000);
     await page.getByTestId('meeting-end').click();
+    // The last clip is judged by Silero VAD, then goes up ahead of the end request.
+    await expect
+      .poll(async () => (await sent(page, 'meeting.control_request')).length)
+      .toBeGreaterThanOrEqual(2);
     const events = (
       await page.evaluate(
         () =>

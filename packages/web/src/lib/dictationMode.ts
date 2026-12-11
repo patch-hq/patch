@@ -82,6 +82,11 @@ export function startDictationMode(
         (v) => v.reset(),
         () => undefined,
       ),
+    close: () =>
+      void vadLoad.then(
+        (v) => v.close?.(),
+        () => undefined,
+      ),
   };
   const segmenter = createDictationSegmenter({
     vad,
@@ -186,13 +191,19 @@ export function startDictationMode(
       if (stopped) return;
       // The windows still waiting on the model are judged before the rest is sent.
       closeMic();
-      void segmenter.flush().then((rest) => {
-        if (rest && !cancelled) enqueue(rest);
-      });
+      void segmenter
+        .flush()
+        .then((rest) => {
+          if (rest && !cancelled) enqueue(rest);
+        })
+        .finally(() => vad.close?.());
     },
     cancel(): void {
       cancelled = true;
-      if (!stopped) closeMic();
+      if (!stopped) {
+        closeMic();
+        void segmenter.flush().finally(() => vad.close?.());
+      }
     },
   };
 }
