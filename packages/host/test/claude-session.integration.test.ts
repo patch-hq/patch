@@ -1,7 +1,15 @@
 // A chat's agent process under a real runner, driven through the real Agent SDK,
 // with a scripted fake `claude` on the far side (fixtures/fake-claude-session.mjs).
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  statSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -154,6 +162,11 @@ describe('a chat session over a real runner', () => {
     await until(() => seen.settles === 1, 'one settle');
     expect(runnerPid()).toBe(pid);
     expect(session.state).toBe('idle');
+    const dir = join(config.turnsDir, 'chat1');
+    const consumed = JSON.parse(readFileSync(join(dir, 'consumed.json'), 'utf8')) as {
+      settledOffset: number;
+    };
+    expect(consumed.settledOffset).toBe(statSync(join(dir, 'out.jsonl')).size);
     await session.close('shutdown');
     expect(session.state).toBe('closed');
   }, 30000);

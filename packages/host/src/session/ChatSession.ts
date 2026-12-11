@@ -246,6 +246,7 @@ export class ChatSession {
   private settle(from: StartedProcess): void {
     this.setState('idle');
     this.deps.observer.settle();
+    from.provider.markSettled();
     const reason = this.closeReasonAtSettle(from);
     if (reason !== undefined) void this.close(reason);
     else this.armIdleTimer();

@@ -36,6 +36,10 @@ class FakeProvider implements ProviderSession {
     return Promise.resolve();
   }
   stopped = false;
+  settledTimes = 0;
+  markSettled(): void {
+    this.settledTimes++;
+  }
   settings(): Promise<void> {
     return Promise.resolve();
   }
@@ -221,6 +225,7 @@ describe('ChatSession', () => {
     p.emit({ type: 'completed', uuid: uuidOf('b') });
     p.emit({ type: 'idle' });
     expect(calls.settle).toBe(1);
+    expect(p.settledTimes).toBe(1);
     expect(session.state).toBe('idle');
   });
 

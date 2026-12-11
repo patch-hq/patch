@@ -47,6 +47,8 @@ export interface ProviderSession {
   settings(live: LiveSettings): Promise<void>;
   /** Bytes of agent output kept on disk for this process. */
   outputBytes(): number;
+  /** The owner has handled everything said so far: a restart need not read it again. */
+  markSettled(): void;
   /** End the process; `exited` follows. */
   close(): void;
 }

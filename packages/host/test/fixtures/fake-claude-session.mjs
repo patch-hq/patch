@@ -16,7 +16,10 @@ const queue = [];
 let working = false;
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
-const text = (m) => (typeof m.message.content === 'string' ? m.message.content : m.message.content.find((b) => b.type === 'text')?.text ?? '');
+const text = (m) =>
+  typeof m.message.content === 'string'
+    ? m.message.content
+    : (m.message.content.find((b) => b.type === 'text')?.text ?? '');
 
 function next() {
   if (working) return;
@@ -24,42 +27,107 @@ function next() {
   const m = queue.shift();
   if (!m) return;
   working = true;
-  say({ type: 'system', subtype: 'session_state_changed', state: 'running', uuid: id(), session_id: 'sess' });
-  say({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'started', uuid: id(), session_id: 'sess' });
+  say({
+    type: 'system',
+    subtype: 'session_state_changed',
+    state: 'running',
+    uuid: id(),
+    session_id: 'sess',
+  });
+  say({
+    type: 'command_lifecycle',
+    command_uuid: m.uuid,
+    state: 'started',
+    uuid: id(),
+    session_id: 'sess',
+  });
   const word = text(m).split(' ')[0];
   const timer = setInterval(() => {
     if (!existsSync(`release-${word}`)) return;
     clearInterval(timer);
-    say({ type: 'assistant', session_id: 'sess', message: { role: 'assistant', content: [{ type: 'text', text: `done ${word}` }], stop_reason: 'end_turn' } });
-    say({ type: 'result', subtype: 'success', is_error: false, session_id: 'sess', result: `done ${word}`, total_cost_usd: 0, usage: {} });
-    say({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'completed', uuid: id(), session_id: 'sess' });
+    say({
+      type: 'assistant',
+      session_id: 'sess',
+      message: {
+        role: 'assistant',
+        content: [{ type: 'text', text: `done ${word}` }],
+        stop_reason: 'end_turn',
+      },
+    });
+    say({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      session_id: 'sess',
+      result: `done ${word}`,
+      total_cost_usd: 0,
+      usage: {},
+    });
+    say({
+      type: 'command_lifecycle',
+      command_uuid: m.uuid,
+      state: 'completed',
+      uuid: id(),
+      session_id: 'sess',
+    });
     working = false;
     // A protocol-2 runner closes claude's stdin at the result; a file here makes this one go the same way.
     if (existsSync('exit-after-result')) process.exit(0);
     if (queue.length > 0) next();
-    else say({ type: 'system', subtype: 'session_state_changed', state: 'idle', uuid: id(), session_id: 'sess' });
+    else
+      say({
+        type: 'system',
+        subtype: 'session_state_changed',
+        state: 'idle',
+        uuid: id(),
+        session_id: 'sess',
+      });
   }, 20);
 }
 const rank = (m) => (m.priority === 'now' ? 0 : m.priority === 'later' ? 2 : 1);
 
-createInterface({ input: process.stdin }).on('line', (line) => {
-  const m = JSON.parse(line);
-  if (m.type === 'control_request') {
-    const sub = m.request.subtype;
-    if (sub === 'cancel_async_message') {
-      const i = queue.findIndex((q) => q.uuid === m.request.message_uuid);
-      if (i >= 0) {
-        const [q] = queue.splice(i, 1);
-        say({ type: 'command_lifecycle', command_uuid: q.uuid, state: 'cancelled', uuid: id(), session_id: 'sess' });
+createInterface({ input: process.stdin })
+  .on('line', (line) => {
+    const m = JSON.parse(line);
+    if (m.type === 'control_request') {
+      const sub = m.request.subtype;
+      if (sub === 'cancel_async_message') {
+        const i = queue.findIndex((q) => q.uuid === m.request.message_uuid);
+        if (i >= 0) {
+          const [q] = queue.splice(i, 1);
+          say({
+            type: 'command_lifecycle',
+            command_uuid: q.uuid,
+            state: 'cancelled',
+            uuid: id(),
+            session_id: 'sess',
+          });
+        }
+        say({
+          type: 'control_response',
+          response: {
+            subtype: 'success',
+            request_id: m.request_id,
+            response: { cancelled: i >= 0 },
+          },
+        });
+      } else {
+        say({
+          type: 'control_response',
+          response: { subtype: 'success', request_id: m.request_id, response: {} },
+        });
       }
-      say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i >= 0 } } });
-    } else {
-      say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+    } else if (m.type === 'user') {
+      appendFileSync('received.jsonl', `${line}\n`);
+      say({
+        type: 'command_lifecycle',
+        command_uuid: m.uuid,
+        state: 'queued',
+        uuid: id(),
+        session_id: 'sess',
+      });
+      queue.push(m);
+      next();
     }
-  } else if (m.type === 'user') {
-    appendFileSync('received.jsonl', `${line}\n`);
-    say({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'queued', uuid: id(), session_id: 'sess' });
-    queue.push(m);
-    next();
-  }
-}).on('close', () => process.exit(0));
+  })
+  .on('close', () => process.exit(0));
