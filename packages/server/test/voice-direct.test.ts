@@ -407,6 +407,26 @@ describe('direct call routes', () => {
     }
   });
 
+  it('start passes the call’s record id on, so the host marks the call live', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/start',
+        headers: auth,
+        payload: { chatId: 'c1', callId: 'call-1' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.sent.find((e) => e.type === 'patch.voice.direct_call_start')).toEqual({
+        type: 'patch.voice.direct_call_start',
+        chatId: 'c1',
+        callId: 'call-1',
+      });
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('start refuses a chat that does not exist', async () => {
     const { built, hostLink, auth } = await makeApp();
     try {

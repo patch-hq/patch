@@ -666,6 +666,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_start',
         chatId: body.data.chatId,
+        ...(body.data.callId === undefined ? {} : { callId: body.data.callId }),
       });
       return reply.code(200).send({ ok: true });
     }),
