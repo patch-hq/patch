@@ -43,24 +43,16 @@ describe('what Settings shows beside a provider', () => {
   test('credits out and a key check that did not pass both reach the person', () => {
     const limited = {
       status: 'limited' as const,
-      features: ['Voice and speech'],
-      missing: ['Account details'],
       checkedAt: 'x',
     };
     expect(
       providerAttentionLines('elevenlabs', limited, [
         { voiceLimits: [{ provider: 'elevenlabs' }] },
       ]),
-    ).toEqual(['Out of credits', 'Key check: Works for Voice and speech; not Account details']);
+    ).toEqual(['Out of credits', 'Missing permissions. Make a new key with all permissions on.']);
   });
   test('a passing check and no limit say nothing', () => {
-    expect(
-      providerAttentionLines(
-        'openai',
-        { status: 'ok', features: ['OpenAI voice'], checkedAt: 'x' },
-        [],
-      ),
-    ).toEqual([]);
+    expect(providerAttentionLines('openai', { status: 'ok', checkedAt: 'x' }, [])).toEqual([]);
     expect(providerAttentionLines('openai', undefined, [])).toEqual([]);
   });
 });

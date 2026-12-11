@@ -20,7 +20,7 @@ import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => ({
   ApiError: class extends Error {},
-  api: { listSecrets: vi.fn() },
+  api: {},
 }));
 
 const ROW = 'provider-setting-claude-cleanupPeriodDays';
@@ -47,7 +47,6 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   resetHosts();
-  vi.mocked(api.listSecrets).mockResolvedValue({ secrets: [] });
   usePresenceStore.setState({ connection: 'connected' });
 });
 

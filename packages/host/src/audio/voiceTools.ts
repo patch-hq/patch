@@ -17,7 +17,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Logger } from 'pino';
 import type { McpServerConfig, McpServerTools, ToolGroup } from '@patch/wire';
-import { connectMcpClient, mcpConnectionKey, type SecretLookup } from '../mcpClient.js';
+import { connectMcpClient, mcpConnectionKey } from '../mcpClient.js';
 import { voiceMcpServers } from '../mcpServers.js';
 import type { VoiceToolSpec } from './voiceAgent.js';
 
@@ -54,7 +54,6 @@ export interface VoiceToolboxDeps {
   servers: () => McpServerConfig[];
   /** Patch's own tool groups turned off for the voice. */
   groupsOff: () => ToolGroup[];
-  secrets: SecretLookup;
   /** Told what each server offered whenever it is listed, for Settings. */
   onListed?: (tools: Record<string, McpServerTools>) => void;
   /** Connect to a server; real servers by default, a fake in tests. */
@@ -108,7 +107,7 @@ export class VoiceToolbox {
       const connect =
         this.deps.connect ??
         ((s: McpServerConfig, changed: () => void) =>
-          connectMcpClient(s, this.deps.secrets, {
+          connectMcpClient(s, {
             timeoutMs: CONNECT_TIMEOUT_MS,
             onToolsChanged: changed,
           }));

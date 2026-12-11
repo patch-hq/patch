@@ -3,7 +3,6 @@ import { type DurableTurnConfig } from './durableTurn.js';
 import type { SleepGuard } from './sleepGuard.js';
 import type { DarkWake } from './darkWake.js';
 import { SharedMcpPool } from './sharedMcp.js';
-import { type SecretLookup } from './mcpClient.js';
 import type { Logger } from 'pino';
 import { ChatErrorCode } from '@patch/wire';
 import type { WireEvent, RateLimitWindow, McpServerConfig } from '@patch/wire';
@@ -155,8 +154,6 @@ export interface HostOptions {
    * one, where chats get the plain stdio entries.
    */
   sharedMcp?: SharedMcpPool;
-  /** Reads the host's Secrets, for the token of an MCP server reached over HTTP. */
-  secrets?: SecretLookup;
   /**
    * What the engine asks about accounts, across providers: the credential each
    * turn runs under (the OAuth gate, spec/10-auth.md, run before every SDK

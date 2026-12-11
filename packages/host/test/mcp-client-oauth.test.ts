@@ -1,9 +1,15 @@
-// A remote MCP server with no token secret uses the OAuth sign-in the server
-// shared with this host; an expired one is an error, never an anonymous call.
+// A remote MCP server uses the account's token for its address, else the OAuth
+// sign-in the server shared with this host; an expired sign-in is an error, never
+// an anonymous call.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HttpMcpServerConfig } from '@patch/wire';
-import { mcpConnectionKey, mcpHttpHeaders, setMcpOAuthCredentials } from '../src/mcpClient.js';
+import {
+  mcpConnectionKey,
+  mcpHttpHeaders,
+  setMcpOAuthCredentials,
+  setMcpTokens,
+} from '../src/mcpClient.js';
 
 const spec: HttpMcpServerConfig = {
   name: 'granola',
@@ -19,27 +25,36 @@ const cred = {
 };
 
 describe('mcpHttpHeaders with a shared OAuth sign-in', () => {
-  afterEach(() => setMcpOAuthCredentials({}));
+  afterEach(() => {
+    setMcpOAuthCredentials({});
+    setMcpTokens({});
+  });
 
   it('sends no credentials for a server nobody signed in to', () => {
-    expect(mcpHttpHeaders(spec, () => undefined)).toEqual({});
+    expect(mcpHttpHeaders(spec)).toEqual({});
   });
 
   it('sends the shared access token as a bearer token', () => {
     setMcpOAuthCredentials({ [spec.url]: cred });
-    expect(mcpHttpHeaders(spec, () => undefined)).toEqual({ Authorization: 'Bearer at-1' });
+    expect(mcpHttpHeaders(spec)).toEqual({ Authorization: 'Bearer at-1' });
   });
 
   it('fails loudly when the sign-in has expired', () => {
     setMcpOAuthCredentials({ [spec.url]: { ...cred, expiresAt: Date.now() - 1000 } });
-    expect(() => mcpHttpHeaders(spec, () => undefined)).toThrow(/sign-in has expired/);
+    expect(() => mcpHttpHeaders(spec)).toThrow(/sign-in has expired/);
   });
 
-  it('prefers an explicit token secret', () => {
+  it("prefers the account's token for the address", () => {
     setMcpOAuthCredentials({ [spec.url]: cred });
-    expect(mcpHttpHeaders({ ...spec, tokenSecret: 'T' }, () => 'pasted')).toEqual({
-      Authorization: 'Bearer pasted',
-    });
+    setMcpTokens({ [spec.url]: 'pasted' });
+    expect(mcpHttpHeaders(spec)).toEqual({ Authorization: 'Bearer pasted' });
+  });
+
+  it('treats a changed token as a new connection', () => {
+    setMcpTokens({ [spec.url]: 'one' });
+    const before = mcpConnectionKey(spec);
+    setMcpTokens({ [spec.url]: 'two' });
+    expect(mcpConnectionKey(spec)).not.toBe(before);
   });
 
   it('treats a renewed token as a new connection', () => {

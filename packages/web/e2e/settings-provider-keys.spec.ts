@@ -3,8 +3,9 @@ import { NO_SECRETS, settingsUrl, stubSettingsApi } from './settingsHarness.js';
 
 // Real-browser e2e for Settings → Connected services (spec/02 § Provider keys,
 // spec/01 § Settings). The keys are the account's, held on the server: each row
-// says whether a key is set and its last four characters — never the value.
+// has one status line and never shows the value.
 // The REST writes are answered by the harness's fake server.
+const OK = { status: 'ok', checkedAt: '2026-12-01T00:00:00Z' };
 const FAKE_KEY = 'fake-deepgram-key-for-e2e-0000-LAST';
 
 const DEEPGRAM_ON_DICTATION = {
@@ -38,7 +39,7 @@ test.describe('Settings — Providers', () => {
           srv.secrets = {
             ...srv.secrets,
             providerKeys: srv.secrets.providerKeys.map((k) =>
-              k.id === 'deepgram' ? { id: 'deepgram', set: true, last4: 'LAST' } : k,
+              k.id === 'deepgram' ? { id: 'deepgram', set: true, check: OK } : k,
             ),
           };
         }
@@ -57,7 +58,7 @@ test.describe('Settings — Providers', () => {
     expect(server.writes).toEqual([
       { method: 'PUT', path: '/api/providers/keys/deepgram', body: { value: FAKE_KEY } },
     ]);
-    await expect(page.getByTestId('provider-key-deepgram-status')).toHaveText('Set · ends LAST');
+    await expect(page.getByTestId('provider-key-deepgram-status')).toHaveText('Working');
 
     // Dictation follows the account's keys: Deepgram is now held.
     await page.getByTestId('settings-nav-dictation').click();
@@ -70,12 +71,12 @@ test.describe('Settings — Providers', () => {
     const server = await stubSettingsApi(page, {
       secrets: {
         providerKeys: NO_SECRETS.providerKeys.map((k) =>
-          k.id === 'gemini' ? { id: 'gemini', set: true, last4: 'LAST' } : k,
+          k.id === 'gemini' ? { id: 'gemini', set: true, check: OK } : k,
         ),
       },
     });
     await page.goto(settingsUrl('services'));
-    await expect(page.getByTestId('provider-key-gemini-status')).toHaveText('Set · ends LAST');
+    await expect(page.getByTestId('provider-key-gemini-status')).toHaveText('Working');
     await page.getByTestId('provider-key-gemini-revoke').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Delete the Gemini key');
@@ -103,5 +104,34 @@ test.describe('Settings — Providers', () => {
     await page.getByTestId('provider-key-openai-input').fill('short');
     await page.getByTestId('provider-key-openai-save').click();
     await expect(page.getByText('A key must be at least 16 characters')).toBeVisible();
+  });
+
+  test('an Anthropic key that needs a workspace takes its ID', async ({ page }) => {
+    const server = await stubSettingsApi(page, {
+      secrets: {
+        providerKeys: [
+          ...NO_SECRETS.providerKeys,
+          {
+            id: 'anthropic',
+            set: true,
+            check: { status: 'rejected', needsWorkspace: true, checkedAt: OK.checkedAt },
+          },
+        ],
+      },
+    });
+    await page.goto(settingsUrl('services'));
+    await expect(page.getByTestId('provider-key-anthropic-status')).toHaveText(
+      'This key needs a workspace. Add its ID.',
+    );
+    await page.getByTestId('provider-key-anthropic-workspace-edit').click();
+    await expect(page.getByTestId('provider-key-anthropic-workspace-input')).toHaveAttribute(
+      'placeholder',
+      'wrkspc_…',
+    );
+    await page.getByTestId('provider-key-anthropic-workspace-input').fill('wrkspc_01ab');
+    await page.getByTestId('provider-key-anthropic-workspace-save').click();
+    await expect
+      .poll(() => server.writes.map((w) => `${w.method} ${w.path}`))
+      .toEqual(['PUT /api/providers/keys/anthropic/workspace']);
   });
 });

@@ -28,6 +28,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
 import { hostLabel, sortHosts } from './hostScope.js';
+import { McpToken } from './McpToken.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';
 
 /**
@@ -228,6 +229,7 @@ function ServerList({
   const preferences = usePreferencesStore((s) => s.preferences);
   const hosts = usePresenceStore((s) => s.hosts);
   const servers = preferences.harnessMcpServers;
+  const tokened = usePreferencesStore((s) => s.shared?.secrets.mcpTokens) ?? [];
   const groupsOff = preferences.voiceToolGroupsOff;
   const agentGroupsOff = preferences.agentToolGroupsOff;
   const { read } = mcpToolsAcrossHosts(labelled(Object.values(hosts)));
@@ -327,7 +329,7 @@ function ServerList({
               testid={`mcp-server-${s.name}`}
               onClick={() => setEditing(s.name)}
             >
-              {'url' in s && s.tokenSecret === undefined ? <McpSignIn url={s.url} /> : null}
+              {'url' in s && !tokened.includes(s.url) ? <McpSignIn url={s.url} /> : null}
               <Switches
                 voice={s.voice}
                 agent={s.enabled}
@@ -497,9 +499,6 @@ function ServerEditor({
   );
   const [envText, setEnvText] = useState('env' in initial ? envToLines(initial.env) : '');
   const [url, setUrl] = useState('url' in initial ? initial.url : '');
-  const [tokenSecret, setTokenSecret] = useState(
-    'url' in initial ? (initial.tokenSecret ?? '') : '',
-  );
   const [voiceOff, setVoiceOff] = useState(initial.voiceOff);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -515,7 +514,6 @@ function ServerEditor({
       next = {
         ...base,
         url: url.trim(),
-        ...(tokenSecret.trim() !== '' ? { tokenSecret: tokenSecret.trim() } : {}),
       };
     } else {
       const env = parseEnvLines(envText);
@@ -572,16 +570,7 @@ function ServerEditor({
               onChange={(e) => setUrl(e.target.value)}
             />
           </label>
-          <label className="set-field">
-            <span className="set-row-title">Token secret</span>
-            <input
-              className="mono"
-              value={tokenSecret}
-              data-testid="mcp-editor-token-secret"
-              placeholder="HOME_ASSISTANT_TOKEN"
-              onChange={(e) => setTokenSecret(e.target.value)}
-            />
-          </label>
+          <McpToken url={url.trim()} />
         </>
       ) : (
         <>

@@ -15,7 +15,7 @@ describe('McpApps with a real server', () => {
       logger,
       serversFor: () => [spec],
       folderOf: () => '/f',
-      connect: mcpAppConnector(logger, () => undefined),
+      connect: mcpAppConnector(logger),
     });
     const ask = async (op: 'resource' | 'call', tool: string, args?: Record<string, unknown>) => {
       const out: WireEvent[] = [];

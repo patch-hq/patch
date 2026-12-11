@@ -9,7 +9,7 @@ import { type ProviderAdapters } from './providerAdapters.js';
 import { AcpRegistry } from './acpRegistry.js';
 import { AcpAccounts } from './acpAccounts.js';
 import { CodexAccounts } from './codexAccounts.js';
-import { setMcpOAuthCredentials } from './mcpClient.js';
+import { setMcpOAuthCredentials, setMcpTokens } from './mcpClient.js';
 import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -40,6 +40,7 @@ import { overlayClaudeSettings } from './claudeSettingsOverlay.js';
 export interface SnapshotHostDeps {
   hostId: string;
   logger: Logger;
+  patchHome: string;
   /** `~/.claude`, where Claude Code's settings.json lives. */
   claudeHome: string;
   settings: HostSettings;
@@ -181,6 +182,8 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     const errors: string[] = [];
     handOffToAccount({
       hostId: d.hostId,
+      patchHome: d.patchHome,
+      logger,
       claudeHome: d.claudeHome,
       store: hostStateStore,
       send: d.send,
@@ -207,6 +210,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     });
     await part('MCP sign-ins', () => {
       setMcpOAuthCredentials(snapshot.secrets.mcpOAuth ?? {});
+      setMcpTokens(snapshot.secrets.mcpTokens ?? {});
     });
     await part('ACP accounts', () => {
       if (acpAccounts.apply(snapshot.secrets.acp ?? [])) d.onAcpChange();

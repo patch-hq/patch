@@ -20,7 +20,7 @@ describe('empty-state copy', () => {
   });
 
   it('provides copy for every canonical empty surface', () => {
-    for (const key of ['chat', 'chats', 'jobs', 'devices', 'secrets', 'chatSearch']) {
+    for (const key of ['chat', 'chats', 'jobs', 'devices', 'chatSearch']) {
       expect(EMPTY_STATES[key as keyof typeof EMPTY_STATES]).toBeDefined();
     }
   });

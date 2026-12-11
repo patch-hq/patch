@@ -25,7 +25,6 @@ import { ModelCatalog } from './modelCatalog.js';
 import { HostStateStore } from './hostState.js';
 import { createAiJobs } from './aiJobs.js';
 import { appBrowserLink } from './appBrowser.js';
-import { type SecretsStore } from './secrets.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import type { LinkPort } from './linkPort.js';
 import { MANAGER_CHAT_ID } from './audio/chatLookup.js';
@@ -50,7 +49,6 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   darkWake: DaemonOptions['darkWake'];
   userEnv: DaemonOptions['userEnv'];
   routedBackend: SdkBackend;
-  secretsStore: SecretsStore;
   codexSessions: SessionProbe;
   modelCatalog: ModelCatalog;
   codexAccounts: CodexAccounts;
@@ -69,7 +67,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
 
 export function createDaemon(d: DaemonHostDeps): Daemon {
   const { hostId, config, logger, localKey, settings, hostState, metaStore, accountService } = d;
-  const { routedBackend, secretsStore, codexSessions, modelCatalog, codexAccounts } = d;
+  const { routedBackend, codexSessions, modelCatalog, codexAccounts } = d;
   const { modelEndpoints, acpRegistry, claudeAccounts, aiJobs } = d;
   const mcpBin = resolveMcpServer(logger);
   const durableTurns = resolveDurableTurns(config);
@@ -109,7 +107,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       }
       return discoverClaudeMcpServers(folder);
     },
-    secrets: (key) => secretsStore.get(key),
     sessionProbe: (() => {
       const probes: Record<ProviderId, SessionProbe> = {
         claude: createClaudeSessionProbe({ claudeProjectsRoot: config.claudeProjectsRoot }),

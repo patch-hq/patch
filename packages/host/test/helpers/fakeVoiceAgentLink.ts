@@ -17,7 +17,6 @@ export function emptyToolbox(): VoiceToolbox {
     logger: pino({ level: 'silent' }),
     servers: () => [],
     groupsOff: () => [],
-    secrets: () => undefined,
   });
 }
 

@@ -42,7 +42,6 @@ function setup(initial: McpServerConfig[], groupsOff: ToolGroup[] = []) {
     logger,
     servers: () => state.servers,
     groupsOff: () => state.groupsOff,
-    secrets: () => undefined,
     connect: async (_spec, changed) => {
       const [a, b] = InMemoryTransport.createLinkedPair();
       await state.server.connect(b);
@@ -97,7 +96,6 @@ describe('VoiceToolbox', () => {
       logger,
       servers: () => [config()],
       groupsOff: () => [],
-      secrets: () => undefined,
       connect: async () => {
         throw new Error('connection refused');
       },
@@ -115,7 +113,6 @@ describe('VoiceToolbox', () => {
       logger,
       servers: () => state.servers,
       groupsOff: () => [],
-      secrets: () => undefined,
       startWaitMs: 20,
       connect: async () => {
         await answered;

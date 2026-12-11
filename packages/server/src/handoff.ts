@@ -6,7 +6,7 @@ import type { McpServerConfig } from '@patch/wire';
 
 /** What starts a server, so two entries that start the same thing are one. */
 const recipe = (s: McpServerConfig): string =>
-  JSON.stringify('url' in s ? [s.url, s.tokenSecret] : [s.command, s.args, s.env]);
+  JSON.stringify('url' in s ? s.url : [s.command, s.args, s.env]);
 
 const nameFor = (name: string, hostLabel: string, taken: (n: string) => boolean): string => {
   const suffix = hostLabel.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');

@@ -1239,6 +1239,11 @@ export const api = {
     ),
   mcpOAuthSignOut: (url: string) =>
     request<SharedState>(`/api/mcp-oauth?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
+  /** Save the bearer token of a remote MCP server; write-only, shared by every host. */
+  setMcpToken: (url: string, value: string) =>
+    request<SharedState>('/api/mcp-token', { method: 'PUT', body: { url, value } }),
+  clearMcpToken: (url: string) =>
+    request<SharedState>(`/api/mcp-token?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
   memories: (query: { scope?: string; type?: string; q?: string; offset?: number }) => {
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(query))
@@ -1304,18 +1309,6 @@ export const api = {
     request<{ ok: true; hosts: AuthOkHost[] }>(`/api/hosts/${encodeURIComponent(hostId)}`, {
       method: 'DELETE',
     }),
-  // The account's secrets (spec/15 § Settings tab — Secrets). The host owns
-  // the store and injects the values into chats; the server serves its
-  // published mirror and round-trips writes to the host (PUT upserts one,
-  // DELETE removes one; 504 `daemon_timeout` when the host does not answer).
-  listSecrets: () => request<{ secrets: Array<{ key: string; value: string }> }>('/api/secrets'),
-  setSecret: (key: string, value: string) =>
-    request<{ ok: true }>(`/api/secrets/${encodeURIComponent(key)}`, {
-      method: 'PUT',
-      body: { value },
-    }),
-  deleteSecret: (key: string) =>
-    request<{ ok: true }>(`/api/secrets/${encodeURIComponent(key)}`, { method: 'DELETE' }),
   // PUT /api/auth/folders — replace the account's configured launch-folder list.
   setProjectFolders: (folders: string[]) =>
     request<{ folders: string[] }>('/api/auth/folders', {

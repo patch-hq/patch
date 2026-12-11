@@ -90,7 +90,6 @@ describe('applyMcpDraft', () => {
       envText: 'DEBUG=1',
       transport: 'command',
       url: '',
-      tokenSecret: '',
       voiceOff: [],
     });
     expect(r).toEqual({
@@ -117,7 +116,6 @@ describe('applyMcpDraft', () => {
       envText: '',
       transport: 'command',
       url: '',
-      tokenSecret: '',
       voiceOff: [],
     });
     expect(r.ok && r.list).toEqual([
@@ -140,7 +138,6 @@ describe('applyMcpDraft', () => {
       envText: '',
       transport: 'command' as const,
       url: '',
-      tokenSecret: '',
       voiceOff: [],
     };
     expect(applyMcpDraft([playwright], null, { ...draft, name: 'playwright' })).toEqual({
@@ -188,7 +185,6 @@ describe('applyMcpDraft: a remote server', () => {
       commandLine: '',
       envText: '',
       url: ' http://ha.local:8123/api/mcp ',
-      tokenSecret: 'HA_TOKEN',
       voiceOff: ['TurnOff'],
     });
     expect(r).toEqual({
@@ -197,7 +193,6 @@ describe('applyMcpDraft: a remote server', () => {
         {
           name: 'home',
           url: 'http://ha.local:8123/api/mcp',
-          tokenSecret: 'HA_TOKEN',
           enabled: true,
           voice: true,
           voiceOff: ['TurnOff'],

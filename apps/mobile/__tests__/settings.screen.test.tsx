@@ -56,7 +56,6 @@ vi.mock('../src/api/rest', () => ({
     webBotAuthStatus: vi.fn(),
     setPreferences: vi.fn(),
     models: vi.fn(),
-    listSecrets: vi.fn(),
     surfacePairStart: vi.fn(),
     managerHome: vi.fn(() => Promise.resolve({ hostId: null })),
     memory: vi.fn(() => new Promise(() => {})),
@@ -101,7 +100,6 @@ beforeEach(() => {
     keyId: 'key-123',
   });
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
-  vi.mocked(api.listSecrets).mockReset().mockResolvedValue({ secrets: [] });
   useSettingsStore.getState()._reset();
   resetHosts();
   reportHost('d1', { hostName: 'laptop', runsManager: true });

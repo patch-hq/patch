@@ -25,7 +25,7 @@ import { useSettingsStore } from '../src/stores/settingsStore';
 import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/rest', () => ({
-  api: { setPreferences: vi.fn() },
+  api: { setPreferences: vi.fn(), setMcpToken: vi.fn(), clearMcpToken: vi.fn() },
 }));
 
 const playwright: McpServerConfig = {
@@ -260,7 +260,6 @@ describe('tools for the voice', () => {
   const home: McpServerConfig = {
     name: 'home',
     url: 'http://ha.local:8123/api/mcp',
-    tokenSecret: 'HA_TOKEN',
     enabled: true,
     voice: true,
     voiceOff: ['TurnOff'],
@@ -324,5 +323,22 @@ describe('tools for the voice', () => {
     );
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-save')).props.onPress());
     expect(sent()).toEqual({ harnessMcpServers: [{ ...home, voiceOff: ['TurnOff', 'GetState'] }] });
+  });
+  it('saves the server’s token on its own, write-only, by address', async () => {
+    vi.mocked(api.setMcpToken).mockResolvedValue({
+      version: 2,
+      settings: useSettingsStore.getState().data!.preferences,
+      secrets: { claude: [], codex: [], providerKeys: [], mcpTokens: [home.url] },
+      hosts: [],
+    } as never);
+    const r = render(<McpServerEditor name="home" />);
+    expect(textOf(findHost(r.root, byTestId('mcp-token-status')))).toBe('Not set');
+    await actAsync(() => findHost(r.root, byTestId('mcp-token-edit')).props.onPress());
+    const input = findHost(r.root, byTestId('mcp-token-input'));
+    expect(input.props.secureTextEntry).toBe(true);
+    await actAsync(() => input.props.onChangeText(' ha-123 '));
+    await actAsync(() => findHost(r.root, byTestId('mcp-token-save')).props.onPress());
+    expect(api.setMcpToken).toHaveBeenCalledWith(home.url, 'ha-123');
+    expect(textOf(findHost(r.root, byTestId('mcp-token-status')))).toBe('Set');
   });
 });

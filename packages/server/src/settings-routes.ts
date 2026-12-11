@@ -761,4 +761,19 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       shared.revokeMcpOAuth(url);
     }),
   );
+
+  // ---- A remote MCP server's bearer token (Settings → MCP): write-only, one per URL ----
+  const McpTokenBody = z.object({ url: z.string().url(), value: z.string().min(1) }).strict();
+  app.put(
+    '/api/mcp-token',
+    handle(McpTokenBody, (_req, body) => shared.setMcpToken(body.url, body.value)),
+  );
+  app.delete(
+    '/api/mcp-token',
+    handle(undefined, (req) => {
+      const url = (req.query as { url?: string }).url;
+      if (!url) throw new SettingsError(400, 'invalid_input', 'url is required');
+      shared.revokeMcpToken(url);
+    }),
+  );
 }

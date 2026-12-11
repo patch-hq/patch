@@ -5,7 +5,6 @@ import type { FolderRegistry } from '../folders.js';
 import type { HostStateStore } from '../hostState.js';
 import type { MemorySync } from '../memorySync.js';
 import type { RecordImport } from '../recordImport.js';
-import type { SecretsStore } from '../secrets.js';
 import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { Sender } from './router.js';
 
@@ -21,7 +20,6 @@ export interface GreetingServices {
   hostStateStore: Pick<HostStateStore, 'update'>;
   calls: () => CallRecord[];
   warmModelCatalog: (when: string) => void;
-  secretsStore: Pick<SecretsStore, 'list'>;
   recordImports: RecordImport[];
   /** Reads the memory folders and asks the server for what changed. */
   memories: Pick<MemorySync, 'connected'>;
@@ -94,7 +92,6 @@ export class LinkGreeting {
     send({ type: 'call.set', hostId, records: s.calls() });
     // A host that has not yet had its first account sync has nothing to read the catalogue with.
     if (this.#snapshotApplied) s.warmModelCatalog('connect');
-    send({ type: 'secrets.list', secrets: s.secretsStore.list() });
     for (const imp of s.recordImports) imp.start();
     void s.memories.connected().catch((err: unknown) => {
       this.logger.error({ err }, 'memory sync: could not start');

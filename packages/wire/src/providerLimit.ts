@@ -4,11 +4,7 @@
 
 import { z } from 'zod';
 import { openEnum, type Open } from './openEnum.js';
-import {
-  providerKeyCheckText,
-  type ProviderKeyCheck,
-  type ProviderKeyId,
-} from './provider-keys.js';
+import { providerKeyLine, type ProviderKeyCheck, type ProviderKeyId } from './provider-keys.js';
 
 // Open: this list grows, and an older reader must not refuse a frame using a new value
 // (spec/03 § Forward compatibility).
@@ -94,7 +90,7 @@ export function providerAttentionLines(
   return [
     ...(limit !== undefined ? [voiceLimitStatus(limit)] : []),
     ...(check !== undefined && check.status !== 'ok'
-      ? [`Key check: ${providerKeyCheckText(check)}`]
+      ? [providerKeyLine({ set: true, check })]
       : []),
   ];
 }

@@ -15,7 +15,6 @@ import {
 const server = McpServerConfig.parse({
   name: 'home',
   url: 'http://ha.local/api/mcp',
-  tokenSecret: 'HA_TOKEN',
   enabled: true,
   voice: true,
 });

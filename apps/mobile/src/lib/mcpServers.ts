@@ -90,8 +90,6 @@ interface McpDraft {
   commandLine: string;
   envText: string;
   url: string;
-  /** The name of the Secrets entry holding the token; empty for none. */
-  tokenSecret: string;
   /** The tools turned off for the voice. */
   voiceOff: string[];
 }
@@ -115,12 +113,7 @@ export function applyMcpDraft(
   };
   let entry: McpServerConfig;
   if (draft.transport === 'url') {
-    const secret = draft.tokenSecret.trim();
-    entry = {
-      ...base,
-      url: draft.url.trim(),
-      ...(secret !== '' ? { tokenSecret: secret } : {}),
-    };
+    entry = { ...base, url: draft.url.trim() };
   } else {
     let words: string[];
     let env: Record<string, string>;

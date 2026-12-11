@@ -1927,34 +1927,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     subscriptionId: 's1',
     event: { type: 'host.online', hostId: 'h1' },
   },
-  'secrets.list': {
-    type: 'secrets.list',
-    secrets: [
-      { key: 'OPENAI_API_KEY', value: 'sk-123' },
-      { key: 'TODOIST_TOKEN', value: 'td-456' },
-    ],
-  },
-  'secrets.updated': {
-    type: 'secrets.updated',
-    secrets: [{ key: 'OPENAI_API_KEY', value: 'sk-789' }],
-  },
-  'patch.secrets.set_request': {
-    type: 'patch.secrets.set_request',
-    requestId: 'se1',
-    key: 'OPENAI_API_KEY',
-    value: 'sk-123',
-  },
-  'patch.secrets.delete_request': {
-    type: 'patch.secrets.delete_request',
-    requestId: 'se2',
-    key: 'OPENAI_API_KEY',
-  },
-  'patch.secrets.response': {
-    type: 'patch.secrets.response',
-    requestId: 'se1',
-    ok: false,
-    error: { code: 'invalid_key', message: 'invalid key' },
-  },
   notify: {
     type: 'notify',
     chatId: 'c1',

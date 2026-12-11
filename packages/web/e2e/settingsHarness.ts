@@ -18,7 +18,14 @@ export const PREFERENCES: Record<string, unknown> = { ...DEFAULT_SHARED_SETTINGS
 type Secrets = {
   claude: Array<Record<string, unknown>>;
   codex: Array<Record<string, unknown>>;
-  providerKeys: Array<{ id: string; set: boolean; last4?: string }>;
+  providerKeys: Array<{
+    id: string;
+    set: boolean;
+    last4?: string;
+    workspaceId?: string;
+    check?: { status: string; needsWorkspace?: true; checkedAt: string };
+  }>;
+  mcpTokens?: string[];
 };
 
 export const NO_SECRETS: Secrets = {
@@ -168,6 +175,7 @@ export async function stubSettingsApi(
   await page.route('**/api/accounts/**', write);
   await page.route('**/api/providers/keys/**', write);
   await page.route('**/api/providers/endpoints/**', write);
+  await page.route('**/api/mcp-token', write);
   await page.route('**/api/healthz', (r) =>
     r.fulfill(json({ ok: true, version: '0.0.0', gitSha: 'abc1234' })),
   );
@@ -186,7 +194,6 @@ export async function stubSettingsApi(
     ),
   );
   await page.route('**/api/version', (r) => r.fulfill(json(VERSION_REPORT)));
-  await page.route('**/api/secrets', (r) => r.fulfill(json({ secrets: [] })));
   return server;
 }
 
