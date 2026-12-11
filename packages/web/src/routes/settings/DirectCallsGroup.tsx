@@ -29,9 +29,11 @@ import {
   sttNoSpeechThreshold,
   TURN_END_QUIET_MS_CHOICES,
 } from '@patch/wire/silero-vad';
-import { directCallTurnComplete, TURN_COMPLETE_CHOICES } from '@patch/wire/smart-turn';
+import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
 import {
+  DIRECT_CALL_TURN_COMPLETE_MAX,
+  DIRECT_CALL_TURN_COMPLETE_MIN,
   DIRECT_CALL_VAD_THRESHOLD_MAX,
   DIRECT_CALL_VAD_THRESHOLD_MIN,
   compactModelLabel,
@@ -307,37 +309,49 @@ export function DirectCallRows(): JSX.Element {
   return <Steps report={report} />;
 }
 
-function VadThresholdSlider({
+function ThresholdSlider({
   value,
   disabled,
+  min,
+  max,
+  step,
+  label,
+  testid,
+  onCommit,
 }: {
   value: number;
   disabled: boolean;
+  min: number;
+  max: number;
+  step: number;
+  label: string;
+  testid: string;
+  onCommit: (value: number) => void;
 }): JSX.Element {
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? value;
   const commit = (): void => {
     if (draft === null) return;
     setDraft(null);
-    if (draft !== value) void patchShared('speech threshold', { directCallVadThreshold: draft });
+    if (draft !== value) onCommit(draft);
   };
   return (
     <span className="set-slider">
       <input
         type="range"
-        min={DIRECT_CALL_VAD_THRESHOLD_MIN}
-        max={DIRECT_CALL_VAD_THRESHOLD_MAX}
-        step={0.05}
+        min={min}
+        max={max}
+        step={step}
         value={shown}
         disabled={disabled}
-        aria-label="Speech threshold"
-        data-testid="direct-vad-threshold"
+        aria-label={label}
+        data-testid={testid}
         onChange={(e) => setDraft(Number(e.target.value))}
         onPointerUp={commit}
         onKeyUp={commit}
         onBlur={commit}
       />
-      <span className="set-unit" data-testid="direct-vad-threshold-label">
+      <span className="set-unit" data-testid={`${testid}-label`}>
         {shown.toFixed(2)}
       </span>
     </span>
@@ -415,7 +429,16 @@ export function SpeechDetectionRows(): JSX.Element {
         testid="direct-vad-threshold-row"
         className="stack set-row-choices"
       >
-        <VadThresholdSlider value={threshold} disabled={!loaded} />
+        <ThresholdSlider
+          value={threshold}
+          disabled={!loaded}
+          min={DIRECT_CALL_VAD_THRESHOLD_MIN}
+          max={DIRECT_CALL_VAD_THRESHOLD_MAX}
+          step={0.05}
+          label="Speech threshold"
+          testid="direct-vad-threshold"
+          onCommit={(n) => void patchShared('speech threshold', { directCallVadThreshold: n })}
+        />
       </Row>
       <Row
         title="Shortest speech that counts"
@@ -440,16 +463,15 @@ export function SpeechDetectionRows(): JSX.Element {
         testid="direct-turn-complete-row"
         className="stack set-row-choices"
       >
-        <Pills
-          label="Finished threshold"
-          options={TURN_COMPLETE_CHOICES}
-          labels={Object.fromEntries(TURN_COMPLETE_CHOICES.map((c) => [c, c]))}
-          value={String(turnComplete) as (typeof TURN_COMPLETE_CHOICES)[number]}
+        <ThresholdSlider
+          value={turnComplete}
           disabled={!loaded}
+          min={DIRECT_CALL_TURN_COMPLETE_MIN}
+          max={DIRECT_CALL_TURN_COMPLETE_MAX}
+          step={0.01}
+          label="Finished threshold"
           testid="direct-turn-complete"
-          onChange={(next) =>
-            void patchShared('finished threshold', { directCallTurnComplete: Number(next) })
-          }
+          onCommit={(n) => void patchShared('finished threshold', { directCallTurnComplete: n })}
         />
       </Row>
       <Row

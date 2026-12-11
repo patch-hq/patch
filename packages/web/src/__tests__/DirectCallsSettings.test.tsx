@@ -296,16 +296,17 @@ describe('Direct calls', () => {
     await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnEndQuietMs: 5000 }));
   });
 
-  it('finished-speaking threshold: Smart Turn’s 0.5 shows until picked, and a pick is written', async () => {
+  it('finished-speaking threshold: Smart Turn’s 0.5 shows until set, and any value in range is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
-    expect(await screen.findByTestId('direct-turn-complete-0.5')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    fireEvent.click(screen.getByTestId('direct-turn-complete-0.7'));
-    await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnComplete: 0.7 }));
+    const slider = await screen.findByTestId('direct-turn-complete');
+    expect(slider).toHaveValue('0.5');
+    fireEvent.change(slider, { target: { value: '0.63' } });
+    expect(screen.getByTestId('direct-turn-complete-label')).toHaveTextContent('0.63');
+    expect(server.writes).toHaveLength(0);
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnComplete: 0.63 }));
   });
 
   it('no-speech confidence: Whisper’s 0.6 shows until picked, and a pick is written', async () => {
