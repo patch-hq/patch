@@ -57,7 +57,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     title: 'Server',
     group: 'Setup',
     Page: ServerPage,
-    intro: 'Holds every chat, so you can read them when the computer running them is off.',
+    intro: 'Where your chats are kept.',
   },
   {
     id: 'hosts',
