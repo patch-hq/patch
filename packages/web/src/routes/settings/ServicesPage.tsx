@@ -152,7 +152,7 @@ function ProviderKeys(): JSX.Element {
                   {workspaceAsked ? (
                     <button
                       type="button"
-                      className={`set-btn${k.workspaceId ? '' : ' primary'}`}
+                      className={`btn${k.workspaceId ? '' : ' btn-primary'}`}
                       data-testid={`${row}-workspace-edit`}
                       disabled={!reachable || busy}
                       onClick={() => {
@@ -165,7 +165,7 @@ function ProviderKeys(): JSX.Element {
                   ) : null}
                   <button
                     type="button"
-                    className={`set-btn${k.set ? '' : ' primary'}`}
+                    className={`btn${k.set ? '' : ' btn-primary'}`}
                     data-testid={`${row}-edit`}
                     disabled={!reachable || busy}
                     onClick={() => {
@@ -178,7 +178,7 @@ function ProviderKeys(): JSX.Element {
                   {k.set ? (
                     <button
                       type="button"
-                      className="set-btn danger"
+                      className="btn btn-ghost btn-danger"
                       data-testid={`${row}-revoke`}
                       disabled={!reachable || busy}
                       onClick={() => void revoke(k.id)}
@@ -240,7 +240,7 @@ function ProviderKeys(): JSX.Element {
                 )}
                 <button
                   type="button"
-                  className="set-btn ghost"
+                  className="btn btn-ghost"
                   data-testid={`${row}-workspace-cancel`}
                   onClick={() => {
                     setEditingWorkspace(false);
@@ -252,7 +252,7 @@ function ProviderKeys(): JSX.Element {
                 {k.workspaceId ? (
                   <button
                     type="button"
-                    className="set-btn danger"
+                    className="btn btn-ghost btn-danger"
                     data-testid={`${row}-workspace-clear`}
                     disabled={!reachable || busy}
                     onClick={() => void saveWorkspace(null)}
@@ -262,7 +262,7 @@ function ProviderKeys(): JSX.Element {
                 ) : null}
                 <button
                   type="submit"
-                  className="set-btn primary"
+                  className="btn btn-primary"
                   data-testid={`${row}-workspace-save`}
                   disabled={!reachable || busy || workspaceDraft.trim() === ''}
                 >
@@ -292,7 +292,7 @@ function ProviderKeys(): JSX.Element {
                 />
                 <button
                   type="button"
-                  className="set-btn ghost"
+                  className="btn btn-ghost"
                   data-testid={`${row}-cancel`}
                   onClick={() => {
                     setEditing(null);
@@ -303,7 +303,7 @@ function ProviderKeys(): JSX.Element {
                 </button>
                 <button
                   type="submit"
-                  className="set-btn primary"
+                  className="btn btn-primary"
                   data-testid={`${row}-save`}
                   disabled={!reachable || busy || draft.trim() === ''}
                 >
@@ -407,7 +407,7 @@ function Secrets(): JSX.Element {
         {e.isNew ? null : (
           <button
             type="button"
-            className="set-btn danger"
+            className="btn btn-ghost btn-danger"
             data-testid="secret-editor-delete"
             disabled={busy}
             onClick={() => void remove(e.key)}
@@ -418,7 +418,7 @@ function Secrets(): JSX.Element {
         <span className="set-spacer" />
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="secret-editor-cancel"
           onClick={() => setEditing(null)}
         >
@@ -426,7 +426,7 @@ function Secrets(): JSX.Element {
         </button>
         <button
           type="submit"
-          className="set-btn primary"
+          className="btn btn-primary"
           data-testid="secret-editor-save"
           disabled={busy || e.key.trim() === ''}
         >
@@ -445,7 +445,7 @@ function Secrets(): JSX.Element {
           <div className="set-add-bar start">
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid="secret-add"
               onClick={() => setEditing({ key: '', value: '', isNew: true })}
             >
@@ -474,7 +474,7 @@ function Secrets(): JSX.Element {
           >
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid={`secret-${s.key}-edit`}
               onClick={() => setEditing({ key: s.key, value: s.value, isNew: false })}
             >

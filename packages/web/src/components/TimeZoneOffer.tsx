@@ -32,7 +32,7 @@ export function TimeZoneOffer(): JSX.Element | null {
       <div className="tz-offer-buttons">
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           data-testid="timezone-offer-update"
           onClick={() => void patchShared('time zone', { timezone: action.zone })}
         >
@@ -40,7 +40,7 @@ export function TimeZoneOffer(): JSX.Element | null {
         </button>
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           data-testid="timezone-offer-not-now"
           onClick={() => {
             window.localStorage.setItem(NOT_NOW_KEY, action.zone);

@@ -10,8 +10,7 @@
 // chord refusing on the same predicate — is exercised directly.
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss } from '../styles/readAppCss.js';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SettingsFrame } from './helpers/settingsFrame.js';
@@ -24,7 +23,7 @@ import type { WireEvent } from '@patch/wire';
 import { reportHost, clearHosts } from './presenceHelpers.js';
 import { toastText } from './helpers/errorTitle.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCss();
 
 /** The declarations of the first rule whose selector list contains `selector`. */
 function ruleFor(selector: string): string {
@@ -65,12 +64,8 @@ describe('the commit controls carry the app focus ring', () => {
   it.each([
     '.diff-panel-actions button:focus-visible',
     '.msg-edit-save:focus-visible',
-    '.primary-btn:focus-visible',
-    '.secondary-btn:focus-visible',
-    '.danger-btn:focus-visible',
-    '.set-btn:focus-visible',
+    '.btn:focus-visible',
     '.set-nav button:focus-visible',
-    '.ctrl-btn:focus-visible',
     '.model-option:focus-visible',
   ])('covers %s too', (selector) => {
     const rule = ruleFor(selector);

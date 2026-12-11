@@ -30,11 +30,9 @@
 // EVERY rule, including ones no route currently renders.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss, sourceOf } from '../styles/readAppCss.js';
 
-const CSS_PATH = resolve(process.cwd(), 'src/index.css');
-const css = readFileSync(CSS_PATH, 'utf8');
+const css = readAppCss();
 
 /**
  * The only tokens allowed a fallback: ones a rule can legitimately be rendered
@@ -106,51 +104,11 @@ function references(): { name: string; hasFallback: boolean; line: number; text:
 }
 
 /**
- * RATCHET. The stylesheet already breaks both rules below in places; fixing
- * every rule is its own piece of work. Until then the counts per token are
- * frozen here: a NEW violation fails, and so does a fixed one that has not been
- * taken off this list, so the numbers only ever go down. Never raise an entry.
+ * Both rules hold everywhere: no token is used undefined, and no defined token
+ * carries a fallback. A violation names itself here with its file and line.
  */
-const UNDEFINED_BASELINE: Record<string, number> = {
-  '--ink-1': 11,
-  '--hover': 1,
-  '--font-mono': 3,
-  '--border': 1,
-  '--paper': 3,
-  '--bg-1': 2,
-  '--bg-hover': 1,
-  '--bg-subtle': 1,
-  '--bg-2': 1,
-  '--space-sm': 1,
-  '--radius-md': 1,
-};
-const SHADOWED_BASELINE: Record<string, number> = {
-  '--accent-tint': 3,
-  '--accent-soft': 11,
-  '--danger': 6,
-  '--ink-1': 11,
-  '--line': 1,
-  '--hover': 1,
-  '--radius-pill': 6,
-  '--ink-2': 1,
-  '--accent': 5,
-  '--voice-tint': 2,
-  '--voice': 3,
-  '--accent-strong': 3,
-  '--font-mono': 3,
-  '--border': 1,
-  '--text-muted': 1,
-  '--running': 2,
-  '--leaf': 5,
-  '--waiting': 3,
-  '--paper': 3,
-  '--bg-1': 2,
-  '--bg-hover': 1,
-  '--bg-soft': 1,
-  '--bg-2': 1,
-  '--space-sm': 1,
-  '--radius-md': 1,
-};
+const UNDEFINED_BASELINE: Record<string, number> = {};
+const SHADOWED_BASELINE: Record<string, number> = {};
 
 function countByName(rs: { name: string }[]): Record<string, number> {
   const out: Record<string, number> = {};
@@ -171,7 +129,7 @@ function againstBaseline(
     if (have > allowed) {
       const lines = found
         .filter((r) => r.name === name)
-        .map((r) => `index.css:${r.line} ${r.text}`);
+        .map((r) => `${sourceOf(r.line - 1)} ${r.text}`);
       out.push(`${name}: ${have} uses, baseline ${allowed} — ${lines.join(' | ')}`);
     } else if (have < allowed) {
       out.push(`${name}: now ${have}, baseline still ${allowed} — lower the baseline`);

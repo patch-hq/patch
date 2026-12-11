@@ -182,7 +182,7 @@ export function ClaudeSettingsEditor(): JSX.Element {
           {draft === null ? (
             <button
               type="button"
-              className="set-btn"
+              className="btn"
               data-testid={`${id}-edit`}
               disabled={!loaded}
               onClick={() => setDraft(value)}
@@ -211,7 +211,7 @@ export function ClaudeSettingsEditor(): JSX.Element {
             <div className="set-actions">
               <button
                 type="button"
-                className="set-btn ghost"
+                className="btn btn-ghost"
                 data-testid={`${id}-cancel`}
                 onClick={() => setDraft(null)}
               >
@@ -219,7 +219,7 @@ export function ClaudeSettingsEditor(): JSX.Element {
               </button>
               <button
                 type="button"
-                className="set-btn primary"
+                className="btn btn-primary"
                 data-testid={`${id}-save`}
                 disabled={draft === value || saving}
                 title={shortcutLabel('⌘↵')}

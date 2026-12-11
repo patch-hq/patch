@@ -41,7 +41,7 @@ export function ServerPage(): JSX.Element {
             </Row>
             <Row title="Move server" testid="server-move">
               {/* TODO(piece 3): open the move flow */}
-              <button type="button" className="set-btn" disabled>
+              <button type="button" className="btn" disabled>
                 Move
               </button>
             </Row>

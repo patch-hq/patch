@@ -132,7 +132,7 @@ export function SpeechSetupModal(): JSX.Element | null {
         <div className="modal-actions">
           <button
             type="button"
-            className="modal-btn primary-btn"
+            className="btn btn-lg btn-primary"
             data-testid="speech-setup-save-key"
             disabled={busy || downloading || key.trim() === ''}
             onClick={() => void saveKey()}
@@ -156,7 +156,7 @@ export function SpeechSetupModal(): JSX.Element | null {
         <div className="modal-actions">
           <button
             type="button"
-            className="modal-btn"
+            className="btn btn-lg"
             data-testid="speech-setup-cancel"
             onClick={close}
           >
@@ -164,7 +164,7 @@ export function SpeechSetupModal(): JSX.Element | null {
           </button>
           <button
             type="button"
-            className="modal-btn primary-btn"
+            className="btn btn-lg btn-primary"
             data-testid="speech-setup-download"
             disabled={busy || downloading || !host}
             onClick={download}

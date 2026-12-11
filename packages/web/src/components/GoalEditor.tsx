@@ -192,7 +192,7 @@ export function GoalEditor({
         <div className="modal-actions">
           <button
             type="button"
-            className="modal-btn"
+            className="btn btn-lg"
             data-testid="goal-edit-cancel"
             onClick={onClose}
           >
@@ -200,7 +200,7 @@ export function GoalEditor({
           </button>
           <button
             type="button"
-            className="modal-btn primary-btn"
+            className="btn btn-lg btn-primary"
             data-testid="goal-edit-save"
             disabled={next === '' && goal === null}
             onClick={save}

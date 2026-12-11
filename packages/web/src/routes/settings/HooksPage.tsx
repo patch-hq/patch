@@ -157,7 +157,7 @@ export function HooksPage(): JSX.Element {
             <div className="set-add-bar start">
               <button
                 type="button"
-                className="set-btn"
+                className="btn"
                 data-testid="hook-add"
                 onClick={() => setEditing(blankDraft())}
               >
@@ -193,7 +193,7 @@ export function HooksPage(): JSX.Element {
               />
               <button
                 type="button"
-                className="set-btn"
+                className="btn"
                 data-testid={`hook-${h.id}-edit`}
                 onClick={() => setEditing(draftFromHook(h))}
               >
@@ -215,7 +215,7 @@ export function HooksPage(): JSX.Element {
           <div className="set-row" data-testid={`hook-${editing.id}-delete-row`}>
             <button
               type="button"
-              className="set-btn danger"
+              className="btn btn-ghost btn-danger"
               data-testid={`hook-${editing.id}-delete`}
               onClick={() => {
                 const h = hooks.find((x) => x.id === editing.id);
@@ -427,7 +427,7 @@ function HookEditor({
         <span className="set-spacer" />
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="hook-editor-cancel"
           onClick={onCancel}
         >
@@ -435,7 +435,7 @@ function HookEditor({
         </button>
         <button
           type="submit"
-          className="set-btn primary"
+          className="btn btn-primary"
           data-testid="hook-editor-save"
           disabled={busy || !canSave}
         >

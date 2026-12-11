@@ -74,7 +74,7 @@ export function PromptModal(): JSX.Element | null {
         <div className="modal-actions">
           <button
             type="button"
-            className="modal-btn"
+            className="btn btn-lg"
             data-testid="prompt-cancel"
             onClick={() => resolvePrompt(null)}
           >
@@ -82,7 +82,7 @@ export function PromptModal(): JSX.Element | null {
           </button>
           <button
             type="button"
-            className="modal-btn primary-btn"
+            className="btn btn-lg btn-primary"
             data-testid="prompt-ok"
             onClick={() => resolvePrompt(value)}
           >

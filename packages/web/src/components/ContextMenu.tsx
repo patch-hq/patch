@@ -262,7 +262,7 @@ export function ContextMenu({
 
   return createPortal(
     <div
-      className={`context-menu${searchable ? ' context-menu-searchable' : ''}`}
+      className={`menu context-menu${searchable ? ' context-menu-searchable' : ''}`}
       data-testid={testId}
       role="menu"
       aria-label={label}
@@ -321,19 +321,13 @@ export function ContextMenu({
               ]
             : []),
           ...(sub && it.separatorBefore === true
-            ? [
-                <div
-                  key={`${item.id}/sep/${it.id}`}
-                  className="context-menu-sep"
-                  role="separator"
-                />,
-              ]
+            ? [<div key={`${item.id}/sep/${it.id}`} className="menu-sep" role="separator" />]
             : []),
           <button
             key={sub ? `${item.id}/${it.id}` : it.id}
             type="button"
             role="menuitem"
-            className={`context-menu-item${it.danger === true ? ' danger' : ''}${sub ? ' sub' : ''}${it.current === true ? ' is-current' : ''}`}
+            className={`menu-item${it.danger === true ? ' danger' : ''}${sub ? ' sub' : ''}${it.current === true ? ' is-current' : ''}`}
             data-testid={`${testId}-${it.id}`}
             aria-expanded={!sub && item.submenu !== undefined ? open : undefined}
             // Hover moves focus, so focus is the one highlight: opening the menu

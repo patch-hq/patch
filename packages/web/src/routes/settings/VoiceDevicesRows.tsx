@@ -45,7 +45,7 @@ function Connect({
     <div data-testid="voice-device-connect">
       <Row title="Open the setup page">
         <a
-          className="set-btn"
+          className="btn"
           href={VOICE_PE_SETUP_URL}
           target="_blank"
           rel="noreferrer"
@@ -60,7 +60,7 @@ function Connect({
         </code>
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           data-testid="voice-device-server-copy"
           onClick={() => void copy('server', server)}
         >
@@ -73,7 +73,7 @@ function Connect({
         </code>
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           data-testid="voice-device-token-copy"
           onClick={() => void copy('token', token)}
         >
@@ -81,12 +81,7 @@ function Connect({
         </button>
       </Row>
       <Row title={name}>
-        <button
-          type="button"
-          className="set-btn"
-          data-testid="voice-device-add-close"
-          onClick={onDone}
-        >
+        <button type="button" className="btn" data-testid="voice-device-add-close" onClick={onDone}>
           Done
         </button>
       </Row>
@@ -152,7 +147,7 @@ export function VoiceDevicesRows(): JSX.Element {
             </Chip>
             <button
               type="button"
-              className="set-btn ghost"
+              className="btn btn-ghost"
               data-testid={`device-revoke-${d.surfaceId}`}
               onClick={() => revoke(d.surfaceId)}
             >
@@ -192,7 +187,7 @@ export function VoiceDevicesRows(): JSX.Element {
           <Row title="">
             <button
               type="button"
-              className="set-btn primary"
+              className="btn btn-primary"
               data-testid="voice-device-add-submit"
               disabled={busy || name.trim() === ''}
               onClick={() => void add()}
@@ -205,7 +200,7 @@ export function VoiceDevicesRows(): JSX.Element {
         <Row title="">
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid="voice-device-add-open"
             onClick={() => setNaming(true)}
           >

@@ -9,10 +9,9 @@
 // scrollbarStyles.test.ts documents (nested @media blocks mis-parse).
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss } from '../styles/readAppCss.js';
 
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCss();
 
 // The palette is declared three times: `:root` (light), the explicit dark block,
 // and the `prefers-color-scheme: dark` block. Every state colour must appear in

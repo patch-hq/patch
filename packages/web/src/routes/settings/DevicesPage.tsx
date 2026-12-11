@@ -97,7 +97,7 @@ export function DeviceRow({
       {d.isCurrent ? null : (
         <button
           type="button"
-          className="set-btn danger"
+          className="btn btn-ghost btn-danger"
           data-testid={`device-revoke-${d.surfaceId}`}
           onClick={() => onRevoke(d.surfaceId)}
         >
@@ -141,7 +141,7 @@ export function DevicesPage(): JSX.Element {
       actions={
         <button
           type="button"
-          className="set-btn primary"
+          className="btn btn-primary"
           data-testid="link-device-open"
           disabled={linking}
           onClick={() => setLinking(true)}
@@ -211,7 +211,7 @@ function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
     <Row title="">
       <button
         type="button"
-        className="set-btn"
+        className="btn"
         data-testid="devices-remove-unused"
         disabled={busy}
         onClick={() => void remove()}
@@ -233,7 +233,7 @@ function ScreensGroup(): JSX.Element {
   const addButton = adding ? null : (
     <button
       type="button"
-      className="set-btn"
+      className="btn"
       data-testid="screen-add-open"
       onClick={() => setAdding(true)}
     >

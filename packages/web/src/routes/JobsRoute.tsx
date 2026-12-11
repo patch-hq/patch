@@ -210,7 +210,7 @@ export function JobsRoute(): JSX.Element {
     return (
       <div className="route-error" data-testid="jobs-error">
         Failed to load jobs: {(error as Error).message}
-        <button type="button" className="secondary-btn" onClick={() => refetch()}>
+        <button type="button" className="btn btn-lg" onClick={() => refetch()}>
           Retry
         </button>
       </div>
@@ -223,7 +223,7 @@ export function JobsRoute(): JSX.Element {
         <div className="route-head-title"></div>
         <OpenableLink
           opens={{ kind: 'job', jobId: 'new' }}
-          className="primary-btn pads-new"
+          className="btn btn-lg btn-primary pads-new"
           data-testid="jobs-new"
         >
           <Plus size={16} aria-hidden /> New job

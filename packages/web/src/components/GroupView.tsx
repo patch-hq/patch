@@ -17,7 +17,7 @@ function EmptyGroup(): JSX.Element {
     <div className="group-empty" data-testid="group-empty">
       <button
         type="button"
-        className="primary-btn"
+        className="btn btn-lg btn-primary"
         data-testid="group-empty-new-chat"
         onClick={() => openPath(newChatPath())}
       >

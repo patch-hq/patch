@@ -1,0 +1,229 @@
+.folder-popup {
+  /* A centred sheet, not an anchored pop-up: the setup row sits low in a
+     window with a composer under it, and every anchored placement (down, up,
+     measured) ended up a sliver. A fixed sheet has the same room wherever the
+     row is. The Recent list is capped inside the body so the Browse list is
+     always on screen. */
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: var(--z-popover);
+  width: min(560px, calc(100vw - 32px));
+  height: min(520px, calc(100vh - 32px));
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+.folder-popup > .folder-input {
+  flex: none;
+}
+/* The one scroll region: Recent + Browse lists. The scrollbar is styled so it
+   is always drawn — macOS hides overlay scrollbars until you scroll, which left
+   a fresh-Mac user with no hint that Desktop / Documents were below the fold. */
+.folder-popup-body {
+  flex: 1 1 auto;
+  /* A floor, never zero: with min-height 0 a short window gave the list 0px
+     and the Browse header clipped (round-7 fresh-Mac test). */
+  min-height: 220px;
+  overflow-y: scroll;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.folder-popup-body::-webkit-scrollbar {
+  width: 10px;
+}
+.folder-popup-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.folder-popup-body::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 5px;
+  border: 2px solid var(--bg-elevated);
+}
+/* Pinned action row: New folder / Use this folder are always visible. */
+.folder-popup-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  /* Stays in view even when a short window makes the pop-up itself scroll. */
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-elevated);
+}
+/* Which side the pop-up opens toward is decided by measurement, not by a fixed
+   guess — see lib/popupPlacement.ts. */
+.place-down {
+  top: calc(100% + 4px);
+}
+.place-up {
+  bottom: calc(100% + 4px);
+}
+/* One list, one scroll (spec/14 § New-chat setup row → folder picker). */
+.folder-popup-empty {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.fp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.fp-row:hover:not(:disabled) {
+  background: var(--bg-soft);
+}
+.fp-row.selected {
+  background: var(--accent-tint);
+}
+.fp-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fp-ico {
+  flex: none;
+  color: var(--ink-3);
+}
+.fp-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fp-name {
+  font-size: var(--text-min);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-path {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-tick,
+.fp-action,
+.fp-action .fp-ico {
+  color: var(--accent);
+}
+.fp-chev {
+  flex: none;
+  color: var(--ink-faint);
+}
+.fp-browse {
+  margin-top: 4px;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+.fp-crumb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.fp-icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.fp-icon-btn:hover {
+  background: var(--bg-soft);
+}
+.fp-newform {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+.fp-newform .folder-input {
+  flex: 1;
+  min-width: 0;
+}
+.fp-primary,
+.fp-secondary {
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 600;
+  cursor: pointer;
+}
+.fp-primary {
+  width: 100%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.fp-primary:hover {
+  background: var(--accent-strong);
+}
+.fp-secondary {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.fp-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Shared input field — white with a green focus ring (spec/14 § Palette). */
+.folder-input {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font: inherit;
+  font-size: var(--text-min);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  width: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.folder-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* New-chat "no recent folders" empty state: a quiet line, like the picker's
+   other empty notes. Browse sits directly below it. */
+.folder-recent-empty {
+  padding: 10px 8px;
+  text-align: left;
+}
+.folder-recent-empty-title {
+  margin: 0;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}

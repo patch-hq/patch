@@ -1,0 +1,798 @@
+/* Sidebar up (docked, or alone in a detached sidebar window): its brand row is
+   the window's top-left, so the wordmark and the nav controls move right of
+   the lights. */
+.overlay-titlebar .sb-brand {
+  padding-left: var(--overlay-titlebar-inset);
+  -webkit-app-region: drag;
+}
+.overlay-titlebar .sb-brand button,
+.overlay-titlebar .sb-brand input,
+.overlay-titlebar .sb-brand .conn-dot {
+  -webkit-app-region: no-drag;
+}
+
+/* Sidebar collapsed — which is also how a chat opened in its own window boots
+   (`?sidebar=hidden`). The expand chevron clears the lights. */
+.overlay-titlebar .three-col.sidebar-collapsed .sidebar-expand-btn {
+  left: var(--overlay-titlebar-inset);
+}
+
+.three-col {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* Positioning root for `.sidebar-expand-btn`, pinned to this row's left
+     edge while the sidebar is collapsed. */
+  position: relative;
+  /* Right/content panel is white (spec/14 § Palette). The sidebar (.sb) and
+     editor rail set their own backgrounds, so this fills the main column —
+     including the area beside the max-width-capped settings column. */
+  background: var(--bg-elevated);
+}
+
+/* The sidebar detached into its own window (`/sidebar-window`, spec/14 §
+   New windows). It fills that window at any width — no ceiling, no gutter. */
+.three-col.sidebar-window {
+  background: var(--bg-panel);
+}
+.sidebar-window .sb {
+  max-width: none;
+  border-right: none;
+}
+
+/* Narrow widths (spec/14 § Layout → Narrow widths): below the sidebar's
+   auto-collapse breakpoint the sidebar is a DRAWER over the chat panel, not a
+   column beside it.
+
+   The auto-collapse is one-directional by design, so reopening the sidebar
+   while still narrow is supported — but left in the flex flow it is
+   `flex-shrink: 0` at its dragged width, and only `.chat-main` can give. At a
+   375px viewport a 280px sidebar left the chat panel 95px wide: the composer
+   rendered as a stub with its buttons pushed out of the window. Out of flow it
+   costs the chat nothing.
+
+   The breakpoint is `SIDEBAR_AUTO_COLLAPSE_WIDTH` in `lib/responsiveShell.ts`;
+   `__tests__/sidebarDrawerStyles.test.ts` locks the two values together.
+
+   `:not(.sidebar-window)` matters: the detached sidebar window (§ New windows)
+   is a `.three-col` that never carries `sidebar-collapsed`, and it is expected
+   to FILL a narrow window rather than float in it as a capped drawer. */
+@media (width < 768px) {
+  .three-col:not(.sidebar-collapsed):not(.sidebar-window) .sb {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: calc(var(--z-drawer) + 1);
+    /* The inline width is the dragged, persisted `sidebarWidth` (up to 600px),
+       which can be wider than the whole window here. Cap it so a strip of the
+       chat — and of the backdrop that dismisses the drawer — stays exposed. */
+    max-width: 85vw;
+    box-shadow: var(--shadow-lg);
+  }
+
+  /* Out of flow, the sidebar's divider becomes the row's first flex item: a
+     stray 5px col-resize strip down the left edge of the chat. A drawer is not
+     drag-resizable anyway. */
+  .three-col:not(.sidebar-collapsed):not(.sidebar-window) [data-testid='sidebar-divider'] {
+    display: none;
+  }
+
+  .three-col:not(.sidebar-collapsed):not(.sidebar-window) .sidebar-backdrop {
+    display: block;
+  }
+}
+
+/* Dims the chat panel under the open drawer and dismisses it on click. Shown
+   only by the drawer rule above — at desktop widths the sidebar is a column
+   and there is nothing to dismiss. */
+.sidebar-backdrop {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-drawer);
+  background: var(--scrim);
+}
+
+.sb {
+  /* A size container, so chrome can answer "is there room for me?" itself —
+     see the dev badge's container query below (`container: sidebar /
+     inline-size`), which names it. */
+  container-type: inline-size;
+  /* ONE horizontal inset for every row and toggle in the sidebar, so their
+     hover highlights all start and end on the same two vertical lines. Rows
+     used to carry their own literal (6px on `.sb-row`/`.batch-row`/the
+     `.empty-hint`s, 8px on the toggles, 0 on `.recent-folder-row`) and the right edge visibly
+     ragged down the column.
+
+     A row that sits inside a box which already carries the inset takes NO inset of its own and expresses its hierarchy
+     as content padding instead — indenting the box would put its highlight
+     back off the shared line.
+
+     The right inset is a separate token because `.sb-scroll` and
+     `.sb-lifecycle` scroll and the other bands don't: a visible scrollbar eats
+     10px off the scrolling bands' content box and nothing off the fixed ones,
+     which is where two of the four ragged edges came from. Those two bands
+     reserve the gutter (`scrollbar-gutter: stable`) while `.sb-scrolling` is set
+     on the sidebar, i.e. only when a band really shows a scrollbar, and reset
+     the token back to the plain inset for their own children; everywhere else
+     the rows pay the gutter themselves. Both then land on the same line
+     whether or not a scrollbar is showing. */
+  --sb-inset: 8px;
+  --sb-inset-right: var(--sb-inset);
+  background: var(--bg-panel);
+  border-right: 1px solid var(--line);
+  /* ONE gap per seam. This is a FLEX column, and flex margins never collapse —
+     so a control that carries both a top and a bottom margin is separated from
+     its neighbour by the SUM of the two, not by the one gap the pair is
+     designed to have (spec/14 § Sidebar → Scroll regions). That is not a
+     cosmetic error here: `.sb-scroll` is the only band that yields, so every
+     doubled pixel is taken straight out of the chat list, and the list is
+     already overflowing at an ordinary window height.
+
+     So separation between the fixed rows lives on the TOP margin of the row
+     below, and their bottom margins are 0 — the idiom the rest of the sidebar
+     already uses (`.sb-folder`, `.sb-recent-folders`, `.sb-pinned` and
+     `.sb-lifecycle` all separate themselves from what precedes them). The one
+     bottom margin left in the stack is `.sb-row.special`'s, which has nothing
+     below it but the band itself and so cannot double with anything. */
+  display: flex;
+  flex-direction: column;
+  /* The aside itself NEVER scrolls (spec/14 § Sidebar → Scroll regions) — its
+     chrome (brand, Archived/Deleted, nav, + New chat) is fixed and the inner
+     `.sb-scroll` band carries the overflow. */
+  overflow: hidden;
+  flex-shrink: 0;
+  /* Isolate the sidebar's internal layout/paint from the rest of the shell so a
+     window resize (which only changes the main column's width) doesn't reflow
+     every sidebar row. Cuts the per-frame cost of live window resizing. */
+  contain: layout paint;
+  /* Lets the brand row respond to the sidebar's dragged width rather than the
+     viewport's — see the dev badge's container query. */
+  container: sidebar / inline-size;
+}
+
+.sb-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  /* Right padding is `--sb-inset`, not the 20px the left keeps: this row is
+     fixed chrome outside `.sb-scroll`, so it has no scrollbar to clear, and the
+     collapse chevron is the last thing before the sidebar's edge. */
+  padding: 18px var(--sb-inset) 14px 20px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* Wordmark + connection dot as one object (spec/14 § Sidebar §1). `flex-start`
+   plus a measured nudge seats the dot on the wordmark's cap line, so it reads as
+   a superscript on the mark rather than a second indicator beside it. */
+.brand-lockup {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.brand-mark {
+  /* Never gives up width. Flex distributes a deficit proportionally, so with
+     any shrink factor at all the mark ends up a fraction of a pixel under its
+     own `scrollWidth` and the product name renders as `pat…` at the DEFAULT
+     280px width. The dev badge is the flexible one; this is not. */
+  flex-shrink: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-variation-settings:
+    'opsz' 144,
+    'SOFT' 30,
+    'wght' 500;
+  font-size: 24px;
+  color: var(--accent-strong);
+  letter-spacing: -0.01em;
+}
+
+.sb-brand-right {
+  display: inline-flex;
+  align-items: center;
+  /* Bell, open-window and collapse are three separate controls; at 1px they
+     ran together (Tom, App Updates: "patch top bar, gap is too small"). */
+  gap: 8px;
+  /* The sidebar's own controls are the one thing in this row that must never
+     yield. `.sb` is `overflow: hidden` + `contain: layout paint`, so anything
+     pushed past its right edge is clipped away AND stops hit-testing — the
+     collapse chevron becomes invisible and unclickable rather than merely
+     cramped. `.brand-row` shrinks instead (see below). */
+  flex-shrink: 0;
+}
+
+.conn-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+  display: inline-block;
+}
+.conn-dot.offline {
+  background: var(--waiting);
+}
+.conn-dot.host-down {
+  background: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-tint);
+}
+.conn-dot[role='button'] {
+  cursor: pointer;
+}
+.brand-lockup .conn-dot {
+  flex-shrink: 0;
+  /* The wordmark's line box carries half-leading above the glyphs (24px type on
+     a 1.55 line), so the dot has to be pushed down that far to land ON the mark
+     rather than floating above it. Measured, not guessed —
+     e2e/top-bar-chrome.spec.ts holds the dot inside the top half of the
+     wordmark's line box, which is what makes it read as a superscript. */
+  margin-top: 7px;
+}
+
+/* Collapse chevron (sidebar's own brand row) and its collapsed-state
+   counterpart, the fixed expand chevron pinned to the shell's left edge
+   (spec/14 § Sidebar §1, § Layout — desktop). Same icon-button shape as
+   `.nav-history-btn`. */
+.sidebar-collapse-btn {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.sidebar-collapse-btn:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+
+.sidebar-expand-btn {
+  position: absolute;
+  top: 18px;
+  left: 8px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  cursor: pointer;
+  z-index: 5;
+  /* Sits inside the first tab row's drag rectangle on an overlay title bar — a drag region is native hit-testing, not paint
+     order, so without this explicit opt-out every click here starts a
+     window-drag instead of reaching the button (Tom, App Updates: "expand
+     sidebar doesn't work"). This opt-out only wins because the button comes
+     AFTER the tab tree in the document: regions are folded in document order,
+     so a hole placed before the tab row is covered back up by it. */
+  -webkit-app-region: no-drag;
+}
+.sidebar-expand-btn:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+/* The Manager identity glyph — an accent-coloured compass marking the row as
+   the meta-operator hub, replacing the ordinary status dot. */
+.manager-glyph {
+  justify-self: center;
+  color: var(--accent-strong);
+}
+
+.sb-pinned {
+  margin-top: 4px;
+}
+.pinned-div {
+  margin: 6px 16px 4px;
+  height: 1px;
+  background: var(--line-soft);
+}
+.folder-head-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The project name as a disclosure control. It inherits the header's own type
+   so collapsing changes nothing about how the heading reads, and shrinks (rather
+   than the chevron) when the sidebar is narrow — `min-width: 0` is what lets the
+   label's ellipsis fire inside a flex child. */
+.folder-head-toggle {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.folder-head-toggle:hover {
+  color: var(--ink-2);
+}
+.folder-head-chev {
+  flex: 0 0 auto;
+  stroke: currentColor;
+  fill: none;
+}
+/* How many rows the fold hides — the same muted, right-aligned, tabular
+   treatment as the other counts in the sidebar, so they
+   read as one set. It takes the header's free space, and the archive
+   cluster then trails it: leaving `margin-left: auto` on BOTH would split the
+   free space between them and they'd drift apart as the sidebar widened. */
+.folder-head-count {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* The status group's own badge sits at the right edge, away from the per-chat
+   status marks in the rows below. After the count it follows it directly. */
+.folder-head-badge {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+}
+.folder-head-count + .folder-head-badge {
+  margin-left: 0;
+  padding-left: 8px;
+}
+.folder-head-count + .folder-head-actions {
+  margin-left: 0;
+}
+/* The folder header's two archive buttons (project as listed / all in project)
+   travel as ONE right-anchored cluster. Leaving `margin-left: auto` on each
+   button instead would split the flex free space BETWEEN them, so they'd drift
+   apart as the sidebar widened. */
+.folder-head-actions {
+  margin-left: auto;
+  /* Not in flow until the header is hovered or focused: three invisible 22px
+     buttons at rest took ~70px and truncated every project name. */
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+.folder-head-actions .folder-archive-btn {
+  margin-left: 0;
+}
+
+/* Archive-project buttons — revealed on section hover. */
+.folder-archive-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.folder-archive-btn:hover {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+}
+
+/* The chat search field's own row (spec/14 § Chat search). Filtering used to
+   share this row with the Needs attention chip — that's the view dropdown's
+   Unread option now (`.sidebar-view-menu` below), so the field is the row's
+   only child and simply fills it. */
+.sb-top-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  /* No bottom margin — one gap per seam (see `.sb`). */
+  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
+  flex-shrink: 0;
+}
+
+/* The sidebar's one view dropdown (spec/14 § Sidebar §1b) — replaces the old
+   Chats/Batch tabs, state-filter select and Needs attention chip. A pill +
+   pop-up, the same shape as the folder/model pickers (`.folder-pill`,
+   `.model-pill`), filling the row's width; the sort pill wraps below it. */
+.sidebar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
+}
+.sidebar-controls > .sidebar-view-menu:first-child {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.sidebar-controls > .sidebar-view-menu:first-child .sidebar-view-trigger {
+  width: 100%;
+}
+.sidebar-controls > .sidebar-view-menu:first-child .sidebar-view-trigger-label {
+  flex: 1;
+  text-align: left;
+}
+
+/* Hidden / Archived / Snoozed / Deleted / Automations — one row of icon-only
+   buttons (App Updates: "show as single icon buttons on bottom row"), evenly
+   spread across the sidebar's width so five square hit targets read as one
+   toolbar rather than a loose row of icons. Each button's label + count is a
+   tooltip (`title`, set in Sidebar.tsx's `lifecycleTitle`), not drawn text —
+   spec/14 § Copy's rule for any icon-only control. */
+.sb-lifecycle-icons {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 var(--sb-inset-right) 4px var(--sb-inset);
+  /* The gap under the divider lives on the bar, not on `.sb-lifecycle`: a
+     sticky element pins inside its scroller's padding, so scroller padding
+     leaves a strip above the bar that scrolled rows show through. */
+  padding-top: 8px;
+  /* Pinned to the top of the scrolling `.sb-lifecycle` band: an open section
+     scrolls beneath it, so the icons never scroll out of reach. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-panel);
+}
+.arch-toggle {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0;
+  color: var(--ink-2);
+  border-radius: var(--radius);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.arch-toggle:hover,
+.arch-toggle:focus-visible {
+  background: var(--bg-soft);
+}
+/* The one icon whose section is currently open (App Updates: "show which
+   icon is selected as open") — same tint/border/icon-colour treatment as
+   `.attention-toggle.active`, so "selected" reads the same way everywhere
+   in the sidebar. A 1px transparent border above (rather than 0) is what
+   lets this add a real border colour without shifting the row's height on
+   select. */
+.arch-toggle.active {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+}
+.arch-icon {
+  width: 18px;
+  height: 18px;
+  stroke: var(--ink-3);
+  stroke-width: 2;
+  fill: none;
+}
+.arch-toggle.active .arch-icon {
+  stroke: var(--accent-strong);
+}
+
+/* The head an opened section grows above its list (App Updates: "can also
+   open in main window") — the label repeated (the icon that opened it has no
+   text of its own to point back to) and a link into the same section at
+   `/lifecycle/:kind`, where the main panel's room suits a long list better
+   than this capped, scrolling band does. */
+.arch-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 var(--sb-inset-right) 2px var(--sb-inset);
+  padding: 2px 4px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.arch-panel-filter {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  padding: 2px 6px;
+  font: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.arch-panel-filter:focus {
+  outline: none;
+  border-color: var(--ink-3);
+}
+.arch-panel-expand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: var(--ink-3);
+  border-radius: var(--radius-sm);
+}
+.arch-panel-expand:hover {
+  color: var(--accent-strong);
+  background: var(--bg-soft);
+}
+
+.sb-hidden,
+.sb-archived,
+.sb-deleted,
+.sb-snoozed,
+.sb-automations {
+  margin: 0 0 8px;
+}
+/* An expanded-but-empty section renders no children at all (the toggle's own
+   count is the empty state, spec/14 §6). Its box is then zero-height but its
+   margin is NOT — three empty sections would still push 24px into the chat
+   list's band, which is the whole thing this avoids. */
+.sb-hidden:empty,
+.sb-archived:empty,
+.sb-deleted:empty,
+.sb-snoozed:empty,
+.sb-automations:empty {
+  margin: 0;
+}
+
+/* The sidebar's scrolling middle band (spec/14 § Sidebar → Scroll regions):
+   pinned chats, Drafts, Folders, Recent folders, Channels. It absorbs the free
+   vertical space (so the lifecycle group + nav stay pinned to the bottom when
+   the list is short) and takes the overflow itself (so they stay put when the
+   list is long). `min-height: 0` is what lets it actually shrink inside the
+   column flex container instead of pushing the nav off-screen.
+
+   The outsized `flex-shrink` is load-bearing. Flexbox spreads negative free
+   space across ALL shrinkable items weighted by their base size, so a long
+   chat list used to drag the lifecycle group down with it — compressing
+   Archived + Deleted to a few pixels and clipping both toggles out of view.
+   Weighting this band ~1000× makes the shrink ORDERED: the chat list gives up
+   its height first, and the lifecycle group only starts yielding once the list
+   has collapsed to nothing (a window too short to hold the chrome at all),
+   where its own internal scroll takes over. */
+.sb-scroll {
+  flex: 1 1000 auto;
+  min-height: 0;
+  overflow-y: auto;
+  --sb-inset-right: var(--sb-inset);
+  /* The list runs right to the lifecycle divider, so rows clip and the
+     scrollbar ends at that line, not a margin above it. The breathing room
+     is end padding, which scrolls away with the content. */
+  padding-bottom: 12px;
+}
+
+/* Archived + Deleted group — sits directly above the bottom nav (todo:
+   "Archived and deleted should be at the bottom."). An EXPANDED lifecycle list
+   scrolls inside this group rather than shoving the nav and + New chat button
+   out of view.
+
+   This cap and `.sb-scroll`'s shrink weight are two halves of ONE rule, and
+   neither works alone. The weight orders the shrink so a LONG CHAT LIST cannot
+   compress this group and clip the four toggles out of view; the cap bounds the
+   result so an EXPANDED LIFECYCLE LIST cannot compress the chat list out of
+   view. The weight is not "backwards" — remove it and a long list clips the
+   toggles again. The cap used to be `50%`, which was too loose to be the other
+   half: at an 860px sidebar it let this group take 430px and left the chat list
+   13px, i.e. no rows at all. `min(30%, 300px)` keeps the list several rows at
+   every height (spec/14 § Sidebar → Scroll regions). */
+.sb-lifecycle {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(30%, 300px);
+  overflow-y: auto;
+  --sb-inset-right: var(--sb-inset);
+  /* Sets the group apart from the chat list with a CLEAR divider (App Updates:
+     "clear divider between open list and the main chats"). No margin above it:
+     the chat list runs right down to this line. */
+  border-top: 1px solid var(--line);
+}
+
+/* The two scrolling sidebar bands must SHOW that they are scrolling (spec/14 §
+   Sidebar → Scroll regions). They were clipping silently: two drafts and one
+   chat already overflow the chat-list band in an 800px window, and expanding
+   Channels drew its rows below an invisible fold.
+
+   The cause is the global `* { scrollbar-width; scrollbar-color }` above
+   (§ Global scrollbar). Blink drops every `::-webkit-scrollbar*` rule for any
+   element whose standard scrollbar properties are set, so the app's own
+   scrollbar styling never reached ANY element — every scroll region fell back
+   to the platform scrollbar, which on macOS is an OVERLAY that is painted only
+   while you are already scrolling. Resetting both standard properties to `auto`
+   here hands these two bands back to `*::-webkit-scrollbar`, and a
+   webkit-styled scrollbar is a CUSTOM scrollbar: never an overlay, painted for
+   as long as the band overflows, at exactly the `--scrollbar-w` the bands
+   already reserve as their gutter. Both properties have to be reset — either
+   one left set is enough for Blink to keep ignoring the pseudo-elements. */
+/* The gutter is reserved only while a band really draws a scrollbar: the
+   sidebar gets `.sb-scrolling` (Sidebar.tsx, useBandsScrolling) then, and the
+   fixed rows and both bands all pay the gutter together so edges stay aligned. */
+.sb.sb-scrolling {
+  --sb-inset-right: calc(var(--sb-inset) + var(--scrollbar-w));
+}
+.sb.sb-scrolling .sb-scroll,
+.sb.sb-scrolling .sb-lifecycle {
+  scrollbar-gutter: stable;
+  --sb-inset-right: var(--sb-inset);
+}
+.sb-scroll,
+.sb-lifecycle {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.sb .sb-search-status {
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 4px 14px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+
+/* Search field + view/sort controls as ONE fixed header (spec/14 § Sidebar §1).
+   Opaque with a hard bottom edge, above the scroll band in stacking order, so a
+   list row can never show through or across it. */
+.sb-header {
+  display: flow-root;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
+  background: var(--bg-panel);
+  /* One gap per seam (see `.sb`): the header owns the gap above it. */
+  margin-top: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.sb-header .sb-top-row {
+  margin-top: 0;
+}
+
+/* /lifecycle/:kind — the main-window view of a cold-storage section (App
+   Updates: "can also open in main window"), same shell as `.jobs-route`. */
+.lifecycle-route {
+  flex: 1;
+  max-width: none;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+}
+/* In the SIDEBAR an `.empty-hint` stands in for the rows that aren't there, so
+   it has to line up with one — it takes the same `--sb-inset` every row does.
+   The sections these messages render in (`.sb-archived` and its siblings,
+   `.batch-panel`) carry no horizontal inset of their own, so the shared 2px
+   above left every "No archived chats match…" / load-error / "No chats in the
+   batch." starting ~2px off the scroll region's raw edge while every row beside
+   them started at 20px.
+   Scoped to `.sb` deliberately: `.empty-hint` is also used outside the sidebar
+   (the chat panel's placeholders), where there are no rows to match and
+   the compact styling above is still right. */
+.sb .empty-hint {
+  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 8px 14px;
+}
+/* Needs-attention's empty state (User: "'Nothing needs attention' has no
+   spacing") sits directly in `.sb-scroll` under the "Needs attention" toggle
+   rather than among rows, so it adds the vertical breathing room the toggle
+   above it needs on top of the shared inset. Horizontal padding comes
+   from `.sb .empty-hint`; this must stay at equal-or-higher specificity than
+   that rule or the margin here is overridden. */
+.sb [data-testid='attention-empty'] {
+  margin: 6px var(--sb-inset-right) 4px var(--sb-inset);
+}
+
+.brand-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  /* A flex item defaults to `min-width: auto`, i.e. it refuses to shrink below
+     its own content. That default is what pushed `.sb-brand-right` out of the
+     sidebar: this row simply took the width it wanted. It is the flexible side
+     of the brand header, so it gets an explicit floor of 0 and clips its own
+     content rather than displacing the controls. */
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+}
+@keyframes browse-skeleton-fade {
+  0%,
+  100% {
+    opacity: 0.16;
+  }
+  50% {
+    opacity: 0.34;
+  }
+}
+.arch-toggle {
+  position: relative;
+}
+.arch-pip {
+  position: absolute;
+  top: 2px;
+  right: calc(50% - 20px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  color: var(--bg-elevated);
+  font-size: var(--text-min);
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Lifecycle lists (Archived / Hidden / Snoozed / Deleted / Automations) hold
+   rows a page at a time, but a long archive still piles up thousands of nodes
+   as it is scrolled. Off-screen rows skip layout and paint until they near the
+   viewport; rows have variable height, so the size is remembered once seen. */
+.sb-archived .sb-row,
+.sb-hidden .sb-row,
+.sb-snoozed .sb-row,
+.sb-deleted .sb-row,
+.sb-automations .sb-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
+}
+
+/* A lifecycle view (Archived, Hidden, ...) heads the list it replaces. */
+.lifecycle-view-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 14px 8px;
+  margin: 0 0 4px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--line);
+}
+.lifecycle-view-title {
+  font-weight: 600;
+  font-size: var(--text-min);
+}
+.lifecycle-view-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  color: var(--text-muted);
+}
+.lifecycle-view-close {
+  margin-left: auto;
+  align-self: center;
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+/* The sidebar with no chats in it. */
+.sb-empty {
+  padding: 32px 20px;
+  text-align: center;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+.sb-empty svg {
+  color: var(--line);
+}

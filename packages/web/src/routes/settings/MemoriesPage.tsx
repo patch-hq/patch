@@ -174,7 +174,7 @@ function MemoryBrowser(): JSX.Element {
             {list.hasNextPage ? (
               <button
                 type="button"
-                className="set-btn"
+                className="btn"
                 data-testid="memory-more"
                 disabled={list.isFetchingNextPage}
                 onClick={() => void list.fetchNextPage()}
@@ -266,7 +266,7 @@ function MemoryDetail({ memory }: { memory: MemorySummary }): JSX.Element {
         {body !== undefined && draft === null ? (
           <button
             type="button"
-            className="set-btn"
+            className="btn"
             data-testid="memory-edit"
             onClick={() => setDraft(body)}
           >
@@ -275,7 +275,7 @@ function MemoryDetail({ memory }: { memory: MemorySummary }): JSX.Element {
         ) : null}
         <button
           type="button"
-          className="set-btn danger"
+          className="btn btn-ghost btn-danger"
           data-testid={`memory-${memory.id}-remove`}
           onClick={() => void remove()}
         >

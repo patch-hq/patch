@@ -1,0 +1,700 @@
+@keyframes msg-jump-fade {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    background: var(--accent-tint);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+    background: transparent;
+  }
+}
+.tool-call,
+.tool-result,
+.tool-group {
+  /* The one tool-call box (spec/14 ## Main chat panel — Tool calls): a white
+     card with the state as its icon, a plain sentence, where it came from
+     underneath, and the time on the right. Body face; only the expanded
+     detail — real args and results — is code (`.tool-detail`). */
+  font-family: var(--font-body);
+  font-size: inherit;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 10px 0;
+  max-width: 85%;
+  color: var(--ink-2);
+  overflow: hidden;
+}
+.tool-call:hover:not(.system-context) {
+  border-color: var(--ink-3);
+}
+.tool-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 10px 14px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.tool-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tool-summary-text {
+  /* The text is a flex item: without min-width:0 it cannot shrink below its
+     content, so the button clipped it mid-glyph ("Readin") with no ellipsis. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+.tool-source {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.tool-time {
+  flex: none;
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* With a pointer the time stays hidden until the row is hovered or focused.
+   Touch has no hover, so it keeps showing there. */
+@media (hover: hover) {
+  .tool-summary > .tool-time {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .tool-summary:hover > .tool-time,
+  .tool-summary:focus-visible > .tool-time {
+    opacity: 1;
+  }
+}
+/* Phone: the time drops under the title so the title gets the full width and wraps to two lines. */
+@media (max-width: 760px) {
+  /* The column is already narrow: the desktop 85% cap only clipped titles
+     (and a running agent's status behind its buttons). */
+  .tool-call,
+  .tool-result,
+  .tool-group {
+    max-width: none;
+  }
+  .tool-summary {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .tool-text {
+    flex-basis: calc(100% - 40px);
+  }
+  .tool-summary-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .tool-time {
+    order: 1;
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-left: 40px;
+  }
+}
+/* The icon is the state: green tick done, orange dot working, red alert failed. */
+.tool-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.tool-icon[data-state='working'] {
+  background: var(--waiting-tint);
+  color: var(--waiting);
+}
+.tool-icon[data-state='failed'] {
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+.tool-icon-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--waiting);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--waiting) 20%, transparent);
+}
+.tool-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+  font-size: var(--text-min);
+  color: var(--waiting);
+  font-variant-numeric: tabular-nums;
+}
+.tool-cancel {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--ink-3);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+.tool-cancel:hover {
+  color: var(--danger);
+  background: var(--danger-tint);
+}
+.tool-cancelling {
+  flex: none;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.tool-cancelled-chip {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--text-min);
+  color: var(--danger);
+  background: var(--danger-tint);
+  border-radius: var(--radius-pill);
+  padding: 2px 10px;
+}
+.tool-summary-failed {
+  /* The summary failed: an error, so danger-coloured. A circle, not the
+     triangle the sidebar uses for a failed chat. */
+  color: var(--danger);
+  display: inline-flex;
+  align-items: center;
+}
+/* The transcript is a flex column, so margins add rather than collapse: the
+   tool row's own 10px bottom margin plus 6px makes the same 16px. */
+:is(.tool-group, .tool-call, .tool-result, .view-file) + .msg {
+  margin-top: 6px;
+}
+
+/* Why a skill row can't open its SKILL.md. Inset with the summary above it
+   (10px) and set as secondary text — unstyled, it ran flush to the row edge. */
+.tool-call-skill-reason {
+  display: block;
+  padding: 0 10px 6px;
+  color: var(--ink-3);
+}
+.tool-detail {
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  padding: 4px 10px 10px 22px;
+  border-top: 1px solid var(--bg-panel);
+}
+.tool-detail code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* Formatted args/result fields (ToolFields) — a `key: value` row per field
+   instead of a raw JSON dump; nested objects/arrays indent as their own
+   field list. */
+.tool-fields {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tool-field-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.tool-field-key {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+}
+.tool-field-key::after {
+  content: ':';
+}
+.tool-field-value,
+.tool-field-scalar {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+}
+.tool-field-value .tool-fields {
+  margin-top: 2px;
+  padding-left: 14px;
+  border-left: 1px solid var(--bg-panel);
+}
+/* An image content block in a tool call's args/result (spec/14 § Tool calls)
+   — same thumbnail-then-lightbox treatment as a message's own image
+   attachments (.msg-attachment-img*), not a dumped base64 string. */
+.tool-field-img-btn {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+  line-height: 0;
+}
+/* Sized to be LOOKED at, not to be a favicon: a screenshot capped at 260px was
+   unreadable (Tom: "images render very small"). It renders at its NATURAL size
+   — bounded by the pane's width and 70% of the viewport height, so a big
+   screenshot fills the space and a small one is not stretched into blur. The
+   lightbox is still there for 1:1. */
+/* `width: auto` is deliberately NOT set: with the intrinsic width/height
+   attributes present, `max-width: 100%` + `height: auto` is what lets the
+   browser reserve the picture's box before its bytes arrive. Setting width
+   explicitly defeats that and the transcript reflows as each image lands. */
+.tool-field-img {
+  max-width: 100%;
+  max-height: 70vh;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  display: block;
+}
+/* An array's elements stack unlabelled — positions are not field names, so
+   there is no <dt> here and nothing prints a leading "0:". */
+.tool-field-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tool-field-item {
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+}
+/* The result half of a folded call+result row, separated from the args above
+   it so one disclosure still reads as two distinct things. */
+.tool-result-inline {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+/* view_file — the file IS the row (spec/14 § Viewing files). An image renders
+   as a real <img>, click-to-open in the same lightbox as any other inline
+   image; a page has no lightbox equivalent, so it stays a sandboxed iframe
+   with its own expand control. */
+.view-file {
+  /* Same 10px as the tool rows, so back-to-back images do not touch. */
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-panel);
+}
+.view-file-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.view-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+}
+.view-file-open {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--ink-3);
+}
+.view-file-file .view-file-bar {
+  border-bottom: none;
+  padding: 8px 10px;
+  color: var(--ink-3);
+}
+.view-file-size {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.view-file-download {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--ink-2);
+}
+.view-file-file .view-file-bar.has-preview {
+  border-bottom: 1px solid var(--line);
+}
+button.view-file-download {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.view-file-path {
+  padding: 0 10px 8px;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  overflow-wrap: anywhere;
+}
+.view-file-error {
+  padding: 4px 10px 8px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.view-file-preview {
+  height: 200px;
+}
+.view-file-preview.expanded {
+  height: 70vh;
+}
+.view-file-more {
+  display: block;
+  width: 100%;
+  padding: 4px;
+  border: none;
+  border-top: 1px solid var(--line);
+  background: none;
+  cursor: pointer;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.view-file-frame {
+  display: block;
+  width: 100%;
+  border: none;
+  background: var(--bg-soft);
+  height: 320px;
+}
+.view-file-html .view-file-frame,
+.view-file-pdf .view-file-frame {
+  height: 480px;
+}
+.view-file.expanded .view-file-frame {
+  height: 80vh;
+}
+/* Same thumbnail-then-lightbox treatment as .tool-field-img*. */
+.view-file-audio-player {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+}
+
+.view-file-img-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: var(--bg-soft);
+  cursor: zoom-in;
+  line-height: 0;
+}
+/* Same as .tool-field-img: no explicit width, so the width/height attributes
+   reserve the box and nothing below the picture moves when it loads. */
+.view-file-img {
+  max-width: 100%;
+  max-height: 70vh;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto;
+}
+.view-file-video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  background: var(--black);
+}
+.tool-call.system-context .tool-summary-text {
+  color: inherit;
+}
+.tool-call.system-context {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  max-width: none;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  margin: 2px 0 0;
+}
+.tool-call.system-context .tool-summary {
+  padding: 2px 10px;
+}
+.tool-call.system-context .tool-summary:hover {
+  background: var(--bg-soft);
+}
+.tool-call.system-context .tool-detail {
+  border-top: 0;
+  padding: 2px 10px 6px 22px;
+}
+.diff {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 8px;
+}
+.diff-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.diff-open-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-family: 'Figtree Variable', system-ui, sans-serif;
+  cursor: pointer;
+}
+.diff-open-btn:hover {
+  background: var(--bg-soft);
+}
+.diff-line {
+  padding: 0 4px;
+  border-radius: 2px;
+}
+.diff-sign {
+  display: inline-block;
+  width: 1ch;
+  margin-right: 6px;
+  opacity: 0.8;
+}
+.diff-del {
+  background: var(--voice-tint);
+  color: var(--voice);
+}
+.diff-add {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+
+/* spec/09 § `### push`, spec/14 ## Main chat panel — a patch_notify call is the
+   same box as any tool call; its message and an optional deepLink sit under the
+   header, always visible (the point is one click, not disclosure-then-click). */
+.tool-call-notify-message {
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  padding: 0 14px 10px 54px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.tool-call-notify-message > :first-child {
+  margin-top: 0;
+}
+.tool-call-notify-message > :last-child {
+  margin-bottom: 0;
+}
+.tool-call-deeplink,
+.tool-call-job-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 10px 54px;
+  color: var(--accent);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-call-deeplink:hover,
+.tool-call-job-link:hover {
+  text-decoration: underline;
+}
+.tool-call-monitor-command {
+  display: block;
+  padding: 0 14px 10px 54px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* spec/20-hooks.md § On the user's message — the block card, docked above the
+   composer the same way a permission/question card sits in the transcript. */
+.hook-block-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  margin: 0 0 8px;
+}
+.hook-block-entry + .hook-block-entry {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.hook-block-name {
+  font-weight: 600;
+}
+.hook-block-analysis,
+.hook-block-error {
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.hook-block-error {
+  color: var(--danger);
+}
+.hook-block-use-suggestion {
+  margin-top: 6px;
+}
+.hook-block-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+/* A tool result whose body stayed in the blob store (spec/04 § History —
+   blobs). Replay sends the preview and the size; the rest arrives only if
+   someone asks for it, because most of these rows are never opened. */
+.tool-blob {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.tool-blob-load {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.tool-blob-load:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--text-muted);
+}
+.tool-blob-load:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.tool-blob-error {
+  color: var(--danger);
+  font-size: var(--text-min);
+}
+.delegate-actions {
+  position: absolute;
+  right: 8px;
+  /* Centred on the two-line summary row (10px padding + 48px text). */
+  top: 16px;
+  display: flex;
+}
+.tool-call-delegate {
+  position: relative;
+}
+/* Room for the three 36px actions, so the summary's time sits to their left
+   instead of under them. */
+.tool-call-delegate .tool-summary {
+  padding-right: 124px;
+}
+.delegate-action {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.delegate-action:hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.delegate-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.delegate-action-error {
+  padding: 0 14px 10px;
+  font-size: var(--text-min);
+  color: var(--danger);
+}
+
+.mcp-app {
+  margin: 10px 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+.mcp-app-bordered {
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+}
+.mcp-app-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color-scheme: normal;
+}
+.mcp-app-error,
+.mcp-app-call-error {
+  margin: 6px 0;
+  padding: 6px 8px;
+  font-size: var(--text-min);
+  color: var(--danger);
+}
+
+/* A tool call that failed says why under its header, whether or not the box is open. */
+.tool-call-failure {
+  font-size: var(--text-min);
+  line-height: 1.45;
+  padding: 0 14px 10px 54px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}

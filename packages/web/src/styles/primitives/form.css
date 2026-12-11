@@ -1,0 +1,299 @@
+.set-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Group label — also the nav's group headings and a memory project's name. */
+.set-label {
+  display: block;
+  margin: 0 0 8px 2px;
+  font-size: var(--text-min);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.set-row,
+.set-note,
+.set-acct {
+  border-top: 1px solid var(--line-soft);
+}
+.set-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 13px 16px;
+}
+.set-row.stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+/* A stacked row is a column, so the label's 10em basis below would be its
+   height: the label sizes to its text instead. */
+.set-row.stack > .set-row-text {
+  flex: none;
+}
+/* Choice rows: the label owns its own line, the chips sit under it. */
+.set-row.set-row-choices > .set-row-ctrl {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+}
+.set-row.selected {
+  background: var(--bg-soft);
+}
+.set-row-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+/* The label claims ~10em before the control drops below it, at every width:
+   the settings pane can be narrow beside the sidebar on a wide window. */
+.set-row-text {
+  flex: 1 1 10em;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.set-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: var(--ink);
+  font-size: var(--text-min);
+  overflow-wrap: anywhere;
+}
+.set-sub {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  overflow-wrap: anywhere;
+}
+.set-sub code,
+.set-row code,
+.settings-route .mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+}
+.set-sub-line {
+  display: block;
+}
+.set-sub-error {
+  color: var(--danger);
+}
+.set-row-ctrl {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+  max-width: 100%;
+  margin-left: auto;
+}
+/* A tone: a full-width two-line box under its label (Settings → Voice calls). */
+.set-row.set-row-tone > .set-row-ctrl {
+  width: 100%;
+  margin-left: 0;
+}
+.set-row-ctrl textarea.set-tone {
+  width: 100%;
+  min-height: 0;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  resize: vertical;
+}
+.set-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-min);
+}
+.set-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+}
+.set-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.set-grow {
+  flex: 1;
+  min-width: 160px;
+}
+.set-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.set-actions.start {
+  justify-content: flex-start;
+}
+.set-spacer {
+  flex: 1;
+}
+.set-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.set-error {
+  color: var(--danger);
+}
+/* A failed row (Settings → Activity: a tool call that errored). */
+.set-row.danger .set-row-title {
+  color: var(--danger);
+}
+.set-row-ctrl input[type='number'] {
+  width: 88px;
+}
+.set-word {
+  width: 180px;
+}
+.set-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-soft);
+  background: var(--bg-soft);
+}
+.set-seg button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 500;
+  cursor: pointer;
+}
+.set-seg button.on {
+  background: var(--bg-elevated);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+.set-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.set-pills button {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--text-min);
+  cursor: pointer;
+}
+.set-pills button.on {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+.set-pills button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.set-row-ctrl .set-pills + .set-pills {
+  margin-left: 10px;
+}
+/* Every column but the bar is a FIXED width, so the bars of every account
+   on the page line up: each row's grid is its own, and a column sized to
+   its content ("disabled by organisation" against "Turn on") would give
+   each account a different bar length. The label column fits "Extra usage"
+   on one line; the reset column fits "resets Mon 07:10 PM", and a reason
+   longer than that ellipsises with the full text on hover. */
+.set-bars {
+  display: grid;
+  grid-template-columns: 6em minmax(60px, 1fr) 3em 12em;
+  gap: 4px 12px;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.set-bar-label,
+.set-bar-reset {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.set-bar-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.set-bar-reset a {
+  color: var(--accent-strong);
+}
+.set-bar-row {
+  display: contents;
+}
+.set-bar {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+.set-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.set-bar-row.warn .set-bar i {
+  background: var(--waiting);
+}
+.set-bar-row.blocked .set-bar i {
+  background: var(--danger);
+}
+.set-bar-row.blocked .set-bar-value {
+  color: var(--danger);
+  font-weight: 600;
+}
+.set-bar-row.off .set-bar i {
+  background: var(--line);
+}
+
+/* Pairing panels (Link a device, Pair a device). */
+.set-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.set-row.stack > .set-link {
+  align-self: flex-start;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}

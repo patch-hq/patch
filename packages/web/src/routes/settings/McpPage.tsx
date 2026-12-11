@@ -123,7 +123,7 @@ export function McpPage(): JSX.Element {
         loaded ? (
           <button
             type="button"
-            className="set-btn primary"
+            className="btn btn-primary"
             data-testid="mcp-add"
             onClick={() => setAdding(true)}
             disabled={adding}
@@ -444,7 +444,7 @@ function McpSignIn({ url }: { url: string }): JSX.Element {
       {held ? (
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="mcp-signout"
           onClick={() => void writeShared('sign out', () => api.mcpOAuthSignOut(url))}
         >
@@ -454,7 +454,7 @@ function McpSignIn({ url }: { url: string }): JSX.Element {
       {!held || held.error ? (
         <button
           type="button"
-          className="set-btn"
+          className="btn"
           data-testid="mcp-signin"
           disabled={waiting !== null}
           onClick={() => void start()}
@@ -633,7 +633,7 @@ function ServerEditor({
         {onRemove ? (
           <button
             type="button"
-            className="set-btn danger"
+            className="btn btn-ghost btn-danger"
             data-testid="mcp-editor-remove"
             onClick={onRemove}
           >
@@ -643,13 +643,13 @@ function ServerEditor({
         <span className="set-spacer" />
         <button
           type="button"
-          className="set-btn ghost"
+          className="btn btn-ghost"
           data-testid="mcp-editor-cancel"
           onClick={onCancel}
         >
           Cancel
         </button>
-        <button type="submit" className="set-btn primary" data-testid="mcp-editor-save">
+        <button type="submit" className="btn btn-primary" data-testid="mcp-editor-save">
           Save
         </button>
       </div>

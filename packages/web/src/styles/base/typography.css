@@ -1,0 +1,15 @@
+.display {
+  font-family: var(--font-display);
+  /* Upright (roman) Fraunces — keeps the elegant high-contrast serif but drops
+     the heavy italic slant the page titles used to carry. The `.brand-mark`
+     wordmark stays italic on purpose (it's the logo). */
+  font-style: normal;
+  font-variation-settings:
+    'opsz' 144,
+    'SOFT' 30,
+    'wght' 500;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}

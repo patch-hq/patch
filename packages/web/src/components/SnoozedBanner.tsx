@@ -40,7 +40,7 @@ export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
       </span>
       <button
         type="button"
-        className="archived-unarchive-btn"
+        className="chip archived-unarchive-btn"
         data-testid="unsnooze-banner-btn"
         onClick={() => void unsnooze()}
       >

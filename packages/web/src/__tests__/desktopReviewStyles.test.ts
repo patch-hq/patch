@@ -3,11 +3,10 @@
 // against the source of `index.css` instead. Verify the rendered look on prod.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCssResolved } from '../styles/readAppCss.js';
 
 // Vitest runs from the @patch/web package root, so index.css is at src/index.css.
-const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+const css = readAppCssResolved();
 
 /** Extract every declaration block whose selector list mentions `needle`. */
 function blocksMentioning(needle: string): string[] {

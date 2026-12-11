@@ -2637,9 +2637,10 @@ describe('ChatRoute regression', () => {
   it('a failed turn offers Continue, which sends a fresh nudge turn and keeps the failed bubble', async () => {
     const send = vi.fn();
     seedChat('c-turn-fail-continue', [...failed(1, { message: 'something broke' })]);
-    renderChatSending('c-turn-fail-continue', { send, requestHistory() {} } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws']);
+    renderChatSending('c-turn-fail-continue', {
+      send,
+      requestHistory() {},
+    } as unknown as Parameters<typeof ChatRoute>[0]['ws']);
     expect(screen.getByTestId('turn-failure-retry')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('turn-failure-continue'));
     await waitFor(() =>

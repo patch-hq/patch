@@ -149,12 +149,12 @@ export function ModelEndpoints(): JSX.Element {
                   onChange={(ev) => setKeyDraft(ev.target.value)}
                   autoFocus
                 />
-                <button type="button" className="set-btn ghost" onClick={() => setKeyFor(null)}>
+                <button type="button" className="btn btn-ghost" onClick={() => setKeyFor(null)}>
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="set-btn primary"
+                  className="btn btn-primary"
                   data-testid={`${row}-key-save`}
                   disabled={!reachable || busy || keyDraft.trim() === ''}
                 >
@@ -165,7 +165,7 @@ export function ModelEndpoints(): JSX.Element {
               <div className="set-row-ctrl">
                 <button
                   type="button"
-                  className="set-btn"
+                  className="btn"
                   data-testid={`${row}-key-edit`}
                   disabled={!reachable || busy}
                   onClick={() => {
@@ -178,7 +178,7 @@ export function ModelEndpoints(): JSX.Element {
                 {key ? (
                   <button
                     type="button"
-                    className="set-btn ghost"
+                    className="btn btn-ghost"
                     data-testid={`${row}-key-revoke`}
                     disabled={!reachable || busy}
                     onClick={() =>
@@ -192,7 +192,7 @@ export function ModelEndpoints(): JSX.Element {
                 ) : null}
                 <button
                   type="button"
-                  className="set-btn danger"
+                  className="btn btn-ghost btn-danger"
                   data-testid={`${row}-remove`}
                   disabled={!reachable || busy}
                   onClick={() => void remove(e)}
@@ -208,7 +208,7 @@ export function ModelEndpoints(): JSX.Element {
         <Row title="Add a server" testid="model-endpoint-add-row">
           <button
             type="button"
-            className="set-btn primary"
+            className="btn btn-primary"
             data-testid="model-endpoint-add"
             disabled={!loaded || !reachable}
             onClick={() => setAdding(EMPTY)}
@@ -269,12 +269,12 @@ export function ModelEndpoints(): JSX.Element {
               onChange={(ev) => setAdding({ ...draft, key: ev.target.value })}
             />
             <div className="set-inline">
-              <button type="button" className="set-btn ghost" onClick={() => setAdding(null)}>
+              <button type="button" className="btn btn-ghost" onClick={() => setAdding(null)}>
                 Cancel
               </button>
               <button
                 type="submit"
-                className="set-btn primary"
+                className="btn btn-primary"
                 data-testid="model-endpoint-new-save"
                 disabled={busy || draft.label.trim() === '' || draft.baseUrl.trim() === ''}
               >
