@@ -1,9 +1,9 @@
-// ChatFind — the find bar over a chat's transcript (spec/14 § Find in chat).
+// PageFind — the find bar over a chat transcript or Settings (spec/14 § Find in page).
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
-import { ChatFind } from '../components/ChatFind.js';
+import { PageFind } from '../components/PageFind.js';
 
 // jsdom has neither the CSS Custom Highlight API nor range geometry.
 beforeEach(() => {
@@ -24,14 +24,14 @@ function setup(paragraphs: string[]) {
   document.body.appendChild(stream);
   const ref = createRef<HTMLElement>();
   (ref as { current: HTMLElement | null }).current = stream;
-  const view = render(<ChatFind streamRef={ref} contentVersion={1} />);
+  render(<PageFind streamRef={ref} label="chat" />);
   act(() => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true }));
   });
-  return { stream, ref, view };
+  return { stream };
 }
 
-describe('ChatFind', () => {
+describe('PageFind', () => {
   it('leaves ⌘F to the code editor when focus is inside it', () => {
     const host = document.createElement('div');
     host.className = 'monaco-editor';
@@ -42,7 +42,7 @@ describe('ChatFind', () => {
     document.body.appendChild(stream);
     const ref = createRef<HTMLElement>();
     (ref as { current: HTMLElement | null }).current = stream;
-    render(<ChatFind streamRef={ref} contentVersion={1} />);
+    render(<PageFind streamRef={ref} label="chat" />);
     const ev = new KeyboardEvent('keydown', {
       key: 'f',
       ctrlKey: true,
@@ -58,8 +58,8 @@ describe('ChatFind', () => {
     stream.remove();
   });
 
-  it('stays on the current match when the transcript grows under an unchanged query', () => {
-    const { stream, ref, view } = setup(['a cat', 'another cat', 'the third cat']);
+  it('stays on the current match when the page grows under an unchanged query', async () => {
+    const { stream } = setup(['a cat', 'another cat', 'the third cat']);
     const input = screen.getByTestId('chat-find-input');
     fireEvent.change(input, { target: { value: 'cat' } });
     expect(screen.getByTestId('chat-find-count').textContent).toBe('1/3');
@@ -68,9 +68,8 @@ describe('ChatFind', () => {
     expect(screen.getByTestId('chat-find-count').textContent).toBe('3/3');
 
     // A reply streams in: the transcript changes, the query does not.
-    stream.insertAdjacentHTML('beforeend', '<p>no match here</p>');
-    view.rerender(<ChatFind streamRef={ref} contentVersion={2} />);
-    expect(screen.getByTestId('chat-find-count').textContent).toBe('3/3');
+    stream.insertAdjacentHTML('beforeend', '<p>one more cat</p>');
+    await waitFor(() => expect(screen.getByTestId('chat-find-count').textContent).toBe('3/4'));
     stream.remove();
   });
 
