@@ -93,7 +93,7 @@ test.describe('tooltips carry their shortcut', () => {
     await expect(page.getByTestId('new-chat-fab-chord')).toHaveCount(0);
     await expect(page.getByTestId('archived-toggle')).toHaveAttribute(
       'title',
-      `Archived (${chordLabel('A', { shift: true })})`,
+      `Archived · 1 (${chordLabel('A', { shift: true })})`,
     );
     await expect(page.getByTestId('action-archive')).toHaveAttribute(
       'title',

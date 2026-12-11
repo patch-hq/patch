@@ -169,6 +169,14 @@ test.describe('new chat header', () => {
           clientWidth: el.clientWidth,
         };
       });
+    // Computed styles read back empty while the page is still applying its
+    // stylesheets or re-rendering: measure once both pills have a radius.
+    await expect
+      .poll(async () => (await read('[data-testid="new-chat-model"]')).borderRadius)
+      .not.toBe('');
+    await expect
+      .poll(async () => (await read('[data-testid="new-chat-folder-pill"]')).borderRadius)
+      .not.toBe('');
     const m = await read('[data-testid="new-chat-model"]');
     const f = await read('[data-testid="new-chat-folder-pill"]');
     expect(m.tag).toBe('BUTTON');
