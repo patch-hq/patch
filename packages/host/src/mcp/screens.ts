@@ -69,8 +69,6 @@ export function registerScreens(ctx: ToolCtx): void {
     async (args) => screenCall({ action: 'remove', ...args }),
   );
 
-  // A small note on idle screens ("Bins out tonight"); a scheduled job or any
-  // chat can leave one. Tapping it dismisses it everywhere.
   const CARD_WHICH =
     'Which card: its id or text (from patch_list_cards). Empty when only one is showing.';
   server.registerTool(
@@ -125,8 +123,6 @@ export function registerScreens(ctx: ToolCtx): void {
     async (args) => screenCall({ action: 'dismiss_card', ...args }),
   );
 
-  // The TV is a screen that can also be driven: what is on, open an app, play
-  // and pause, a note, and its bedtime. Bedtime refusals come back as the reason.
   const TV_WHICH =
     'Which TV: its name or id (from patch_list_screens). Empty when there is only one.';
   server.registerTool(

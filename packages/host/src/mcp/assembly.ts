@@ -23,37 +23,24 @@ export interface PatchToolsServerOptions {
   /** chatId baked into env (PATCH_CHAT_ID). */
   chatId: string;
   /**
-   * The host's current local key (PATCH_DAEMON_LOCAL_KEY), presented as a
-   * Bearer on every socket call (spec/02 § MCP server). The host minted it
-   * and put it in this child's environment. The host rotates the key on every
-   * start, but this child outlives a host restart, so a string is only the
-   * value at launch: pass a function to read the current key on each call.
+   * The host's local key, presented as a Bearer on every socket call. The host
+   * rotates it on every start but this child outlives a host restart, so a
+   * string is only the value at launch: pass a function to read the current key
+   * on each call.
    */
   localKey: string | (() => string);
-  /**
-   * Which branch this turn is running on (spec/04 § Branching — PATCH_BRANCH_ID).
-   * Absent for a turn on the chat's active branch (every turn before parallel
-   * branches existed) — `patch_send_back` has nothing to send FROM in that
-   * case and refuses saying so.
-   */
+  /** The side branch this turn runs on (PATCH_BRANCH_ID); absent on the chat's active branch. */
   branchId?: string;
-  /**
-   * The user's edits of tool descriptions, by tool name (spec/06 § Tool
-   * prompts). A tool named here is registered with this text instead of the
-   * one written beside it.
-   */
+  /** The user's edits of tool descriptions, by tool name (spec/06 § Tool prompts). */
   toolPromptOverrides?: Record<string, string>;
   /**
    * A browser tab is already open on this host as the server starts. The gated
    * browser tools are switched on by `patch_browser_open` for the life of this
-   * process, so a process started after that call (a restarted session) would
-   * otherwise lose them while the tab it opened is still there.
+   * process, so a restarted session would otherwise lose them while its tab is
+   * still there.
    */
   browserTabsOpen?: boolean;
-  /**
-   * Tools not offered to this chat (`--omit-tools=a,b` on the command line):
-   * Patch's versions of tools the provider keeps natively.
-   */
+  /** Tools not offered to this chat (`--omit-tools=a,b`): Patch's versions of tools the provider keeps natively. */
   omitTools?: readonly string[];
 }
 
