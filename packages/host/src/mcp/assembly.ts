@@ -4,6 +4,7 @@ import { registerCrossChat } from './crossChat.js';
 import { registerDocs } from './docs.js';
 import { registerSpawn } from './spawn.js';
 import { registerTimers } from './timers.js';
+import { registerScreens } from './screens.js';
 import { registerLegacy } from './legacy.js';
 import { wrapRegisterTool } from './register.js';
 import { routeRequest, withRetry } from './transport.js';
@@ -92,6 +93,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   registerDocs(ctx);
   registerSpawn(ctx);
   registerTimers(ctx);
+  registerScreens(ctx);
   registerLegacy(ctx);
   if (opts.browserTabsOpen) enableBrowserTools();
   return server;
