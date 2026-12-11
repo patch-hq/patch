@@ -16,7 +16,7 @@ import { RemoteRelayError } from '../src/remote-relay.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore, JobNotFoundError, JobsLinkOfflineError } from '../src/jobs-interface.js';
-import type { AsyncJobsInterface, Job } from '../src/jobs-interface.js';
+import type { Job, JobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { RateLimiter } from '../src/rate-limit.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -66,9 +66,9 @@ function makeJob(overrides: Partial<Job> = {}): Job {
 }
 
 /**
- * A fully-controllable `AsyncJobsInterface` test double: every method either
+ * A fully-controllable jobs store test double: every method either
  * resolves a canned value or rejects with a configured error, so every
- * catch-block branch in control.ts's job routes (JobNotFoundError — both the
+ * catch-block branch in the job routes (JobNotFoundError — both the
  * `instanceof` and the RemoteJobsStore `.name`-only shape — JobsLinkOfflineError,
  * the invalid_input name-check, and a plain rethrow) can be driven directly
  * without standing up the real cross-host-link RemoteJobsStore RPC.
@@ -82,7 +82,7 @@ function configurableJobsStore(behavior: {
   disable?: () => Job | Promise<Job>;
   runs?: (id: string, limit?: number) => unknown[] | Promise<unknown[]>;
   webhooks?: (id: string, limit?: number) => unknown[] | Promise<unknown[]>;
-}): AsyncJobsInterface {
+}): JobsStore {
   return {
     list: behavior.list ?? ((): Job[] => []),
     get: (): Job | null => null,
@@ -91,8 +91,8 @@ function configurableJobsStore(behavior: {
     delete: behavior.delete ?? ((): boolean => true),
     enable: behavior.enable ?? ((): Job => makeJob()),
     disable: behavior.disable ?? ((): Job => makeJob()),
-    ...(behavior.runs !== undefined ? { runs: behavior.runs } : {}),
-    ...(behavior.webhooks !== undefined ? { webhooks: behavior.webhooks } : {}),
+    runs: behavior.runs ?? ((): unknown[] => []),
+    webhooks: behavior.webhooks ?? ((): unknown[] => []),
   };
 }
 
@@ -2832,7 +2832,7 @@ describe('C1 Control IPC: PATCH /internal/jobs/:id (patch_job_update)', () => {
 
   it('maps JobNotFoundError (instanceof), name-only JobNotFoundError, JobsLinkOfflineError, invalid_input, and rethrow', async () => {
     const { daemon } = setup();
-    const cases: { store: AsyncJobsInterface; status: number; error?: string }[] = [
+    const cases: { store: JobsStore; status: number; error?: string }[] = [
       {
         store: configurableJobsStore({
           patch: () => {
@@ -2936,7 +2936,7 @@ describe('C1 Control IPC: DELETE /internal/jobs/:id (patch_job_delete)', () => {
 
   it('maps JobNotFoundError (instanceof + name-only), JobsLinkOfflineError, and rethrow', async () => {
     const { daemon } = setup();
-    const cases: { store: AsyncJobsInterface; status: number; error?: string }[] = [
+    const cases: { store: JobsStore; status: number; error?: string }[] = [
       {
         store: configurableJobsStore({
           delete: () => {
@@ -3012,7 +3012,7 @@ describe('C1 Control IPC: POST /internal/jobs/:id/enable + /disable (patch_job_e
   for (const seg of ['enable', 'disable'] as const) {
     it(`${seg}: maps JobNotFoundError (instanceof + name-only), JobsLinkOfflineError, and rethrow`, async () => {
       const { daemon } = setup();
-      const cases: { store: AsyncJobsInterface; status: number; error?: string }[] = [
+      const cases: { store: JobsStore; status: number; error?: string }[] = [
         {
           store: configurableJobsStore({
             [seg]: () => {
