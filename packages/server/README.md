@@ -45,13 +45,19 @@ surface registry. SDK lifecycle, chat history, and chat_state live in
     or container), not the surface. The host checks
     `existsSync(folder) && isDirectory` and emits a `chat.error
 { code: 'folder_not_found' }` if not.
-- `GET /api/chats?archived=<only|include>` (authed) — list chats from the
-  in-memory chat registry (populated by host `chat.spawned` + `chat.state`
-  events). Default omitted = active only. `archived=only` returns only
-  archived; `archived=include` returns active + archived. Anything else
-  (including the legacy `archived=true` / `archived=all`) → 400.
-  Sorted: pinned first (most-recent-pinned at top by `pinnedAt` desc),
-  then non-pinned by `lastUpdated` desc.
+- `POST /api/chats/query` (authed) `{query, limit, cursor?}` →
+  `{chats, total, nextCursor}` — the chats a `ChatQuery` selects (section,
+  text, filters, sort: `packages/wire/src/chat-query.ts`), one page at a
+  time; `limit: 0` is a count. See spec/04 § Chat query.
+- `POST /api/chats/bulk` (authed) `{action, target}` — archive, unarchive,
+  delete or restore chats by id or by query; `409` with the current `total`
+  when a query no longer matches the `expectedTotal` sent. See spec/04
+  § Bulk actions.
+- `GET /api/chats/counts` (authed) — the size of each cold-storage section.
+- `GET /api/chats?archived=<only|include>&snoozed=…&hidden=only&…` (authed) —
+  the same query written as parameters, for clients that predate it; paged
+  with `limit` and `cursor` (or `offset`). Default is the active list:
+  pinned first, then by `lastUpdated` desc. Anything unknown → 400.
 - `GET /api/chats/:id` (authed) — single chat summary; 404 if unknown.
 - `GET /api/chats/:id/history?since=N&limit=N&branchId=ID` (authed) — the
   chat's entries from the server's record, a branch's track when `branchId`

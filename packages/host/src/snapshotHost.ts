@@ -16,8 +16,6 @@ import { homedir } from 'node:os';
 import { Daemon } from './chatRunner.js';
 import type { WireEvent } from '@patch/wire';
 import {
-  type SettingsAdoptRequestEvent,
-  type SettingsAdoptResponseEvent,
   type SettingsSnapshotEvent,
   type OwnSetting,
   PROVIDERS,
@@ -28,16 +26,14 @@ import {
   type ProviderAccountsKey,
   ACCOUNT_PROVIDERS,
   type SharedSettings,
-  type SharedSettingsPatch,
 } from '@patch/wire';
 import { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import { ModelCatalog } from './modelCatalog.js';
 import { HostStateStore } from './hostState.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { ProviderKeyStore } from './providerKeys.js';
-import { TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
 
-// Applying the account's settings snapshot and answering server adoption asks (the table is sharedSettingsTable.ts).
+// Applying the account's settings snapshot (the table is sharedSettingsTable.ts).
 
 export interface SnapshotHostDeps {
   hostId: string;
@@ -68,7 +64,6 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
   const { logger, settings, hostStateStore, providerKeys, acpAccounts, acpRegistry } = d;
   const { claudeAccounts, codexAccounts, modelCatalog, modelEndpoints, providerAdapters } = d;
   const { webBotAuth, setDefaultModel, specialThreads, harness, voice } = d;
-  const selfHostId = d.hostId;
   let endpointKeys: Record<string, string> | undefined;
   let cleanupRan = false;
   let voiceGapsLogged = false;
@@ -241,85 +236,5 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     return errors.length ? errors.join('; ') : undefined;
   };
 
-  /** Send a value this host holds up to the server; `import` is everything held before settings were shared. */
-  const answerAdopt = async (
-    request: SettingsAdoptRequestEvent,
-  ): Promise<SettingsAdoptResponseEvent> => {
-    const base = {
-      type: 'settings.adopt.response' as const,
-      requestId: request.requestId,
-      hostId: selfHostId,
-    };
-    try {
-      switch (request.kind) {
-        case 'import': {
-          const state = hostStateStore.get();
-          const imported: SharedSettingsPatch = {
-            ...(state.permissionModeDefault
-              ? { permissionModeDefault: state.permissionModeDefault }
-              : {}),
-            ...(state.ttsBackend ? { ttsBackend: state.ttsBackend } : {}),
-            ...Object.fromEntries(
-              TtsBackendId.options.flatMap((id) => {
-                const v = state[TTS_VOICE_SETTING[id]];
-                return v ? [[TTS_VOICE_SETTING[id], v]] : [];
-              }),
-            ),
-            ...(state.elevenLabsModel ? { elevenLabsModel: state.elevenLabsModel } : {}),
-            chatNameInterval: settings.chatNameInterval,
-            autoJobs: settings.autoJobs,
-            autoResumeRateLimit: settings.autoResumeRateLimit,
-            limitBehaviour: settings.limitBehaviour,
-            questionExpiry: settings.questionExpiry,
-            questionExpirySeconds: settings.questionExpirySeconds,
-            questionExpiredPrompt: settings.questionExpiredPrompt,
-            harnessSystemPrompt: settings.harnessSystemPrompt ?? '',
-            harnessToolsPrompt: settings.harnessToolsPrompt ?? null,
-            harnessSkills: settings.harnessSkills ?? null,
-            harnessMemoryEnabled: settings.harnessMemoryEnabled,
-          };
-          return {
-            ...base,
-            ok: true,
-            result: {
-              kind: 'import',
-              import: {
-                settings: imported,
-                secrets: {
-                  claude: claudeAccounts.exportAccounts(),
-                  codex: codexAccounts.exportAll(),
-                  providerKeys: {},
-                },
-              },
-            },
-          };
-        }
-        case 'claude-login':
-          return {
-            ...base,
-            ok: true,
-            result: {
-              kind: 'claude-login',
-              account: claudeAccounts.exportHostLogin(settings.hostName),
-            },
-          };
-        case 'codex-login':
-          return {
-            ...base,
-            ok: true,
-            result: { kind: 'codex-login', account: await codexAccounts.exportHostLogin() },
-          };
-        case 'codex-signin':
-          throw new Error('a ChatGPT sign-in is started with host.backend_add_account');
-      }
-    } catch (err) {
-      logger.warn(
-        { kind: request.kind, err: (err as Error).message },
-        'shared settings: nothing to send up',
-      );
-      return { ...base, ok: false, error: (err as Error).message };
-    }
-  };
-
-  return { applySnapshot, answerAdopt, warmModelCatalog };
+  return { applySnapshot, warmModelCatalog };
 }

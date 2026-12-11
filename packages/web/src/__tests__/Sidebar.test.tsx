@@ -20,9 +20,10 @@ import { api, ApiError } from '../api/rest.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import * as newWindow from '../lib/newWindow.js';
-import { __setAudioOpenerForTests } from '../lib/voiceController.js';
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import type { AudioSession, OpenAudioSessionOpts } from '../lib/audioSession.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { clearCalls, fakeHost } from './helpers/calls.js';
 
 // Stub for the streaming audio-session opener (Call / Hands-free), matching
 // the one `voiceController.test.ts` uses — no real audio/network is touched.
@@ -582,15 +583,17 @@ describe('Sidebar', () => {
     // Call (reads the account's call mode, so the settings must have loaded).
     usePreferencesStore.setState({ loaded: true });
     __setAudioOpenerForTests(stubOpener);
+    const host = fakeHost();
     fireEvent.click(screen.getByTestId('row-call'));
     await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('thread_manager'));
-    useVoiceStore.getState().endCall();
+    clearCalls();
 
     // Hands-free.
     fireEvent.click(screen.getByTestId('row-handsfree'));
     await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('thread_manager'));
     expect(useVoiceStore.getState().call?.mode).toBe('hands-free');
-    useVoiceStore.getState().endCall();
+    clearCalls();
+    host.mockRestore();
     __setAudioOpenerForTests(null);
     usePreferencesStore.setState({ loaded: false });
   });
@@ -1261,9 +1264,18 @@ describe('Sidebar', () => {
 
   // archive-all-in-project (spec/14 § Sidebar → Folders): the SECOND header
   // button. The listed rows are not the whole project — groupChats buckets
-  // pinned and snoozed chats out before the folder list is built — so the
-  // narrow button leaves a project half-archived. These cover the difference.
-  it('archive-all-in-project also archives the folder pinned and snoozed chats', async () => {
+  // pinned and snoozed chats out before the folder list is built, and this
+  // window holds only the chats it has loaded — so the narrow button leaves a
+  // project half-archived. The wide one asks the server to archive by query,
+  // for the count the user confirmed.
+  const projectQuery = (folder: string) => ({
+    section: ['active', 'snoozed', 'hidden'],
+    filters: { folders: [folder], hostIds: ['d1'] },
+  });
+  const knownTotal = (total: number) =>
+    vi.spyOn(api, 'queryChats').mockResolvedValue({ chats: [], total, nextCursor: null });
+
+  it('archive-all-in-project archives the whole project by query, loaded or not', async () => {
     useChatStore.getState().hydrate([
       rowFixture({ chatId: 'a1', folder: '/home/tom/projects/all', lastUpdated: 3 }),
       rowFixture({
@@ -1281,17 +1293,26 @@ describe('Sidebar', () => {
         lastUpdated: 1,
       }),
     ]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    // The server knows of chats this window never loaded.
+    const countSpy = knownTotal(40);
+    const bulkSpy = vi.spyOn(api, 'bulkChats').mockResolvedValue({ done: 40, skipped: [] });
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-all-/home/tom/projects/all'));
-    fireEvent.click(await screen.findByTestId('confirm-ok'));
+    expect(await screen.findByTestId('confirm-modal')).toHaveTextContent('ALL 40 chats');
+    fireEvent.click(screen.getByTestId('confirm-ok'));
     await vi.waitFor(() => {
       expect(useChatStore.getState().chats['a1']?.status).toBe('archived');
     });
     expect(useChatStore.getState().chats['a2']?.status).toBe('archived');
     expect(useChatStore.getState().chats['a3']?.status).toBe('archived');
-    expect(archiveSpy).toHaveBeenCalledWith('a2', true);
-    expect(archiveSpy).toHaveBeenCalledWith('a3', true);
+    expect(countSpy).toHaveBeenCalledWith({
+      query: projectQuery('/home/tom/projects/all'),
+      limit: 0,
+    });
+    expect(bulkSpy).toHaveBeenCalledWith({
+      action: 'archive',
+      target: { query: projectQuery('/home/tom/projects/all'), expectedTotal: 40 },
+    });
   });
 
   it('the narrow archive-project button still leaves pinned and snoozed chats alone', async () => {
@@ -1325,40 +1346,41 @@ describe('Sidebar', () => {
     expect(archiveSpy).not.toHaveBeenCalledWith('b3', true);
   });
 
-  it('archive-all-in-project never archives a special thread sharing the folder', async () => {
+  it('archive-all-in-project asks again with the new count when the project changed', async () => {
     useChatStore
       .getState()
-      .hydrate([
-        rowFixture({ chatId: 'sp1', folder: '/home/tom/projects/spec', lastUpdated: 3 }),
-        rowFixture({ chatId: 'thread_manager', folder: '/home/tom/projects/spec', lastUpdated: 1 }),
-      ]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+      .hydrate([rowFixture({ chatId: 'c1', folder: '/home/tom/projects/moved', lastUpdated: 3 })]);
+    knownTotal(3);
+    const bulkSpy = vi
+      .spyOn(api, 'bulkChats')
+      .mockRejectedValueOnce(
+        new ApiError(409, 'total_changed', { error: 'total_changed', total: 5 }),
+      )
+      .mockResolvedValueOnce({ done: 5, skipped: [] });
     renderInRouter();
-    fireEvent.click(screen.getByTestId('folder-archive-all-/home/tom/projects/spec'));
-    fireEvent.click(await screen.findByTestId('confirm-ok'));
+    fireEvent.click(screen.getByTestId('folder-archive-all-/home/tom/projects/moved'));
+    expect(await screen.findByTestId('confirm-modal')).toHaveTextContent('ALL 3 chats');
+    fireEvent.click(screen.getByTestId('confirm-ok'));
     await vi.waitFor(() => {
-      expect(useChatStore.getState().chats['sp1']?.status).toBe('archived');
+      expect(screen.getByTestId('confirm-modal')).toHaveTextContent('ALL 5 chats');
     });
-    expect(useChatStore.getState().chats['thread_manager']?.status).toBe('active');
-    expect(archiveSpy).toHaveBeenCalledTimes(1);
-    expect(archiveSpy).toHaveBeenCalledWith('sp1', true);
+    expect(useChatStore.getState().chats['c1']?.status).toBe('active');
+    fireEvent.click(screen.getByTestId('confirm-ok'));
+    await vi.waitFor(() => {
+      expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
+    });
+    expect(bulkSpy).toHaveBeenLastCalledWith({
+      action: 'archive',
+      target: { query: projectQuery('/home/tom/projects/moved'), expectedTotal: 5 },
+    });
   });
 
-  it('archive-all-in-project reverts just the failing row and toasts', async () => {
-    useChatStore.getState().hydrate([
-      rowFixture({ chatId: 'f1', folder: '/home/tom/projects/fail', lastUpdated: 2 }),
-      rowFixture({
-        chatId: 'f2',
-        folder: '/home/tom/projects/fail',
-        pinned: true,
-        pinnedAt: 5,
-        disabled: false,
-        lastUpdated: 1,
-      }),
-    ]);
-    vi.spyOn(api, 'archiveChat').mockImplementation((chatId: string) =>
-      chatId === 'f2' ? Promise.reject(new Error('offline')) : Promise.resolve(undefined as never),
-    );
+  it('archive-all-in-project toasts a refusal and leaves the rows as they were', async () => {
+    useChatStore
+      .getState()
+      .hydrate([rowFixture({ chatId: 'f1', folder: '/home/tom/projects/fail', lastUpdated: 2 })]);
+    knownTotal(1);
+    vi.spyOn(api, 'bulkChats').mockRejectedValue(new Error('offline'));
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-all-/home/tom/projects/fail'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
@@ -1366,16 +1388,15 @@ describe('Sidebar', () => {
       expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
     });
     expect(useUiStore.getState().errors[0]?.message).toContain('Archive failed');
-    // Only the rejected row reverts; the one that succeeded stays archived.
-    expect(useChatStore.getState().chats['f2']?.status).toBe('active');
-    expect(useChatStore.getState().chats['f1']?.status).toBe('archived');
+    expect(useChatStore.getState().chats['f1']?.status).toBe('active');
   });
 
   it('archive-all-in-project is a no-op when the confirm is dismissed', async () => {
     useChatStore
       .getState()
       .hydrate([rowFixture({ chatId: 'n1', folder: '/home/tom/projects/nope' })]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    knownTotal(1);
+    const bulkSpy = vi.spyOn(api, 'bulkChats').mockResolvedValue({ done: 1, skipped: [] });
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-all-/home/tom/projects/nope'));
     fireEvent.click(await screen.findByTestId('confirm-cancel'));
@@ -1383,7 +1404,7 @@ describe('Sidebar', () => {
       expect(screen.queryByTestId('confirm-modal')).not.toBeInTheDocument();
     });
     expect(useChatStore.getState().chats['n1']?.status).toBe('active');
-    expect(archiveSpy).not.toHaveBeenCalled();
+    expect(bulkSpy).not.toHaveBeenCalled();
   });
 
   // Whole-project snooze (spec/04 § Snooze → "Whole-project snooze", spec/14

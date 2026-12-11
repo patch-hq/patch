@@ -1551,7 +1551,7 @@ describe('AppShell', () => {
 
   // ---- Incoming-call banner wiring (accept / dismiss) ----
 
-  it('accepting an incoming call sends the response, navigates, and starts the voice-call overlay', async () => {
+  it('accepting an incoming call navigates and answers it with the voice call', async () => {
     await renderShell('/', [makeRow('c-incoming')]);
     act(() => {
       useVoiceStore.getState().setIncoming({
@@ -1562,14 +1562,10 @@ describe('AppShell', () => {
       });
     });
     fireEvent.click(await screen.findByTestId('incoming-accept'));
-    expect(wsSend).toHaveBeenCalledWith({
-      type: 'chat.call_response',
-      callId: 'call-1',
-      response: 'accept',
-    });
-    expect(useVoiceStore.getState().incomingCall).toBeNull();
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-incoming'));
-    expect(startVoiceCall).toHaveBeenCalledWith('c-incoming', 'call', undefined, {});
+    expect(startVoiceCall).toHaveBeenCalledWith('c-incoming', 'call', undefined, {
+      answers: 'call-1',
+    });
   });
 
   it('accepting an agent call opens the call with the reason it rang', async () => {
@@ -1584,11 +1580,12 @@ describe('AppShell', () => {
     });
     fireEvent.click(await screen.findByTestId('incoming-accept'));
     expect(startVoiceCall).toHaveBeenCalledWith('c-incoming', 'call', undefined, {
+      answers: 'call-r',
       callReason: 'The deploy failed; shall I roll back?',
     });
   });
 
-  it('dismissing an incoming call sends a decline response and clears it', async () => {
+  it('dismissing an incoming call clears it here and starts nothing', async () => {
     await renderShell('/');
     act(() => {
       useVoiceStore.getState().setIncoming({
@@ -1599,11 +1596,7 @@ describe('AppShell', () => {
       });
     });
     fireEvent.click(await screen.findByTestId('incoming-dismiss'));
-    expect(wsSend).toHaveBeenCalledWith({
-      type: 'chat.call_response',
-      callId: 'call-2',
-      response: 'decline',
-    });
+    expect(startVoiceCall).not.toHaveBeenCalled();
     expect(useVoiceStore.getState().incomingCall).toBeNull();
   });
 

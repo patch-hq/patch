@@ -38,7 +38,13 @@ import { WebSocketServer, WebSocket as WSClient } from 'ws';
 import pino from 'pino';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
 import { generateUserKeypair, mintDaemonKey } from '@patch/auth';
-import { DEFAULT_SHARED_SETTINGS, decode, encode, type WireEvent } from '@patch/wire';
+import {
+  DEFAULT_SHARED_SETTINGS,
+  decode,
+  encode,
+  type WireEvent,
+  WIRE_PROTOCOL_VERSION,
+} from '@patch/wire';
 import type { HostManifest } from '../src/update/manifest.js';
 import { main } from '../src/index.js';
 import { handleSkillsRequest, handleFoldersBrowseRequest } from '../src/link/surfaceRequests.js';
@@ -365,7 +371,7 @@ async function startFakeServer(): Promise<FakeServer> {
           hosts: [],
           accountId: 'acct-1',
           surfaceId: 'daemon-1',
-          protocol: 7,
+          protocol: WIRE_PROTOCOL_VERSION,
         }),
       );
       current?.send(JSON.stringify({ type: 'host.online', hostId: 'd1' }));
@@ -3571,63 +3577,6 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.cleanup();
     }
   }, 30_000);
-
-  // spec/01 § Settings — values that start on a host: what it held before
-  // settings were shared goes up once, and a key in its environment on request.
-  it('answers the server’s import with what it held, and holds no provider key to send', async () => {
-    const boot = await bootMain(
-      { GROQ_API_KEY: 'env-groq-fake-value-000000-ENV9' },
-      {
-        hostJson: { permissionModeDefault: 'plan', questionExpirySeconds: 90 },
-        claudeStore: {
-          accounts: [
-            {
-              id: 'acct-a',
-              label: 'A',
-              credential: { accessToken: 'tok-a', organizationId: 'org-a' },
-            },
-          ],
-          activeAccountId: 'acct-a',
-        },
-      },
-    );
-    try {
-      await boot.fakeServer.waitForHello();
-      boot.fakeServer.authNow();
-      boot.fakeServer.send({
-        type: 'settings.adopt.request',
-        requestId: 'imp-1',
-        hostId: 'd1',
-        kind: 'import',
-      });
-      const imported = (await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'settings.adopt.response' && e.requestId === 'imp-1',
-      )) as Extract<WireEvent, { type: 'settings.adopt.response' }>;
-      expect(imported.ok).toBe(true);
-      expect(imported.result).toMatchObject({
-        kind: 'import',
-        import: {
-          settings: { permissionModeDefault: 'plan', questionExpirySeconds: 90 },
-          secrets: {
-            claude: [
-              {
-                id: 'acct-a',
-                label: 'A',
-                credential: { accessToken: 'tok-a', organizationId: 'org-a' },
-              },
-            ],
-            codex: [],
-            providerKeys: {},
-          },
-        },
-      });
-
-      // A key in the host's environment is not the account's: never sent up.
-      expect(JSON.stringify(imported)).not.toContain('env-groq-fake-value');
-    } finally {
-      await boot.cleanup();
-    }
-  });
 
   it('refuses to add a Claude account on a host — accounts are added on the server', async () => {
     const boot = await bootMain();

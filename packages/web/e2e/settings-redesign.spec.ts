@@ -32,6 +32,7 @@ const PAGES = [
   { id: 'meetings', title: 'Meetings', testid: 'settings-meetings' },
   { id: 'voice', title: 'Voice calls', testid: 'settings-voice' },
   { id: 'hooks', title: 'Hooks', testid: 'settings-hooks-page' },
+  { id: 'server', title: 'Server', testid: 'settings-server' },
   { id: 'hosts', title: 'Hosts', testid: 'settings-hosts' },
   { id: 'services', title: 'Connected services', testid: 'settings-services' },
   { id: 'devices', title: 'Linked devices', testid: 'settings-devices' },
@@ -162,6 +163,7 @@ test.describe('Settings — desktop', () => {
       page.getByTestId('settings-nav').locator('button[data-testid^="settings-nav-"]'),
     ).toHaveText([
       'Providers',
+      'Server',
       'Hosts',
       'Linked devices',
       'Connected services',
@@ -587,7 +589,7 @@ test.describe('Settings — behaviour', () => {
     await expect(page.getByTestId('host-d1')).toBeVisible();
     await expect(page.getByTestId('host-d2')).toBeVisible();
 
-    await page.getByTestId('host-d2').locator('.set-row-open').click();
+    await page.getByTestId('host-d2-toggle').click();
     const detail = page.getByTestId('host-detail-d2');
     await expect(detail).toBeVisible();
     await expect(page.getByTestId('host-d2-name-input')).toHaveValue('mac');

@@ -85,12 +85,6 @@ interface UiState {
    */
   diagnosticsBlockingClosed: boolean;
   /**
-   * A host whose OpenAI sign-in form Settings → Credit sources should open —
-   * set by a Hosts row's Sign in on a `codex` backend, cleared once the form
-   * has opened (mirrors web's uiStore.codexSignInHost).
-   */
-  codexSignInHost: string | null;
-  /**
    * The Chats tab view dropdown's Unread option (spec/15 § Needs attention;
    * mirrors web's `uiStore.attentionOnly`). Off by default; persisted.
    */
@@ -110,7 +104,6 @@ interface UiState {
   /** The chat whose goal the ⋯ menu's "Set goal…" asked to edit, or null. */
   goalEditChatId: string | null;
   setGoalEditChatId(chatId: string | null): void;
-  setCodexSignInHost(hostId: string | null): void;
   /** An error toast: a title and an optional detail line. Stays until dismissed. */
   pushError(title: ErrorTitle, opts?: PushErrorOptions): void;
   /** A neutral, auto-dismissing toast. */
@@ -137,7 +130,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   errors: [],
   diagnosticsOpen: false,
   diagnosticsBlockingClosed: false,
-  codexSignInHost: null,
   taskAddChatId: null,
   setTaskAddChatId(chatId) {
     set({ taskAddChatId: chatId });
@@ -149,9 +141,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   attentionOnly: loadAttentionOnly(),
   stateFilter: loadStateFilter(),
   grouping: loadGrouping(),
-  setCodexSignInHost(hostId) {
-    set({ codexSignInHost: hostId });
-  },
   setAttentionOnly(v) {
     store().set(ATTENTION_ONLY_KEY, v);
     set({ attentionOnly: v });

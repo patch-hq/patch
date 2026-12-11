@@ -10,7 +10,7 @@ import { NativeModules, Platform } from 'react-native';
 import { router, type Href } from 'expo-router';
 import {
   cloudSpeechEnginesFromHosts,
-  directCallSummary,
+  directCallEngines,
   mergeSpeechEngines,
   resolveDirectCall,
   CLOUD_STT_ENGINES,
@@ -54,6 +54,8 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { isRunning } from '../stores/types';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
+import type { CallRecord } from '@patch/wire/call-model';
+import { callInTheWay, callSurface, mySurfaceId } from './callSurface';
 import { playCallSound } from './callSounds';
 import { waitForCallRoute } from './callRoute';
 import { useReadAloud } from './readAloud';
@@ -315,25 +317,26 @@ interface DirectCallDeps {
     start(onFrame: (pcm: Int16Array) => void, onError: (m: string) => void): Promise<void>;
     stop(): Promise<void>;
   };
-  /** The call's foreground service and notification controls (voiceCall.ts). */
-  holdAudio?: (chatId: string) => Promise<void>;
-  /** Hang the whole call up, service and all (voiceCall.ts `endVoiceCall`). */
-  hangUp?: () => Promise<void>;
   /** Open Settings → Voice calls when this phone has a step still to pick (tests stub it). */
   openSetup?: () => void;
 }
 
 interface Spec {
+  callId: string;
   chatId: string;
   resolved: ResolvedDirectCall;
-  deps: DirectCallDeps;
   startedAt: number;
   /** What its cloud engines were sent, across pauses, for its cost (spec/07 § Call cost). */
   meter: DirectCallMeter;
 }
 
 let call: Spec | null = null;
-let line: { runtime: DirectCall; unsubscribe: () => void; deps: DirectCallDeps } | null = null;
+/** The call this phone's line is for, from the moment it was told to dial. */
+let line: { callId: string } | null = null;
+/** The open line: its engines and the microphone. */
+let active: { runtime: DirectCall; unsubscribe: () => void } | null = null;
+/** The test seams of the call being started, kept for its dial, its resume and its hang-up. */
+let deps: DirectCallDeps = {};
 
 /**
  * The agent's state and reply, from this phone's view of the chat. The reply is
@@ -354,67 +357,60 @@ function followChat(chatId: string, runtime: DirectCall): () => void {
 }
 
 /**
- * Start a direct call on `chatId` from this phone. A phone with no speech
- * engine, or a setup it cannot run, is refused with the reason.
+ * Ask for a direct call on `chatId` from this phone. A phone with no speech
+ * engine, or a setup it cannot run, is refused with the reason and nothing
+ * starts (spec/07 § Direct calls); otherwise the host's record of the call comes
+ * back and this phone is told to open its line.
  */
-export async function startDirectCall(chatId: string, deps: DirectCallDeps = {}): Promise<void> {
-  // A paused call holds no session (spec/07 § Pause): a new call replaces it.
-  if (useVoiceStore.getState().callPaused !== null) await (deps.hangUp ?? endDirectCall)();
-  if (useVoiceStore.getState().activeSession !== null) return;
+export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): Promise<void> {
+  if (callInTheWay()) return;
   const prefs = useSettingsStore.getState().data?.preferences;
   if (!prefs) {
     useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
     return;
   }
+  const resolved = await resolveEngines(d);
+  if (resolved === null) return;
+  const store = useVoiceStore.getState();
+  deps = d;
+  store.setCallMode('call');
+  store.setCallCost({ usd: 0, estimate: false });
+  store.setCallDirect({
+    engines: directCallEngines(resolved),
+    status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
+  });
+  callSurface.request({ op: 'start', chatId, kind: 'direct' });
+}
+
+/** The engines this phone's setup resolves to, or null when it cannot run and the reason has been said. */
+async function resolveEngines(d: DirectCallDeps): Promise<ResolvedDirectCall | null> {
+  const prefs = useSettingsStore.getState().data!.preferences;
   let report: SpeechEngineReport;
   try {
-    report = await currentSpeechEngines(deps.mod ?? directCallModule());
+    report = await currentSpeechEngines(d.mod ?? directCallModule());
   } catch (e) {
     useUiStore
       .getState()
       .pushError(errorCopy.title('callNotStarted'), { detail: (e as Error).message });
-    return;
+    return null;
   }
   const resolved = resolveDirectCall(report, prefs.directCall, prefs.voiceTones);
-  if (!resolved.ok) {
-    // Nothing starts, and the reason is said where the user is, with the way
-    // to the setting as an action (spec/07 § Direct calls).
-    if (resolved.settings) {
-      useUiStore.getState().pushInvitation(
-        'Can’t call direct',
-        {
-          label: 'Voice settings',
-          run: deps.openSetup ?? (() => router.push('/settings/voice' as Href)),
-        },
-        resolved.reason,
-      );
-      return;
-    }
-    useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), { detail: resolved.reason });
-    return;
+  if (resolved.ok) return resolved.call;
+  // Nothing starts, and the reason is said where the user is, with the way
+  // to the setting as an action (spec/07 § Direct calls).
+  if (resolved.settings) {
+    useUiStore.getState().pushInvitation(
+      'Can’t call direct',
+      {
+        label: 'Voice settings',
+        run: d.openSetup ?? (() => router.push('/settings/voice' as Href)),
+      },
+      resolved.reason,
+    );
+    return null;
   }
-  // A reply the phone is already reading aloud is cut: the call reads from here on, and the
-  // clip's media session would hold the audio the call's own voice needs.
-  useReadAloud.getState().stop();
-  const store = useVoiceStore.getState();
-  store.setActive({ sessionId: '', chatId, audioUrl: '', startedAt: Date.now() });
-  store.setCallMode('call');
-  store.setCallCost({ usd: 0, estimate: false });
-  store.setCallDirect({
-    setup: directCallSummary(resolved.call),
-    status: { line: 'listening', workingSince: null, failure: null, pending: 0 },
-  });
-  call = {
-    chatId,
-    resolved: resolved.call,
-    deps,
-    startedAt: Date.now(),
-    meter: newDirectCallMeter((cost) => useVoiceStore.getState().setCallCost(cost)),
-  };
-  reportDirectCallStart({ post: deps.post ?? api.voiceDirect, chatId }).catch((e: Error) =>
-    console.error('call record:', e.message),
-  );
-  await openLine(call);
+  useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), { detail: resolved.reason });
+  return null;
 }
 
 function speechSettings(prefs: Parameters<typeof directCallVadSettings>[0]) {
@@ -422,8 +418,8 @@ function speechSettings(prefs: Parameters<typeof directCallVadSettings>[0]) {
   return { vadThreshold: threshold, ...rest };
 }
 
-async function openLine(spec: Spec): Promise<void> {
-  const { chatId, resolved, deps } = spec;
+async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
+  const { chatId, resolved } = spec;
   const prefs = useSettingsStore.getState().data!.preferences;
   let runtime: DirectCall;
   try {
@@ -453,34 +449,28 @@ async function openLine(spec: Spec): Promise<void> {
       (status) => useVoiceStore.getState().setDirectStatus(status),
     );
   } catch (e) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('callNotStarted'), { detail: (e as Error).message });
-    await (deps.hangUp ?? endDirectCall)();
+    failLine('callNotStarted', (e as Error).message);
     return;
   }
   runtime.setMuted(useVoiceStore.getState().callMuted);
-  const mine = { runtime, unsubscribe: followChat(chatId, runtime), deps };
-  line = mine;
+  const mine = { runtime, unsubscribe: followChat(chatId, runtime) };
+  active = mine;
   const mic = deps.mic ?? { start: startMicCapture, stop: stopMicCapture };
   try {
-    await deps.holdAudio?.(chatId);
+    await holdAudio(chatId);
     // The microphone opens on the route the call will keep, so ready means
     // heard (spec/07 § Call sounds): wait for Android to say where that is.
     if (useVoiceStore.getState().callRoute === null) await waitForCallRoute();
-    if (line !== mine) return;
+    if (active !== mine) return;
     await mic.start(
       (pcm) => mine.runtime.pushPcm(pcm),
       (message) => {
-        if (line !== mine) return;
-        useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: message });
-        void (deps.hangUp ?? endDirectCall)();
+        if (active === mine) failLine('micFailed', message);
       },
     );
-    if (line !== mine) return;
+    if (active !== mine) return;
   } catch (e) {
-    useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: (e as Error).message });
-    await (deps.hangUp ?? endDirectCall)();
+    failLine('micFailed', (e as Error).message);
     return;
   }
   useVoiceStore.getState().setCallPhase('listening');
@@ -489,51 +479,91 @@ async function openLine(spec: Spec): Promise<void> {
 
 /** Close the line: stop listening and reading, and release the microphone. */
 async function closeLine(): Promise<void> {
-  const l = line;
+  const l = active;
   if (!l) return;
-  line = null;
+  active = null;
   l.unsubscribe();
   l.runtime.end();
-  await (l.deps.mic?.stop ?? stopMicCapture)().catch(() => undefined);
+  await (deps.mic?.stop ?? stopMicCapture)().catch(() => undefined);
 }
 
-export function directCallActive(): boolean {
-  return line !== null;
+/** The call could not be carried on here: said, and ended. */
+function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string): void {
+  useUiStore.getState().pushError(errorCopy.title(title), { detail });
+  callSurface.endHeld();
+}
+
+export function directLine(): { callId: string } | null {
+  return line;
 }
 
 export function setDirectCallMuted(muted: boolean): void {
-  line?.runtime.setMuted(muted);
+  active?.runtime.setMuted(muted);
 }
 
-/** Pause (spec/07 § Pause): the line closes; the call stays on the strip. */
-export function pauseDirectCall(): Promise<void> {
-  return closeLine();
+type HoldAudio = (chatId: string) => Promise<void>;
+
+/** Open this phone's line for the call: a new one, a resume after a pause, or a redial after the host restarted. */
+export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Promise<void> {
+  line = { callId: record.callId };
+  const resolved = await resolveEngines(deps);
+  if (line?.callId !== record.callId) return;
+  if (resolved === null) {
+    callSurface.endHeld();
+    return;
+  }
+  // A reply the phone is already reading aloud is cut: the call reads from here on, and the
+  // clip's media session would hold the audio the call's own voice needs.
+  useReadAloud.getState().stop();
+  const spec: Spec =
+    call?.callId === record.callId
+      ? call
+      : {
+          callId: record.callId,
+          chatId: record.chatId,
+          resolved,
+          startedAt: Date.now(),
+          meter: newDirectCallMeter((cost) => useVoiceStore.getState().setCallCost(cost)),
+        };
+  call = spec;
+  await announce(spec);
+  // Hung up while the host was being told.
+  if (line?.callId === record.callId) await openLine(spec, holdAudio);
 }
 
-/** Resume a paused direct call on the same chat, with the same engines. */
-export async function resumeDirectCall(): Promise<void> {
-  if (call) await openLine(call);
+/** Tell the call's host this phone is running its line, so the call is live there. */
+function announce(spec: Spec): Promise<void> {
+  return reportDirectCallStart({
+    post: deps.post ?? api.voiceDirect,
+    chatId: spec.chatId,
+    callId: spec.callId,
+  }).catch((e: Error) => console.error('call record:', e.message));
 }
 
-/** End the direct call's line; the call itself is cleared by endVoiceCall. */
-export async function endDirectCall(): Promise<void> {
-  await closeLine();
+/** The server link is back: the host may have marked the line lost while this phone kept it. */
+export function reannounceDirect(): void {
+  if (active !== null && call !== null) void announce(call);
+}
+
+/**
+ * Close the line. The call goes on if the record says it does (a pause); once it
+ * is over or held elsewhere, the host is told it ended, with what its cloud
+ * engines were sent, so it costs the call and leaves its line in the chat
+ * (spec/07 § Call cost).
+ */
+export function hangUpDirect(): void {
+  void closeLine();
+  line = null;
   if (call === null) return;
+  const held = useVoiceStore.getState().calls.calls[call.callId]?.surfaceId === mySurfaceId();
+  if (held) return;
   const ended = call;
   call = null;
-  useVoiceStore.getState().setCallDirect(null);
-  useVoiceStore.getState().setActive(null);
-  // The host is told the call ended, with what its cloud engines were sent, so it
-  // costs it and leaves its line in the chat (spec/07 § Call cost).
-  try {
-    await reportDirectCallEnd({
-      post: ended.deps.post ?? api.voiceDirect,
-      chatId: ended.chatId,
-      startedAt: ended.startedAt,
-      call: ended.resolved,
-      meter: ended.meter,
-    });
-  } catch (e) {
-    console.error('call record:', (e as Error).message);
-  }
+  reportDirectCallEnd({
+    post: deps.post ?? api.voiceDirect,
+    chatId: ended.chatId,
+    startedAt: ended.startedAt,
+    call: ended.resolved,
+    meter: ended.meter,
+  }).catch((e: Error) => console.error('call record:', e.message));
 }

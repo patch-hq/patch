@@ -10,7 +10,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import { describeTrigger } from '../lib/jobDescribe.js';
 
@@ -99,7 +99,7 @@ describe('ChatRoute — patch_job_* rows', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 

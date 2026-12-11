@@ -119,12 +119,6 @@ test.describe('version panel — updates wait to be taken', () => {
     await expect(page.getByTestId('update-status')).toHaveText('Up to date');
   });
 
-  test('states the version, the same at phone width', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 800 });
-    await page.goto(SETTINGS);
-    await expect(page.getByTestId('version-server')).toContainText('0.1.900');
-  });
-
   test('the banner offers the restart, and only a click takes it', async ({ page }) => {
     await asDesktopShell(page, SHELL);
     await page.goto(SETTINGS);

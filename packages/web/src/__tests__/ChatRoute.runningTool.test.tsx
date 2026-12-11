@@ -11,7 +11,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { deriveBadge } from '../stores/types.js';
 import { act } from '@testing-library/react';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -73,7 +73,7 @@ describe('running tool call', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 

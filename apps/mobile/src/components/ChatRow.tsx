@@ -1,13 +1,10 @@
-// Single chat row in the Chats tab.
+// Single chat row in the Chats tab: one row of a card (spec/15 § Row tools).
 //   - Tap        → open chat detail.
-//   - ⋯ menu     → row actions sheet (Pin / Snooze / Archive / Send voice
-//                  note / Delete), per spec/15 § Row tools. Long-press opens
-//                  the same sheet as a secondary affordance.
+//   - Long-press → row actions sheet (Pin / Snooze / Archive / Send voice
+//                  note / Delete).
 //   - Swipe      → reveals the same Pin / Snooze / Archive actions as a
 //                  three-button tray, either edge (Show in Pin's place on a
-//                  hidden chat, spec/04 § Hidden). Re-added alongside the
-//                  ⋯/long-press sheet (not instead of it — Delete and "Send
-//                  voice note" stay sheet-only) via `toggleArchive`/
+//                  hidden chat, spec/04 § Hidden), via `toggleArchive`/
 //                  `togglePin`/`unsnoozeChat`, the exact functions the sheet's
 //                  own Items call, so a swipe and a sheet tap do the same
 //                  thing rather than being two competing implementations.
@@ -20,15 +17,7 @@
 import React from 'react';
 import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import {
-  AlarmClock,
-  AlarmClockOff,
-  Archive,
-  Eye,
-  PackageOpen,
-  MoreHorizontal,
-  Pin,
-} from 'lucide-react-native';
+import { AlarmClock, AlarmClockOff, Archive, Eye, PackageOpen, Pin } from 'lucide-react-native';
 import type { ChatRow as ChatRowT } from '../stores/types';
 import { useChatBadge } from '../lib/chatBadge';
 import { isHidden, isSnoozed } from '../stores/types';
@@ -36,14 +25,10 @@ import { StatusBadge } from './StatusBadge';
 import { previewLine } from '../lib/badge';
 import { deriveChatTitle } from '../lib/labels';
 import { useAmbiguousHostLabel } from '../lib/hostLabel';
-import { formatWakeTimeCompact } from '../lib/snooze';
-import {
-  chatStatusLabel,
-  formatWakeAt,
-  inSnoozedSection,
-  rowBack,
-  snoozeStateLine,
-} from '@patch/wire';
+import { compactTime } from '../lib/compactTime';
+import type { CardPos } from '../lib/chatList';
+import { CardRule, cardGap, cardSlice } from './chats/Card';
+import { chatStatusLabel, rowBack, snoozeStateLine } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { useChatRow, useChatStore } from '../stores/chatStore';
 import {
@@ -61,8 +46,12 @@ interface Props {
   to?: Href;
   /** Search results: the matched snippet, drawn as a line under the title. */
   matchLine?: React.ReactElement | null;
-  /** The second line, in place of the preview (Tasks grouping's Unsorted rows name their project here). */
-  subLine?: string;
+  /** Where the row sits in its card; a row on its own by default. */
+  position?: CardPos;
+  /** The project, named on the second line ahead of the preview (rows drawn outside their project's card). */
+  project?: string;
+  /** The right-hand time: the user's last activity by default; '' draws none. */
+  trailing?: string;
   /** Search results: called when the row opens its chat, to clear the search. */
   onOpened?: () => void;
 }
@@ -145,7 +134,7 @@ const RowTrays = React.memo(function RowTrays({
   const current = (): ChatRowT => useChatStore.getState().chats[chatId]!;
   const buttons = (
     <>
-      {/* A hidden row's first slot is Show: it is what the Hidden section is
+      {/* A hidden row's first slot is Show: it is what the Hidden screen is
           for, and pinning a chat that stays hidden changes nothing visible. */}
       {hidden ? (
         <TrayButton
@@ -252,12 +241,20 @@ export const ChatRowItem = React.memo(function ChatRowItem({
   return row === undefined ? null : <ChatRowView row={row} {...rest} />;
 });
 
-function ChatRowView({ row, to, matchLine, subLine, onOpened }: Props): React.ReactElement {
+function ChatRowView({
+  row,
+  to,
+  matchLine,
+  position = 'only',
+  project,
+  trailing = compactTime(row.lastUserActivity),
+  onOpened,
+}: Props): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const badge = useChatBadge(row);
   // Back from a snooze (spec/04 § Snooze → Back): only on a row that is drawn live,
-  // never in the Snoozed section or Archived.
+  // never on the Snoozed or Archived screens.
   const back = isSnoozed(row) || row.status === 'archived' ? null : rowBack(row);
   // A snoozed chat that needs you is drawn live, with a quiet line saying it is snoozed.
   const stateLine = row.snoozeShown && isSnoozed(row) ? snoozeStateLine(row.snoozedUntil!) : null;
@@ -267,11 +264,11 @@ function ChatRowView({ row, to, matchLine, subLine, onOpened }: Props): React.Re
 
   const preview = useSettledPreview(row);
   const hostLabel = useAmbiguousHostLabel(row);
+  const detail = project === undefined ? preview : preview ? `${project} · ${preview}` : project;
   // The server's status in words (spec/05 § Chat status), shared with the web and the CLI.
   const statusLabel = chatStatusLabel(row.chatStatus);
 
-  // Swipe-to-reveal (spec/15 § Row tools — re-added alongside the ⋯/long-press
-  // sheet, not instead of it). `translateX` slides the row itself; the tray
+  // Swipe-to-reveal (spec/15 § Row tools). `translateX` slides the row itself; the tray
   // behind it is always mounted at both edges but only reachable once the row
   // has slid clear, since the row sits on top and blocks touches at 0.
   const [translateX] = React.useState(() => new Animated.Value(0));
@@ -313,7 +310,12 @@ function ChatRowView({ row, to, matchLine, subLine, onOpened }: Props): React.Re
   );
 
   return (
-    <View style={{ marginHorizontal: space.lg, marginBottom: space.sm }}>
+    <View
+      style={{
+        marginHorizontal: space.md,
+        marginBottom: cardGap(position),
+      }}
+    >
       {/* Trays sit UNDER the row (rendered first) at both edges; the row on
           top only lets them show once it has slid clear. */}
       {traysOn ? (
@@ -337,14 +339,11 @@ function ChatRowView({ row, to, matchLine, subLine, onOpened }: Props): React.Re
           paddingVertical: space.md,
           flexDirection: 'row',
           alignItems: 'center',
-          // Desktop's row: a soft card on the paper, a hairline rather than a
-          // drawn box, and the accent tint (not a hard green outline) when active.
-          backgroundColor: isActive ? colors.accentTint : colors.paperRaised,
-          borderColor: isActive ? colors.accentSoft : colors.lineSoft,
-          borderWidth: 1,
-          borderRadius: radii.md,
+          // A soft card on the paper, the accent tint when active; rows of one card share it.
+          ...cardSlice(position, isActive ? colors.accentTint : colors.paperRaised),
         }}
       >
+        <CardRule pos={position} colors={colors} />
         <Pressable
           onPress={() => {
             onOpened?.();
@@ -439,15 +438,7 @@ function ChatRowView({ row, to, matchLine, subLine, onOpened }: Props): React.Re
               >
                 {statusLabel.text}
               </Text>
-            ) : subLine !== undefined ? (
-              <Text
-                testID={`row-sub-${row.chatId}`}
-                numberOfLines={1}
-                style={{ ...typography.meta, color: colors.ink3, marginTop: 2 }}
-              >
-                {subLine}
-              </Text>
-            ) : hostLabel || preview ? (
+            ) : hostLabel || detail ? (
               <Text
                 numberOfLines={1}
                 style={{ ...typography.meta, color: colors.ink3, marginTop: 2 }}
@@ -458,47 +449,27 @@ function ChatRowView({ row, to, matchLine, subLine, onOpened }: Props): React.Re
                     {' · '}
                   </>
                 ) : null}
-                {preview}
+                {detail}
               </Text>
             ) : null}
             {matchLine ?? null}
           </View>
         </Pressable>
 
-        {/* Wake time, in the row's right-hand timestamp slot: the Snoozed section's
-            rows (spec/15 ## Chats tab §6), compact, with no extra line. */}
-        {row.snoozedUntil !== null && inSnoozedSection(row) ? (
-          <View
-            testID={`wake-time-${row.chatId}`}
-            accessibilityLabel={`Snoozed until ${formatWakeAt(row.snoozedUntil)}`}
-            style={{ flexDirection: 'row', alignItems: 'center', marginLeft: space.sm }}
+        {trailing === '' ? null : (
+          <Text
+            testID={`row-time-${row.chatId}`}
+            style={{
+              ...typography.meta,
+              alignSelf: 'flex-start',
+              marginTop: 3,
+              marginLeft: space.sm,
+              color: colors.inkFaint,
+            }}
           >
-            <AlarmClock size={12} color={colors.ink3} />
-            <Text style={{ ...typography.meta, marginLeft: space.xs, color: colors.ink3 }}>
-              {formatWakeTimeCompact(row.snoozedUntil)}
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Row actions (⋯) — Pin / Snooze / Archive / Send voice note / Delete.
-            Opens the same sheet as long-press, so every action is reachable
-            without the swipe gesture too. */}
-        <Pressable
-          onPress={() => showChatLongPressSheet(row)}
-          hitSlop={10}
-          style={({ pressed }) => ({
-            marginLeft: space.sm,
-            paddingHorizontal: space.xs,
-            paddingVertical: space.sm,
-            alignItems: 'center',
-            justifyContent: 'center',
-            opacity: pressed ? 0.5 : 1,
-          })}
-          accessibilityRole="button"
-          accessibilityLabel={`Chat actions for ${deriveChatTitle(row)}`}
-        >
-          <MoreHorizontal size={20} color={colors.ink3} />
-        </Pressable>
+            {trailing}
+          </Text>
+        )}
       </Animated.View>
     </View>
   );

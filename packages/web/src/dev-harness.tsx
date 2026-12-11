@@ -55,6 +55,11 @@ import { usePreferencesStore } from './stores/preferencesStore.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
 import { useViewPositionStore } from './stores/viewPositionStore.js';
 import { useVoiceStore } from './stores/voiceStore.js';
+import { standInAnswer } from '@patch/wire/call-stand-in';
+import { callCommands } from './lib/callCommands.js';
+import { __setAudioOpenerForTests } from './lib/callDriver.js';
+import { callSurface } from './lib/callSurface.js';
+import { decodeSurfaceClaims, saveCredential } from './lib/credential.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { DEMO_SCRIPT } from './dev/meetingScript.js';
 import { useBrowserHandoffStore } from './stores/browserHandoffStore.js';
@@ -78,6 +83,7 @@ import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs, type PatchWs } from './api/ws.js';
 import { useTasksStore } from './stores/tasksStore.js';
 import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
+import { outbox, resumeOutbox } from './lib/outbox.js';
 import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
 import { focusPageSearch } from './lib/searchTarget.js';
@@ -3028,6 +3034,7 @@ useChatStore.getState().applyEvents([
 // Exposed so the scroll-behaviour spec can append an optimistic turn the way a
 // real send does.
 (window as unknown as { __store?: typeof useChatStore }).__store = useChatStore;
+(window as unknown as { __outbox?: typeof outbox }).__outbox = outbox;
 // Exposed so specs can push a fresh `host.account` report (e.g. usage
 // windows) the way the real WS greeting/report would, without a live host.
 // The voice-NOTE path (⌃Space / ⌘; / the new-chat mic) has no composer to drive
@@ -3236,6 +3243,7 @@ setActiveWs({
   send: harnessSend,
   safeSend: harnessSend,
 } as unknown as PatchWs);
+void resumeOutbox();
 // The model catalogue (spec/14 § Model selector). Seeded, not fetched: the
 // harness has no backend, and the chat header's model crumb is a live control —
 // it opens this list and sends a `chat.model_request` for the chosen row
@@ -3648,7 +3656,6 @@ usePresenceStore.getState().setHosts([
       hostVersion: '0.0.0-dev',
       updateAvailable: false,
       permissionModeDefault: 'auto',
-      permissionOverrides: 0,
       toolPromptDefaults: { patch_peek: 'Built-in peek description.' },
       defaultModel: 'claude-opus-5',
       runsManager: true,
@@ -4363,10 +4370,62 @@ if (params.get('meeting') === 'demo') {
 // FLOW above the columns, which is the one thing jsdom cannot show. `?voiceLine`
 // seeds what the line last heard-and-dropped, for the heard-not-sent state.
 const voiceParam = params.get('voice');
+// Calls have no host here: the page is signed in as `harness-self` unless a spec has
+// signed it in as someone else, and the commands it sends are answered as a host would.
+if (decodeSurfaceClaims() === null) {
+  saveCredential(
+    `h.${btoa(JSON.stringify({ surface_id: 'harness-self', surface_kind: 'web' }))}.s`,
+  );
+}
+let harnessCallRev = 1000;
+callCommands.request = (request) => {
+  const me = callSurface.id() as string;
+  const answer = standInAnswer(request, useVoiceStore.getState().calls, {
+    surfaceId: me,
+    surfaceKind: 'web',
+    newCallId: `harness-call-${harnessCallRev}`,
+    now: Date.now(),
+  });
+  if (answer !== null) {
+    useVoiceStore.getState().applyCallRecord({ ...answer, rev: ++harnessCallRev }, me);
+  }
+};
 const shellParam =
   params.get('shell') !== null || voiceParam !== null || params.get('remoteCall') !== null;
+// Without a fake audio socket (`ws=fake`) there is no host to open a line on: a call this page holds has one that is simply up.
+if (params.get('ws') !== 'fake') {
+  __setAudioOpenerForTests(async (opts) => {
+    opts.callbacks.onState?.('listening', 'harness-session');
+    return {
+      sessionId: 'harness-session',
+      chatId: opts.chatId,
+      setMuted: () => undefined,
+      setSessionMode: () => undefined,
+      speak: () => undefined,
+      sendPcm: () => undefined,
+      finishDictation: () => undefined,
+      isMuted: () => false,
+      send: () => true,
+      end: () => undefined,
+    };
+  });
+}
 if (voiceParam === 'call' || voiceParam === 'hands-free') {
-  useVoiceStore.getState().startCall(chatId, voiceParam);
+  useVoiceStore.getState().setIntent({ mode: voiceParam });
+  useVoiceStore.getState().applyCallRecord(
+    {
+      callId: 'harness-call',
+      kind: 'agent',
+      chatId,
+      state: 'live',
+      surfaceId: 'harness-self',
+      surfaceKind: 'web',
+      sessionId: null,
+      startedAt: Date.now(),
+      rev: 1,
+    },
+    'harness-self',
+  );
   useVoiceStore.getState().setCallPhase('listening');
   const dropped = params.get('voiceLine');
   if (dropped !== null) useVoiceStore.getState().setCallUnaddressed(dropped);
@@ -4384,15 +4443,19 @@ if (voiceParam === 'call' || voiceParam === 'hands-free') {
 // measured in the real shell.
 const remoteCallParam = params.get('remoteCall');
 if (remoteCallParam !== null) {
-  useVoiceStore.getState().setRemoteCall(
+  useVoiceStore.getState().applyCallRecord(
     {
-      sessionId: 'remote-1',
+      callId: 'remote-1',
+      kind: 'agent',
+      chatId,
+      state: 'live',
       surfaceId: 'other-surface',
       surfaceKind: remoteCallParam,
-      chatId,
+      sessionId: null,
       startedAt: Date.now(),
+      rev: 1,
     },
-    true,
+    'harness-self',
   );
 }
 
@@ -4950,7 +5013,9 @@ function Harness(): JSX.Element {
   if (!shellParam) return withChrome;
   return (
     <div className="app-shell" data-testid="app-shell" style={{ height: '100vh' }}>
-      <VoiceBar />
+      <MemoryRouter initialEntries={[initialRoute]}>
+        <VoiceBar />
+      </MemoryRouter>
       {withChrome}
     </div>
   );

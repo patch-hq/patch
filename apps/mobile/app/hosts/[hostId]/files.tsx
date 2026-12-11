@@ -43,7 +43,7 @@ export default function HostFiles(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const { hostId, path } = useLocalSearchParams<{ hostId: string; path?: string }>();
-  const goBack = useGoBack(`/hosts/${hostId}`);
+  const goBack = useGoBack(`/settings/hosts?hostId=${hostId}`);
   const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
   const hostFolders = useFolderStore((s) => s.byHost[hostId]);
   const places = startFolders(hostFolders?.roots ?? [], hostFolders?.recent ?? []);

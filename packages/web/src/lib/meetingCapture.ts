@@ -5,9 +5,11 @@
 // Clips are cut by sample count, not by a timer, so a hidden window's
 // throttled timers cannot stall it: the frames come from the mic's own input
 // stream (lib/micCapture.ts), and the desktop shell turns background throttling
-// off. A clip below the silence floor is dropped here, because Whisper invents
-// words ("Thank you.") from silence. NO FALLBACK: a denied mic rejects
-// `startMeetingCapture`.
+// off. A clip with no speech is dropped here, because Whisper invents words
+// ("Thank you.") from silence. What is speech is Silero VAD's call, the model
+// and settings a direct call and dictation use (wire/clip-speech.ts); no
+// loudness is looked at. NO FALLBACK: a denied mic rejects `startMeetingCapture`,
+// and so does a Silero VAD that will not load.
 //
 // When both are captured the call is also audible in the room, so the mic is
 // cleaned of the system audio (`EchoCanceller`) before it is cut into clips:
@@ -20,27 +22,18 @@
 import { MIC_SAMPLE_RATE } from './pcmDownsample.js';
 import { subscribeMic } from './micCapture.js';
 import { EchoCanceller } from './echoCanceller.js';
+import { createClipSpeech, type ClipSpeech } from '@patch/wire/clip-speech';
+import type { DirectVad } from '@patch/wire/direct-call-runtime';
+import { loadSileroVad } from './direct/sileroVad.js';
+import { SILERO_VAD_LABEL } from '@patch/wire/silero-vad';
 
 export const CLIP_SECONDS = 6;
 /** A tail shorter than this on stop is not worth a Whisper call. */
 export const MIN_TAIL_SECONDS = 1;
-/** RMS (0..1 of full scale) below which a clip is treated as silence. */
-export const SILENCE_RMS = 0.004;
-
-/** The far end saying nothing for this long means the call is over: the meeting ends itself. */
+/** No speech from the far end for this long means the call is over: the meeting ends itself. */
 export const AUTO_END_SILENCE_SECONDS = 300;
 
 export type MeetingSource = 'mic' | 'system';
-
-export function rmsOfPcm16(pcm: Int16Array): number {
-  if (pcm.length === 0) return 0;
-  let sum = 0;
-  for (let i = 0; i < pcm.length; i++) {
-    const v = (pcm[i] ?? 0) / 0x8000;
-    sum += v * v;
-  }
-  return Math.sqrt(sum / pcm.length);
-}
 
 export function pcm16ToWav(pcm: Int16Array, sampleRate: number = MIC_SAMPLE_RATE): Uint8Array {
   const dataSize = pcm.length * 2;
@@ -74,11 +67,18 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-/** Accumulates PCM and emits a WAV clip each time `clipSeconds` of it is full. */
+/**
+ * Accumulates PCM and emits a WAV clip each time `clipSeconds` of it is full,
+ * if Silero VAD heard speech in it. A clip with none goes to `onQuiet` with its
+ * length. Verdicts come back in order, and `flush` resolves once the last one
+ * has been delivered.
+ */
 export class ClipBuilder {
   private parts: Int16Array[] = [];
   private samples = 0;
+  private done: Promise<void> = Promise.resolve();
   constructor(
+    private readonly speech: ClipSpeech,
     private readonly onClip: (wav: Uint8Array) => void,
     private clipSeconds: number = CLIP_SECONDS,
     private readonly onQuiet?: (seconds: number) => void,
@@ -92,18 +92,28 @@ export class ClipBuilder {
   push(pcm: Int16Array): void {
     this.parts.push(pcm);
     this.samples += pcm.length;
+    this.speech.push(pcm);
     if (this.samples >= this.clipSeconds * MIC_SAMPLE_RATE) this.emit();
   }
 
-  /** Emit what is buffered (if worth transcribing) and start over. */
-  flush(): void {
+  /** Emit what is buffered (if worth transcribing) and start over. Resolves once every clip so far has been delivered. */
+  flush(): Promise<void> {
     if (this.samples >= MIN_TAIL_SECONDS * MIC_SAMPLE_RATE) this.emit();
     else this.discard();
+    return this.done;
   }
 
   discard(): void {
     this.parts = [];
     this.samples = 0;
+    // What was pushed is dropped from the speech check too.
+    const verdict = this.speech.take();
+    this.done = this.done.then(() =>
+      verdict.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
   }
 
   private emit(): void {
@@ -113,20 +123,33 @@ export class ClipBuilder {
       all.set(p, o);
       o += p.length;
     }
-    this.discard();
-    if (rmsOfPcm16(all) < SILENCE_RMS) {
-      this.onQuiet?.(all.length / MIC_SAMPLE_RATE);
-      return;
-    }
-    this.onClip(pcm16ToWav(all));
+    this.parts = [];
+    this.samples = 0;
+    const verdict = this.speech.take();
+    this.done = this.done.then(() =>
+      verdict.then(
+        (heard) => {
+          if (heard) this.onClip(pcm16ToWav(all));
+          else this.onQuiet?.(all.length / MIC_SAMPLE_RATE);
+        },
+        // Silero VAD's failure was reported once by the speech check itself; the clip is not sent.
+        () => undefined,
+      ),
+    );
   }
 }
 
 export interface MeetingCaptureDeps {
   clipSeconds?: number;
-  /** Called once when the far end (system audio, else the mic) has been silent for AUTO_END_SILENCE_SECONDS. */
+  /** Called once when the far end (system audio, else the mic) has had no speech for AUTO_END_SILENCE_SECONDS. */
   onSilence?: () => void;
   silenceSeconds?: number;
+  /** Silero VAD's settings (`directCallVadThreshold`, `directCallMinSpeechMs`); absent: the defaults. */
+  speech?: { threshold?: number; minSpeechMs?: number };
+  /** One Silero VAD stream per source; absent: the page's own, loaded from the server. */
+  vad?: () => Promise<DirectVad>;
+  /** Silero VAD failed while listening: nothing is judged, so nothing is sent, from here. */
+  onVadError?: (err: Error) => void;
   /**
    * Opt-in tap on the continuous audio before the silence gate and clip cutting:
    * the mic as heard, the mic after echo cancellation, and the system tap.
@@ -154,8 +177,8 @@ export interface MeetingCapture {
   setPaused(paused: boolean): void;
   /** Cut clips at this length from now on (a longer clip in progress just keeps filling). */
   setClipSeconds(seconds: number): void;
-  /** Flush the last partial clips, then release the devices. */
-  stop(): void;
+  /** Release the devices and flush the last partial clips; resolves once they have all been delivered. */
+  stop(): Promise<void>;
 }
 
 /**
@@ -169,9 +192,32 @@ export async function startMeetingCapture(
   deps: MeetingCaptureDeps = {},
 ): Promise<MeetingCapture> {
   let paused = false;
+  // Silero VAD decides what is speech, so a model that will not load stops the
+  // start here, naming it, before any device is opened.
+  const openVad = deps.vad ?? loadSileroVad;
+  const wanted: MeetingSource[] = [
+    ...(sources.mic ? ['mic' as const] : []),
+    ...(sources.system ? ['system' as const] : []),
+  ];
+  if (wanted.length === 0) throw new Error('no audio sources to capture');
+  const vads = new Map<MeetingSource, DirectVad>();
+  try {
+    for (const source of wanted) vads.set(source, await openVad());
+  } catch (err) {
+    for (const v of vads.values()) v.close?.();
+    throw new Error(`${SILERO_VAD_LABEL} would not load — ${(err as Error).message}`);
+  }
+  const speechFor = (source: MeetingSource): ClipSpeech =>
+    createClipSpeech({
+      vad: vads.get(source)!,
+      threshold: deps.speech?.threshold,
+      minSpeechMs: deps.speech?.minSpeechMs,
+      onError: (e) => deps.onVadError?.(e),
+    });
   // Silence is counted in captured audio, not wall time: the audio clock keeps
   // running in a hidden window and nothing is counted while paused. The far end
-  // is watched when there is one; a mic-only meeting watches the mic.
+  // is watched when there is one; a mic-only meeting watches the mic. Time with
+  // no speech from it counts; a clip with speech resets the count.
   const silenceLimit = deps.silenceSeconds ?? AUTO_END_SILENCE_SECONDS;
   const watched: MeetingSource = sources.system ? 'system' : 'mic';
   let quietSeconds = 0;
@@ -192,10 +238,21 @@ export async function startMeetingCapture(
   };
   // The system audio is the far-end reference for the mic. Alone, either needs no canceller.
   const aec = sources.mic && sources.system ? new EchoCanceller() : null;
-  const lanes: { builder: ClipBuilder; drain?: () => void; teardown: () => void }[] = [];
+  const lanes: {
+    builder: ClipBuilder;
+    speech: ClipSpeech;
+    drain?: () => void;
+    teardown: () => void;
+  }[] = [];
 
   if (sources.mic) {
-    const builder = new ClipBuilder((wav) => heard('mic', wav), deps.clipSeconds, quietFor('mic'));
+    const speech = speechFor('mic');
+    const builder = new ClipBuilder(
+      speech,
+      (wav) => heard('mic', wav),
+      deps.clipSeconds,
+      quietFor('mic'),
+    );
     const unsubscribe = await subscribeMic({
       onFrame: ({ pcm: raw }) => {
         // While paused the canceller still sees the mic, to keep it in step with the reference.
@@ -209,6 +266,7 @@ export async function startMeetingCapture(
     });
     lanes.push({
       builder,
+      speech,
       drain: aec ? () => builder.push(aec.flush()) : undefined,
       teardown: unsubscribe,
     });
@@ -216,7 +274,9 @@ export async function startMeetingCapture(
 
   if (sources.system) {
     const feed = sources.system;
+    const speech = speechFor('system');
     const builder = new ClipBuilder(
+      speech,
       (wav) => heard('system', wav),
       deps.clipSeconds,
       quietFor('system'),
@@ -229,13 +289,13 @@ export async function startMeetingCapture(
     });
     lanes.push({
       builder,
+      speech,
       teardown: () => {
         unsubscribe();
         feed.stop();
       },
     });
   }
-  if (lanes.length === 0) throw new Error('no audio sources to capture');
 
   return {
     setClipSeconds(seconds) {
@@ -244,17 +304,18 @@ export async function startMeetingCapture(
     setPaused(p) {
       if (p && !paused) {
         for (const l of lanes) l.drain?.();
-        for (const l of lanes) l.builder.flush();
+        for (const l of lanes) void l.builder.flush();
       }
       paused = p;
     },
-    stop() {
-      if (!paused) {
-        for (const l of lanes) l.drain?.();
-        for (const l of lanes) l.builder.flush();
-      }
+    async stop() {
+      const wasPaused = paused;
+      if (!wasPaused) for (const l of lanes) l.drain?.();
+      const flushed = lanes.map((l) => l.builder.flush());
       paused = true;
       for (const l of lanes) l.teardown();
+      await Promise.all(flushed);
+      for (const l of lanes) l.speech.close();
     },
   };
 }

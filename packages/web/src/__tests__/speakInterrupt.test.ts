@@ -6,9 +6,9 @@ import { __setSpeakOpenerForTests, speakInterrupt } from '../lib/speakInterrupt.
 import type { AudioSessionCallbacks } from '../lib/audioSession.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { clearHosts, reportHost } from './presenceHelpers.js';
+import { clearCalls } from './helpers/calls.js';
 
 interface Sent {
   type: string;
@@ -53,7 +53,7 @@ describe('speakInterrupt log', () => {
     useChatStore.setState((s) => ({
       chats: { ...s.chats, c1: { ...(s.chats['c1'] ?? {}), hostId: 'h1' } as never },
     }));
-    useVoiceStore.getState().endCall?.();
+    clearCalls();
     useUiStore.setState({ errors: [] });
     vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});

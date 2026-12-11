@@ -36,8 +36,8 @@ import { useFolderStore } from '../src/stores/folderStore';
 import { usePresenceStore, type HostPresence } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
-import { _resetSendQueue } from '../src/lib/sendQueue';
+import { captureSends } from './testUtils/outbox';
+import { resetOutbox } from './testUtils/outbox';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
@@ -63,6 +63,7 @@ const { api, ApiErrorClass } = vi.hoisted(() => {
     ApiErrorClass,
     api: {
       browseFolders: vi.fn(),
+      createFolder: vi.fn(),
       createChat: vi.fn(),
       models: vi.fn(),
       deleteChat: vi.fn(),
@@ -80,15 +81,14 @@ const { api, ApiErrorClass } = vi.hoisted(() => {
 });
 vi.mock('../src/api/rest', () => ({ api, ApiError: ApiErrorClass }));
 const wsSend = vi.fn();
-vi.mock('../src/api/ws', () => ({
-  getWs: () => ({
-    send: wsSend,
-    safeSend: vi.fn(),
-    requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
-  }),
-}));
+const socket = {
+  send: wsSend,
+  safeSend: vi.fn(),
+  requestHistory: vi.fn(),
+  reportFocus: vi.fn(),
+  restoreFromCache: vi.fn(),
+};
+vi.mock('../src/api/ws', () => ({ getWs: () => socket }));
 
 import NewChat from '../app/new-chat';
 import { toastText } from './helpers/errorTitle';
@@ -134,7 +134,7 @@ beforeEach(() => {
   __setLocalSearchParams({});
   useNewChatDraftStore.getState()._reset();
   useChatStore.getState()._reset();
-  _resetSendQueue();
+  resetOutbox();
   useFolderStore.getState()._reset();
   useComposerAttachmentStore.getState()._reset();
   useUiStore.setState({ errors: [] });
@@ -157,7 +157,7 @@ beforeEach(() => {
   api.deleteChat.mockResolvedValue({ ok: true });
   api.skills.mockResolvedValue({ skills: [] });
   wsSend.mockReset();
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {
@@ -479,7 +479,11 @@ describe('NewChat — setup quick picks', () => {
     expect(wsSend.mock.calls.filter((c) => c[0]?.type === 'chat.effort_request')).toHaveLength(0);
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: HOST, folder: '/p/one' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: HOST,
+      folder: '/p/one',
+      localId: expect.any(String),
+    });
     expect(wsSend).toHaveBeenCalledWith({
       type: 'chat.effort_request',
       chatId: 'chat_new',
@@ -521,19 +525,21 @@ describe('NewChat — folder picker sheet', () => {
     const row = findHost(r.root, byTestId('folder-sheet-row-/home/tom/projects/one'));
     expect(hasText(row, 'one')).toBe(true);
     expect(hasText(row, '~/projects/one')).toBe(true);
-    expect(hasText(row, 'd1-box')).toBe(true);
+    // The chosen folder is ticked; rows carry no host tag or time.
+    expect(row.props.accessibilityState).toEqual({ selected: true });
+    expect(hasText(row, 'd1-box')).toBe(false);
   });
 
-  it('no host chips with one host; the search filters by name or path', async () => {
+  it('no host switcher with one host; the search filters by name or path', async () => {
     const r = await renderReady();
     await openSheet(r);
-    expect(findAllHost(r.root, byTestId('folder-sheet-host-all'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('folder-sheet-host'))).toHaveLength(0);
     searchSheet(r, 'two');
     expect(sheetRows(r)).toEqual(['/p/two']);
     searchSheet(r, 'projects');
     expect(sheetRows(r)).toEqual(['/home/tom/projects/one']);
     searchSheet(r, 'zzz');
-    expect(hasText(findHost(r.root, byTestId('folder-sheet-empty')), 'No matching folders.')).toBe(
+    expect(hasText(findHost(r.root, byTestId('folder-sheet-empty')), 'No matching projects')).toBe(
       true,
     );
   });
@@ -546,7 +552,11 @@ describe('NewChat — folder picker sheet', () => {
     expect(pillText(r)).toBe('two · d1-box');
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: HOST, folder: '/p/two' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: HOST,
+      folder: '/p/two',
+      localId: expect.any(String),
+    });
   });
 
   it('the backdrop dismisses without changing the choice', async () => {
@@ -603,7 +613,7 @@ describe('NewChat — folder picker sheet', () => {
     );
   });
 
-  it('Browse… opens the tree at the host roots, drills in, and "Use this folder" picks it', async () => {
+  it('Browse folders… opens the tree at the host roots, drills in, and Use picks it', async () => {
     api.browseFolders
       .mockResolvedValueOnce({
         dir: null,
@@ -615,8 +625,9 @@ describe('NewChat — folder picker sheet', () => {
     await openSheet(r);
     await press(r, 'folder-sheet-browse');
     expect(api.browseFolders).toHaveBeenCalledWith(HOST, undefined);
-    // No breadcrumb at the roots view.
+    // No breadcrumb and nothing to Use at the roots view.
     expect(findAllHost(r.root, byTestId('folder-sheet-breadcrumb'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('folder-sheet-use-folder'))).toHaveLength(0);
     await press(r, 'folder-sheet-browse-entry-projects');
     expect(api.browseFolders).toHaveBeenLastCalledWith(HOST, '/p');
     expect(hasText(findHost(r.root, byTestId('folder-sheet-breadcrumb')), 'deep')).toBe(true);
@@ -626,16 +637,46 @@ describe('NewChat — folder picker sheet', () => {
     expect(pillText(r)).toBe('deep · d1-box');
   });
 
-  it('"Up a level" browses to the parent; back returns to the folder list', async () => {
-    api.browseFolders.mockResolvedValue({ dir: '/p/a', parent: '/p', entries: [] });
+  it('back goes up a level, then to the roots, then to the folder list', async () => {
+    api.browseFolders
+      .mockResolvedValueOnce({ dir: null, parent: null, entries: [{ name: 'a', path: '/p/a' }] })
+      .mockResolvedValueOnce({ dir: '/p/a', parent: '/p', entries: [] })
+      .mockResolvedValueOnce({ dir: '/p', parent: null, entries: [] })
+      .mockResolvedValue({ dir: null, parent: null, entries: [{ name: 'a', path: '/p/a' }] });
     const r = await renderReady();
     await openSheet(r);
     await press(r, 'folder-sheet-browse');
-    await press(r, 'folder-sheet-browse-up');
+    await press(r, 'folder-sheet-browse-entry-a');
+    await press(r, 'folder-sheet-browse-back');
     expect(api.browseFolders).toHaveBeenLastCalledWith(HOST, '/p');
+    await press(r, 'folder-sheet-browse-back');
+    expect(api.browseFolders).toHaveBeenLastCalledWith(HOST, undefined);
     await press(r, 'folder-sheet-browse-back');
     expect(findAllHost(r.root, byTestId('folder-sheet-browser'))).toHaveLength(0);
     expect(sheetRows(r)).toEqual(['/home/tom/projects/one', '/p/two']);
+  });
+
+  it('a typed path the host does not have is offered for creation, and creating picks it', async () => {
+    api.browseFolders.mockImplementation(async (_h: string, dir?: string) => {
+      if (dir === '/home/tom/fresh') throw new ApiErrorClass(404, 'folder_not_found', null);
+      return { hostId: HOST, dir: '/home/tom', parent: null, entries: [] };
+    });
+    api.createFolder.mockResolvedValue({
+      hostId: HOST,
+      dir: '/home/tom/fresh',
+      parent: '/home/tom',
+      entries: [],
+    });
+    const r = await renderReady();
+    await openSheet(r);
+    searchSheet(r, '/home/tom/fresh');
+    await actAsync(async () => {
+      await new Promise((res) => setTimeout(res, 250));
+      await flush();
+    });
+    await press(r, 'folder-sheet-create');
+    expect(api.createFolder).toHaveBeenCalledWith(HOST, '/home/tom/fresh');
+    expect(pillText(r)).toBe('fresh · d1-box');
   });
 
   it('a browse error is shown in place of the tree (NO FALLBACK)', async () => {
@@ -654,10 +695,10 @@ describe('NewChat — folder picker sheet', () => {
     useChatStore.getState()._reset();
     const r = await renderReady();
     await openSheet(r);
-    await press(r, 'folder-sheet-browse');
+    expect(findAllHost(r.root, byTestId('folder-sheet-browse'))).toHaveLength(0);
     expect(api.browseFolders).not.toHaveBeenCalled();
     expect(
-      hasText(findHost(r.root, byTestId('folder-sheet-error')), 'Choose which host to browse.'),
+      hasText(findHost(r.root, byTestId('folder-sheet-error')), 'Choose which host to use.'),
     ).toBe(true);
   });
 });
@@ -676,14 +717,16 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     });
   });
 
-  it("lists only the current host's folders, never another host's, and a chip switches host", async () => {
+  it("lists only the current host's folders, never another host's, and the host pill switches host", async () => {
     const r = await renderReady();
     await openSheet(r);
     expect(sheetRows(r)).toEqual(['/p/one']);
-    expect(findAllHost(r.root, byTestId('folder-sheet-host-all'))).toHaveLength(0);
+    expect(hasText(findHost(r.root, byTestId('folder-sheet-host')), 'd1-box')).toBe(true);
+    await press(r, 'folder-sheet-host');
     await press(r, `folder-sheet-host-${OTHER}`);
     expect(sheetRows(r)).toEqual(['/p/other']);
-    expect(hasText(findHost(r.root, byTestId('folder-sheet-row-/p/other')), 'd2-box')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('folder-sheet-host')), 'd2-box')).toBe(true);
+    await press(r, 'folder-sheet-host');
     await press(r, `folder-sheet-host-${HOST}`);
     expect(sheetRows(r)).toEqual(['/p/one']);
   });
@@ -692,12 +735,17 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     const r = await renderReady();
     await pickModel(r, 'claude-sonnet-5');
     await openSheet(r);
+    await press(r, 'folder-sheet-host');
     await press(r, `folder-sheet-host-${OTHER}`);
     await press(r, 'folder-sheet-row-/p/other');
     expect(pillText(r)).toBe('other · d2-box');
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: OTHER, folder: '/p/other' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: OTHER,
+      folder: '/p/other',
+      localId: expect.any(String),
+    });
   });
 
   it('a folder on an offline host is refused, loudly', async () => {
@@ -706,6 +754,7 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     });
     const r = await renderReady();
     await openSheet(r);
+    await press(r, 'folder-sheet-host');
     await press(r, `folder-sheet-host-${OTHER}`);
     await press(r, 'folder-sheet-row-/p/other');
     expect(pillText(r)).toBe('one · d1-box');
@@ -736,9 +785,13 @@ describe('NewChat — the first send creates the chat', () => {
     expect(api.createChat).not.toHaveBeenCalled();
     typeText(r, '  fix the build  ');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: HOST, folder: '/p/one' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: HOST,
+      folder: '/p/one',
+      localId: expect.any(String),
+    });
     expect(useChatStore.getState().chats['chat_new']).toBeDefined();
-    expect(submitSpy).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
     expect(submitSpy.mock.calls[0]?.[0]).toBe('chat_new');
     expect(submitSpy.mock.calls[0]?.[1]).toBe('fix the build');
     expect(useChatStore.getState().timelines['chat_new']?.[0]?.content).toBe('fix the build');
@@ -760,6 +813,7 @@ describe('NewChat — the first send creates the chat', () => {
     expect(api.createChat).toHaveBeenCalledWith({
       hostId: HOST,
       folder: '/p/one',
+      localId: expect.any(String),
       model: 'claude-sonnet-5',
       permissionMode: 'plan',
     });
@@ -845,7 +899,7 @@ describe('NewChat — the first send creates the chat', () => {
     api.uploadNewChatDraftAttachment.mockResolvedValue({
       ok: true,
       ref: {
-        id: 'draft-att1',
+        id: 'att1',
         name: 'doc.pdf',
         mimeType: 'application/pdf',
         kind: 'file',
@@ -1073,6 +1127,7 @@ describe('NewChat — account menu', () => {
     expect(api.createChat).toHaveBeenCalledWith({
       hostId: HOST,
       folder: '/p/one',
+      localId: expect.any(String),
       preferredAccountId: 'c1',
     });
   });
@@ -1130,6 +1185,7 @@ describe('NewChat — account menu', () => {
     expect(api.createChat).toHaveBeenCalledWith({
       hostId: HOST,
       folder: '/p/one',
+      localId: expect.any(String),
       preferredAccountId: 'b1',
     });
   });
@@ -1167,12 +1223,35 @@ describe('NewChat — header call buttons', () => {
     const r = await renderReady();
     typeText(r, 'half a thought');
     await press(r, 'new-chat-call');
-    expect(api.createChat).toHaveBeenCalledWith({ hostId: HOST, folder: '/p/one' });
+    expect(api.createChat).toHaveBeenCalledWith({
+      hostId: HOST,
+      folder: '/p/one',
+      localId: expect.any(String),
+    });
     expect(startCall).toHaveBeenCalledWith('chat_new');
     expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
     expect(Object.values(useNewChatDraftStore.getState().drafts).map((d) => d.text)).toContain(
       'half a thought',
     );
+  });
+
+  it('Send and Call while the chat is still being created share one chat', async () => {
+    let resolveCreate!: (v: { chatId: string; folder: string; status: string }) => void;
+    api.createChat.mockReturnValue(new Promise((res) => (resolveCreate = res)));
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
+    const r = await renderReady();
+    typeText(r, 'first');
+    await send(r);
+    await press(r, 'new-chat-call');
+    await actAsync(async () => {
+      resolveCreate({ chatId: 'chat_new', folder: '/p/one', status: 'pending' });
+      await flush();
+    });
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(startCall).toHaveBeenCalledWith('chat_new');
+    await vi.waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
+    expect(submitSpy.mock.calls[0]?.[0]).toBe('chat_new');
+    expect(submitSpy.mock.calls[0]?.[1]).toBe('first');
   });
 
   it('Hands-free opens the same call in hands-free mode', async () => {

@@ -36,7 +36,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { compactModelLabel } from '../src/lib/modelLabel';
 import { lightColors } from '../src/lib/theme';
@@ -71,7 +71,7 @@ import { useModelSwitchStore } from '../src/stores/modelSwitchStore';
 import { Composer } from '../src/components/Composer';
 import { toastText } from './helpers/errorTitle';
 
-let submitSpy: ReturnType<typeof vi.spyOn>;
+let submitSpy: ReturnType<typeof captureSends>;
 
 beforeEach(() => {
   // The upload path these tests drive is the phone's Whisper engine.
@@ -93,7 +93,7 @@ beforeEach(() => {
       { id: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
     ],
   });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {
@@ -590,8 +590,8 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
       'and then do this',
       expect.any(String),
       undefined,
-      expect.any(Function),
-      expect.anything(),
+      undefined,
+      undefined,
       // An ordinary send is not a retry, so it carries no retryOfSeq,
       undefined,
       // and does not wait for the running turn to end.

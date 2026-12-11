@@ -1,5 +1,5 @@
 // Guaranteed permission/question-answer delivery — companion to
-// deliveryTracker.ts's guaranteed input delivery (spec/12), for the OTHER
+// the outbox's guaranteed input delivery (spec/12), for the OTHER
 // direction of traffic that used to be fire-and-forget. Mirrors
 // packages/web/src/lib/permissionDeliveryTracker.ts.
 //
@@ -18,7 +18,7 @@
 // redelivers on a fixed interval while connected, and immediately on
 // reconnect. The host dedups a duplicate resolve.
 //
-// Deliberately invisible to the UI, unlike `deliveryTracker.ts`: the card is
+// Deliberately invisible to the UI, unlike the outbox: the card is
 // already resolved optimistically the instant the user taps, and there is no
 // further state for this to move it to.
 

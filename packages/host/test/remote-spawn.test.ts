@@ -12,7 +12,7 @@ import {
   describeSpawnFailure,
   REMOTE_SPAWN_TIMEOUT_MS,
 } from '../src/remote-spawn.js';
-import { RemoteSpawnError } from '../src/control.js';
+import { RemoteSpawnError } from '../src/control/errors.js';
 import { FolderNotFoundError } from '../src/chat/errors.js';
 import { NoModelCatalogueError } from '../src/chat/errors.js';
 

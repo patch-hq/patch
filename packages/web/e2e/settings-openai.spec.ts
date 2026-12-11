@@ -1,11 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import {
-  reportHost,
-  setHostAccount,
-  settingsUrl,
-  stubSettingsApi,
-  wsSent,
-} from './settingsHarness.js';
+import { setHostAccount, settingsUrl, stubSettingsApi, wsSent } from './settingsHarness.js';
 
 // Settings → Providers → ChatGPT: the shared ChatGPT accounts (spec/01 § Settings),
 // their usage as a host reads it, and the ChatGPT sign-in, a device code the
@@ -129,23 +123,6 @@ test('a signed-out Claude host can select ChatGPT and enable the new-chat compos
   await page.getByTestId('new-chat-model').click();
   await page.getByRole('option', { name: 'GPT test · ChatGPT' }).click();
   await expect(page.locator('textarea').first()).toBeEnabled();
-});
-
-test('Codex sign-in on Hosts opens Providers, where the ChatGPT sign-in runs on the server', async ({
-  page,
-}) => {
-  await stubSettingsApi(page);
-  await stubChatGPTSignIn(page);
-  await page.goto(settingsUrl('hosts'));
-  await reportHost(page, {
-    backends: [{ id: 'codex', label: 'Codex', version: '0.154.0', state: 'logged-out' }],
-  });
-  await page.getByTestId('host-d1-backend-codex-connect').click();
-  await expect(page.getByTestId('settings-providers')).toBeVisible();
-  await expect(page.getByTestId('settings-nav-providers')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByText(/Paste a token from.*claude setup-token/)).toBeHidden();
-  await startChatGPTSignIn(page);
-  await expect(page.getByTestId('chatgpt-login-pending')).toContainText('ABCD-1234');
 });
 
 test('a ChatGPT sign-in that does not come back offers Trouble signing in', async ({ page }) => {

@@ -2,6 +2,7 @@
 // the host's heartbeat, the round trip it measures from the surface's echo,
 // and the surface's call log kept in the host's own log.
 
+import { makeCalls } from './helpers/calls.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { createHmac } from 'node:crypto';
@@ -52,6 +53,7 @@ async function start(): Promise<{ port: number; logs: Array<Record<string, unkno
     { write: (s: string) => logs.push(JSON.parse(s) as Record<string, unknown>) },
   );
   const handle = await startAudioServer({
+    calls: makeCalls().calls,
     host: '127.0.0.1',
     port: 0,
     logger,

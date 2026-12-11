@@ -218,14 +218,18 @@ export async function selfCheck(
  * privacy list is recognisably Patch's. On macOS it lives inside a minimal .app bundle with
  * its own bundle id, which gives TCC something to attach an Allow to.
  */
+export function stableRuntimePath(patchHome: string, platform: NodeJS.Platform): string {
+  const runtimeDir = join(patchHome, 'runtime');
+  return platform === 'darwin' ? hostAppExecutable(runtimeDir) : join(runtimeDir, 'patch-host');
+}
+
 export function installRuntime(
   patchHome: string,
   installDir: string,
   platform: NodeJS.Platform,
 ): string {
   const runtimeDir = join(patchHome, 'runtime');
-  const stableNode =
-    platform === 'darwin' ? hostAppExecutable(runtimeDir) : join(runtimeDir, 'patch-host');
+  const stableNode = stableRuntimePath(patchHome, platform);
   mkdirSync(runtimeDir, { recursive: true });
   const bundledNode = join(installDir, 'node');
   if (platform === 'darwin') {

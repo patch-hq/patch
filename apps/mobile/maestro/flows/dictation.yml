@@ -31,7 +31,7 @@ appId: dev.patchhq.app
       notifications: allow
 
 - openLink: 'patch://?credential=${CRED}&server=${SERVER}'
-- assertVisible: 'Channels'
+- assertVisible: 'patch'
 
 # Dictation only exists inside a chat's composer.
 - assertVisible: 'Manager'

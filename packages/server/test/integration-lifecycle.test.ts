@@ -18,7 +18,7 @@ import { createMockSdkBackend } from '../../host/src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../../host/src/history.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import type { HostLink } from '../src/host-link.js';
+import type { HostEventHandler, HostLink } from '../src/host-link.js';
 import { fakeAccountService } from '../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
@@ -34,7 +34,7 @@ class WiredHostLink implements HostLink {
   hostId(): string | null {
     return 'd1';
   }
-  private readonly handlers = new Set<(e: WireEvent) => void>();
+  private readonly handlers = new Set<HostEventHandler>();
   private readonly statusHandlers = new Set<(s: 'online' | 'offline') => void>();
   private readonly hostStatusHandlers = new Set<
     (hostId: string, s: 'online' | 'offline') => void
@@ -43,11 +43,12 @@ class WiredHostLink implements HostLink {
 
   // emit from host → server
   emit = (event: WireEvent): void => {
-    for (const h of this.handlers) h(event);
+    for (const h of this.handlers) h(event, 'd1');
   };
 
-  send(_surfaceId: string, event: WireEvent): void {
+  send(_surfaceId: string, event: WireEvent): boolean {
     void this.handle(event);
+    return true;
   }
 
   private async handle(event: WireEvent): Promise<void> {
@@ -110,7 +111,7 @@ class WiredHostLink implements HostLink {
     }
   }
 
-  onEvent(h: (e: WireEvent) => void): () => void {
+  onEvent(h: HostEventHandler): () => void {
     this.handlers.add(h);
     return () => this.handlers.delete(h);
   }
@@ -124,8 +125,9 @@ class WiredHostLink implements HostLink {
   isOnline(hostId: string): boolean {
     return hostId === 'd1';
   }
-  sendTo(_hostId: string, surfaceId: string, event: WireEvent): void {
+  sendTo(_hostId: string, surfaceId: string, event: WireEvent): boolean {
     this.send(surfaceId, event);
+    return true;
   }
   onHostStatus(h: (hostId: string, s: 'online' | 'offline') => void): () => void {
     this.hostStatusHandlers.add(h);
@@ -139,9 +141,6 @@ class WiredHostLink implements HostLink {
   }
   forget(): boolean {
     return false;
-  }
-  handOverHeld(): number {
-    return 0;
   }
 
   onStatus(h: (s: 'online' | 'offline') => void): () => void {

@@ -4,6 +4,7 @@
 // to it in memory, and the surface read as connected, for as long as the TCP
 // connection took to die, which behind a proxy is never.
 
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,7 +63,7 @@ describe('WS hub: a surface that stops answering', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-cli',
           clientVersion: '0.0.0-test',
           auth: jwt,

@@ -8,7 +8,7 @@
 //   - duplicate hello after auth + unknown/disallowed frame type (both close
 //     4400)
 //   - surface.foregrounded / surface.backgrounded heartbeat semantics
-//   - chat.call_response with no onCallResponse wired
+//   - chat.call_response for a call no host holds
 //   - a host gone silent mid-turn (a real in-flight chat made host offline,
 //     never failed, when the host link drops)
 //   - onHostEvent: a forSurfaceId-tagged event for a no-longer-connected
@@ -21,6 +21,7 @@
 //   - handleHello: no account bootstrapped / missing auth token in hello
 //   - host hello rejected when attachHost isn't wired (InProcessHostLink)
 
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -194,9 +195,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
     }
   });
 
-  it('chat.call_response is a no-op (does not throw) when onCallResponse is not wired', async () => {
-    // buildAll always wires onCallResponse via the call orchestrator, so to
-    // exercise the "not configured" branch we drive WsHub directly.
+  it('chat.call_response for a call no host holds does not throw', async () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount();
     const hostLink = new InProcessHostLink();
@@ -207,7 +206,6 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       hostLink,
       chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
-      // onCallResponse deliberately omitted.
     });
     expect(() => {
       pieces.surfaceFrames.handle(
@@ -246,7 +244,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       const send = (obj: unknown): void => ws.send(JSON.stringify(obj));
       send({
         type: 'hello',
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -256,7 +254,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       await new Promise((r) => setTimeout(r, 100));
       send({
         type: 'hello',
-        protocol: 6,
+        protocol: WIRE_PROTOCOL_VERSION,
         clientType: 'surface-web',
         deviceId: randomUUID(),
         deviceName: 'Test',
@@ -294,7 +292,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -897,7 +895,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -936,7 +934,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -975,7 +973,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'host',
           clientVersion: '0.0.0-test',
           auth: daemonKeyJwt,
@@ -1009,7 +1007,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',
@@ -1050,7 +1048,7 @@ describe('WS hub — auth edge cases', () => {
       ws.send(
         JSON.stringify({
           type: 'hello',
-          protocol: 6,
+          protocol: WIRE_PROTOCOL_VERSION,
           clientType: 'surface-web',
           deviceId: randomUUID(),
           deviceName: 'Test',

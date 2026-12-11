@@ -29,7 +29,7 @@ import {
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT } from '../src/lib/composerHeight';
 
@@ -47,7 +47,7 @@ function setPresence(connection: ConnectionState, daemon: DaemonPresence): void 
   usePresenceStore.setState({ connection, daemon, accountId: null, surfaceId: null });
 }
 
-let submitSpy: ReturnType<typeof vi.spyOn>;
+let submitSpy: ReturnType<typeof captureSends>;
 
 beforeEach(() => {
   seedSettings();
@@ -62,7 +62,7 @@ beforeEach(() => {
   });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {

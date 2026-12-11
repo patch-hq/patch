@@ -6,7 +6,7 @@ import type { HostIngest } from '../../host-ingest.js';
 import type { ChatHistory } from '../history.js';
 import type { HostPresence } from '../host-presence.js';
 import type { HostReports } from '../host-reports.js';
-import type { LiveCalls } from '../live-calls.js';
+import type { CallRelay } from '../call-relay.js';
 import type { TerminalRoutes } from '../terminal-routes.js';
 import { fanOut, type FanOutDeps } from './fan-out.js';
 import { NEVER_RELAYED } from './never-relayed.js';
@@ -28,7 +28,7 @@ export interface HostFramesDeps extends FanOutDeps {
   chatRegistry: Pick<ChatRegistry, 'get'>;
   ingest?: Pick<HostIngest, 'record'>;
   presence: Pick<HostPresence, 'heardFrom' | 'recordReturn' | 'restarting'>;
-  calls: Pick<LiveCalls, 'onSnapshot' | 'onChange'>;
+  calls: Pick<CallRelay, 'fromHost'>;
   reports: Pick<HostReports, 'noteHost' | 'noteFolders' | 'noteClaudeSettings' | 'noteAccount'>;
   terminals: Pick<TerminalRoutes, 'closeSession' | 'takeSearch'>;
   history: Pick<ChatHistory, 'noteRunning'>;
@@ -41,12 +41,18 @@ export class HostFrames {
 
   constructor(private readonly deps: HostFramesDeps) {
     const { presence, calls, reports, terminals, history, chatRegistry, logger } = deps;
+    const relayCalls = (
+      event: Extract<WireEvent, { type: 'call.record' | 'call.set' }>,
+      from: string | null,
+    ): 'consumed' => {
+      if (from === null)
+        logger.error({ type: event.type }, 'a call event arrived without a sending host; dropped');
+      else calls.fromHost(from, event);
+      return 'consumed';
+    };
     this.intake = {
-      'voice.calls': (event, from) => {
-        calls.onSnapshot(event, from);
-        return 'consumed';
-      },
-      'voice.call': (event, from) => (calls.onChange(event, from) ? undefined : 'consumed'),
+      'call.record': (event, from) => relayCalls(event, from),
+      'call.set': (event, from) => relayCalls(event, from),
       'host.chat_facts': (event) => {
         if (event.complete === true) presence.recordReturn(event.hostId);
       },

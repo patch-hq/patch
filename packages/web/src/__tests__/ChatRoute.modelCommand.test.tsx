@@ -14,7 +14,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 
@@ -64,6 +64,12 @@ function renderChat(
   );
 }
 
+/** A render whose socket is also the one the outbox sends on. */
+function renderChatSending(...args: Parameters<typeof renderChat>) {
+  if (args[0]) setActiveWs(args[0] as never);
+  return renderChat(...args);
+}
+
 function typeAndSend(text: string): void {
   const input = screen.getByTestId('composer-input');
   fireEvent.change(input, { target: { value: text } });
@@ -88,7 +94,7 @@ describe('ChatRoute — /model command (spec/04 § Model)', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
     resetModelCatalog();
   });
@@ -163,7 +169,7 @@ describe('ChatRoute — /model command (spec/04 § Model)', () => {
   it('does NOT match a normal message (sends a real chat turn instead)', async () => {
     seed();
     const ws = { send: vi.fn(), requestHistory: vi.fn() };
-    renderChat(ws);
+    renderChatSending(ws);
     typeAndSend('let us model this out');
 
     await waitFor(() => expect(ws.send).toHaveBeenCalled());

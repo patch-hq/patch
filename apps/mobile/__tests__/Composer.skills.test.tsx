@@ -28,7 +28,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 
 const { skillsSpy } = vi.hoisted(() => ({ skillsSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({
@@ -104,7 +104,7 @@ beforeEach(() => {
   // Skill autocomplete) — start every test from an empty store.
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
   skillsSpy.mockReset();
 });
 

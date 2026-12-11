@@ -17,6 +17,7 @@ export type SettingsPageId =
   | 'hooks'
   | 'computer'
   | 'activity'
+  | 'server'
   | 'hosts'
   | 'identity'
   | 'services'
@@ -33,6 +34,7 @@ export const ADVANCED_GROUP = 'Advanced';
 
 export const SETTINGS_PAGES: { id: SettingsPageId; title: string; group: string }[] = [
   { id: 'providers', title: 'Providers', group: 'Setup' },
+  { id: 'server', title: 'Server', group: 'Setup' },
   { id: 'hosts', title: 'Hosts', group: 'Setup' },
   { id: 'devices', title: 'Linked devices', group: 'Setup' },
   { id: 'services', title: 'Connected services', group: 'Setup' },

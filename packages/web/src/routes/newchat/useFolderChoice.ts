@@ -257,13 +257,6 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
     setChosenHostId(hostId);
   }
 
-  /** The folder field was typed into: it names a path on the host already picked. */
-  function typeFolder(path: string): void {
-    userEditedFolder.current = true;
-    setFolder(path);
-    setFolderHostId(pickerHostId);
-  }
-
   // Choosing the host. Its folders are not the last host's, so the folder
   // becomes the first one in this host's list.
   function chooseMachine(hostId: string): void {
@@ -284,7 +277,6 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
     folderOnOtherHost,
     homeFolder,
     adoptFolder,
-    typeFolder,
     chooseMachine,
   };
 }

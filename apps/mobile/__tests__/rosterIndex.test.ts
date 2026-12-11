@@ -74,8 +74,10 @@ describe('sections and order', () => {
       ['/b', ['b', 'a']],
     ]);
     expect(roster.snoozed()).toEqual(['s']);
-    expect(roster.hidden()).toEqual(['h']);
-    expect(roster.archived()).toEqual(['x']);
+    // Hidden and archived chats are in no list: the lifecycle screens page them.
+    expect(roster.sectionOf('h')).toBe('hidden');
+    expect(roster.sectionOf('x')).toBe('archived');
+    expect(roster.sectionOf('gone')).toBeNull();
     expect(roster.order()).toEqual([SPECIAL_THREAD_IDS.manager, 'p2', 'p1', 'c', 'b', 'a']);
     expect(roster.neighbours('b')).toEqual({ prev: 'c', next: 'a' });
     expect(roster.neighbours('s')).toEqual({ prev: null, next: null });
@@ -95,7 +97,7 @@ describe('sections and order', () => {
 });
 
 describe('streaming', () => {
-  const all = ['structure', 'status', 'titles', 'lifecycle', 'recent', 'ready'] as const;
+  const all = ['structure', 'status', 'titles', 'recent', 'ready'] as const;
 
   it('tells nobody when only a seq, preview or update time moves', () => {
     seed([row('a'), row('b')]);
@@ -124,9 +126,9 @@ describe('streaming', () => {
     put(row('a', { lastSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed' }));
     expect(heard['titles']).toHaveBeenCalledTimes(1);
     expect(heard['structure']).toHaveBeenCalledTimes(1);
-    expect(heard['lifecycle']).not.toHaveBeenCalled();
     put(row('a', { lastSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed', hidden: true }));
-    expect(heard['lifecycle']).toHaveBeenCalledTimes(1);
+    expect(heard['structure']).toHaveBeenCalledTimes(2);
+    expect(roster.pinned()).toEqual([]);
     off.forEach((f) => f());
   });
 });
@@ -210,8 +212,6 @@ function oracle(rows: ChatRow[]) {
   return {
     pinned: ids('pinned', (r) => -(r.pinnedAt ?? 0)),
     snoozed: ids('snoozed', (r) => r.snoozedUntil ?? 0),
-    hidden: ids('hidden', (r) => -r.lastUpdated),
-    archived: ids('archived', (r) => -r.lastUpdated),
     folders: [...folders].sort(([a], [b]) => (a < b ? -1 : 1)),
     ready: listed
       .filter((r) => ['pinned', 'folders'].includes(sectionOf(r)) && needsAttention(r))
@@ -274,8 +274,6 @@ describe('the index agrees with working it out from scratch', () => {
       const want = oracle(Object.values(rows));
       expect(roster.pinned()).toEqual(want.pinned);
       expect(roster.snoozed()).toEqual(want.snoozed);
-      expect(roster.hidden()).toEqual(want.hidden);
-      expect(roster.archived()).toEqual(want.archived);
       expect(roster.folders()).toEqual(want.folders);
       expect([...roster.attention()].sort()).toEqual(want.attention);
       expect(roster.ready()).toEqual(want.ready);
@@ -304,7 +302,7 @@ describe('at scale', () => {
     seed(rows);
     useChatStore.setState({ rosterGeneration: 1 });
     const heard = vi.fn();
-    const off = [subscribe('structure', heard), subscribe('lifecycle', heard)];
+    const off = [subscribe('structure', heard)];
     const rowListener = vi.fn();
     const rowsBefore = useChatStore.getState().chats;
     const untouched = rowsBefore['c1']!;

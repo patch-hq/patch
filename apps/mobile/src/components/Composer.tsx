@@ -161,9 +161,9 @@ export function Composer({
           results={send.hookBlock.results}
           onUseSuggestion={(suggestion) => {
             d.updateDraft(suggestion);
-            send.hookResolved();
+            send.reattach();
           }}
-          onEdit={send.hookResolved}
+          onEdit={send.reattach}
           onSendAnyway={send.sendAnyway}
         />
       ) : null}

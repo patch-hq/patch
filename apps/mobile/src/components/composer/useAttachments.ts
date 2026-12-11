@@ -6,7 +6,7 @@ import { errorCopy, type AttachmentRef } from '@patch/wire';
 import type { AnnotatedImage } from '../ImageAnnotatorModal';
 import { pastedTextName } from '../../lib/longPaste';
 import { ensurePermission } from '../../lib/permissionGate';
-import type { OutgoingFile } from '../../lib/sendQueue';
+import type { OutboxFile } from '@patch/outbox';
 import {
   NO_ATTACHMENTS,
   useComposerAttachmentStore,
@@ -22,24 +22,20 @@ function pushFailure(kind: Parameters<typeof errorCopy.failed>[0], e: unknown): 
   useUiStore.getState().pushError(errorCopy.failed(kind), { detail: (e as Error).message });
 }
 
-/** The outgoing-message shape of one attachment: its `ref` once uploaded, else a wait for it, else the bare local file for sendQueue to upload. */
-export function toOutgoingFile(
-  a: PendingAttachment,
-  refPromise?: Promise<AttachmentRef>,
-): OutgoingFile {
+/** One attachment as the outbox carries it; on a new chat's draft the files move to the chat first, so no ref is claimed. */
+export function toOutboxFile(a: PendingAttachment, isNewChatDraft: boolean): OutboxFile {
   return {
-    ...(a.uri ? { uri: a.uri } : {}),
-    ...(a.url ? { url: a.url } : {}),
+    key: a.key,
     name: a.name,
     mimeType: a.mimeType,
     kind: a.kind,
-    width: a.width,
-    height: a.height,
-    ...(a.status === 'uploaded'
+    ...(a.uri ? { source: a.uri } : {}),
+    ...(a.url ? { url: a.url } : {}),
+    ...(a.width !== undefined ? { width: a.width } : {}),
+    ...(a.height !== undefined ? { height: a.height } : {}),
+    ...(a.status === 'uploaded' && !isNewChatDraft
       ? { ref: { id: a.key, name: a.name, mimeType: a.mimeType, kind: a.kind } }
-      : refPromise
-        ? { refPromise }
-        : {}),
+      : {}),
   };
 }
 
@@ -62,11 +58,6 @@ export function useAttachments({
     : { kind: 'chat', chatId };
   const stored = useComposerAttachmentStore((s) => s.byKey[chatId] ?? NO_ATTACHMENTS);
   const all = edit ? NO_ATTACHMENTS : stored;
-
-  // Keys handed to a send that has not settled. The sent message is already in
-  // the stream with its files uploading, so the draft must not show them too.
-  const [sendingKeys, setSendingKeys] = React.useState<ReadonlySet<string>>(() => new Set());
-  const visible = all.filter((a) => !sendingKeys.has(a.key));
 
   const add = (files: NewFile[]): void =>
     useComposerAttachmentStore.getState().attach(chatId, target, files);
@@ -108,7 +99,6 @@ export function useAttachments({
 
   return {
     all,
-    visible,
     add,
     remove,
     retry,
@@ -198,13 +188,6 @@ export function useAttachments({
       });
       p.catch(() => {});
       return p;
-    },
-    hide(keys: string[]): void {
-      if (keys.length > 0) setSendingKeys((cur) => new Set([...cur, ...keys]));
-    },
-    unhide(keys: string[]): void {
-      if (keys.length > 0)
-        setSendingKeys((cur) => new Set([...cur].filter((k) => !keys.includes(k))));
     },
     /** The files of a sent message now belong to it, not the draft. Returns what was released. */
     detach(keys: string[]): PendingAttachment[] {

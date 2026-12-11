@@ -43,7 +43,6 @@ vi.mock('../src/api/rest', () => ({
     removeAccount: vi.fn(),
     orderAccounts: vi.fn(),
     setAccountStrategy: vi.fn(),
-    adoptAccount: vi.fn(),
     chatgptSignInStart: vi.fn(),
     chatgptSignInStatus: vi.fn(),
     chatgptSignInCancel: vi.fn(),

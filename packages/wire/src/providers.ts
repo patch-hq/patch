@@ -89,12 +89,6 @@ export interface ProviderDescriptor {
     readonly default: AccountKind;
     readonly byModelPrefix: readonly { readonly prefix: string; readonly kind: AccountKind }[];
   } | null;
-  /**
-   * How Settings → Hosts signs a host in to the provider: a pasted token
-   * (`pasteToken`), or the provider's own account flow on the accounts page
-   * (`accountFlow`). `null` for a provider with nothing to sign in to.
-   */
-  readonly hostSignIn: 'pasteToken' | 'accountFlow' | null;
   /** Other names the CLI accepts for it (`openai` for codex). */
   readonly aliases: readonly string[];
   /** Does the provider honour the per-chat reasoning-effort control? */
@@ -160,7 +154,6 @@ export const PROVIDERS = [
     backendId: 'claude-code',
     accountsKey: 'claude',
     accountKinds: null,
-    hostSignIn: 'pasteToken',
     aliases: ['claude-code'],
     supportsEffort: true,
     loginRequiredCode: 'claude_oauth_missing',
@@ -244,7 +237,6 @@ export const PROVIDERS = [
       default: 'chatgpt',
       byModelPrefix: [{ prefix: 'openai/api/', kind: 'apiKey' }],
     },
-    hostSignIn: 'accountFlow',
     aliases: ['openai', 'chatgpt'],
     supportsEffort: false,
     loginRequiredCode: 'chatgpt_login_required',
@@ -329,8 +321,6 @@ export const PROVIDERS = [
     // own sign-in, not an account list.
     accountsKey: null,
     accountKinds: null,
-    // Its key is a shared provider key (Settings → Connected services), not a per-host sign-in.
-    hostSignIn: null,
     aliases: [],
     supportsEffort: false,
     loginRequiredCode: 'acp_agent_signed_out',

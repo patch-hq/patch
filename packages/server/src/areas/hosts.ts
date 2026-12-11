@@ -7,8 +7,6 @@ import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
 import { registerHostControlRoutes } from '../host-control-routes.js';
 import { registerHostFilesRoutes } from '../host-files-routes.js';
-import { registerHostReplaceRoutes } from '../host-replace-routes.js';
-import type { JobsInterface } from '../jobs/types.js';
 import { registerMcpAppRoutes } from '../mcp-app-routes.js';
 import { ManagerHomeError } from '../manager-home.js';
 import { configuredPublicUrl } from '../public-url.js';
@@ -36,10 +34,10 @@ export function buildHostsArea(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  deps: { hub: WsHub; serverQueue: ServerQueue; jobs: JobsInterface; downloadsDir: string },
+  deps: { hub: WsHub; serverQueue: ServerQueue; downloadsDir: string },
 ): HostsArea {
-  const { log, registry, idGenerator, connections, chatRegistry, chatLogStore, hostLink } = core;
-  const { hub, serverQueue, jobs, downloadsDir } = deps;
+  const { log, registry, idGenerator, connections, hostLink } = core;
+  const { hub, serverQueue, downloadsDir } = deps;
 
   // A host whose record was made but which never reported in is not a host.
   const expireUnreported = (): void => {
@@ -188,21 +186,6 @@ export function buildHostsArea(
     claudeSettings: (hostId) => hub.claudeSettingsFor(hostId),
     offeredComponents: (hostId) => hub.offeredComponents(hostId),
   });
-  registerHostReplaceRoutes(app, {
-    logger: log.child({ component: 'host-replace-routes' }),
-    registry,
-    hostLink,
-    chatRegistry,
-    chatMoved: (chatId, hostId) => serverQueue.hostFactsChanged(chatId, hostId),
-    chatLogStore,
-    idGenerator,
-    broadcastChatState: (state) => hub.broadcastChatState(state),
-    removeHost: removeHostFromAccount,
-    hosts: () => hub.hosts(),
-    jobs: () => jobs,
-    ...(opts.hostReplaceTimeoutMs !== undefined ? { timeoutMs: opts.hostReplaceTimeoutMs } : {}),
-  });
-
   // Relays the `host.update` frame a surface's "Update now" sends; the host installs the newest published build.
   app.post(
     '/api/hosts/update',

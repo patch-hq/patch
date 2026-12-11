@@ -3,8 +3,7 @@ import { Clock, X } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
 import { WAITING_BUBBLE_TEXT } from '@patch/wire';
 import type { ChatEventEntry } from '../../../stores/chatStore';
-import { deliveryTracker } from '../../../lib/deliveryTracker';
-import { discardUpload, retryUpload } from '../../../lib/sendQueue';
+import { outbox } from '../../../lib/outbox';
 import { space, textMin, useTheme } from '../../../lib/theme';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { SideThreadMarkers } from './SideThreadMarkers';
@@ -50,7 +49,7 @@ function DeliveryState({
           testID="upload-retry"
           accessibilityRole="button"
           accessibilityLabel="Retry upload"
-          onPress={() => retryUpload(chatId, localId)}
+          onPress={() => outbox.retry(chatId, localId)}
           hitSlop={8}
         >
           <Text style={{ color: colors.red, fontSize: textMin, fontWeight: '600' }}>Retry</Text>
@@ -59,10 +58,36 @@ function DeliveryState({
           testID="upload-discard"
           accessibilityRole="button"
           accessibilityLabel="Discard message"
-          onPress={() => discardUpload(chatId, localId)}
+          onPress={() => outbox.discard(chatId, localId)}
           hitSlop={8}
         >
           <X size={14} color={colors.red} />
+        </Pressable>
+      </View>
+    );
+  }
+  if (entry.held) {
+    return (
+      <View
+        style={{
+          alignSelf: 'flex-end',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space.sm,
+          marginTop: 2,
+        }}
+      >
+        <Text testID="hook-checking" style={{ color: colors.ink3, fontSize: textMin }}>
+          Checking…
+        </Text>
+        <Pressable
+          testID="hook-cancel"
+          accessibilityRole="button"
+          accessibilityLabel="Cancel message"
+          onPress={() => outbox.discard(chatId, localId)}
+          hitSlop={8}
+        >
+          <X size={14} color={colors.ink3} />
         </Pressable>
       </View>
     );
@@ -73,7 +98,7 @@ function DeliveryState({
         testID="delivery-retry"
         accessibilityRole="button"
         accessibilityLabel="Not delivered — tap to retry"
-        onPress={() => deliveryTracker.retry(chatId, localId)}
+        onPress={() => outbox.retry(chatId, localId)}
         style={{ alignSelf: 'flex-end', marginTop: 2 }}
       >
         <Text style={{ color: colors.red, fontSize: textMin }}>Not delivered — tap to retry</Text>

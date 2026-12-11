@@ -52,7 +52,6 @@ describe('host.host', () => {
       hostVersion: '1.0.0',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      permissionOverrides: 0,
       runsManager: true,
       audioRelayHost: '127.0.0.1:3003',
       backends: [],

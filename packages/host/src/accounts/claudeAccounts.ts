@@ -1,10 +1,8 @@
 // The host's Claude accounts: stored keys, which a turn may run on, what each has spent. `attach` supplies the late services.
 
-import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import {
-  loadLegacyClaudeOAuth,
   readPatchStore,
   setAccountOrganization,
   writePatchStore,
@@ -609,39 +607,5 @@ export class ClaudeAccounts {
         update: { backendId: 'claude-code', accountId: account.id, credential },
       });
     }
-  }
-
-  /** Everything this host holds, for the one-off import into shared settings. */
-  exportAccounts(): SharedClaude {
-    return this.#storedAccounts().map((a) => ({
-      id: a.id,
-      label: a.label,
-      credential: a.credential
-        ? {
-            accessToken: a.credential.accessToken,
-            ...(a.credential.refreshToken ? { refreshToken: a.credential.refreshToken } : {}),
-            ...(a.credential.expiresAt !== undefined ? { expiresAt: a.credential.expiresAt } : {}),
-            ...(a.credential.email ? { email: a.credential.email } : {}),
-            ...(a.credential.organizationId ? { organizationId: a.credential.organizationId } : {}),
-          }
-        : null,
-    }));
-  }
-
-  /** The login Claude Code itself holds on this host, as a new shared account. */
-  exportHostLogin(hostName: string): SharedClaude[number] {
-    const legacy = loadLegacyClaudeOAuth(
-      this.#o.claudeCredentialsPath !== undefined ? { path: this.#o.claudeCredentialsPath } : {},
-    );
-    return {
-      id: randomUUID(),
-      label: legacy.email ?? `Claude (${hostName})`,
-      credential: {
-        accessToken: legacy.accessToken,
-        ...(legacy.refreshToken ? { refreshToken: legacy.refreshToken } : {}),
-        ...(legacy.expiresAt !== undefined ? { expiresAt: legacy.expiresAt } : {}),
-        ...(legacy.email ? { email: legacy.email } : {}),
-      },
-    };
   }
 }

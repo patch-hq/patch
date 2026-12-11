@@ -8,7 +8,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Monitor, SwitchCamera, Video, VideoOff } from 'lucide-react';
+import { MonitorUp, SwitchCamera, Video } from 'lucide-react';
 import {
   nearestPreviewCorner,
   previewBox,
@@ -58,44 +58,40 @@ export function CallVideoButtons(): JSX.Element | null {
     <>
       <button
         type="button"
-        className={`vb-action ${video?.source === 'camera' ? 'live' : ''}`}
+        className={`cb-btn${video?.source === 'camera' ? ' on' : ''}`}
         data-testid="voice-bar-camera"
-        aria-label={video?.source === 'camera' ? 'turn camera off' : 'turn camera on'}
+        aria-label="Camera"
         aria-pressed={video?.source === 'camera'}
         aria-disabled={!support.supported}
         title={support.supported ? 'Camera' : support.reason}
         onClick={() => press('camera')}
       >
-        {video?.source === 'camera' ? (
-          <Video size={16} aria-hidden />
-        ) : (
-          <VideoOff size={16} aria-hidden />
-        )}
+        <Video size={16} aria-hidden />
       </button>
       {video?.source === 'camera' ? (
         <button
           type="button"
-          className="vb-action"
+          className="cb-btn"
           data-testid="voice-bar-flip"
           aria-label="switch camera"
           title="Switch camera"
           onClick={() => void flipCallCamera().catch(fail)}
         >
-          <SwitchCamera size={16} aria-hidden />
+          <SwitchCamera size={18} aria-hidden />
         </button>
       ) : null}
       {canShareScreen() ? (
         <button
           type="button"
-          className={`vb-action ${video?.source === 'screen' ? 'live' : ''}`}
+          className={`cb-btn${video?.source === 'screen' ? ' on' : ''}`}
           data-testid="voice-bar-share"
-          aria-label={video?.source === 'screen' ? 'stop sharing' : 'share screen'}
+          aria-label="Share screen"
           aria-pressed={video?.source === 'screen'}
           aria-disabled={!support.supported}
           title={support.supported ? 'Share screen' : support.reason}
           onClick={() => press('screen')}
         >
-          <Monitor size={16} aria-hidden />
+          <MonitorUp size={16} aria-hidden />
         </button>
       ) : null}
     </>

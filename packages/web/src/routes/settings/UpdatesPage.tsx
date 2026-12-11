@@ -232,9 +232,6 @@ export function UpdatesPage(): JSX.Element {
       ) : null}
 
       <Group testid="version-layers">
-        <Row title="Version" testid="version-server">
-          <span className="set-val">{running ?? '—'}</span>
-        </Row>
         {autoUpdate ? (
           <>
             <Row title="Status" sub={statusSub} testid="version-status">

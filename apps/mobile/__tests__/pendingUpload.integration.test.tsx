@@ -36,8 +36,8 @@ import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStor
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
-import { _resetSendQueue } from '../src/lib/sendQueue';
+import { captureSends } from './testUtils/outbox';
+import { resetOutbox } from './testUtils/outbox';
 
 const { uploadAttachmentSpy } = vi.hoisted(() => ({ uploadAttachmentSpy: vi.fn() }));
 // Message hooks have their own tests (Composer.hooks.test.tsx); here the check passes.
@@ -61,15 +61,16 @@ vi.mock('../src/api/rest', () => ({
     deleteAttachment: vi.fn().mockResolvedValue({ ok: true }),
   },
 }));
-vi.mock('../src/api/ws', () => ({
-  getWs: () => ({
+const { socket } = vi.hoisted(() => ({
+  socket: {
     send: vi.fn(),
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
     reportFocus: vi.fn(),
     restoreFromCache: vi.fn(),
-  }),
+  },
 }));
+vi.mock('../src/api/ws', () => ({ getWs: () => socket }));
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
 
 import { __setLocalSearchParams } from './stubs/expo-router';
@@ -92,12 +93,12 @@ function ok(name: string): unknown {
 beforeEach(async () => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
-  _resetSendQueue();
+  resetOutbox();
   useComposerAttachmentStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
   uploads = [];
   uploadAttachmentSpy.mockImplementation(
     (_chatId: string, f: { name: string }) =>
@@ -153,8 +154,7 @@ async function send(r: ReturnType<typeof renderRN>): Promise<void> {
 async function settle(r: ReturnType<typeof renderRN>, fn: () => void): Promise<void> {
   await actAsync(async () => {
     fn();
-    await flush();
-    await flush();
+    for (let i = 0; i < 8; i++) await flush();
   });
   update(r, <ChatDetailScreen />);
 }
@@ -230,7 +230,6 @@ describe('sending with attachments reacts at once', () => {
     expect(entry.localId).toBe(localId);
     // From here it is an ordinary send.
     expect(queryHost(r.root, byTestId('upload-status'))).toBeNull();
-    expect(hasText(r.root, 'Sending…')).toBe(true);
     expect(userBubbles(r)).toHaveLength(1);
   });
 

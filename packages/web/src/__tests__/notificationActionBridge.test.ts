@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { NotificationSendPayload, PatchDesktopBridge } from '../lib/desktopBridge.js';
 
 const sendMessage = vi.fn();
-vi.mock('../lib/sendQueue.js', () => ({
+vi.mock('../lib/outbox.js', () => ({
   sendMessage: (...args: unknown[]) => sendMessage(...args),
 }));
 

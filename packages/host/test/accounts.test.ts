@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -70,12 +71,14 @@ describe('resolveAccountRef', () => {
 describe('/internal/spawn account', () => {
   it('starts the chat on the named account, found by label', async () => {
     const { daemon, jobs, folder, spawned } = setup();
-    const app = await buildControl({
-      localKey: KEY,
-      daemon,
-      jobs,
-      heldAccounts: () => HELD,
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: KEY,
+        daemon,
+        jobs,
+        heldAccounts: () => HELD,
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -96,7 +99,9 @@ describe('/internal/spawn account', () => {
 
   it('refuses an account the host does not hold and creates no chat', async () => {
     const { daemon, jobs, folder, spawned } = setup();
-    const app = await buildControl({ localKey: KEY, daemon, jobs, heldAccounts: () => HELD });
+    const app = await buildControl(
+      testControlDeps({ localKey: KEY, daemon, jobs, heldAccounts: () => HELD }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -116,17 +121,19 @@ describe('/internal/spawn account', () => {
   it('sends the resolved id with a cross-host spawn', async () => {
     const { daemon, jobs, folder } = setup();
     const calls: Array<{ preferredAccountId?: string }> = [];
-    const app = await buildControl({
-      localKey: KEY,
-      daemon,
-      jobs,
-      heldAccounts: () => HELD,
-      isHostOnline: () => true,
-      spawnOnRemoteHost: async (req) => {
-        calls.push(req);
-        return { chatId: 'c-remote' };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: KEY,
+        daemon,
+        jobs,
+        heldAccounts: () => HELD,
+        isHostOnline: () => true,
+        spawnOnRemoteHost: async (req) => {
+          calls.push(req);
+          return { chatId: 'c-remote' };
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'POST',
@@ -146,15 +153,17 @@ describe('accounts routes', () => {
   it('relays list, order and strategy to the server, and the CLI route needs the local key', async () => {
     const { daemon, jobs } = setup();
     const asked: AccountsRequest[] = [];
-    const app = await buildControl({
-      localKey: KEY,
-      daemon,
-      jobs,
-      accountsRpc: async (req) => {
-        asked.push(req);
-        return { claude: HELD };
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: KEY,
+        daemon,
+        jobs,
+        accountsRpc: async (req) => {
+          asked.push(req);
+          return { claude: HELD };
+        },
+      }),
+    );
     try {
       expect((await app.inject({ method: 'GET', url: '/accounts' })).statusCode).toBe(401);
       expect(
@@ -184,17 +193,19 @@ describe('accounts routes', () => {
 
   it("passes the server's refusal through with its code", async () => {
     const { daemon, jobs } = setup();
-    const app = await buildControl({
-      localKey: KEY,
-      daemon,
-      jobs,
-      accountsRpc: async () => {
-        throw new AccountsRpcError(
-          'invalid_order',
-          'The order must name each account exactly once',
-        );
-      },
-    });
+    const app = await buildControl(
+      testControlDeps({
+        localKey: KEY,
+        daemon,
+        jobs,
+        accountsRpc: async () => {
+          throw new AccountsRpcError(
+            'invalid_order',
+            'The order must name each account exactly once',
+          );
+        },
+      }),
+    );
     try {
       const res = await app.inject({
         method: 'PUT',
@@ -212,7 +223,9 @@ describe('accounts routes', () => {
   it('503s when the server link is offline, naming it', async () => {
     const { daemon, jobs } = setup();
     const client = new AccountsClient({ emit: () => undefined, isLinkOnline: () => false });
-    const app = await buildControl({ localKey: KEY, daemon, jobs, accountsRpc: client.request });
+    const app = await buildControl(
+      testControlDeps({ localKey: KEY, daemon, jobs, accountsRpc: client.request }),
+    );
     try {
       const res = await app.inject({
         method: 'GET',
@@ -286,7 +299,9 @@ describe('/server-api', () => {
       isLinkOnline: () => true,
       idGen: () => `q${++n}`,
     });
-    const app = await buildControl({ localKey: KEY, daemon, jobs, serverApi: api.request });
+    const app = await buildControl(
+      testControlDeps({ localKey: KEY, daemon, jobs, serverApi: api.request }),
+    );
     try {
       const noKey = await app.inject({ method: 'POST', url: '/server-api', payload: {} });
       expect(noKey.statusCode).toBe(401);

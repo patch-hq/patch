@@ -25,6 +25,7 @@
     "@noble/ed25519": "^2.2.3",
     "@noble/hashes": "^1.6.1",
     "@patch/relay": "workspace:*",
+    "@patch/outbox": "workspace:*",
     "@patch/wire": "workspace:*",
     "expo": "~58.1.2",
     "expo-application": "~58.1.2",

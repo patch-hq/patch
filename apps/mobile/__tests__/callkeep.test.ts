@@ -8,23 +8,14 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import RNCallKeep, { __emitCallKeepEvent } from './stubs/callkeep';
 import { initCallKeep, showIncomingCall, endActiveCall } from '../src/lib/callkeep';
-import { getWs } from '../src/api/ws';
-import { useUiStore } from '../src/stores/uiStore';
 import { useVoiceStore, type IncomingCall } from '../src/stores/voiceStore';
 import { startVoiceCall } from '../src/lib/voiceCall';
-import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
-vi.mock('../src/api/ws', () => ({ getWs: vi.fn() }));
-
-let send: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
-  useUiStore.setState({ errors: [] });
   useVoiceStore.setState({ incomingCall: null, activeSession: null });
   vi.clearAllMocks();
-  send = vi.fn();
-  vi.mocked(getWs).mockReturnValue({ send } as unknown as ReturnType<typeof getWs>);
   await initCallKeep();
   endActiveCall(); // every test rings afresh
 });
@@ -92,23 +83,11 @@ describe('showIncomingCall / endActiveCall', () => {
 });
 
 describe('answerCall event', () => {
-  it('sends chat.call_response accept, starts the call, and clears incoming', () => {
-    useVoiceStore.getState().setIncoming({
-      callId: 'call1',
-      chatId: 'chat1',
-      message: undefined,
-      receivedAt: Date.now(),
-    });
+  it('answers the ringing call by starting the call on it', () => {
     ring();
     const uuid = (RNCallKeep.displayIncomingCall as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     __emitCallKeepEvent('answerCall', { callUUID: uuid });
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.call_response',
-      callId: 'call1',
-      response: 'accept',
-    });
-    expect(startVoiceCall).toHaveBeenCalledWith('chat1', 'call', {});
-    expect(useVoiceStore.getState().incomingCall).toBeNull();
+    expect(startVoiceCall).toHaveBeenCalledWith('chat1', 'call', { answers: 'call1' });
   });
 
   it('ends the ringing call once answered, without taking that end for a decline', () => {
@@ -118,26 +97,12 @@ describe('answerCall event', () => {
     __emitCallKeepEvent('answerCall', { callUUID: uuid });
     expect(report).toHaveBeenCalledWith(uuid, 4);
     __emitCallKeepEvent('endCall', { callUUID: uuid });
-    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ response: 'decline' }));
+    expect(useVoiceStore.getState().incomingCall).toBeNull();
   });
 
   it('ignores an answerCall for a stale/unknown callUUID', () => {
     __emitCallKeepEvent('answerCall', { callUUID: 'not-the-active-call' });
-    expect(send).not.toHaveBeenCalled();
     expect(startVoiceCall).not.toHaveBeenCalled();
-  });
-
-  it('surfaces a send failure as a UI error but still starts the call', () => {
-    send.mockImplementation(() => {
-      throw new Error('ws down');
-    });
-    ring();
-    const uuid = (RNCallKeep.displayIncomingCall as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
-    __emitCallKeepEvent('answerCall', { callUUID: uuid });
-    expect(
-      useUiStore.getState().errors.some((e) => toastText(e).includes('Call response failed')),
-    ).toBe(true);
-    expect(startVoiceCall).toHaveBeenCalledWith('chat1', 'call', {});
   });
 });
 
@@ -147,6 +112,7 @@ describe('agent calls', () => {
     const uuid = (RNCallKeep.displayIncomingCall as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     __emitCallKeepEvent('answerCall', { callUUID: uuid });
     expect(startVoiceCall).toHaveBeenCalledWith('chat1', 'call', {
+      answers: 'call1',
       callReason: 'The build is red; roll back?',
     });
   });
@@ -159,12 +125,8 @@ describe('agent calls', () => {
     ring({ message: 'Quick question', autoAnswer: true });
     const uuid = display.mock.calls.at(-1)![0];
     expect(answer).toHaveBeenCalledWith(uuid);
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.call_response',
-      callId: 'call1',
-      response: 'accept',
-    });
     expect(startVoiceCall).toHaveBeenCalledWith('chat1', 'hands-free', {
+      answers: 'call1',
       callReason: 'Quick question',
       transientFocus: true,
     });
@@ -183,7 +145,7 @@ describe('agent calls', () => {
 });
 
 describe('endCall event', () => {
-  it('sends chat.call_response decline and clears incoming for the active call', () => {
+  it('declines the ringing call here, and clears it', () => {
     useVoiceStore.getState().setIncoming({
       callId: 'call1',
       chatId: 'chat1',
@@ -193,36 +155,15 @@ describe('endCall event', () => {
     ring();
     const uuid = (RNCallKeep.displayIncomingCall as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     __emitCallKeepEvent('endCall', { callUUID: uuid });
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.call_response',
-      callId: 'call1',
-      response: 'decline',
-    });
     expect(useVoiceStore.getState().incomingCall).toBeNull();
+    expect(startVoiceCall).not.toHaveBeenCalled();
   });
 
   it('ignores an endCall for a stale/unknown callUUID', () => {
+    useVoiceStore
+      .getState()
+      .setIncoming({ callId: 'call1', chatId: 'c', message: undefined, receivedAt: 1 });
     __emitCallKeepEvent('endCall', { callUUID: 'unknown' });
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('endCall with no active callId does not send, just clears incoming', () => {
-    ring();
-    const uuid = (RNCallKeep.displayIncomingCall as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
-    endActiveCall(); // clears _activeCallId without touching listeners
-    __emitCallKeepEvent('endCall', { callUUID: uuid });
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('surfaces a send failure as a UI error', () => {
-    send.mockImplementation(() => {
-      throw new Error('ws down');
-    });
-    ring();
-    const uuid = (RNCallKeep.displayIncomingCall as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
-    __emitCallKeepEvent('endCall', { callUUID: uuid });
-    expect(
-      useUiStore.getState().errors.some((e) => toastText(e).includes('Call response failed')),
-    ).toBe(true);
+    expect(useVoiceStore.getState().incomingCall?.callId).toBe('call1');
   });
 });

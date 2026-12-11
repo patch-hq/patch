@@ -10,7 +10,7 @@ import { current } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
 import { HistoryLedger } from '@patch/wire';
@@ -53,6 +53,7 @@ const msg = (content: string): ChatEventEntry[] => [
 const ws = { send: vi.fn(), requestHistory: vi.fn(), history: new HistoryLedger() };
 
 function mount(): void {
+  setActiveWs(ws as never);
   render(
     <MemoryRouter>
       <TriagePage ws={ws as never} />
@@ -101,7 +102,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  deliveryTracker.reset();
+  resetOutbox();
 });
 
 describe('TriagePage', () => {
@@ -246,7 +247,9 @@ describe('TriagePage', () => {
     fireEvent.click(await screen.findByTestId('hook-block-send-anyway'));
     expect(titles()).toEqual(['second chat']);
     expect(useChatStore.getState().chats['a']!.lastReadSeq).toBe(5);
-    expect(sentInputs()).toEqual([expect.objectContaining({ chatId: 'a', message: 'please' })]);
+    await waitFor(() =>
+      expect(sentInputs()).toEqual([expect.objectContaining({ chatId: 'a', message: 'please' })]),
+    );
   });
 
   it('a card read while the page was away (opened on a phone) is still there on return', () => {

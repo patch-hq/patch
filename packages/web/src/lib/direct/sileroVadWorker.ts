@@ -5,14 +5,17 @@
 // state between windows are `createSileroStepper`'s, as on every surface.
 
 import * as ort from 'onnxruntime-web/wasm';
-import { createSileroStepper, type SileroStepper } from '@patch/wire/silero-vad';
+import { createSileroStreams, type SileroStreams } from '@patch/wire/silero-vad';
 
 type In =
   | { t: 'load'; model: ArrayBuffer; wasm: { mjs: string; wasm: string } }
-  | { t: 'run'; id: number; window: Int16Array }
-  | { t: 'reset' };
+  | { t: 'run'; id: number; s: number; window: Int16Array }
+  | { t: 'reset'; s: number }
+  | { t: 'close'; s: number };
 
-let stepper: SileroStepper | null = null;
+// One model, many streams (`s`): a call, dictation and a meeting's lanes can run
+// together, each with its own context and recurrent state.
+let streams: SileroStreams | null = null;
 
 self.onmessage = async (e: MessageEvent<In>): Promise<void> => {
   const m = e.data;
@@ -24,7 +27,7 @@ self.onmessage = async (e: MessageEvent<In>): Promise<void> => {
         executionProviders: ['wasm'],
       });
       const sr = new ort.Tensor('int64', BigInt64Array.from([16000n]), []);
-      stepper = createSileroStepper(async (input, state) => {
+      streams = createSileroStreams(async (input, state) => {
         const out = await session.run({
           input: new ort.Tensor('float32', input, [1, input.length]),
           state: new ort.Tensor('float32', state, [2, 1, 128]),
@@ -46,12 +49,16 @@ self.onmessage = async (e: MessageEvent<In>): Promise<void> => {
     return;
   }
   if (m.t === 'reset') {
-    stepper?.reset();
+    streams?.reset(m.s);
+    return;
+  }
+  if (m.t === 'close') {
+    streams?.close(m.s);
     return;
   }
   try {
-    if (!stepper) throw new Error('the model is not loaded');
-    self.postMessage({ t: 'p', id: m.id, p: await stepper.probability(m.window) });
+    if (!streams) throw new Error('the model is not loaded');
+    self.postMessage({ t: 'p', id: m.id, p: await streams.probability(m.s, m.window) });
   } catch (err) {
     self.postMessage({ t: 'error', id: m.id, message: (err as Error).message });
   }

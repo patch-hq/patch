@@ -23,7 +23,7 @@ import { radii, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
 import { useBrowserHandoffStore } from '../../stores/browserHandoffStore';
 import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
-import { sendMessage } from '../../lib/sendQueue';
+import { sendMessage } from '../../lib/outbox';
 
 // Hoisted so the style object identity is stable: an inline literal is a new prop every render.
 const LIST_CONTENT_STYLE = { padding: LIST_PADDING, flexGrow: 1 } as const;
@@ -81,7 +81,7 @@ export function Transcript({
   const switching = useModelSwitchStore((s) => s.marks[chatId] !== undefined);
   const handoffOpen = useBrowserHandoffStore((s) => s.handoffs[chatId] !== undefined);
   const onContinue = React.useCallback(() => {
-    sendMessage(chatId, CONTINUE_TEXT, []);
+    void sendMessage(chatId, CONTINUE_TEXT, []);
   }, [chatId]);
   const onReachedTop = React.useCallback(() => getWs().loadEarlier(chatId), [chatId]);
   // Stable across renders so FlatList does not re-render every mounted cell (what makes the memo on TimelineItem bite).

@@ -68,7 +68,7 @@ describe('NewChatRoute — whole-chat drop zone', () => {
       };
       fireEvent.drop(main, { dataTransfer: { types: ['Files'], items: [item], files: [dir] } });
       await waitFor(() =>
-        expect(screen.getByTestId('new-chat-folder-pill')).toHaveTextContent('dropped-project'),
+        expect(screen.getByTestId('new-chat-folder-chosen')).toHaveTextContent('dropped-project'),
       );
       expect(screen.queryByTestId('composer-attachment')).toBeNull();
     } finally {

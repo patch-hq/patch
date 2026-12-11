@@ -35,7 +35,7 @@ export function buildVoiceArea(
     authed(registry, async (req, reply, auth) => {
       const body = VoiceEndCallRequestEvent.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      hub.recordCallEnd(auth.surfaceId, body.data);
+      hub.relayLegacyCallEnd(auth.surfaceId, body.data);
       return reply.code(200).send({ ok: true });
     }),
   );

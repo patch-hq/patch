@@ -9,7 +9,7 @@ import { findHost, byLabel, byType, renderRN, update } from './testUtils/render'
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 vi.mock('../src/api/rest', () => ({
@@ -31,7 +31,7 @@ beforeEach(() => {
   usePresenceStore.setState({ connection: 'connected', daemon: 'online' });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {
@@ -52,7 +52,7 @@ describe('Composer — sendTarget', () => {
     expect(findHost(existing.root, byType('TextInput')).props['autoFocus']).toBeFalsy();
   });
 
-  it('holds Send busy while the chat is created, then sends into the resolved chat', async () => {
+  it('sends into the chat once it is created, and a second press meanwhile sends nothing more', async () => {
     let resolve!: (id: string | null) => void;
     const sendTarget = vi.fn(() => new Promise<string | null>((res) => (resolve = res)));
     const onSent = vi.fn();
@@ -60,11 +60,15 @@ describe('Composer — sendTarget', () => {
     const r = renderRN(el);
     typeAndRender(r, el, 'first');
     act(() => findHost(r.root, byLabel('Send message')).props['onPress']());
-    expect(findHost(r.root, byLabel('Sending — creating the chat'))).toBeDefined();
+    expect(
+      findHost(r.root, byLabel('Sending — creating the chat')).props['onPress'],
+    ).toBeUndefined();
+    expect(sendTarget).toHaveBeenCalledTimes(1);
     await act(async () => {
       resolve('chat_x');
       await Promise.resolve();
     });
+    await vi.waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
     expect(submitSpy.mock.calls[0]?.[0]).toBe('chat_x');
     expect(submitSpy.mock.calls[0]?.[1]).toBe('first');
     expect(onSent).toHaveBeenCalledWith('chat_x');

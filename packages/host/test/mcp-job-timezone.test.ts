@@ -14,7 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
@@ -51,7 +52,7 @@ describe('patch_job_create / patch_job_update carry a cron timezone', () => {
   let app: any;
 
   beforeAll(async () => {
-    app = await buildControl({ localKey: LOCAL_KEY, daemon, jobs });
+    app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     await app.listen({ path: socketPath });
   });
 

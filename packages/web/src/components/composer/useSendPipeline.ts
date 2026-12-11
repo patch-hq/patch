@@ -1,15 +1,12 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { usePendingConfirm } from '../../lib/usePendingConfirm.js';
-import { outgoingFiles, promotedFiles } from '../../lib/outgoingAttachments.js';
-import type { OutgoingFile } from '../../lib/sendQueue.js';
+import { outgoingFiles, type OutgoingFile } from '../../lib/outgoingAttachments.js';
 import type { ComposerAttachments } from './useComposerAttachments.js';
 
 /** What a send carries beyond its text. */
 export interface SendOptions {
   files?: OutgoingFile[];
-  /** The real chat id, when the composer had to create the chat first. */
-  chatId?: string;
   afterTurn?: boolean;
   interrupt?: boolean;
   dictated?: boolean;
@@ -18,14 +15,11 @@ export interface SendOptions {
 export type SubmitOptions = Pick<SendOptions, 'afterTurn' | 'interrupt' | 'dictated'>;
 
 interface Options {
-  chatId: string;
   att: ComposerAttachments;
   value: string;
   setValue(update: string | ((cur: string) => string)): void;
   /** Resolve `false` to say the send failed: the text and files come back. */
   onSend(message: string, opts: SendOptions): void | boolean | Promise<void | boolean>;
-  /** Creates the real chat when this composer is a new chat's; null aborts. */
-  resolveChatId: (() => Promise<string | null>) | undefined;
   sendBlocked: boolean;
   running: boolean;
   /** Stopping is offered, so a just-sent turn shows Stop until it is seen running. */
@@ -34,21 +28,18 @@ interface Options {
   onAddToTodo: ((message: string, files: OutgoingFile[]) => Promise<boolean>) | undefined;
 }
 
-/** Sending the composer's text and files: new-chat creation, the in-flight guard, restore on failure, schedule and add-to-todo. */
+/** Sending the composer's text and files: restore on failure, schedule and add-to-todo. */
 export function useSendPipeline({
-  chatId,
   att,
   value,
   setValue,
   onSend,
-  resolveChatId,
   sendBlocked,
   running,
   canStop,
   onScheduleSend,
   onAddToTodo,
 }: Options) {
-  const inFlight = useRef(false);
   // A sent turn shows Stop until the host is seen running it.
   const pendingSend = usePendingConfirm<true>({
     settled: () => running,
@@ -59,12 +50,10 @@ export function useSendPipeline({
     trimmed: string,
     files: OutgoingFile[],
     pending: typeof att.all,
-    resolvedChatId: string | undefined,
     flags: SubmitOptions,
   ): void {
     const opts: SendOptions = {
       ...(files.length > 0 ? { files } : {}),
-      ...(resolvedChatId !== undefined ? { chatId: resolvedChatId } : {}),
       ...(flags.afterTurn ? { afterTurn: true } : {}),
       ...(flags.interrupt ? { interrupt: true } : {}),
       ...(flags.dictated ? { dictated: true } : {}),
@@ -89,7 +78,6 @@ export function useSendPipeline({
     try {
       result = onSend(trimmed, opts);
     } catch (err) {
-      inFlight.current = false;
       unhide();
       throw err;
     }
@@ -99,12 +87,8 @@ export function useSendPipeline({
         .catch((err) => {
           unhide();
           throw err;
-        })
-        .finally(() => {
-          inFlight.current = false;
         });
     } else {
-      inFlight.current = false;
       if (result === false) restore();
       else onAccepted();
     }
@@ -112,42 +96,13 @@ export function useSendPipeline({
 
   /** False when nothing was sent. */
   function submit(text: string, flags: SubmitOptions = {}): boolean {
-    if (att.resolving) return false;
-    if (sendBlocked || inFlight.current) return false;
+    if (att.resolving || sendBlocked) return false;
     const trimmed = text.trim();
-    const pending = att.all;
+    // Files a send already took are hidden until the host has accepted it.
+    const pending = att.visible;
     if (!trimmed && pending.length === 0) return false;
-    inFlight.current = true;
-
-    if (pending.length > 0 && resolveChatId) {
-      setValue(text);
-      att.setResolving(true);
-      void (async () => {
-        let target: string | null;
-        try {
-          target = await resolveChatId();
-        } finally {
-          att.setResolving(false);
-        }
-        if (!target) {
-          inFlight.current = false;
-          return;
-        }
-        const files = await promotedFiles(att.scope.key, target, pending);
-        setValue('');
-        finishSend(trimmed, files, pending, target, flags);
-      })();
-      return true;
-    }
-
     setValue('');
-    finishSend(
-      trimmed,
-      outgoingFiles(att.scope.key, pending),
-      pending,
-      pending.length > 0 ? chatId : undefined,
-      flags,
-    );
+    finishSend(trimmed, outgoingFiles(att.scope.key, pending), pending, flags);
     return true;
   }
 

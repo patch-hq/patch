@@ -30,8 +30,6 @@ import {
   handleLinkSummaryRequest,
   handleGoalDraftRequest,
   handleFoldersBrowseRequest,
-  answerFoldersCheck,
-  answerChatAdopt,
   handleChatMoveRequest,
 } from './surfaceRequests.js';
 import {
@@ -202,10 +200,6 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
       },
     },
     hostScoped: {
-      'patch.folders_check.request': (event, sender) =>
-        sender(answerFoldersCheck(event, selfHostId)),
-      'patch.chat_adopt.request': (event, sender) =>
-        sender(answerChatAdopt(event, daemon, logger, selfHostId)),
       'patch.aws_profile_check.request': (event, sender) => {
         // Checks a Bedrock profile; only names and a yes/no go back, never a credential.
         void checkAwsProfile(event.awsProfile, {

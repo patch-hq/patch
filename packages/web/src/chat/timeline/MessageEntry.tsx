@@ -7,7 +7,7 @@ import { attemptPager } from '@patch/wire/rows';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { MessageEditor } from '../../components/composer/MessageEditor.js';
-import { discardUpload, retryUpload } from '../../lib/sendQueue.js';
+import { outbox } from '../../lib/outbox.js';
 import { MeetingEditChips } from '../../components/MeetingPanel.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { useStreamingMarkdownText } from '../../components/Markdown.js';
@@ -446,7 +446,7 @@ export function MessageEntry({
               type="button"
               className="delivery-retry"
               data-testid="upload-retry"
-              onClick={() => retryUpload(chatId, entry.localId!)}
+              onClick={() => outbox.retry(chatId, entry.localId!)}
             >
               Retry
             </button>
@@ -456,7 +456,7 @@ export function MessageEntry({
               data-testid="upload-discard"
               aria-label="discard message"
               title="Discard"
-              onClick={() => discardUpload(chatId, entry.localId!)}
+              onClick={() => outbox.discard(chatId, entry.localId!)}
             >
               <CloseIcon />
             </button>

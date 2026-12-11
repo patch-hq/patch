@@ -115,13 +115,12 @@ function fakeLaunchctl() {
   return { fn, calls };
 }
 
-test('installing registers the agent once, restarts it only when it changed, and turning it off disables it', async () => {
+test('installing registers the agent once, restarts it only when it changed', async () => {
   const userHome = scratch();
   const lc = fakeLaunchctl();
   const svc = serviceControl({
     userHome,
     serverHome: join(userHome, 'srv'),
-    atLogin: () => true,
     uid: 501,
     launchctl: lc.fn,
   });
@@ -143,9 +142,6 @@ test('installing registers the agent once, restarts it only when it changed, and
     lc.calls.some((c) => c.startsWith('bootout')) &&
       lc.calls.some((c) => c.startsWith('bootstrap')),
   );
-  lc.calls.length = 0;
-  await svc.turnOff();
-  assert.deepEqual(lc.calls, [`disable ${t}`, `print ${t}`, `bootout ${t}`]);
 });
 
 test('a reinstall does not bootstrap until launchd has finished removing the old agent', async () => {
@@ -175,7 +171,6 @@ test('a reinstall does not bootstrap until launchd has finished removing the old
   const svc = serviceControl({
     userHome: scratch(),
     serverHome: scratch(),
-    atLogin: () => false,
     uid: 501,
     launchctl: lc,
   });
@@ -188,7 +183,6 @@ test('a launchctl failure is an error, not a silent skip', async () => {
   const svc = serviceControl({
     userHome: scratch(),
     serverHome: scratch(),
-    atLogin: () => false,
     uid: 501,
     launchctl: async (a) => ({ ok: a[0] === 'print', output: 'boom' }),
   });
@@ -203,8 +197,6 @@ function launchdStandIn(
   const children: ChildProcess[] = [];
   const svc: ServiceControl = {
     loaded: async () => children.length > 0,
-    turnOff: async () => undefined,
-    setAtLogin: () => undefined,
     install: async () => {
       children.push(
         spawn('/bin/sh', [join(home, 'current', 'patch-server')], {
@@ -270,33 +262,11 @@ test('a restart waits for launchd to finish unloading before it bootstraps', asy
   const svc = serviceControl({
     userHome: scratch(),
     serverHome: scratch(),
-    atLogin: () => false,
     uid: 501,
     launchctl: fn,
   });
   await svc.install('<plist/>', true);
   assert.equal(calls[calls.length - 1], 'bootstrap');
-});
-
-test('until the user agrees nothing is registered with macOS; agreeing and declining move the login agent', async () => {
-  const userHome = scratch();
-  let agreed = false;
-  const svc = serviceControl({
-    userHome,
-    serverHome: join(userHome, 'srv'),
-    atLogin: () => agreed,
-    uid: 501,
-    launchctl: fakeLaunchctl().fn,
-  });
-  await svc.install('<plist a/>', false);
-  assert.equal(existsSync(serverPlistPath(userHome)), false);
-  svc.setAtLogin(true);
-  assert.equal(readFileSync(serverPlistPath(userHome), 'utf8'), '<plist a/>');
-  svc.setAtLogin(false);
-  assert.equal(existsSync(serverPlistPath(userHome)), false);
-  agreed = true;
-  await svc.install('<plist a/>', false);
-  assert.equal(existsSync(serverPlistPath(userHome)), true);
 });
 
 test('the launch shim runs the launcher and passes its exit code through', () => {

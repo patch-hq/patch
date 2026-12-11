@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { formatElapsed } from '../../lib/callStatus';
 import { space, textMin, typography, useTheme } from '../../lib/theme';
-import { Waveform } from '../CallStrip';
+import { Waveform } from '../CallParts';
 import { useNow } from '../CallParts';
 import { FIELD_BUTTON_SIZE, ICON_SIZE, ICON_STROKE } from './metrics';
 

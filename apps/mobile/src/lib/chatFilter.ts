@@ -10,9 +10,15 @@ import type { ChatRow } from '../stores/types';
  * order — no ranking.
  */
 export function filterChats(rows: readonly ChatRow[], query: string): ChatRow[] {
+  return rows.filter((r) => matchesQuery(r, query));
+}
+
+/** Whether `row`'s name or preview holds the trimmed query, case-insensitively; an empty query holds everywhere. */
+export function matchesQuery(row: ChatRow, query: string): boolean {
   const q = query.trim().toLowerCase();
-  if (q === '') return [...rows];
-  return rows.filter(
-    (r) => (r.name ?? '').toLowerCase().includes(q) || (r.preview ?? '').toLowerCase().includes(q),
+  return (
+    q === '' ||
+    (row.name ?? '').toLowerCase().includes(q) ||
+    (row.preview ?? '').toLowerCase().includes(q)
   );
 }

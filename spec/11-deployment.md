@@ -167,18 +167,16 @@ release the app carries into an install home laid out as in § Server
 installation, registers it as a launchd agent for the user, and starts it.
 The desktop app is only a window onto it: quitting the app leaves the server
 running, and opening the app again connects to the running server. The server
-runs while the Mac is awake; it stops when the user turns it off (Settings →
-Hosts), when the Mac sleeps and when it shuts down, and starts again at login
-and on wake. A newer desktop app installs the server release it carries and
+runs while the Mac is awake; it stops when the Mac sleeps and when it shuts
+down, and starts again at login and on wake. There is no in-app stop. A newer desktop app installs the server release it carries and
 restarts the service onto it.
 
 The agent is `io.github.patch-hq.server`, registered from
 `~/Library/LaunchAgents`, running the install home's `current/patch-server`
 with the app's own Node on a loopback port chosen once and kept. The home is the
 app's `server` folder (`data/`, `downloads/`, `logs/`, `versions/`, `current`).
-Turning the server off in Settings → Hosts stops the agent and disables its
-label, so it stays off through logins until the app is opened again, which
-enables it and starts it. A desktop install from before the agent, whose app
+Opening the app enables the label, which an older app's turn-off may have
+disabled, and starts the agent. A desktop install from before the agent, whose app
 started the server as its own child process, is migrated on its next launch:
 the child is stopped once, the same folder becomes the agent's home, and nothing
 in `data/` moves.
@@ -267,55 +265,6 @@ overrunning is recorded as a failed check, never as up to date. An attempt that
 could stall forever blocks every later request, because requests join the
 attempt in flight.
 
-## Replacing a host
-
-A chat lives on one host for its whole life, and chats are never moved between
-hosts automatically. Replacing a host is the deliberate step by which a new
-machine takes over an old host's chats: Settings → Hosts → ⋯ on the old host →
-Replace with…, which guides it through:
-
-1. Install a host on the new machine (§ Host installation), if it has none.
-2. Carry the old host's project folders and its provider session files across
-   unchanged, to the same paths. The guide lists every folder the old host's
-   chats use and where each provider keeps its session files on it.
-3. Confirm. The new host checks that every listed folder is present and says
-   which are missing; the user fixes them or confirms without them.
-
-Where the session files are, to carry unchanged to the same path on the new
-machine: Claude Code keeps each chat's in `~/.patch/chats/<chat id>/claude`;
-Codex keeps them in the `sessions` folder of each account's home,
-`~/.patch/openai/<account>/sessions`. Patch never edits them. A host does not
-report its own home, so the guide gives these paths under the default home and
-says so; a host run with `PATCH_HOME` keeps them under that instead.
-
-On confirming, the server hands the new host every chat of the old one, each
-with its folder, model, permission mode and the provider session the record
-last named. The new host writes each chat's `meta.json` (a chat whose directory
-came across too keeps its own), and continues it from the server's high-water
-mark (`01-server.md` § Responsibilities), saved at once so a restart keeps it.
-The server then rebinds the chats to the new host, repoints every job whose
-action or gate runs on the old host to the new one (the guide lists them), hands
-it the messages held for the old host, and removes the old host from the
-account. A chat in a folder the
-user confirmed without moves too, and is marked folder-missing until the folder
-is there. A chat whose provider session did not come across stays readable and
-starts a fresh session at its next turn, saying so (`04-chats-and-folders.md` §
-Resume).
-
-The Manager's home cannot be replaced this way: its home is changed first
-(`06-threads-manager-speakers.md` § Changing home). If the new host cannot take
-a chat, the server says which and why, the chats it took stay with it, and the
-old host and its jobs stay until the rest move; asking again moves only what is
-left.
-
-`GET /api/hosts/:hostId/replace?with=<newHostId>` returns the plan (the chat
-count, each folder with whether the new host has it, the missing ones, the
-session stores with the home they assume, and the jobs that move). `POST /api/hosts/:hostId/replace` `{with, withoutFolders?}`
-replaces it, refusing `409 folders_missing` while a missing folder is not in
-`withoutFolders`, and `502 chats_not_taken` when the new host refused a chat. The
-new host must be online (`503 host_offline`). CLI: `patch hosts replace --host
-<old> --with <new> [--plan] [--without-folder <path>]...`.
-
 ## Env
 
 `~/.patch-server/server.env` on the server host (written by the installer, never
@@ -343,10 +292,8 @@ TZ=Europe/London
 # (02-host.md § Optional components).
 
 # Agent backend credential (host)
-# Optional. This host's own login, like `claude login`: adopted as the first
-# shared account when the server holds none, and offered for adoption from
-# Settings otherwise. The shared accounts on the server are what turns use.
-# See 10-auth.md.
+# Optional. This host's own login, like `claude login`. The shared accounts on
+# the server are what turns use. See 10-auth.md.
 CLAUDE_CODE_OAUTH_TOKEN=...
 ```
 
@@ -584,10 +531,10 @@ Rules.
 - Settings → Updates states whether Patch is up to date and offers a single
   Update control when it is not, plus Check now, the auto-update toggle and
   when it last checked. A Versions group states, for the Patch app (desktop
-  shell only) and the server, the installed version and the latest available one
+  shell only), the installed version and the latest available one
   ("Installed 0.1.317 · Latest 0.1.320"); each host row likewise shows its
   installed version and, when it is behind, the latest (the server's version —
-  hosts run in lockstep with it). The page shows no shas, drift detail or developer
+  hosts run in lockstep with it). The server's own version is on Settings → Server. The page shows no shas, drift detail or developer
   commands. Patch works out what is behind (hosts, drift, the app, the APK) and
   the one Update acts on it. Running chats never hold a host's update, so a host row has no waiting state and no
   force control. A failed read or failed shell check reads as

@@ -19,14 +19,14 @@ export function AttachmentStrip({
   const colors = useTheme();
   return (
     <>
-      {att.visible.length > 0 ? (
+      {att.all.length > 0 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: space.xs, paddingBottom: space.xs }}
           style={{ opacity: disabled ? 0.6 : 1 }}
         >
-          {att.visible.map((a) => (
+          {att.all.map((a) => (
             <View
               key={a.key}
               testID="composer-attachment"

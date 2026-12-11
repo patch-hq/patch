@@ -22,6 +22,7 @@ import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { loadSnoozedChats } from './lib/snoozedRows.js';
 import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
+import { resumeOutbox } from './lib/outbox.js';
 import { MiniSidebar } from './components/MiniSidebar.js';
 import { SidebarExpandButton } from './components/SidebarExpandButton.js';
 import { SidebarBackdrop } from './components/SidebarBackdrop.js';
@@ -39,6 +40,7 @@ import { HostUpdateStuckBanner } from './components/HostUpdateStuckBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
 import { ConnectionDiagnosticsGate } from './components/ConnectionDiagnostics.js';
 import { IncomingCallBanner } from './components/IncomingCallBanner.js';
+import { callSurface } from './lib/callSurface.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
@@ -298,6 +300,9 @@ export function AppShell(): JSX.Element {
     wsRef.current = ws;
     setActiveWs(ws);
     ws.connect();
+    resumeOutbox().catch((e: Error) =>
+      useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e.message }),
+    );
     return () => {
       ws.close();
       wsRef.current = null;
@@ -775,8 +780,8 @@ export function AppShell(): JSX.Element {
         />
       ) : null}
       <IncomingCallBanner
-        onAccept={(callId, chatId) => acceptCall(wsRef.current, callId, chatId)}
-        onDismiss={(callId) => dismissCall(wsRef.current, callId)}
+        onAccept={(callId, chatId) => acceptCall(callId, chatId)}
+        onDismiss={(callId) => callSurface.decline(callId)}
       />
       <SignInApprovalPrompt />
       <TimeZoneOffer />
@@ -872,20 +877,13 @@ function navigateFolder(delta: number): void {
   if (target) openChat(target.chatId);
 }
 
-function acceptCall(ws: PatchWs | null, callId: string, chatId: string): void {
-  ws?.send({ type: 'chat.call_response', callId, response: 'accept' });
+function acceptCall(callId: string, chatId: string): void {
   // The reason the agent rang opens the call (spec/07 § Agent-initiated voice).
   const incoming = useVoiceStore.getState().incomingCall;
   const callReason = incoming?.callId === callId ? incoming.message : undefined;
-  useVoiceStore.getState().setIncoming(null);
   openChat(chatId);
-  // Accept → open the voice-call overlay (spec/14 ## Manager incoming-call UX:
-  // "Accept → opens Manager voice session"). The controller mints a voice-call
-  // token and opens the audio WSS for the agent-initiated call.
-  void startVoiceCall(chatId, 'call', undefined, callReason ? { callReason } : {});
-}
-
-function dismissCall(ws: PatchWs | null, callId: string): void {
-  ws?.send({ type: 'chat.call_response', callId, response: 'decline' });
-  useVoiceStore.getState().setIncoming(null);
+  void startVoiceCall(chatId, 'call', undefined, {
+    answers: callId,
+    ...(callReason ? { callReason } : {}),
+  });
 }

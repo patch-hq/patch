@@ -216,6 +216,26 @@ describe('TimerService', () => {
     expect(() => make(file)).toThrow();
   });
 
+  it('a ring still wakes surfaces, and is logged loudly, when the store cannot be written', () => {
+    const blocker = join(dir, 'not-a-dir');
+    writeFileSync(blocker, '');
+    const lines: string[] = [];
+    const loud = pino({ level: 'error' }, { write: (l: string) => void lines.push(l) });
+    const svc = new TimerService({
+      logger: loud,
+      timeZone: () => 'Europe/London',
+      file: join(blocker, 'timers.json'),
+      onChanged: (t) => changes.push(t),
+      onRing: (t) => rang.push(t),
+    });
+    svc.handle({ type: 'timers.request', requestId: 'r', action: 'set', seconds: 60 });
+    expect(() => vi.advanceTimersByTime(60_000)).not.toThrow();
+    expect(rang).toHaveLength(1);
+    expect(changes.at(-1)![0]!.state).toBe('ringing');
+    expect(lines.some((l) => l.includes('timers: could not save the timer store'))).toBe(true);
+    svc.close();
+  });
+
   it('says durations the way a person would', () => {
     expect(speakDuration(90_000)).toBe('1 minute 30 seconds');
     expect(speakDuration(3_900_000)).toBe('1 hour 5 minutes');

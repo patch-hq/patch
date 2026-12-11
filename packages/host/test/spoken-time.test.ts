@@ -10,7 +10,8 @@ import pino from 'pino';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control.js';
+import { buildControl } from '../src/control/app.js';
+import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -66,43 +67,45 @@ describe('cross-chat MCP tools carry spoken times', () => {
   let client: any;
 
   beforeAll(async () => {
-    app = await buildControl({
-      localKey: LOCAL_KEY,
-      daemon,
-      jobs: new MemoryJobsStore(),
-      peekFromServer: async () => ({
-        chat_state: {
-          chatId: 'c1',
-          lastUpdated: stamp,
-          lastMessages: [{ role: 'assistant', content: 'done', seq: 3, ts: stamp }],
-        },
-        events: [{ type: 'chat.message', seq: 3, createdAt: stamp }],
-        truncated: false,
-      }),
-      historyFromServer: async () => ({
-        events: [{ type: 'chat.message', seq: 3, createdAt: stamp }],
-      }),
-      listAccountChats: async () => [
-        { chatId: 'c1', hostId: 'd1', name: 'Delivery', lastUpdated: stamp },
-      ],
-      searchAccountChats: async () => ({
-        results: [
-          {
+    app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs: new MemoryJobsStore(),
+        peekFromServer: async () => ({
+          chat_state: {
             chatId: 'c1',
-            hostId: 'd1',
-            name: 'Delivery',
             lastUpdated: stamp,
-            excerpts: [{ seq: 3, role: 'assistant', text: 'done', ts: stamp }],
+            lastMessages: [{ role: 'assistant', content: 'done', seq: 3, ts: stamp }],
           },
+          events: [{ type: 'chat.message', seq: 3, createdAt: stamp }],
+          truncated: false,
+        }),
+        historyFromServer: async () => ({
+          events: [{ type: 'chat.message', seq: 3, createdAt: stamp }],
+        }),
+        listAccountChats: async () => [
+          { chatId: 'c1', hostId: 'd1', name: 'Delivery', lastUpdated: stamp },
         ],
-        truncated: false,
-        chatsWithoutLog: 0,
+        searchAccountChats: async () => ({
+          results: [
+            {
+              chatId: 'c1',
+              hostId: 'd1',
+              name: 'Delivery',
+              lastUpdated: stamp,
+              excerpts: [{ seq: 3, role: 'assistant', text: 'done', ts: stamp }],
+            },
+          ],
+          truncated: false,
+          chatsWithoutLog: 0,
+        }),
+        getActivity: async () => ({
+          messages: [{ chatId: 'c1', text: 'hello', ts: stamp }],
+          messagesTruncated: false,
+        }),
       }),
-      getActivity: async () => ({
-        messages: [{ chatId: 'c1', text: 'hello', ts: stamp }],
-        messagesTruncated: false,
-      }),
-    });
+    );
     const socketPath = join(mkdtempSync(join(tmpdir(), 's-')), 'd.sock');
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({

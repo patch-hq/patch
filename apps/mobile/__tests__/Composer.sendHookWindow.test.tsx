@@ -1,7 +1,7 @@
 // A send with an image shows it once, never twice. The sent message is echoed
 // into the chat (its files uploading) the moment Send is pressed, while the hook
 // check is still running; the draft's chips must already be gone from the
-// composer by then, and come back if the check blocks the send.
+// composer by then, and come back when the user edits after a block.
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -17,8 +17,8 @@ import {
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
-import { _resetSendQueue } from '../src/lib/sendQueue';
+import { captureSends } from './testUtils/outbox';
+import { resetOutbox } from './testUtils/outbox';
 import type { HookCheckResponse } from '@patch/wire/hooks';
 
 const check = vi.fn<() => Promise<HookCheckResponse>>();
@@ -59,9 +59,9 @@ beforeEach(() => {
     surfaceId: null,
   });
   useChatStore.getState()._reset();
-  _resetSendQueue();
+  resetOutbox();
   useComposerAttachmentStore.getState()._reset();
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 afterEach(() => submitSpy.mockRestore());
 
@@ -93,12 +93,18 @@ describe('Composer — image send while the hook check is running', () => {
     expect(chips(r)).toBe(0);
   });
 
-  it('brings the chip back when the check blocks the send', async () => {
+  it('brings the chip back when the check blocks the send and the user edits', async () => {
     let resolve!: (v: HookCheckResponse) => void;
     check.mockReturnValue(new Promise((res) => (resolve = res)));
     const r = await sendWithImage();
     await actAsync(async () => {
       resolve({ decision: 'block', results: [] });
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    expect(useChatStore.getState().timelines['c1'] ?? []).toHaveLength(0);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('hook-block-edit')).props['onPress']();
       await flush();
     });
     update(r, <Composer chatId="c1" folder="work" />);

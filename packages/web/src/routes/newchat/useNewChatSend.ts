@@ -6,7 +6,8 @@ import type { SendOptions } from '../../components/composer/useSendPipeline.js';
 import { saveLastNewChat } from '../../lib/lastNewChat';
 import { startMeeting } from '../../lib/meetingControl.js';
 import { openRef, promoteTab } from '../../lib/open.js';
-import { sendMessage } from '../../lib/sendQueue.js';
+import { ensureDraftChat } from '@patch/outbox';
+import { sendMessage } from '../../lib/outbox.js';
 import { markUnsentNewChat } from '../../lib/unsentNewChat.js';
 import { startCall } from '../../lib/voiceController.js';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
@@ -36,8 +37,8 @@ interface NewChatSendInput {
   choice: FolderChoice;
   modelChoice: ModelChoice;
   continuedFrom: string | undefined;
-  /** Send was pressed with no folder chosen: show the picker rather than fail. */
-  askForFolder: () => void;
+  /** Send needs a folder: show the picker rather than fail, seeded with a typed path the host lacks. */
+  askForFolder: (seed?: string) => void;
 }
 
 /**
@@ -49,7 +50,6 @@ interface NewChatSendInput {
 export function useNewChatSend({
   draftId,
   tabId,
-  ws,
   choice,
   modelChoice,
   continuedFrom,
@@ -64,9 +64,6 @@ export function useNewChatSend({
   const [submitting, setSubmitting] = useState(false);
   // The first message, shown while the chat it opens is being created.
   const [pendingFirst, setPendingFirst] = useState<string | null>(null);
-  // Caches the chat made for THIS session so a retry (say, after an attachment
-  // upload failed) reuses it instead of spawning a second one.
-  const createdChatId = useRef<string | null>(null);
   // Why the last create request was refused, for the failed draft handleSend leaves behind.
   const lastCreateFailure = useRef<{ sentence: string; detail?: string } | null>(null);
 
@@ -79,7 +76,7 @@ export function useNewChatSend({
     void createThenRun((id) => void startMeeting(id));
   }, [newChatMeetingRequested, folder]);
 
-  async function createChatInFolder(): Promise<string | null> {
+  async function createChatInFolder(localId: string): Promise<string | null> {
     lastCreateFailure.current = null;
     const trimmed = folder.trim();
     if (!trimmed) {
@@ -102,7 +99,7 @@ export function useNewChatSend({
           await api.browseFolders(pickerHostId, trimmed);
         } catch (err) {
           if (err instanceof ApiError && err.status === 404) {
-            askForFolder();
+            askForFolder(trimmed);
             pushError(errorCopy.title('folderNotFound'), {
               detail: `${trimmed} — create it from the folder picker`,
             });
@@ -124,6 +121,7 @@ export function useNewChatSend({
       const res = (await api.createChat({
         hostId: pickerHostId,
         folder: trimmed,
+        localId,
         ...(model === null ? {} : { model }),
         ...(preferredAccountId !== null ? { preferredAccountId } : {}),
         ...(continuedFrom !== undefined ? { continuedFrom } : {}),
@@ -174,15 +172,19 @@ export function useNewChatSend({
     }
   }
 
-  // Resolve the real chatId for the composer's attachment upload path: create
-  // the chat (or reuse the one already created this session) BEFORE any upload,
-  // so a first message WITH attachments no longer hits "chat not found: new"
-  // (spec/14 § New chat). Returns null on a creation error (surfaced already).
-  async function resolveNewChatId(): Promise<string | null> {
-    if (createdChatId.current) return createdChatId.current;
-    const id = await createChatInFolder();
-    if (id) createdChatId.current = id;
-    return id;
+  // The chat this draft becomes: created once, whichever of Send, Call and
+  // dictation comes first, and remembered on the draft. Null on a creation
+  // error (surfaced already).
+  function resolveNewChatId(): Promise<string | null> {
+    return ensureDraftChat(draftId, {
+      committed: useDraftStore.getState().drafts[draftId]?.chatId,
+      create: async (localId) => {
+        const id = await createChatInFolder(localId);
+        if (id === null) throw new Error('chat not created');
+        return id;
+      },
+      commit: (id) => useDraftStore.getState().commitChat(draftId, id),
+    }).catch(() => null);
   }
 
   // The draft became a real chat: drop it, and send a dictation still running
@@ -214,26 +216,20 @@ export function useNewChatSend({
     await handleSend(text);
   }
 
-  async function handleSend(
-    message: string,
-    { files, chatId: presetChatId }: SendOptions = {},
-  ): Promise<boolean> {
-    // `presetChatId` is set when the composer already created the chat (the
-    // attachment path — its uploads need a real chat). Otherwise create it now
-    // (text-only first message), reusing any chat already spun up this session.
+  async function handleSend(message: string, { files }: SendOptions = {}): Promise<boolean> {
+    // The chat is created now, unless Call or dictation already made it.
     // The composer clears the moment the user sends, but the chat — and so the
     // transcript the message belongs in — only exists once the create request
     // returns. Show the message here meanwhile, so it is never nowhere: that
     // round trip was a blank frame (and on a slow link, a blank second).
     // Committed in the same render as the composer's clear.
-    if (!presetChatId && !createdChatId.current) setPendingFirst(message);
-    const chatId = presetChatId ?? createdChatId.current ?? (await createChatInFolder());
+    if (!useDraftStore.getState().drafts[draftId]?.chatId) setPendingFirst(message);
+    const chatId = await resolveNewChatId();
     if (!chatId) {
       setPendingFirst(null);
       keepAsFailed(message);
       return false; // composer restores the typed first message
     }
-    createdChatId.current = chatId;
 
     // A spawn rejection that has ALREADY landed (e.g. the host's chat.error
     // raced ahead of, or alongside, the 202 while we awaited the create request
@@ -243,7 +239,7 @@ export function useNewChatSend({
     if (immediateRejection !== null) {
       // Clean up any partial chatStore state seeded by applyEvent for this id.
       useChatStore.getState().removeChat(chatId);
-      createdChatId.current = null;
+      useDraftStore.getState().commitChat(draftId, null);
       setPendingFirst(null);
       const human = errorCopy.fromCode(immediateRejection, 'spawn');
       keepAsFailed(message, failureOf(human));
@@ -266,10 +262,14 @@ export function useNewChatSend({
     // redelivered on a flap/restart, surfaced as "tap to retry" if it stays
     // unacked. A missing socket (null in some tests) simply keeps it pending
     // for reconnect.
-    sendMessage(chatId, message, files ?? [], {
+    const sent = await sendMessage(chatId, message, files ?? [], {
       folder: folder.trim(),
-      ...(ws ? { send: (e) => ws.send(e) } : {}),
+      draftId,
     });
+    if (sent === null) {
+      setPendingFirst(null);
+      return false; // composer restores the typed first message
+    }
     consumeDraftInto(chatId); // the draft is now a real chat — consume it
     promoteTab(tabId, { kind: 'chat', chatId });
 
@@ -281,7 +281,6 @@ export function useNewChatSend({
     void waitForSpawnRejection(chatId).then((spawnErr) => {
       if (spawnErr === null) return;
       useChatStore.getState().removeChat(chatId);
-      if (createdChatId.current === chatId) createdChatId.current = null;
       const human = errorCopy.fromCode(spawnErr, 'spawn');
       // The draft went with the send: bring the message back as a failed one
       // and move the user onto it, off the chat that no longer exists.

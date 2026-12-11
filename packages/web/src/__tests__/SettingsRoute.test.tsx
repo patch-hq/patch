@@ -49,6 +49,7 @@ const PAGE_TESTID: Record<string, string> = {
   hooks: 'settings-hooks-page',
   computer: 'settings-computer-use',
   activity: 'settings-activity',
+  server: 'settings-server',
   hosts: 'settings-hosts',
   identity: 'settings-identity',
   providers: 'settings-providers',
@@ -86,6 +87,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       .filter((b) => b.getAttribute('data-testid')?.startsWith('settings-nav-'));
     const collapsed = [
       'Providers',
+      'Server',
       'Hosts',
       'Linked devices',
       'Connected services',
@@ -132,13 +134,13 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     );
   });
 
-  it('every page says what it is for in one line, but Voice calls and Dictation', async () => {
+  it('every page says what it is for in one line, but Voice calls, Dictation and Server', async () => {
     vi.stubGlobal('fetch', makeFetch());
     for (const p of SETTINGS_PAGES) {
       const view = renderSettings(`/settings/${p.id}`);
       await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[p.id]!)).toBeInTheDocument());
-      // Voice calls and Dictation say nothing about themselves: titles and labels only.
-      if (p.id === 'voice' || p.id === 'dictation') {
+      // Voice calls, Dictation and Server say nothing about themselves: titles and labels only.
+      if (p.id === 'voice' || p.id === 'dictation' || p.id === 'server') {
         expect(screen.queryByTestId('settings-intro')).toBeNull();
       } else {
         expect(screen.getByTestId('settings-intro').textContent?.length).toBeGreaterThan(10);

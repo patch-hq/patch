@@ -7,7 +7,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { getWs } from '../../../api/ws';
-import { retrySource, retryTurn } from '../../../lib/sendQueue';
+import { retrySource, retryTurn } from '../../../lib/turnForks';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';

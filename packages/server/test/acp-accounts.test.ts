@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { EMPTY_SHARED_SECRETS, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { SharedSettingsService } from '../src/shared-settings.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -44,18 +44,6 @@ describe('ACP accounts in the shared settings', () => {
       dataDir: dir,
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
-        // An online host answers its one-time import at once, holding nothing.
-        if (event.type === 'settings.adopt.request' && event.kind === 'import') {
-          queueMicrotask(() =>
-            svc.handleHostEvent({
-              type: 'settings.adopt.response',
-              requestId: event.requestId,
-              hostId,
-              ok: true,
-              result: { kind: 'import', import: { settings: {}, secrets: EMPTY_SHARED_SECRETS } },
-            }),
-          );
-        }
       },
       onlineHostIds: () => online,
       broadcast: () => undefined,

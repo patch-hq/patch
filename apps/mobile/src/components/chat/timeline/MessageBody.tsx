@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import type { ChatEventEntry } from '../../../stores/chatStore';
 import { copyableText } from '../../../lib/messageText';
-import { editSource, editTurn, retrySource, retryTurn } from '../../../lib/sendQueue';
+import { editSource, editTurn, retrySource, retryTurn } from '../../../lib/turnForks';
 import { fonts, radii, space, useTheme } from '../../../lib/theme';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { Composer } from '../../Composer';

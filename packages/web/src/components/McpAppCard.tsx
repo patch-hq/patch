@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { api, ApiError } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { sendMessage } from '../lib/sendQueue.js';
+import { sendMessage } from '../lib/outbox.js';
 import { McpAppBridge, buildSrcdoc, parseMcpToolName, toCallToolResult } from '../lib/mcpApps.js';
 
 interface Template {
@@ -175,7 +175,7 @@ function McpAppFrame({
           }
         },
         sendMessage: (text) => {
-          sendMessage(chatId, text, []);
+          void sendMessage(chatId, text, []);
         },
         openLink: (url) => window.open(url, '_blank', 'noopener,noreferrer'),
         resize: (h) => setHeight(Math.min(MAX_HEIGHT, h)),

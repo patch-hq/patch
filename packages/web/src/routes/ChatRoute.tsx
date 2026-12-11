@@ -38,7 +38,7 @@ import { EmptyChat } from '../components/EmptyChat.js';
 import { ChatNotFound } from '../components/ChatNotFound.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { addToTodoList } from '../lib/addToTodo.js';
-import type { OutgoingFile } from '../lib/sendQueue.js';
+import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { PatchWs } from '../api/ws.js';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
@@ -106,7 +106,7 @@ export function ChatRoute({
   const chatDrop = useWholeChatDrop({ chatId, noComposer: composerBlocked });
   const actions = useChatActions(chatId, ws, timeline);
   const turns = useTurnActions(chatId, ws, timeline, row?.model, editedToBranchRef);
-  const { handlePromote, promoteHover, pendingApprovalCount } = actions;
+  const { promoteHover, pendingApprovalCount } = actions;
   const { turnEdit, handleFork, endTurnEdit } = turns;
 
   // spec/14 § Attempt pager — which attempt each re-sent turn's pager is parked
@@ -122,7 +122,7 @@ export function ChatRoute({
     handleHookSendAnyway,
     handleHookEdit,
     handleHookUseSuggestion,
-  } = useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit, handlePromote });
+  } = useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit });
 
   if (!row) {
     return <ChatNotFound chatId={chatId} />;

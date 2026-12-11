@@ -6,6 +6,7 @@ import type { BuildOptions } from '../app.js';
 import { prepareAccountData } from '../account-data.js';
 import { ChatLogStore } from '../chat-log-store.js';
 import { attachRecordImport } from '../chat-record-import.js';
+import { backfillMessageCounts } from '../message-count-backfill.js';
 import { ChatRegistry } from '../chat-registry.js';
 import { HostIngest } from '../host-ingest.js';
 import { HostInbox } from '../host-inbox.js';
@@ -130,7 +131,10 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
 
   // First, so every later observer reads the state this event just wrote.
   hostLink.onEvent((event) => chatRegistry.observe(event));
-  attachRecordImport(hostLink, chatLogStore, log);
+  attachRecordImport(hostLink, chatLogStore, chatRegistry, log);
+  void backfillMessageCounts(chatRegistry, chatLogStore, log).catch((err) =>
+    log.error({ err }, 'message count: backfill failed'),
+  );
 
   return {
     log,

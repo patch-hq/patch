@@ -14,10 +14,11 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { useState, type JSX } from 'react';
-import { SettingsNavProvider } from '../routes/settings/ui.js';
+import { RequestedHostProvider, SettingsNavProvider } from '../routes/settings/ui.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { NewChatTab } from './helpers/newChatTab.js';
 import type { ClaudeMemoryEntry } from '@patch/wire';
-import { HostsPage, machineLabel } from '../routes/settings/HostsPage.js';
+import { HostsPage } from '../routes/settings/HostsPage.js';
 import { AgentPage } from '../routes/settings/AgentPage.js';
 import { MemoriesPage } from '../routes/settings/MemoriesPage.js';
 import { useSettingsHostStore } from '../routes/settings/hostScope.js';
@@ -34,7 +35,7 @@ import {
   clearHosts,
   setSharedAccounts,
 } from './presenceHelpers.js';
-import { loadShared, resetShared, sharedState } from './sharedHelpers.js';
+import { resetShared } from './sharedHelpers.js';
 import { errorCopy } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 
@@ -45,7 +46,11 @@ function PageHost({ first }: { first: Page }): JSX.Element {
   const [shown, show] = useState<string | null>(first);
   return (
     <SettingsNavProvider value={show}>
-      {shown === 'hosts' && <HostsPage />}
+      {shown === 'hosts' && (
+        <RequestedHostProvider value="host-a">
+          <HostsPage />
+        </RequestedHostProvider>
+      )}
       {shown === 'agent' && <AgentPage />}
       {shown === 'memories' && <MemoriesPage />}
       {shown === 'providers' && <div data-testid="usage-page" />}
@@ -68,12 +73,17 @@ function renderPage(page: Page): void {
   );
 }
 
-/** Open a host's detail by clicking its row in the list. */
+/** Open a host's detail by clicking its row in the list (host-a opens by itself). */
 function openRow(hostId: string): void {
-  const row = screen.getByTestId(`host-${hostId}`);
-  const open = row.querySelector('button.set-row-open');
-  if (!open) throw new Error(`host-${hostId} row has no open button`);
-  fireEvent.click(open);
+  const toggle = screen.getByTestId(`host-${hostId}-toggle`);
+  if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+}
+
+/** Turn the voice experiment on, so a host shows its optional components. */
+function withVoice(): void {
+  usePreferencesStore.setState({
+    preferences: { ...usePreferencesStore.getState().preferences, experimentalCalls: true },
+  });
 }
 
 const errors = (): string[] => useUiStore.getState().errors.map(toastText);
@@ -101,7 +111,6 @@ beforeEach(() => {
   useUiStore.getState().clearToasts();
   useUiStore.getState().resolveConfirm(false);
   useUiStore.getState().resolvePrompt(null);
-  useUiStore.getState().setCodexSignInHost(null);
   fetchRoutes = {};
   fetchCalls = [];
   vi.stubGlobal(
@@ -150,10 +159,10 @@ describe('Settings → Hosts', () => {
     });
     renderPage('hosts');
     // Named by its id, never by a made-up label.
-    expect(screen.getByTestId('host-host-quiet-id')).toHaveTextContent('host-quiet');
-    expect(screen.queryByTestId('host-host-quiet-label')).toBeNull();
+    expect(screen.getByTestId('host-host-quiet-label')).toHaveTextContent('host-quiet');
     expect(screen.getByTestId('host-host-quiet-status')).toHaveTextContent('awaiting first report');
     // Its detail says the same, and offers no controls it has nothing to back.
+    openRow('host-quiet');
     expect(screen.getByTestId('host-host-quiet-unreported')).toHaveTextContent(
       'host-quiet hasn’t reported yet',
     );
@@ -208,18 +217,6 @@ describe('Settings → Hosts', () => {
       hostId: 'host-a',
       keepAwakeOnAc: false,
     });
-  });
-
-  it('says on the host page when it cannot detect stray processes, and only then', () => {
-    reportHost('host-a', { hostName: 'laptop', strayProcesses: 'unsupported' });
-    reportHost('host-b', { hostName: 'beta-box' });
-    renderPage('hosts');
-    openRow('host-a');
-    expect(screen.getByTestId('host-host-a-stray-unsupported')).toHaveTextContent(
-      'Can’t detect stray processes on this host',
-    );
-    openRow('host-b');
-    expect(screen.queryByTestId('host-host-b-stray-unsupported')).toBeNull();
   });
 
   it('shows no keep-awake row on a host that is not a Mac or predates the setting', () => {
@@ -284,177 +281,6 @@ describe('Settings → Hosts', () => {
     expect(button).toHaveTextContent('Update');
   });
 
-  it('with no single online host it opens the first by name, and clicking a row switches the detail', () => {
-    reportHost('host-a', { hostName: 'alpha', runsManager: false });
-    reportHost('host-b', { hostName: 'beta', runsManager: false });
-    renderPage('hosts');
-    expect(screen.getByTestId('host-detail-host-a')).toBeInTheDocument();
-    openRow('host-b');
-    expect(screen.getByTestId('host-detail-host-b')).toBeInTheDocument();
-    expect(screen.queryByTestId('host-detail-host-a')).toBeNull();
-    openRow('host-a');
-    expect(screen.getByTestId('host-detail-host-a')).toBeInTheDocument();
-    expect(screen.getByTestId('host-host-a')).toHaveClass('selected');
-    expect(screen.getByTestId('host-host-b')).not.toHaveClass('selected');
-    expect(screen.getByTestId('host-host-a-name-input')).toHaveValue('alpha');
-  });
-
-  // A backend that is logged out is the one state a person must act on. The row
-  // reported it and offered nothing to click, so the only apparent fix was to
-  // SSH into the host and run `claude login` — for a credential the wire can
-  // set directly.
-  it('offers a sign-in on a backend that is not signed in', () => {
-    loadShared();
-    reportHost('host-a', {
-      hostName: 'laptop',
-      backends: [{ id: 'claude-code', label: 'Claude Code', version: null, state: 'logged-out' }],
-    });
-    renderPage('hosts');
-    expect(screen.getByTestId('host-host-a-backend-claude-code')).toBeInTheDocument();
-    expect(screen.getByTestId('host-host-a-backend-claude-code-connect')).toHaveTextContent(
-      'Sign in',
-    );
-  });
-
-  it('says Signed in with the account from the shared accounts, ignoring the host credential', () => {
-    // The host reports logged-out with its raw "run claude login" message, but the
-    // account is shared from the server and is signed in: say that, in words.
-    reportHost('host-a', {
-      hostName: 'laptop',
-      backends: [
-        {
-          id: 'claude-code',
-          label: 'Claude Code',
-          version: null,
-          state: 'logged-out',
-          error: 'Claude OAuth credential not found (checked CLAUDE_CODE_OAUTH_TOKEN)',
-        },
-      ],
-    });
-    loadShared({
-      secrets: { claude: [{ id: 'a1', label: 'Work', connected: true, email: 'you@example.com' }] },
-    });
-    renderPage('hosts');
-    const row = screen.getByTestId('host-host-a-backend-claude-code');
-    expect(row).toHaveTextContent('Signed in · you@example.com');
-    expect(row).not.toHaveTextContent(/claude login|OAuth|logged-out|absent|present/);
-    expect(screen.queryByTestId('host-host-a-backend-claude-code-connect')).toBeNull();
-    expect(screen.queryByTestId('host-host-a-backend-claude-code-details-toggle')).toBeNull();
-  });
-
-  it('says Not signed in, with Sign in, when no shared account is connected', () => {
-    reportHost('host-a', {
-      hostName: 'laptop',
-      backends: [{ id: 'claude-code', label: 'Claude Code', version: '1', state: 'present' }],
-    });
-    loadShared();
-    renderPage('hosts');
-    expect(screen.getByTestId('host-host-a-backend-claude-code')).toHaveTextContent(
-      'Not signed in',
-    );
-    expect(screen.getByTestId('host-host-a-backend-claude-code-connect')).toBeInTheDocument();
-  });
-
-  it('a backend Patch is about to install says so, with the raw message behind Details', () => {
-    reportHost('host-a', {
-      hostName: 'laptop',
-      backends: [
-        {
-          id: 'codex',
-          label: 'ChatGPT',
-          version: null,
-          state: 'absent',
-          error: 'codex not found at /usr/bin/codex',
-        },
-      ],
-    });
-    loadShared({
-      secrets: { codex: [{ id: 'c1', kind: 'chatgpt', label: 'Me', connected: true }] },
-    });
-    renderPage('hosts');
-    const row = screen.getByTestId('host-host-a-backend-codex');
-    expect(row).toHaveTextContent('Installing…');
-    expect(row).not.toHaveTextContent('Not installed');
-    expect(row).not.toHaveTextContent('/usr/bin/codex');
-    expect(row).not.toHaveTextContent('absent');
-    fireEvent.click(screen.getByTestId('host-host-a-backend-codex-details-toggle'));
-    expect(screen.getByTestId('host-host-a-backend-codex-details')).toHaveTextContent(
-      '/usr/bin/codex',
-    );
-  });
-
-  it('an absent backend with no account reads as installing on connect, not a fault', () => {
-    loadShared();
-    reportHost('host-a', {
-      hostName: 'laptop',
-      backends: [{ id: 'claude-code', label: 'Claude Code', version: null, state: 'absent' }],
-    });
-    renderPage('hosts');
-    const row = screen.getByTestId('host-host-a-backend-claude-code');
-    expect(row).toHaveTextContent('Installs when you connect Claude Code');
-    expect(row).not.toHaveTextContent('Not installed');
-  });
-
-  it('Sign in on a Claude backend adds the pasted token for every host', async () => {
-    loadShared();
-    reportHost('host-a', {
-      hostName: 'laptop',
-      backends: [{ id: 'claude-code', label: 'Claude Code', version: null, state: 'logged-out' }],
-    });
-    usePresenceStore.getState().setHostOnline('host-a', true);
-    const add = vi.spyOn(api, 'addAccount').mockResolvedValue(sharedState({ version: 2 }));
-    renderPage('hosts');
-    fireEvent.click(screen.getByTestId('host-host-a-backend-claude-code-connect'));
-    fireEvent.change(await screen.findByTestId('prompt-input'), {
-      target: { value: '  sk-ant-oat01-xyz  ' },
-    });
-    fireEvent.click(screen.getByTestId('prompt-ok'));
-    await waitFor(() =>
-      expect(add).toHaveBeenCalledWith('claude-code', { token: 'sk-ant-oat01-xyz' }),
-    );
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('Sign in with no token adopts the login already on that host', async () => {
-    loadShared();
-    reportHost('host-a', {
-      hostName: 'laptop',
-      backends: [{ id: 'claude-code', label: 'Claude Code', version: null, state: 'logged-out' }],
-    });
-    usePresenceStore.getState().setHostOnline('host-a', true);
-    const adopt = vi.spyOn(api, 'adoptAccount').mockResolvedValue(sharedState({ version: 2 }));
-    renderPage('hosts');
-    fireEvent.click(screen.getByTestId('host-host-a-backend-claude-code-connect'));
-    await screen.findByTestId('prompt-input');
-    fireEvent.click(screen.getByTestId('prompt-ok'));
-    await waitFor(() => expect(adopt).toHaveBeenCalledWith('claude-code', 'host-a'));
-  });
-
-  it('shows which settings version each host runs, and a refusal by name', () => {
-    reportHost('host-a', { hostName: 'laptop' });
-    usePresenceStore.getState().setHostOnline('host-a', true);
-    loadShared({ version: 5, hosts: [{ hostId: 'host-a', appliedVersion: 5 }] });
-    renderPage('hosts');
-    expect(screen.getByTestId('host-host-a-settings-state')).toHaveTextContent(
-      'Has your latest settings',
-    );
-    act(() => {
-      loadShared({
-        version: 6,
-        hosts: [
-          {
-            hostId: 'host-a',
-            appliedVersion: 5,
-            error: 'provider keys: the shared settings have no Groq key',
-          },
-        ],
-      });
-    });
-    expect(screen.getByTestId('host-host-a-settings-state')).toHaveTextContent(
-      'Could not apply: provider keys: the shared settings have no Groq key',
-    );
-  });
-
   it('shows nothing about battery, even when an older host reports it', () => {
     reportHost('host-a', { hostName: 'laptop', power: { onBattery: true, percent: 12 } });
     renderPage('hosts');
@@ -462,73 +288,88 @@ describe('Settings → Hosts', () => {
     expect(screen.getByTestId('host-host-a-status').textContent).not.toMatch(/battery|plugged/i);
   });
 
-  it('shows when the host build was last updated', () => {
-    reportHost('host-a', {
-      hostName: 'laptop',
-      builtAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
-    });
-    renderPage('hosts');
-    expect(screen.getByTestId('host-host-a-status')).toHaveTextContent('updated 3d ago');
-  });
-
-  it("shows why the host's server link last dropped on the host page", () => {
-    reportHost('host-a', {
-      hostName: 'laptop',
-      lastDisconnect: { at: Date.now() - 60_000, cause: 'sleep', sleptSeconds: 960, code: 1006 },
-    });
-    reportHost('host-b', {
-      hostName: 'desk',
-      lastDisconnect: { at: Date.now() - 60_000, cause: 'unexplained', code: 1006 },
-    });
-    renderPage('hosts');
-    openRow('host-a');
-    expect(screen.getByTestId('host-host-a-last-disconnect')).toHaveTextContent(
-      'Host slept for 960s',
-    );
-    openRow('host-b');
-    expect(screen.getByTestId('host-host-b-last-disconnect')).toHaveTextContent(
-      'Unexplained (close 1006)',
-    );
-  });
-
-  it("shows the host's settings.json editor on the host page", () => {
+  it('does not show the Claude Code advanced settings (they live on their own page)', () => {
     reportHost('host-a', { hostName: 'laptop' });
     reportClaudeSettings('host-a', [], '{"model":"sonnet"}');
     renderPage('hosts');
-    expect(screen.getByText('Claude Code advanced settings')).toBeInTheDocument();
-    expect(screen.queryByText(/Keep for/)).toBeNull();
+    expect(screen.queryByText('Claude Code advanced settings')).toBeNull();
   });
 
-  it('Sign in on a codex backend hands the host to the ChatGPT sign-in on Usage', () => {
-    loadShared();
+  it('opens and closes a host in place, any number at once', () => {
+    reportHost('host-a', { hostName: 'alpha' });
+    reportHost('host-b', { hostName: 'beta' });
+    renderPage('hosts');
+    expect(screen.getByTestId('host-detail-host-a')).toBeInTheDocument();
+    expect(screen.queryByTestId('host-detail-host-b')).toBeNull();
+    openRow('host-b');
+    expect(screen.getByTestId('host-detail-host-a')).toBeInTheDocument();
+    expect(screen.getByTestId('host-detail-host-b')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('host-host-a-toggle'));
+    expect(screen.queryByTestId('host-detail-host-a')).toBeNull();
+    expect(screen.getByTestId('host-host-a-toggle')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('says in the list how a host is reachable and what is wrong with it', () => {
     reportHost('host-a', {
       hostName: 'laptop',
-      backends: [{ id: 'codex', label: 'ChatGPT', version: null, state: 'logged-out' }],
+      platform: 'darwin',
+      backends: [
+        { id: 'claude-code', label: 'Claude Code', version: null, state: 'absent', error: 'x' },
+      ],
+    });
+    usePresenceStore.getState().setHostOnline('host-a', true);
+    reportHost('host-b', { hostName: 'box', platform: 'linux' });
+    renderPage('hosts');
+    expect(screen.getByTestId('host-host-a-status')).toHaveTextContent(
+      'macOS · online · Claude Code couldn’t install',
+    );
+    expect(screen.getByTestId('host-host-b-status')).toHaveTextContent(/^Linux · offline/);
+  });
+
+  it('shows a problem as a row with its reason, and its fix sends the host to try again', () => {
+    reportHost('host-a', {
+      hostName: 'laptop',
+      backends: [
+        {
+          id: 'claude-code',
+          label: 'Claude Code',
+          version: null,
+          state: 'absent',
+          error: 'No network connection',
+        },
+      ],
     });
     usePresenceStore.getState().setHostOnline('host-a', true);
     renderPage('hosts');
-    fireEvent.click(screen.getByTestId('host-host-a-backend-codex-connect'));
-    expect(useUiStore.getState().codexSignInHost).toBe('host-a');
-    expect(screen.getByTestId('usage-page')).toBeInTheDocument();
-    expect(send).not.toHaveBeenCalled();
+    const row = screen.getByTestId('host-host-a-issue-backend:claude-code');
+    expect(row).toHaveTextContent('Claude Code couldn’t install');
+    expect(row).toHaveTextContent('No network connection');
+    fireEvent.click(screen.getByTestId('host-host-a-issue-backend:claude-code-fix'));
+    expect(send).toHaveBeenCalledWith({
+      type: 'host.backend_install',
+      hostId: 'host-a',
+      backendId: 'claude-code',
+      reinstall: true,
+    });
   });
 
-  it('Sign in on an OFFLINE host is disabled, with no error', () => {
-    loadShared();
+  it('a host with nothing wrong shows no problem rows', () => {
+    reportHost('host-a', { hostName: 'laptop' });
+    renderPage('hosts');
+    expect(document.querySelector('[data-testid^="host-host-a-issue-"]')).toBeNull();
+  });
+
+  it('shows no voice components unless the voice experiment is on', () => {
     reportHost('host-a', {
       hostName: 'laptop',
-      backends: [{ id: 'codex', label: 'ChatGPT', version: null, state: 'logged-out' }],
+      components: [{ id: 'kokoro', label: 'Kokoro', bytes: 340_000_000, state: 'installed' }],
     });
     renderPage('hosts');
-    const btn = screen.getByTestId('host-host-a-backend-codex-connect');
-    expect(btn).toBeDisabled();
-    fireEvent.click(btn);
-    expect(useUiStore.getState().codexSignInHost).toBeNull();
-    expect(screen.queryByTestId('usage-page')).toBeNull();
-    expect(errors()).toEqual([]);
+    expect(screen.queryByTestId('host-host-a-components')).toBeNull();
   });
 
   it('a component that is not installed offers Install, which sends host.component_install', () => {
+    withVoice();
     reportHost('host-a', {
       hostName: 'laptop',
       components: [{ id: 'kokoro', label: 'Kokoro', bytes: 340_000_000, state: 'not-installed' }],
@@ -548,6 +389,7 @@ describe('Settings → Hosts', () => {
   });
 
   it('an installed component offers Remove, which sends host.component_remove', () => {
+    withVoice();
     reportHost('host-a', {
       hostName: 'laptop',
       components: [{ id: 'kokoro', label: 'Kokoro', bytes: 340_000_000, state: 'installed' }],
@@ -658,6 +500,7 @@ describe('Settings → Hosts → a host that reports while its page is open', ()
     // then refuse the blur as "a host name cannot be empty".
     usePresenceStore.getState().setHostOnline('host-z', true);
     renderPage('hosts');
+    openRow('host-z');
     expect(screen.getByTestId('host-host-z-unreported')).toBeInTheDocument();
     act(() => reportHost('host-z', { hostName: 'desk' }));
     const field = screen.getByTestId('host-host-z-name-input') as HTMLInputElement;
@@ -671,6 +514,7 @@ describe('Settings → Hosts → a host that reports while its page is open', ()
     usePresenceStore.getState().setHostOnline('host-z', true);
     reportHost('host-z', { hostName: 'desk' });
     renderPage('hosts');
+    openRow('host-z');
     expect(screen.getByTestId('host-host-z-name-input')).toHaveValue('desk');
     act(() => reportHost('host-z', { hostName: 'studio' }));
     expect(screen.getByTestId('host-host-z-name-input')).toHaveValue('studio');
@@ -1001,86 +845,5 @@ describe('This Mac (spec/02 § Desktop app and the local host)', () => {
     expect(await screen.findByTestId('this-mac-error')).toHaveTextContent(
       'the pairing code could not be submitted',
     );
-  });
-});
-
-describe('machineLabel', () => {
-  it('says the platform and chip in words', () => {
-    expect(machineLabel('darwin', 'arm64')).toBe('macOS · Apple Silicon');
-    expect(machineLabel('darwin', 'x64')).toBe('macOS · Intel');
-    expect(machineLabel('linux', 'x64')).toBe('Linux · x64');
-  });
-});
-
-// spec/11 § Replacing a host: a new machine takes over this host's chats.
-describe('Settings → Hosts → Replace with…', () => {
-  const plan = (missing: string[]) => ({
-    from: { hostId: 'host-a', name: 'laptop' },
-    to: { hostId: 'host-b', name: 'beta' },
-    chats: 3,
-    folders: [
-      { folder: '/work/a', chats: 2, present: true },
-      { folder: '/work/b', chats: 1, present: !missing.includes('/work/b') },
-    ],
-    missing,
-    sessions: [{ provider: 'claude', path: '~/.patch/chats/<chat id>/claude', chats: 3 }],
-    assumedHome: '~/.patch',
-    jobs: [{ jobId: 'j1', name: 'morning digest' }],
-  });
-  beforeEach(() => {
-    reportHost('host-a', { hostName: 'laptop' });
-    reportHost('host-b', { hostName: 'beta', runsManager: false });
-  });
-
-  it('choosing the new host lists each folder, which are missing, and where sessions live', async () => {
-    fetchRoutes['GET /api/hosts/host-a/replace?with=host-b'] = () => json(200, plan(['/work/b']));
-    renderPage('hosts');
-    openRow('host-a');
-    fireEvent.change(screen.getByTestId('host-host-a-replace'), { target: { value: 'host-b' } });
-    const panel = await screen.findByTestId('host-host-a-replace-plan');
-    expect(panel).toHaveTextContent('beta takes over 3 chats');
-    expect(screen.getAllByTestId('replace-folder')).toHaveLength(1);
-    expect(screen.getByTestId('replace-folder-missing')).toHaveTextContent('/work/b');
-    expect(screen.getByTestId('replace-sessions')).toHaveTextContent(
-      '~/.patch/chats/<chat id>/claude',
-    );
-    expect(screen.getByTestId('replace-assumed-home')).toHaveTextContent(
-      'Assumes laptop keeps Patch in ~/.patch',
-    );
-    expect(screen.getByTestId('replace-jobs')).toHaveTextContent('morning digest');
-  });
-
-  it('with a folder missing, it asks first and sends the missing folders it was told to go without', async () => {
-    fetchRoutes['GET /api/hosts/host-a/replace?with=host-b'] = () => json(200, plan(['/work/b']));
-    const replace = vi
-      .spyOn(api, 'replaceHost')
-      .mockResolvedValue({ ok: true, moved: 3, withoutFolders: ['/work/b'], hosts: [] });
-    renderPage('hosts');
-    openRow('host-a');
-    fireEvent.change(screen.getByTestId('host-host-a-replace'), { target: { value: 'host-b' } });
-    fireEvent.click(await screen.findByTestId('replace-confirm'));
-    expect(await screen.findByTestId('confirm-modal')).toHaveTextContent('/work/b');
-    fireEvent.click(screen.getByTestId('confirm-ok'));
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('host-a', 'host-b', ['/work/b']));
-    await waitFor(() => expect(usePresenceStore.getState().hosts['host-a']).toBeUndefined());
-  });
-
-  it('with every folder present it replaces without asking again; a refusal is said in the server’s words', async () => {
-    fetchRoutes['GET /api/hosts/host-a/replace?with=host-b'] = () => json(200, plan([]));
-    fetchRoutes['POST /api/hosts/host-a/replace'] = () =>
-      json(502, { error: 'chats_not_taken', message: 'beta could not take 1 of 3 chats' });
-    renderPage('hosts');
-    openRow('host-a');
-    fireEvent.change(screen.getByTestId('host-host-a-replace'), { target: { value: 'host-b' } });
-    fireEvent.click(await screen.findByTestId('replace-confirm'));
-    await waitFor(() =>
-      expect(useUiStore.getState().errors).toContainEqual(
-        expect.objectContaining({
-          message: 'Replace host failed',
-          detail: 'beta could not take 1 of 3 chats',
-        }),
-      ),
-    );
-    expect(usePresenceStore.getState().hosts['host-a']).toBeDefined();
   });
 });

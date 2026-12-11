@@ -81,6 +81,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.6.1
         version: 1.8.0
+      '@patch/outbox':
+        specifier: workspace:*
+        version: link:../../packages/outbox
       '@patch/relay':
         specifier: workspace:*
         version: link:../../packages/relay
@@ -466,6 +469,22 @@ importers:
         specifier: ^0.2.126
         version: 0.2.126(zod@3.25.76)
 
+  packages/outbox:
+    dependencies:
+      '@patch/wire':
+        specifier: workspace:*
+        version: link:../wire
+    devDependencies:
+      '@types/node':
+        specifier: ^22.9.0
+        version: 22.19.17
+      typescript:
+        specifier: ^5.7.2
+        version: 5.7.3
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@22.19.17)(jsdom@29.1.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)(terser@5.46.2)
+
   packages/relay:
     dependencies:
       '@noble/ciphers':
@@ -630,6 +649,9 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.1.0
         version: 5.2.8
+      '@patch/outbox':
+        specifier: workspace:*
+        version: link:../outbox
       '@patch/wire':
         specifier: workspace:*
         version: link:../wire

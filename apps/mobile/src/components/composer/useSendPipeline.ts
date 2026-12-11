@@ -1,35 +1,27 @@
 import React from 'react';
-import {
-  errorCopy,
-  modelHasCapability,
-  sendLabel,
-  stopOffered,
-  type AttachmentRef,
-} from '@patch/wire';
-import type { HookCheckResponse, HookRunResult } from '@patch/wire/hooks';
+import type { OutboxFile } from '@patch/outbox';
+import { errorCopy, modelHasCapability, sendLabel, stopOffered } from '@patch/wire';
+import type { HookRunResult } from '@patch/wire/hooks';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { api } from '../../api/rest';
 import { getWs } from '../../api/ws';
 import { markDictatedSend } from '../../lib/dictatedSends';
-import { adviseNotes, checkHooks } from '../../lib/hookCheck';
+import { checkHeld } from '../../lib/hookGate';
 import { enablePushNotifications } from '../../lib/push';
-import { cancelHeld, releaseHeld, sendMessage, type OutgoingFile } from '../../lib/sendQueue';
+import { outbox, sendMessage } from '../../lib/outbox';
 import { usePendingConfirm } from '../../lib/usePendingConfirm';
 import { addToTodo } from '../../lib/addToTodo';
 import { runSlashCommand } from '../../lib/slashCommands';
 import { useNow } from '../CallParts';
 import { accountsOutage } from '../../lib/usage';
-import {
-  waitForAttachmentUpload,
-  type PendingAttachment,
-} from '../../stores/composerAttachmentStore';
+import type { PendingAttachment } from '../../stores/composerAttachmentStore';
 import { useChatStore } from '../../stores/chatStore';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { isRunning, type ChatRow } from '../../stores/types';
 import { useUiStore } from '../../stores/uiStore';
 import type { HostLink } from './useHostLink';
 import type { MicState } from './useDictation';
-import { toOutgoingFile, type Attachments } from './useAttachments';
+import { toOutboxFile, type Attachments } from './useAttachments';
 import type { ComposerDraft, ComposerEdit } from './useComposerDraft';
 
 /** How a send differs from a plain one. */
@@ -45,33 +37,17 @@ export interface SendFlags {
 /** A send the hooks blocked, parked until the user picks Use suggestion / Edit / Send anyway. */
 interface HookBlock {
   text: string;
-  pending: PendingAttachment[];
+  files: OutboxFile[];
   results: HookRunResult[];
-  draftAtSend: string;
   flags: SendFlags;
-}
-
-interface SendOne {
-  target: string;
-  text: string;
-  files: OutgoingFile[];
-  pending: PendingAttachment[];
-  hookResults?: HookRunResult[];
-  draftAtSend?: string;
-  /** The hook check still running: the turn is echoed now, delivery waits for the verdict. */
-  check?: Promise<HookCheckResponse>;
-  flags: SendFlags;
-  /** Hold the busy styling until the host shows the turn running. */
-  awaitRunning?: boolean;
 }
 
 /**
- * Sending the composer: echo at once, hook check alongside, delivery on its
- * verdict (spec/20-hooks.md). The message is in the stream the moment Send is
- * pressed, attachments from their local copies; lib/sendQueue.ts uploads and
- * delivers in send order, so it survives this composer unmounting. The send can
- * finish well after the press and the box stays editable, so only the draft
- * that was sent is cleared, and anything typed since is the next message.
+ * Sending the composer: the turn goes to the outbox (lib/outbox.ts), which
+ * stores it, echoes it, uploads its files and delivers in order, so it survives
+ * this composer unmounting. A turn into an existing chat is held there while the
+ * hooks check it (spec/20-hooks.md). The box stays editable meanwhile, so only
+ * the draft that was sent is cleared, and anything typed since is the next message.
  */
 export function useSendPipeline({
   chatId,
@@ -107,9 +83,8 @@ export function useSendPipeline({
   const { linkDown, linkReason, daemon } = link;
   const running = isRunning(row);
 
-  // A new-chat send waiting on the chat to be created.
+  // One press at a time: a new chat's first send waits on the chat being created.
   const [resolving, setResolving] = React.useState(false);
-  const [hookChecking, setHookChecking] = React.useState(false);
   const [hookBlock, setHookBlock] = React.useState<HookBlock | null>(null);
   // A send clears the draft at once, but the host showing the turn running
   // (what lets Stop take over) arrives a moment later: without this the gap
@@ -134,45 +109,42 @@ export function useSendPipeline({
     });
   }, [chatId, pendingLocalId]);
 
-  function sendNow({
-    target,
-    text,
-    files,
-    pending,
-    hookResults = [],
-    draftAtSend,
-    check,
-    flags,
-    awaitRunning,
-  }: SendOne): void {
-    const sentKeys = pending.map((a) => a.key);
-    att.hide(sentKeys);
-    const localId = sendMessage(target, text, files, {
-      ...(check ? { hold: true } : {}),
+  /** The sent text leaves the box; anything typed on after it stays as the next message. */
+  function clearSent(draftAtSend: string): void {
+    const now = d.draftRef.current;
+    if (now === draftAtSend) d.updateDraft('');
+    // Edited somewhere inside what was sent, there is no telling what is left, so it all stays.
+    else if (now.startsWith(draftAtSend)) d.updateDraft(now.slice(draftAtSend.length).trimStart());
+  }
+
+  /** Hand one turn to the outbox; its files and the sent draft belong to it from here. */
+  async function sendTurn(
+    target: string,
+    text: string,
+    pending: PendingAttachment[],
+    draftAtSend: string,
+    flags: SendFlags,
+    checkHooks: boolean,
+  ): Promise<boolean> {
+    const files = pending.map((a) => toOutboxFile(a, sendTarget !== undefined));
+    const localId = await sendMessage(target, text, files, {
+      ...(checkHooks ? { held: true } : {}),
+      ...(sendTarget !== undefined ? { draftId: chatId } : {}),
       ...(flags.afterTurn ? { afterTurn: true } : {}),
       ...(flags.interrupt ? { interrupt: true } : {}),
     });
+    if (localId === null) return false;
     if (flags.dictated) markDictatedSend(localId);
-    if (awaitRunning) pendingSend.request(localId);
+    // A send with an attachment gets its own feedback from the message's Uploading status.
+    if (!running && pending.length === 0) pendingSend.request(localId);
     // The first message is when a reply you might not be watching for becomes
     // possible: ask for notifications now (once per session).
     void enablePushNotifications().catch((e: Error) =>
       console.error('push registration:', e.message),
     );
-    const now = d.draftRef.current;
-    if (draftAtSend === undefined || now === draftAtSend) d.updateDraft('');
-    // Typed on after what was sent: the sent part goes, the rest stays. Edited
-    // somewhere inside it, there is no telling what is left, so it all stays.
-    else if (now.startsWith(draftAtSend)) d.updateDraft(now.slice(draftAtSend.length).trimStart());
-    const settle = (results: HookRunResult[]): void => {
-      const notes = adviseNotes(results);
-      if (notes.length > 0) {
-        useChatStore.getState().patchLocalMessage(target, localId, { hookAdvise: notes });
-      }
-      if (pending.length === 0) return;
-      // Bookkeeping only: the ids just sent belong to the message now. A file
-      // attached since stays; one still uploading is released when its upload lands.
-      const removed = att.detach(sentKeys);
+    clearSent(draftAtSend);
+    if (pending.length > 0) {
+      const removed = att.detach(pending.map((a) => a.key));
       const ready = removed.filter((a) => a.status === 'uploaded').map((a) => a.key);
       // A new-chat draft is discarded wholesale once it spawns.
       if (sendTarget === undefined && ready.length > 0) {
@@ -180,108 +152,39 @@ export function useSendPipeline({
           console.error('draft attachment release:', err.message);
         });
       }
-      att.unhide(sentKeys);
-    };
-    if (!check) {
-      settle(hookResults);
-      return;
     }
-    void check.then((res) => {
-      setHookChecking(false);
-      if (res.decision === 'block') {
-        cancelHeld(target, localId);
-        att.unhide(sentKeys);
+    if (checkHooks) {
+      void checkHeld(target, localId, (results) => {
+        outbox.discard(target, localId);
+        pendingSend.clear();
         const typed = d.draftRef.current;
         d.updateDraft(typed.length === 0 ? text : `${text}\n${typed}`);
-        setHookBlock({
-          text,
-          pending,
-          results: res.results,
-          draftAtSend: draftAtSend ?? text,
-          flags,
-        });
-        return;
-      }
-      settle(res.results);
-      releaseHeld(target, localId);
-    });
-  }
-
-  /** The send proper, past the hook check. */
-  function deliver(
-    text: string,
-    pending: PendingAttachment[],
-    hookResults: HookRunResult[],
-    draftAtSend: string,
-    flags: SendFlags,
-    check?: Promise<HookCheckResponse>,
-  ): void {
-    const files = pending.map((a) =>
-      toOutgoingFile(a, a.status === 'uploading' ? att.waitForOwnUpload(a) : undefined),
-    );
-    sendNow({
-      target: chatId,
-      text,
-      files,
-      pending,
-      hookResults,
-      draftAtSend,
-      check,
-      flags,
-      // A send with an attachment gets its own feedback from the message's Uploading status.
-      awaitRunning: !running && pending.length === 0,
-    });
-  }
-
-  /** The new chat's first send: create the chat, move its draft attachments over, then send into it. */
-  function sendIntoNewChat(
-    text: string,
-    pending: PendingAttachment[],
-    draftAtSend: string,
-    flags: SendFlags,
-  ): void {
-    setResolving(true);
-    void (async () => {
-      let target: string | null = null;
-      try {
-        target = await sendTarget!();
-      } catch (e) {
-        useUiStore
-          .getState()
-          .pushError(errorCopy.title('chatNotCreated'), { detail: (e as Error).message });
-      } finally {
-        setResolving(false);
-      }
-      if (target === null) return;
-      const created = target;
-      let promotedById = new Map<string, AttachmentRef>();
-      try {
-        const { refs } = await api.promoteNewChatDraftAttachments(chatId, created);
-        promotedById = new Map(refs.map((r) => [r.id, r]));
-      } catch (e) {
-        useUiStore
-          .getState()
-          .pushError(errorCopy.failed('upload'), { detail: (e as Error).message });
-      }
-      const files = pending.map((a) => {
-        const promoted = promotedById.get(a.key);
-        if (promoted) return { ...toOutgoingFile(a), ref: promoted };
-        if (a.status !== 'uploading') return toOutgoingFile(a);
-        // Still uploading to the draft: wait, then promote just this one.
-        const refPromise = waitForAttachmentUpload(chatId, a.key).then(async (settled) => {
-          if (settled?.status !== 'uploaded')
-            throw new Error(`attachment upload failed: ${a.name}`);
-          const { refs } = await api.promoteNewChatDraftAttachments(chatId, created);
-          const match = refs.find((r) => r.id === settled.key);
-          if (!match) throw new Error(`attachment upload failed: ${a.name}`);
-          return match;
-        });
-        refPromise.catch(() => {});
-        return toOutgoingFile(a, refPromise);
+        setHookBlock({ text, files, results, flags });
       });
-      sendNow({ target: created, text, files, pending, draftAtSend, flags });
-      onSent?.(created);
-    })();
+    }
+    return true;
+  }
+
+  /** The new chat's first send: create the chat, then send into it. */
+  async function sendIntoNewChat(
+    text: string,
+    pending: PendingAttachment[],
+    draftAtSend: string,
+    flags: SendFlags,
+  ): Promise<void> {
+    setResolving(true);
+    try {
+      const target = await sendTarget!();
+      if (target !== null && (await sendTurn(target, text, pending, draftAtSend, flags, false))) {
+        onSent?.(target);
+      }
+    } catch (e) {
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('chatNotCreated'), { detail: (e as Error).message });
+    } finally {
+      setResolving(false);
+    }
   }
 
   function sendDraft(flags: SendFlags = {}): void {
@@ -296,10 +199,9 @@ export function useSendPipeline({
     const pending = att.all;
     if (!text && pending.length === 0) return;
     if (sendTarget !== undefined) {
-      sendIntoNewChat(text, pending, draftAtSend, flags);
+      void sendIntoNewChat(text, pending, draftAtSend, flags);
       return;
     }
-    if (hookChecking) return;
     // No link guard: a send into an existing chat while the link is down is
     // queued and flushed on reconnect (spec/12).
     const command = runSlashCommand(text, {
@@ -320,15 +222,7 @@ export function useSendPipeline({
       return;
     }
     // `/goal <text>` sets the goal and sends the text as the turn.
-    setHookChecking(true);
-    deliver(
-      command.text,
-      pending,
-      [],
-      draftAtSend,
-      flags,
-      checkHooks(chatId, command.text, pending),
-    );
+    void sendTurn(chatId, command.text, pending, draftAtSend, flags, true);
   }
 
   // Send while dictating ends the dictation and sends it with anything typed.
@@ -360,9 +254,8 @@ export function useSendPipeline({
   useNow(outage !== null);
 
   const nothingToSend = d.draft.trim().length === 0 && att.all.length === 0;
-  const sendDisabled =
-    !edit && (resolving || hookChecking || (nothingToSend && micState === 'idle'));
-  const busy = resolving || pendingSend.pending || hookChecking;
+  const sendDisabled = !edit && (resolving || (nothingToSend && micState === 'idle'));
+  const busy = resolving || pendingSend.pending;
 
   return {
     sendDraft,
@@ -375,11 +268,36 @@ export function useSendPipeline({
     sendDisabled,
     resolving,
     hookBlock,
-    hookResolved: (): void => setHookBlock(null),
     sendAnyway(): void {
       const b = hookBlock;
       setHookBlock(null);
-      if (b) deliver(b.text, b.pending, b.results, b.draftAtSend, b.flags);
+      if (!b) return;
+      clearSent(b.text);
+      void sendMessage(chatId, b.text, b.files, {
+        ...(b.flags.afterTurn ? { afterTurn: true } : {}),
+        ...(b.flags.interrupt ? { interrupt: true } : {}),
+      });
+    },
+    /** The files of a blocked turn come back to the composer to be edited with it. */
+    reattach(): void {
+      const b = hookBlock;
+      setHookBlock(null);
+      if (!b) return;
+      att.add(
+        b.files.flatMap((f) =>
+          f.source
+            ? [
+                {
+                  uri: f.source,
+                  name: f.name,
+                  mimeType: f.mimeType,
+                  width: f.width,
+                  height: f.height,
+                },
+              ]
+            : [],
+        ),
+      );
     },
     /** The long-press menu on Send: only an existing chat has a running turn to wait for or interrupt, and a loop and todo list to add to. */
     menu:
@@ -441,17 +359,15 @@ export function useSendPipeline({
       sendLabel(row?.chatStatus, d.draft.trim().length > 0) ??
       (outage !== null
         ? 'Send message (queued until usage resets)'
-        : hookChecking
-          ? 'Checking…'
-          : resolving
-            ? 'Sending — creating the chat'
-            : pendingSend.pending
-              ? 'Sending…'
-              : linkDown || daemon !== 'online'
-                ? 'Send message (queued until the agent reconnects)'
-                : running
-                  ? 'Send message (queued after the current turn)'
-                  : 'Send message'),
+        : resolving
+          ? 'Sending — creating the chat'
+          : pendingSend.pending
+            ? 'Sending…'
+            : linkDown || daemon !== 'online'
+              ? 'Send message (queued until the agent reconnects)'
+              : running
+                ? 'Send message (queued after the current turn)'
+                : 'Send message'),
   };
 }
 

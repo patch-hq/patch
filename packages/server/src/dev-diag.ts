@@ -14,23 +14,14 @@ import { z } from 'zod';
 import type { HostLink } from './host-link.js';
 import type { CronScheduler } from './jobs/cron.js';
 import type { CallOrchestrator } from './notifications/call-orchestrator.js';
-import type { SurfaceConnections } from './areas/connections.js';
 
 export interface DevDiagDeps {
   logger: Logger;
   hostLink: HostLink;
   internalToken: string;
   idGenerator?: () => string;
-  /**
-   * Call orchestrator — drives the agent-initiated incoming-call path (G5-10).
-   * The dev web surface is `kind: web`, which the orchestrator's ringer fanout
-   * deliberately excludes (`RINGER_KINDS = {mobile, desktop}`), so the
-   * incoming-call diag route below ALSO delivers the ring straight to the web
-   * surface via `connections` so the `MANAGER IS CALLING` banner is exercisable
-   * against the dev stack.
-   */
+  /** Drives the agent-initiated incoming-call path against the dev stack. */
   callOrchestrator?: CallOrchestrator;
-  connections?: SurfaceConnections;
 }
 
 const DeviceSessionBody = z
@@ -117,14 +108,10 @@ export function registerDevDiagRoutes(app: FastifyInstance, deps: DevDiagDeps): 
   });
 
   // POST /internal/diag/incoming-call { chatId, message? }
-  //   Simulate an agent-initiated voice call (patch_call / chat.call_request,
-  //   spec/07 ## Agent-initiated voice, spec/14 ## Manager incoming-call UX).
-  //   Drives the REAL CallOrchestrator (so Accept resolves the in-memory call
-  //   state, declines/timeouts behave, and the winner/timeout fanout fires),
-  //   then ALSO delivers the resulting `chat.call_request` ring straight to the
-  //   web surface — which the orchestrator's RINGER_KINDS fanout deliberately
-  //   excludes (web "doesn't ring"), but which is the surface the dev stack runs
-  //   on. Mock-stack stand-in for a Manager thread invoking its patch_call tool.
+  //   Simulate an agent-initiated voice call (patch_call, spec/07 ## Agent-initiated
+  //   voice, spec/14 ## Manager incoming-call UX): the REAL CallOrchestrator
+  //   applies its policy and has the chat's host put the ringing call on record.
+  //   Mock-stack stand-in for a Manager thread invoking its patch_call tool.
   app.post('/internal/diag/incoming-call', async (req, reply) => {
     if (!auth(req.headers['x-patch-internal-token'])) {
       return reply.code(401).send({ error: 'bad internal token' });
@@ -133,26 +120,17 @@ export function registerDevDiagRoutes(app: FastifyInstance, deps: DevDiagDeps): 
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
     }
-    if (!deps.callOrchestrator || !deps.connections) {
-      return reply.code(503).send({ error: 'call orchestrator / ws hub not configured' });
+    if (!deps.callOrchestrator) {
+      return reply.code(503).send({ error: 'call orchestrator not configured' });
     }
     const callId = await deps.callOrchestrator.startCall({
       type: 'patch.call',
       chatId: parsed.data.chatId,
       ...(parsed.data.message !== undefined ? { message: parsed.data.message } : {}),
     });
-    // Deliver the ring to the web surface (excluded from RINGER_KINDS), reusing
-    // the orchestrator-minted callId so a subsequent Accept/Dismiss resolves the
-    // same in-memory call entry.
-    deps.connections.sendToKind('web', {
-      type: 'chat.call_request',
-      callId,
-      chatId: parsed.data.chatId,
-      ...(parsed.data.message !== undefined ? { message: parsed.data.message } : {}),
-    });
     deps.logger.info(
       { callId, chatId: parsed.data.chatId },
-      'dev-diag: started agent-initiated incoming call + delivered ring to web',
+      'dev-diag: started agent-initiated incoming call ',
     );
     return reply.code(202).send({ ok: true, callId });
   });

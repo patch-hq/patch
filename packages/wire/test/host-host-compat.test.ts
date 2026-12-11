@@ -16,7 +16,6 @@ describe('host.host from a host that predates the audio relay', () => {
     hostVersion: '0.1.1286',
     updateAvailable: true,
     permissionModeDefault: 'bypassPermissions',
-    permissionOverrides: 0,
     defaultModel: 'claude-opus-5-5',
     runsManager: true,
     backends: [{ id: 'claude-code', label: 'Claude Code', version: '2.1.220', state: 'present' }],

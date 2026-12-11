@@ -149,7 +149,6 @@ describe('chat-detail header', () => {
       hostVersion: '0.1.400',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      permissionOverrides: 0,
       runsManager: false,
       backends: [],
       components: [],

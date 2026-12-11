@@ -17,7 +17,7 @@ import {
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 const { setLoop, setTodos } = vi.hoisted(() => ({ setLoop: vi.fn(), setTodos: vi.fn() }));
@@ -29,9 +29,8 @@ vi.mock('../src/api/rest', () => ({
   api: { skills: vi.fn().mockResolvedValue({ skills: [] }), setLoop, setTodos },
 }));
 const wsSend = vi.fn();
-vi.mock('../src/api/ws', () => ({
-  getWs: () => ({ send: wsSend, safeSend: vi.fn(), requestHistory: vi.fn(), reportFocus: vi.fn() }),
-}));
+const ws = { send: wsSend, safeSend: vi.fn(), requestHistory: vi.fn(), reportFocus: vi.fn() };
+vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 
 import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { Composer } from '../src/components/Composer';
@@ -45,7 +44,7 @@ vi.mock('@patch/wire', async (orig) => ({
     c === 'interrupt' ? interruptible : true,
 }));
 
-let submitSpy: ReturnType<typeof vi.spyOn>;
+let submitSpy: ReturnType<typeof captureSends>;
 
 function seed(model = 'claude-opus-5-5'): void {
   useChatStore.getState().hydrate([
@@ -73,7 +72,7 @@ beforeEach(() => {
   usePresenceStore.setState({ connection: 'connected', daemon: 'online' });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 afterEach(() => submitSpy.mockRestore());
 

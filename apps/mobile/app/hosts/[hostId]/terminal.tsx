@@ -45,7 +45,7 @@ export default function HostTerminal(): React.ReactElement {
   const colors = useTheme();
   const params = useLocalSearchParams<{ hostId: string; folder?: string; command?: string }>();
   const hostId = params.hostId;
-  const goBack = useGoBack(`/hosts/${hostId}`);
+  const goBack = useGoBack(`/settings/hosts?hostId=${hostId}`);
   const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
   const hostFolders = useFolderStore((s) => s.byHost[hostId]);
 
