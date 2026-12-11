@@ -89,6 +89,8 @@ describe('a chat on an OpenAI-compatible endpoint, at the Codex protocol boundar
       model: 'qwen3:8b',
       modelProvider: 'patch-ollama',
       config: {
+        // Ollama answers a tool call with an empty tool name when the request offers a hosted tool.
+        web_search: 'disabled',
         model_providers: {
           'patch-ollama': {
             name: 'Ollama',

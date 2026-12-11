@@ -87,6 +87,9 @@ export class ModelEndpointRegistry {
       model,
       modelProvider: provider,
       config: {
+        // A third-party server does not run OpenAI's hosted tools. Offered one,
+        // Ollama answers every tool call with an empty tool name.
+        web_search: 'disabled',
         model_providers: {
           [provider]: {
             name: endpoint.label,
