@@ -182,10 +182,6 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
   const setup = usePreferencesStore((s) => s.preferences.directCall);
   const tones = usePreferencesStore((s) => s.preferences.voiceTones);
   const steps = directCallSteps(report, setup, tones);
-  const eleven = useVoiceCatalog('elevenlabs');
-  const voiceName = (id: string): string =>
-    (eleven.state === 'ready' ? eleven.entry.voices?.find((v) => v.id === id)?.label : undefined) ??
-    id;
   const id = 'direct';
   const change = (c: DirectCallChange): void =>
     void patchShared('direct calls', { directCall: changeDirectCall(steps, c) });
@@ -267,7 +263,7 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
             label={CALL_ROW.voice}
             options={steps.voice.options}
             value={steps.voice.value}
-            labelOf={ttsEngine === 'elevenlabs' ? voiceName : undefined}
+            labelOf={(id) => steps.voice.names[id] ?? id}
             testid={`${id}-voice`}
             onChange={(voice) => change({ step: 'voice', voice })}
           />

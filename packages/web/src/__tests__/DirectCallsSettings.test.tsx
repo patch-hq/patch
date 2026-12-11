@@ -30,7 +30,13 @@ const MAC: SpeechEngineReport = {
       models: ['kokoro-82m'],
       voices: ['af_heart', 'bm_george'],
     },
-    { engine: 'elevenlabs', where: 'cloud', models: ['eleven_flash_v2_5'], voices: ['v-rachel'] },
+    {
+      engine: 'elevenlabs',
+      where: 'cloud',
+      models: ['eleven_flash_v2_5'],
+      voices: ['v-rachel'],
+      voiceNames: { 'v-rachel': 'Rachel - Calm' },
+    },
   ],
 };
 
@@ -314,9 +320,9 @@ describe('Direct calls', () => {
   it('a cloud engine: its model, voice and sound — ElevenLabs shows tone, stability, similarity, style and speed', async () => {
     setup(CLOUD);
     renderSettings('/settings/voice');
-    expect(((await screen.findByTestId('direct-voice')) as HTMLSelectElement).value).toBe(
-      'v-rachel',
-    );
+    const voice = (await screen.findByTestId('direct-voice')) as HTMLSelectElement;
+    expect(voice.value).toBe('v-rachel');
+    expect(voice.selectedOptions[0]).toHaveTextContent('Rachel - Calm');
     // How it sounds is folded until opened.
     expect(screen.queryByTestId('direct-tone')).toBeNull();
     fireEvent.click(screen.getByTestId('direct-sound-toggle'));
