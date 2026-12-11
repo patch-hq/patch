@@ -1293,7 +1293,7 @@ describe('Dictation page: one engine per device', () => {
       findHost(r.root, byTestId('dictation-device-phone-1-device')).props.accessibilityState
         .selected,
     ).toBe(true);
-    expect(textOf(findHost(r.root, byTestId('dictation-others-summary')))).toBe('2 active');
+    expect(textOf(findHost(r.root, byTestId('dictation-others-summary')))).toBe('2');
     expect(queryHost(r.root, byTestId('dictation-device-mac-1'))).toBeNull();
     await open(r, 'dictation-others');
     // Parakeet only in the desktop app; the phone recogniser only on a phone.
@@ -1355,45 +1355,6 @@ describe('Dictation page: one engine per device', () => {
     const r = renderRN(<DictationPage />);
     expect(queryHost(r.root, byTestId('host-speech-row'))).toBeNull();
     expect(queryHost(r.root, byTestId('stt-row'))).toBeNull();
-  });
-
-  it('devices not used for 30 days are offered for removal together', async () => {
-    const old = Date.now() - 40 * 24 * 60 * 60 * 1000;
-    const devices = [
-      ...(DEVICES as unknown as Record<string, unknown>[]),
-      {
-        surfaceId: 'gone-1',
-        surfaceKind: 'web',
-        label: 'Old Chrome',
-        issuedAt: Math.floor(old / 1000),
-        status: 'offline',
-        lastHeartbeat: null,
-        lastSeenAt: old,
-        isCurrent: false,
-      },
-      {
-        surfaceId: 'gone-2',
-        surfaceKind: 'mobile',
-        label: 'Old phone',
-        issuedAt: Math.floor(old / 1000),
-        status: 'offline',
-        lastHeartbeat: null,
-        lastSeenAt: null,
-        isCurrent: false,
-      },
-    ] as never;
-    vi.mocked(api.revoke).mockResolvedValue({ ok: true } as never);
-    seedSettings({ devices });
-    const r = renderRN(<DictationPage />);
-    expect(textOf(findHost(r.root, byTestId('dictation-remove-unused')))).toContain(
-      'Remove 2 not used for 30 days',
-    );
-    await actAsync(async () => {
-      findHost(r.root, byTestId('dictation-remove-unused')).props.onPress();
-      await flush();
-    });
-    expect(api.revoke).toHaveBeenCalledWith('gone-1');
-    expect(api.revoke).toHaveBeenCalledWith('gone-2');
   });
 });
 

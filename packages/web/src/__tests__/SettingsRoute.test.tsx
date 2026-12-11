@@ -640,7 +640,7 @@ describe('Settings → Devices', () => {
     expect(screen.queryByTestId('push-register')).not.toBeInTheDocument();
   });
 
-  it('says why a phone cannot receive notifications', async () => {
+  it('says plainly when a phone cannot receive notifications', async () => {
     const [web, phone] = SETTINGS_PAYLOAD.devices;
     vi.stubGlobal(
       'fetch',
@@ -650,11 +650,46 @@ describe('Settings → Devices', () => {
     );
     renderSettings('/settings/devices');
     await waitFor(() =>
-      expect(screen.getByTestId('device-mob-7')).toHaveTextContent(
-        'Cannot receive notifications: DeviceNotRegistered',
+      expect(screen.getByTestId('device-mob-7')).toHaveTextContent('Notifications off'),
+    );
+    expect(screen.getByTestId('device-mob-7')).not.toHaveTextContent('DeviceNotRegistered');
+    expect(screen.getByTestId('device-web-dev-1')).not.toHaveTextContent('Notifications off');
+  });
+
+  it('folds devices not seen for a month away, and removes them together', async () => {
+    const [web, phone] = SETTINGS_PAYLOAD.devices;
+    const stale = {
+      ...phone,
+      surfaceId: 'old-1',
+      label: 'Old phone',
+      status: 'offline',
+      issuedAt: 1,
+      lastSeenAt: 1,
+    };
+    const fetchMock = makeFetch({ devices: [web, phone, stale] });
+    vi.stubGlobal('fetch', fetchMock);
+    renderSettings('/settings/devices');
+    await screen.findByTestId('device-mob-7');
+    expect(screen.queryByTestId('device-old-1')).toBeNull();
+    fireEvent.click(screen.getByTestId('devices-unused-toggle'));
+    expect(await screen.findByTestId('device-old-1')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('devices-remove-unused'));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/auth/revoke'))).toBe(
+        true,
       ),
     );
-    expect(screen.getByTestId('device-web-dev-1')).not.toHaveTextContent('Cannot receive');
+  });
+
+  it('hides Screens and TV until their switch is on', async () => {
+    usePreferencesStore.setState((st) => ({
+      preferences: { ...st.preferences, experimentalScreens: false },
+    }));
+    vi.stubGlobal('fetch', makeFetch());
+    renderSettings('/settings/devices');
+    await screen.findByTestId('settings-linked');
+    expect(screen.queryByTestId('settings-screens')).toBeNull();
+    expect(screen.queryByTestId('settings-tv')).toBeNull();
   });
 
   it('keeps voice devices out of the linked list — they live under Voice', async () => {
@@ -848,7 +883,7 @@ describe('Settings → Dictation and Voice', () => {
         'Whisper on host',
       );
       // The phone is in the other devices, folded until they are opened.
-      expect(screen.getByTestId('dictation-others-summary')).toHaveTextContent('1 active');
+      expect(screen.getByTestId('dictation-others-summary')).toHaveTextContent('1');
       expect(screen.queryByTestId('dictation-device-mob-7')).toBeNull();
       // The count and chevron on the right open it too, not only the title.
       fireEvent.click(screen.getByTestId('dictation-others-summary'));

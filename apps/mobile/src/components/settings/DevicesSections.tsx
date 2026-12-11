@@ -14,21 +14,32 @@ import { create as createQr } from 'qrcode';
 import { api, type LinkedDevice } from '../../api/rest';
 import { getRoute } from '../../config';
 import { encodePairingUri } from '@patch/wire';
-import { voiceDeviceState } from '@patch/wire/audio';
+import { splitByUse, voiceDeviceState } from '@patch/wire/audio';
 import { LINKED_DEVICES_TITLE, friendlyDeviceName } from '../../lib/labels';
 import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { agoLabel } from './hostSend';
 import { NoticeRow } from './HostSwitcher';
 import { SettingsPage } from './SettingsPage';
-import { Dot, ErrorLine, Field, Muted, Row, SettingsButton, StateChip, WithSettings } from './ui';
+import {
+  Disclosure,
+  Dot,
+  ErrorLine,
+  Field,
+  Muted,
+  Row,
+  SettingsButton,
+  StateChip,
+  WithSettings,
+} from './ui';
 import { useRouter } from 'expo-router';
 import { setScreenToken } from '../../lib/screenMode';
 import { tvSetupCommands } from '@patch/wire/device-control';
 
 export function DevicesPage(): React.ReactElement {
   const [linking, setLinking] = React.useState(false);
+  const screensOn = useExperimental('experimentalScreens');
   return (
     <SettingsPage
       title="Devices"
@@ -45,9 +56,42 @@ export function DevicesPage(): React.ReactElement {
     >
       {linking ? <LinkDeviceQr onClose={() => setLinking(false)} /> : null}
       <LinkedDevicesSection />
-      <ScreensSection />
-      <TvSection />
+      {screensOn ? (
+        <>
+          <ScreensSection />
+          <TvSection />
+        </>
+      ) : null}
     </SettingsPage>
+  );
+}
+
+/** The devices this page lists as linked: voice devices, screens and TVs have their own sections. */
+const OWN_SECTION_KINDS = new Set(['voice-device', 'screen', 'tv']);
+
+function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
+  return (
+    <Row
+      testID={`device-${d.surfaceId}`}
+      leading={<Dot on={d.status === 'online'} />}
+      title={friendlyDeviceName(d.surfaceKind, d.label)}
+      subtitle={deviceSubtitle(d)}
+      right={
+        d.isCurrent ? null : (
+          <SettingsButton
+            testID={`device-revoke-${d.surfaceId}`}
+            label="Revoke"
+            variant="danger"
+            onPress={() => {
+              void api
+                .revoke(d.surfaceId)
+                .then(() => useSettingsStore.getState().load())
+                .catch((e: Error) => Alert.alert('Revoke failed', e.message));
+            }}
+          />
+        )
+      }
+    />
   );
 }
 
@@ -55,54 +99,64 @@ export function LinkedDevicesSection(): React.ReactElement {
   return (
     <SettingsSection title="Linked" testID="settings-devices">
       <WithSettings testID="devices">
-        {(data) => (
-          <>
-            {data.devices.length === 0 ? (
-              <NoticeRow testID="devices-empty" text={`No ${LINKED_DEVICES_TITLE.toLowerCase()}`} />
-            ) : (
-              data.devices.map((d) => (
-                <Row
-                  key={d.surfaceId}
-                  testID={`device-${d.surfaceId}`}
-                  leading={<Dot on={d.status === 'online'} />}
-                  title={friendlyDeviceName(d.surfaceKind, d.label)}
-                  subtitle={deviceSubtitle(d)}
-                  right={
-                    d.isCurrent ? null : (
+        {(data) => {
+          const linked = data.devices.filter((d) => !OWN_SECTION_KINDS.has(d.surfaceKind));
+          const { active, unused } = splitByUse(linked, Date.now());
+          return (
+            <>
+              {linked.length === 0 ? (
+                <NoticeRow
+                  testID="devices-empty"
+                  text={`No ${LINKED_DEVICES_TITLE.toLowerCase()}`}
+                />
+              ) : (
+                active.map((d) => <DeviceRow key={d.surfaceId} d={d} />)
+              )}
+              {unused.length > 0 ? (
+                <Disclosure
+                  title="Not seen lately"
+                  summary={`${unused.length}`}
+                  testID="devices-unused"
+                >
+                  {unused.map((d) => (
+                    <DeviceRow key={d.surfaceId} d={d} />
+                  ))}
+                  <Row
+                    title=""
+                    right={
                       <SettingsButton
-                        testID={`device-revoke-${d.surfaceId}`}
-                        label="Revoke"
-                        variant="danger"
+                        testID="devices-remove-unused"
+                        label={`Remove ${unused.length} not used for 30 days`}
+                        variant="quiet"
                         onPress={() => {
-                          void api
-                            .revoke(d.surfaceId)
-                            .then(() => useSettingsStore.getState().load())
-                            .catch((e: Error) => Alert.alert('Revoke failed', e.message));
+                          void Promise.all(unused.map((d) => api.revoke(d.surfaceId)))
+                            .catch((e: Error) => Alert.alert('Revoke failed', e.message))
+                            .finally(() => void useSettingsStore.getState().load());
                         }}
                       />
-                    )
-                  }
-                />
-              ))
-            )}
-            <Row
-              title="Push"
-              right={<Muted testID="push-count">{`${data.push.tokenCount} registered`}</Muted>}
-            />
-          </>
-        )}
+                    }
+                  />
+                </Disclosure>
+              ) : null}
+              <Row
+                title="Push"
+                right={<Muted testID="push-count">{`${data.push.tokenCount} registered`}</Muted>}
+              />
+            </>
+          );
+        }}
       </WithSettings>
     </SettingsSection>
   );
 }
 
-/** `This device`, or its kind and, when it is not online, when it was last seen; then why it cannot get notifications, if so. */
+/** `This device`, or its kind and, when it is not online, when it was last seen; then whether notifications are off. */
 export function deviceSubtitle(d: LinkedDevice, now: number = Date.now()): string {
   const kind = friendlyDeviceName(d.surfaceKind);
   const parts = [
     d.isCurrent ? 'This device' : kind,
     d.isCurrent || d.status === 'online' ? null : `seen ${agoLabel(d.lastHeartbeat, now)}`,
-    d.pushDead ? `Cannot receive notifications: ${d.pushDead.reason}` : null,
+    d.pushDead ? 'Notifications off' : null,
   ];
   return parts.filter((p) => p !== null).join(' · ');
 }
