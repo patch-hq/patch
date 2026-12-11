@@ -167,6 +167,7 @@ const EXPECTED_PATCH_TOOLS = [
   'link_file',
   'patch_call',
   'patch_end_call',
+  'patch_switch_call',
   'patch_browser_open',
   'patch_browser_read',
   'patch_browser_click',
