@@ -1,10 +1,11 @@
 import React from 'react';
 import { ExternalLink, X } from 'lucide-react-native';
 import { Linking, Pressable, Text, View } from 'react-native';
-import { formatRunElapsed } from '@patch/wire';
+import { formatStopwatch } from '@patch/wire';
 import { getWs } from '../../../api/ws';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
 import { useNow } from '../../../lib/useNow';
+import { StateChip } from '../../ui/StateChip';
 
 /** Calls the user asked to cancel; the chip shows only once the call comes back as an error. */
 export const cancelRequested = new Set<string>();
@@ -49,27 +50,13 @@ export function CancelCommandButton({
   );
 }
 
-/** A running call's elapsed time, from the host's start stamp. Display only. */
-export function ToolElapsed({
-  since,
-  turnSince,
-}: {
-  since: number;
-  turnSince?: number | undefined;
-}): React.ReactElement {
-  const colors = useTheme();
+/** The turn's stopwatch (`1:41`) on a running call, in place of the clock time. One clock for the whole turn; the step has none. */
+export function ToolTurnClock({ turnSince }: { turnSince: number }): React.ReactElement {
   const now = useNow();
   return (
-    <Text
-      testID="tool-running-elapsed"
-      style={{ ...typography.meta, color: colors.ink3, marginLeft: space.sm }}
-    >
-      {turnSince !== undefined ? 'this step ' : ''}
-      {formatRunElapsed(since, now)}
-      {turnSince !== undefined ? (
-        <Text testID="tool-running-turn"> · whole turn {formatRunElapsed(turnSince, now)}</Text>
-      ) : null}
-    </Text>
+    <StateChip tone="quiet" testID="tool-running-turn">
+      {formatStopwatch(now - turnSince)}
+    </StateChip>
   );
 }
 
