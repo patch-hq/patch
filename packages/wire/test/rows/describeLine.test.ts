@@ -179,4 +179,15 @@ describe('describeLine', () => {
       ],
     });
   });
+
+  it.each([
+    { type: 'goal', kind: 'from_a_newer_host', index: 0, title: '', done: 0, total: 0 },
+    { type: 'trigger', source: 'from_a_newer_host', body: 'x' },
+    { type: 'trigger', source: 'goal', step: 'from_a_newer_host', body: 'x' },
+    { type: 'goal_appeal', result: 'from_a_newer_host', reason: '' },
+  ])('says so, rather than returning nothing, for %j', (line) => {
+    const view = d(line as unknown as DescribableLine);
+    expect(view.icon).toBe('info');
+    expect(view.label).toContain('Unrecognised');
+  });
 });

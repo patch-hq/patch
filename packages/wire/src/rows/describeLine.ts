@@ -139,6 +139,8 @@ function describeGoal(line: SystemLineOf<'goal'>): LineView {
         withDetail({ icon: 'target', label: 'Goal impossible', tone: 'bad' }, title),
         line.reason ?? '',
       );
+    default:
+      return unrecognised(`goal line (${String((line as { kind?: unknown }).kind)})`);
   }
 }
 
@@ -147,6 +149,16 @@ function unknownLine(line: never): LineView {
   const { type } = line as { type: string };
   return { icon: 'note', label: type, tone: 'neutral' };
 }
+/**
+ * A line this build cannot describe: a record from a newer host, or a value an old record never
+ * had. Drawn as a row that says so, because a surface that reads `.icon` off nothing crashes the
+ * whole transcript.
+ */
+const unrecognised = (what: string): LineView => ({
+  icon: 'info',
+  label: `Unrecognised ${what}`,
+  tone: 'warn',
+});
 
 export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
   switch (line.type) {
@@ -200,6 +212,7 @@ export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
       };
     case 'trigger': {
       const t = line.source === 'goal' && line.step ? GOAL_STEP[line.step] : TRIGGERS[line.source];
+      if (t === undefined) return unrecognised(`trigger (${line.step ?? line.source})`);
       return withBody(
         withDetail(
           {
@@ -215,6 +228,7 @@ export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
     case 'goal':
       return describeGoal(line);
     case 'goal_appeal':
+      if (APPEAL[line.result] === undefined) return unrecognised(`goal appeal (${line.result})`);
       return withBody({ icon: 'target', ...APPEAL[line.result] }, line.reason);
     case 'background_task':
       return {
