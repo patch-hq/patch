@@ -12,6 +12,10 @@ import { useUiStore } from '../stores/uiStore.js';
 import { ensureVoiceReady } from '../lib/voiceReadiness.js';
 import { errorCopy } from '@patch/wire';
 
+// Notify and Auto-notify are terms of art, so each carries one line saying what the mode does (spec/14 § Copy).
+const NOTIFY_TIP = 'Patch notifies you and rings; it never speaks unprompted';
+const AUTO_TIP = 'Patch may also speak interrupts aloud without being accepted';
+
 export function ReachSwitch(): JSX.Element {
   const reach = usePreferencesStore((s) => s.preferences.reach);
   const loaded = usePreferencesStore((s) => s.loaded);
@@ -26,9 +30,7 @@ export function ReachSwitch(): JSX.Element {
       data-testid="reach-switch"
       disabled={!loaded}
       aria-pressed={auto}
-      /* No tooltip: the switch carries a visible text label, and spec/14 §
-         Copy — no helper text reserves tooltips for icon-only controls. The
-         old one was two sentences explaining the mode. */
+      title={auto ? AUTO_TIP : NOTIFY_TIP}
       onClick={() => {
         // Spoken alerts are checked the moment they are asked for, not when the first one plays.
         if (!auto && !ensureVoiceReady({ feature: 'spoken-alert' })) return;
