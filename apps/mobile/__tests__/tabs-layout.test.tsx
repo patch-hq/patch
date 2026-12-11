@@ -10,7 +10,9 @@
 
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { renderRN, findAllHost, findHost, byType, actSync } from './testUtils/render';
+import { renderRN, findAllHost, findHost, byType, byTestId, actSync } from './testUtils/render';
+import { seedSettings } from './testUtils/settingsFixtures';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 
 import { routerMock } from './stubs/expo-router';
 import { useVoiceStore } from '../src/stores/voiceStore';
@@ -126,6 +128,29 @@ describe('TabLayout — NewChatTabButton (raised plus)', () => {
       (pressable.props as { onPress: () => void }).onPress();
     });
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('long-pressing offers a voice call and a video call, each opening /new-chat asking for it', () => {
+    seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalCalls: true } });
+    const r = renderNewChatButton();
+    actSync(() => {
+      findHost(r.root, byType('Pressable')).props.onLongPress();
+    });
+    routerMock.push.mockClear();
+    actSync(() => {
+      findHost(r.root, byTestId('new-chat-menu-video')).props.onPress();
+    });
+    expect(routerMock.push).toHaveBeenCalledWith({
+      pathname: '/new-chat',
+      params: { call: 'video' },
+    });
+    expect(findAllHost(r.root, byTestId('new-chat-menu-call'))).toHaveLength(0);
+  });
+
+  it('has no long-press while experimental features are off', () => {
+    seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalCalls: false } });
+    const r = renderNewChatButton();
+    expect(findHost(r.root, byType('Pressable')).props.onLongPress).toBeUndefined();
   });
 
   it('renders the accessibility label for the raised new-chat button', () => {

@@ -6,7 +6,17 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import { Redirect, Tabs, useRouter } from 'expo-router';
-import { Clock, Folder, MessageCircle, Plus, Settings as SettingsIcon } from 'lucide-react-native';
+import {
+  Clock,
+  Folder,
+  MessageCircle,
+  Phone,
+  Plus,
+  Settings as SettingsIcon,
+  Video,
+} from 'lucide-react-native';
+import { AnchoredMenu } from '../../src/components/AnchoredMenu';
+import { useExperimental } from '../../src/stores/settingsStore';
 import { fixed, fonts, radii, textMin, useTheme } from '../../src/lib/theme';
 import { getRoute } from '../../src/config';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
@@ -21,6 +31,9 @@ const NewChatTabButton = (props: {
   onPress?: (...args: unknown[]) => void;
 }): React.ReactElement => {
   const colors = useTheme();
+  const router = useRouter();
+  const experimental = useExperimental('experimentalCalls');
+  const [callMenu, setCallMenu] = React.useState(false);
   return (
     // The tab CELL: flex:1 claims an equal fifth of the 5-tab bar, and its
     // centre-alignment places the fixed-size raised button on the cell centre.
@@ -31,6 +44,7 @@ const NewChatTabButton = (props: {
         onPress={() => {
           props.onPress?.();
         }}
+        onLongPress={experimental ? () => setCallMenu(true) : undefined}
         style={{
           top: -16,
           width: 64,
@@ -50,6 +64,16 @@ const NewChatTabButton = (props: {
           <Plus size={28} color={colors.onAccent} />
         </View>
       </Pressable>
+      <AnchoredMenu
+        visible={callMenu}
+        placement="bottom"
+        items={[
+          { id: 'call', label: 'Voice call', icon: Phone, testID: 'new-chat-menu-call' },
+          { id: 'video', label: 'Video call', icon: Video, testID: 'new-chat-menu-video' },
+        ]}
+        onSelect={(call) => router.push({ pathname: '/new-chat', params: { call } })}
+        onDismiss={() => setCallMenu(false)}
+      />
     </View>
   );
 };

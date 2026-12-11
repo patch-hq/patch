@@ -39,6 +39,7 @@ import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStor
 import { captureSends } from './testUtils/outbox';
 import { resetOutbox } from './testUtils/outbox';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
+import { startVideoCall } from '../src/lib/callVideo';
 import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { useTasksStore } from '../src/stores/tasksStore';
@@ -48,6 +49,7 @@ import { __clearAllMmkv } from './stubs/mmkv';
 import type { ChatRow } from '../src/stores/types';
 
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn(), startCall: vi.fn() }));
+vi.mock('../src/lib/callVideo', () => ({ startVideoCall: vi.fn() }));
 
 const { api, ApiErrorClass } = vi.hoisted(() => {
   class ApiErrorClass extends Error {
@@ -1268,6 +1270,22 @@ describe('NewChat — header call buttons', () => {
     await press(r, 'new-chat-hands-free');
     expect(api.createChat).toHaveBeenCalledTimes(1);
     expect(startVoiceCall).toHaveBeenCalledWith('chat_new', 'hands-free');
+  });
+
+  it('opened with call=video (the tab bar long-press) it starts a video call on the chosen pair', async () => {
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/one', call: 'video' });
+    await renderReady();
+    await flush();
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(startVideoCall).toHaveBeenCalledWith('chat_new');
+    expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
+  });
+
+  it('opened with call=call it starts a voice call', async () => {
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/one', call: 'call' });
+    await renderReady();
+    await flush();
+    expect(startCall).toHaveBeenCalledWith('chat_new');
   });
 
   it('with no folder chosen it says so and starts nothing', async () => {

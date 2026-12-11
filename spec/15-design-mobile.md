@@ -34,7 +34,7 @@ Bottom tabs (5), in order:
 
 - Chats — default landing. Chat list (same shape as web sidebar, vertically stacked).
 - Jobs — the job list (§ Jobs screen).
-- New chat — the true centre of the bar (third of five). Opens the new chat flow (§ New chat flow). Raised green button so the affordance is obvious for one-handed use, horizontally centred within its own tab cell (a `flex:1` cell with centre alignment around the fixed-size button).
+- New chat — the true centre of the bar (third of five). Opens the new chat flow (§ New chat flow). Raised green button so the affordance is obvious for one-handed use, horizontally centred within its own tab cell (a `flex:1` cell with centre alignment around the fixed-size button). With voice calls switched on, a long press opens a small menu — Voice call, Video call — that opens the new chat flow already asking for that call: it starts on the pair the screen opened on (the last one used), creating the chat and going into it, and says so if there is no folder yet.
 - Files — immediately right of New chat, a regular tab (icon + label). Lists every registered host, one row each (presence dot, name, platform and last seen); tapping a row opens that host's Files browser. The host is always the one tapped, never a guess. The Manager thread is reached from the Chats tab's Manager card, which keeps Call, Hands-free and the hold-to-talk voice note.
 - Settings — the same sections as web's Settings page.
 
