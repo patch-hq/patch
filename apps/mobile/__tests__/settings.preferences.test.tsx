@@ -523,6 +523,31 @@ describe('Voice calls: the voice agent', () => {
     });
   });
 
+  it('a dragged slider keeps showing the dragged value after release, until the saved one arrives', async () => {
+    withAgent({
+      provider: 'elevenlabs',
+      setups: {
+        ...DEFAULT_VOICE_AGENT.setups,
+        elevenlabs: { model: 'claude-haiku-4-5', voice: 'v-rachel', sound: {} },
+      },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'voice-agent-sound');
+    const track = findHost(r.root, byTestId('voice-agent-stability'));
+    const touch = (x: number) => ({ nativeEvent: { locationX: x } });
+    await actAsync(async () => {
+      track.props.onLayout({ nativeEvent: { layout: { width: 100 } } });
+      await flush();
+    });
+    await actAsync(async () => {
+      track.props['onPanResponderGrant'](touch(90));
+      track.props['onPanResponderRelease'](touch(90));
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenCalled();
+    expect(textOf(findHost(r.root, byTestId('voice-agent-stability-value')))).toBe('0.9');
+  });
+
   it('snap keeps a slider on its steps and inside its bounds', () => {
     const speed = VOICE_AGENT_ENGINES.openai.controls.find((c) => c.key === 'speed');
     if (speed?.kind !== 'slider') throw new Error('openai speed is a slider');

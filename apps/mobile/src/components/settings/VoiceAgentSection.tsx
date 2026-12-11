@@ -177,7 +177,7 @@ export function snap(c: SliderControl, raw: number): number {
 /**
  * A slider drawn from plain views (no native module, so it ships over the
  * air). Drag or tap the track; an accessibility increment/decrement moves one
- * step. Writes once, when the finger lifts.
+ * step. Writes once, when the finger lifts; the thumb holds the drafted value until the saved one arrives. Children ignore touches so `locationX` is always track-relative.
  */
 export function SoundSlider({
   control,
@@ -196,6 +196,7 @@ export function SoundSlider({
   const [width, setWidth] = React.useState(0);
   const [draft, setDraft] = React.useState<number | null>(null);
   const shown = draft ?? value;
+  React.useEffect(() => setDraft(null), [value]);
   const at = (x: number): number =>
     snap(
       control,
@@ -212,8 +213,12 @@ export function SoundSlider({
         onPanResponderMove: (e) => setDraft(latest.current.at(e.nativeEvent.locationX)),
         onPanResponderRelease: (e) => {
           const next = latest.current.at(e.nativeEvent.locationX);
-          setDraft(null);
-          if (next !== latest.current.value) latest.current.onCommit(next);
+          if (next === latest.current.value) {
+            setDraft(null);
+            return;
+          }
+          setDraft(next);
+          latest.current.onCommit(next);
         },
         onPanResponderTerminate: () => setDraft(null),
       }),
@@ -239,8 +244,12 @@ export function SoundSlider({
           style={{ flex: 1, height: 28, justifyContent: 'center', opacity: disabled ? 0.5 : 1 }}
           {...responder.panHandlers}
         >
-          <View style={{ height: 4, borderRadius: 2, backgroundColor: colors.divider }} />
           <View
+            pointerEvents="none"
+            style={{ height: 4, borderRadius: 2, backgroundColor: colors.divider }}
+          />
+          <View
+            pointerEvents="none"
             style={{
               position: 'absolute',
               left: 0,
