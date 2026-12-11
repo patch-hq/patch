@@ -7,7 +7,7 @@
 // special thread's `thread_manager`-style id) is passed through untouched.
 
 import type { Transport } from '../transport/index.js';
-import { pickPath } from './_common.js';
+import { listAccountChats, requireCallerChat } from './_common.js';
 
 const ULID_LENGTH = 26;
 const ULID_PREFIX = /^[0-9A-HJKMNP-TV-Z]+$/;
@@ -25,18 +25,8 @@ const JOB_CHAT = /^jobchat-/;
 export async function resolveChatId(t: Transport, id: string): Promise<string> {
   if (SPECIAL_THREAD.test(id) || JOB_CHAT.test(id)) return id;
   if (id.length >= ULID_LENGTH && ULID_PREFIX.test(id.toUpperCase())) return id;
-  const path = pickPath(t, '/internal/chats', '/api/chats');
-  let qs = t.kind === 'uds' ? '?scope=all' : '?archived=include';
-  if (t.kind === 'uds') {
-    const caller = process.env['PATCH_CHAT_ID'];
-    if (!caller) {
-      throw new Error(
-        'finding a chat over the host socket needs PATCH_CHAT_ID (run it inside a chat), or sign in with patch auth login to use the server',
-      );
-    }
-    qs += `&callerChatId=${encodeURIComponent(caller)}`;
-  }
-  const { chats } = await t.get<{ chats: { chatId: string; name?: string }[] }>(`${path}${qs}`);
+  if (t.kind === 'uds') requireCallerChat('finding a chat');
+  const { chats } = await listAccountChats(t, 'include');
   const upper = id.toUpperCase();
   const byId = ULID_PREFIX.test(upper) ? chats.filter((c) => c.chatId.startsWith(upper)) : [];
   if (byId.length === 1) return byId[0]!.chatId;

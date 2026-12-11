@@ -24,6 +24,12 @@ import {
   PROVIDERS,
   type ProviderBackendId,
 } from '@patch/wire';
+import {
+  accountsList,
+  accountsOrder,
+  accountsStrategy,
+  type RouteInput,
+} from '@patch/wire/control';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 import { resolveHost } from './hosts.js';
@@ -344,21 +350,31 @@ const viewOf = (state: SharedState): AccountsView => ({
  * server on its existing link, so no separate login is needed. Anywhere else it
  * is REST with the paired credential. One path is chosen up front, never both.
  */
+/** The host validates what it is sent and answers a backend or strategy it does not know with a 400. */
+type HostBackendId = RouteInput<typeof accountsOrder>['params']['backendId'];
+type HostStrategy = RouteInput<typeof accountsStrategy>['body']['strategy'];
+
 const accountsApi = (opts: CommonOpts) => {
   const t = getTransport(opts);
   const uds = t.kind === 'uds';
   return {
     list: async (): Promise<AccountsView> =>
       uds
-        ? t.get<AccountsView>('/accounts')
+        ? ((await t.call(accountsList, {})) as AccountsView)
         : viewOf(await t.get<SharedState>('/api/settings/shared')),
     order: async (id: ProviderBackendId, accountIds: string[]): Promise<AccountsView> =>
       uds
-        ? t.put<AccountsView>(`/accounts/${id}/order`, { accountIds })
+        ? ((await t.call(accountsOrder, {
+            params: { backendId: id as HostBackendId },
+            body: { accountIds },
+          })) as AccountsView)
         : viewOf(await t.put<SharedState>(`/api/accounts/${id}/order`, { accountIds })),
     strategy: async (id: ProviderBackendId, strategy: string): Promise<AccountsView> =>
       uds
-        ? t.put<AccountsView>(`/accounts/${id}/strategy`, { strategy })
+        ? ((await t.call(accountsStrategy, {
+            params: { backendId: id as HostBackendId },
+            body: { strategy: strategy as HostStrategy },
+          })) as AccountsView)
         : viewOf(await t.put<SharedState>(`/api/accounts/${id}/strategy`, { strategy })),
   };
 };

@@ -1,24 +1,23 @@
 // `patch chats *` — primitives over the host's chats resource.
 //
-// Routes:
-//   list      → GET /internal/chats (uds, account-wide)  | GET /api/chats (rest)
-//   peek/history <id> → GET /internal/peek|history/:id (uds only; any host)
-//   get <id>  → GET /chats/:id (uds) | GET /api/chats/:id (rest)
-//   spawn     → POST /internal/spawn (uds) | POST /api/chats (rest)
-//   send-to   → POST /internal/send-to (uds) | POST /api/chats/:id/send-to (rest)
-//   stop      → POST /chats/:id/stop (uds) | POST /api/chats/:id/stop (rest)
-//   resume-now → POST /chats/:id/resume-now (uds) | POST /api/chats/:id/resume-now (rest)
-//   set-model → POST /chats/:id/model (uds) | POST /api/chats/:id/model (rest)
-//   archive   → POST /chats/:id/archive (uds) | POST /api/chats/:id/archive (rest)
-//   hide      → POST /api/chats/:id/hide, always through the server (the chat may be on another host)
-//   pin       → POST /api/chats/:id/pin (rest)
-//   rename    → POST /api/chats/:id/rename (rest)
-//   move      → POST /api/chats/:id/move (rest — drafts a linked chat on the target host)
+// Over the host socket these are control routes from @patch/wire/control; over REST, the
+// server's /api/chats. hide, rename, pin and move are server operations and always use REST.
 //
 // All commands accept `--json`. Without `--json`, output is a small table.
 
 import { resolve as resolvePath } from 'node:path';
-import type { ChatStatusInfo } from '@patch/wire';
+import {
+  chatArchive,
+  chatContinueTurn,
+  chatDisable,
+  chatModel,
+  chatResumeNow,
+  chatStop,
+  history,
+  peek,
+  sendTo,
+  spawn,
+} from '@patch/wire/control';
 import { statusText } from './status-text.js';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
@@ -26,35 +25,13 @@ import {
   emitJson,
   emitText,
   getTransport,
+  listAccountChats,
   parseBoolFlag,
-  pickPath,
+  requireCallerChat,
   run,
-  setArchivedParam,
 } from './_common.js';
 import { resolveHost } from './hosts.js';
 import { resolveChatId } from './chatId.js';
-
-interface ChatSummary {
-  chatId: string;
-  hostId?: string;
-  name?: string;
-  folder?: string;
-  status?: string;
-  /** The chat's status as the server decided it (spec/12 § Chat status). */
-  chatStatus?: ChatStatusInfo;
-  pinned?: boolean;
-  lastUpdated?: number;
-}
-
-function requireCallerChat(cmd: string): string {
-  const id = process.env['PATCH_CHAT_ID'];
-  if (!id) {
-    throw new Error(
-      `${cmd} over the host socket needs PATCH_CHAT_ID (run it inside a chat), or sign in with patch auth login to use the server`,
-    );
-  }
-  return id;
-}
 
 export function registerChatsCommands(program: Command): void {
   const chats = program.command('chats').description('Chat resource ops');
@@ -67,18 +44,7 @@ export function registerChatsCommands(program: Command): void {
     .action(async (opts: CommonOpts & { archived?: string }) => {
       await run(opts, async () => {
         const t = getTransport(opts);
-        // Over the host socket the account-wide listing (every host) is
-        // /internal/chats, which needs the calling chat; bare /chats is this
-        // host only. REST (/api/chats) is account-wide already.
-        const params = new URLSearchParams();
-        if (opts.archived !== undefined) setArchivedParam(params, t, opts.archived);
-        // The host answers the account-wide list from the server with or
-        // without a calling chat, so a plain terminal can list chats too.
-        const caller = process.env['PATCH_CHAT_ID'];
-        if (t.kind === 'uds' && caller) params.set('callerChatId', caller);
-        const path = pickPath(t, '/internal/chats', '/api/chats');
-        const qs = params.size > 0 ? `?${params.toString()}` : '';
-        const res = await t.get<{ chats: ChatSummary[] }>(path + qs);
+        const res = await listAccountChats(t, opts.archived);
         if (opts.json) {
           emitJson(res);
           return;
@@ -107,11 +73,11 @@ export function registerChatsCommands(program: Command): void {
         const t = getTransport(opts);
         if (t.kind !== 'uds')
           throw new Error('chats peek needs the host socket (run it on a machine with a host)');
-        const params = new URLSearchParams({ callerChatId: requireCallerChat('chats peek') });
-        if (opts.limit !== undefined) params.set('limit', opts.limit);
-        const res = await t.get<unknown>(
-          `/internal/peek/${encodeURIComponent(await resolveChatId(t, rawId))}?${params.toString()}`,
-        );
+        const callerChatId = requireCallerChat('chats peek');
+        const res = await t.call(peek, {
+          params: { id: await resolveChatId(t, rawId) },
+          query: { callerChatId, ...(opts.limit !== undefined ? { limit: opts.limit } : {}) },
+        });
         emitJson(res);
       });
     });
@@ -129,12 +95,15 @@ export function registerChatsCommands(program: Command): void {
         const t = getTransport(opts);
         if (t.kind !== 'uds')
           throw new Error('chats history needs the host socket (run it on a machine with a host)');
-        const params = new URLSearchParams({ callerChatId: requireCallerChat('chats history') });
-        if (opts.fromSeq !== undefined) params.set('fromSeq', opts.fromSeq);
-        if (opts.limit !== undefined) params.set('limit', opts.limit);
-        const res = await t.get<unknown>(
-          `/internal/history/${encodeURIComponent(await resolveChatId(t, rawId))}?${params.toString()}`,
-        );
+        const callerChatId = requireCallerChat('chats history');
+        const res = await t.call(history, {
+          params: { id: await resolveChatId(t, rawId) },
+          query: {
+            callerChatId,
+            ...(opts.fromSeq !== undefined ? { fromSeq: Number(opts.fromSeq) } : {}),
+            ...(opts.limit !== undefined ? { limit: Number(opts.limit) } : {}),
+          },
+        });
         emitJson(res);
       });
     });
@@ -151,11 +120,8 @@ export function registerChatsCommands(program: Command): void {
         // it the chat is read from the account-wide listing.
         let res: unknown;
         if (t.kind === 'uds') {
-          const params = new URLSearchParams({
-            scope: 'all',
-            callerChatId: requireCallerChat('chats get'),
-          });
-          const { chats } = await t.get<{ chats: ChatSummary[] }>(`/internal/chats?${params}`);
+          requireCallerChat('chats get');
+          const { chats } = await listAccountChats(t, 'include');
           res = chats.find((c) => c.chatId === id);
           if (!res) throw new Error(`no chat ${id} on this account`);
         } else {
@@ -216,17 +182,25 @@ export function registerChatsCommands(program: Command): void {
             dangerouslySkipPermissions?: boolean;
           };
           const t = getTransport(opts);
-          const body: Record<string, unknown> = { folder };
-          if (opts.prompt !== undefined) body['prompt'] = opts.prompt;
-          if (opts.name !== undefined) body['name'] = opts.name;
           // Flag pass-through (spec/13): translate into the host spawn RPC's
           // SDK query() options.
-          if (merged.model !== undefined) body['model'] = merged.model;
-          if (merged.dangerouslySkipPermissions) body['permissionMode'] = 'bypassPermissions';
+          const common = {
+            folder,
+            ...(opts.prompt !== undefined ? { prompt: opts.prompt } : {}),
+            ...(opts.name !== undefined ? { name: opts.name } : {}),
+            ...(merged.model !== undefined ? { model: merged.model } : {}),
+            ...(merged.dangerouslySkipPermissions
+              ? { permissionMode: 'bypassPermissions' as const }
+              : {}),
+          };
           if (t.kind === 'uds') {
-            if (opts.account !== undefined) body['account'] = opts.account;
-            if (opts.hidden) body['hidden'] = true;
-            const res = await t.post<{ chatId: string }>('/internal/spawn', body);
+            const res = await t.call(spawn, {
+              body: {
+                ...common,
+                ...(opts.account !== undefined ? { account: opts.account } : {}),
+                ...(opts.hidden ? { hidden: true } : {}),
+              },
+            });
             if (opts.json) emitJson(res);
             else emitText(`spawned ${res.chatId}`);
           } else {
@@ -234,7 +208,10 @@ export function registerChatsCommands(program: Command): void {
               throw new Error(
                 'chats spawn --hidden needs the host socket; over REST, spawn then run `chats hide <id>`',
               );
-            if (opts.account !== undefined) body['preferredAccountId'] = opts.account;
+            const body = {
+              ...common,
+              ...(opts.account !== undefined ? { preferredAccountId: opts.account } : {}),
+            };
             const res = await t.post<{ chatId: string; status: string }>('/api/chats', body);
             if (opts.json) emitJson(res);
             else emitText(`spawned ${res.chatId} (${res.status})`);
@@ -259,22 +236,24 @@ export function registerChatsCommands(program: Command): void {
           const message = positional ?? opts.message;
           if (!message) throw new Error('chats send-to: <message> or --message is required');
           const t = getTransport(opts);
-          const caller = t.kind === 'uds' ? requireCallerChat('chats send-to') : undefined;
-          const id = await resolveChatId(t, rawId);
           if (t.kind === 'uds') {
+            const callerChatId = requireCallerChat('chats send-to');
+            const id = await resolveChatId(t, rawId);
             // callerChatId lets the host relay to the owning host when the
             // chat is not here (patch_send_to does the same).
-            const res = await t.post<{ ok: true; queued: boolean }>('/internal/send-to', {
-              chatId: id,
-              message,
-              callerChatId: caller,
-              ...(opts.confirmArchived ? { confirmArchived: true } : {}),
+            const res = await t.call(sendTo, {
+              body: {
+                chatId: id,
+                message,
+                callerChatId,
+                ...(opts.confirmArchived ? { confirmArchived: true } : {}),
+              },
             });
             if (opts.json) emitJson(res);
             else emitText('queued');
           } else {
             const res = await t.post<{ ok: true; queued: boolean; localId: string }>(
-              `/api/chats/${id}/send-to`,
+              `/api/chats/${await resolveChatId(t, rawId)}/send-to`,
               { message },
             );
             if (opts.json) emitJson(res);
@@ -292,15 +271,12 @@ export function registerChatsCommands(program: Command): void {
       await run(opts, async () => {
         const t = getTransport(opts);
         const id = await resolveChatId(t, rawId);
-        if (t.kind === 'uds') {
-          const res = await t.post<{ ok: true }>(`/chats/${id}/stop`);
-          if (opts.json) emitJson(res);
-          else emitText('stopped');
-        } else {
-          const res = await t.post<{ ok: true }>(`/api/chats/${id}/stop`);
-          if (opts.json) emitJson(res);
-          else emitText('stopped');
-        }
+        const res =
+          t.kind === 'uds'
+            ? await t.call(chatStop, { params: { id } })
+            : await t.post<{ ok: true }>(`/api/chats/${id}/stop`);
+        if (opts.json) emitJson(res);
+        else emitText('stopped');
       });
     });
 
@@ -312,8 +288,10 @@ export function registerChatsCommands(program: Command): void {
       await run(opts, async () => {
         const t = getTransport(opts);
         const id = await resolveChatId(t, rawId);
-        const path = pickPath(t, `/chats/${id}/resume-now`, `/api/chats/${id}/resume-now`);
-        const res = await t.post<{ ok: true; resumed?: boolean }>(path);
+        const res =
+          t.kind === 'uds'
+            ? await t.call(chatResumeNow, { params: { id } })
+            : await t.post<{ ok: true; resumed?: boolean }>(`/api/chats/${id}/resume-now`);
         if (opts.json) emitJson(res);
         else emitText(res.resumed === false ? 'nothing parked' : 'resumed');
       });
@@ -327,8 +305,10 @@ export function registerChatsCommands(program: Command): void {
       await run(opts, async () => {
         const t = getTransport(opts);
         const id = await resolveChatId(t, rawId);
-        const path = pickPath(t, `/chats/${id}/continue-turn`, `/api/chats/${id}/continue-turn`);
-        const res = await t.post<{ ok: true; continued: boolean }>(path);
+        const res =
+          t.kind === 'uds'
+            ? await t.call(chatContinueTurn, { params: { id } })
+            : await t.post<{ ok: true; continued: boolean }>(`/api/chats/${id}/continue-turn`);
         if (opts.json) emitJson(res);
         else emitText(res.continued ? 'continued' : 'not failed');
       });
@@ -346,8 +326,10 @@ export function registerChatsCommands(program: Command): void {
         const archived = parseBoolFlag('archived', opts.archived);
         // One backend (spec/17): archive is a host resource op. Local CLI
         // hits the host UDS route; remote goes through the server REST API.
-        const path = pickPath(t, `/chats/${id}/archive`, `/api/chats/${id}/archive`);
-        const res = await t.post<{ ok: true }>(path, { archived });
+        const res =
+          t.kind === 'uds'
+            ? await t.call(chatArchive, { params: { id }, body: { archived } })
+            : await t.post<{ ok: true }>(`/api/chats/${id}/archive`, { archived });
         if (opts.json) emitJson(res);
         else emitText(archived ? 'archived' : 'unarchived');
       });
@@ -378,8 +360,10 @@ export function registerChatsCommands(program: Command): void {
       await run(opts, async () => {
         const t = getTransport(opts);
         const id = await resolveChatId(t, rawId);
-        const path = pickPath(t, `/chats/${id}/model`, `/api/chats/${id}/model`);
-        const res = await t.post<{ ok: true }>(path, { model });
+        const res =
+          t.kind === 'uds'
+            ? await t.call(chatModel, { params: { id }, body: { model } })
+            : await t.post<{ ok: true }>(`/api/chats/${id}/model`, { model });
         if (opts.json) emitJson(res);
         else emitText(`model set to ${model}`);
       });
@@ -397,8 +381,10 @@ export function registerChatsCommands(program: Command): void {
         const t = getTransport(opts);
         const id = await resolveChatId(t, rawId);
         const disabled = parseBoolFlag('disabled', opts.disabled);
-        const path = pickPath(t, `/chats/${id}/disable`, `/api/chats/${id}/disable`);
-        const res = await t.post<{ ok: true }>(path, { disabled });
+        const res =
+          t.kind === 'uds'
+            ? await t.call(chatDisable, { params: { id }, body: { disabled } })
+            : await t.post<{ ok: true }>(`/api/chats/${id}/disable`, { disabled });
         if (opts.json) emitJson(res);
         else emitText(disabled ? 'disabled' : 'enabled');
       });

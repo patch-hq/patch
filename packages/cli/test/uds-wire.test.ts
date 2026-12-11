@@ -135,7 +135,10 @@ async function record(args: string[], dir: string, socket: string): Promise<Seen
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
-      const text = Buffer.concat(chunks).toString('utf8');
+      // `jobs create --script` names the job after the clock.
+      const text = Buffer.concat(chunks)
+        .toString('utf8')
+        .replace(/job-\d{13}/g, 'job-NOW');
       seen.push({
         method: req.method ?? '',
         path: req.url ?? '',

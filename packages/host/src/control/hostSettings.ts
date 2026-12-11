@@ -6,7 +6,7 @@ import {
   componentInstall,
   componentRemove,
   folderAccess,
-  folders,
+  foldersList,
   foldersAdd,
   foldersRemove,
   hostDescribe,
@@ -70,7 +70,7 @@ export function registerHostSettings(
 ): void {
   kit.cliRoute(app, folderAccess, () => probeFolderAccess());
   kit.cliRoute(app, hostDescribe, () => host.describe());
-  kit.cliRoute(app, folders, () => host.folders.snapshot());
+  kit.cliRoute(app, foldersList, () => host.folders.snapshot());
 
   kit.cliRoute(app, foldersAdd, ({ body: { path } }) => {
     // A root that is not a directory on THIS host would publish a picker entry whose every spawn fails.

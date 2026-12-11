@@ -32,7 +32,7 @@ export const folderAccess = route({
 
 export const hostDescribe = route({ method: 'GET', path: '/host', result: HostInfoEvent });
 
-export const folders = route({ method: 'GET', path: '/folders', result: FolderSnapshot });
+export const foldersList = route({ method: 'GET', path: '/folders', result: FolderSnapshot });
 
 export const foldersAdd = route({
   method: 'POST',

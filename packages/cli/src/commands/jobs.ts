@@ -1,21 +1,25 @@
 // `patch jobs *` — primitives over the host's jobs resource.
 //
-// Routes:
-//   list       → GET /internal/jobs (uds) | GET /api/jobs (rest)
-//   get <id>   → REST only: GET /api/jobs/:id
-//   create     → POST /internal/jobs | POST /api/jobs
-//   update     → PATCH /internal/jobs/:id | PATCH /api/jobs/:id
-//   delete     → DELETE /internal/jobs/:id | DELETE /api/jobs/:id
-//   enable     → POST .../enable
-//   disable    → POST .../disable
-//   runs       → GET .../runs
-//   hooks      → GET .../webhooks
-
 import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
 import { assertValidCron, assertValidTimeZone } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, parseLimit, pickPath, run } from './_common.js';
+import {
+  hostDescribe,
+  jobCreate,
+  jobDelete,
+  jobDisable,
+  jobEnable,
+  jobPatch,
+  jobRuns,
+  type RouteInput,
+} from '@patch/wire/control';
+import { emitJson, emitText, getTransport, parseLimit, run } from './_common.js';
+import { jobWebhookRows, listJobs } from './jobsApi.js';
+
+/** A job file is sent as it is: the host (or server) validates it and a bad one is that service's 400. */
+type JobBody = RouteInput<typeof jobCreate>['body'];
+type JobPatch = RouteInput<typeof jobPatch>['body'];
 
 function readJsonFile(path: string): unknown {
   const raw = readFileSync(path, 'utf8');
@@ -78,9 +82,7 @@ export function registerJobsCommands(program: Command): void {
     .action(async (opts: CommonOpts) => {
       await run(opts, async () => {
         const t = getTransport(opts);
-        const res = await t.get<{
-          jobs: Array<{ id: string; name?: string; enabled?: boolean; trigger?: { type: string } }>;
-        }>(pickPath(t, '/internal/jobs', '/api/jobs'));
+        const res = await listJobs(t);
         if (opts.json) {
           emitJson(res);
           return;
@@ -107,8 +109,7 @@ export function registerJobsCommands(program: Command): void {
         const t = getTransport(opts);
         if (t.kind === 'uds') {
           // No GET-by-id over UDS today — list and filter (still a primitive).
-          const res = await t.get<{ jobs: Array<{ id: string }> }>('/internal/jobs');
-          const job = res.jobs.find((j) => j.id === id);
+          const job = (await listJobs(t)).jobs.find((j) => j.id === id);
           if (!job) throw new Error(`job not found: ${id}`);
           if (opts.json) emitJson(job);
           else emitText(JSON.stringify(job, null, 2));
@@ -217,7 +218,7 @@ export function registerJobsCommands(program: Command): void {
                   '--script cannot tell which machine this is without the local host; pass --daemon-id <hostId>',
                 );
               }
-              const me = await t.get<{ hostId?: string }>('/host');
+              const me = await t.call(hostDescribe, {});
               if (!me.hostId)
                 throw new Error('local host reported no hostId; pass --daemon-id <hostId>');
               opts.daemonId = me.hostId;
@@ -345,7 +346,10 @@ export function registerJobsCommands(program: Command): void {
             );
           }
           const t = getTransport(opts);
-          const res = await t.post<unknown>(pickPath(t, '/internal/jobs', '/api/jobs'), body);
+          const res =
+            t.kind === 'uds'
+              ? await t.call(jobCreate, { body: body as JobBody })
+              : await t.post<unknown>('/api/jobs', body);
           if (opts.json) emitJson(res);
           else emitText(JSON.stringify(res, null, 2));
         });
@@ -361,10 +365,10 @@ export function registerJobsCommands(program: Command): void {
       await run(opts, async () => {
         const body = readJsonFile(file);
         const t = getTransport(opts);
-        const res = await t.patch<unknown>(
-          pickPath(t, `/internal/jobs/${id}`, `/api/jobs/${id}`),
-          body,
-        );
+        const res =
+          t.kind === 'uds'
+            ? await t.call(jobPatch, { params: { id }, body: body as JobPatch })
+            : await t.patch<unknown>(`/api/jobs/${id}`, body);
         if (opts.json) emitJson(res);
         else emitText(JSON.stringify(res, null, 2));
       });
@@ -377,9 +381,10 @@ export function registerJobsCommands(program: Command): void {
     .action(async (id: string, opts: CommonOpts) => {
       await run(opts, async () => {
         const t = getTransport(opts);
-        const res = await t.delete<{ ok: true }>(
-          pickPath(t, `/internal/jobs/${id}`, `/api/jobs/${id}`),
-        );
+        const res =
+          t.kind === 'uds'
+            ? await t.call(jobDelete, { params: { id } })
+            : await t.delete<{ ok: true }>(`/api/jobs/${id}`);
         if (opts.json) emitJson(res);
         else emitText('deleted');
       });
@@ -392,9 +397,10 @@ export function registerJobsCommands(program: Command): void {
     .action(async (id: string, opts: CommonOpts) => {
       await run(opts, async () => {
         const t = getTransport(opts);
-        const res = await t.post<unknown>(
-          pickPath(t, `/internal/jobs/${id}/enable`, `/api/jobs/${id}/enable`),
-        );
+        const res =
+          t.kind === 'uds'
+            ? await t.call(jobEnable, { params: { id } })
+            : await t.post<unknown>(`/api/jobs/${id}/enable`);
         if (opts.json) emitJson(res);
         else emitText('enabled');
       });
@@ -407,9 +413,10 @@ export function registerJobsCommands(program: Command): void {
     .action(async (id: string, opts: CommonOpts) => {
       await run(opts, async () => {
         const t = getTransport(opts);
-        const res = await t.post<unknown>(
-          pickPath(t, `/internal/jobs/${id}/disable`, `/api/jobs/${id}/disable`),
-        );
+        const res =
+          t.kind === 'uds'
+            ? await t.call(jobDisable, { params: { id } })
+            : await t.post<unknown>(`/api/jobs/${id}/disable`);
         if (opts.json) emitJson(res);
         else emitText('disabled');
       });
@@ -424,9 +431,10 @@ export function registerJobsCommands(program: Command): void {
       await run(opts, async () => {
         const limit = parseLimit(opts.limit);
         const t = getTransport(opts);
-        const path =
-          pickPath(t, `/internal/jobs/${id}/runs`, `/api/jobs/${id}/runs`) + `?limit=${limit}`;
-        const res = await t.get<{ runs: unknown[] }>(path);
+        const res =
+          t.kind === 'uds'
+            ? await t.call(jobRuns, { params: { id }, query: { limit } })
+            : await t.get<{ runs: unknown[] }>(`/api/jobs/${id}/runs?limit=${limit}`);
         if (opts.json) emitJson(res);
         else for (const r of res.runs) emitText(JSON.stringify(r));
       });
@@ -441,10 +449,7 @@ export function registerJobsCommands(program: Command): void {
       await run(opts, async () => {
         const limit = parseLimit(opts.limit);
         const t = getTransport(opts);
-        const path =
-          pickPath(t, `/internal/jobs/${id}/webhooks`, `/api/jobs/${id}/webhooks`) +
-          `?limit=${limit}`;
-        const res = await t.get<{ webhooks: unknown[] }>(path);
+        const res = await jobWebhookRows(t, id, limit);
         if (opts.json) emitJson(res);
         else for (const r of res.webhooks) emitText(JSON.stringify(r));
       });

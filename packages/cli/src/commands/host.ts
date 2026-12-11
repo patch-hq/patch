@@ -7,7 +7,8 @@
 import { Command } from 'commander';
 import { spawnSync } from 'node:child_process';
 import type { CommonOpts } from './_common.js';
-import { accountChatsPath, emitJson, emitText, getTransport, run } from './_common.js';
+import { hostClean, hostHealthz } from '@patch/wire/control';
+import { emitJson, emitText, getTransport, listAccountChats, run } from './_common.js';
 
 export function registerHostCommands(program: Command): void {
   const host = program.command('host').description('Host management');
@@ -19,9 +20,10 @@ export function registerHostCommands(program: Command): void {
     .action(async (opts: CommonOpts) => {
       await run(opts, async () => {
         const t = getTransport(opts);
-        // GET /healthz over UDS, /api/daemon/healthz over REST.
-        const path = t.kind === 'uds' ? '/healthz' : '/api/daemon/healthz';
-        const res = await t.get<unknown>(path);
+        const res =
+          t.kind === 'uds'
+            ? await t.call(hostHealthz, {})
+            : await t.get<unknown>('/api/daemon/healthz');
         if (opts.json) emitJson({ transport: t.kind, healthz: res });
         else emitText(`transport=${t.kind} ${JSON.stringify(res)}`);
       });
@@ -96,7 +98,7 @@ export function registerHostCommands(program: Command): void {
               '(PATCH_DAEMON_SOCKET + PATCH_DAEMON_LOCAL_KEY); not available in remote/REST mode',
           );
         }
-        const res = await t.post<{ removed: string[] }>('/clean');
+        const res = await t.call(hostClean, {});
         if (opts.json) emitJson(res);
         else if (res.removed.length === 0) emitText('(nothing to clean)');
         else emitText(`removed ${res.removed.length}: ${res.removed.join(', ')}`);
@@ -110,7 +112,7 @@ export function registerHostCommands(program: Command): void {
     .action(async (opts: CommonOpts) => {
       await run(opts, async () => {
         const t = getTransport(opts);
-        const res = await t.get<{ chats: unknown[] }>(accountChatsPath(t, 'include'));
+        const res = await listAccountChats(t, 'include');
         if (opts.json) emitJson(res);
         else emitText(JSON.stringify(res, null, 2));
       });

@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveChatId } from '../src/commands/chatId.js';
+import { buildPath } from '@patch/wire/control';
 import type { Transport } from '../src/transport/index.js';
 
 const A = '01M3N32N9T7V75JCV7XHY9NRHM';
@@ -18,12 +19,17 @@ function fake(
   names: Record<string, string> = {},
 ): Transport & { gets: string[] } {
   const gets: string[] = [];
+  const answer = () => ({ chats: chats.map((chatId) => ({ chatId, name: names[chatId] })) });
   const t = {
     kind,
     gets,
     async get<T>(path: string): Promise<T> {
       gets.push(path);
-      return { chats: chats.map((chatId) => ({ chatId, name: names[chatId] })) } as T;
+      return answer() as T;
+    },
+    async call(entry: Parameters<typeof buildPath>[0], input: Parameters<typeof buildPath>[1]) {
+      gets.push(buildPath(entry, input));
+      return answer();
     },
     post: async () => {
       throw new Error('unused');

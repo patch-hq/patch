@@ -6,7 +6,8 @@ import { loadConfig } from '../config.js';
 import { bearerToken, cliDevice } from '../auth.js';
 import { PatchWsClient } from '../transport/ws.js';
 import { buildTransport } from '../transport/index.js';
-import { accountChatsPath } from '../commands/_common.js';
+import { chatsFolders, spawn } from '@patch/wire/control';
+import { listAccountChats } from '../commands/_common.js';
 import { App } from './App.js';
 import type { ChatBrowserChat } from './ChatBrowser.js';
 
@@ -40,24 +41,23 @@ async function spawnViaTransport(
   overrides?: SpawnOverrides,
 ): Promise<string> {
   const t = buildTransport(loadConfig());
-  const body: Record<string, unknown> = { folder };
-  if (prompt !== undefined) body['prompt'] = prompt;
   // Flag pass-through (spec/13): translate `--model` / `--dangerously-skip-permissions`
   // into the host spawn RPC's SDK `query()` options.
-  if (overrides?.model !== undefined) body['model'] = overrides.model;
-  if (overrides?.permissionMode !== undefined) body['permissionMode'] = overrides.permissionMode;
-  if (t.kind === 'uds') {
-    const res = await t.post<{ chatId: string }>('/internal/spawn', body);
-    return res.chatId;
-  }
-  const res = await t.post<{ chatId: string }>('/api/chats', body);
-  return res.chatId;
+  const body = {
+    folder,
+    ...(prompt !== undefined ? { prompt } : {}),
+    ...(overrides?.model !== undefined ? { model: overrides.model } : {}),
+    ...(overrides?.permissionMode !== undefined
+      ? { permissionMode: overrides.permissionMode }
+      : {}),
+  };
+  if (t.kind === 'uds') return (await t.call(spawn, { body })).chatId;
+  return (await t.post<{ chatId: string }>('/api/chats', body)).chatId;
 }
 
 async function listChats(): Promise<ChatBrowserChat[]> {
   const t = buildTransport(loadConfig());
-  const res = await t.get<{ chats: ChatBrowserChat[] }>(accountChatsPath(t));
-  return res.chats;
+  return (await listAccountChats(t)).chats;
 }
 
 /**
@@ -68,8 +68,7 @@ async function listChats(): Promise<ChatBrowserChat[]> {
 async function fetchRecentFolders(): Promise<string[]> {
   const t = buildTransport(loadConfig());
   if (t.kind !== 'uds') return [];
-  const res = await t.get<{ recents: string[]; completions: string[] }>('/chats/folders');
-  return res.recents;
+  return (await t.call(chatsFolders, { query: {} })).recents;
 }
 
 export async function launchTui(opts: LaunchOptions): Promise<void> {

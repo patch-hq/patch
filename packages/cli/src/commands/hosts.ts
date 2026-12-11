@@ -19,6 +19,18 @@
 import { Command } from 'commander';
 import { pickHost } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
+import {
+  backends,
+  componentInstall,
+  componentRemove,
+  foldersList,
+  foldersAdd,
+  foldersRemove,
+  hostDescribe,
+  hostUpdate,
+  models,
+} from '@patch/wire/control';
+import type { Transport } from '../transport/index.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 
 interface HostsOpts extends CommonOpts {
@@ -44,21 +56,24 @@ export async function resolveHost(opts: HostsOpts): Promise<string> {
 }
 
 /**
- * Where a host-owned control should go. With no `--host` it is this host,
- * over its local socket. With `--host` it is another host, so it must route
- * through the server.
+ * A host-owned control. With no `--host` it is this host, over its local socket
+ * (`onSocket`). With `--host` it is another host, so it goes through the server,
+ * which `server` describes: a path, and a body when the call is a POST.
  */
-async function hostRoute(
+async function onHost(
   opts: HostsOpts,
-  udsPath: string,
-  restPath: (hostId: string) => string,
-): Promise<{ t: ReturnType<typeof getTransport>; path: string; hostId: string | undefined }> {
-  if (opts.host === undefined) {
-    const t = getTransport(opts);
-    return { t, path: t.kind === 'uds' ? udsPath : restPath(''), hostId: undefined };
-  }
-  const hostId = await resolveHost(opts);
-  return { t: getTransport({ ...opts, remote: true }), path: restPath(hostId), hostId };
+  onSocket: (t: Transport) => Promise<unknown>,
+  server: (hostId: string) => { path: string; body?: object },
+): Promise<{ t: Transport; hostId: string | undefined; res: unknown }> {
+  const hostId = opts.host === undefined ? undefined : await resolveHost(opts);
+  const t = getTransport(hostId === undefined ? opts : { ...opts, remote: true });
+  if (t.kind === 'uds') return { t, hostId, res: await onSocket(t) };
+  const { path, body } = server(hostId ?? '');
+  const res =
+    body === undefined
+      ? await t.get<unknown>(path)
+      : await t.post<unknown>(path, withHost(body, hostId));
+  return { t, hostId, res };
 }
 
 /** A remote call names its machine in the body; a local one needs no id. */
@@ -100,8 +115,11 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path, hostId } = await hostRoute(opts, '/host', () => '/api/hosts');
-        const res = await t.get<unknown>(path);
+        const { t, hostId, res } = await onHost(
+          opts,
+          (t) => t.call(hostDescribe, {}),
+          () => ({ path: '/api/hosts' }),
+        );
         if (hostId === undefined || t.kind === 'uds') {
           emitJson(res);
           return;
@@ -122,8 +140,12 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path } = await hostRoute(opts, '/folders', () => '/api/folders');
-        emitJson(await t.get<unknown>(path));
+        const { res } = await onHost(
+          opts,
+          (t) => t.call(foldersList, {}),
+          () => ({ path: '/api/folders' }),
+        );
+        emitJson(res);
       });
     });
 
@@ -134,8 +156,12 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (folderPath: string, opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path, hostId } = await hostRoute(opts, '/folders/add', () => '/api/folders/add');
-        emitJson(await t.post<unknown>(path, withHost({ path: folderPath }, hostId)));
+        const { res } = await onHost(
+          opts,
+          (t) => t.call(foldersAdd, { body: { path: folderPath } }),
+          () => ({ path: '/api/folders/add', body: { path: folderPath } }),
+        );
+        emitJson(res);
       });
     });
 
@@ -146,12 +172,12 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (folderPath: string, opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path, hostId } = await hostRoute(
+        const { res } = await onHost(
           opts,
-          '/folders/remove',
-          () => '/api/folders/remove',
+          (t) => t.call(foldersRemove, { body: { path: folderPath } }),
+          () => ({ path: '/api/folders/remove', body: { path: folderPath } }),
         );
-        emitJson(await t.post<unknown>(path, withHost({ path: folderPath }, hostId)));
+        emitJson(res);
       });
     });
 
@@ -162,12 +188,12 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path } = await hostRoute(
+        const { res } = await onHost(
           opts,
-          '/backends',
-          (id) => `/api/hosts/backends?hostId=${encodeURIComponent(id)}`,
+          (t) => t.call(backends, {}),
+          (id) => ({ path: `/api/hosts/backends?hostId=${encodeURIComponent(id)}` }),
         );
-        emitJson(await t.get<unknown>(path));
+        emitJson(res);
       });
     });
 
@@ -178,12 +204,12 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path } = await hostRoute(
+        const { res } = await onHost(
           opts,
-          '/models',
-          (id) => `/api/models?hostId=${encodeURIComponent(id)}`,
+          (t) => t.call(models, {}),
+          (id) => ({ path: `/api/models?hostId=${encodeURIComponent(id)}` }),
         );
-        emitJson(await t.get<unknown>(path));
+        emitJson(res);
       });
     });
 
@@ -194,12 +220,12 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (component: string, opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path, hostId } = await hostRoute(
+        const { res } = await onHost(
           opts,
-          '/components/install',
-          () => '/api/hosts/components/install',
+          (t) => t.call(componentInstall, { body: { componentId: component } }),
+          () => ({ path: '/api/hosts/components/install', body: { componentId: component } }),
         );
-        emitJson(await t.post<unknown>(path, withHost({ componentId: component }, hostId)));
+        emitJson(res);
       });
     });
 
@@ -210,12 +236,12 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (component: string, opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path, hostId } = await hostRoute(
+        const { res } = await onHost(
           opts,
-          '/components/remove',
-          () => '/api/hosts/components/remove',
+          (t) => t.call(componentRemove, { body: { componentId: component } }),
+          () => ({ path: '/api/hosts/components/remove', body: { componentId: component } }),
         );
-        emitJson(await t.post<unknown>(path, withHost({ componentId: component }, hostId)));
+        emitJson(res);
       });
     });
 
@@ -226,8 +252,12 @@ export function registerHostsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (opts: HostsOpts) => {
       await run(opts, async () => {
-        const { t, path, hostId } = await hostRoute(opts, '/update', () => '/api/hosts/update');
-        emitJson(await t.post<unknown>(path, withHost({}, hostId)));
+        const { res } = await onHost(
+          opts,
+          (t) => t.call(hostUpdate, { body: {} }),
+          () => ({ path: '/api/hosts/update', body: {} }),
+        );
+        emitJson(res);
       });
     });
 

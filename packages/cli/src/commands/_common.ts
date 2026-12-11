@@ -9,6 +9,8 @@
 //   5. On failure: print to stderr and exit non-zero. With --json the
 //      stdout is `{"error": "..."}`.
 
+import type { ChatStatusInfo } from '@patch/wire';
+import { listChats } from '@patch/wire/control';
 import type { Transport } from '../transport/index.js';
 import { buildTransport } from '../transport/index.js';
 import { loadConfig } from '../config.js';
@@ -142,39 +144,52 @@ export async function run(opts: CommonOpts, body: () => Promise<void>): Promise<
   }
 }
 
-/** Choose the right path depending on transport: UDS or REST. */
-export function pickPath(transport: Transport, udsPath: string, restPath: string): string {
-  return transport.kind === 'uds' ? udsPath : restPath;
+/** One of the account's chats as the server lists them (spec/12 § Chat status). */
+export interface ChatSummary {
+  chatId: string;
+  hostId?: string;
+  name?: string;
+  folder?: string;
+  status?: string;
+  chatStatus?: ChatStatusInfo;
+  pinned?: boolean;
+  lastUpdated?: number;
+}
+
+/** The calling chat's id, which the host socket requires of the calls that act for a chat. */
+export function requireCallerChat(cmd: string): string {
+  const id = process.env['PATCH_CHAT_ID'];
+  if (!id) {
+    throw new Error(
+      `${cmd} over the host socket needs PATCH_CHAT_ID (run it inside a chat), or sign in with patch auth login to use the server`,
+    );
+  }
+  return id;
 }
 
 /**
- * Where the account-wide chat list is read, with the server's status for each
- * chat (spec/12 § Chat status): `/internal/chats` over the host socket (the
- * host asks the server; nothing is answered from the host's own view) or
- * `/api/chats` over REST. Inside a chat, the calling chat is named.
+ * The account-wide chat list, with the server's status for each chat (spec/12 §
+ * Chat status): over the host socket the host asks the server, nothing is
+ * answered from the host's own view; over REST it is the server's own list.
+ * `archived` is `'only'` or `'include'`; any other value is rejected here, not
+ * passed on to a 400 that names neither.
  */
-export function accountChatsPath(transport: Transport, archived?: 'only' | 'include'): string {
-  const params = new URLSearchParams();
-  if (archived !== undefined) setArchivedParam(params, transport, archived);
-  const caller = process.env['PATCH_CHAT_ID'];
-  if (transport.kind === 'uds' && caller) params.set('callerChatId', caller);
-  const qs = params.size > 0 ? `?${params.toString()}` : '';
-  return `${transport.kind === 'uds' ? '/internal/chats' : '/api/chats'}${qs}`;
-}
-
-/**
- * The archived filter under each transport's own name for it: REST takes
- * `archived=only|include`; the host socket takes `scope=archived|all`. Any
- * other value is rejected here, not passed on to a 400 that names neither.
- */
-export function setArchivedParam(
-  params: URLSearchParams,
-  transport: Transport,
-  archived: string,
-): void {
-  if (archived !== 'only' && archived !== 'include') {
+export async function listAccountChats(
+  t: Transport,
+  archived?: string,
+): Promise<{ chats: ChatSummary[] }> {
+  if (archived !== undefined && archived !== 'only' && archived !== 'include') {
     throw new Error(`--archived must be 'only' or 'include' (got ${JSON.stringify(archived)})`);
   }
-  if (transport.kind === 'uds') params.set('scope', archived === 'only' ? 'archived' : 'all');
-  else params.set('archived', archived);
+  if (t.kind === 'uds') {
+    // The host answers with or without a calling chat, so a plain terminal can list chats too.
+    const callerChatId = process.env['PATCH_CHAT_ID'];
+    const scope = archived === undefined ? undefined : archived === 'only' ? 'archived' : 'all';
+    return (await t.call(listChats, {
+      query: { ...(scope ? { scope } : {}), ...(callerChatId ? { callerChatId } : {}) },
+    })) as { chats: ChatSummary[] };
+  }
+  return t.get<{ chats: ChatSummary[] }>(
+    archived === undefined ? '/api/chats' : `/api/chats?archived=${archived}`,
+  );
 }

@@ -155,7 +155,7 @@
   "__complete-folder /tmp/x y": [
     {
       "method": "GET",
-      "path": "/chats/folders?path=%2Ftmp%2Fx%20y"
+      "path": "/chats/folders?path=%2Ftmp%2Fx+y"
     }
   ],
   "threads list": [
@@ -170,7 +170,8 @@
       "path": "/internal/send-to",
       "body": {
         "chatId": "thread_manager",
-        "message": "hello"
+        "message": "hello",
+        "callerChatId": "01BX5ZZKBKACTAV9WEVGEMMVRY"
       }
     }
   ],
@@ -210,7 +211,7 @@
       "method": "POST",
       "path": "/internal/jobs",
       "body": {
-        "name": "job-1797012370223",
+        "name": "job-NOW",
         "enabled": true,
         "trigger": {
           "type": "cron",

@@ -3,21 +3,20 @@
 // Filters the chats list to those whose chatId matches `thread_*` per
 // spec/06. send-to is identical to `chats send-to`, but resolved by name.
 
-import type { ChatStatusInfo } from '@patch/wire';
+import { sendTo } from '@patch/wire/control';
 import { statusText } from './status-text.js';
 import { Command } from 'commander';
 import { finishedStatusLine, type ManagerFinishedStatus } from '@patch/wire';
 import type { CommonOpts } from './_common.js';
-import { accountChatsPath, emitJson, emitText, getTransport, run } from './_common.js';
+import {
+  emitJson,
+  emitText,
+  getTransport,
+  listAccountChats,
+  requireCallerChat,
+  run,
+} from './_common.js';
 import { count } from '@patch/wire';
-
-interface ChatSummary {
-  chatId: string;
-  name?: string;
-  /** The server's status for the chat (spec/12 § Chat status). */
-  chatStatus?: ChatStatusInfo;
-  hostId?: string;
-}
 
 const NAME_TO_ID: Record<string, string> = {
   manager: 'thread_manager',
@@ -33,7 +32,7 @@ export function registerThreadsCommands(program: Command): void {
     .action(async (opts: CommonOpts) => {
       await run(opts, async () => {
         const t = getTransport(opts);
-        const res = await t.get<{ chats: ChatSummary[] }>(accountChatsPath(t));
+        const res = await listAccountChats(t);
         const threads = res.chats.filter((c) => c.chatId.startsWith('thread_'));
         if (opts.json) emitJson({ threads });
         else {
@@ -53,9 +52,8 @@ export function registerThreadsCommands(program: Command): void {
         if (!id) throw new Error(`unknown thread name: ${name} (try manager)`);
         const t = getTransport(opts);
         if (t.kind === 'uds') {
-          const res = await t.post<{ ok: true; queued: boolean }>('/internal/send-to', {
-            chatId: id,
-            message,
+          const res = await t.call(sendTo, {
+            body: { chatId: id, message, callerChatId: requireCallerChat('threads send-to') },
           });
           if (opts.json) emitJson(res);
           else emitText(`queued → ${id}`);
