@@ -1517,13 +1517,13 @@ describe('Voice page: frame', () => {
     });
     const r = renderRN(<VoicePage />);
     await open(r, 'speech-fine-tuning');
-    expect(
-      findHost(r.root, byTestId('direct-turn-complete-0.5')).props.accessibilityState,
-    ).toMatchObject({ selected: true });
+    expect(textOf(findHost(r.root, byTestId('direct-turn-complete-value')))).toBe('0.5');
     await actAsync(async () => {
-      findHost(r.root, byTestId('direct-turn-complete-0.7')).props.onPress();
+      findHost(r.root, byTestId('direct-turn-complete')).props.onAccessibilityAction({
+        nativeEvent: { actionName: 'increment' },
+      });
     });
-    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallTurnComplete: 0.7 });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallTurnComplete: 0.51 });
   });
 
   it('the no-speech confidence shows Whisper’s default and is written when picked', async () => {
