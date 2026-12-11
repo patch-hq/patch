@@ -11,7 +11,6 @@
 
 import type { JSX, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
 import { Markdown } from './Markdown.js';
 import { OpenableButton } from './OpenableLink.js';
@@ -108,14 +107,12 @@ function ExtraTarget({
 }
 
 function ChatLink({ chatId, children }: { chatId: string; children: ReactNode }): JSX.Element {
-  const navigate = useNavigate();
   return (
     <OpenableButton
       opens={{ kind: 'chat', chatId }}
       className="agent-msg-name agent-msg-link"
       data-testid="agent-msg-link"
       title="Open chat"
-      onOpen={() => navigate(`/chats/${chatId}`)}
     >
       {children}
       <ArrowUpRight size={13} aria-hidden />

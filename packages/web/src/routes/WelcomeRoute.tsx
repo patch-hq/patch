@@ -16,6 +16,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Check, LoaderCircle, Smartphone } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { enterApp } from '../layout/boot.js';
 import { useQuery } from '@tanstack/react-query';
 import {
   ACCOUNT_PROVIDERS,
@@ -150,8 +151,10 @@ export function WelcomeRoute(): JSX.Element {
   const slot = slots.indexOf(step);
   const next = (): void => {
     // A newcomer lands on a chat ready to type into, not on the Manager.
-    if (last) navigate('/chats/new', { replace: true });
-    else setIndex(index + 1);
+    if (last) {
+      navigate('/', { replace: true });
+      enterApp('/chats/new');
+    } else setIndex(index + 1);
   };
   const back = (): void => {
     if (step === 'phone' && phonePhase === 'pair') setPhonePhase('app');

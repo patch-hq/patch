@@ -3,7 +3,7 @@
 // this is "another chat like this one", opened empty beside the original.
 import { api, ApiError } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
+import { openRef } from './open.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
@@ -21,7 +21,7 @@ export async function duplicateChat(row: ChatRow): Promise<void> {
       useChatStore.getState().patchRow(res.chatId, { name: name });
       await api.renameChat(res.chatId, name);
     }
-    useLayoutStore.getState().showChat(res.chatId, { newGroup: true });
+    openRef({ kind: 'chat', chatId: res.chatId }, 'side');
   } catch (err) {
     const detail = err instanceof ApiError ? err.message : (err as Error).message;
     useUiStore.getState().pushError(errorCopy.title('chatNotDuplicated'), { detail: detail });

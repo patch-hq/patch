@@ -1,13 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
+import { groups, shownByGroup, splitRight } from './support/layout';
 
-// spec/05 § Handover × spec/14 § Groups — what the phone last looked at is
-// what the desktop is on when the user comes back to it, through the group/tab layout the desktop already
-// has, and the Settings switch turns it off.
+// spec/05 § Handover × spec/14 § Opening things — what the phone last looked at
+// is what the desktop is on when the user comes back to it, opened as a plain
+// click does, and the Settings switch turns it off.
 
 test.use({ viewport: { width: 1800, height: 900 } });
 
 const HARNESS = '/app/dev-harness.html?chat=chat_bus&viewsync=1';
-const groups = (page: Page) => page.locator('.group-card');
 
 type Pos = { page: string; id?: string; seq?: number; surfaceId: string; updatedAt: number };
 
@@ -51,26 +51,26 @@ test('the phone’s chat opens in the focused group, leaving the other group alo
 }) => {
   await page.goto(HARNESS);
   await setSync(page, true);
-  await page.getByTestId('chat-row-chat_md').click({ button: 'middle' });
-  await expect(groups(page)).toHaveCount(2);
-  await page.getByTestId('chat-row-chat_md').click(); // md group is focused
+  await splitRight(page);
+  await page.getByTestId('chat-row-chat_md').click(); // the new group is focused
 
   await phoneReports(page, { page: 'chat', id: 'chat_scroll' });
 
   await expect(groups(page)).toHaveCount(2);
-  await expect(page.locator('.group-card-focused')).toContainText('scroll');
+  expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'chat:chat_scroll']);
+  await expect(page.locator('.group-view-focused')).toContainText('scroll');
 });
 
 test('a chat another group already shows is focused, not duplicated', async ({ page }) => {
   await page.goto(HARNESS);
   await setSync(page, true);
-  await page.getByTestId('chat-row-chat_md').click({ button: 'middle' });
-  await expect(groups(page)).toHaveCount(2);
+  await splitRight(page);
+  await page.getByTestId('chat-row-chat_md').click();
 
   await phoneReports(page, { page: 'chat', id: 'chat_bus' });
 
-  await expect(groups(page)).toHaveCount(2);
-  await expect(groups(page).first()).toHaveClass(/group-card-focused/);
+  expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'chat:chat_md']);
+  await expect(groups(page).first()).toHaveClass(/group-view-focused/);
 });
 
 test('a page the phone was on opens as a tab, replacing the active one like a plain click', async ({
@@ -88,6 +88,6 @@ test('with the setting off the phone’s position is ignored', async ({ page }) 
   await setSync(page, false);
   await phoneReports(page, { page: 'jobs' });
   await page.waitForTimeout(500);
-  // A lone chat has no tab row, so nothing is a tab; the page must not have opened as one.
-  await expect(page.locator('.pane-tab')).toHaveCount(0);
+  await expect(page.locator('.pane-tab')).toHaveCount(1);
+  expect(await shownByGroup(page)).toEqual(['chat:chat_bus']);
 });

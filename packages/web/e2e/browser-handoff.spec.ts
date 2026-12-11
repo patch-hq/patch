@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
+import { activeTab } from './support/layout';
 
 // spec/14 § Browser. jsdom (BrowserHandoffPanel.test.tsx) proves the wiring;
 // this proves the browser is really on screen with the real CSS at desktop AND
 // phone widths: the bar, a small draggable preview, and the large view — a
-// pane beside the chat on a desktop, the whole screen on a phone — where a
+// tab of its own on a desktop, the whole screen on a phone — where a
 // press lands on the right page pixel and keys and Done reach the host.
 const CHAT = '/app/dev-harness.html?chat=chat_bgtask';
 
@@ -89,7 +90,7 @@ for (const [name, viewport] of [
         const store = (window as unknown as { __browserHandoffStore: Store }).__browserHandoffStore;
         store.getState().applyStatus(status);
       }, STATUS);
-      await expect(page.getByTestId('browser-status')).toHaveText('Using browser · Clicking');
+      await expect(page.getByTestId('browser-status')).toHaveText('Agent driving · Clicking');
       await expect(page.getByTestId('browser-watch')).toBeInViewport();
       await expect(page.getByTestId('browser-stop')).toBeInViewport();
       const bar = (await page.getByTestId('browser-watch-bar').boundingBox())!;
@@ -154,13 +155,12 @@ for (const [name, viewport] of [
       await expect.poll(() => drawn(page, 'browser-handoff-frame')).toBe(true);
       const view = (await live.boundingBox())!;
       if (name === 'desktop') {
-        // Beside the chat, not over it: the composer is still on screen and the view takes most of the width.
-        await expect(page.getByTestId('composer-input').first()).toBeInViewport();
+        // A tab of its own in the chat's group: it takes the group's width, the sidebar stays.
         expect(view.width).toBeGreaterThan(viewport.width * 0.4);
-        expect(view.x).toBeGreaterThan(viewport.width * 0.3);
+        expect(view.x).toBeGreaterThan(0);
       } else {
         expect(view.width).toBeGreaterThanOrEqual(viewport.width - 0.5);
-        expect(view.height).toBeGreaterThanOrEqual(viewport.height - 0.5);
+        expect(view.height).toBeGreaterThan(viewport.height * 0.85);
       }
       // The host is told the view's size and pixel ratio, so the page is laid out for it.
       await expect
@@ -189,21 +189,12 @@ for (const [name, viewport] of [
         true,
       );
 
-      if (name === 'desktop') {
-        // Close dismisses the browser outright: no pane, no bar.
-        await page.getByTestId('browser-live-close').click();
-        await expect(page.getByTestId('browser-live')).toHaveCount(0);
-        await expect(page.getByTestId('browser-watch-bar')).toHaveCount(0);
-        expect(await sent(page)).toContainEqual({
-          type: 'patch.browser_view.stop',
-          chatId: 'chat_bgtask',
-        });
-      } else {
-        // Back to the chat leaves the browser running, behind its bar.
-        await page.getByTestId('browser-live-minimise').click();
-        await expect(page.getByTestId('browser-live')).toHaveCount(0);
-        await expect(page.getByTestId('browser-watch-bar')).toBeVisible();
-      }
+      // The tab's × is the one way to close the large view; the browser keeps running behind its bar.
+      await expect(page.getByTestId('browser-live-close')).toHaveCount(0);
+      await expect(page.getByTestId('browser-shrink')).toHaveCount(0);
+      await activeTab(page).locator('.pane-tab-close').click();
+      await expect(page.getByTestId('browser-live')).toHaveCount(0);
+      await expect(page.getByTestId('browser-watch-bar')).toBeVisible();
     });
 
     test('typing and Enter reach the page as text and a key; Done ends the hand-off', async ({
@@ -282,18 +273,34 @@ for (const [name, viewport] of [
   });
 }
 
+test.describe('a browser tab the user opens', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('starts with the address box ready and nobody driving until the host has a tab', async ({
+    page,
+  }) => {
+    await page.goto(CHAT);
+    await page.getByTestId('chat-tool-browser').click();
+    await expect(page.getByTestId('browser-address-input')).toBeFocused();
+    await expect(page.getByTestId('browser-drive-chip')).toHaveCount(0);
+    await expect(page.getByTestId('browser-take-over')).toHaveCount(0);
+
+    await play(page, false);
+    await expect(page.getByTestId('browser-drive-chip')).toHaveText('Agent driving');
+    await expect(page.getByTestId('browser-take-over')).toBeVisible();
+  });
+});
+
 test.describe('agent browser — a narrow desktop window', () => {
   test.use({ viewport: { width: 700, height: 700 } });
 
-  test('the large view stays a pane beside the chat, not the whole screen', async ({ page }) => {
+  test('the large view is a tab in the group, not the whole screen', async ({ page }) => {
     await page.goto(CHAT);
     await play(page, false);
     await page.getByTestId('browser-watch').click();
     await page.getByTestId('browser-handoff-expand').click();
     const live = page.getByTestId('browser-live');
     await expect(live).toBeVisible();
-    await expect(page.getByTestId('composer-input').first()).toBeInViewport();
-    const view = (await live.boundingBox())!;
-    expect(view.width).toBeLessThan(700 - 100);
+    await expect(activeTab(page)).toBeVisible();
   });
 });

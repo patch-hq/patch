@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { activeTab } from './support/layout';
 
 // spec/09 § `### desktop` — clicking a desktop notification opens the chat it
 // came from. Only the Electron main process sees the native toast's click, so
@@ -47,22 +48,22 @@ test.describe('desktop notification click → the chat it came from', () => {
   test('routes the open window to the notification chat', async ({ page }) => {
     await asDesktopShell(page);
     await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.getByTestId('chat-title')).toHaveText('bus-watch');
+    await expect(activeTab(page)).toHaveText('bus-watch');
 
     await fireNavigate(page, '/chats/chat_md');
 
-    await expect(page.getByTestId('chat-title')).toHaveText('July Seasonal Food');
+    await expect(activeTab(page)).toHaveText('July Seasonal Food');
   });
 
   test('a path that is not an in-app route is logged and stays put', async ({ page }) => {
     // NO FALLBACK: an unroutable destination is reported, never dropped.
     await asDesktopShell(page);
     await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.getByTestId('chat-title')).toHaveText('bus-watch');
+    await expect(activeTab(page)).toHaveText('bus-watch');
 
     await fireNavigate(page, 'chats/chat_md');
 
     await expect(page.getByTestId('error-toasts')).toHaveCount(0);
-    await expect(page.getByTestId('chat-title')).toHaveText('bus-watch');
+    await expect(activeTab(page)).toHaveText('bus-watch');
   });
 });

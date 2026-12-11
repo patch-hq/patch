@@ -31,6 +31,7 @@ import { FilesPage } from '../components/FilesPage.js';
 import { FileEditorTab } from '../components/FileEditorTab.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { findByRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 
@@ -179,8 +180,8 @@ describe('BrowsePanel redesign — tree contents', () => {
 
     await waitFor(() =>
       expect(
-        useLayoutStore.getState().findTab({ kind: 'file', chatId: 'c1', path: 'src/a.ts' }),
-      ).not.toBeNull(),
+        findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'src/a.ts' }),
+      ).toBeDefined(),
     );
     // The tree itself tracks no "open file" any more — each file is its own
     // tab now, not a single inline pane the tree highlights into.

@@ -26,7 +26,6 @@ test.describe('needs-attention empty state spacing', () => {
           getState: () => {
             chats: Record<string, unknown>;
             markRead: (id: string) => void;
-            setActiveChat: (id: string | null) => void;
           };
           setState: (fn: (s: { chats: Record<string, unknown> }) => unknown) => void;
         };
@@ -52,10 +51,9 @@ test.describe('needs-attention empty state spacing', () => {
       // marked it read, which is exactly what keeps a chat you're LOOKING AT
       // visible in the needs-attention view (Sidebar.tsx's hold) — so leaving
       // it active here would hold it and the list would never truly go empty.
-      // Deactivate it, same as navigating away, so this test exercises the
-      // genuine empty state rather than the hold.
-      w.__store.getState().setActiveChat(null);
+      // Navigating away to a page with no chat (below) drops that hold.
     });
+    await page.getByTestId('nav-jobs').click();
     await chooseSidebarView(page, 'unread');
 
     const empty = page.getByTestId('attention-empty');

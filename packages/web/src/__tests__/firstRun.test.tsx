@@ -1,5 +1,5 @@
 // The first minutes of a new user's app, with nothing connected (design/setup-wizard):
-// what the model list says, what a page-only group is called, and the Connect
+// what the model list says and the Connect
 // page every "Sign in" goes to.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -8,9 +8,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useModelOptions } from '../routes/settings/modelOptions.js';
 import { ConnectRoute } from '../routes/ConnectRoute.js';
-import { pageGroupTitle } from '../components/PaneArea.js';
 import { resetModelCatalog, setModelCatalog } from '../lib/models.js';
-import type { Group } from '../stores/layoutStore.js';
 import {
   clearHosts,
   clearSharedAccounts,
@@ -60,30 +58,6 @@ describe('the model list with no AI connected', () => {
     const { result } = renderHook(() => useModelOptions('claude-opus-5'));
     act(() => setModelCatalog({ models: [], status: 'error' }));
     expect(result.current.problem).toMatchObject({ kind: 'error', detail: 'unknown error' });
-  });
-});
-
-describe('a group showing a page, not a chat', () => {
-  const group = (tabs: Group['root'] extends infer R ? R : never): Group =>
-    ({ id: 'g1', chatId: null, root: tabs, activePaneId: 'p1', layouts: {}, size: 1 }) as Group;
-
-  it('is named after the page in front', () => {
-    expect(
-      pageGroupTitle(
-        group({
-          type: 'leaf',
-          id: 'p1',
-          tabs: [{ id: 'page:settings', descriptor: { kind: 'page', page: 'settings' } }],
-          activeTabId: 'page:settings',
-        }),
-      ),
-    ).toBe('Settings');
-  });
-
-  it('only a group with nothing in it is empty', () => {
-    expect(pageGroupTitle(group({ type: 'leaf', id: 'p1', tabs: [], activeTabId: null }))).toBe(
-      'Empty group',
-    );
   });
 });
 

@@ -6,8 +6,10 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render as rtlRender, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
-import type { ReactElement } from 'react';
+import { openRef } from '../lib/open.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { chat, shownPath } from './layoutFixtures.js';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { ChatModelControl } from '../components/ChatModelControl.js';
 import type { ChatRow } from '../stores/types.js';
@@ -78,11 +80,6 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
   };
 }
 
-function Where(): ReactElement {
-  const loc = useLocation();
-  return <span data-testid="where">{loc.pathname + loc.search}</span>;
-}
-
 /** The control reads its chat from the store, as it does in the composer. */
 function seed(r: ChatRow): void {
   useChatStore.setState((s) => ({ chats: { ...s.chats, [r.chatId]: r } }));
@@ -90,6 +87,8 @@ function seed(r: ChatRow): void {
 
 function render(r: ChatRow): ReturnType<typeof rtlRender> {
   seed(r);
+  useLayoutStore.getState()._reset();
+  openRef(chat('c1'));
   return rtlRender(
     <MemoryRouter initialEntries={['/chats/c1']}>
       <Routes>
@@ -98,7 +97,6 @@ function render(r: ChatRow): ReturnType<typeof rtlRender> {
           element={
             <>
               <ChatModelControl chatId={r.chatId} />
-              <Where />
             </>
           }
         />
@@ -151,9 +149,7 @@ describe('model control — provider switch starts a linked chat', () => {
     fireEvent.click(screen.getByTestId('chat-model'));
     fireEvent.click(screen.getByTestId('model-option-openai/gpt-5-codex'));
     expect(continueChat).toHaveBeenCalledWith('c1', { model: 'openai/gpt-5-codex' });
-    await waitFor(() =>
-      expect(screen.getByTestId('where').textContent).toBe('/chats/new?draft=draft-linked-9'),
-    );
+    await waitFor(() => expect(shownPath()).toBe('/chats/new?draft=draft-linked-9'));
     expect(sent).toEqual([]);
   });
 
@@ -170,7 +166,7 @@ describe('model control — provider switch starts a linked chat', () => {
           .join(' '),
       ).toContain('Linked chat failed: server down'),
     );
-    expect(screen.getByTestId('where').textContent).toBe('/chats/c1');
+    expect(shownPath()).toBe('/chats/c1');
     expect(sent).toEqual([]);
   });
 

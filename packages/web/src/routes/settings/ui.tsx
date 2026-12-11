@@ -5,26 +5,26 @@
 // thing.
 
 import { createContext, useContext, useState, type JSX, type ReactNode } from 'react';
-import { useGoBack } from '../../lib/useGoBack.js';
+import type { SettingsPageId } from './pages.js';
 import type { HostPresence } from '../../stores/presenceStore.js';
 import { hostLabel, useSettingsHost } from './hostScope.js';
 
-/**
- * spec/14 § Panes and tabs: Settings is one pane tab now, with its own
- * sub-pages as internal state (`SettingsRoute`) rather than real
- * `/settings/<page>` routes — so a phone-width page's back arrow can no
- * longer rely on router history (nothing pushed a new entry) the way
- * `useGoBack` does everywhere else. `SettingsRoute` provides this; a page
- * rendered without it (only the settings test harnesses, if ever) falls back
- * to the old router-history behaviour so it still does *something* sane.
- */
-export const SettingsBackContext = createContext<(() => void) | null>(null);
+/** Changing the Settings page is a navigation of the Settings tab; `SettingsRoute` provides it. `null` is the nav list. */
+type ShowSettings = (page: SettingsPageId | null, host?: string) => void;
 
-function useSettingsBack(): () => void {
-  const fromContext = useContext(SettingsBackContext);
-  const fallback = useGoBack('/settings');
-  return fromContext ?? fallback;
+const SettingsNavContext = createContext<ShowSettings | null>(null);
+export const SettingsNavProvider = SettingsNavContext.Provider;
+
+export function useSettingsNav(): ShowSettings {
+  const show = useContext(SettingsNavContext);
+  if (!show) throw new Error('A settings page was rendered outside SettingsRoute');
+  return show;
 }
+
+/** The host the Settings tab's ref asks the Hosts page to show. */
+const RequestedHostContext = createContext<string | undefined>(undefined);
+export const RequestedHostProvider = RequestedHostContext.Provider;
+export const useRequestedHost = (): string | undefined => useContext(RequestedHostContext);
 
 /** A page: back arrow (phone only), title, optional host switcher and actions. */
 export function SettingsPage({
@@ -50,19 +50,17 @@ export function SettingsPage({
   fill?: boolean;
   children: ReactNode;
 }): JSX.Element {
-  const goBack = useSettingsBack();
+  const show = useSettingsNav();
   return (
     <div className={fill ? 'set-page fill' : 'set-page'} data-testid={testid}>
       <div className="set-head">
-        {/* Back to wherever the page was opened from — the settings list, or
-            a chat whose banner linked here — and the list only when there is
-            nothing earlier (spec/14 § Layout — desktop). */}
+        {/* Phone only: the page is drilled into from the nav list, and this returns to it. */}
         <button
           type="button"
           className="set-back"
           aria-label="Back"
           data-testid="settings-back"
-          onClick={goBack}
+          onClick={() => show(null)}
         >
           ←
         </button>

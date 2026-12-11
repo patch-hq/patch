@@ -1,3 +1,4 @@
+import { useLayoutStore } from '../stores/layoutStore.js';
 // Every prompt Patch sends lives once, on the page for the feature it drives,
 // each Default or Custom, with a way back to the default. The old Prompts
 // address lands on the Agent page.
@@ -84,6 +85,7 @@ describe('Settings prompts', () => {
         expect(isDefault(id)).toBe('true');
       }
       view.unmount();
+      useLayoutStore.getState()._reset();
     }
   });
 
@@ -94,12 +96,6 @@ describe('Settings prompts', () => {
     expect(screen.getByTestId('prompt-system-shown').textContent).toBe(
       "Claude Code's own system prompt.",
     );
-  });
-
-  it('the old Prompts address opens the Agent page', async () => {
-    serve();
-    renderSettings('/settings/prompts');
-    expect(await screen.findByTestId('settings-agent')).toBeTruthy();
   });
 
   it('a long prompt starts folded and opens with Show all', async () => {

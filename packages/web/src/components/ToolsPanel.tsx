@@ -20,7 +20,8 @@
 // sidebar's view (Chats/Batch) is not a route change and leaves it alone.
 
 import { useEffect, useState, type JSX } from 'react';
-import { useMatch } from 'react-router-dom';
+import { focusedChatId } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { agentToolGroupOf } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
@@ -150,14 +151,12 @@ export function ToolsPanel(): JSX.Element | null {
     const hostId = chatId === null ? undefined : useChatStore.getState().chats[chatId]?.hostId;
     return hostId ? s.hosts[hostId]?.host?.agentToolGroupsOff : undefined;
   });
-  // `useMatch` (not the raw pathname) so the comparison is against the DECODED
-  // chatId the route carries, the same value the header opened the panel with.
-  const routeChatId = useMatch('/chats/:chatId')?.params.chatId ?? null;
+  const focusedChat = useLayoutStore((s) => focusedChatId(s));
 
   useEffect(() => {
     if (chatId === null) return;
-    if (chatId !== routeChatId) close(null);
-  }, [chatId, routeChatId, close]);
+    if (chatId !== focusedChat) close(null);
+  }, [chatId, focusedChat, close]);
 
   useEffect(() => {
     if (chatId === null) return;
@@ -173,7 +172,7 @@ export function ToolsPanel(): JSX.Element | null {
 
   // Renders only for the chat actually on screen, so the column goes in the
   // same frame as the navigation rather than one render later.
-  if (chatId === null || chatId !== routeChatId) return null;
+  if (chatId === null || chatId !== focusedChat) return null;
 
   const disabled = disabledByChat[chatId] ?? [];
   const categories: ToolCategory[] = ['native', 'patch'];

@@ -53,7 +53,7 @@ test.describe('call in progress on another device', () => {
     await expect(banner).toBeVisible();
     const box = (await banner.boundingBox())!;
     expect(overlaps(box, { x: 0, y: 0, width: LIGHTS.right, height: LIGHTS.bottom })).toBe(false);
-    const buttons = page.locator('.chat-head button:visible, .sb-brand button:visible');
+    const buttons = page.locator('.chat-bar button:visible, .sb-brand button:visible');
     const count = await buttons.count();
     expect(count).toBeGreaterThan(0);
     for (let i = 0; i < count; i++) {

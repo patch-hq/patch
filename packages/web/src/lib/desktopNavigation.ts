@@ -2,10 +2,10 @@
 // IPC (spec/09 § `### desktop`, spec/14 § Desktop shell).
 //
 // The shell's main process is the only thing that can see a native OS toast
-// being clicked, and the only thing that owns the tray menu. Neither can route
-// the SPA: the desktop surface IS the SPA in an Electron BrowserWindow, so main
-// hands the destination back over the preload bridge (`patch:navigate`) and the
-// renderer does the routing. Without this subscription main's send goes nowhere
+// being clicked, and the only thing that owns the tray menu. Neither can open
+// anything in the SPA: the desktop surface IS the SPA in an Electron
+// BrowserWindow, so main hands the destination back over the preload bridge
+// (`patch:navigate`) and the renderer opens it as a notification click does. Without this subscription main's send goes nowhere
 // and a clicked notification just raises the window on whatever chat you were
 // already reading.
 //
@@ -15,9 +15,9 @@
 // exists to fix.
 
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { getDesktopBridge } from './desktopBridge.js';
 import { showBatch } from './batchNotifier.js';
+import { openPath } from './open.js';
 
 /** In-app routes are absolute SPA paths; the shell never sends anything else. */
 export function isInAppPath(path: unknown): path is string {
@@ -26,11 +26,9 @@ export function isInAppPath(path: unknown): path is string {
 
 /**
  * Subscribe to the shell's navigate requests for as long as the app is mounted.
- * Must be called from inside the router. No-op in a plain browser, which has no
- * shell and therefore no bridge.
+ * No-op in a plain browser, which has no shell and therefore no bridge.
  */
 export function useDesktopNavigation(): void {
-  const navigate = useNavigate();
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge?.onNavigate) return;
@@ -45,7 +43,7 @@ export function useDesktopNavigation(): void {
         console.error('desktop navigation:', JSON.stringify(path));
         return;
       }
-      navigate(path);
+      openPath(path);
     });
-  }, [navigate]);
+  }, []);
 }

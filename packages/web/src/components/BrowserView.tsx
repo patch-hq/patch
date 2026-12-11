@@ -1,7 +1,7 @@
 // BrowserView — the chat's agent browser, large (spec/14 § Browser): a pane
 // beside the chat on a wide window, the whole screen on a narrow one. One row
 // of toolbar — back, forward, reload, the address, who has the tab and the one
-// action that changes it, the tabs, shrink and close — over the live page.
+// action that changes it, and the tabs — over the live page.
 //
 // The page is the host's real Chromium, laid out at this view's size and
 // pixel ratio so the picture is as sharp as the screen. Everything the user
@@ -22,19 +22,16 @@ import {
 } from 'react';
 import {
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
   Hand,
   Layers,
   Lock,
-  Minimize2,
   Play,
   RotateCw,
   ClipboardPaste,
   TextSelect,
-  X,
 } from 'lucide-react';
 import type { BrowserHandoffInput, BrowserViewInput } from '@patch/wire';
 import { useBrowserHandoffStore, type BrowserForm } from '../stores/browserHandoffStore.js';
@@ -59,7 +56,6 @@ import {
   useBrowserWatch,
   type ViewerViewport,
 } from '../lib/browserView.js';
-import { closeBrowserLarge, dismissBrowser } from '../lib/browserLayout.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
@@ -89,7 +85,7 @@ export function SiteTile({ site }: { site: string }): JSX.Element {
   );
 }
 
-const CHIP_LABEL: Record<DriveState, string> = {
+export const CHIP_LABEL: Record<DriveState, string> = {
   agent: 'Agent driving',
   user: 'You’re driving',
   needs: 'Needs you',
@@ -122,7 +118,7 @@ export function DriveAction({
 }: {
   chatId: string;
   tabId: string | undefined;
-  state: DriveState;
+  state: DriveState | undefined;
   handoffId: string | undefined;
   canDrive: boolean;
   onTakeOver?: () => void;
@@ -141,7 +137,7 @@ export function DriveAction({
       </button>
     );
   }
-  if (!tabId || !canDrive) return null;
+  if (!tabId || !state || !canDrive) return null;
   if (state === 'user') {
     return (
       <button
@@ -179,7 +175,7 @@ function AddressField({
   disabled: boolean;
   onGo: (text: string) => void;
 }): JSX.Element {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(url === '');
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const site = siteOf(url);
@@ -191,7 +187,9 @@ function AddressField({
     path = '';
   }
   useEffect(() => {
-    if (editing) input.current?.select();
+    if (!editing) return;
+    input.current?.focus();
+    input.current?.select();
   }, [editing]);
   const submit = (e: FormEvent): void => {
     e.preventDefault();
@@ -366,13 +364,7 @@ interface Ripple {
   y: number;
 }
 
-export function BrowserView({
-  chatId,
-  layout,
-}: {
-  chatId: string;
-  layout: 'pane' | 'screen';
-}): JSX.Element {
+export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
   const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
   const status = useBrowserHandoffStore((s) => s.status[chatId]);
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
@@ -672,21 +664,12 @@ export function BrowserView({
   ];
 
   const tabsMenu = useContextMenu();
-  const tabItems: ContextMenuItem[] = [
-    ...(status?.tabs ?? []).map((t, i) => ({
-      id: t.tabId,
-      label: `${t.tabId === tabId ? '✓ ' : ''}${siteOf(t.url) || `Tab ${i + 1}`}`,
-      icon: <SiteTile site={siteOf(t.url)} />,
-      run: () => setPicked(t.tabId),
-    })),
-    {
-      id: 'stop',
-      label: 'Stop browsing',
-      icon: <X size={14} />,
-      danger: true,
-      run: () => sendBrowser({ type: 'patch.browser_view.stop', chatId }),
-    },
-  ];
+  const tabItems: ContextMenuItem[] = (status?.tabs ?? []).map((t, i) => ({
+    id: t.tabId,
+    label: `${t.tabId === tabId ? '✓ ' : ''}${siteOf(t.url) || `Tab ${i + 1}`}`,
+    icon: <SiteTile site={siteOf(t.url)} />,
+    run: () => setPicked(t.tabId),
+  }));
 
   // Lay the tab itself over the stage, following it as panes move and resize.
   // A menu of ours would open underneath it, so it steps aside while one is open.
@@ -742,86 +725,40 @@ export function BrowserView({
     shown !== undefined &&
     Date.now() - cursor.at < CURSOR_FRESH_MS;
   const k = shown && fit.width > 0 ? fit.width / shown.width : 1;
-  const showSignIn =
-    layout === 'screen' &&
-    state === 'needs' &&
-    form !== undefined &&
-    handoff !== undefined &&
-    !usePage;
-
-  const close = (): void => dismissBrowser(chatId);
-  const backToChat = (): void => closeBrowserLarge(chatId, undefined);
-  const shrink = (): void => closeBrowserLarge(chatId, 'mini');
+  const showSignIn = state === 'needs' && form !== undefined && handoff !== undefined && !usePage;
 
   return (
     <section
-      className={`bv bv-${layout} is-${state}`}
+      className={`bv bv-pane${state ? ` is-${state}` : ''}`}
       aria-label="Agent browser"
       data-testid="browser-live"
     >
       <header className="bv-toolbar">
-        {layout === 'screen' ? (
+        <div className="bv-nav">
           <button
             type="button"
             className="bv-icon"
-            aria-label="Back to the chat"
-            data-testid="browser-live-minimise"
-            onClick={backToChat}
+            aria-label="Reload"
+            data-testid="browser-reload"
+            disabled={!v2}
+            onClick={() => nav('reload')}
           >
-            <ChevronDown size={18} aria-hidden />
+            <RotateCw size={15} aria-hidden />
           </button>
-        ) : (
-          <div className="bv-nav">
-            <button
-              type="button"
-              className="bv-icon"
-              aria-label="Back"
-              data-testid="browser-back"
-              disabled={!v2 || !shown?.canGoBack}
-              onClick={() => nav('back')}
-            >
-              <ChevronLeft size={17} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="bv-icon"
-              aria-label="Forward"
-              data-testid="browser-forward"
-              disabled={!v2 || !shown?.canGoForward}
-              onClick={() => nav('forward')}
-            >
-              <ChevronRight size={17} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="bv-icon"
-              aria-label="Reload"
-              data-testid="browser-reload"
-              disabled={!v2}
-              onClick={() => nav('reload')}
-            >
-              <RotateCw size={15} aria-hidden />
-            </button>
-          </div>
-        )}
+        </div>
         <AddressField
           url={shown?.url ?? tabInfo?.url ?? ''}
           disabled={tabId ? !v2 : false}
           onGo={(t) => (tabId ? nav('goto', t) : sendOpen(chatId, t))}
         />
-        <DriveChip
+        {state ? <DriveChip state={state} short={stage.width > 0 && stage.width < 640} /> : null}
+        <DriveAction
+          chatId={chatId}
+          tabId={tabId}
           state={state}
-          short={layout === 'screen' || (stage.width > 0 && stage.width < 640)}
+          handoffId={handoff?.handoffId}
+          canDrive={v2}
         />
-        {layout === 'pane' ? (
-          <DriveAction
-            chatId={chatId}
-            tabId={tabId}
-            state={state}
-            handoffId={handoff?.handoffId}
-            canDrive={v2}
-          />
-        ) : null}
         <button
           type="button"
           className="bv-icon"
@@ -829,36 +766,8 @@ export function BrowserView({
           data-testid="browser-tabs"
           onClick={(e) => tabsMenu.openAt(e)}
         >
-          {layout === 'pane' ? (
-            <Layers size={15} aria-hidden />
-          ) : (
-            <span className="bv-more" aria-hidden>
-              ···
-            </span>
-          )}
+          <Layers size={15} aria-hidden />
         </button>
-        {layout === 'pane' ? (
-          <>
-            <button
-              type="button"
-              className="bv-icon"
-              aria-label="Shrink to preview"
-              data-testid="browser-shrink"
-              onClick={shrink}
-            >
-              <Minimize2 size={15} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="bv-icon"
-              aria-label="Close browser view"
-              data-testid="browser-live-close"
-              onClick={close}
-            >
-              <X size={16} aria-hidden />
-            </button>
-          </>
-        ) : null}
       </header>
       <div
         className={`bv-stage${native ? ' is-native' : ''}`}
@@ -969,22 +878,6 @@ export function BrowserView({
           </div>
         ) : null}
       </div>
-      {layout === 'screen' ? (
-        <footer className="bv-foot">
-          <DriveAction
-            chatId={chatId}
-            tabId={tabId}
-            state={state}
-            handoffId={handoff?.handoffId}
-            canDrive={v2}
-          />
-          {state === 'needs' && handoff ? (
-            <span className="bv-foot-reason" data-testid="browser-handoff-title">
-              {handoff.reason}
-            </span>
-          ) : null}
-        </footer>
-      ) : null}
       <ContextMenu
         anchor={menu.anchor}
         items={pageMenu}

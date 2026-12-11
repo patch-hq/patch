@@ -7,7 +7,6 @@
 
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { MessageSquareShare, X } from 'lucide-react';
 import { OpenableButton } from './OpenableLink.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -24,7 +23,6 @@ export function ParentChatBar({
   parentChatId: string;
   spawnedName?: string;
 }): JSX.Element | null {
-  const navigate = useNavigate();
   const [hidden, setHidden] = useState(dismissed.has(chatId));
   const parentName = useChatStore((s) => s.chats[parentChatId]?.name ?? spawnedName ?? null);
   if (hidden) return null;
@@ -39,7 +37,6 @@ export function ParentChatBar({
         className="archived-unarchive-btn"
         data-testid="parent-chat-bar-link"
         title="Open chat"
-        onOpen={() => navigate(`/chats/${parentChatId}`)}
       >
         Open chat
       </OpenableButton>

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { showBrowserNotification } from '../lib/browserNotifications.js';
 import { useBatchStore } from '../stores/batchStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { chat, group, layout, shownPath } from './layoutFixtures.js';
 
 const made: { onclick: (() => void) | null }[] = [];
 
@@ -19,7 +21,7 @@ beforeEach(() => {
     close(): void {}
   }
   vi.stubGlobal('Notification', FakeNotification);
-  window.history.pushState({}, '', '/app/chats/somewhere');
+  useLayoutStore.getState().load(layout(group('g1', [chat('somewhere')]), 'g1'));
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -27,35 +29,31 @@ afterEach(() => vi.unstubAllGlobals());
 function click(payload: { chatId: string; hostId?: string; kind?: string }): string {
   showBrowserNotification({ body: 'b', ...payload });
   made.at(-1)?.onclick?.();
-  return window.location.pathname;
+  return shownPath();
 }
 
 describe('clicking a browser notification', () => {
   it('opens the chat it is about', () => {
-    expect(click({ chatId: 'c1' })).toBe('/app/chats/c1');
+    expect(click({ chatId: 'c1' })).toBe('/chats/c1');
   });
 
   it('opens the batch view for a batch check-in', async () => {
-    expect(click({ chatId: 'batch_ready', kind: 'batch' })).toBe('/app/chats/somewhere');
+    expect(click({ chatId: 'batch_ready', kind: 'batch' })).toBe('/chats/somewhere');
     await vi.waitFor(() => expect(useBatchStore.getState().mode).toBe('batch'));
     expect(useBatchStore.getState().mode).toBe('batch');
   });
 
   it('opens Settings → Providers for an expired sign-in', () => {
-    expect(click({ chatId: 'x', kind: 'sign-in' })).toBe('/app/settings/providers');
+    expect(click({ chatId: 'x', kind: 'sign-in' })).toBe('/settings/providers');
   });
 
   it('opens Settings → Hosts for a host health warning', () => {
-    expect(click({ chatId: 'x', kind: 'host-health' })).toBe('/app/settings/hosts');
+    expect(click({ chatId: 'x', kind: 'host-health' })).toBe('/settings/hosts');
     click({ chatId: 'x', kind: 'host-health', hostId: 'h 1' });
-    expect(window.location.pathname + window.location.search).toBe(
-      '/app/settings/hosts?host=h%201',
-    );
+    expect(shownPath()).toBe('/settings/hosts?host=h+1');
   });
 
   it('opens nothing for a sign-in request', () => {
-    expect(click({ chatId: 'signin-request', kind: 'signin-request' })).toBe(
-      '/app/chats/somewhere',
-    );
+    expect(click({ chatId: 'signin-request', kind: 'signin-request' })).toBe('/chats/somewhere');
   });
 });

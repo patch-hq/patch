@@ -21,7 +21,7 @@
 // broken, and it comes back on its own at a time this says.
 
 import { useEffect, useState, type JSX } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { OpenableLink } from './OpenableLink.js';
 import {
   backendIdForModel,
   harnessForModel,
@@ -44,6 +44,7 @@ import {
   hostOutage,
   listLabels,
 } from '../lib/usage.js';
+import { openPath } from '../lib/open.js';
 
 export function OutOfUsageBanner({
   hostId,
@@ -79,7 +80,6 @@ export function OutOfUsageBanner({
   useEffect(() => {
     if (wantsCatalogue && hostId) void loadModels(hostId);
   }, [wantsCatalogue, hostId]);
-  const navigate = useNavigate();
   // spec/04 § Provider switches — another provider is a new chat linked to
   // this one, its drafted first message carrying the request that met the limit.
   const sendSwitch = (providerId: string): void => {
@@ -89,10 +89,8 @@ export function OutOfUsageBanner({
       pushError(errorCopy.title('noModelAvailable'), { detail: providerId });
       return;
     }
-    draftLinkedChat(chatId, target.id).then(
-      (path) => navigate(path),
-      (err: unknown) =>
-        pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) }),
+    draftLinkedChat(chatId, target.id).then(openPath, (err: unknown) =>
+      pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) }),
     );
   };
   const soonestAt = outage?.soonest?.resetsAt;
@@ -128,7 +126,7 @@ export function OutOfUsageBanner({
             {providerLabelForModel(model)} gave no reset time.
           </span>
         )}{' '}
-        <Link to="/settings/providers">Usage</Link>
+        <OpenableLink opens={{ kind: 'settings', page: 'providers' }}>Usage</OpenableLink>
       </span>
       {chatId !== undefined && (
         <span className="out-of-usage-switch">

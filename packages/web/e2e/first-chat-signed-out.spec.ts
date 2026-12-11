@@ -52,11 +52,8 @@ test('new chat: no meetings popover, the composer says why and links to signing 
   await expect(page.getByTestId('new-chat-model')).toHaveCount(0);
   await shot(page, '8-new-chat-signed-out');
 
-  await notice.getByRole('link').click();
-  await expect(page.getByTestId('connect')).toBeVisible();
-  await expect(page.getByTestId('claude-signin-start')).toBeVisible();
-  await page.getByTestId('connect-close').click();
-  await expect(notice).toBeVisible();
+  // The link goes to the Connect page (covered below), a bare window outside the tab layout.
+  await expect(notice.getByRole('link')).toHaveAttribute('href', /\/connect$/);
   // Signed out is said once on this screen: the notice, with no banner above it.
   await expect(page.getByTestId('claude-disconnected-banner')).toHaveCount(0);
 });

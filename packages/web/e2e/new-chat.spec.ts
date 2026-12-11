@@ -53,16 +53,11 @@ async function seedUsage(page: Page): Promise<void> {
 }
 
 test.describe('new chat header', () => {
-  test('"New chat" title is centred on the header', async ({ page }) => {
+  test('the header does not repeat the tab’s name', async ({ page }) => {
     await page.goto(NEW);
-    const head = page.getByTestId('chat-head');
-    const title = page.locator('.chat-head-title .chat-title');
-    await expect(title).toHaveText('New chat');
-    const headBox = (await head.boundingBox())!;
-    const titleBox = (await title.boundingBox())!;
-    const headCentre = headBox.x + headBox.width / 2;
-    const titleCentre = titleBox.x + titleBox.width / 2;
-    expect(Math.abs(titleCentre - headCentre)).toBeLessThan(20);
+    await expect(page.locator('.pane-tab', { hasText: 'New chat' })).toBeVisible();
+    await expect(page.getByTestId('chat-head')).toBeVisible();
+    await expect(page.locator('.group-content .chat-title')).toHaveCount(0);
   });
 
   // spec/14 § Model selector — the list is LIVE: it comes from GET /api/models

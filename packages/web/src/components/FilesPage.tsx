@@ -36,6 +36,9 @@ import { isHostAway, errorCopy } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore, EMPTY_BROWSE_STATE } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { openRef } from '../lib/open.js';
+import { findByRef } from '../model/select.js';
+import type { Ref } from '../model/types.js';
 import { api, ApiError, isHostOffline } from '../api/rest.js';
 
 export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
@@ -44,7 +47,6 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   const { filter, expandedDirs, lastActiveDir, renamingPath, renameValue } = browse;
   const pushError = useUiStore((s) => s.pushError);
   const pushOk = useUiStore((s) => s.pushOk);
-  const openTab = useLayoutStore((s) => s.openTab);
   const patchBrowse = (
     next: Partial<Omit<typeof browse, 'touch' | 'openFile' | 'draft' | 'draftBaseline'>>,
   ): void => setBrowseState(chatId, next);
@@ -100,6 +102,12 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     return () => window.removeEventListener('keydown', onKey);
   }, [filePickerOpen, setFilePickerOpen]);
 
+  // To the side: the tree stays where it is and each file lands in the group beside it.
+  function openFile(path: string): void {
+    openRef({ kind: 'file', chatId, path }, 'side');
+    patchBrowse({ lastActiveDir: dirName(path) });
+  }
+
   function openPath(next: { name: string; path: string }): void {
     // Document editor (spec/14 § Document editor, step 3 of 3): opening a
     // `.docx` converts it in place and opens the resulting `.md` instead —
@@ -108,8 +116,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
       void openDocxAsMarkdown(next);
       return;
     }
-    openTab({ kind: 'file', chatId, path: next.path });
-    patchBrowse({ lastActiveDir: dirName(next.path) });
+    openFile(next.path);
   }
 
   async function openDocxAsMarkdown(next: { name: string; path: string }): Promise<void> {
@@ -121,8 +128,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
         pushError(errorCopy.failed('convert'), { detail: (err as Error).message });
       return;
     }
-    openTab({ kind: 'file', chatId, path: converted.mdPath });
-    patchBrowse({ lastActiveDir: dirName(converted.mdPath) });
+    openFile(converted.mdPath);
     // The new `.md` is a real tree entry now (beside the untouched `.docx`)
     // — don't wait on the live `patch.file_changed` push to say so.
     await queryClient.invalidateQueries({ queryKey: ['files-recursive', chatId] });
@@ -144,7 +150,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
       draft: null,
       version: null,
     });
-    openTab({ kind: 'page', page: 'host-files' });
+    openRef({ kind: 'hostFiles' }, 'here');
   }
 
   const menu = useContextMenu();
@@ -155,6 +161,22 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   } | null>(null);
 
   const joinPath = (dir: string, name: string): string => (dir === '' ? name : `${dir}/${name}`);
+
+  const isUnder =
+    (path: string) =>
+    (ref: Ref): boolean =>
+      ref.kind === 'file' &&
+      ref.chatId === chatId &&
+      (ref.path === path || ref.path.startsWith(`${path}/`));
+
+  /** Point an open tab on a moved file at its new path, and drop every other mention of the old one. */
+  function followMove(from: string, to: string): boolean {
+    const layout = useLayoutStore.getState();
+    const open = findByRef(layout, { kind: 'file', chatId, path: from });
+    if (open) layout.navigate(open.tab.id, { kind: 'file', chatId, path: to }, { replace: true });
+    layout.closeWhere(isUnder(from));
+    return open !== undefined;
+  }
 
   async function runFileOp(
     body: { op: 'create' | 'create_dir' | 'delete' | 'rename'; path: string; to?: string },
@@ -188,13 +210,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
       const expanded = dir !== '' && !expandedSet.has(dir) ? [...expandedDirs, dir] : expandedDirs;
       patchBrowse({ expandedDirs: expanded, renamingPath: landed, renameValue: name });
       if (kind === 'file') {
-        // Split, not replace (unlike a plain tree click): the new row's
-        // inline rename has to stay visible in THIS tree for "typing a real
-        // name replaces untitled" to be something the user can actually see
-        // happen, and a plain open would replace this very tab with the
-        // file it just opened.
-        openTab({ kind: 'file', chatId, path: landed }, { placement: 'split', edge: 'right' });
-        patchBrowse({ lastActiveDir: dirName(landed) });
+        openFile(landed);
       }
     });
   }
@@ -206,18 +222,9 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     const typed = renameValue.trim();
     if (typed === '' || typed === baseName(target)) return;
     const to = joinPath(dirName(target), typed);
-    // Follow the "untitled" tab the create flow just opened to its new name
-    // IN THE SAME PANE — not whichever pane is "active", which by now is
-    // typically back to the tree's own pane (the rename input the user just
-    // typed into lives there, and a real click/fill refocuses it).
-    const open = useLayoutStore.getState().findTab({ kind: 'file', chatId, path: target });
     await runFileOp({ op: 'rename', path: target, to }, (landed) => {
       pushOk('Renamed', `${target} → ${landed}`);
-      if (open) {
-        openTab({ kind: 'file', chatId, path: landed }, { paneId: open.pane.id });
-      } else {
-        openPath({ name: typed, path: landed });
-      }
+      if (!followMove(target, landed)) openPath({ name: typed, path: landed });
     });
   }
 
@@ -241,17 +248,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     if (to === '' || to === entry.path) return;
     await runFileOp({ op: 'rename', path: entry.path, to }, (landed) => {
       pushOk('Renamed', `${entry.path} → ${landed}`);
-      // Follow an open tab on the moved file (or anything under a moved
-      // folder) to its new path rather than leaving it pointed at a path
-      // that no longer reads.
-      const moved = useLayoutStore.getState().findTab({ kind: 'file', chatId, path: entry.path });
-      useLayoutStore.getState().closeMatching((d) => {
-        if (d.kind !== 'file' || d.chatId !== chatId) return false;
-        return d.path === entry.path || d.path.startsWith(`${entry.path}/`);
-      });
-      if (entry.type === 'file' && moved) {
-        openTab({ kind: 'file', chatId, path: landed }, { placement: 'tab' });
-      }
+      followMove(entry.path, landed);
     });
   }
 
@@ -272,10 +269,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     if (!ok) return;
     await runFileOp({ op: 'delete', path: entry.path }, (landed) => {
       pushOk('Deleted', landed);
-      useLayoutStore.getState().closeMatching((d) => {
-        if (d.kind !== 'file' || d.chatId !== chatId) return false;
-        return d.path === entry.path || d.path.startsWith(`${entry.path}/`);
-      });
+      useLayoutStore.getState().closeWhere(isUnder(entry.path));
     });
   }
 

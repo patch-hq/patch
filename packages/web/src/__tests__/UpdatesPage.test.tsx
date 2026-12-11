@@ -5,7 +5,12 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
+import { useState, type JSX } from 'react';
+import { openRef } from '../lib/open.js';
+import { focusedTab } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { SettingsNavProvider } from '../routes/settings/ui.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { VersionReport } from '@patch/wire';
 import { AUTO_ON_HINT, UPDATE_ALL_HINT, UpdatesPage } from '../routes/settings/UpdatesPage.js';
@@ -135,7 +140,9 @@ function renderPage(): QueryClient {
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={['/settings/updates']}>
-        <UpdatesPage />
+        <SettingsNavProvider value={() => {}}>
+          <UpdatesPage />
+        </SettingsNavProvider>
         <ErrorToasts />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -301,15 +308,21 @@ describe('UpdatesPage', () => {
   });
 });
 
+function ProvidersSettingsTab(): JSX.Element {
+  const [tabId] = useState(() => {
+    openRef({ kind: 'settings', page: 'providers' });
+    return focusedTab(useLayoutStore.getState())!.id;
+  });
+  return <SettingsRoute page="providers" tabId={tabId} />;
+}
+
 describe('Settings nav → Updates pip', () => {
   function renderAtUsage(): QueryClient {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/settings/providers']}>
-          <Routes>
-            <Route path="/settings/*" element={<SettingsRoute />} />
-          </Routes>
+        <MemoryRouter>
+          <ProvidersSettingsTab />
         </MemoryRouter>
       </QueryClientProvider>,
     );

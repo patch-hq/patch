@@ -1,4 +1,3 @@
-import type { NavigateFunction } from 'react-router-dom';
 import {
   errorCopy,
   harnessForModel,
@@ -17,6 +16,7 @@ import { parseGoalCommand } from './goalCommand.js';
 import { matchJob, parseJobCommand } from './jobCommand.js';
 import { draftLinkedChat, linkedChatError } from './linkedChat.js';
 import { parseLoopCommand, resolveStartAt } from './loopCommand.js';
+import { openPath } from './open.js';
 import { matchModel, parseModelCommand } from './modelCommand.js';
 import { getModelCatalog } from './models.js';
 import { parseReminderCommand } from './reminderCommand.js';
@@ -25,7 +25,6 @@ export interface SlashContext {
   chatId: string;
   row: ChatRow | undefined;
   ws: PatchWs | null;
-  navigate: NavigateFunction;
 }
 
 const NO_MATCH = Symbol('no-match');
@@ -188,7 +187,7 @@ const COMMANDS: SlashCommand[] = [
       const p = parseModelCommand(m);
       return p.isModel ? p : null;
     },
-    (p, { chatId, row, ws, navigate }) => {
+    (p, { chatId, row, ws }) => {
       if (p.query === null) {
         toast(errorCopy.title('invalidCommand'), 'Usage: /model <name>');
         return;
@@ -209,9 +208,8 @@ const COMMANDS: SlashCommand[] = [
         harnessForModel(result.modelId) !== harnessForModel(row.model) &&
         !isReservedSpecialThread(chatId)
       ) {
-        draftLinkedChat(chatId, result.modelId).then(
-          (path) => navigate(path),
-          (err: unknown) => toast(errorCopy.title('linkedChatFailed'), linkedChatError(err)),
+        draftLinkedChat(chatId, result.modelId).then(openPath, (err: unknown) =>
+          toast(errorCopy.title('linkedChatFailed'), linkedChatError(err)),
         );
         return;
       }

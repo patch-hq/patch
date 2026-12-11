@@ -6,6 +6,8 @@
 // has a key for. Nothing is chosen until the user picks it.
 
 import { useEffect, useState, type JSX } from 'react';
+import { visibleChatIds } from '../../model/select.js';
+import { useLayoutStore } from '../../stores/layoutStore.js';
 import {
   DIRECT_TTS_ENGINES,
   changeDirectCall,
@@ -115,10 +117,8 @@ function ProviderListLine({
 
 /** The Agent row: the chat's own agent. Its model is set per chat, so it is shown for the chat open beside Settings, if any. */
 function AgentRow(): JSX.Element {
-  const model = useChatStore((s) => {
-    const id = s.activeChatId;
-    return id === null ? null : (s.chats[id]?.model ?? null);
-  });
+  const id = useLayoutStore((s) => visibleChatIds(s)[0] ?? null);
+  const model = useChatStore((s) => (id === null ? null : (s.chats[id]?.model ?? null)));
   return (
     <Row title={CALL_ROW.agent} testid="direct-agent-row">
       <span className="set-sub" data-testid="direct-agent">

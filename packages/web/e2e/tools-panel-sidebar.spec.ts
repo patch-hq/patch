@@ -13,7 +13,7 @@ const HARNESS = '/app/dev-harness.html?chat=chat_md';
 function openTools(page: import('@playwright/test').Page): Promise<void> {
   return (async () => {
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-tools').click();
+    await page.getByTestId('head-menu-tools').click();
   })();
 }
 
@@ -21,9 +21,9 @@ test.describe('Tools opens in its own right-hand sidebar', () => {
   test('the Tools trigger is in the ⋯ overflow menu, not a separate toolbar', async ({ page }) => {
     await page.goto(HARNESS);
 
-    await expect(page.getByTestId('action-tools')).toHaveCount(0);
+    await expect(page.getByTestId('head-menu-tools')).toHaveCount(0);
     await page.getByTestId('action-more').click();
-    await expect(page.getByTestId('head-menu').getByTestId('action-tools')).toBeVisible();
+    await expect(page.getByTestId('head-menu').getByTestId('head-menu-tools')).toBeVisible();
 
     // The dedicated right-hand icon rail is gone entirely.
     await expect(page.getByTestId('right-toolbar')).toHaveCount(0);

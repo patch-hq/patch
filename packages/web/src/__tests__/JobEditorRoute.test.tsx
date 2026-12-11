@@ -6,19 +6,19 @@
 import type { JSX } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  JobEditorRoute,
   resolveSkillLink,
   buildFolderGroups,
   buildGroupOptions,
   mostRecentPair,
-} from '../routes/JobEditorRoute.js';
+} from '../routes/job/pickers.js';
+import { JobTab } from './helpers/jobTab.js';
 import { useJobDraftStore } from '../stores/jobDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { findByRef, focusedRef } from '../model/select.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -79,16 +79,17 @@ vi.mock('@monaco-editor/react', async () => {
   return { Editor, DiffEditor: Editor };
 });
 
+const jobRef = (jobId: string) => ({ kind: 'job', jobId }) as const;
+
+/** A new job saved: its tab now shows the job the server created. */
+const promotedTo = (jobId: string) =>
+  waitFor(() => expect(focusedRef(useLayoutStore.getState())).toEqual(jobRef(jobId)));
+
 function renderNew() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/jobs/new']}>
-        <Routes>
-          <Route path="/jobs/new" element={<JobEditorRoute />} />
-          <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-        </Routes>
-      </MemoryRouter>
+      <JobTab jobId="new" />
     </QueryClientProvider>,
   );
 }
@@ -97,12 +98,7 @@ function renderEdit() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/jobs/j_test1']}>
-        <Routes>
-          <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-        </Routes>
-      </MemoryRouter>
+      <JobTab jobId="j_test1" />
     </QueryClientProvider>,
   );
 }
@@ -432,7 +428,7 @@ describe('JobEditorRoute (single-page form)', () => {
     expect(calls.length).toBe(1);
 
     release!();
-    await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+    await promotedTo('j_new');
     vi.unstubAllGlobals();
   });
 
@@ -2363,42 +2359,43 @@ describe('JobEditorRoute (single-page form)', () => {
 
   // Task 1: "save a schedule does nothing" — patchMut.onSuccess must navigate
   // back to /jobs after a successful PATCH.
-  it('Task 1: save an edited job navigates to /jobs on success', async () => {
-    const job = {
+  it('saving an edited job leaves it open, showing the saved state', async () => {
+    let saved = { name: 'old-name' };
+    const job = () => ({
       id: 'j_test1',
-      name: 'nav-test',
+      ...saved,
       enabled: true,
       trigger: { type: 'cron', expression: '0 9 * * *' },
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/tmp', prompt: 'hi' },
       createdAt: 1,
       updatedAt: 1,
-    };
-    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      const method = (init?.method ?? 'GET').toUpperCase();
-      if (String(url).includes('/runs')) {
-        return new Response(JSON.stringify({ runs: [] }), { status: 200 });
-      }
-      if (method === 'PATCH') {
-        return new Response(JSON.stringify({ ...job, updatedAt: 2 }), { status: 200 });
-      }
-      return new Response(JSON.stringify(job), { status: 200 });
     });
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (String(url).includes('/runs')) return jsonResponse({ runs: [] });
+        if (method === 'PATCH') {
+          saved = { name: (JSON.parse(String(init?.body)) as { name: string }).name };
+          return jsonResponse(job());
+        }
+        return jsonResponse(job());
+      }),
+    );
     renderEdit();
     await screen.findByTestId('job-name');
+    const before = useLayoutStore.getState().focusedGroupId;
+    fireEvent.change(screen.getByTestId('job-name'), { target: { value: 'new-name' } });
+    expect(screen.getByTestId('job-editor-unsaved')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('job-save'));
-    // After success, the route must be /jobs — rendered as jobs-list sentinel.
-    await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByTestId('job-editor-unsaved')).toBeNull());
+    expect(screen.getByTestId('job-name')).toHaveValue('new-name');
+    expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'job', jobId: 'j_test1' });
+    expect(useLayoutStore.getState().focusedGroupId).toBe(before);
     vi.unstubAllGlobals();
   });
 
-  // Task 2: "no back button on edit schedule" — the editor must have a back
-  // button that navigates to /jobs regardless of save.
-  // Bug report 23 Sep 2026: "patch job back page only goes back to jobs
-  // instead of where you actually where". Opened from a chat (the chat is the
-  // history entry behind the editor), Back must return there rather than
-  // always landing on the jobs list (lib/useGoBack).
   // Regression (G4 live-verify): saving an edited job must hit PATCH /api/jobs/:id.
   it('saves an edited job via PATCH /api/jobs/:id', async () => {
     const job = {
@@ -2438,45 +2435,6 @@ describe('JobEditorRoute (single-page form)', () => {
     expect(calls.some((c) => c.method === 'POST' && /\/api\/jobs\/j_test1$/.test(c.url))).toBe(
       false,
     );
-    vi.unstubAllGlobals();
-  });
-
-  // Bug report 16 Nov 2026: "patch save job goes to a different random tab
-  // group". Saving used history Back, which lands on a stale chat URL and
-  // focuses whichever group shows it. It now closes the editor's own tab.
-  it('saving closes the editor tab in place and leaves the focused group alone', async () => {
-    const job = {
-      id: 'j_test1',
-      name: 'old-name',
-      enabled: true,
-      trigger: { type: 'cron', expression: '0 9 * * *' },
-      filter: null,
-      action: { type: 'spawn', hostId: 'd1', folder: '/tmp', prompt: 'hi' },
-      createdAt: 1,
-      updatedAt: 1,
-    };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) => {
-        if (String(url).includes('/runs')) {
-          return new Response(JSON.stringify({ runs: [] }), { status: 200 });
-        }
-        return new Response(JSON.stringify(job), { status: 200 });
-      }),
-    );
-    const layout = useLayoutStore.getState();
-    layout.openTab({ kind: 'page', page: 'job', jobId: 'j_test1' });
-    const focusedBefore = useLayoutStore.getState().focusedGroupId;
-    renderEdit();
-    await screen.findByTestId('job-name');
-    fireEvent.change(screen.getByTestId('job-name'), { target: { value: 'new-name' } });
-    fireEvent.click(screen.getByTestId('job-save'));
-    await waitFor(() =>
-      expect(
-        useLayoutStore.getState().findTab({ kind: 'page', page: 'job', jobId: 'j_test1' }),
-      ).toBeNull(),
-    );
-    expect(useLayoutStore.getState().focusedGroupId).toBe(focusedBefore);
     vi.unstubAllGlobals();
   });
 
@@ -2591,12 +2549,12 @@ describe('JobEditorRoute (single-page form)', () => {
     await waitFor(() =>
       expect(screen.getByTestId('recent-runs-chat')).toHaveAttribute(
         'href',
-        '/chats/jobchat-j_test1',
+        '/app/chats/jobchat-j_test1',
       ),
     );
     // Each run also links to its chat.
     const runLink = document.querySelector('.recent-runs .run-chat-link');
-    expect(runLink?.getAttribute('href')).toBe('/chats/jobchat-j_test1');
+    expect(runLink?.getAttribute('href')).toBe('/app/chats/jobchat-j_test1');
     vi.unstubAllGlobals();
   });
 
@@ -2658,7 +2616,7 @@ describe('JobEditorRoute (single-page form)', () => {
       fireEvent.change(field, { target: { value: 'set -euo pipefail\necho held' } });
       expect(field.value).toBe('set -euo pipefail\necho held');
       fireEvent.click(screen.getByTestId('job-save'));
-      await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+      await promotedTo('j_new');
       const body = calls[0]?.body as { action: { command: string } };
       expect(body.action.command).toBe('set -euo pipefail\necho held');
       vi.unstubAllGlobals();
@@ -2776,7 +2734,7 @@ describe('JobEditorRoute (single-page form)', () => {
       fireEvent.click(screen.getByTestId('job-gate-on'));
       fireEvent.change(screen.getByTestId('job-spawn-prompt'), { target: { value: 'go' } });
       fireEvent.click(screen.getByTestId('job-save'));
-      await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+      await promotedTo('j_new');
       expect((calls[0]?.body as { gate: unknown }).gate).toBeNull();
     });
 
@@ -2928,7 +2886,7 @@ describe('JobEditorRoute (single-page form)', () => {
       fireEvent.change(screen.getByTestId('job-name'), { target: { value: 'w' } });
       fireEvent.change(screen.getByTestId('job-spawn-prompt'), { target: { value: 'go' } });
       fireEvent.click(screen.getByTestId('job-save'));
-      await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+      await promotedTo('j_new');
       expect((calls[0]?.body as { filter: unknown }).filter).toBeNull();
     });
 
@@ -2941,7 +2899,7 @@ describe('JobEditorRoute (single-page form)', () => {
         target: { value: '2027-05-01T16:00' },
       });
       fireEvent.click(screen.getByTestId('job-save'));
-      await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+      await promotedTo('j_new');
       const filter = (calls[0]?.body as { filter: string }).filter;
       expect(filter).toMatch(/^now >= "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z"$/);
     });
@@ -2958,7 +2916,7 @@ describe('JobEditorRoute (single-page form)', () => {
         target: { value: '2027-09-01T16:00' },
       });
       fireEvent.click(screen.getByTestId('job-save'));
-      await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+      await promotedTo('j_new');
       const filter = (calls[0]?.body as { filter: string }).filter;
       expect(filter).toMatch(
         /^now >= "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z" and now <= "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z"$/,
@@ -2979,7 +2937,7 @@ describe('JobEditorRoute (single-page form)', () => {
         target: { value: 'payload.foo = "bar"' },
       });
       fireEvent.click(screen.getByTestId('job-save'));
-      await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+      await promotedTo('j_new');
       const filter = (calls[0]?.body as { filter: string }).filter;
       expect(filter).toMatch(/^now >= ".*" and payload\.foo = "bar"$/);
     });
@@ -2995,7 +2953,7 @@ describe('JobEditorRoute (single-page form)', () => {
         target: { value: '2027-05-01T16:00' },
       });
       fireEvent.click(screen.getByTestId('job-save'));
-      await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+      await promotedTo('j_new');
       expect((calls[0]?.body as { filter: string }).filter).toMatch(/^now >= "/);
     });
 
@@ -3154,7 +3112,7 @@ describe('JobEditorRoute (single-page form)', () => {
       renderEdit();
       await waitFor(() =>
         expect(document.querySelector('.recent-runs .run-chat-link')?.getAttribute('href')).toBe(
-          '/chats/01M2SPAWNED',
+          '/app/chats/01M2SPAWNED',
         ),
       );
       // The announcement is machinery; the line above it is the verdict.
@@ -3418,7 +3376,7 @@ describe('JobEditorRoute (single-page form)', () => {
     expect(running).toHaveLength(1);
     // The fire that is actually running has a chat to open.
     expect(running[0]?.querySelector('.run-chat-link')?.getAttribute('href')).toBe(
-      '/chats/c-running',
+      '/app/chats/c-running',
     );
     const waiting = screen.getAllByTestId('job-queue-waiting');
     expect(waiting).toHaveLength(1);
@@ -3681,13 +3639,8 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_del1']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-            <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-          </Routes>
-          <ConfirmModal />
-        </MemoryRouter>
+        <JobTab jobId="j_del1" />
+        <ConfirmModal />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -3698,7 +3651,7 @@ describe('JobEditorRoute (single-page form)', () => {
     expect(screen.queryByTestId('jobs-list')).not.toBeInTheDocument();
   });
 
-  it('Delete: confirmed — DELETEs the job and navigates to /jobs', async () => {
+  it('Delete: confirmed — DELETEs the job and closes its tab', async () => {
     const job = {
       id: 'j_del2',
       name: 'to-delete-2',
@@ -3725,13 +3678,8 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_del2']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-            <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-          </Routes>
-          <ConfirmModal />
-        </MemoryRouter>
+        <JobTab jobId="j_del2" />
+        <ConfirmModal />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -3740,7 +3688,9 @@ describe('JobEditorRoute (single-page form)', () => {
     await waitFor(() =>
       expect(calls.some((c) => c.method === 'DELETE' && c.url.includes('j_del2'))).toBe(true),
     );
-    await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(findByRef(useLayoutStore.getState(), jobRef('j_del2'))).toBeUndefined(),
+    );
   });
 
   it('Delete: a server failure surfaces "delete failed: …"', async () => {
@@ -3768,13 +3718,8 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_del3']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-            <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-          </Routes>
-          <ConfirmModal />
-        </MemoryRouter>
+        <JobTab jobId="j_del3" />
+        <ConfirmModal />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -3814,12 +3759,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_run1']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-            <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_run1" />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -3861,11 +3801,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_run2']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_run2" />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -3906,12 +3842,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_run2']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-            <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_run2" />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -4092,11 +4023,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_webhook_nosecret']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_webhook_nosecret" />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -4131,11 +4058,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_msg_bare']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_msg_bare" />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -4244,12 +4167,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_patchfail']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-            <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_patchfail" />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -4287,11 +4205,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_webhook_edit']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_webhook_edit" />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -4334,11 +4248,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_msg_edit']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_msg_edit" />
       </QueryClientProvider>,
     );
     await screen.findByTestId('job-name');
@@ -4373,11 +4283,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_runsfail']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_runsfail" />
       </QueryClientProvider>,
     );
     await waitFor(() => {
@@ -4414,11 +4320,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_norunschat']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_norunschat" />
       </QueryClientProvider>,
     );
     await waitFor(() => {
@@ -4466,11 +4368,7 @@ describe('JobEditorRoute (single-page form)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_runerr']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_runerr" />
       </QueryClientProvider>,
     );
     await waitFor(() => {
@@ -4637,12 +4535,7 @@ describe('JobEditorRoute (single-page form)', () => {
 
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/jobs/j_test1']}>
-          <Routes>
-            <Route path="/jobs/:id" element={<JobEditorRoute />} />
-            <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-          </Routes>
-        </MemoryRouter>
+        <JobTab jobId="j_test1" />
       </QueryClientProvider>,
     );
 
@@ -4721,7 +4614,7 @@ describe('JobEditorRoute (single-page form)', () => {
         target: { value: './tick.sh' },
       });
       fireEvent.click(screen.getByTestId('job-save'));
-      await waitFor(() => expect(screen.getByTestId('jobs-list')).toBeInTheDocument());
+      await promotedTo('j_new');
       expect(calls.length).toBe(1);
       const body = calls[0]?.body as { action: { type: string; command: string } };
       expect(body.action.type).toBe('script');
@@ -4764,15 +4657,14 @@ describe('JobEditorRoute (single-page form)', () => {
       renderNew();
       await chooseSkill('plant');
       fireEvent.click(await screen.findByTestId('job-spawn-skill-edit'));
-      // The rail renders whichever chat is active, so the chat sharing the
-      // action's (host, folder) becomes active and the path is relative to it.
-      expect(useChatStore.getState().activeChatId).toBe('c_seed');
-      // …and the file opened as its own tab, ready to edit.
+      // The file opens as its own tab, rooted at the chat sharing the action's (host, folder).
       expect(
-        useLayoutStore
-          .getState()
-          .findTab({ kind: 'file', chatId: 'c_seed', path: '.claude/skills/plant/SKILL.md' }),
-      ).not.toBeNull();
+        findByRef(useLayoutStore.getState(), {
+          kind: 'file',
+          chatId: 'c_seed',
+          path: '.claude/skills/plant/SKILL.md',
+        }),
+      ).toBeDefined();
     });
 
     it('offers no link at all until a skill is chosen', async () => {
@@ -4848,10 +4740,12 @@ describe('JobEditorRoute (single-page form)', () => {
       await chooseSkill('plant');
       fireEvent.click(await screen.findByTestId('job-spawn-skill-edit'));
       expect(
-        useLayoutStore
-          .getState()
-          .findTab({ kind: 'file', chatId: 'c_seed', path: '.claude/skills/plant.md' }),
-      ).not.toBeNull();
+        findByRef(useLayoutStore.getState(), {
+          kind: 'file',
+          chatId: 'c_seed',
+          path: '.claude/skills/plant.md',
+        }),
+      ).toBeDefined();
     });
 
     it('links the recipient chat’s skill for a message action', async () => {
@@ -4877,10 +4771,12 @@ describe('JobEditorRoute (single-page form)', () => {
       fireEvent.change(sel, { target: { value: 'plant' } });
       fireEvent.click(await screen.findByTestId('job-message-skill-edit'));
       expect(
-        useLayoutStore
-          .getState()
-          .findTab({ kind: 'file', chatId: 'c_msg', path: '.claude/skills/plant/SKILL.md' }),
-      ).not.toBeNull();
+        findByRef(useLayoutStore.getState(), {
+          kind: 'file',
+          chatId: 'c_msg',
+          path: '.claude/skills/plant/SKILL.md',
+        }),
+      ).toBeDefined();
     });
   });
 

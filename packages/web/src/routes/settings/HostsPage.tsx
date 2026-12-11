@@ -9,8 +9,7 @@
 
 import type { JSX } from 'react';
 import { hostProblems } from '@patch/wire';
-import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, type SharedState } from '../../api/rest.js';
 import {
@@ -34,7 +33,15 @@ import { relativeIso } from '../../lib/relativeTime.js';
 import { agoLabel, sendHostSettings, sendToHost, useHostUpdate } from './hostWrite.js';
 import { writeShared } from './sharedWrite.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
+import {
+  Group,
+  Note,
+  OnlineDot,
+  Row,
+  SettingsPage,
+  useRequestedHost,
+  useSettingsNav,
+} from './ui.js';
 import { ClaudeSettingsEditor } from './ServicesPage.js';
 import { PROVIDERS, type SharedRow } from './providers.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -72,15 +79,12 @@ export function HostsPage(): JSX.Element {
   const rows = sortHosts(Object.values(hosts));
   // Selecting a host here is the same choice the per-host pages' switcher
   // makes, so opening Agent next shows the host just looked at.
-  const { hostId: selected, select } = useSettingsHost();
+  const { hostId: stored, select } = useSettingsHost();
+  const show = useSettingsNav();
+  const requested = useRequestedHost();
+  const selected = requested !== undefined && hosts[requested] !== undefined ? requested : stored;
   const [adding, setAdding] = useState(false);
   const host = selected === null ? null : (hosts[selected] ?? null);
-  // A notification or banner opens a specific host: `?host=<id>`.
-  const [params] = useSearchParams();
-  const wanted = params.get('host');
-  useEffect(() => {
-    if (wanted !== null && hosts[wanted] !== undefined) select(wanted);
-  }, [wanted, hosts[wanted ?? ''] !== undefined]);
 
   return (
     <SettingsPage
@@ -111,7 +115,10 @@ export function HostsPage(): JSX.Element {
               key={h.hostId}
               host={h}
               selected={h.hostId === selected}
-              onSelect={() => select(h.hostId)}
+              onSelect={() => {
+                select(h.hostId);
+                show('hosts', h.hostId);
+              }}
             />
           ))
         )}
@@ -214,7 +221,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
   // Component downloads are the bell's tasks; this page reads the same rows.
   const tasks = useAppTasksStore((s) => s.tasks);
   const pushError = useUiStore((s) => s.pushError);
-  const navigate = useNavigate();
+  const showSettingsPage = useSettingsNav();
   const report = host.host;
   const [draft, setDraft] = useState(report?.hostName ?? '');
   const shared = usePreferencesStore((s) => s.shared);
@@ -247,7 +254,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
     if (providerDescriptor(providerForBackendId(backendId)).hostSignIn === 'accountFlow') {
       // The provider's own sign-in is an account flow; it lives with the accounts.
       useUiStore.getState().setCodexSignInHost(host.hostId);
-      navigate('/settings/providers');
+      showSettingsPage('providers');
       return;
     }
     // A Claude account is shared by every host (spec/01 § Settings): a pasted
@@ -288,7 +295,7 @@ function HostDetail({ host }: { host: HostPresence }): JSX.Element {
           message: `Choose a new home for the Manager before removing ${name}.`,
           confirmLabel: 'Choose new home',
         });
-        if (choose) navigate('/settings/manager');
+        if (choose) showSettingsPage('manager');
         return;
       }
     }

@@ -12,9 +12,10 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { NewChatRoute } from '../routes/NewChatRoute.js';
+import { parseUrl } from '../layout/tabKinds.js';
+import type { RefOf } from '../model/types.js';
+import { NewChatTab } from './helpers/newChatTab.js';
 import { Sidebar } from '../components/Sidebar.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useDraftStore } from '../stores/draftStore.js';
@@ -27,21 +28,12 @@ import { reportHost, clearHosts } from './presenceHelpers.js';
 
 function renderNewChat(entry = '/chats/new') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { kind: _kind, ...start } = parseUrl(entry) as RefOf<'newChat'>;
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[entry]}>
-        <Routes>
-          <Route
-            path="/chats/new"
-            element={
-              <>
-                <Sidebar />
-                <NewChatRoute ws={null} />
-              </>
-            }
-          />
-        </Routes>
-      </MemoryRouter>
+      <NewChatTab start={start}>
+        <Sidebar />
+      </NewChatTab>
     </QueryClientProvider>,
   );
 }

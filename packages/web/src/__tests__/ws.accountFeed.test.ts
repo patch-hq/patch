@@ -3,6 +3,7 @@
 // resumes it on connect, asks the server alone for history a page at a time,
 // and never replays chat by chat.
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PatchWs, CHAT_INDEX_STALE_EVENT, FEED_RECENT_CHATS, FOLLOW_SYNC_MS } from '../api/ws.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -263,7 +264,7 @@ describe('PatchWs with the account feed', () => {
   it('takes a followed chat it held nothing of as its last screen, with older pages above', async () => {
     const { ws, fake } = await connect();
     useChatStore.getState().hydrate([row('c1', 1)]);
-    useChatStore.getState().setActiveChat('c1');
+    focusChat('c1');
     fake.receive(authOk);
     expect(frames(fake, 'feed.resume')[0]!['follow']).toEqual([{ chatId: 'c1', after: -1 }]);
     fake.receive(page('feed.last', 'c1', [98, 99], true, 99));
@@ -373,7 +374,7 @@ describe('PatchWs follows chats as they come into the list', () => {
     const { ws, fake } = await connect();
     useChatStore.getState().hydrate([row('c1', 1)]);
     // Before the feed is resumed there is no set to change.
-    useChatStore.getState().setActiveChat('c1');
+    focusChat('c1');
     settle();
     expect(frames(fake, 'feed.follow')).toEqual([]);
     fake.receive(authOk);
@@ -381,7 +382,7 @@ describe('PatchWs follows chats as they come into the list', () => {
     useChatStore.getState().hydrate([row('c1', 2)]);
     settle();
     expect(frames(fake, 'feed.follow')).toEqual([]);
-    useChatStore.getState().setActiveChat(null);
+    focusChat(null);
     settle();
     expect(frames(fake, 'feed.follow')).toEqual([{ type: 'feed.follow', follow: [] }]);
     ws.close();

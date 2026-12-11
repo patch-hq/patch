@@ -2,15 +2,15 @@
 // invitation with the one-step fix, not an error (spec/14 § Voice readiness).
 
 import type { JSX } from 'react';
-import { Link } from 'react-router-dom';
+import { OpenableLink } from './OpenableLink.js';
 
 export function SetupLine({ text, testid }: { text: string; testid: string }): JSX.Element {
   return (
     <span className="set-sub-line" data-testid={testid}>
       {text}{' '}
-      <Link to="/settings/services" data-testid={`${testid}-setup`}>
+      <OpenableLink opens={{ kind: 'settings', page: 'services' }} data-testid={`${testid}-setup`}>
         Set up
-      </Link>
+      </OpenableLink>
     </span>
   );
 }

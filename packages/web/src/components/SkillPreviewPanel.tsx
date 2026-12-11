@@ -11,8 +11,8 @@
 // description" filler line (spec/14 § Skill autocomplete).
 
 import type { JSX } from 'react';
-import { resolveSkillLink } from '../routes/JobEditorRoute.js';
-import { useUiStore } from '../stores/uiStore.js';
+import { resolveSkillLink } from '../routes/job/pickers.js';
+import { openFile } from '../lib/openFile.js';
 import { useChatStore } from '../stores/chatStore.js';
 
 /** The highlighted (or touched) row this panel previews. */
@@ -48,8 +48,6 @@ export function SkillPreviewPanel({
   folder,
 }: SkillPreviewPanelProps): JSX.Element | null {
   const chats = useChatStore((s) => s.chats);
-  const setActiveChat = useChatStore((s) => s.setActiveChat);
-  const openFileInBrowser = useUiStore((s) => s.openFileInBrowser);
 
   if (!item) return null;
 
@@ -102,8 +100,7 @@ export function SkillPreviewPanel({
           className="link-btn composer-skill-preview-edit"
           data-testid="composer-skill-preview-edit"
           onClick={() => {
-            setActiveChat(target.chatId);
-            openFileInBrowser(target);
+            void openFile(target);
           }}
         >
           Edit

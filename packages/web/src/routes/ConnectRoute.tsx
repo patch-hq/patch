@@ -6,6 +6,7 @@
 
 import type { JSX } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { enterApp } from '../layout/boot.js';
 import { ProviderCards, useConnectedCount } from './WelcomeRoute.js';
 
 export function ConnectRoute(): JSX.Element {
@@ -17,7 +18,10 @@ export function ConnectRoute(): JSX.Element {
   // goes to the app.
   const close = (): void => {
     if (location.key !== 'default') navigate(-1);
-    else navigate('/', { replace: true });
+    else {
+      navigate('/', { replace: true });
+      enterApp('/');
+    }
   };
   return (
     <div className="welcome" data-testid="connect">

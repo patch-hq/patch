@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { activeTab } from './support/layout';
 import { chooseSidebarView } from './sidebarView';
 
 // Todoist: "a chat you are looking at should show in the needs attention view,
@@ -19,7 +20,7 @@ test.describe('needs-attention hold survives a cold open', () => {
     // would — before attention mode is ever switched on, so the sidebar never
     // gets a render where chat_md still needs attention.
     await page.goto(HARNESS);
-    await expect(page.getByTestId('chat-title')).toHaveText('July Seasonal Food');
+    await expect(activeTab(page)).toHaveText('July Seasonal Food');
 
     await chooseSidebarView(page, 'unread');
 

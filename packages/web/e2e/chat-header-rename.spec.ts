@@ -1,53 +1,40 @@
 import { test, expect } from '@playwright/test';
+import { tabs } from './support/layout';
 
-// spec/14 § Chat panel header → the chat name is click-to-rename in place. Real
-// browser + real CSS: jsdom can assert the DOM swaps to an input, but not that
-// the title is actually a visible, clickable target that stays inside the
-// header once it becomes a field. The rename POST is stubbed at the network
-// edge — the route itself is covered by the server + e2e suites.
+// spec/14 § Panes and tabs: a chat is renamed from its tab's right-click menu,
+// and the tab's title follows. The rename POST is stubbed at the network edge.
 const HARNESS = '/app/dev-harness.html?chat=chat_bus';
 
-test.describe('chat header — rename in place', () => {
+test.describe('rename a chat from its tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.route('**/api/chats/*/rename', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
     );
   });
 
-  test('clicking the name swaps it for a field seeded with the current name', async ({ page }) => {
+  test('Rename opens a field seeded with the current name; Esc leaves the title alone', async ({
+    page,
+  }) => {
     await page.goto(HARNESS);
-    const title = page.getByTestId('chat-title');
-    await expect(title).toBeVisible();
-    const before = (await title.textContent())!.trim();
-
-    const titleBox = (await title.boundingBox())!;
-    expect(titleBox.height).toBeGreaterThanOrEqual(16);
-
-    await title.click();
-    const input = page.getByTestId('chat-title-input');
-    await expect(input).toBeVisible();
+    const tab = tabs(page).first();
+    const before = (await tab.textContent())!.trim();
+    await tab.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
+    const input = page.getByTestId('prompt-input');
     await expect(input).toBeFocused();
-
-    // The field stays inside the header — renaming must not reflow the layout.
-    const headBox = (await page.getByTestId('chat-head').boundingBox())!;
-    const inputBox = (await input.boundingBox())!;
-    expect(inputBox.y).toBeGreaterThanOrEqual(headBox.y - 1);
-    expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(headBox.y + headBox.height + 1);
-
-    // Esc puts the original name back, unchanged.
+    await expect(input).toHaveValue(/\S/);
     await page.keyboard.press('Escape');
     await expect(input).toHaveCount(0);
-    await expect(page.getByTestId('chat-title')).toHaveText(before);
+    await expect(tab).toHaveText(before);
   });
 
-  test('typing a new name and pressing Enter renames the chat in the header', async ({ page }) => {
+  test('a new name renames the tab', async ({ page }) => {
     await page.goto(HARNESS);
-    await page.getByTestId('chat-title').click();
-    const input = page.getByTestId('chat-title-input');
-    await input.fill('Bed Planner Rework');
+    const tab = tabs(page).first();
+    await tab.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
+    await page.getByTestId('prompt-input').fill('Bed Planner Rework');
     await page.keyboard.press('Enter');
-
-    await expect(input).toHaveCount(0);
-    await expect(page.getByTestId('chat-title')).toHaveText('Bed Planner Rework');
+    await expect(tab).toHaveText('Bed Planner Rework');
   });
 });

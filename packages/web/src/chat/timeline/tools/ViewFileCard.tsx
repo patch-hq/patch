@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useChatStore } from '../../../stores/chatStore.js';
-import { useUiStore } from '../../../stores/uiStore.js';
+import { openFile } from '../../../lib/openFile.js';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
 import { Download, ExternalLink, FileText, FolderOpen } from 'lucide-react';
 import { ImageLightbox } from '../../../components/ImageLightbox.js';
@@ -175,14 +175,7 @@ export function ViewFileCard({
               data-testid="view-file-open-tab"
               aria-label={`Open ${view.name} in a tab`}
               title="Open in a tab"
-              onClick={() =>
-                useUiStore
-                  .getState()
-                  .openFileInBrowser(
-                    { chatId, path: tabPath, name: view.name },
-                    { placement: 'tab' },
-                  )
-              }
+              onClick={() => void openFile({ chatId, path: tabPath, name: view.name }, 'tab')}
             >
               <FileText size={14} aria-hidden />
             </button>

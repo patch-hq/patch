@@ -8,7 +8,6 @@ import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { chatName, snoozeDeps } from '../lib/snoozeApply.js';
 import type { ChatRow } from '../stores/types.js';
-import { useNavigate } from 'react-router-dom';
 
 export function SnoozeGoalStep({
   row,
@@ -19,7 +18,6 @@ export function SnoozeGoalStep({
   onBack: () => void;
   onDone: () => void;
 }): JSX.Element {
-  const navigate = useNavigate();
   const [text, setText] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,7 +37,7 @@ export function SnoozeGoalStep({
 
   function submit(): void {
     onDone();
-    void snoozeWithGoal(snoozeDeps(navigate), row, text!.trim(), chatName(row));
+    void snoozeWithGoal(snoozeDeps(), row, text!.trim(), chatName(row));
   }
 
   return (

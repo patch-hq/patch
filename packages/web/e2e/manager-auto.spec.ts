@@ -51,6 +51,6 @@ test.describe('Manager chat — Auto manager', () => {
   test('the header menu no longer carries Disable for the Manager', async ({ page }) => {
     await page.goto('/app/dev-harness.html?chat=thread_manager');
     await page.getByTestId('action-more').click();
-    await expect(page.getByTestId('action-disable')).toHaveCount(0);
+    await expect(page.getByTestId('head-menu-disable')).toHaveCount(0);
   });
 });

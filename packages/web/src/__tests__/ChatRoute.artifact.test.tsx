@@ -2,12 +2,14 @@
 // becomes its own card — title + source filename, nothing else — and clicking
 // it opens the page as a tab in the chat's group (desktop and web alike).
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ChatRoute } from '../routes/ChatRoute.js';
+import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { findByRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { WireEvent } from '@patch/wire';
 
@@ -47,7 +49,7 @@ describe('ChatRoute — artifact card', () => {
   it('renders a card with the artifact title and its source file', () => {
     const chatId = 'c-art';
     useChatStore.getState().applyEvent(artifact(chatId));
-    useChatStore.getState().setActiveChat(chatId);
+    focusChat(chatId);
 
     renderChat(chatId);
 
@@ -62,19 +64,17 @@ describe('ChatRoute — artifact card', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     (window as unknown as { patch?: unknown }).patch = { openPanel };
     useChatStore.getState().applyEvent(artifact(chatId));
-    useChatStore.getState().setActiveChat(chatId);
+    focusChat(chatId);
 
     renderChat(chatId);
     fireEvent.click(screen.getByTestId('artifact-card'));
 
     expect(openPanel).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
-    const tab = useLayoutStore.getState().findTab({
-      kind: 'page',
-      page: 'artifact',
+    const tab = findByRef(useLayoutStore.getState(), {
+      kind: 'artifact',
       chatId,
       artifactId: 'abc123',
-      url: '',
     });
     expect(tab).toBeDefined();
   });
@@ -84,7 +84,7 @@ describe('ChatRoute — artifact card', () => {
     const store = useChatStore.getState();
     store.applyEvent(artifact(chatId));
     store.applyEvent({ ...artifact(chatId), title: 'Bristol bus times v2', seq: 9 } as WireEvent);
-    store.setActiveChat(chatId);
+    focusChat(chatId);
 
     renderChat(chatId);
 

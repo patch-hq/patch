@@ -13,8 +13,8 @@ function read(rel: string): string {
 }
 
 describe('delete/close icons come from the shared module', () => {
-  it('ChatHeader delete uses the fun bin (DeleteIcon), not lucide Trash2', () => {
-    const src = read('src/components/ChatHeader.tsx');
+  it('chat menu delete uses the fun bin (DeleteIcon), not lucide Trash2', () => {
+    const src = read('src/components/chatActions.tsx');
     expect(src).toMatch(/DeleteIcon/);
     // The delete button must not fall back to the flat lucide trash glyph.
     expect(src).not.toMatch(/<Trash2\b/);

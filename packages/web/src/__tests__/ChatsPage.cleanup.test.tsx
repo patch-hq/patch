@@ -1,7 +1,7 @@
 // Settings → Chats → Cleanup: the cleanupPeriodDays shared setting.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { SettingsFrame } from './helpers/settingsFrame.js';
 import { ChatsPage } from '../routes/settings/ChatsPage.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import * as write from '../routes/settings/sharedWrite.js';
@@ -19,9 +19,9 @@ describe('Settings → Chats → Cleanup', () => {
       preferences: { ...usePreferencesStore.getState().preferences, cleanupPeriodDays: 30 },
     });
     render(
-      <MemoryRouter>
+      <SettingsFrame>
         <ChatsPage />
-      </MemoryRouter>,
+      </SettingsFrame>,
     );
     const input = screen.getByTestId('cleanup-period-days') as HTMLInputElement;
     expect(input.value).toBe('30');
@@ -44,18 +44,18 @@ describe('Settings → Chats → Cleanup', () => {
       });
     setDays(30);
     const { unmount } = render(
-      <MemoryRouter>
+      <SettingsFrame>
         <ChatsPage />
-      </MemoryRouter>,
+      </SettingsFrame>,
     );
     fireEvent.click(screen.getByTestId('cleanup-never-toggle'));
     expect(spy).toHaveBeenCalledWith('cleanup period', { cleanupPeriodDays: 0 });
     unmount();
     setDays(0);
     render(
-      <MemoryRouter>
+      <SettingsFrame>
         <ChatsPage />
-      </MemoryRouter>,
+      </SettingsFrame>,
     );
     expect((screen.getByTestId('cleanup-period-days') as HTMLInputElement).disabled).toBe(true);
     fireEvent.click(screen.getByTestId('cleanup-never-toggle'));

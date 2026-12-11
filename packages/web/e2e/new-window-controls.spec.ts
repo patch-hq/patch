@@ -2,30 +2,28 @@ import { test, expect } from '@playwright/test';
 
 // spec/05 § Window chrome: a chat opened in its own window boots with the
 // sidebar hidden (`?sidebar=hidden`) and the macOS window controls floating
-// over its top-left. It reads the opener's saved layout, so it can carry a tab
-// bar above the chat header. Nothing in the top row may sit under the controls.
+// over its top-left. The tab row is its top row. Nothing in it may sit under the controls.
 const HARNESS = '/app/dev-harness.html?chat=thread_manager&sidebar=hidden';
 const LIGHTS_RIGHT_EDGE = 70;
 const LIGHTS_BOTTOM = 43;
 
+const tab = (id: string, ref: object) => ({ id, entries: [ref], at: 0 });
 const LAYOUT = {
+  v: 3,
   root: {
-    type: 'leaf',
-    id: 'p1',
-    activeTabId: 't1',
-    tabs: [
-      { id: 't1', descriptor: { kind: 'chat', chatId: 'thread_manager' } },
-      { id: 't2', descriptor: { kind: 'page', page: 'settings' } },
-    ],
+    type: 'group',
+    id: 'g1',
+    activeId: 't1',
+    tabs: [tab('t1', { kind: 'chat', chatId: 'thread_manager' }), tab('t2', { kind: 'settings' })],
   },
-  activePaneId: 'p1',
+  focusedGroupId: 'g1',
 };
 
 async function openAsNewWindow(page: import('@playwright/test').Page, withTabBar: boolean) {
   await page.addInitScript(
     ([layout, tabbed]) => {
       (window as unknown as { patch: unknown }).patch = { overlayTitleBar: true };
-      if (tabbed) localStorage.setItem('patch.layout.v1', JSON.stringify(layout));
+      if (tabbed) localStorage.setItem('patch.layout.v3', JSON.stringify(layout));
     },
     [LAYOUT, withTabBar] as const,
   );
@@ -54,19 +52,16 @@ async function underControls(page: import('@playwright/test').Page): Promise<str
 }
 
 test.describe('a chat opened in a new window', () => {
-  test('keeps the chat header clear of the window controls', async ({ page }) => {
+  test('keeps the tab row clear of the window controls', async ({ page }) => {
     await openAsNewWindow(page, false);
     expect(await underControls(page)).toEqual([]);
   });
 
-  test('keeps a tab bar inherited from the opener clear of the window controls', async ({
-    page,
-  }) => {
+  test('keeps several tabs clear of the window controls', async ({ page }) => {
     await openAsNewWindow(page, true);
-    await expect(page.locator('.pane-tab-bar')).toBeVisible();
+    await expect(page.locator('.tab-row-origin')).toBeVisible();
     expect(await underControls(page)).toEqual([]);
-    // The group header is the top row; the tab row sits below the controls.
-    const tab = (await page.locator('.pane-tab').first().boundingBox())!;
-    expect(tab.y).toBeGreaterThanOrEqual(LIGHTS_BOTTOM);
+    const first = (await page.locator('.pane-tab').first().boundingBox())!;
+    expect(first.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
   });
 });

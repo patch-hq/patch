@@ -72,35 +72,4 @@ describe('reloadNow', () => {
     reloadNow({ reload });
     expect(reload).toHaveBeenCalledTimes(1);
   });
-
-  it('with unsaved edits held by a navigation guard, asks first and reloads only on yes', async () => {
-    const { render, cleanup } = await import('@testing-library/react');
-    const { MemoryRouter } = await import('react-router-dom');
-    const React = await import('react');
-    const { useNavigationGuard, __resetUnloadApprovalForTests } =
-      await import('../lib/useNavigationGuard.js');
-    let answer = false;
-    const confirm = vi.fn(() => Promise.resolve(answer));
-    function Editor(): null {
-      useNavigationGuard({ shouldBlock: () => true, confirm, dismiss: () => {} });
-      return null;
-    }
-    render(React.createElement(MemoryRouter, null, React.createElement(Editor)));
-    const reload = vi.fn();
-
-    reloadNow({ reload });
-    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    expect(reload).not.toHaveBeenCalled();
-
-    answer = true;
-    reloadNow({ reload });
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-
-    // The approved unload must not be vetoed a second time by beforeunload.
-    const ev = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(ev);
-    expect(ev.defaultPrevented).toBe(false);
-    __resetUnloadApprovalForTests();
-    cleanup();
-  });
 });

@@ -7,6 +7,7 @@
 // trigger's measured rect: the header's crumb zone is `overflow: hidden`, and
 // an in-flow pop-up there is clipped (see ModelPicker for the same fix).
 
+import { OpenableLink } from './OpenableLink.js';
 import {
   useEffect,
   useLayoutEffect,
@@ -17,7 +18,6 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
 import {
   ACCOUNT_PROVIDERS,
   type ChatContextUsage,
@@ -207,9 +207,13 @@ export function UsagePopover({
           </section>
         );
       })}
-      <Link className="usage-pop-link" to="/settings/providers" onClick={onClose}>
+      <OpenableLink
+        className="usage-pop-link"
+        opens={{ kind: 'settings', page: 'providers' }}
+        onOpen={onClose}
+      >
         Settings
-      </Link>
+      </OpenableLink>
     </div>,
     document.body,
   );

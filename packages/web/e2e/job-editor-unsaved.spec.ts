@@ -151,16 +151,15 @@ test.describe('job editor — unsaved changes', () => {
     await expect(page.getByTestId('confirm-modal')).toHaveCount(0);
   });
 
-  // The save's own redirect must not trip the guard it just satisfied.
-  test('saving leaves without asking', async ({ page }) => {
+  test('saving keeps the tab open on the saved state, without asking', async ({ page }) => {
     await stub(page);
     await page.goto(EDIT_JOB);
     await expect(page.getByTestId('job-name')).toHaveValue('Nightly sweep');
     await page.getByTestId('job-name').fill('Nightly sweep (edited)');
     await expect(page.getByTestId('job-editor-unsaved')).toBeVisible();
     await page.getByTestId('job-save').click();
-    // Save closes the editor's own tab; it no longer navigates to the list.
-    await expect(page.getByTestId('job-name')).toHaveCount(0);
+    await expect(page.getByTestId('job-editor-unsaved')).toHaveCount(0);
+    await expect(page.getByTestId('job-name')).toHaveValue('Nightly sweep (edited)');
     await expect(page.getByTestId('confirm-modal')).toHaveCount(0);
   });
 });

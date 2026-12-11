@@ -47,22 +47,22 @@ describe('unsentNewChat', () => {
     store.setState({ hydrated: false });
     store.getState().ensureChat(ID, '/home/tom/projects/portfolio');
 
-    fresh.discardUnsentNewChats(null);
+    fresh.discardUnsentNewChats(new Set());
     expect(deleteChat).not.toHaveBeenCalled();
 
     store.setState({ hydrated: true });
-    fresh.discardUnsentNewChats(null);
+    fresh.discardUnsentNewChats(new Set());
     expect(deleteChat).toHaveBeenCalledWith(ID);
   });
 
   it('deletes the chat once the user is somewhere else, and forgets it', () => {
     created();
-    discardUnsentNewChats('chat_md');
+    discardUnsentNewChats(new Set(['chat_md']));
 
     expect(useChatStore.getState().chats[ID]).toBeUndefined();
     expect(deleteChat).toHaveBeenCalledWith(ID);
 
-    discardUnsentNewChats(null);
+    discardUnsentNewChats(new Set());
     expect(deleteChat).toHaveBeenCalledTimes(1);
   });
 
@@ -71,7 +71,7 @@ describe('unsentNewChat', () => {
     useComposerAttachmentStore.setState({
       byKey: { [ID]: [{ key: 'a1', name: 'p.jpg', kind: 'image', status: 'uploaded' }] },
     });
-    discardUnsentNewChats('chat_md');
+    discardUnsentNewChats(new Set(['chat_md']));
 
     expect(useChatStore.getState().chats[ID]).toBeDefined();
     expect(deleteChat).not.toHaveBeenCalled();
@@ -79,7 +79,7 @@ describe('unsentNewChat', () => {
 
   it('leaves the chat alone while it is the one on screen', () => {
     created();
-    discardUnsentNewChats(ID);
+    discardUnsentNewChats(new Set([ID]));
 
     expect(useChatStore.getState().chats[ID]).toBeDefined();
     expect(deleteChat).not.toHaveBeenCalled();
@@ -88,10 +88,10 @@ describe('unsentNewChat', () => {
   it('keeps a chat that has a message in it, and stops watching it', () => {
     created();
     useChatStore.getState().addLocalMessage(ID, 'hello', 'l1', '/home/tom/projects/portfolio');
-    discardUnsentNewChats('chat_md');
+    discardUnsentNewChats(new Set(['chat_md']));
     useChatStore.getState().removeChat(ID);
     useChatStore.getState().ensureChat(ID, '/home/tom/projects/portfolio');
-    discardUnsentNewChats('chat_md');
+    discardUnsentNewChats(new Set(['chat_md']));
 
     expect(deleteChat).not.toHaveBeenCalled();
   });
@@ -99,7 +99,7 @@ describe('unsentNewChat', () => {
   it('keeps a chat with unsent words in its composer', () => {
     created();
     useComposerDraftStore.getState().setDraft(ID, 'half a thought');
-    discardUnsentNewChats('chat_md');
+    discardUnsentNewChats(new Set(['chat_md']));
 
     expect(useChatStore.getState().chats[ID]).toBeDefined();
     expect(deleteChat).not.toHaveBeenCalled();
@@ -108,11 +108,11 @@ describe('unsentNewChat', () => {
   it('waits while a call is running on it, then deletes it if the call left nothing', () => {
     created();
     useVoiceStore.getState().startCall(ID);
-    discardUnsentNewChats('chat_md');
+    discardUnsentNewChats(new Set(['chat_md']));
     expect(deleteChat).not.toHaveBeenCalled();
 
     useVoiceStore.getState().endCall();
-    discardUnsentNewChats('chat_md');
+    discardUnsentNewChats(new Set(['chat_md']));
     expect(deleteChat).toHaveBeenCalledWith(ID);
   });
 
@@ -122,7 +122,7 @@ describe('unsentNewChat', () => {
     });
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     created();
-    discardUnsentNewChats('chat_md');
+    discardUnsentNewChats(new Set(['chat_md']));
     await vi.waitFor(() =>
       expect(logged).toHaveBeenCalledWith('empty new chat removal:', 'server down'),
     );

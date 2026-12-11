@@ -7,7 +7,7 @@
 //   failed REST calls surface in the banner queue rather than vanishing.
 
 import { create } from 'zustand';
-import { errorCopy, errorDetailLine, type ErrorTitle } from '@patch/wire';
+import { errorDetailLine, type ErrorTitle } from '@patch/wire';
 import {
   CHAT_SORTS,
   CHAT_STATE_FILTERS,
@@ -29,9 +29,8 @@ import {
   type Overrides,
 } from '../lib/keymap.js';
 import { loadDictateChord, saveDictateChord, type DictateChord } from '../lib/dictateChord.js';
-import type { SettingsPageId } from '../routes/settings/pages.js';
-import { api, isHostOffline } from '../api/rest.js';
-import { useLayoutStore, type OpenTabOptions } from './layoutStore.js';
+import { place } from '../model/place.js';
+import { useLayoutStore } from './layoutStore.js';
 
 // Column widths persist per-user across reloads (spec/14 ## Layout: "State
 // persists per-user"). localStorage is the surface-local store. NO FALLBACK
@@ -875,13 +874,6 @@ interface UiState {
    */
   fileDiff: FileDiff | null;
   /**
-   * spec/14 § Panes and tabs: a banner/link elsewhere asking Settings to open
-   * on a specific sub-page — there is no more `/settings/<page>` route to
-   * deep-link to (Settings is one pane tab now; see `routes/SettingsRoute.tsx`).
-   * Consumed once by the Settings tab, then cleared.
-   */
-  settingsPageRequest: SettingsPageId | null;
-  /**
    * Where each chat's file tree was left (spec/14 § File browser) — tree
    * position only now (expanded dirs, filter, last-active dir); the open
    * file and its draft moved to `FileEditorTab`'s own per-tab state.
@@ -1008,11 +1000,6 @@ interface UiState {
   /** G3: clear the file diff (e.g. after save or close). */
   clearFileDiff(): void;
   /**
-   * Open one file as its own tab (spec/14 § Panes and tabs) — the job
-   * editor's Edit-skill link (spec/14 § Jobs view).
-   */
-  openFileInBrowser(r: BrowseRequest, opts?: OpenTabOptions): void;
-  /**
    * Record where a chat's file browser is now. Merges into that chat's entry,
    * marks it most-recently-used and persists the bounded map.
    */
@@ -1029,8 +1016,6 @@ interface UiState {
    * companion clear/reset; the record is just superseded by the next push.
    */
   recordFileChanged(chatId: string, path: string): void;
-  requestSettingsPage(page: SettingsPageId): void;
-  clearSettingsPageRequest(): void;
   /** Group 20 fix DX-8: open/close the ⌘P file-picker modal. */
   setFilePickerOpen(v: boolean): void;
   /** Open the Tools panel for a chat (pass null to close). */
@@ -1140,7 +1125,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   artifactsOpen: loadBool(ARTIFACTS_OPEN_KEY),
   pendingDiffByChat: {},
   fileDiff: null,
-  settingsPageRequest: null,
   browseByChat: loadBrowseState(),
   lastFileChanged: {},
   filePickerOpen: false,
@@ -1338,23 +1322,16 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({
       fileDiff: { ...d, activeIndex: Math.max(0, Math.min(d.activeIndex, d.changeSet.length - 1)) },
     });
-    // spec/14 § Panes and tabs: a file-edit tool-call click / ⌘' opens each
-    // file in the change set as its OWN tab ("one tab per file") — the old
-    // docked rail's change-set rail (navigating between them without leaving
-    // the rail) is superseded by the tab bar itself. `placement: 'tab'` on
-    // every one of them: the default ('active') replaces whichever tab is
-    // active in the target pane, so opening a SECOND file in the same set
-    // would silently replace the first instead of sitting beside it. The
-    // clicked file (`activeIndex`) opens LAST so it is the one left focused,
-    // regardless of the change set's own order.
+    // One tab per file in the change set, each as a new tab so a second file
+    // does not replace the first. The clicked file opens LAST so it is the one
+    // left focused.
     const clampedIndex = Math.max(0, Math.min(d.activeIndex, d.changeSet.length - 1));
     const ordered = d.changeSet.filter((_, i) => i !== clampedIndex);
     const clicked = d.changeSet[clampedIndex];
     if (clicked) ordered.push(clicked);
     for (const entry of ordered) {
-      useLayoutStore
-        .getState()
-        .openTab({ kind: 'file', chatId: d.chatId, path: entry.path }, { placement: 'tab' });
+      const layout = useLayoutStore.getState();
+      layout.place(place(layout, { kind: 'file', chatId: d.chatId, path: entry.path }, 'tab'));
     }
   },
   setFileDiffIndex(i) {
@@ -1365,33 +1342,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   clearFileDiff() {
     set({ fileDiff: null });
-  },
-  openFileInBrowser(r, opts) {
-    // A `.docx` is never drawn raw: convert it and open the resulting `.md`
-    // (spec/14 § Document editor), as the file browser does.
-    if (r.path.toLowerCase().endsWith('.docx')) {
-      void api
-        .convertDocx(r.chatId, r.path)
-        .then((c) =>
-          useLayoutStore
-            .getState()
-            .openTab({ kind: 'file', chatId: r.chatId, path: c.mdPath }, opts),
-        )
-        .catch((err: unknown) => {
-          if (!isHostOffline(err)) {
-            get().pushError(errorCopy.failed('convert'), { detail: (err as Error).message });
-          }
-        });
-      return;
-    }
-    // spec/14 § Panes and tabs: a file tab, not the old docked rail.
-    useLayoutStore.getState().openTab({ kind: 'file', chatId: r.chatId, path: r.path }, opts);
-  },
-  requestSettingsPage(p) {
-    set({ settingsPageRequest: p });
-  },
-  clearSettingsPageRequest() {
-    set({ settingsPageRequest: null });
   },
   setBrowseState(chatId, patch) {
     const cur = get().browseByChat[chatId] ?? EMPTY_BROWSE_STATE;

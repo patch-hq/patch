@@ -98,7 +98,7 @@ test.describe('overlay title bar', () => {
     await expect(page.getByTestId('sidebar-expand')).toBeVisible();
   });
 
-  test('with the sidebar collapsed the chevron and chat header clear the lights', async ({
+  test('with the sidebar collapsed the chevron and the first tab clear the lights', async ({
     page,
   }) => {
     // `?sidebar=hidden` is exactly how the shell opens a chat in its own
@@ -113,30 +113,22 @@ test.describe('overlay title bar', () => {
     const expandBox = await expand.boundingBox();
     expect(expandBox!.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
 
-    // The header then clears the chevron rather than printing under it.
-    const head = page.getByTestId('chat-head');
-    await expect(head).toBeVisible();
-    const left = await page.locator('.chat-head-left').boundingBox();
-    expect(left!.x).toBeGreaterThanOrEqual(expandBox!.x + expandBox!.width);
+    // The tab row then clears the chevron rather than printing under it.
+    const nav = await page.getByTestId('nav-history').boundingBox();
+    expect(nav!.x).toBeGreaterThanOrEqual(expandBox!.x + expandBox!.width);
   });
 
-  // App Updates: "expand sidebar doesn't work". `.chat-head` drags the
-  // window in overlay-titlebar mode (only its left/title/actions zones are
-  // punched out, not its blank padding), and the collapsed expand chevron sits
-  // — visually on top, but as an unrelated sibling — right inside that
-  // padding at x=84..112, y=18..46. A drag region is native OS hit-testing,
-  // not paint order: an element only stays clickable inside one if IT
-  // explicitly says `no-drag`, the same rule `sidebar-open-window` and
-  // `chat-head-actions` already follow. The chevron never got that rule, so
-  // in the real desktop shell every click there starts a window-drag instead
-  // of expanding the sidebar.
-  test('the collapsed chevron is punched out of the chat header drag region', async ({ page }) => {
+  // App Updates: "expand sidebar doesn't work". The first group's tab row drags
+  // the window in overlay-titlebar mode, and the collapsed expand chevron sits
+  // inside it. A drag region is native OS hit-testing, not paint order: an
+  // element only stays clickable inside one if IT explicitly says `no-drag`.
+  test('the collapsed chevron is punched out of the tab row drag region', async ({ page }) => {
     await asDesktopWindow(page);
     await page.goto(`${HARNESS}&sidebar=hidden`);
 
     const expand = page.getByTestId('sidebar-expand');
     await expect(expand).toBeVisible();
-    await expect(page.getByTestId('chat-head')).toHaveCSS('-webkit-app-region', 'drag');
+    await expect(page.locator('.tab-row-origin')).toHaveCSS('-webkit-app-region', 'drag');
 
     const region = await expand.evaluate((el) =>
       getComputedStyle(el).getPropertyValue('-webkit-app-region').trim(),
@@ -144,31 +136,21 @@ test.describe('overlay title bar', () => {
     expect(region).toBe('no-drag');
   });
 
-  test('the chat header drags without swallowing the crumb, title or actions', async ({ page }) => {
+  test('the first tab row drags the window without swallowing Back, the tabs or +', async ({
+    page,
+  }) => {
     await asDesktopWindow(page);
     await page.goto(HARNESS);
     const region = (loc: ReturnType<typeof page.locator>): Promise<string> =>
       loc.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region').trim());
 
-    await expect(page.getByTestId('chat-head')).toBeVisible();
-    expect(await region(page.getByTestId('chat-head'))).toBe('drag');
-    // The crumb and the title are plain spans, not buttons — punched out as
-    // whole zones so a rename click still lands. The left zone is the unit,
-    // not the crumb: it also holds Back / Forward (§ Chat panel header).
-    for (const sel of ['.chat-head-left', '.chat-head-title', '.chat-head-actions']) {
-      expect(await region(page.locator(sel))).toBe('no-drag');
+    await expect(page.locator('.tab-row-origin')).toBeVisible();
+    expect(await region(page.locator('.tab-row-origin'))).toBe('drag');
+    // Back and Forward sit in the fixed `.nav-fixed` zone, punched out as a whole: the region
+    // does not inherit, so the buttons inside it compute `none` and take the zone's.
+    for (const sel of ['.pane-tab', '.tab-plus', '.nav-fixed']) {
+      expect(await region(page.locator(sel).first())).toBe('no-drag');
     }
-    // `-webkit-app-region` does NOT inherit — everything inside a punched-out
-    // zone computes `none`, which is not a region of its own and so takes the
-    // zone's. Asserting `no-drag` on a child would fail while the child works
-    // perfectly, so the check on what is INSIDE a zone is behavioural.
-    expect(await region(page.locator('.chat-head-title-row'))).toBe('none');
-    // `chat_bus` is an ordinary chat, so it has a crumb to aim at and a
-    // renameable title; the Manager thread has neither.
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.getByTestId('chat-title')).toBeVisible();
-    await page.getByTestId('chat-title').click();
-    await expect(page.getByTestId('chat-title-input')).toBeVisible();
   });
 
   test('the sidebar in its own window clears the lights too', async ({ page }) => {
@@ -250,7 +232,7 @@ type Presence = {
   getState: () => {
     noteWsOpen: (url: string) => void;
     setConnection: (s: string) => void;
-    noteClose: (c: { code: number; reason: string }) => void;
+    noteWsClose: (c: { code: number; reason: string; at: number }) => void;
     seedHosts: (...a: unknown[]) => void;
     setHostOnline: (id: string, online: boolean) => void;
   };
@@ -268,6 +250,7 @@ const BANNERS: {
       page.evaluate(() => {
         const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
         p.noteWsOpen('ws://harness');
+        p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
         p.setConnection('reconnecting');
         // The banner shows once a dial has failed.
         (
@@ -363,6 +346,7 @@ test('the top row does not move when a banner appears or goes', async ({ page })
   await page.evaluate(() => {
     const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
     p.noteWsOpen('ws://harness');
+    p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
     p.setConnection('reconnecting');
     // The banner shows once a dial has failed.
     (

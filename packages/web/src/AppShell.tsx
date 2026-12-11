@@ -10,7 +10,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useInstallPickedProviders } from './lib/useInstallPickedProviders.js';
-import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   SPECIAL_THREAD_IDS,
@@ -53,31 +53,23 @@ import { SpeechSetupModal } from './components/SpeechSetupModal.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { TooltipHost } from './components/TooltipHost.js';
-import { ChatPaneRoute } from './routes/ChatPaneRoute.js';
 import { openMostRecentEditDiff, relativeToChatFolder } from './lib/openDiff.js';
 import { permissionDeliveryTracker } from './lib/permissionDeliveryTracker.js';
-import { navigateAfterArchive, useLeaveWhenArchivedElsewhere } from './lib/archiveNav.js';
-import { PageNotFound } from './components/PageNotFound.js';
-import { AppErrorBoundary } from './components/AppErrorBoundary.js';
-import { NewChatRoute } from './routes/NewChatRoute.js';
-import { WaitingPaneRoute } from './routes/WaitingPaneRoute.js';
-import { JobsPaneRoute } from './routes/JobsPaneRoute.js';
-import { TriagePaneRoute } from './routes/TriagePaneRoute.js';
-import { InboxPaneRoute } from './routes/InboxPaneRoute.js';
-import { PadsPaneRoute } from './routes/PadsPaneRoute.js';
+import { useLeaveWhenArchivedElsewhere } from './lib/leaveChats.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
-import { LifecycleRoute } from './routes/LifecycleRoute.js';
-import { JobPaneRoute } from './routes/JobPaneRoute.js';
-import { SettingsPaneRoute } from './routes/SettingsPaneRoute.js';
-import { IndexRedirect } from './routes/IndexRedirect.js';
 import { WelcomeRoute } from './routes/WelcomeRoute.js';
 import { ConnectRoute } from './routes/ConnectRoute.js';
 import { MenubarRoute, AUTO_CALL_KEY } from './routes/MenubarRoute.js';
 import { VoiceOverlayRoute } from './routes/VoiceOverlayRoute.js';
 import { SidebarWindowRoute } from './routes/SidebarWindowRoute.js';
-import { TabWindowRoute } from './routes/TabWindowRoute.js';
 import { focusPageSearch } from './lib/searchTarget.js';
-import { useShortcuts, isChatViewPath } from './lib/shortcuts.js';
+import { useShortcuts } from './lib/shortcuts.js';
+import { PaneTree } from './components/PaneTree.js';
+import { isBarePath } from './layout/boot.js';
+import { openRef, toggleRef } from './lib/open.js';
+import { toggleArchive } from './components/chatActions.js';
+import { focusedChatId, focusedRef, focusedTab } from './model/select.js';
+import { useLayoutStore } from './stores/layoutStore.js';
 import { captureScreenForAgents } from './lib/captureScreen.js';
 import { useShiftClickGuard } from './lib/shiftClickGuard.js';
 import { useResponsiveShell } from './lib/responsiveShell.js';
@@ -101,7 +93,6 @@ import { loadChatIndex } from './lib/chatIndex.js';
 function experimentalOn(key: ExperimentalFeatureKey): boolean {
   return usePreferencesStore.getState().preferences[key];
 }
-import { focusedChatId, resolvePane, useLayoutStore } from './stores/layoutStore.js';
 import { useVoiceStore } from './stores/voiceStore.js';
 import { activePadMic } from './lib/padMic.js';
 import { composerHotkeyDown, composerHotkeyUp } from './lib/composerMic.js';
@@ -120,13 +111,14 @@ import { getDesktopBridge } from './lib/desktopBridge.js';
 import { initNotificationActionBridge } from './lib/notificationActionBridge.js';
 import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
-import { setAppNavigate } from './lib/appNavigate.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { useNotificationLevelSync } from './lib/useNotificationLevelSync.js';
 import { loadChatList, saveChatList } from './lib/chatListCache.js';
 // The last dictate-chord press went to a Pad, so its release is not a voice note's.
 let padChordDown = false;
+
+const openChat = (chatId: string): void => openRef({ kind: 'chat', chatId });
 
 export function AppShell(): JSX.Element {
   // Batch mode (patch/todo.md § Features to add): watch the batch and notify
@@ -160,11 +152,6 @@ export function AppShell(): JSX.Element {
   const resetSidebarWidth = useUiStore((s) => s.resetSidebarWidth);
   const setArchivedOpen = useUiStore((s) => s.setArchivedOpen);
   const setCheatSheetOpen = useUiStore((s) => s.setCheatSheetOpen);
-  const navigate = useNavigate();
-  useEffect(() => {
-    setAppNavigate(navigate);
-    return () => setAppNavigate(null);
-  }, [navigate]);
   // Optional component downloads and agent CLI installs on any host show in the bell (spec/09).
   useEffect(() => startComponentTaskSync(), []);
   useEffect(() => installSecureInputGuard(), []);
@@ -173,9 +160,10 @@ export function AppShell(): JSX.Element {
   // A chat the new-chat screen created and the user left empty is deleted
   // (spec/14 § New chat drafts).
   useDiscardUnsentNewChats();
-  const activeChatId = useChatStore((s) => s.activeChatId);
+  const focusedChat = useLayoutStore((s) => focusedChatId(s));
+  const newChatFocused = useLayoutStore((s) => focusedRef(s)?.kind === 'newChat');
   useStatusIndicators();
-  useLeaveWhenArchivedElsewhere(navigate);
+  useLeaveWhenArchivedElsewhere();
   const pushError = useUiStore((s) => s.pushError);
 
   // The account feed could not continue from what this device holds
@@ -296,14 +284,13 @@ export function AppShell(): JSX.Element {
 
   // Info and ok toasts do not follow the person to another view; an error stays
   // until it is dismissed (spec/14 § Toasts).
-  useEffect(() => {
-    useUiStore.getState().clearTransientToasts();
-    // Zen is one open chat: landing anywhere else (a notification, a link)
-    // leaves it rather than stranding a page with no navigation.
-    if (!/^\/chats\/(?!new$)[^/]+$/.test(location.pathname)) {
-      useUiStore.getState().setZenMode(false);
-    }
-  }, [location.pathname]);
+  useEffect(
+    () =>
+      useLayoutStore.subscribe((state, prev) => {
+        if (focusedRef(state) !== focusedRef(prev)) useUiStore.getState().clearTransientToasts();
+      }),
+    [],
+  );
 
   // Open the WS once.
   useEffect(() => {
@@ -324,11 +311,11 @@ export function AppShell(): JSX.Element {
   // `auth.ok` handler), so nothing is lost.
   useEffect(() => {
     try {
-      wsRef.current?.send({ type: 'chat.focus_change', chatId: activeChatId });
+      wsRef.current?.send({ type: 'chat.focus_change', chatId: focusedChat });
     } catch {
       /* not connected yet; auth.ok resend catches up */
     }
-  }, [activeChatId]);
+  }, [focusedChat]);
 
   // Auto-open a voice call requested from the browser menu-bar surface. The
   // `/app/menubar` bare route has no overlay, so its phone control navigates
@@ -391,12 +378,12 @@ export function AppShell(): JSX.Element {
           // happens to be open.
           if (useMeetingStore.getState().capturingChatId) return;
           useMeetingStore.getState().requestNewChatMeeting(true);
-          navigate('/chats/new');
+          openRef({ kind: 'newChat' });
         }),
       );
     }
     return () => offs.forEach((off) => off());
-  }, [navigate]);
+  }, []);
 
   // spec/09 § Notification actions — wires the desktop shell's
   // `onNotificationSend` once: a Reply/Approve-Deny/question answer tapped on
@@ -468,18 +455,20 @@ export function AppShell(): JSX.Element {
 
   // Global keyboard shortcuts. spec/14 § Discoverability — the chat-list
   // chords (prev/next chat, folders, jump-unread, archive, …) are scoped to
-  // a chat view; this is the one place that fact is computed, off the same
-  // `location` every route switch already re-renders on.
-  const isChatView = isChatViewPath(location.pathname);
+  // a chat view: the focused tab is a chat, or there is none yet.
+  const isChatView = useLayoutStore((s) => {
+    const kind = focusedRef(s)?.kind;
+    return kind === undefined || kind === 'chat' || kind === 'newChat';
+  });
   useShortcuts(
     {
       onSearch: (chord) => focusPageSearch(chord),
-      onNewChat: () => navigate('/chats/new'),
+      onNewChat: () => openRef({ kind: 'newChat' }),
       onNewChatPicker: () => {
         // ⌘⇧N — same new-chat panel, but focus the editable folder pill so the
         // user picks the folder first (spec/14: "New chat with folder picker").
-        navigate('/chats/new');
-        // The route mounts async; focus the folder input once it is in the DOM.
+        openRef({ kind: 'newChat' });
+        // The page mounts async; focus the folder input once it is in the DOM.
         requestAnimationFrame(() => {
           const el = document.querySelector<HTMLInputElement>('[data-testid="new-chat-folder"]');
           el?.focus();
@@ -505,68 +494,52 @@ export function AppShell(): JSX.Element {
           })
           .sort((a, b) => a.lastUpdated - b.lastUpdated);
         const target = unread[0];
-        if (target) navigate(`/chats/${target.chatId}`);
+        if (target) openChat(target.chatId);
         else pushError(errorCopy.title('noUnread'));
       },
-      onPrevFolder: () => navigateFolder(-1, location, navigate),
-      onNextFolder: () => navigateFolder(1, location, navigate),
+      onPrevFolder: () => navigateFolder(-1),
+      onNextFolder: () => navigateFolder(1),
       onJumpManager: () => {
         // Manager is the stable special thread — match by chatId, not the
         // host's lowercase folder/name (spec/06 ## Sidebar placement).
         const manager = useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager];
-        if (manager) navigate(`/chats/${manager.chatId}`);
+        if (manager) openChat(manager.chatId);
       },
       onArchiveCurrent: () => {
-        if (!activeChatId) return;
-        const row = useChatStore.getState().chats[activeChatId];
-        if (!row) return;
-        const archived = row.status !== 'archived';
-        // Archiving the chat you're on moves you to the next one (spec/04
-        // § Lifecycle) — resolved before the flip, while it is still in the list.
-        if (archived) navigateAfterArchive(navigate, [activeChatId]);
-        useChatStore
-          .getState()
-          .patchRow(activeChatId, { status: archived ? 'archived' : 'active' });
-        void api.archiveChat(activeChatId, archived).catch((e) => {
-          useChatStore
-            .getState()
-            .patchRow(activeChatId, { status: !archived ? 'archived' : 'active' });
-          pushError(errorCopy.failed('archive'), { detail: (e as Error).message });
-        });
+        const row = focusedChat ? useChatStore.getState().chats[focusedChat] : undefined;
+        if (row) void toggleArchive(row);
       },
       onFilePicker: () => {
         if (!experimentalOn('experimentalFiles')) return;
         // Group 20 fix DX-8: single-press ⌘P opens the picker directly — it
         // reads whichever chat's `files-recursive` index is cached, which
         // needs a Files tab open for this chat at least once; open it now,
-        // not just the picker, same as before. With no chat focused it is the
-        // host-wide ⌘P instead (spec/14 § File browser — open without a chat).
-        if (!activeChatId) {
-          useLayoutStore.getState().openTab({ kind: 'page', page: 'host-files' });
-          useUiStore.getState().setFilePickerOpen(true);
-          return;
-        }
-        useLayoutStore.getState().openTab({ kind: 'page', page: 'files', chatId: activeChatId });
+        // not just the picker. With no chat focused it is the host-wide ⌘P
+        // instead (spec/14 § File browser — open without a chat).
+        openRef(focusedChat ? { kind: 'files', chatId: focusedChat } : { kind: 'hostFiles' });
         useUiStore.getState().setFilePickerOpen(true);
       },
       onDiffViewer: () => {
         if (!experimentalOn('experimentalEditor')) return;
         // ⌘' — G3-1: open the diff editor on the chat's MOST RECENT agent edit.
-        if (!activeChatId) {
+        if (!focusedChat) {
           pushError(errorCopy.title('noChatFocused'));
           return;
         }
-        void openMostRecentEditDiff(activeChatId)
+        void openMostRecentEditDiff(focusedChat)
           .then((opened) => {
             if (opened) return;
-            const diff = useUiStore.getState().pendingDiffByChat[activeChatId];
+            const diff = useUiStore.getState().pendingDiffByChat[focusedChat];
             if (diff) {
-              const folder = useChatStore.getState().chats[activeChatId]?.folder ?? '';
-              useLayoutStore.getState().openTab({
-                kind: 'file',
-                chatId: activeChatId,
-                path: relativeToChatFolder(folder, diff.filePath),
-              });
+              const folder = useChatStore.getState().chats[focusedChat]?.folder ?? '';
+              openRef(
+                {
+                  kind: 'file',
+                  chatId: focusedChat,
+                  path: relativeToChatFolder(folder, diff.filePath),
+                },
+                'tab',
+              );
               return;
             }
             pushError(errorCopy.title('noRecentDiff'));
@@ -598,9 +571,9 @@ export function AppShell(): JSX.Element {
             );
           return;
         }
-        if (composerHotkeyDown(activeChatId ?? 'new', at)) return;
+        if (composerHotkeyDown(focusedChat ?? 'new', at)) return;
         const target =
-          activeChatId ?? useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.chatId;
+          focusedChat ?? useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.chatId;
         if (target) void startVoiceNote(target, 'ptt');
       },
       onVoiceHoldEnd: (heldMs, at) => {
@@ -625,20 +598,17 @@ export function AppShell(): JSX.Element {
       onToggleSidebar: () => setSidebarCollapsed(!sidebarCollapsed),
       onToggleZen: () => {
         const ui = useUiStore.getState();
-        // Zen is one open chat: only a chat can enter it, any page can leave it.
-        if (ui.zenMode || /^\/chats\/(?!new$)[^/]+$/.test(location.pathname)) {
-          ui.setZenMode(!ui.zenMode);
-        }
+        ui.setZenMode(!ui.zenMode);
       },
       onToggleArchived: () => {
         const cur = useUiStore.getState().archivedOpen;
         setArchivedOpen(!cur);
       },
       onPrevChat: () => {
-        if (!useUiStore.getState().zenMode) navigateChat(-1, location, navigate);
+        if (!useUiStore.getState().zenMode) navigateChat(-1);
       },
       onNextChat: () => {
-        if (!useUiStore.getState().zenMode) navigateChat(1, location, navigate);
+        if (!useUiStore.getState().zenMode) navigateChat(1);
       },
       onCheatSheet: () => {
         const cur = useUiStore.getState().cheatSheetOpen;
@@ -646,15 +616,13 @@ export function AppShell(): JSX.Element {
       },
       onToggleEditor: () => {
         if (!experimentalOn('experimentalEditor')) return;
-        // ⌥E — spec/14 § Panes and tabs: the editor rail is gone, so this
-        // toggles the active chat's Files tab (open/focus, or close if it's
-        // already the focused tab) rather than a docked rail.
-        if (!activeChatId) return;
-        useLayoutStore.getState().toggleTab({ kind: 'page', page: 'files', chatId: activeChatId });
+        // ⌥E — toggles the active chat's Files tab: open or focus it, or close it
+        // if it is already the focused tab.
+        if (focusedChat) toggleRef({ kind: 'files', chatId: focusedChat });
       },
       onCaptureScreen: () => {
         const ui = useUiStore.getState();
-        captureScreenForAgents(location.pathname)
+        captureScreenForAgents(window.location.pathname)
           .then(() => ui.pushOk('Screen captured'))
           .catch((err: unknown) =>
             ui.pushError(errorCopy.failed('screenshot'), { detail: (err as Error).message }),
@@ -665,19 +633,15 @@ export function AppShell(): JSX.Element {
         // ⌃` — spec/14 § Terminal. Only meaningful on a live chat: a terminal
         // tab is rooted at that chat's folder, so there is nothing to toggle
         // elsewhere.
-        const chatId = currentChatId(location);
-        if (chatId === null || chatId === 'new') return;
-        useLayoutStore.getState().toggleTab({ kind: 'terminal', chatId });
+        const chatId = focusedChatId(useLayoutStore.getState());
+        if (chatId !== null) toggleRef({ kind: 'terminal', chatId });
       },
       onFileBrowser: () => {
         if (!experimentalOn('experimentalFiles')) return;
-        // ⌘⇧' — G3-8: open the per-chat file browser, or the host-wide one
-        // when no chat is focused (spec/14 § File browser — open without a chat).
-        if (!activeChatId) {
-          useLayoutStore.getState().openTab({ kind: 'page', page: 'host-files' });
-          return;
-        }
-        useLayoutStore.getState().toggleTab({ kind: 'page', page: 'files', chatId: activeChatId });
+        // ⌘⇧' — G3-8: toggle the per-chat file browser, or open the host-wide
+        // one when no chat is focused (spec/14 § File browser — open without a chat).
+        if (focusedChat) toggleRef({ kind: 'files', chatId: focusedChat });
+        else openRef({ kind: 'hostFiles' });
       },
       onSearchInFiles: () => {
         if (!experimentalOn('experimentalFiles')) return;
@@ -685,7 +649,7 @@ export function AppShell(): JSX.Element {
         // has no search UI (an arbitrary host directory can be huge in a way a
         // chat's folder isn't, so that UI is host-browser only) — from a chat
         // this opens the host browser rooted at the chat's OWN folder first.
-        const row = activeChatId ? useChatStore.getState().chats[activeChatId] : null;
+        const row = focusedChat ? useChatStore.getState().chats[focusedChat] : null;
         if (row) {
           useUiStore.getState().setHostBrowse({
             hostId: row.hostId,
@@ -695,42 +659,32 @@ export function AppShell(): JSX.Element {
             version: null,
           });
         }
-        useLayoutStore.getState().openTab({ kind: 'page', page: 'host-files' });
+        openRef({ kind: 'hostFiles' });
         useUiStore.getState().setSearchInFilesOpen(true);
       },
       onCloseTab: () => {
-        const layout = useLayoutStore.getState();
-        const pane = resolvePane(layout.root, layout.activePaneId);
-        if (pane.activeTabId) layout.closeTab(pane.id, pane.activeTabId);
+        const tab = focusedTab(useLayoutStore.getState());
         // Nothing left to close: the chord is already claimed from the OS, so
         // close the window ourselves (the desktop shell hides it).
+        if (tab) useLayoutStore.getState().closeTab(tab.id);
         else window.close();
       },
-      onPrevTab: () => useLayoutStore.getState().cycleActiveTab(-1),
-      onNextTab: () => useLayoutStore.getState().cycleActiveTab(1),
+      onPrevTab: () => useLayoutStore.getState().cycleTab(-1),
+      onNextTab: () => useLayoutStore.getState().cycleTab(1),
       onSplitPane: () => {
+        // Split the focused tab to the right: the same page in a group of its own.
         const layout = useLayoutStore.getState();
-        layout.splitActivePane(layout.activePaneId, 'right');
+        const ref = focusedRef(layout);
+        if (ref) layout.place({ op: 'split', groupId: layout.focusedGroupId, edge: 'right', ref });
       },
     },
     { isChatView },
   );
 
-  // Group 20 fix-2: /menubar and /voice-overlay are bare routes — no
-  // sidebar, no panes. The Electron tray-popover and voice-overlay windows
-  // load these paths directly. /sidebar-window (spec/14 § New windows) joins
-  // them: the sidebar detached into its own window has no pane area either.
-  // /tab-window (spec/14 § Panes and tabs — "detach into its own window")
-  // joins them too: one tab popped out into its own window has no sidebar —
-  // just `PaneArea` filling the window with that single tab.
-  const path = location.pathname;
-  const isBareRoute =
-    path === '/menubar' ||
-    path === '/voice-overlay' ||
-    path === '/sidebar-window' ||
-    path === '/tab-window' ||
-    path === '/welcome' ||
-    path === '/connect';
+  // /menubar, /voice-overlay, /sidebar-window, /welcome and /connect are bare
+  // routes: no sidebar, no groups. The Electron tray-popover and voice-overlay
+  // windows load these paths directly.
+  const isBareRoute = isBarePath(location.pathname);
 
   if (isBareRoute) {
     return (
@@ -739,7 +693,6 @@ export function AppShell(): JSX.Element {
           <Route path="/menubar" element={<MenubarRoute />} />
           <Route path="/voice-overlay" element={<VoiceOverlayRoute />} />
           <Route path="/sidebar-window" element={<SidebarWindowRoute />} />
-          <Route path="/tab-window" element={<TabWindowRoute ws={wsRef.current} />} />
           <Route path="/welcome" element={<WelcomeRoute />} />
           <Route path="/connect" element={<ConnectRoute />} />
         </Routes>
@@ -761,9 +714,7 @@ export function AppShell(): JSX.Element {
           chat, and never doubled on the ones that are. */}
       <HostNotRespondingBanner />
       {/* A chat on an away host says so in its own banner; this one speaks only where none does. */}
-      {/^\/chats\/(?!new$)[^/]+/.test(location.pathname) ? null : (
-        <HostOfflineBanner newChat={location.pathname === '/chats/new'} />
-      )}
+      {focusedChat === null ? <HostOfflineBanner newChat={newChatFocused} /> : null}
       {/* The one update prompt: a newer shell build or page is ready and
           waiting to be asked. Renders nothing until one is. */}
       <UpdateBanner />
@@ -789,27 +740,9 @@ export function AppShell(): JSX.Element {
             testId="sidebar-divider"
           />
         )}
-        <AppErrorBoundary resetKey={location.pathname}>
-          <Routes>
-            <Route path="/" element={<IndexRedirect />} />
-            <Route path="/chats/new" element={<NewChatRoute ws={wsRef.current} />} />
-            <Route path="/chats/:chatId" element={<ChatPaneRoute ws={wsRef.current} />} />
-            <Route path="/pads" element={<PadsPaneRoute ws={wsRef.current} mode="list" />} />
-            <Route path="/pads/new" element={<PadsPaneRoute ws={wsRef.current} mode="new" />} />
-            <Route path="/pads/:id" element={<PadsPaneRoute ws={wsRef.current} mode="open" />} />
-            <Route path="/triage" element={<TriagePaneRoute ws={wsRef.current} />} />
-            <Route path="/inbox" element={<InboxPaneRoute ws={wsRef.current} />} />
-            <Route path="/waiting" element={<WaitingPaneRoute ws={wsRef.current} />} />
-            <Route path="/jobs" element={<JobsPaneRoute ws={wsRef.current} />} />
-            <Route path="/jobs/new" element={<JobPaneRoute ws={wsRef.current} />} />
-            <Route path="/jobs/:id" element={<JobPaneRoute ws={wsRef.current} />} />
-            <Route path="/lifecycle/:kind" element={<LifecycleRoute />} />
-            <Route path="/settings/*" element={<SettingsPaneRoute ws={wsRef.current} />} />
-            <Route path="*" element={<PageNotFound />} />
-          </Routes>
-        </AppErrorBoundary>
-        {/* AFTER the routes, not beside the sidebar: on an overlay title bar
-            the chevron is a `no-drag` hole inside `.chat-head`'s drag region,
+        <PaneTree ws={wsRef.current} />
+        {/* AFTER the tab tree, not beside the sidebar: on an overlay title bar
+            the chevron is a `no-drag` hole inside the first tab row's drag region,
             and Electron folds app regions in DOCUMENT order — a hole that
             comes before the drag rect it sits in is painted over by it, and
             the click starts a window move instead (spec/05 § Window chrome;
@@ -842,7 +775,7 @@ export function AppShell(): JSX.Element {
         />
       ) : null}
       <IncomingCallBanner
-        onAccept={(callId, chatId) => acceptCall(wsRef.current, callId, chatId, navigate)}
+        onAccept={(callId, chatId) => acceptCall(wsRef.current, callId, chatId)}
         onDismiss={(callId) => dismissCall(wsRef.current, callId)}
       />
       <SignInApprovalPrompt />
@@ -893,26 +826,12 @@ export function AppShell(): JSX.Element {
   );
 }
 
-/** The chat the user is on: the focused pane's chat, else the URL's. */
-function currentChatId(location: { pathname: string }): string | null {
-  const layout = useLayoutStore.getState();
-  return (
-    focusedChatId(layout.root, layout.activePaneId) ??
-    location.pathname.match(/\/chats\/([^/]+)/)?.[1] ??
-    null
-  );
-}
-
-function navigateChat(
-  delta: number,
-  location: { pathname: string },
-  navigate: (to: string) => void,
-): void {
+function navigateChat(delta: number): void {
   // The sidebar publishes the order it draws; stepping through anything else
   // lands on chats the user cannot see (hidden, snoozed, collapsed).
   const order = useSelectionStore.getState().order;
-  const next = stepVisibleChat(order, currentChatId(location), delta);
-  if (next) navigate(`/chats/${next}`);
+  const next = stepVisibleChat(order, focusedChatId(useLayoutStore.getState()), delta);
+  if (next) openChat(next);
 }
 
 /**
@@ -920,11 +839,7 @@ function navigateChat(
  * section. Folder order mirrors the sidebar: folders ranked by most-recent
  * activity. Archived and special threads are not part of the folder list.
  */
-function navigateFolder(
-  delta: number,
-  location: { pathname: string },
-  navigate: (to: string) => void,
-): void {
+function navigateFolder(delta: number): void {
   const chats = Object.values(useChatStore.getState().chats).filter(
     (c) =>
       c.status !== 'archived' && !c.pinned && c.chatId !== SPECIAL_THREAD_IDS.manager && c.folder,
@@ -944,30 +859,26 @@ function navigateFolder(
       maxAt: Math.max(...rows.map((r) => r.lastUpdated), 0),
     }))
     .sort((a, b) => b.maxAt - a.maxAt);
-  /* v8 ignore next -- defensive only: `chats` (filtered above, `chats.length === 0` already returned) only keeps rows with a truthy `c.folder`, so `byFolder` always gains at least one entry and `folders` can never be empty here. */
-  if (folders.length === 0) return;
-  const currentId = currentChatId(location);
+  const currentId = focusedChatId(useLayoutStore.getState());
   const current = currentId ? useChatStore.getState().chats[currentId] : undefined;
   const curIdx = current ? folders.findIndex((f) => f.folder === current.folder) : -1;
-  let nextIdx: number;
-  if (curIdx < 0) nextIdx = delta > 0 ? 0 : folders.length - 1;
-  else nextIdx = (curIdx + delta + folders.length) % folders.length;
+  const nextIdx =
+    curIdx < 0
+      ? delta > 0
+        ? 0
+        : folders.length - 1
+      : (curIdx + delta + folders.length) % folders.length;
   const target = folders[nextIdx]?.rows[0];
-  if (target) navigate(`/chats/${target.chatId}`);
+  if (target) openChat(target.chatId);
 }
 
-function acceptCall(
-  ws: PatchWs | null,
-  callId: string,
-  chatId: string,
-  navigate: (to: string) => void,
-): void {
+function acceptCall(ws: PatchWs | null, callId: string, chatId: string): void {
   ws?.send({ type: 'chat.call_response', callId, response: 'accept' });
   // The reason the agent rang opens the call (spec/07 § Agent-initiated voice).
   const incoming = useVoiceStore.getState().incomingCall;
   const callReason = incoming?.callId === callId ? incoming.message : undefined;
   useVoiceStore.getState().setIncoming(null);
-  navigate(`/chats/${chatId}`);
+  openChat(chatId);
   // Accept → open the voice-call overlay (spec/14 ## Manager incoming-call UX:
   // "Accept → opens Manager voice session"). The controller mints a voice-call
   // token and opens the audio WSS for the agent-initiated call.

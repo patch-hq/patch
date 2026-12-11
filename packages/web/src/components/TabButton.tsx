@@ -1,0 +1,141 @@
+// One tab in a row: kind icon (a chat draws its status), title, a dot while it has
+// unsaved changes, and a close ×. It is light on purpose: a row can hold hundreds.
+import { memo, useLayoutEffect, useRef, type JSX, type MouseEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../api/rest.js';
+import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
+import { chatIdOf } from '../model/select.js';
+import { current } from '../model/tab.js';
+import type { Ref, Tab } from '../model/types.js';
+import { useChatStore } from '../stores/chatStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { useActionGlyphs, shortcutTitle } from '../lib/shortcuts.js';
+import { ChatStatusBadge } from './ChatStatusBadge.js';
+import { CloseIcon } from './icons.js';
+import { dragSource } from './useTabDrag.js';
+
+const behaviour = (ref: Ref): KindBehaviour<Ref> => TAB_KINDS[ref.kind] as KindBehaviour<Ref>;
+
+function Label({ text }: { text: string }): JSX.Element {
+  return (
+    <span className="pane-tab-title" title={text}>
+      {text}
+    </span>
+  );
+}
+
+/** Titles that come from a chat row or the chat's timeline, read from the store. */
+function StoreTitle({ tabRef }: { tabRef: Ref }): JSX.Element {
+  const text = useChatStore((s) =>
+    behaviour(tabRef).title(tabRef, {
+      name: (r) => {
+        if (r.kind === 'artifact') {
+          const entry = s.timelines[r.chatId]?.find(
+            (e) => e.kind === 'artifact' && e.artifactId === r.artifactId,
+          );
+          return entry?.artifactTitle;
+        }
+        const id = chatIdOf(r);
+        return (id && s.chats[id]?.name) || undefined;
+      },
+    }),
+  );
+  return <Label text={text} />;
+}
+
+function JobTitle({ tabRef }: { tabRef: Ref & { kind: 'job' } }): JSX.Element {
+  const { data } = useQuery({
+    queryKey: ['jobs'],
+    queryFn: () => api.listJobs() as Promise<{ jobs: { id: string; name: string }[] }>,
+  });
+  const name = data?.jobs.find((j) => j.id === tabRef.jobId)?.name;
+  return <Label text={behaviour(tabRef).title(tabRef, { name: () => name })} />;
+}
+
+function PadTitle({ tabRef }: { tabRef: Ref & { kind: 'pad' } }): JSX.Element {
+  const { data } = useQuery({
+    queryKey: ['pad', tabRef.padId],
+    queryFn: () => api.getPad(tabRef.padId),
+  });
+  return <Label text={behaviour(tabRef).title(tabRef, { name: () => data?.name })} />;
+}
+
+function Title({ tabRef }: { tabRef: Ref }): JSX.Element {
+  if (tabRef.kind === 'job') return <JobTitle tabRef={tabRef} />;
+  if (tabRef.kind === 'pad') return <PadTitle tabRef={tabRef} />;
+  return <StoreTitle tabRef={tabRef} />;
+}
+
+function ChatBadge({ chatId }: { chatId: string }): JSX.Element | null {
+  const row = useChatStore((s) => s.chats[chatId]);
+  return row ? <ChatStatusBadge row={row} /> : null;
+}
+
+export const TabButton = memo(function TabButton({
+  tab,
+  groupId,
+  active,
+  onContextMenu,
+}: {
+  tab: Tab;
+  groupId: string;
+  active: boolean;
+  onContextMenu(e: MouseEvent, tab: Tab): void;
+}): JSX.Element {
+  const onActivate = (): void => useLayoutStore.getState().setActive(groupId, tab.id);
+  const onClose = (): void => void useLayoutStore.getState().closeTab(tab.id);
+  const closeGlyphs = useActionGlyphs('closeTab');
+  const el = useRef<HTMLDivElement>(null);
+  const ref = current(tab);
+  const Icon = behaviour(ref).icon;
+  useLayoutEffect(() => {
+    if (active) el.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active]);
+  return (
+    <div
+      ref={el}
+      role="tab"
+      tabIndex={0}
+      aria-selected={active}
+      className={`pane-tab${active ? ' active' : ''}`}
+      data-testid={`tab-${tab.id}`}
+      onClick={onActivate}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        onActivate();
+      }}
+      onAuxClick={(e) => {
+        if (e.button !== 1) return;
+        e.preventDefault();
+        onClose();
+      }}
+      onContextMenu={(e) => onContextMenu(e, tab)}
+      {...dragSource(tab)}
+    >
+      {ref.kind === 'chat' ? <ChatBadge chatId={ref.chatId} /> : <Icon size={16} aria-hidden />}
+      <Title tabRef={ref} />
+      {tab.dirty ? (
+        <span
+          className="pane-tab-dirty-dot"
+          data-testid={`tab-dirty-${tab.id}`}
+          aria-label="unsaved changes"
+        />
+      ) : null}
+      <button
+        type="button"
+        tabIndex={-1}
+        className="pane-tab-close"
+        data-testid={`tab-close-${tab.id}`}
+        aria-label="Close tab"
+        title={shortcutTitle('Close tab', closeGlyphs)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+      >
+        <CloseIcon size={12} />
+      </button>
+    </div>
+  );
+});

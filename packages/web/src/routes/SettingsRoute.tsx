@@ -1,31 +1,21 @@
-// SettingsRoute — the Settings shell (design/settings-redesign).
+// SettingsRoute: the Settings shell (design/settings-redesign).
 //
 // A left nav of pages grouped Agents / Setup / System, and the chosen page
-// beside it. On a phone the nav IS the first screen — a full-width list — and
-// a page opens over it with a back arrow; that switch is pure CSS
-// (`.settings-route.open`).
+// beside it. On a phone the nav IS the first screen: a full-width list, and a
+// page opens over it with a back arrow (pure CSS, `.settings-route.open`).
 //
-// spec/14 § Panes and tabs: Settings is now ONE `{kind:'page', page:'settings'}`
-// pane tab, like Jobs or a job's editor — so which of its own pages is on
-// screen is this component's OWN state, not a nested `/settings/<page>` route:
-// there is only ever one Settings tab (`tabKey` doesn't vary by sub-page), and
-// switching sub-pages inside it must not fight whatever URL opened that tab
-// (a chat's deep link, a reload). This drops the old per-page bookmarkable
-// address in exchange for behaving like every other tab's own internal nav
-// (e.g. a file tab's diff toggle) — a deliberate trade, not an oversight.
-//
-// The pages themselves live in ./settings/, one file each. This file owns only
-// what every page shares: the account settings poll that keeps the
-// preferences store in step with the server, and the nav.
+// The chosen page is data on the tab's ref, and changing it is a navigation of
+// this same tab, so Back returns to the previous page. The pages live in
+// ./settings/, one file each; this file owns what they share: the account
+// settings poll that keeps the preferences store in step with the server, and
+// the nav.
 
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
-import { NavHistoryControls } from '../components/NavHistoryControls.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { useUiStore } from '../stores/uiStore.js';
 import {
   ADVANCED_GROUP,
   DEFAULT_SETTINGS_PAGE,
@@ -33,7 +23,7 @@ import {
   EXPERIMENTAL_SETTINGS_PAGES,
   type SettingsPageId,
 } from './settings/pages.js';
-import { SettingsBackContext } from './settings/ui.js';
+import { RequestedHostProvider, SettingsNavProvider } from './settings/ui.js';
 import { useBehind } from './settings/UpdatesPage.js';
 import { ChatsPage } from './settings/ChatsPage.js';
 import { AgentPage } from './settings/AgentPage.js';
@@ -85,54 +75,27 @@ const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
   account: AccountPage,
 };
 
-export function SettingsRoute(): JSX.Element {
-  // `null` is the phone-width "nav list, no page open yet" state — desktop
-  // still shows `DEFAULT_SETTINGS_PAGE` beside the nav regardless, exactly as
-  // bare `/settings` used to (see the `current ?? DEFAULT_SETTINGS_PAGE` below).
-  const [current, setCurrent] = useState<SettingsPageId | null>(null);
-  // Whether `current` was seeded by a deep link (below) and never left for
-  // the list since — i.e. the user has not actually "drilled into" this page
-  // from Settings' own nav, so its Back has nowhere inside Settings to step
-  // back TO. `back-returns-to-origin.spec.ts`: a chat's "Usage" banner link
-  // replaces the chat's own tab with Settings already open on that page
-  // (spec/14 § Opening things — a plain click replaces the active tab), so
-  // Back here has to leave the Settings tab and return to the chat, the same
-  // as the old per-page URL's Back did via browser history — not fall back
-  // to the page list, which the user never asked to see.
-  const [arrivedViaDeepLink, setArrivedViaDeepLink] = useState(false);
-  const navigate = useNavigate();
-  const { key: locationKey } = useLocation();
+function isPageId(page: string): page is SettingsPageId {
+  return page in PAGE_COMPONENTS;
+}
 
-  // A banner/link elsewhere (OutOfUsageBanner, a chat's "Sign in" prompt, …)
-  // asked Settings to land on a specific page — see `SettingsPaneRoute`'s
-  // note. Consumed once, then cleared, so returning to this tab later leaves
-  // whatever page the user was last actually looking at.
-  const settingsPageRequest = useUiStore((s) => s.settingsPageRequest);
-  const clearSettingsPageRequest = useUiStore((s) => s.clearSettingsPageRequest);
-  useEffect(() => {
-    if (!settingsPageRequest) return;
-    setCurrent(settingsPageRequest);
-    setArrivedViaDeepLink(true);
-    clearSettingsPageRequest();
-  }, [settingsPageRequest, clearSettingsPageRequest]);
+interface SettingsRouteProps {
+  /** The page on screen; none is the phone-width nav list (desktop still shows the default beside it). */
+  page: string | undefined;
+  /** A host for the Hosts page to show. */
+  host?: string | undefined;
+  tabId: string;
+}
 
-  function selectPage(page: SettingsPageId): void {
-    setArrivedViaDeepLink(false);
-    setCurrent(page);
-  }
-
-  function goBack(): void {
-    if (!arrivedViaDeepLink) {
-      setCurrent(null);
-      return;
-    }
-    setArrivedViaDeepLink(false);
-    // No real history behind this tab (a direct `/settings/<page>` load) —
-    // same "nothing earlier to return to" fallback `useGoBack` used to make,
-    // just landing on the in-tab list instead of a URL.
-    if (locationKey === 'default') setCurrent(null);
-    else navigate(-1);
-  }
+export function SettingsRoute({ page, host, tabId }: SettingsRouteProps): JSX.Element {
+  if (page !== undefined && !isPageId(page)) throw new Error(`Unknown settings page "${page}"`);
+  const current = page ?? null;
+  const show = (next: SettingsPageId | null, nextHost?: string): void =>
+    useLayoutStore.getState().navigate(tabId, {
+      kind: 'settings',
+      ...(next === null ? {} : { page: next }),
+      ...(nextHost === undefined ? {} : { host: nextHost }),
+    });
 
   const {
     data: settings,
@@ -162,19 +125,21 @@ export function SettingsRoute(): JSX.Element {
 
   const Current = PAGE_COMPONENTS[current ?? DEFAULT_SETTINGS_PAGE];
   return (
-    <SettingsBackContext.Provider value={goBack}>
-      <main
-        className={`settings-route${current ? ' open' : ''}`}
-        data-testid="settings-route"
-        data-page={current ?? 'index'}
-      >
-        <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={selectPage} />
-        <div className="set-main" data-testid="settings-main">
-          <SecretsProblem />
-          <Current />
-        </div>
-      </main>
-    </SettingsBackContext.Provider>
+    <SettingsNavProvider value={show}>
+      <RequestedHostProvider value={host}>
+        <main
+          className={`settings-route${current ? ' open' : ''}`}
+          data-testid="settings-route"
+          data-page={current ?? 'index'}
+        >
+          <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={(p) => show(p)} />
+          <div className="set-main" data-testid="settings-main">
+            <SecretsProblem />
+            <Current />
+          </div>
+        </main>
+      </RequestedHostProvider>
+    </SettingsNavProvider>
   );
 }
 
@@ -206,9 +171,6 @@ function SettingsNav({
   let lastGroup = '';
   return (
     <nav className="set-nav" data-testid="settings-nav" aria-label="Settings">
-      <div className="route-head-title">
-        <NavHistoryControls />
-      </div>
       <h1 className="set-nav-title" data-testid="settings-title">
         Settings
       </h1>

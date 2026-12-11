@@ -5,10 +5,11 @@
 // renders "No messages yet" forever (spec/03 § Chat history, spec/14 § Main
 // chat panel).
 
+import { focusChat } from './helpers/focusChat.js';
 import { it, expect, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import { ChatRoute } from '../routes/ChatRoute.js';
+import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { PatchWs, setActiveWs } from '../api/ws.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -148,7 +149,7 @@ it('asks for a chat’s transcript once when open and connect race on a cold sta
       lastUpdated: 0,
     },
   ]);
-  useChatStore.getState().setActiveChat(CHAT);
+  focusChat(CHAT);
   render(
     <MemoryRouter initialEntries={[`/chats/${CHAT}`]}>
       <Routes>
@@ -196,7 +197,7 @@ it('asks again from the same cursor after a reconnect', async () => {
       lastUpdated: 0,
     },
   ]);
-  useChatStore.getState().setActiveChat(CHAT);
+  focusChat(CHAT);
   ws.requestHistory(CHAT);
   expect(historyFramesFor(first, CHAT)).toHaveLength(1);
 

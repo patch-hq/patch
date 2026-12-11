@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { activeTab } from './support/layout';
 import type { WireEvent } from '@patch/wire';
 
 // Real-browser e2e (dev harness, real Composer + real CSS, no backend) for the
@@ -52,7 +53,7 @@ test.describe('composer model', () => {
     page,
   }) => {
     await page.goto('/app/dev-harness.html?chat=chat_md');
-    await expect(page.getByTestId('chat-title')).toBeVisible();
+    await expect(activeTab(page)).toBeVisible();
     await expect(page.getByTestId('chat-model')).toContainText('Choose a model');
   });
 

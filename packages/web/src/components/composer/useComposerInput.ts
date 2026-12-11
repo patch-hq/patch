@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { insertDictation } from '../../lib/dictationInsert.js';
 import { joinThread, splitThread } from '../../lib/composerQuotes.js';
 import { focusIsClaimed } from '../../lib/focusClaim.js';
@@ -12,6 +11,7 @@ import { useJobMenu } from './JobMenu.js';
 import { useMicMenu } from './MicMenu.js';
 import type { SubmitOptions } from './useSendPipeline.js';
 import { useSkillMenu } from './useSkillMenu.js';
+import { openPath } from '../../lib/open.js';
 
 export type SubmitFn = (text: string, flags?: SubmitOptions) => boolean;
 
@@ -264,10 +264,9 @@ export function useComposerInput({
     wasRunningRef.current = running;
   }, [running, offline]);
 
-  const navigate = useNavigate();
   const micMenu = useMicMenu({
     keepDictating: dictation.keepDictating,
-    openSettings: () => void navigate('/settings/dictation'),
+    openSettings: () => openPath('/settings/dictation'),
   });
 
   return {

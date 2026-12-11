@@ -8,7 +8,6 @@ import { Check } from 'lucide-react';
 import { useInboxStore, type InboxCard } from '../stores/inboxStore.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { Markdown } from './Markdown.js';
-import { NavHistoryControls } from './NavHistoryControls.js';
 
 function Card({ card }: { card: InboxCard }): JSX.Element {
   const answer = useInboxStore((s) => s.answer);
@@ -74,9 +73,7 @@ export function InboxPage(): JSX.Element {
   return (
     <main className="inbox-route" data-testid="inbox-route">
       <header className="route-head">
-        <div className="route-head-title">
-          <NavHistoryControls />
-        </div>
+        <div className="route-head-title"></div>
         {open.length > 0 ? (
           <span className="inbox-count" data-testid="inbox-count">
             {open.length} waiting

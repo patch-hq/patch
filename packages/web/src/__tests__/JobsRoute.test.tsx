@@ -4,10 +4,13 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsRoute } from '../routes/JobsRoute.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { openRef } from '../lib/open.js';
+import { findByRef } from '../model/select.js';
 import { reportHost, clearHosts } from './presenceHelpers.js';
 
 const JOBS = {
@@ -76,17 +79,18 @@ function renderJobs() {
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
-        <Routes>
-          <Route path="/jobs/:id" element={<div data-testid="job-page" />} />
-          <Route path="*" element={<JobsRoute />} />
-        </Routes>
+        <JobsRoute />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
 // The jobs read cache persists across tests in one file; start each cold.
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  useLayoutStore.getState()._reset();
+  openRef({ kind: 'jobs' });
+});
 
 describe('JobsRoute', () => {
   beforeEach(() => {
@@ -245,13 +249,16 @@ describe('JobsRoute', () => {
     renderJobs();
     // ensure → its deterministic persistent chat
     await waitFor(() =>
-      expect(screen.getByTestId('job-chat-en')).toHaveAttribute('href', '/chats/jobchat-en'),
+      expect(screen.getByTestId('job-chat-en')).toHaveAttribute('href', '/app/chats/jobchat-en'),
     );
     // message → the fixed target chat
-    expect(screen.getByTestId('job-chat-msg')).toHaveAttribute('href', '/chats/thread_manager');
+    expect(screen.getByTestId('job-chat-msg')).toHaveAttribute('href', '/app/chats/thread_manager');
     // spawn → the most-recent run's chat
     await waitFor(() =>
-      expect(screen.getByTestId('job-chat-sp')).toHaveAttribute('href', '/chats/c_spawn_latest'),
+      expect(screen.getByTestId('job-chat-sp')).toHaveAttribute(
+        'href',
+        '/app/chats/c_spawn_latest',
+      ),
     );
   });
 
@@ -421,7 +428,7 @@ describe('JobsRoute', () => {
   it('the New job link points at /jobs/new', async () => {
     renderJobs();
     await waitFor(() => expect(screen.getByTestId('job-bus')).toBeInTheDocument());
-    expect(screen.getByTestId('jobs-new')).toHaveAttribute('href', '/jobs/new');
+    expect(screen.getByTestId('jobs-new')).toHaveAttribute('href', '/app/jobs/new');
   });
 
   it('Run now on a row POSTs /api/jobs/:id/run and lands on the job (spec/14 § Jobs view)', async () => {
@@ -434,8 +441,10 @@ describe('JobsRoute', () => {
       expect(hit).toBeDefined();
       expect((hit?.[1] as RequestInit).method).toBe('POST');
     });
-    // Success takes the user to that job's page.
-    await waitFor(() => expect(screen.getByTestId('job-page')).toBeInTheDocument());
+    // Success opens that job in this tab.
+    await waitFor(() =>
+      expect(findByRef(useLayoutStore.getState(), { kind: 'job', jobId: 'gh' })).toBeDefined(),
+    );
     expect(useUiStore.getState().errors.length).toBe(0);
   });
 
@@ -624,7 +633,7 @@ describe('JobsRoute', () => {
     });
     const panel = screen.getByTestId('inline-runs-bus');
     const link = panel.querySelector('.run-chat-link');
-    expect(link).toHaveAttribute('href', '/chats/c-run-1');
+    expect(link).toHaveAttribute('href', '/app/chats/c-run-1');
   });
 
   it('relativeTime: covers just-now, minutes, hours, weeks, months, years, and future (scheduled)', async () => {

@@ -6,7 +6,6 @@ import { useState } from 'react';
 import { cleanup, configure } from '@testing-library/react';
 import { useUiStore } from '../stores/uiStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 // Components read server data through react-query; every render gets a provider unless the test supplies its own.
@@ -131,12 +130,14 @@ beforeEach(async () => {
   });
 });
 
-afterEach(() => {
+// Imported lazily like the preferences store: it reaches the websocket client and, through it,
+// everything a test may mock (windows, navigation).
+afterEach(async () => {
   cleanup();
   // Unsent attachments live in a module-level store keyed by chat.
   useComposerAttachmentStore.getState()._reset();
   // Unsent text lives in a module-level store keyed by chat too.
-  useComposerDraftStore.getState()._reset();
+  (await import('../stores/composerDraftStore.js')).useComposerDraftStore.getState()._reset();
   // The file browser remembers where it was left — directory, open file, filter,
   // unsaved draft — per chat, in the ui store and in localStorage (spec/14
   // § File browser). Every test in a file shares one jsdom window and one store,
@@ -148,6 +149,8 @@ afterEach(() => {
   localStorage.removeItem('patch.browse.byChat.v1');
   // Unsaved job-form drafts persist per job; none may carry into the next test.
   useJobDraftStore.getState()._reset();
+  // What is open is per test too.
+  (await import('../stores/layoutStore.js')).useLayoutStore.getState()._reset();
 });
 
 // A call keeps time in a dedicated worker (lib/callClock.ts), which jsdom does

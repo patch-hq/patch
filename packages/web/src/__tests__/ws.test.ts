@@ -4,6 +4,7 @@
 // diff routing, permission_response echo), and the module-level active-ws
 // registry + defaultWsUrl.
 
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   PatchWs,
@@ -556,7 +557,7 @@ describe('PatchWs cold start loads metadata only (no per-chat transcript fan-in)
 
   it('follows the chat on screen, even one the roster does not list yet', async () => {
     useChatStore.getState().hydrate([historyRow('c-1')]);
-    useChatStore.getState().setActiveChat('c-deep-link');
+    focusChat('c-deep-link');
     const { ws, fake } = await connectAndOpen();
     fake.receive(authOk);
     expect(feedFollows(fake)).toEqual([{ chatId: 'c-deep-link', after: -1 }]);
@@ -569,7 +570,7 @@ describe('PatchWs when a host comes back', () => {
   // so nothing is asked of it chat by chat.
   it('asks for no history', async () => {
     useChatStore.getState().hydrate([historyRow('c-1')]);
-    useChatStore.getState().setActiveChat('c-1');
+    focusChat('c-1');
     const { ws, fake } = await connectAndOpen();
     fake.receive(authOk);
     const before = sentOf(fake, 'chat.history_request').length;

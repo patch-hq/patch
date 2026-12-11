@@ -14,7 +14,8 @@
 
 import { getDesktopBridge } from './desktopBridge.js';
 import { newChatPath } from './newChat.js';
-import type { TabDescriptor } from '../stores/layoutStore.js';
+import { pathOf } from '../layout/tabKinds.js';
+import type { Ref } from '../model/types.js';
 
 /** Opening size for a window that asks for one, in CSS pixels. */
 export type WindowSize = { width: number; height: number };
@@ -38,17 +39,16 @@ function openWindow(path: string, size?: WindowSize): void {
 }
 
 /**
- * Open the given chat, focused, in its own window (§ Chat panel header).
- *
- * `search` is the CURRENT window's `location.search` (e.g. `?seq=42` for a
- * chat opened from a sidebar search result) — carried over so the popout
- * lands on the same message rather than the chat's latest. `sidebar` is
- * forced to `hidden` regardless of what the opener's URL had.
+ * Open a ref in a window of its own. `tabWindow=1` makes that window's layout
+ * its own (never saved over the opener's), and `sidebar=hidden` starts it
+ * without a sidebar (spec/14 § New windows). `seq` is a chat's jump target.
  */
-export function openChatInNewWindow(chatId: string, search = ''): void {
-  const params = new URLSearchParams(search);
-  params.set('sidebar', 'hidden');
-  openWindow(`/chats/${chatId}?${params.toString()}`);
+export function openRefInNewWindow(ref: Ref, seq?: number): void {
+  const url = new URL(pathOf(ref), 'http://patch.local');
+  url.searchParams.set('tabWindow', '1');
+  url.searchParams.set('sidebar', 'hidden');
+  if (seq !== undefined) url.searchParams.set('seq', String(seq));
+  openWindow(`${url.pathname}${url.search}`);
 }
 
 /**
@@ -58,29 +58,10 @@ export function openChatInNewWindow(chatId: string, search = ''): void {
  */
 export function openNewChatInNewWindow(): void {
   const path = newChatPath();
-  openWindow(`${path}&sidebar=hidden`);
+  openWindow(`${path}&tabWindow=1&sidebar=hidden`);
 }
 
 /** Open just the sidebar, detached into its own window (§ Sidebar §1). */
 export function openSidebarInNewWindow(): void {
   openWindow('/sidebar-window', SIDEBAR_WINDOW_SIZE);
-}
-
-/**
- * Detach a single tab into its own window (spec/14 § Panes and tabs —
- * "detach into its own window"). `/tab-window` is a bare route (AppShell's
- * `isBareRoute`) rendering a single pane holding just this one tab, forced
- * open, via `routes/TabWindowRoute.tsx`. `?tabWindow=1` opts the new window's
- * OWN `layoutStore` out of `localStorage` persistence entirely — see
- * `layoutStore.ts`'s `isTabWindow` — so it neither inherits the opener's
- * whole layout nor overwrites it.
- */
-export function openTabInNewWindow(descriptor: TabDescriptor): void {
-  openWindow(`/tab-window?tabWindow=1&tab=${encodeURIComponent(JSON.stringify(descriptor))}`);
-}
-
-/** Open whatever a tab descriptor names in its own window — a chat as a chat window, anything else detached as a tab. */
-export function openDescriptorInNewWindow(descriptor: TabDescriptor): void {
-  if (descriptor.kind === 'chat') openChatInNewWindow(descriptor.chatId);
-  else openTabInNewWindow(descriptor);
 }

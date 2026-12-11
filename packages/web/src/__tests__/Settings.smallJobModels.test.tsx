@@ -1,7 +1,7 @@
 // Settings → Chats → Models for small jobs: the shared `smallJobModels`.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { SettingsFrame } from './helpers/settingsFrame.js';
 import { ChatsPage } from '../routes/settings/ChatsPage.js';
 import { useUiStore } from '../stores/uiStore.js';
 import * as write from '../routes/settings/sharedWrite.js';
@@ -14,9 +14,9 @@ afterEach(() => {
 
 function chats(): HTMLInputElement {
   render(
-    <MemoryRouter>
+    <SettingsFrame>
       <ChatsPage />
-    </MemoryRouter>,
+    </SettingsFrame>,
   );
   return screen.getByTestId('small-job-models-input') as HTMLInputElement;
 }

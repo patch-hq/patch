@@ -140,6 +140,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
         expect(screen.getByTestId('settings-intro').textContent?.length).toBeGreaterThan(10);
       }
       view.unmount();
+      resetSettingsState();
     }
   });
 
@@ -195,11 +196,10 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     expect(screen.getByTestId('settings-route')).toHaveClass('open');
   });
 
-  it('an unknown page shows the index (Usage) rather than a blank', async () => {
+  it('an unknown page is an error, not a silent fallback', () => {
     vi.stubGlobal('fetch', makeFetch());
-    renderSettings('/settings/nope');
-    await waitFor(() => expect(screen.getByTestId('settings-providers')).toBeInTheDocument());
-    expect(screen.getByTestId('settings-route')).not.toHaveClass('open');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => renderSettings('/settings/nope')).toThrow('Unknown settings page "nope"');
   });
 
   it('the back arrow on a page returns to the list', async () => {

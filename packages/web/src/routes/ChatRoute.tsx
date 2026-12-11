@@ -5,15 +5,13 @@
 import type { JSX } from 'react';
 import { useCallback, useState } from 'react';
 import { useMarkChatNotificationsRead } from '../stores/notificationsStore.js';
-import { useParams } from 'react-router-dom';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
-import { ChatHeader } from '../components/ChatHeader.js';
-import { useGroupDrawsHeaderFor } from '../lib/groupHeaderContext.js';
+import { ChatBar } from '../components/ChatBar.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
 import { ChatFind } from '../components/ChatFind.js';
 import { ArchivedBanner } from '../components/ArchivedBanner.js';
@@ -68,47 +66,18 @@ import { BlobChatIdContext } from '../chat/timeline/tools/blobs.js';
 /** What the Manager is, said where a newcomer first meets it: its empty chat. */
 const MANAGER_EMPTY_LINE = 'Ask about any of your chats, or have it message them for you.';
 
-export function ChatRoute(props: {
-  ws: PatchWs | null;
-  /**
-   * Panes and tabs (spec/14 § Panes and tabs): an explicit chatId, bypassing
-   * the `:chatId` route param. Only the `/chats/:chatId` route omits it.
-   */
-  chatId?: string;
-  /** Only the focused pane's active tab may claim `chatStore.activeChatId`. */
-  focused?: boolean;
-  /** Panes and tabs: a `?seq=` jump carried on the tab instead of the URL. */
-  initialSeq?: number | null;
-  onSeqConsumed?: () => void;
-}): JSX.Element {
-  const { chatId: paramChatId = '' } = useParams<{ chatId: string }>();
-  const chatId = props.chatId ?? paramChatId;
-  // Keyed by chat: everything below is local state owned by exactly one chat.
-  return (
-    <ChatScreen
-      key={chatId}
-      chatId={chatId}
-      inPane={props.chatId !== undefined}
-      ws={props.ws}
-      focused={props.focused ?? true}
-      initialSeq={props.initialSeq ?? null}
-      onSeqConsumed={props.onSeqConsumed}
-    />
-  );
-}
-
-function ChatScreen({
+export function ChatRoute({
   ws,
   chatId,
-  inPane,
   focused,
   initialSeq,
   onSeqConsumed,
 }: {
   ws: PatchWs | null;
   chatId: string;
-  inPane: boolean;
+  /** The focused group's tab: it alone clears snooze Back, counts towards a batch and draws the remote-call banner. */
   focused: boolean;
+  /** A search result's jump target, carried on the tab. */
   initialSeq: number | null;
   onSeqConsumed?: () => void;
 }): JSX.Element {
@@ -129,14 +98,13 @@ function ChatScreen({
   const composerBlocked: boolean = disabledThread;
 
   const { editedToBranchRef } = useChatOpen(chatId, ws, focused, row?.snoozeRecords);
-  const scroll = useTranscriptScroll({ chatId, timeline, inPane, initialSeq, onSeqConsumed });
+  const scroll = useTranscriptScroll({ chatId, timeline, initialSeq, onSeqConsumed });
   const { streamRef, contentRef, windowStart, expandTo } = scroll;
 
   const meeting = useMeetingStore((s) => s.byChat[chatId]);
   const meetingFolded = useMeetingStore((s) => s.folded[chatId] === true);
   const meetingShown = isMeetingShown(meeting, meetingFolded);
   const chatDrop = useWholeChatDrop({ chatId, noComposer: composerBlocked });
-  const groupDrawsHeader = useGroupDrawsHeaderFor(chatId);
   const actions = useChatActions(chatId, ws, timeline);
   const turns = useTurnActions(chatId, ws, timeline, row?.model, editedToBranchRef);
   const { handlePromote, promoteHover, pendingApprovalCount } = actions;
@@ -212,7 +180,7 @@ function ChatScreen({
           {chatDrop.dropBlocked ? 'Can’t attach right now' : 'Drop to attach'}
         </div>
       ) : null}
-      {groupDrawsHeader ? null : <ChatHeader row={row} />}
+      <ChatBar row={row} />
       {/* Under the header, not across the top of the window: up there it sat
           on the desktop's traffic lights and the header's buttons. Only the
           focused pane draws it, so a split view shows it once. */}

@@ -2,23 +2,21 @@ import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 
 const sendBrowser = vi.fn();
-const openBrowserLarge = vi.fn();
 vi.mock('../lib/browserView.js', async (orig) => ({
   ...(await orig<typeof import('../lib/browserView.js')>()),
   sendBrowser: (e: unknown) => sendBrowser(e),
 }));
-vi.mock('../lib/browserLayout.js', async (orig) => ({
-  ...(await orig<typeof import('../lib/browserLayout.js')>()),
-  openBrowserLarge: (id: string) => openBrowserLarge(id),
-}));
 
 import { SignInCard } from '../components/SignInCard.js';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { findByRef } from '../model/select.js';
+import { chat, group, layout } from './layoutFixtures.js';
 
 beforeEach(() => {
   useBrowserHandoffStore.getState().reset();
   sendBrowser.mockReset();
-  openBrowserLarge.mockReset();
+  useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
 });
 afterEach(cleanup);
 
@@ -50,7 +48,7 @@ describe('SignInCard', () => {
     expect(screen.getByTestId('signin-site')).toHaveTextContent('portal.acmesupply.com');
     expect(screen.getByTestId('signin-reason')).toHaveTextContent(handoff.reason);
     fireEvent.click(screen.getByTestId('signin-open'));
-    expect(openBrowserLarge).toHaveBeenCalledWith('c1');
+    expect(findByRef(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
     fireEvent.click(screen.getByTestId('signin-done'));
     expect(sendBrowser).toHaveBeenCalledWith({
       type: 'patch.browser_handoff.control',

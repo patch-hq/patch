@@ -12,6 +12,7 @@ import {
 } from '../lib/transcriptCache.js';
 import { pruneDeviceCopy } from '../lib/pruneDeviceCopy.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { focusChat } from './helpers/focusChat.js';
 import type { ChatRow } from '../stores/types.js';
 
 const hold = (chatId: string) =>
@@ -50,7 +51,7 @@ describe('pruneDeviceCopy', () => {
         name: 'listed',
       } as unknown as ChatRow,
     ]);
-    useChatStore.setState({ activeChatId: 'open' });
+    focusChat('open');
 
     await pruneDeviceCopy();
 

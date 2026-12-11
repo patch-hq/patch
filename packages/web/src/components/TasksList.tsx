@@ -4,7 +4,7 @@
 // the chat rows themselves come from the caller so every row tool stays intact.
 
 import { useEffect, useRef, useState, type DragEvent, type JSX, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { openPath } from '../lib/open.js';
 import { ChevronDown, ChevronRight, Check, MoreHorizontal, Plus } from 'lucide-react';
 import type { ChatRow } from '../stores/types.js';
 import type { TaskGroup, TasksView } from '../lib/chatGroups.js';
@@ -64,7 +64,6 @@ function TaskBlock({
   areas: ReadonlyArray<{ id: string; name: string }>;
   renderRow: (row: ChatRow) => ReactNode;
 }): JSX.Element {
-  const navigate = useNavigate();
   const pending = useTasksStore((s) => s.pending[task.id]);
   const done = pending !== undefined;
   const menu = useContextMenu();
@@ -121,7 +120,7 @@ function TaskBlock({
   ];
 
   const newChat = (): void => {
-    void navigate(newChatForTask(task.id));
+    openPath(newChatForTask(task.id));
   };
 
   return (

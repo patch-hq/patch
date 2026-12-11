@@ -6,7 +6,7 @@
 import { StrictMode } from 'react';
 import type { JSX } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Sidebar } from './components/Sidebar.js';
 import { ChatRoute } from './routes/ChatRoute.js';
@@ -131,11 +131,9 @@ const chatId = params.get('chat') ?? 'thread_manager';
 function Harness(): JSX.Element {
   return (
     <div style={{ display: 'flex', height: '100vh' }}>
-      <MemoryRouter initialEntries={[`/chats/${chatId}`]}>
+      <MemoryRouter initialEntries={['/']}>
         <Sidebar />
-        <Routes>
-          <Route path="/chats/:chatId" element={<ChatRoute ws={null} />} />
-        </Routes>
+        <ChatRoute ws={null} chatId={chatId} focused initialSeq={null} />
       </MemoryRouter>
     </div>
   );

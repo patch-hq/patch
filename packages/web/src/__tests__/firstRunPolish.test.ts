@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { hasFirstReply } from '../lib/useGuideProgress.js';
 import { connectedNames } from '../routes/WelcomeRoute.js';
 import { usageCardSubtitle } from '../components/AccountUsageStrip.js';
-import { showsOnlyChatlessPages, type PaneNode } from '../stores/layoutStore.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 
 const msg = (role: 'user' | 'assistant'): ChatEventEntry =>
@@ -30,18 +29,5 @@ describe('first-run polish', () => {
       'a@b.c',
     );
     expect(usageCardSubtitle({ label: 'Work', backend: 'Claude' } as never)).toBe('Claude');
-  });
-
-  it('knows when a group shows only pages that belong to no chat', () => {
-    const leaf = (descriptor: object): PaneNode =>
-      ({
-        type: 'leaf',
-        id: 'p',
-        activeTabId: 't',
-        tabs: [{ id: 't', descriptor }],
-      }) as never;
-    expect(showsOnlyChatlessPages(leaf({ kind: 'page', page: 'settings' }))).toBe(true);
-    expect(showsOnlyChatlessPages(leaf({ kind: 'chat', chatId: 'c' }))).toBe(false);
-    expect(showsOnlyChatlessPages(leaf({ kind: 'page', page: 'files', chatId: 'c' }))).toBe(false);
   });
 });

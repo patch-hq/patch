@@ -2,10 +2,11 @@
 // top band, debounced server search, only the latest query's answer renders,
 // a local stand-in while waiting, and every unsearched host named.
 
-import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
+import { shownPath } from './layoutFixtures.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import type { ChatSearchHit, ChatSearchResponse } from '@patch/wire';
 import { Sidebar } from '../components/Sidebar.js';
 import { SEARCH_DEBOUNCE_MS } from '../components/ChatSearch.js';
@@ -85,16 +86,10 @@ function deferred<T>(): {
   return { promise, resolve, reject };
 }
 
-function LocationProbe(): JSX.Element {
-  const loc = useLocation();
-  return <div data-testid="loc">{loc.pathname + loc.search}</div>;
-}
-
 function renderSidebar(): void {
   render(
-    <MemoryRouter initialEntries={['/']}>
+    <MemoryRouter>
       <Sidebar />
-      <LocationProbe />
     </MemoryRouter>,
   );
 }
@@ -119,6 +114,7 @@ describe('sidebar chat search', () => {
     vi.useFakeTimers();
     window.localStorage.clear();
     useChatStore.getState()._reset();
+    useLayoutStore.getState()._reset();
     usePresenceStore.setState({ hosts: {} });
     useUiStore.getState().setSearchQuery('');
     useUiStore.getState().setSearchFullText(false);
@@ -396,7 +392,7 @@ describe('sidebar chat search', () => {
       'hetzner · bus · Automation · 2h ago · +2 more',
     );
     fireEvent.click(row);
-    expect(screen.getByTestId('loc')).toHaveTextContent('/chats/c9?seq=7');
+    expect(shownPath()).toBe('/chats/c9?seq=7');
     // Pressing a result leaves the search as it was.
     expect(screen.getByTestId('chat-search')).toHaveValue('bus');
     expect(screen.getByTestId('chat-search-results')).toBeInTheDocument();
@@ -408,7 +404,7 @@ describe('sidebar chat search', () => {
     type('bus');
     await settle();
     fireEvent.click(screen.getByTestId('chat-search-hit'));
-    expect(screen.getByTestId('loc')).toHaveTextContent(/^\/chats\/c3$/);
+    expect(shownPath()).toBe('/chats/c3');
     expect(screen.getByTestId('chat-search')).toHaveValue('bus');
     expect(screen.getByTestId('chat-search-results')).toBeInTheDocument();
   });

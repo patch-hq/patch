@@ -9,6 +9,9 @@ import { BrowserView } from '../components/BrowserView.js';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { openRef } from '../lib/open.js';
+import { findByRef } from '../model/select.js';
+import { chat, group, layout } from './layoutFixtures.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
 import {
   browsingSummary,
@@ -86,6 +89,7 @@ describe('the bar', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
+    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
   });
   afterEach(() => setActiveWs(null));
 
@@ -118,7 +122,7 @@ describe('the bar', () => {
       );
       render(<BrowserHandoffPanel chatId="c1" />);
       expect(screen.getByTestId('browser-status').textContent).toBe(
-        'Using browser · Comparing Saturday trains',
+        'Agent driving · Comparing Saturday trains',
       );
       expect(screen.getByTestId('browser-watch-bar').textContent).toContain('gwr.com');
       expect(screen.getByTestId('browser-elapsed').textContent).toBe('1:42');
@@ -167,6 +171,20 @@ describe('the bar', () => {
     expect(screen.queryByTestId('browser-status')).toBeNull();
   });
 
+  it('steps aside while its browser tab is showing in the layout, and returns when that tab closes', () => {
+    fakeWs();
+    act(() => useBrowserHandoffStore.getState().applyStatus(statusEvent()));
+    render(<BrowserHandoffPanel chatId="c1" />);
+    const tab = { kind: 'browser', chatId: 'c1' } as const;
+    act(() => openRef(tab, 'tool'));
+    expect(screen.queryByTestId('browser-watch-bar')).toBeNull();
+    act(() => {
+      const found = findByRef(useLayoutStore.getState(), tab)!;
+      useLayoutStore.getState().closeTab(found.tab.id);
+    });
+    expect(screen.getByTestId('browser-watch-bar')).toBeTruthy();
+  });
+
   it('goes away when the host reports nothing is open any more', () => {
     fakeWs();
     act(() => useBrowserHandoffStore.getState().applyStatus(statusEvent()));
@@ -181,13 +199,14 @@ describe('the preview', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
+    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
   });
   afterEach(() => {
     setActiveWs(null);
     localStorage.clear();
   });
 
-  it('moves when dragged and remembers where, and opens the large view beside the chat when tapped', () => {
+  it('moves when dragged and remembers where, and opens the large view as a tab after the chat when tapped', () => {
     fakeWs();
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
@@ -207,8 +226,8 @@ describe('the preview', () => {
     const picture = screen.getByTestId('browser-handoff-preview');
     fireEvent.pointerDown(picture, { pointerId: 2, button: 0, clientX: 60, clientY: 40 });
     fireEvent.pointerUp(picture, { pointerId: 2, clientX: 61, clientY: 41 });
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('large');
-    expect(useLayoutStore.getState().findTab({ kind: 'browser', chatId: 'c1' })).not.toBeNull();
+    expect(useBrowserHandoffStore.getState().views.c1).toBeUndefined();
+    expect(findByRef(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
   });
 
   it('Take over hands the tab to the user and opens it large', () => {
@@ -226,23 +245,23 @@ describe('the preview', () => {
       tabId: 't1',
       driver: 'user',
     });
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('large');
+    expect(findByRef(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
   });
 });
 
 describe('a chat with no browser tab', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
-    useBrowserHandoffStore.getState().setView('c1', 'large');
   });
+  afterEach(() => setActiveWs(null));
 
-  it('lets the person type an address, which asks the host to open a tab', () => {
+  it('starts with the address box focused and nobody driving, and typing an address asks the host to open a tab', () => {
     const sent = fakeWs();
-    render(<BrowserView chatId="c1" layout="pane" />);
-    const address = screen.getByTestId('browser-handoff-url') as HTMLButtonElement;
-    expect(address.disabled).toBe(false);
-    fireEvent.click(address);
+    render(<BrowserView chatId="c1" />);
     const input = screen.getByTestId('browser-address-input');
+    expect(input).toBe(document.activeElement);
+    expect(screen.queryByTestId('browser-drive-chip')).toBeNull();
+    expect(screen.queryByTestId('browser-take-over')).toBeNull();
     fireEvent.change(input, { target: { value: 'example.com' } });
     fireEvent.submit(screen.getByTestId('browser-address'));
     expect(sent).toContainEqual({
@@ -257,6 +276,7 @@ describe('the large view', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
+    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
   });
   afterEach(() => setActiveWs(null));
 
@@ -266,7 +286,7 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     const surface = placeSurface();
     fireEvent.pointerDown(surface, {
       pointerId: 1,
@@ -298,13 +318,13 @@ describe('the large view', () => {
     ]);
   });
 
-  it('types, sends named keys and chords, copies the selection out, and goes back', () => {
+  it('types, sends named keys and chords, and copies the selection out', () => {
     const sent = fakeWs();
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     const keys = screen.getByTestId('browser-handoff-keys') as HTMLInputElement;
     expect(keys).toBe(document.activeElement);
     fireEvent.input(keys, { target: { value: 'tom@example.com' } });
@@ -312,17 +332,24 @@ describe('the large view', () => {
     fireEvent.keyDown(keys, { key: 'a', metaKey: true });
     fireEvent.keyDown(keys, { key: 'c', metaKey: true });
     fireEvent.paste(keys, { clipboardData: { getData: () => 'pasted' } });
-    fireEvent.click(screen.getByTestId('browser-back'));
     expect(inputs(sent)).toEqual([
       { kind: 'text', text: 'tom@example.com' },
       { kind: 'key', key: 'Enter' },
       { kind: 'key', key: 'Meta+a' },
       { kind: 'copy' },
       { kind: 'text', text: 'pasted' },
-      { kind: 'nav', action: 'back' },
     ]);
-    // Forward is off: the tab has nowhere forward to go.
-    expect((screen.getByTestId('browser-forward') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('leaves closing to the tab: no shrink or close control in the pane', () => {
+    fakeWs();
+    act(() => {
+      useBrowserHandoffStore.getState().applyStatus(statusEvent());
+      useBrowserHandoffStore.getState().applyFrame('c1', frame);
+    });
+    render(<BrowserView chatId="c1" />);
+    expect(screen.queryByTestId('browser-shrink')).toBeNull();
+    expect(screen.queryByTestId('browser-live-close')).toBeNull();
   });
 
   it('goes to an address the user types', () => {
@@ -331,7 +358,7 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     expect(screen.getByTestId('browser-handoff-url').textContent).toBe(
       'accounts.example.com/signin',
     );
@@ -349,7 +376,7 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     expect(screen.getByTestId('browser-drive-chip').textContent).toBe('Agent driving');
     act(() =>
       useBrowserHandoffStore.getState().applyStatus(
@@ -385,7 +412,7 @@ describe('the large view', () => {
       );
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     expect(screen.getByTestId('browser-agent-cursor')).toBeTruthy();
   });
 
@@ -396,7 +423,7 @@ describe('the large view', () => {
       useBrowserHandoffStore.getState().applyFrame('c1', old);
       useBrowserHandoffStore.getState().applyState(waiting);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     const surface = placeSurface();
     fireEvent.pointerDown(surface, { pointerId: 1, button: 0, clientX: 260, clientY: 145 });
     fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 260, clientY: 145 });
@@ -410,7 +437,7 @@ describe('the large view', () => {
     expect(screen.queryByTestId('browser-take-over')).toBeNull();
   });
 
-  it('on a phone, offers the page’s sign-in form as its own fields', () => {
+  it('offers the page’s sign-in form as its own fields', () => {
     const sent = fakeWs();
     act(() => {
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
@@ -427,7 +454,7 @@ describe('the large view', () => {
         ],
       });
     });
-    render(<BrowserView chatId="c1" layout="screen" />);
+    render(<BrowserView chatId="c1" />);
     fireEvent.change(screen.getByTestId('browser-signin-email'), {
       target: { value: 'tom@example.com' },
     });
@@ -488,6 +515,8 @@ describe('browser view helpers', () => {
     const tabs = [{ tabId: 't1', driver: 'user' as const }];
     expect(driveState(undefined, { tabs }, 't1')).toBe('user');
     expect(driveState(undefined, { tabs: [{ tabId: 't1' }] }, 't1')).toBe('agent');
+    expect(driveState(undefined, { tabs }, undefined)).toBeUndefined();
+    expect(driveState(undefined, undefined, 't1')).toBeUndefined();
     expect(driveState({ tabId: 't1' }, { tabs }, 't1')).toBe('needs');
     expect(canStopBrowser(undefined)).toBe(false);
     expect(canStopBrowser({ active: false, tabs })).toBe(true);
@@ -512,6 +541,7 @@ describe('the large view in the Patch app', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
+    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
   });
   afterEach(() => {
     setActiveWs(null);
@@ -556,7 +586,7 @@ describe('the large view in the Patch app', () => {
       right: 1200,
       bottom: 748,
     } as DOMRect);
-    const { unmount } = render(<BrowserView chatId="c1" layout="pane" />);
+    const { unmount } = render(<BrowserView chatId="c1" />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -612,7 +642,7 @@ describe('the large view in the Patch app', () => {
       );
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
     });
-    render(<BrowserView chatId="c1" layout="pane" />);
+    render(<BrowserView chatId="c1" />);
     await act(async () => {
       await Promise.resolve();
     });

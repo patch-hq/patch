@@ -4,7 +4,7 @@ import { OpenableButton } from '../../components/OpenableLink.js';
 import { type TodoCardItem, type AttachmentRef } from '@patch/wire';
 import { isVoiceTool } from '@patch/wire';
 import type { ChatEventEntry, LocalAttachment } from '../../stores/chatStore.js';
-import { artifactDescriptor, openArtifact } from '../../lib/openArtifact.js';
+import { artifactRef } from '../../lib/artifactRef.js';
 import { PadCard, padIdOfArtifact } from '../../components/PadCard.js';
 import { FileText, LayoutTemplate, Check } from 'lucide-react';
 import { McpAppCard } from '../../components/McpAppCard.js';
@@ -23,15 +23,15 @@ export function ArtifactCard({
 }): JSX.Element {
   const padId = padIdOfArtifact(entry.artifactId);
   if (padId !== null) {
-    return <PadCard padId={padId} title={entry.artifactTitle ?? padId} chatId={chatId} />;
+    return <PadCard padId={padId} title={entry.artifactTitle ?? padId} />;
   }
   const url = entry.artifactUrl ?? '';
   return (
     <OpenableButton
-      opens={artifactDescriptor(url, chatId)}
+      opens={artifactRef(url, chatId)}
+      intent="side"
       className="artifact-card"
       data-testid="artifact-card"
-      onOpen={() => openArtifact(url, chatId)}
     >
       <LayoutTemplate size={16} aria-hidden />
       <span className="artifact-title">{entry.artifactTitle}</span>

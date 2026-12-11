@@ -7,7 +7,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { ReachSwitch } from '../components/ReachSwitch.js';
 import { startVoiceCall, __setAudioOpenerForTests } from '../lib/voiceController.js';
 import { __setSpeakOpenerForTests, speakInterrupt } from '../lib/speakInterrupt.js';
-import { setAppNavigate } from '../lib/appNavigate.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -36,8 +35,6 @@ describe('voice readiness is checked when the user engages', () => {
     host({ voiceLocal: { whisper: true, parakeet: true, kokoro: false } });
     const update = vi.fn().mockResolvedValue(undefined);
     usePreferencesStore.setState({ update } as never);
-    const navigate = vi.fn();
-    setAppNavigate(navigate);
     render(
       <MemoryRouter>
         <ReachSwitch />
@@ -46,7 +43,6 @@ describe('voice readiness is checked when the user engages', () => {
     fireEvent.click(screen.getByTestId('reach-switch'));
     expect(useUiStore.getState().errors).toEqual([]);
     expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'readAloud' });
-    setAppNavigate(navigate);
     expect(update).not.toHaveBeenCalled();
   });
 

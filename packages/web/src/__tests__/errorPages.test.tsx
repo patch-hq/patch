@@ -1,23 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { PageNotFound } from '../components/PageNotFound.js';
 import { AppErrorBoundary } from '../components/AppErrorBoundary.js';
 
 afterEach(cleanup);
-
-describe('PageNotFound', () => {
-  it('says the page is missing in a sentence, keeps the path under Details, and links home', () => {
-    render(
-      <MemoryRouter initialEntries={['/nope/at/all']}>
-        <PageNotFound />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole('alert').textContent).toContain('Page not found');
-    expect(screen.getByTestId('page-not-found-detail-text').textContent).toBe('/nope/at/all');
-    expect(screen.getByTestId('page-not-found-home').getAttribute('href')).toBe('/');
-  });
-});
 
 describe('AppErrorBoundary', () => {
   function Boom(): never {

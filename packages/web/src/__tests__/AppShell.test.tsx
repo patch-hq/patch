@@ -20,6 +20,10 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useBatchStore } from '../stores/batchStore.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
+import { openPath, openRef } from '../lib/open.js';
+import { shownPath } from './layoutFixtures.js';
+import { isBarePath } from '../layout/boot.js';
+import { findByRef, focusedChatId, focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { getActiveWs } from '../api/ws.js';
@@ -261,6 +265,7 @@ async function renderShell(
 ): Promise<ReturnType<typeof render>> {
   vi.stubGlobal('fetch', fetchMock);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (path !== '/' && !isBarePath(path)) openPath(path);
   const utils = render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
@@ -319,14 +324,14 @@ describe('AppShell', () => {
   it('shows the daemon-offline banner on a non-chat route (Jobs) when connected but every host is offline', async () => {
     usePresenceStore.setState({ connection: 'connected', hostOnline: false, hostsSeeded: true });
     await renderShell('/jobs');
-    expect(screen.getByTestId('jobs-route')).toBeInTheDocument();
+    expect(await screen.findByTestId('jobs-route')).toBeInTheDocument();
     expect(screen.getByTestId('daemon-offline-banner')).toBeInTheDocument();
   });
 
   it('does not show the daemon-offline banner on a non-chat route once a host is online', async () => {
     usePresenceStore.setState({ connection: 'connected', hostOnline: true });
     await renderShell('/jobs');
-    expect(screen.getByTestId('jobs-route')).toBeInTheDocument();
+    expect(await screen.findByTestId('jobs-route')).toBeInTheDocument();
     expect(screen.queryByTestId('daemon-offline-banner')).not.toBeInTheDocument();
   });
 
@@ -358,21 +363,6 @@ describe('AppShell', () => {
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
   });
 
-  // spec/14 § Panes and tabs — "detach into its own window": a single tab
-  // popped out is a bare route too, just like the sidebar's own detached
-  // window above.
-  it('renders the bare /tab-window route with just that one tab, no sidebar', async () => {
-    const tab = encodeURIComponent(JSON.stringify({ kind: 'chat', chatId: 'c1' }));
-    await renderShell(`/tab-window?tabWindow=1&tab=${tab}`, [
-      makeRow('c1', { name: 'popout target' }),
-    ]);
-    expect(screen.getByTestId('app-shell-bare')).toBeInTheDocument();
-    expect(screen.queryByTestId('app-shell')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('sidebar')).not.toBeInTheDocument();
-    expect(screen.getByTestId('tab-window')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('chat-main')).toBeInTheDocument());
-  });
-
   it('renders the full three-column shell at a normal route, hydrating chats from the cold-start fetch', async () => {
     await renderShell('/', [makeRow('c1')]);
     expect(screen.getByTestId('app-shell')).toBeInTheDocument();
@@ -402,9 +392,9 @@ describe('AppShell', () => {
     useUiStore.getState().pushNotice('stale notice');
     useUiStore.getState().pushOk('stale ok');
     useUiStore.getState().pushError(testTitle('kept error'));
-    await renderShell('/chats/c-toast', [makeRow('c-toast')]);
-    // The mount itself is a route change from nothing → /chats/c-toast, so the
-    // transient toasts (pushed before render) are cleared by the effect.
+    await renderShell('/', [makeRow('c-toast')]);
+    expect(useUiStore.getState().errors).toHaveLength(3);
+    act(() => openPath('/chats/c-toast'));
     await waitFor(() => {
       expect(useUiStore.getState().errors.map((e) => e.message)).toEqual(['kept error']);
     });
@@ -412,7 +402,7 @@ describe('AppShell', () => {
 
   it('a voice call stays on its chat when you navigate to another', async () => {
     await renderShell('/chats/c-a', [makeRow('c-a'), makeRow('c-b')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-a'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-a'));
     useVoiceStore.setState({
       call: {
         chatId: 'c-a',
@@ -439,7 +429,7 @@ describe('AppShell', () => {
     });
     cleanup();
     await renderShell('/chats/c-b', [makeRow('c-a'), makeRow('c-b')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-b'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-b'));
     expect(useVoiceStore.getState().call?.chatId).toBe('c-a');
   });
 
@@ -448,24 +438,24 @@ describe('AppShell', () => {
   // frame is what populates. It fires on every navigation, voice call active or not.
   it('emits chat.focus_change on navigation, independent of any voice call', async () => {
     await renderShell('/chats/c-nav-a', [makeRow('c-nav-a'), makeRow('c-nav-b')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-nav-a'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-nav-a'));
     expect(wsSend).toHaveBeenCalledWith({ type: 'chat.focus_change', chatId: 'c-nav-a' });
 
     cleanup();
     await renderShell('/chats/c-nav-b', [makeRow('c-nav-a'), makeRow('c-nav-b')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-nav-b'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-nav-b'));
     expect(wsSend).toHaveBeenCalledWith({ type: 'chat.focus_change', chatId: 'c-nav-b' });
   });
 
   it('emits chat.focus_change with chatId: null once no chat is open', async () => {
     await renderShell('/chats/c-nav-c', [makeRow('c-nav-c')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-nav-c'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-nav-c'));
 
     cleanup();
     // `/` restores the last chat from the layout, so drop it to get "no chat open".
     useLayoutStore.getState()._reset();
     await renderShell('/');
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBeNull());
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBeNull());
     expect(wsSend).toHaveBeenCalledWith({ type: 'chat.focus_change', chatId: null });
   });
 
@@ -603,9 +593,9 @@ describe('AppShell', () => {
       },
     };
     const { unmount } = await renderShell('/chats/chat-a', [makeRow('chat-a'), makeRow('chat-b')]);
-    await waitFor(() => expect(screen.getByTestId('chat-title')).toHaveTextContent('chat-a'));
+    await waitFor(() => expect(shownPath()).toBe('/chats/chat-a'));
     act(() => navCb!({ path: '/chats/chat-b' }));
-    await waitFor(() => expect(screen.getByTestId('chat-title')).toHaveTextContent('chat-b'));
+    await waitFor(() => expect(shownPath()).toBe('/chats/chat-b'));
     unmount();
     expect(unsub).toHaveBeenCalled();
   });
@@ -638,12 +628,12 @@ describe('AppShell', () => {
       },
     };
     await renderShell('/chats/chat-a', [makeRow('chat-a')]);
-    await waitFor(() => expect(screen.getByTestId('chat-title')).toHaveTextContent('chat-a'));
+    await waitFor(() => expect(shownPath()).toBe('/chats/chat-a'));
     act(() => navCb!({ path: '/batch' }));
     await waitFor(() => expect(useBatchStore.getState().mode).toBe('batch'));
     expect(useUiStore.getState().sidebarCollapsed).toBe(false);
     // Stays on the chat that was open — the batch is reviewed beside it.
-    expect(screen.getByTestId('chat-title')).toHaveTextContent('chat-a');
+    expect(shownPath()).toBe('/chats/chat-a');
     expect(useUiStore.getState().errors).toEqual([]);
   });
 
@@ -658,7 +648,7 @@ describe('AppShell', () => {
       },
     };
     await renderShell('/chats/chat-a', [makeRow('chat-a')]);
-    await waitFor(() => expect(screen.getByTestId('chat-title')).toHaveTextContent('chat-a'));
+    await waitFor(() => expect(shownPath()).toBe('/chats/chat-a'));
     act(() => navCb!({ path: 'https://example.com/chats/chat-b' }));
     await waitFor(() =>
       expect(logged).toHaveBeenCalledWith(
@@ -666,7 +656,7 @@ describe('AppShell', () => {
         expect.stringContaining('example.com'),
       ),
     );
-    expect(screen.getByTestId('chat-title')).toHaveTextContent('chat-a');
+    expect(shownPath()).toBe('/chats/chat-a');
   });
 
   it('desktop bridge: the panel divider drags live and resets on double-click (spec/14 § Links and the web panel)', async () => {
@@ -839,10 +829,12 @@ describe('AppShell', () => {
     await renderShell('/chats/c-term');
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
     expect(
-      useLayoutStore.getState().findTab({ kind: 'terminal', chatId: 'c-term' }),
-    ).not.toBeNull();
+      findByRef(useLayoutStore.getState(), { kind: 'terminal', chatId: 'c-term' }),
+    ).toBeDefined();
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
-    expect(useLayoutStore.getState().findTab({ kind: 'terminal', chatId: 'c-term' })).toBeNull();
+    expect(
+      findByRef(useLayoutStore.getState(), { kind: 'terminal', chatId: 'c-term' }),
+    ).toBeUndefined();
   });
 
   it('⌃` is a no-op off a live chat — there is no folder to root a shell in', async () => {
@@ -850,11 +842,13 @@ describe('AppShell', () => {
     useLayoutStore.getState()._reset();
     await renderShell('/chats/new');
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
-    expect(useLayoutStore.getState().findTab({ kind: 'terminal', chatId: 'new' })).toBeNull();
+    expect(
+      findByRef(useLayoutStore.getState(), { kind: 'terminal', chatId: 'new' }),
+    ).toBeUndefined();
     await renderShell('/settings');
     useLayoutStore.getState()._reset();
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
-    expect(useLayoutStore.getState().root).toMatchObject({ type: 'leaf', tabs: [] });
+    expect(useLayoutStore.getState().root).toMatchObject({ type: 'group', tabs: [] });
   });
 
   it('⌘K and ⌘F focus a marked search field, and are no-ops when absent', async () => {
@@ -930,7 +924,7 @@ describe('AppShell', () => {
     await renderShell('/chats/c-order', [makeRow('c-order')]);
     act(() => useUiStore.getState().setSidebarCollapsed(true));
     const head = await waitFor(() => {
-      const el = document.querySelector('.chat-head');
+      const el = document.querySelector('[data-testid="chat-head"]');
       expect(el).not.toBeNull();
       return el!;
     });
@@ -954,32 +948,32 @@ describe('AppShell', () => {
   it('⌥E opens the active chat’s Files tab (spec/14 § Panes and tabs)', async () => {
     useLayoutStore.getState()._reset();
     await renderShell('/chats/c-files', [makeRow('c-files')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-files'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: 'e', altKey: true });
     expect(
-      useLayoutStore.getState().findTab({ kind: 'page', page: 'files', chatId: 'c-files' }),
-    ).not.toBeNull();
+      findByRef(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' }),
+    ).toBeDefined();
   });
 
   it('⌘P opens the file picker, having opened the Files tab', async () => {
     useLayoutStore.getState()._reset();
     await renderShell('/chats/c-files', [makeRow('c-files')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-files'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
     expect(
-      useLayoutStore.getState().findTab({ kind: 'page', page: 'files', chatId: 'c-files' }),
-    ).not.toBeNull();
+      findByRef(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' }),
+    ).toBeDefined();
     expect(useUiStore.getState().filePickerOpen).toBe(true);
   });
 
   it("⌘⇧' opens the file browser", async () => {
     useLayoutStore.getState()._reset();
     await renderShell('/chats/c-files', [makeRow('c-files')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-files'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true, shiftKey: true });
     expect(
-      useLayoutStore.getState().findTab({ kind: 'page', page: 'files', chatId: 'c-files' }),
-    ).not.toBeNull();
+      findByRef(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' }),
+    ).toBeDefined();
   });
 
   it('⌘1 jumps to the Manager chat when present; is a no-op when absent', async () => {
@@ -989,14 +983,14 @@ describe('AppShell', () => {
     );
     fireEvent.keyDown(window, { key: '1', metaKey: true });
     await waitFor(() =>
-      expect(useChatStore.getState().activeChatId).toBe(SPECIAL_THREAD_IDS.manager),
+      expect(focusedChatId(useLayoutStore.getState())).toBe(SPECIAL_THREAD_IDS.manager),
     );
   });
 
   it('⌘1 with no Manager chat known is a no-op', async () => {
     await renderShell('/', []);
     fireEvent.keyDown(window, { key: '1', metaKey: true });
-    expect(useChatStore.getState().activeChatId).toBeNull();
+    expect(focusedChatId(useLayoutStore.getState())).toBeNull();
   });
 
   it('⌘J jumps to the oldest unread chat (skipping archived) or errors when none', async () => {
@@ -1026,7 +1020,7 @@ describe('AppShell', () => {
       },
     }));
     fireEvent.keyDown(window, { key: 'j', metaKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('older-unread'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('older-unread'));
   });
 
   it('⌘J with no unread chats surfaces "no unread chats"', async () => {
@@ -1050,13 +1044,13 @@ describe('AppShell', () => {
     const a = makeRow('chat-a', { folder: '/proj/a', lastUpdated: 300, lastUserActivity: 300 });
     const b = makeRow('chat-b', { folder: '/proj/b', lastUpdated: 200, lastUserActivity: 200 });
     await renderShell('/chats/chat-a', [a, b]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('chat-a'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('chat-a'));
     fireEvent.keyDown(window, { key: 'ArrowDown', metaKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('chat-b'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('chat-b'));
     fireEvent.keyDown(window, { key: 'ArrowUp', metaKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('chat-a'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('chat-a'));
     fireEvent.keyDown(window, { key: 'ArrowDown', metaKey: true, shiftKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('chat-b'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('chat-b'));
   });
 
   it('⌘↓ skips snoozed chats the sidebar does not draw', async () => {
@@ -1067,15 +1061,15 @@ describe('AppShell', () => {
     });
     const c = makeRow('vis-c', { lastUserActivity: 100 });
     await renderShell('/chats/vis-a', [a, hidden, c]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('vis-a'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('vis-a'));
     fireEvent.keyDown(window, { key: 'ArrowDown', metaKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('vis-c'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('vis-c'));
   });
 
   it('⌘↓ with no chats at all is a no-op', async () => {
     await renderShell('/', []);
     fireEvent.keyDown(window, { key: 'ArrowDown', metaKey: true });
-    expect(useChatStore.getState().activeChatId).toBeNull();
+    expect(focusedChatId(useLayoutStore.getState())).toBeNull();
   });
 
   it('⌘↓ from a chat view with no current chatId in the URL jumps to the most-recent chat', async () => {
@@ -1095,7 +1089,7 @@ describe('AppShell', () => {
       expect(useSelectionStore.getState().order.slice(0, 2)).toEqual(['nc-b', 'nc-a']),
     );
     fireEvent.keyDown(window, { key: 'ArrowDown', metaKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('nc-b'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('nc-b'));
   });
 
   it('⌘↑ from a chat route whose chatId is unknown (not in the ordered list) jumps to the last chat', async () => {
@@ -1115,7 +1109,7 @@ describe('AppShell', () => {
       expect(useSelectionStore.getState().order.slice(0, 2)).toEqual(['kc-b', 'kc-a']),
     );
     fireEvent.keyDown(window, { key: 'ArrowUp', metaKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('kc-a'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('kc-a'));
   });
 
   it('⌘⇧↓ from a chat view with no current chatId jumps to the first folder section', async () => {
@@ -1124,7 +1118,7 @@ describe('AppShell', () => {
     await renderShell('/', [a, b]);
     await waitFor(() => expect(useChatStore.getState().chats['fc-b']).toBeDefined());
     fireEvent.keyDown(window, { key: 'ArrowDown', metaKey: true, shiftKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('fc-b'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('fc-b'));
   });
 
   it('⌘⇧↑ from a chat whose OWN folder is excluded (pinned) still jumps into the eligible folder list', async () => {
@@ -1135,28 +1129,28 @@ describe('AppShell', () => {
     });
     const eligible = makeRow('eligible-chat', { folder: '/proj/eligible', lastUpdated: 100 });
     await renderShell('/chats/pinned-chat', [pinnedRow, eligible]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('pinned-chat'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('pinned-chat'));
     fireEvent.keyDown(window, { key: 'ArrowUp', metaKey: true, shiftKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('eligible-chat'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('eligible-chat'));
   });
 
   it('⌘⇧↑/⌘⇧↓ with no eligible folders (only Manager/pinned) is a no-op', async () => {
-    // `/` with a Manager chat known redirects straight to it (IndexRedirect),
-    // so activeChatId is already 'thread_manager' by the time the shortcut
-    // fires — assert it stays there (unchanged), since Manager itself is
-    // excluded from folder navigation and no other folder exists.
-    await renderShell('/', [makeRow(SPECIAL_THREAD_IDS.manager, { folder: 'manager' })]);
+    // Manager itself is excluded from folder navigation and no other folder
+    // exists, so the shortcut leaves the focused chat where it is.
+    await renderShell('/chats/' + SPECIAL_THREAD_IDS.manager, [
+      makeRow(SPECIAL_THREAD_IDS.manager, { folder: 'manager' }),
+    ]);
     await waitFor(() =>
-      expect(useChatStore.getState().activeChatId).toBe(SPECIAL_THREAD_IDS.manager),
+      expect(focusedChatId(useLayoutStore.getState())).toBe(SPECIAL_THREAD_IDS.manager),
     );
     fireEvent.keyDown(window, { key: 'ArrowUp', metaKey: true, shiftKey: true });
-    expect(useChatStore.getState().activeChatId).toBe(SPECIAL_THREAD_IDS.manager);
+    expect(focusedChatId(useLayoutStore.getState())).toBe(SPECIAL_THREAD_IDS.manager);
   });
 
   it('⌘⌥A archives the focused chat optimistically; a server failure reverts + errors', async () => {
     const row = makeRow('c-archive');
     await renderShell('/chats/c-archive', [row]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-archive'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-archive'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     expect(useChatStore.getState().chats['c-archive']?.status).toBe('archived');
     await waitFor(() => {
@@ -1166,16 +1160,26 @@ describe('AppShell', () => {
     });
   });
 
-  // spec/04 § Lifecycle — archiving the chat you are reading moves you on to
-  // the next row in the list, whichever control did the archiving.
-  it('⌘⌥A opens the next chat in the list', async () => {
+  // Archiving the chat you are reading moves its tab on to the next chat (leaveChats), whichever control did it.
+  it('⌘⌥A moves the tab on to the next chat', async () => {
     const open = makeRow('c-open', { lastUpdated: 300 });
     const next = makeRow('c-next', { lastUpdated: 200 });
     await renderShell('/chats/c-open', [open, next]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-open'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-open'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-next'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-next'));
     expect(useChatStore.getState().chats['c-open']?.status).toBe('archived');
+  });
+
+  it('⌘⌥A on the last active chat opens the new-chat screen', async () => {
+    await renderShell('/chats/c-only', [makeRow('c-only')]);
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-only'));
+    fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
+    await waitFor(() =>
+      expect(focusedRef(useLayoutStore.getState())).toEqual(
+        expect.objectContaining({ kind: 'newChat' }),
+      ),
+    );
   });
 
   // spec/14 § Reserved OS chords — ⌘A with a chat open must select the
@@ -1183,7 +1187,7 @@ describe('AppShell', () => {
   it('⌘A over an open chat selects text: it does not archive and is not preventDefaulted', async () => {
     const row = makeRow('c-selectall');
     await renderShell('/chats/c-selectall', [row]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-selectall'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-selectall'));
     const evt = new KeyboardEvent('keydown', {
       key: 'a',
       code: 'KeyA',
@@ -1216,7 +1220,7 @@ describe('AppShell', () => {
   it('⌘⌥A with a focused chatId no longer present in the store is a no-op', async () => {
     const row = makeRow('c-vanished');
     await renderShell('/chats/c-vanished', [row]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-vanished'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-vanished'));
     // The row disappears from the store (e.g. an archive/delete raced in from
     // elsewhere) while it's still the focused chatId.
     useChatStore.setState((s) => {
@@ -1274,7 +1278,7 @@ describe('AppShell', () => {
       return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
     });
     await renderShell('/chats/c-archive-fail', [row], fetchMock);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-archive-fail'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-archive-fail'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     expect(useChatStore.getState().chats['c-archive-fail']?.status).toBe('archived');
     await waitFor(() => {
@@ -1296,7 +1300,7 @@ describe('AppShell', () => {
   it("⌘' opens the last edit diff directly when found", async () => {
     openMostRecentEditDiff.mockResolvedValueOnce(true);
     await renderShell('/chats/c-diff', [makeRow('c-diff')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-diff'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-diff'));
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
     await waitFor(() => expect(openMostRecentEditDiff).toHaveBeenCalledWith('c-diff'));
     expect(useUiStore.getState().errors.length).toBe(0);
@@ -1305,7 +1309,7 @@ describe('AppShell', () => {
   it("⌘' falls back to an already-pending diff when no recent edit is found", async () => {
     openMostRecentEditDiff.mockResolvedValueOnce(false);
     await renderShell('/chats/c-diff2', [makeRow('c-diff2')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-diff2'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-diff2'));
     // `useShortcuts` re-registers its keydown listener whenever the AppShell
     // render (and thus its `handlers` closure) changes — force a flush so the
     // NEXT keydown fires the closure that actually sees this pendingDiff.
@@ -1322,15 +1326,15 @@ describe('AppShell', () => {
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
     await waitFor(() =>
       expect(
-        useLayoutStore.getState().findTab({ kind: 'file', chatId: 'c-diff2', path: 'a.ts' }),
-      ).not.toBeNull(),
+        findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c-diff2', path: 'a.ts' }),
+      ).toBeDefined(),
     );
   });
 
   it('⌘\' surfaces "no recent diff to open" when nothing is found and nothing is pending', async () => {
     openMostRecentEditDiff.mockResolvedValueOnce(false);
     await renderShell('/chats/c-diff3', [makeRow('c-diff3')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-diff3'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-diff3'));
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
     await waitFor(() => {
       expect(useUiStore.getState().errors.some((e) => /no recent diff/i.test(toastText(e)))).toBe(
@@ -1342,7 +1346,7 @@ describe('AppShell', () => {
   it('⌘\' surfaces "editor: …" when openMostRecentEditDiff rejects', async () => {
     openMostRecentEditDiff.mockRejectedValueOnce(new Error('disk error'));
     await renderShell('/chats/c-diff4', [makeRow('c-diff4')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-diff4'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-diff4'));
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
     await waitFor(() => {
       expect(
@@ -1358,7 +1362,7 @@ describe('AppShell', () => {
   // down and the gesture layer decides tap vs press-and-hold.
   it('⌘⇧D on an open chat dictates into its composer, not a voice note', async () => {
     await renderShell('/chats/c-ptt', [makeRow('c-ptt')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-ptt'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-ptt'));
     await waitFor(() => expect(composerMicFor('c-ptt')).toBeDefined());
     const down = vi.fn();
     const up = vi.fn();
@@ -1374,10 +1378,8 @@ describe('AppShell', () => {
 
   it('⌘⇧D with no composer for the chat starts a PTT voice note; release defers to the gesture layer', async () => {
     await renderShell('/chats/c-ptt', [makeRow('c-ptt')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-ptt'));
-    act(() => {
-      useChatStore.setState({ activeChatId: 'c-nocomposer' });
-    });
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-ptt'));
+    act(() => openPath('/chats/c-nocomposer'));
     fireEvent.keyDown(window, { key: 'D', code: 'KeyD', metaKey: true, shiftKey: true });
     expect(startVoiceNote).toHaveBeenCalledWith('c-nocomposer', 'ptt');
     fireEvent.keyUp(window, { key: 'D', code: 'KeyD' });
@@ -1440,7 +1442,7 @@ describe('AppShell', () => {
 
   it('FileEditorTab send: forwards a permission decision, resolves the inline card, and tears down the diff', async () => {
     await renderShell('/chats/c-bridge', [makeRow('c-bridge')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-bridge'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-bridge'));
     useUiStore.getState().setPendingDiff({
       requestId: 'req-bridge',
       chatId: 'c-bridge',
@@ -1449,7 +1451,7 @@ describe('AppShell', () => {
       original: 'a',
       modified: 'b',
     });
-    useLayoutStore.getState().openTab({ kind: 'file', chatId: 'c-bridge', path: 'a.ts' });
+    openRef({ kind: 'file', chatId: 'c-bridge', path: 'a.ts' });
     useChatStore.setState((s) => ({
       timelines: {
         ...s.timelines,
@@ -1474,7 +1476,7 @@ describe('AppShell', () => {
 
   it('FileEditorTab send: a Deny click sends approve:false', async () => {
     await renderShell('/chats/c-bridge-deny', [makeRow('c-bridge-deny')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-bridge-deny'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-bridge-deny'));
     useUiStore.getState().setPendingDiff({
       requestId: 'req-deny',
       chatId: 'c-bridge-deny',
@@ -1483,7 +1485,7 @@ describe('AppShell', () => {
       original: 'a',
       modified: 'b',
     });
-    useLayoutStore.getState().openTab({ kind: 'file', chatId: 'c-bridge-deny', path: 'a.ts' });
+    openRef({ kind: 'file', chatId: 'c-bridge-deny', path: 'a.ts' });
     fireEvent.click(await screen.findByTestId('diff-deny'));
     expect(wsSend).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1496,7 +1498,7 @@ describe('AppShell', () => {
 
   it('FileEditorTab send: a file.write save surfaces a "Saved <path>" notice', async () => {
     await renderShell('/chats/c-save', [makeRow('c-save', { folder: '/tmp/proj' })]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-save'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-save'));
     useUiStore.getState().openFileDiff({
       chatId: 'c-save',
       changeSet: [{ path: 'a.ts', original: 'x', modified: 'y' }],
@@ -1523,7 +1525,7 @@ describe('AppShell', () => {
     // permissionDeliveryTracker.ts. A file tab's Approve/Deny is exposed to
     // the same silently-dropped send as the inline card and the voice banner.
     await renderShell('/chats/c-sendfail', [makeRow('c-sendfail')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-sendfail'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-sendfail'));
     useUiStore.getState().setPendingDiff({
       requestId: 'req-fail',
       chatId: 'c-sendfail',
@@ -1532,7 +1534,7 @@ describe('AppShell', () => {
       original: 'a',
       modified: 'b',
     });
-    useLayoutStore.getState().openTab({ kind: 'file', chatId: 'c-sendfail', path: 'a.ts' });
+    openRef({ kind: 'file', chatId: 'c-sendfail', path: 'a.ts' });
     // Set up the failure only NOW — the mount already sent its own
     // chat.focus_change frame, which must not be the call that throws.
     wsSend.mockImplementationOnce(() => {
@@ -1566,7 +1568,7 @@ describe('AppShell', () => {
       response: 'accept',
     });
     expect(useVoiceStore.getState().incomingCall).toBeNull();
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-incoming'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-incoming'));
     expect(startVoiceCall).toHaveBeenCalledWith('c-incoming', 'call', undefined, {});
   });
 
@@ -1609,7 +1611,7 @@ describe('AppShell', () => {
 
   it('responding to a voice-permission request resolves the matching inline card', async () => {
     await renderShell('/chats/c-vp', [makeRow('c-vp')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-vp'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-vp'));
     useChatStore.setState((s) => ({
       timelines: {
         ...s.timelines,
@@ -1644,7 +1646,7 @@ describe('AppShell', () => {
 
   it('denying a voice-permission request sends approve:false and resolves the card as denied', async () => {
     await renderShell('/chats/c-vp-deny', [makeRow('c-vp-deny')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-vp-deny'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-vp-deny'));
     useChatStore.setState((s) => ({
       timelines: {
         ...s.timelines,
@@ -1683,20 +1685,20 @@ describe('AppShell', () => {
   // the app appears to refresh and everything in flight is lost.
   it('shift-clicking a sidebar chat row neither navigates nor lets the browser reload the window', async () => {
     await renderShell('/chats/c-a', [makeRow('c-a'), makeRow('c-b')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-a'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-a'));
     const row = await screen.findByTestId('chat-row-c-b');
     // fireEvent returns false when the dispatched event was cancelled — i.e. the
     // click never reaches the browser's own link handling (the page load).
     const notCancelled = fireEvent.click(row, { shiftKey: true, button: 0 });
     expect(notCancelled).toBe(false);
-    expect(useChatStore.getState().activeChatId).toBe('c-a');
+    expect(focusedChatId(useLayoutStore.getState())).toBe('c-a');
   });
 
   it('a plain click on the same row still navigates', async () => {
     await renderShell('/chats/c-a', [makeRow('c-a'), makeRow('c-b')]);
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-a'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-a'));
     fireEvent.click(await screen.findByTestId('chat-row-c-b'), { button: 0 });
-    await waitFor(() => expect(useChatStore.getState().activeChatId).toBe('c-b'));
+    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-b'));
   });
 
   it('a voice-permission ws.send failure still resolves the card and holds the response for redelivery', async () => {

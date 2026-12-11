@@ -5,8 +5,7 @@
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
-  openChatInNewWindow,
-  openTabInNewWindow,
+  openRefInNewWindow,
   openNewChatInNewWindow,
   openSidebarInNewWindow,
   SIDEBAR_WINDOW_SIZE,
@@ -19,37 +18,51 @@ afterEach(() => {
   useDraftStore.setState({ drafts: {}, order: [] });
 });
 
-describe('openChatInNewWindow', () => {
-  // A chat window asks for no size at all — it wants the shell's ordinary
-  // document-sized window, unlike the detached sidebar below.
-  it('desktop: asks the bridge to open /chats/<id>?sidebar=hidden, with no size', () => {
+describe('openRefInNewWindow', () => {
+  it('desktop: asks the bridge to open the ref’s path as its own layout, sidebar hidden, no size', () => {
     const openWindow = vi.fn();
     (window as unknown as { patch?: unknown }).patch = { openWindow };
-    openChatInNewWindow('c1');
-    expect(openWindow).toHaveBeenCalledWith('/chats/c1?sidebar=hidden', undefined);
+    openRefInNewWindow({ kind: 'chat', chatId: 'c1' });
+    expect(openWindow).toHaveBeenCalledWith('/chats/c1?tabWindow=1&sidebar=hidden', undefined);
   });
 
   it('browser: falls back to window.open under /app, noopener, new tab', () => {
     const spy = vi.spyOn(window, 'open').mockReturnValue(null);
-    openChatInNewWindow('c1');
-    expect(spy).toHaveBeenCalledWith('/app/chats/c1?sidebar=hidden', '_blank', 'noopener');
+    openRefInNewWindow({ kind: 'terminal', chatId: 'c1' });
+    expect(spy).toHaveBeenCalledWith(
+      '/app/chats/c1/terminal?tabWindow=1&sidebar=hidden',
+      '_blank',
+      'noopener',
+    );
   });
 
-  // A chat opened from a sidebar search result carries `?seq=N` (ChatRoute's
-  // jump-to) in the opener's URL — the popout must land on that same message,
-  // not the chat's latest, so it has to be forwarded rather than dropped.
-  it('carries over the opener’s query string (e.g. a search result’s ?seq=N)', () => {
+  // A chat opened from a search result jumps to its message; the window must land there too.
+  it('carries a chat’s jump target', () => {
     const openWindow = vi.fn();
     (window as unknown as { patch?: unknown }).patch = { openWindow };
-    openChatInNewWindow('c1', '?seq=42');
-    expect(openWindow).toHaveBeenCalledWith('/chats/c1?seq=42&sidebar=hidden', undefined);
+    openRefInNewWindow({ kind: 'chat', chatId: 'c1' }, 42);
+    expect(openWindow).toHaveBeenCalledWith(
+      '/chats/c1?tabWindow=1&sidebar=hidden&seq=42',
+      undefined,
+    );
   });
 
-  it('forces sidebar=hidden even if the opener’s URL had a different value', () => {
+  it('keeps the ref’s own query', () => {
     const openWindow = vi.fn();
     (window as unknown as { patch?: unknown }).patch = { openWindow };
-    openChatInNewWindow('c1', '?sidebar=shown&seq=7');
-    expect(openWindow).toHaveBeenCalledWith('/chats/c1?sidebar=hidden&seq=7', undefined);
+    openRefInNewWindow({ kind: 'file', chatId: 'c1', path: 'src/a.ts' });
+    expect(openWindow).toHaveBeenCalledWith(
+      '/chats/c1/file?path=src%2Fa.ts&tabWindow=1&sidebar=hidden',
+      undefined,
+    );
+  });
+
+  it('leaves the CURRENT window alone — it only ever calls the bridge/window.open', () => {
+    const openWindow = vi.fn();
+    (window as unknown as { patch?: unknown }).patch = { openWindow };
+    const before = window.location.href;
+    openRefInNewWindow({ kind: 'jobs' });
+    expect(window.location.href).toBe(before);
   });
 });
 
@@ -60,7 +73,10 @@ describe('openNewChatInNewWindow', () => {
     openNewChatInNewWindow();
     const ids = Object.keys(useDraftStore.getState().drafts);
     expect(ids).toHaveLength(1);
-    expect(openWindow).toHaveBeenCalledWith(`/chats/new?draft=${ids[0]}&sidebar=hidden`, undefined);
+    expect(openWindow).toHaveBeenCalledWith(
+      `/chats/new?draft=${ids[0]}&tabWindow=1&sidebar=hidden`,
+      undefined,
+    );
   });
 
   it('browser: falls back to window.open with the same minted draft path', () => {
@@ -68,7 +84,7 @@ describe('openNewChatInNewWindow', () => {
     openNewChatInNewWindow();
     const ids = Object.keys(useDraftStore.getState().drafts);
     expect(spy).toHaveBeenCalledWith(
-      `/app/chats/new?draft=${ids[0]}&sidebar=hidden`,
+      `/app/chats/new?draft=${ids[0]}&tabWindow=1&sidebar=hidden`,
       '_blank',
       'noopener',
     );
@@ -120,43 +136,5 @@ describe('openSidebarInNewWindow', () => {
   it('opens at a width the docked sidebar could itself be dragged to', () => {
     expect(SIDEBAR_WINDOW_SIZE.width).toBeGreaterThanOrEqual(200);
     expect(SIDEBAR_WINDOW_SIZE.width).toBeLessThanOrEqual(600);
-  });
-});
-
-describe('openTabInNewWindow', () => {
-  // Unlike openChatInNewWindow, no `?sidebar=hidden` — the popout window is a
-  // bare route (AppShell's isBareRoute) with no sidebar or pane area to hide
-  // in the first place. `?tabWindow=1` opts the new window's own
-  // `layoutStore` out of persistence (see layoutStore.ts's `isTabWindow`).
-  it('desktop: asks the bridge to open /tab-window with the encoded descriptor, no size', () => {
-    const openWindow = vi.fn();
-    (window as unknown as { patch?: unknown }).patch = { openWindow };
-    openTabInNewWindow({ kind: 'file', chatId: 'c1', path: 'src/a.ts' });
-    expect(openWindow).toHaveBeenCalledWith(
-      `/tab-window?tabWindow=1&tab=${encodeURIComponent(
-        JSON.stringify({ kind: 'file', chatId: 'c1', path: 'src/a.ts' }),
-      )}`,
-      undefined,
-    );
-  });
-
-  it('browser: falls back to window.open under /app, noopener, new tab', () => {
-    const spy = vi.spyOn(window, 'open').mockReturnValue(null);
-    openTabInNewWindow({ kind: 'terminal', chatId: 'c1' });
-    expect(spy).toHaveBeenCalledWith(
-      `/app/tab-window?tabWindow=1&tab=${encodeURIComponent(
-        JSON.stringify({ kind: 'terminal', chatId: 'c1' }),
-      )}`,
-      '_blank',
-      'noopener',
-    );
-  });
-
-  it('leaves the CURRENT window alone — it only ever calls the bridge/window.open', () => {
-    const openWindow = vi.fn();
-    (window as unknown as { patch?: unknown }).patch = { openWindow };
-    const before = window.location.href;
-    openTabInNewWindow({ kind: 'page', page: 'jobs' });
-    expect(window.location.href).toBe(before);
   });
 });

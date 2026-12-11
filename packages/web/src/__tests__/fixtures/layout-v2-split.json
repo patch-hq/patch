@@ -1,0 +1,121 @@
+{
+  "groups": [
+    {
+      "id": "group-1796918744335-z6seh",
+      "chatId": "c1",
+      "root": {
+        "type": "split",
+        "id": "split-1796918744337-gssgk",
+        "direction": "column",
+        "children": [
+          {
+            "pane": {
+              "type": "leaf",
+              "id": "pane-1796918744336-ia4r8",
+              "tabs": [
+                {
+                  "id": "chat:c1",
+                  "descriptor": {
+                    "kind": "chat",
+                    "chatId": "c1"
+                  },
+                  "pendingSeq": 7
+                },
+                {
+                  "id": "file:c1:/repo/src/a.ts",
+                  "descriptor": {
+                    "kind": "file",
+                    "chatId": "c1",
+                    "path": "/repo/src/a.ts"
+                  }
+                }
+              ],
+              "activeTabId": "file:c1:/repo/src/a.ts"
+            },
+            "size": 0.5
+          },
+          {
+            "pane": {
+              "type": "split",
+              "id": "split-1796918744337-1wdx8",
+              "direction": "row",
+              "children": [
+                {
+                  "pane": {
+                    "type": "leaf",
+                    "id": "pane-1796918744337-cuvmf",
+                    "tabs": [
+                      {
+                        "id": "terminal:c1",
+                        "descriptor": {
+                          "kind": "terminal",
+                          "chatId": "c1"
+                        }
+                      }
+                    ],
+                    "activeTabId": "terminal:c1"
+                  },
+                  "size": 0.5
+                },
+                {
+                  "pane": {
+                    "type": "leaf",
+                    "id": "pane-1796918744337-66w0e",
+                    "tabs": [
+                      {
+                        "id": "page:artifact:c1:art1",
+                        "descriptor": {
+                          "kind": "page",
+                          "page": "artifact",
+                          "chatId": "c1",
+                          "artifactId": "art1",
+                          "url": "http://h/api/chats/c1/artifact/art1?sig=x"
+                        }
+                      },
+                      {
+                        "id": "browser:c1",
+                        "descriptor": {
+                          "kind": "browser",
+                          "chatId": "c1"
+                        }
+                      }
+                    ],
+                    "activeTabId": "browser:c1"
+                  },
+                  "size": 0.5
+                }
+              ]
+            },
+            "size": 0.5
+          }
+        ]
+      },
+      "activePaneId": "pane-1796918744337-66w0e",
+      "layouts": {},
+      "size": 0.5
+    },
+    {
+      "id": "group-1796918744337-de0np",
+      "chatId": "c2",
+      "root": {
+        "type": "leaf",
+        "id": "pane-1796918744337-c9iwk",
+        "tabs": [
+          {
+            "id": "chat:c2",
+            "descriptor": {
+              "kind": "chat",
+              "chatId": "c2"
+            }
+          }
+        ],
+        "activeTabId": "chat:c2"
+      },
+      "activePaneId": "pane-1796918744337-c9iwk",
+      "layouts": {},
+      "size": 0.5,
+      "usedAt": 1796918744337
+    }
+  ],
+  "focusedGroupId": "group-1796918744337-de0np"
+}

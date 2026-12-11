@@ -8,10 +8,9 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { X, Zap } from 'lucide-react';
 import { useState } from 'react';
-import { OpenableButton } from './OpenableLink.js';
 import type { Job } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
+import { useOpenable } from '../lib/useOpenable.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 
 // Chats whose bar the user dismissed, for the life of the page.
@@ -27,6 +26,7 @@ export function JobBar({
   at: number;
 }): JSX.Element | null {
   const [hidden, setHidden] = useState(dismissed.has(chatId));
+  const open = useOpenable({ kind: 'job', jobId }, 'side');
   const { data, error } = useQuery({
     queryKey: ['job', jobId],
     queryFn: () => api.getJob(jobId) as Promise<Job>,
@@ -43,19 +43,18 @@ export function JobBar({
         <Zap size={14} aria-hidden />
         {label}
       </span>
-      <OpenableButton
-        opens={{ kind: 'page', page: 'job', jobId }}
+      <button
+        type="button"
         className="archived-unarchive-btn"
         data-testid="job-bar-link"
         title="Open job"
-        onOpen={() =>
-          useLayoutStore
-            .getState()
-            .openTab({ kind: 'page', page: 'job', jobId }, { placement: 'tab' })
-        }
+        onClick={open.onClick}
+        onAuxClick={open.onAuxClick}
+        onContextMenu={open.onContextMenu}
       >
         Open job
-      </OpenableButton>
+      </button>
+      {open.menu}
       <button
         type="button"
         className="archived-unarchive-btn"

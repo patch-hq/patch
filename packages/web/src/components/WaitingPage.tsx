@@ -8,12 +8,11 @@ import { useQuery } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { deriveWaiting, type WaitingRow } from '../lib/waiting.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { formatWakeCountdown } from './WakeBar.js';
-import { NavHistoryControls } from './NavHistoryControls.js';
+import { OpenableButton } from './OpenableLink.js';
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -25,7 +24,6 @@ function useNow(intervalMs: number): number {
 }
 
 function Row({ row, name, now }: { row: WaitingRow; name: string; now: number }): JSX.Element {
-  const showChat = useLayoutStore((s) => s.showChat);
   const when =
     row.kind === 'time'
       ? row.held
@@ -34,12 +32,11 @@ function Row({ row, name, now }: { row: WaitingRow; name: string; now: number })
       : `since ${relativeTime(row.createdAt, { now })}`;
   return (
     <li>
-      <button
-        type="button"
+      <OpenableButton
+        opens={{ kind: 'chat', chatId: row.chatId }}
         className="waiting-row"
         data-testid={`waiting-row-${row.key}`}
         data-kind={row.kind}
-        onClick={() => showChat(row.chatId)}
       >
         <span className="waiting-chat">{name}</span>
         <span className="waiting-what">
@@ -49,7 +46,7 @@ function Row({ row, name, now }: { row: WaitingRow; name: string; now: number })
           {row.kind === 'time' ? (row.every !== undefined ? 'Loop' : 'Timer') : 'Event'}
         </span>
         <span className="waiting-when">{when}</span>
-      </button>
+      </OpenableButton>
     </li>
   );
 }
@@ -66,9 +63,7 @@ export function WaitingPage(): JSX.Element {
   return (
     <main className="waiting-route pads-route" data-testid="waiting-route">
       <header className="route-head">
-        <div className="route-head-title">
-          <NavHistoryControls />
-        </div>
+        <div className="route-head-title"></div>
       </header>
       {error ? (
         <div className="route-error" data-testid="waiting-error">

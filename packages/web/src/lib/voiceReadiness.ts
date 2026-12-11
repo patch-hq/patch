@@ -8,7 +8,7 @@ import { accountKeys } from './accountKeys.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { appNavigate } from './appNavigate.js';
+import { openPath } from './open.js';
 import { openFeatureSetup } from './featureSetup.js';
 
 /**
@@ -49,9 +49,7 @@ export function inviteSetup(gap: VoiceGap, feature?: VoiceFeature, hostId?: stri
     .getState()
     .pushNotice(
       'Voice needs setup',
-      fix === null
-        ? undefined
-        : { label: 'Set up', run: () => appNavigate(`/settings/${fix.page}`) },
+      fix === null ? undefined : { label: 'Set up', run: () => openPath(`/settings/${fix.page}`) },
       gap.message,
     );
 }

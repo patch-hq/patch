@@ -4,9 +4,8 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { NewChatRoute } from '../routes/NewChatRoute.js';
+import { NewChatTab } from './helpers/newChatTab.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -16,11 +15,7 @@ function renderNew(): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/chats/new']}>
-        <Routes>
-          <Route path="/chats/new" element={<NewChatRoute ws={null} />} />
-        </Routes>
-      </MemoryRouter>
+      <NewChatTab />
     </QueryClientProvider>,
   );
 }

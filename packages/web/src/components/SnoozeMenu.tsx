@@ -8,7 +8,6 @@
 
 import type { JSX } from 'react';
 import { Clock, CircleCheck } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
@@ -32,7 +31,6 @@ export function SnoozeMenu({
   const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
   const openSnoozeSheet = useUiStore((s) => s.openSnoozeSheet);
-  const navigate = useNavigate();
   const snoozed = isSnoozed(row);
   async function unsnooze(): Promise<void> {
     const previous = row.snoozedUntil;
@@ -67,7 +65,7 @@ export function SnoozeMenu({
           className="head-menu-item"
           role="menuitem"
           data-testid="action-snooze-until-done"
-          onClick={() => snoozeUntilDone(row, navigate)}
+          onClick={() => snoozeUntilDone(row)}
         >
           <CircleCheck size={iconSize} aria-hidden />
           Snooze until done

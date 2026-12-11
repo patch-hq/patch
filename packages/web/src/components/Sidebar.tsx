@@ -10,92 +10,44 @@
 // The + New chat button leads the fixed top band, directly under the brand row
 // (spec/14 § Sidebar §8) — starting a chat is the most-reached-for action.
 
-import { formatDateTime } from '../lib/formatDateTime.js';
-import type { DragEvent, JSX, MouseEvent as ReactMouseEvent } from 'react';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import type { DragEvent, JSX } from 'react';
+import { useFocusedChatId } from '../stores/layoutStore.js';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Pin,
-  Mic,
   Plus,
   Archive,
-  Copy,
-  Pencil,
-  PackageOpen,
   Boxes,
-  RotateCcw,
-  FolderPlus,
-  FileText,
   Compass,
   Clock,
-  Eye,
   EyeOff,
   Zap,
   ChevronLeft,
   ChevronDown,
   ChevronRight,
   ExternalLink,
-  Ear,
-  Phone,
-  PanelRightOpen,
-  Layers,
-  Target,
-  MailOpen,
-  Check,
   MessageSquare,
 } from 'lucide-react';
 import { CloseIcon, DeleteIcon } from './icons.js';
 import { GettingStartedCard } from './GettingStarted.js';
-import {
-  chatStatusLabel,
-  folderLabels,
-  type PermissionMode,
-  isSnoozeUntilComplete,
-  errorCopy,
-  formatWakeAt,
-  rowBack,
-  snoozeStateLine,
-  SPECIAL_THREAD_IDS,
-} from '@patch/wire';
+import { type PermissionMode, SPECIAL_THREAD_IDS } from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
-import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
 import { ProjectSnoozeMenu } from './ProjectSnoozeMenu.js';
 import { ProjectSnoozedRow } from './ProjectSnoozedRow.js';
 import { SidebarViewMenu } from './SidebarViewMenu.js';
 import { SidebarSortMenu } from './SidebarSortMenu.js';
 import { BatchPanel } from './BatchPanel.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useBatchView } from '../stores/batchStore.js';
-import {
-  useExperimental,
-  useExperimentalInbox,
-  useExperimentalTasks,
-  useExperimentalTriage,
-} from '../stores/preferencesStore.js';
+import { useExperimental, useExperimentalTasks } from '../stores/preferencesStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
-import { useVoiceStore } from '../stores/voiceStore.js';
-import { isKeptDraft, useDraftStore } from '../stores/draftStore.js';
-import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
-import { filesFromDataTransfer } from '../lib/dropFiles.js';
-import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { connectionSummary, hostsDown } from '../lib/connectionSummary.js';
-import { api, ApiError } from '../api/rest.js';
-import { duplicateChat } from '../lib/duplicateChat.js';
-import type { ChatRow, DisplayBadge, SectionCounts } from '../stores/types.js';
-import { StableNavigateProvider, useStableNavigate } from '../lib/useStableNavigate.js';
-import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
+import { api } from '../api/rest.js';
+import type { ChatRow, SectionCounts } from '../stores/types.js';
 import { snoozedRowsForStore } from '../lib/snoozedRows.js';
-import { deriveChatTitle } from '../lib/chatTitle.js';
-import { chatName, snooze, snoozeUntilDone } from '../lib/snoozeApply.js';
-import { chosenNow, currentChoices } from '../lib/snoozePresets.js';
-import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
-import { stripMarkdown } from '../lib/stripMarkdown.js';
 import {
-  chatsInProject,
   groupByStatus,
   groupChats,
   needsAttention,
@@ -110,41 +62,25 @@ import {
   groupByTasks,
 } from '../lib/chatGroups.js';
 import { TasksList, areaKey, UNSORTED_KEY } from './TasksList.js';
-import { moveToTaskItem, tasksOn as tasksOnNow } from './taskMenu.js';
 import { useTasksStore } from '../stores/tasksStore.js';
-import { navigateAfterArchive } from '../lib/archiveNav.js';
+import { openPath, openRef } from '../lib/open.js';
+import { folderBasename, projectLabel } from '../lib/projectLabel.js';
+import { ChatRowView } from './SidebarChatRow.js';
+import { DraftsSection } from './SidebarDrafts.js';
+import { SidebarNav } from './SidebarNav.js';
+import { RecentFolders } from './SidebarRecentFolders.js';
+import { SelectionBar, archiveAllInProject, archiveProject } from './SidebarSelection.js';
 import { isNearScrollBottom } from '../lib/scrollPaging.js';
-import { searchableQuery, searchHitPath } from '../lib/chatSearch.js';
+import { searchableQuery, searchHitSeq } from '../lib/chatSearch.js';
 import { ChatSearchField, ChatSearchResults, SearchMatchLine } from './ChatSearch.js';
 import { WindowedRows } from './WindowedRows.js';
 import { newChatPath } from '../lib/newChat.js';
-import {
-  openChatInNewWindow,
-  openNewChatInNewWindow,
-  openSidebarInNewWindow,
-} from '../lib/newWindow.js';
-import { useLayoutStore, resolvePane, focusedChatId } from '../stores/layoutStore.js';
-import { GroupNumber, useGroupIndex } from './GroupNumber.js';
-import {
-  startVoiceNote,
-  sendVoiceNote,
-  promoteNoteToToggle,
-  startCall,
-  startVoiceCall,
-  endVoiceCall,
-} from '../lib/voiceController.js';
-import { OpenableLink } from './OpenableLink.js';
-import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
+import { openNewChatInNewWindow, openSidebarInNewWindow } from '../lib/newWindow.js';
 import { DevSourceBadge } from './DevSourceBadge.js';
 import { NotificationBell } from './NotificationBell.js';
-import { useChatBadge } from './ChatStatusBadge.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { NewChatSplit } from './NewChatSplit.js';
-import { isRunning, isSnoozed } from '../stores/types.js';
-import { count, plural } from '@patch/wire';
-
-// How long a row's badge must be QUIET before we show its new value.
-const BADGE_SETTLE_MS = 250;
+import { isRunning } from '../stores/types.js';
 
 // The cold-storage icon row's tooltip (spec/14 § Sidebar §6): an icon-only
 // button carries its label and count as its one hover/focus tooltip, same
@@ -156,35 +92,7 @@ function lifecycleTitle(label: string, count: number | null, chord?: string): st
   const withCount = count === null ? label : `${label} · ${count}`;
   return chord ? shortcutTitle(withCount, chord) : withCount;
 }
-
-// Settle the derived badge. On reconnect (WS replay + the `['chats']` React
-// Query refetch racing each other) a row's `activity` can flip through a
-// stale/transient value before landing on its real one — the badge would
-// otherwise visibly flick, e.g. through `working`, on every reconnect even
-// though nothing the user cares about changed. Hold the displayed badge
-// steady until it has been quiet for BADGE_SETTLE_MS, same approach as
-// mobile's `useSettledPreview` (apps/mobile/src/components/ChatRow.tsx) for
-// the analogous reconnect-replay flicker on message previews.
-function useSettledBadge(row: ChatRow): DisplayBadge {
-  const target = useChatBadge(row)!;
-  const [shown, setShown] = useState(target);
-  useEffect(() => {
-    if (target === shown) return;
-    const t = setTimeout(() => setShown(target), BADGE_SETTLE_MS);
-    return () => clearTimeout(t);
-  }, [target, shown]);
-  return shown;
-}
-
-export function Sidebar(props: { standalone?: boolean } = {}): JSX.Element {
-  return (
-    <StableNavigateProvider>
-      <SidebarInner {...props} />
-    </StableNavigateProvider>
-  );
-}
-
-function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JSX.Element {
+export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): JSX.Element {
   const collapseGlyphs = useActionGlyphs('toggleSidebar');
   const chats = useChatStore((s) => s.chats);
   const hydrated = useChatStore((s) => s.hydrated);
@@ -198,23 +106,7 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   // from flashing their RESOLVED-EMPTY shape (spec/14 § "loading is drawn, not
   // implied").
   const showSidebarSkeleton = !hydrated && Object.keys(chats).length === 0;
-  const activeChatId = useChatStore((s) => s.activeChatId);
-  // `activeChatId` also gets set while parked on a non-chat route (e.g. the
-  // Jobs skill-edit link opens a chat in the editor rail without leaving
-  // `/jobs/:id`), so a row highlight driven by it alone would stay lit after
-  // navigating to Jobs/Settings (spec/14 § Sidebar §7 — the bottom nav row
-  // for the page you're actually on gets `active`, not a stale chat row).
-  // Gate the highlight on actually being on a chat route.
-  const location = useLocation();
-  // The focused pane's own chat always counts, whatever the URL says: the URL
-  // only follows navigations, not a click into another pane.
-  const paneChatId = useLayoutStore((s) => focusedChatId(s.root, s.activePaneId));
-  const highlightedChatId =
-    paneChatId ?? (location.pathname.startsWith('/chats/') ? activeChatId : null);
-  // Which draft (if any) the new-chat route is currently showing — highlights
-  // its row in the Drafts section (spec/14 § New chat drafts).
-  const [routeSearch] = useSearchParams();
-  const activeDraftId = routeSearch.get('draft');
+  const activeChatId = useFocusedChatId();
   const connection = usePresenceStore((s) => s.connection);
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const hostStates = usePresenceStore((s) => s.hosts);
@@ -249,8 +141,6 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
   // features is on, whatever mode the batch store last persisted.
   const managerOn = useExperimental('experimentalManager');
   const { running: batchRunning, shown: batchMode } = useBatchView();
-  const navigate = useNavigate();
-
   // The folder roster seeds Recent projects with folders whose chats are all
   // archived — after a reload those chats are absent from `chats` entirely
   // (spec/04 § Folders → Folder roster).
@@ -413,9 +303,10 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
               className={`conn-dot ${connectedAndOnline ? '' : 'offline'}${anyHostDown ? ' host-down' : ''}`}
               role="button"
               tabIndex={0}
-              onClick={() => navigate('/settings/hosts')}
+              onClick={() => openRef({ kind: 'settings', page: 'hosts' })}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') navigate('/settings/hosts');
+                if (e.key === 'Enter' || e.key === ' ')
+                  openRef({ kind: 'settings', page: 'hosts' });
               }}
               aria-label={`connection: ${connection === 'connected' ? (hostOnline ? 'connected' : 'host-offline') : connection}`}
               title={connectionSummary(
@@ -474,7 +365,7 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
           New chat in new window. */}
       <NewChatSplit
         onNewChat={() => {
-          navigate(newChatPath());
+          openPath(newChatPath());
         }}
         onNewWindow={() => openNewChatInNewWindow()}
       />
@@ -488,11 +379,11 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
             </div>
           )}
           {/* Manager stays reachable from its top slot even in batch view. */}
-          {managerOn ? <ManagerRow row={grouped.manager} active={highlightedChatId} /> : null}
+          {managerOn ? <ManagerRow row={grouped.manager} /> : null}
           <div className="sb-scroll" data-testid="sb-scroll">
             <BatchPanel />
           </div>
-          <BottomNav />
+          <SidebarNav />
         </>
       ) : (
         <RegularSidebar
@@ -502,8 +393,6 @@ function SidebarInner({ standalone = false }: { standalone?: boolean } = {}): JS
           onListEnter={() => setFrozenOrder(captureOrder(freshRef.current))}
           onListLeave={() => setFrozenOrder(null)}
           grouping={grouping}
-          activeChatId={highlightedChatId}
-          activeDraftId={activeDraftId}
           attentionOnly={attentionOnly}
           attentionEmpty={attentionEmpty}
           hiddenOpen={hiddenOpen}
@@ -578,8 +467,6 @@ function RegularSidebar({
   onListEnter,
   onListLeave,
   grouping,
-  activeChatId,
-  activeDraftId,
   attentionOnly,
   attentionEmpty,
   hiddenOpen,
@@ -605,8 +492,6 @@ function RegularSidebar({
   view: Grouped;
   grouped: Grouped;
   grouping: SidebarGrouping;
-  activeChatId: string | null;
-  activeDraftId: string | null;
   attentionOnly: boolean;
   attentionEmpty: boolean;
   hiddenOpen: boolean;
@@ -636,7 +521,6 @@ function RegularSidebar({
   );
   const noChats = !hasChats;
   const archivedGlyphs = useActionGlyphs('toggleArchived');
-  const navigate = useNavigate();
   const chatSort = useUiStore((s) => s.chatSort);
   const groupSort = useUiStore((s) => s.groupSort);
   const projectsManual = (groupSort === 'same-as-chats' ? chatSort : groupSort) === 'manual';
@@ -733,9 +617,7 @@ function RegularSidebar({
     <>
       {/* Manager — always-visible top slot. Not in a lifecycle view, which is
           its own list. */}
-      {openKind === null && managerOn ? (
-        <ManagerRow row={grouped.manager} active={activeChatId} />
-      ) : null}
+      {openKind === null && managerOn ? <ManagerRow row={grouped.manager} /> : null}
 
       {/* The chat search field (spec/14 § Chat search). Filtering to only
           chats needing attention is the sidebar view dropdown's Unread option
@@ -813,21 +695,20 @@ function RegularSidebar({
         {openKind !== null && activeSearch === null ? (
           <div className="lifecycle-view" data-testid={`${openKind}-panel`}>
             {openKind === 'hidden' ? (
-              <HiddenSection hidden={grouped.hidden} activeChatId={activeChatId} />
+              <HiddenSection hidden={grouped.hidden} />
             ) : openKind === 'archived' ? (
-              <ArchivedSection archived={grouped.archived} activeChatId={activeChatId} />
+              <ArchivedSection archived={grouped.archived} />
             ) : openKind === 'snoozed' ? (
-              <SnoozedSection snoozed={grouped.snoozed} activeChatId={activeChatId} />
+              <SnoozedSection snoozed={grouped.snoozed} />
             ) : openKind === 'deleted' ? (
-              <DeletedSection deleted={grouped.deleted} activeChatId={activeChatId} />
+              <DeletedSection deleted={grouped.deleted} />
             ) : (
-              <AutomationsSection automations={grouped.automations} activeChatId={activeChatId} />
+              <AutomationsSection automations={grouped.automations} />
             )}
           </div>
         ) : activeSearch !== null ? (
           <ChatSearchResults
             query={activeSearch}
-            activeChatId={activeChatId}
             section={
               openKind !== null && LIFECYCLE_SEARCH.includes(openKind)
                 ? (openKind as 'hidden' | 'archived' | 'snoozed')
@@ -837,9 +718,8 @@ function RegularSidebar({
               <ChatRowView
                 key={row.chatId}
                 row={row}
-                active={activeChatId === row.chatId}
                 archived={row.status === 'archived'}
-                to={searchHitPath(hit)}
+                seq={searchHitSeq(hit)}
                 matchLine={<SearchMatchLine hit={hit} />}
               />
             )}
@@ -850,7 +730,7 @@ function RegularSidebar({
             {!showSidebarSkeleton && pinnedShown.length > 0 ? (
               <section className="sb-pinned" data-testid="pinned-section">
                 {pinnedShown.map((c) => (
-                  <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} pinned />
+                  <ChatRowView key={c.chatId} row={c} pinned />
                 ))}
                 <div className="pinned-div" />
               </section>
@@ -858,7 +738,7 @@ function RegularSidebar({
 
             {/* Drafts — unsent new chats (spec/14 § New chat drafts). Switchable.
           Hidden in needs-attention mode (drafts aren't finished chats). */}
-            {attentionOnly ? null : <DraftsSection activeDraftId={activeDraftId} />}
+            {attentionOnly ? null : <DraftsSection />}
 
             {/* First-load skeleton (spec/14 § "loading is drawn, not implied") —
           the pinned/folder rows below would otherwise flash empty, then pop in
@@ -932,7 +812,6 @@ function RegularSidebar({
                           <ChatRowView
                             key={c.chatId}
                             row={c}
-                            active={activeChatId === c.chatId}
                             project={projectLabel(c.folder, c.hostId, view.folders, hostNames)}
                           />
                         ))}
@@ -944,14 +823,11 @@ function RegularSidebar({
                 view={tasksView}
                 collapsedFolders={collapsedFolders}
                 toggleCollapsed={toggleFolderCollapsed}
-                renderRow={(c) => (
-                  <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} />
-                )}
+                renderRow={(c) => <ChatRowView key={c.chatId} row={c} />}
                 renderUnsortedRow={(c) => (
                   <ChatRowView
                     key={c.chatId}
                     row={c}
-                    active={activeChatId === c.chatId}
                     project={projectLabel(c.folder, c.hostId, view.folders, hostNames)}
                   />
                 )}
@@ -965,7 +841,7 @@ function RegularSidebar({
                 return folderBasename(folder) === '' ? (
                   <section key={key} className="sb-folder" data-testid="folder-section-unfiled">
                     {rows.map((c) => (
-                      <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} />
+                      <ChatRowView key={c.chatId} row={c} />
                     ))}
                   </section>
                 ) : (
@@ -1046,11 +922,7 @@ function RegularSidebar({
                           data-testid={`folder-new-chat-${folder}`}
                           title={`New chat in ${folder}`}
                           aria-label={`New chat in project ${projectName}`}
-                          onClick={() =>
-                            navigate(
-                              `/chats/new?folder=${encodeURIComponent(folder)}&host=${encodeURIComponent(hostId)}`,
-                            )
-                          }
+                          onClick={() => openRef({ kind: 'newChat', folder, host: hostId })}
                         >
                           <Plus size={13} aria-hidden />
                         </button>
@@ -1060,7 +932,7 @@ function RegularSidebar({
                           data-testid={`folder-archive-${folder}`}
                           title="Archive listed"
                           aria-label={`archive project ${projectName}`}
-                          onClick={() => archiveProject(projectName, rows, navigate)}
+                          onClick={() => archiveProject(projectName, rows)}
                         >
                           <Archive size={13} aria-hidden />
                         </button>
@@ -1070,18 +942,14 @@ function RegularSidebar({
                           data-testid={`folder-archive-all-${folder}`}
                           title="Archive all"
                           aria-label={`archive all in project ${projectName}`}
-                          onClick={() => archiveAllInProject(projectName, folder, hostId, navigate)}
+                          onClick={() => archiveAllInProject(projectName, folder, hostId)}
                         >
                           <Boxes size={13} aria-hidden />
                         </button>
                         <ProjectSnoozeMenu folder={folder} hostId={hostId} name={projectName} />
                       </span>
                     </div>
-                    {collapsed
-                      ? null
-                      : rows.map((c) => (
-                          <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} />
-                        ))}
+                    {collapsed ? null : rows.map((c) => <ChatRowView key={c.chatId} row={c} />)}
                     {collapsed ? null : <ProjectSnoozedRow folder={folder} rows={snoozed} />}
                   </section>
                 );
@@ -1260,131 +1128,7 @@ function RegularSidebar({
       )}
 
       {/* Bottom nav. */}
-      <BottomNav />
-    </>
-  );
-}
-
-/** Routes drawn in the pane/tab area; every other route (New chat, lifecycle
- *  pages) replaces it. */
-const PANE_ROUTE = /^\/(chats\/(?!new(\/|$))|pads|triage|inbox|jobs|settings)/;
-
-/** Bottom nav — Jobs / Settings links. Shared by the regular and batch
- *  sidebar bodies. (+ New chat lives at the TOP — spec/14 § Sidebar §8.)
- *  The active page (e.g. on `/settings`) gets the `active` class with the
- *  accent-tint background (spec/14 § Sidebar §7). */
-function BottomNav(): JSX.Element {
-  const location = useLocation();
-  // One source for the highlight: the focused tab. The URL only decides when
-  // the focused tab is not a page (it can lag the focused tab, which is how
-  // Files and Pads used to light up together).
-  const focusedPage = useLayoutStore((s) => {
-    const pane = resolvePane(s.root, s.activePaneId);
-    const tab = pane.tabs.find((t) => t.id === pane.activeTabId);
-    return tab?.descriptor.kind === 'page' ? tab.descriptor.page : null;
-  });
-  const path = location.pathname;
-  const filesNav = useExperimental('experimentalFiles');
-  const inboxOn = useExperimentalInbox();
-  const triageOn = useExperimentalTriage();
-  // The tab area is not on screen on every route (New chat is its own page):
-  // there the focused tab is out of sight and must not light anything up.
-  const paneShown = PANE_ROUTE.test(path);
-  const section = (pages: string[], prefix: string): boolean =>
-    !paneShown
-      ? false
-      : focusedPage !== null
-        ? pages.includes(focusedPage)
-        : path.startsWith(prefix);
-  const filesActive = paneShown && focusedPage === 'host-files';
-  const onPads = section(['pads', 'pad', 'new-pad'], '/pads');
-  const onJobs = section(['jobs', 'job'], '/jobs');
-  const onSettings = section(['settings'], '/settings');
-  const onTriage = section(['triage'], '/triage');
-  const onInbox = section(['inbox'], '/inbox');
-  // Below the breakpoint the sidebar is a drawer over the page: picking a page
-  // from here must dismiss it or the page opens hidden behind it. Modified
-  // clicks open a new window and leave this one as it was; the standalone
-  // sidebar window has nothing to collapse.
-  const closeDrawerAfterPick = (e: ReactMouseEvent<HTMLElement>): void => {
-    if (e.metaKey || e.ctrlKey) return;
-    if (window.innerWidth >= SIDEBAR_AUTO_COLLAPSE_WIDTH) return;
-    const row = (e.target as HTMLElement).closest('.nav-row');
-    if (row === null) return;
-    if (row.closest('.sidebar-window') !== null) return;
-    useUiStore.getState().setSidebarCollapsed(true);
-  };
-  const onWaiting = section(['waiting'], '/waiting');
-  return (
-    <>
-      <nav className="sb-bottom" data-testid="bottom-nav" onClick={closeDrawerAfterPick}>
-        <div className="nav-tabs" data-testid="nav-tabs">
-          {filesNav && (
-            <button
-              type="button"
-              className={`nav-row ${filesActive ? 'active' : ''}`}
-              data-testid="nav-files"
-              onClick={() =>
-                useLayoutStore.getState().openTab({ kind: 'page', page: 'host-files' })
-              }
-            >
-              Files
-            </button>
-          )}
-          {triageOn && (
-            <OpenableLink
-              to="/triage"
-              opens={{ kind: 'page', page: 'triage' }}
-              className={`nav-row ${onTriage ? 'active' : ''}`}
-              data-testid="nav-triage"
-            >
-              Triage
-            </OpenableLink>
-          )}
-          {inboxOn && (
-            <OpenableLink
-              to="/inbox"
-              opens={{ kind: 'page', page: 'inbox' }}
-              className={`nav-row ${onInbox ? 'active' : ''}`}
-              data-testid="nav-inbox"
-            >
-              Inbox
-            </OpenableLink>
-          )}
-          <OpenableLink
-            to="/waiting"
-            opens={{ kind: 'page', page: 'waiting' }}
-            className={`nav-row ${onWaiting ? 'active' : ''}`}
-            data-testid="nav-waiting"
-          >
-            Waiting
-          </OpenableLink>
-          <OpenableLink
-            to="/pads"
-            opens={{ kind: 'page', page: 'pads' }}
-            className={`nav-row ${onPads ? 'active' : ''}`}
-            data-testid="nav-pads"
-          >
-            Pads
-          </OpenableLink>
-          <OpenableLink
-            to="/jobs"
-            opens={{ kind: 'page', page: 'jobs' }}
-            className={`nav-row ${onJobs ? 'active' : ''}`}
-            data-testid="nav-jobs"
-          >
-            Jobs
-          </OpenableLink>
-          <OpenableLink
-            to="/settings"
-            opens={{ kind: 'page', page: 'settings' }}
-            className={`nav-row ${onSettings ? 'active' : ''}`}
-            data-testid="nav-settings"
-          >
-            Settings
-          </OpenableLink>
-        </div>
-      </nav>
+      <SidebarNav />
     </>
   );
 }
@@ -1496,13 +1240,7 @@ function useLifecyclePaging(
  * The archived list. Searching archived chats is the sidebar's global chat
  * search (components/ChatSearch.tsx), which covers every section.
  */
-export function ArchivedSection({
-  archived,
-  activeChatId,
-}: {
-  archived: ChatRow[];
-  activeChatId: string | null;
-}): JSX.Element {
+export function ArchivedSection({ archived }: { archived: ChatRow[] }): JSX.Element {
   const mergeChats = useChatStore((s) => s.mergeChats);
 
   // Lazily fold the archived chats into the store a page at a time, starting
@@ -1572,9 +1310,7 @@ export function ArchivedSection({
         <WindowedRows
           items={archived}
           itemKey={(c) => c.chatId}
-          renderItem={(c) => (
-            <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} archived />
-          )}
+          renderItem={(c) => <ChatRowView key={c.chatId} row={c} archived />}
         />
       )}
     </section>
@@ -1601,7 +1337,7 @@ function SidebarSkeleton(): JSX.Element {
 // text): it has a visible label, and what Manager IS belongs in the thread, not
 // in a two-sentence hover. Like every other row it falls back to its own full
 // title as the tooltip, which is the one tooltip a clipped name must have.
-function ManagerRow({ row, active }: { row: ChatRow | null; active: string | null }): JSX.Element {
+function ManagerRow({ row }: { row: ChatRow | null }): JSX.Element {
   if (!row) {
     return (
       <div className="sb-row special" data-testid="manager-row-empty" title="Manager">
@@ -1610,83 +1346,7 @@ function ManagerRow({ row, active }: { row: ChatRow | null; active: string | nul
       </div>
     );
   }
-  return <ChatRowView row={row} active={active === row.chatId} special />;
-}
-
-/**
- * Recent folders (spec/14 § Sidebar → Recent folders, E6). Each row is an entry
- * point to start a new chat in that folder — clicking navigates to the new-chat
- * view with the folder preselected. The × forgets the folder (removes it from
- * the list). Folders whose chats are all archived still appear here.
- */
-function RecentFolders({
-  folders,
-  shownProjects,
-  hostNames,
-  onForget,
-}: {
-  folders: Array<{ key: string; hostId: string; folder: string }>;
-  shownProjects: Array<{ folder: string; hostId: string }>;
-  hostNames: Record<string, string>;
-  onForget: (key: string) => void;
-}): JSX.Element | null {
-  const navigate = useNavigate();
-  // Show just the folder NAME; only two recents that share a basename grow a
-  // disambiguating parent segment (spec/14 § Recent folders — todo "recent
-  // should just show folder name, extra only if needed for disambiguation").
-  // A project on another host with the same name also gets the host's name, as
-  // in the project headers (spec/04 § Name).
-  // Parent segments only separate paths on the SAME host; the host name
-  // separates the rest.
-  const labels = folders
-    .map((f) => {
-      const sameHost = folders.filter((o) => o.hostId === f.hostId).map((o) => o.folder);
-      return folderLabels(sameHost)[sameHost.indexOf(f.folder)]!;
-    })
-    .map((label, i) => {
-      const { hostId, folder } = folders[i]!;
-      const base = folderBasename(folder);
-      const ambiguous = [...folders, ...shownProjects].some(
-        (g) => g.hostId !== hostId && folderBasename(g.folder) === base,
-      );
-      return ambiguous ? `${label} (${(hostNames[hostId] ?? hostId).trim()})` : label;
-    });
-  if (folders.length === 0) return null;
-  return (
-    <section className="sb-recent-folders" data-testid="recent-folders">
-      {/* User-facing copy calls a folder a PROJECT (spec/14 §4b) — the heading is
-          "Recent projects", never "Recent folders". */}
-      <div className="folder-head">Recent projects</div>
-      {folders.map(({ key, hostId, folder }, i) => (
-        <div className="recent-folder-row" data-testid={`recent-folder-${folder}`} key={key}>
-          <button
-            type="button"
-            className="recent-folder-start"
-            data-testid={`recent-folder-start-${folder}`}
-            title={`New chat in ${folder}`}
-            onClick={() =>
-              navigate(
-                `/chats/new?folder=${encodeURIComponent(folder)}&host=${encodeURIComponent(hostId)}`,
-              )
-            }
-          >
-            <FolderPlus size={14} aria-hidden />
-            <span className="recent-folder-name">{labels[i]}</span>
-          </button>
-          <button
-            type="button"
-            className="recent-folder-forget"
-            data-testid={`recent-folder-forget-${folder}`}
-            aria-label={`forget folder ${folder}`}
-            title="Forget this folder"
-            onClick={() => onForget(key)}
-          >
-            <CloseIcon size={16} />
-          </button>
-        </div>
-      ))}
-    </section>
-  );
+  return <ChatRowView row={row} special />;
 }
 
 /**
@@ -1694,13 +1354,7 @@ function RecentFolders({
  * soft-deleted chats into the store the first time it opens (the cold-start
  * roster excludes them). Each row can be restored back to the active list.
  */
-export function DeletedSection({
-  deleted,
-  activeChatId,
-}: {
-  deleted: ChatRow[];
-  activeChatId: string | null;
-}): JSX.Element {
+export function DeletedSection({ deleted }: { deleted: ChatRow[] }): JSX.Element {
   const mergeChats = useChatStore((s) => s.mergeChats);
 
   const { error } = useLifecyclePaging(
@@ -1755,9 +1409,7 @@ export function DeletedSection({
         <WindowedRows
           items={deleted}
           itemKey={(c) => c.chatId}
-          renderItem={(c) => (
-            <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} deleted />
-          )}
+          renderItem={(c) => <ChatRowView key={c.chatId} row={c} deleted />}
         />
       )}
     </section>
@@ -1770,13 +1422,7 @@ export function DeletedSection({
  * store on demand — the same lazy-load shape as Snoozed. After that `chat.state`
  * keeps it live: a chat that is shown leaves, one that is hidden joins.
  */
-export function HiddenSection({
-  hidden,
-  activeChatId,
-}: {
-  hidden: ChatRow[];
-  activeChatId: string | null;
-}): JSX.Element {
+export function HiddenSection({ hidden }: { hidden: ChatRow[] }): JSX.Element {
   const mergeChats = useChatStore((s) => s.mergeChats);
 
   const { error } = useLifecyclePaging(
@@ -1841,9 +1487,7 @@ export function HiddenSection({
         <WindowedRows
           items={hidden}
           itemKey={(c) => c.chatId}
-          renderItem={(c) => (
-            <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} hidden />
-          )}
+          renderItem={(c) => <ChatRowView key={c.chatId} row={c} hidden />}
         />
       )}
     </section>
@@ -1856,13 +1500,7 @@ export function HiddenSection({
  * them into the store on demand — the same lazy-load shape the Archived and
  * Deleted sections use.
  */
-export function SnoozedSection({
-  snoozed,
-  activeChatId,
-}: {
-  snoozed: ChatRow[];
-  activeChatId: string | null;
-}): JSX.Element {
+export function SnoozedSection({ snoozed }: { snoozed: ChatRow[] }): JSX.Element {
   const mergeChats = useChatStore((s) => s.mergeChats);
 
   const { error } = useLifecyclePaging(
@@ -1883,9 +1521,7 @@ export function SnoozedSection({
         <WindowedRows
           items={snoozed}
           itemKey={(c) => c.chatId}
-          renderItem={(c) => (
-            <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} snoozed />
-          )}
+          renderItem={(c) => <ChatRowView key={c.chatId} row={c} snoozed />}
         />
       )}
     </section>
@@ -1901,13 +1537,7 @@ export function SnoozedSection({
  * DUPLICATE view, not a distinct list — a row here also lives in whichever
  * other section it belongs to.
  */
-export function AutomationsSection({
-  automations,
-  activeChatId,
-}: {
-  automations: ChatRow[];
-  activeChatId: string | null;
-}): JSX.Element {
+export function AutomationsSection({ automations }: { automations: ChatRow[] }): JSX.Element {
   const mergeChats = useChatStore((s) => s.mergeChats);
 
   const { error } = useLifecyclePaging(
@@ -1983,1356 +1613,9 @@ export function AutomationsSection({
         <WindowedRows
           items={automations}
           itemKey={(c) => c.chatId}
-          renderItem={(c) => (
-            <ChatRowView key={c.chatId} row={c} active={activeChatId === c.chatId} automations />
-          )}
+          renderItem={(c) => <ChatRowView key={c.chatId} row={c} automations />}
         />
       )}
     </section>
   );
-}
-
-/**
- * Drafts section (spec/14 § New chat drafts) — unsent new chats the user has
- * text in but hasn't sent. Only drafts with actual text show (a blank just-
- * opened draft isn't clutter). Clicking a row reopens that draft; × discards.
- */
-function DraftsSection({ activeDraftId }: { activeDraftId: string | null }): JSX.Element | null {
-  const drafts = useDraftStore((s) => s.drafts);
-  const order = useDraftStore((s) => s.order);
-  const removeDraft = useDraftStore((s) => s.remove);
-  // Re-render when a draft gains or loses its attachments.
-  const attachments = useComposerAttachmentStore((s) => s.byKey);
-  const rows = order
-    .map((id) => drafts[id])
-    .filter((d): d is NonNullable<typeof d> => !!d && isKeptDraft(d));
-
-  // A saved draft appears without the user expanding anything, and the band it
-  // appears in may well be scrolled away from its top (opening Channels leaves
-  // it there), which put the new row above the fold — indistinguishable from
-  // the draft not having saved. Bring it into view when — and only when — a
-  // draft id that wasn't listed before shows up: this section re-renders on
-  // every keystroke, and none of those may move the list.
-  //
-  // The HEADER is the anchor, not the section: enough drafts and the section is
-  // taller than the band, so scrolling the section can only ever align one of
-  // its edges. A new draft leads the list (`draftStore.create` prepends), so
-  // the header's edge is the one that puts both it and the new row on screen.
-  const headRef = useRef<HTMLDivElement>(null);
-  const listedRef = useRef<string[] | null>(null);
-  const listed = rows.map((d) => d.id).join('\u0000');
-  useEffect(() => {
-    const ids = listed === '' ? [] : listed.split('\u0000');
-    const before = listedRef.current;
-    listedRef.current = ids;
-    // First render lists what was already there — nothing has "appeared".
-    if (before === null) return;
-    if (!ids.some((id) => !before.includes(id))) return;
-    headRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [listed]);
-
-  if (rows.length === 0) return null;
-  return (
-    <section className="sb-folder" data-testid="drafts-section">
-      <div className="folder-head" ref={headRef}>
-        Drafts
-      </div>
-      {rows.map((d) => {
-        const text = d.text.trim() || (attachments[d.id]?.[0]?.name ?? '');
-        const chars = Array.from(text);
-        const title = chars.length > 42 ? `${chars.slice(0, 42).join('')}…` : text;
-        return (
-          <Link
-            key={d.id}
-            to={`/chats/new?draft=${encodeURIComponent(d.id)}`}
-            className={`sb-row draft-row ${activeDraftId === d.id ? 'active' : ''}`}
-            data-testid={`draft-row-${d.id}`}
-          >
-            <FileText size={14} aria-hidden className="draft-glyph" />
-            <span className="name">{title}</span>
-            {d.failure ? (
-              <span className="preview draft-failed" data-testid={`draft-failed-${d.id}`}>
-                Failed · {d.failure.sentence}
-              </span>
-            ) : d.folder ? (
-              <span className="preview">{d.folder.split('/').filter(Boolean).slice(-1)[0]}</span>
-            ) : null}
-            <span className="row-when">
-              <button
-                type="button"
-                className="pin-btn draft-discard"
-                data-testid={`draft-discard-${d.id}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  // The files attached to it go too (nothing orphaned on disk).
-                  useComposerAttachmentStore
-                    .getState()
-                    .discardAll(d.id, { kind: 'new-chat-draft', draftId: d.id });
-                  removeDraft(d.id);
-                }}
-                title="Discard draft"
-                aria-label="Discard draft"
-              >
-                <CloseIcon size={16} />
-              </button>
-            </span>
-          </Link>
-        );
-      })}
-    </section>
-  );
-}
-
-const ChatRowView = memo(function ChatRowView({
-  row,
-  active,
-  pinned,
-  special,
-  archived,
-  deleted,
-  snoozed,
-  hidden,
-  automations,
-  project,
-  to,
-  matchLine,
-  onOpened,
-}: {
-  row: ChatRow;
-  /** Search results (spec/14 § Chat search): open at the matched message, not just the chat. */
-  to?: string;
-  /** Search results: the matched snippet, drawn as the row's secondary line. */
-  matchLine?: JSX.Element | null;
-  /** Search results: called when the row opens its chat, to clear the search. */
-  onOpened?: () => void;
-  /** Project name shown under the title when rows are grouped by status. */
-  project?: string;
-  /** Whether this row is the open chat. A boolean, not the open id, so a switch re-renders two rows rather than all of them. */
-  active: boolean;
-  pinned?: boolean;
-  special?: boolean;
-  /** Expanded archived rows are NOT greyed (spec/14 ## Greying rules). */
-  archived?: boolean;
-  /** Rows in the Deleted section — show a Restore action instead of archive. */
-  deleted?: boolean;
-  /** Rows in the Snoozed section — show the wake time + an Unsnooze control. */
-  snoozed?: boolean;
-  /** Rows in the Hidden section — show an Unhide control (spec/04 § Hidden). */
-  hidden?: boolean;
-  /**
-   * True while this chat is archived but held in place (the undo window): the
-   * row stays drawn, greyed, with an Undo chip in place of the archive chip.
-   */
-  /** The archive chip was clicked — hold this chat's row in place. */
-  /** Release the hold: Undo was clicked, or the archive failed. */
-  /**
-   * Rows in the Automations section (spec/14 § Sidebar) — a duplicate view of
-   * a chat that also lives elsewhere (often Hidden), not a distinct list
-   * of its own, so it never takes part in multi-select.
-   */
-  automations?: boolean;
-}): JSX.Element {
-  // Includes the unread-notification lift (spec/09 § Notification log), shared
-  // with every other surface through `useChatBadge`.
-  const badge = useSettledBadge(row);
-  const goalMet = row.goal === null && row.lastGoal?.outcome === 'met';
-  const hostLabel = useAmbiguousHostLabel(row);
-  // The server's status in words (spec/05 § Chat status), shared with the phone and the CLI.
-  const serverLabel = chatStatusLabel(row.chatStatus);
-  // Grouped by status (the only time `project` is passed), a Failed row already
-  // sits under the Failed heading, so the row doesn't say it again.
-  const statusLabel =
-    serverLabel &&
-    !special &&
-    !archived &&
-    !deleted &&
-    !(project !== undefined && serverLabel.kind === 'failed')
-      ? serverLabel
-      : null;
-  // Stable and context-free: a row must not re-render just because the location changed.
-  const navigate = useStableNavigate();
-  const menu = useContextMenu();
-  // Multi-select (spec/14 § Sidebar → Selecting multiple rows). Only ordinary
-  // list rows take part: special threads, and the Archived/Deleted/Automations
-  // sections, aren't things you bulk-archive.
-  const selectable = !special && !archived && !deleted && !snoozed && !hidden && !automations;
-  // A working-mode session open ON THIS ROW's chat — the control then ends it.
-  const handsFreeOpen = useVoiceStore(
-    (s) => s.call !== null && s.call.chatId === row.chatId && s.call.mode === 'hands-free',
-  );
-  const isSelected = useSelectionStore((s) => s.selected.includes(row.chatId));
-  // spec/04 § Name: title is the AI-generated name; until it lands, the folder
-  // basename, then "New chat" (never the raw ULID or first message).
-  // The sidebar shows PLAIN text — strip markdown so a reply full of `**`, `|`,
-  // `#` etc. doesn't render as raw syntax in the title/preview.
-  // The Manager special row always reads as a clean, capitalized "Manager"
-  // rather than the host's lowercase folder-name, so its identity is legible.
-  const title = special ? 'Manager' : stripMarkdown(deriveChatTitle(row.name));
-  // Updates/todo: the message-snippet preview is dropped from the main chat
-  // list — ordinary rows read as the AI title alone. The snippet is only kept
-  // where a row would otherwise be unidentifiable: archived rows, which have no
-  // live title and which the archived filter matches on. Everywhere else there
-  // is no secondary line.
-  const rawPreview = archived ? row.preview : null;
-  const preview = rawPreview ? stripMarkdown(rawPreview) : null;
-  // spec/04 § Snooze → Back: a chat back from a snooze says what it did.
-  const back = snoozed || archived || deleted || hidden ? null : rowBack(row);
-  const stateLine =
-    !snoozed && row.snoozeShown && isSnoozed(row) ? snoozeStateLine(row.snoozedUntil!) : null;
-  const groupNum = useGroupIndex(row.chatId) !== null;
-  const cls = [
-    'sb-row',
-    pinned ? 'pinned' : '',
-    special ? 'special' : '',
-    // spec/06 § Disabled — a turned-off special thread greys out in the
-    // sidebar the same way an archived row does, so it reads as "off" at a
-    // glance rather than looking like every other live thread.
-    row.disabled && row.chatId !== SPECIAL_THREAD_IDS.manager ? 'is-thread-disabled' : '',
-    // A deleted row has no `.row-tools` (its only action is the inline Restore
-    // inside `.row-when`), so it opts OUT of the hover overlay that hides the
-    // time under the tools — spec/14 § Row tools.
-    deleted || snoozed || hidden ? 'deleted' : '',
-    active ? 'active' : '',
-    isSelected ? 'selected' : '',
-    badge === 'read' && !archived ? 'is-read' : '',
-    statusLabel ? `is-state state-${statusLabel.kind}` : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  // Voice-note gesture disambiguation (spec/07 ## Voice-input modes — mode 1):
-  // a quick TAP and a press-and-HOLD share the same control but mean different
-  // things. We start a PTT note on press; on release within TAP_MS it was a tap
-  // → promote to a sustained toggle session (⏎ sends / Esc cancels). A longer
-  // hold stays PTT → release sends. A second tap while already in a toggle
-  // session sends it.
-  const TAP_MS = 250;
-  const pressAt = useRef<number | null>(null);
-
-  // The row's management actions. Each is a plain no-argument function so the
-  // hover tool and the right-click menu item run exactly the same code — the
-  // two affordances can never drift apart into two behaviours.
-  function applyArchive(): void {
-    const next = !archived; // archived rows un-archive; active rows archive.
-    if (next) navigateAfterArchive(navigate, [row.chatId]);
-    useChatStore.getState().patchRow(row.chatId, { status: next ? 'archived' : 'active' });
-    void api.archiveChat(row.chatId, next).catch((err) => {
-      // A 404 means the server holds no such chat: the row is a ghost drawn
-      // from a stray event (e.g. a chat.error for an id that never existed).
-      // Reverting would leave it stuck in the sidebar forever; drop it.
-      if (err instanceof ApiError && err.status === 404) {
-        useChatStore.getState().retractChat(row.chatId);
-        return;
-      }
-      useChatStore.getState().patchRow(row.chatId, { status: next ? 'active' : 'archived' });
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
-    });
-  }
-
-  function handleArchive(e: ReactMouseEvent): void {
-    // Don't navigate into the chat — this is a sidebar-only management action.
-    e.preventDefault();
-    e.stopPropagation();
-    applyArchive();
-  }
-
-  // E4: the sidebar pin control toggles pinned state — optimistic flip + REST
-  // POST (fires `chat.pin_request` host-side), reverting on failure. This is
-  // the same wire path the chat-header kebab uses; the sidebar affordance was
-  // previously a dead marker.
-  function applyPin(): void {
-    const was = row.pinned;
-    useChatStore.getState().setPinned(row.chatId, !was);
-    void api.pinChat(row.chatId, !was).catch((err) => {
-      useChatStore.getState().setPinned(row.chatId, was);
-      useUiStore.getState().pushError(errorCopy.failed('pin'), { detail: (err as Error).message });
-    });
-  }
-
-  function handlePin(e: ReactMouseEvent): void {
-    e.preventDefault();
-    e.stopPropagation();
-    applyPin();
-  }
-
-  // E5: restore a soft-deleted chat back to the active list.
-  function applyRestore(): void {
-    useChatStore.getState().patchRow(row.chatId, { status: 'active' });
-    void api.restoreChat(row.chatId).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { status: 'deleted' });
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('restore'), { detail: (err as Error).message });
-    });
-  }
-
-  function handleRestore(e: ReactMouseEvent): void {
-    e.preventDefault();
-    e.stopPropagation();
-    applyRestore();
-  }
-
-  // spec/04 § Snooze: bring a snoozed chat back now. Optimistic clear + POST,
-  // reverting on failure (NO FALLBACK) — same shape as archive/pin/restore.
-  function applyUnsnooze(): void {
-    const was = row.snoozedUntil;
-    useChatStore.getState().patchRow(row.chatId, { snoozedUntil: null });
-    void api.snoozeChat(row.chatId, null).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { snoozedUntil: was });
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
-    });
-  }
-
-  function handleUnsnooze(e: ReactMouseEvent): void {
-    e.preventDefault();
-    e.stopPropagation();
-    applyUnsnooze();
-  }
-
-  // spec/04 § Hidden: Unhide — move a hidden chat into the active list without
-  // sending anything. Optimistic clear + POST, reverting on failure (NO
-  // FALLBACK) — same shape as unsnooze.
-  function applyShow(): void {
-    useChatStore.getState().patchRow(row.chatId, { hidden: false });
-    void api.hideChat(row.chatId, false).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { hidden: true });
-      useUiStore.getState().pushError(errorCopy.failed('show'), { detail: (err as Error).message });
-    });
-  }
-
-  function handleShow(e: ReactMouseEvent): void {
-    e.preventDefault();
-    e.stopPropagation();
-    applyShow();
-  }
-
-  // Hide from the menu: optimistic set + POST, reverting on failure (NO
-  // FALLBACK) — the mirror of applyShow.
-  function applyHide(): void {
-    useChatStore.getState().patchRow(row.chatId, { hidden: true });
-    void api.hideChat(row.chatId, true).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { hidden: false });
-      useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
-    });
-  }
-
-  // Rename from the menu: same stored-name seeding and optimistic write as the
-  // chat header's rename (committing the derived `title` would promote a folder
-  // basename into a real name). Empty clears the name back to the derived one.
-  async function applyRename(): Promise<void> {
-    const value = await useUiStore.getState().prompt({
-      title: 'Rename chat',
-      initialValue: row.name ?? '',
-      confirmLabel: 'Rename',
-    });
-    if (value === null) return;
-    const next = value.trim() === '' ? null : value.trim();
-    if (next === row.name) return;
-    const previous = row.name;
-    useChatStore.getState().patchRow(row.chatId, { name: next });
-    void api.renameChat(row.chatId, next).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { name: previous });
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('rename'), { detail: (err as Error).message });
-    });
-  }
-
-  // Set / edit / clear the chat goal — the same REST mutation as `/goal` and the
-  // chat header's "Set goal". The input is seeded with the current goal; empty
-  // clears it. Optimistic, reverting + toasting on failure (NO FALLBACK).
-  async function applySetGoal(): Promise<void> {
-    const value = await useUiStore.getState().prompt({
-      title: 'Set goal',
-      initialValue: row.goal ?? '',
-      confirmLabel: 'Set goal',
-    });
-    if (value === null) return;
-    const next = value.trim() === '' ? null : value.trim();
-    const previous = row.goal ?? null;
-    if (next === previous) return;
-    useChatStore.getState().setGoal(row.chatId, next);
-    void api.setGoal(row.chatId, next).catch((err) => {
-      useChatStore.getState().setGoal(row.chatId, previous);
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('set goal'), { detail: (err as Error).message });
-    });
-  }
-
-  // Recoverable soft-delete (spec/04 § Lifecycle) behind the same confirm the
-  // chat header asks for — the chat moves to Deleted and can be restored.
-  async function applyDelete(): Promise<void> {
-    const ok = await useUiStore.getState().confirm({
-      title: 'Delete chat',
-      message: `Delete chat "${title}"? It moves to Deleted and can be restored from the sidebar.`,
-      confirmLabel: 'Delete',
-      danger: true,
-    });
-    if (!ok) return;
-    useChatStore.getState().patchRow(row.chatId, { status: 'deleted' });
-    void api.deleteChat(row.chatId).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { status: 'active' });
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
-    });
-  }
-
-  // spec/14 § Row context menu — the row's actions at the pointer. Deliberately
-  // the actions that already exist on the row or in the chat header, so the
-  // menu is a way of REACHING them on a chat you have not opened rather than a
-  // second set of behaviours.
-  function contextItems(): ContextMenuItem[] {
-    // Right-clicking a row inside a multi-selection acts on the whole selection.
-    const selection = useSelectionStore.getState().selected;
-    if (selectable && selection.length > 1 && selection.includes(row.chatId)) {
-      return bulkContextItems(selection, navigate);
-    }
-    if (deleted) {
-      return [
-        {
-          id: 'restore',
-          label: 'Restore',
-          icon: <RotateCcw size={14} aria-hidden />,
-          run: applyRestore,
-        },
-      ];
-    }
-    const items: ContextMenuItem[] = [];
-    if (hidden) {
-      items.push({
-        id: 'show',
-        label: 'Unhide',
-        icon: <Eye size={14} aria-hidden />,
-        run: applyShow,
-      });
-    }
-    if (snoozed) {
-      items.push({
-        id: 'unsnooze',
-        label: 'Unsnooze',
-        icon: <Clock size={14} aria-hidden />,
-        run: applyUnsnooze,
-      });
-    }
-    items.push(
-      {
-        id: 'open-here',
-        label: 'Open here',
-        icon: <Layers size={14} aria-hidden />,
-        run: () => useLayoutStore.getState().showChat(row.chatId),
-      },
-      {
-        id: 'open-new-group',
-        label: 'Open in new group',
-        icon: <PanelRightOpen size={14} aria-hidden />,
-        run: () => useLayoutStore.getState().showChat(row.chatId, { newGroup: true }),
-      },
-      {
-        id: 'open-new-window',
-        label: 'Open in new window',
-        icon: <ExternalLink size={14} aria-hidden />,
-        run: () => openChatInNewWindow(row.chatId),
-      },
-      {
-        id: 'rename',
-        label: 'Rename',
-        icon: <Pencil size={14} aria-hidden />,
-        run: () => void applyRename(),
-      },
-      {
-        id: 'duplicate',
-        label: 'Duplicate chat',
-        icon: <Copy size={14} aria-hidden />,
-        run: () => void duplicateChat(row),
-      },
-      ...(row.lastSeq >= 0 && (row.lastMessageSeq ?? row.lastSeq) <= row.lastReadSeq
-        ? [
-            {
-              id: 'mark-unread',
-              label: 'Mark as unread',
-              icon: <MailOpen size={14} aria-hidden />,
-              run: () => useChatStore.getState().markUnread(row.chatId),
-            },
-          ]
-        : []),
-      ...(isAskOutstanding(row)
-        ? [
-            {
-              id: 'ask-done',
-              label: 'Action done',
-              icon: <Check size={14} aria-hidden />,
-              run: () => pressAskDone(row.chatId),
-            },
-            {
-              id: 'ask-reject',
-              label: 'Reject action',
-              icon: <CloseIcon size={14} aria-hidden />,
-              run: () => pressAskReject(row.chatId),
-            },
-          ]
-        : []),
-      {
-        id: 'pin',
-        label: row.pinned ? 'Unpin' : 'Pin',
-        icon: <Pin size={14} aria-hidden />,
-        run: applyPin,
-      },
-      {
-        id: 'set-goal',
-        label: row.goal ? 'Edit goal' : 'Set goal',
-        icon: <Target size={14} aria-hidden />,
-        run: () => void applySetGoal(),
-      },
-      ...(tasksOnNow() ? [moveToTaskItem(row.chatId)] : []),
-      ...(snoozed
-        ? []
-        : [
-            {
-              id: 'snooze',
-              label: 'Snooze',
-              icon: <Clock size={14} aria-hidden />,
-              run: () => undefined,
-              submenu: [
-                ...currentChoices()
-                  .filter((c) => c.id !== 'until-done')
-                  .map((c) => ({
-                    id: `snooze-${c.id}`,
-                    label: c.label,
-                    icon: <Clock size={14} aria-hidden />,
-                    run: () => {
-                      const fresh = chosenNow(c.id);
-                      if (fresh) {
-                        snooze(navigate, {
-                          targets: [row],
-                          until: fresh.until,
-                          name: chatName(row),
-                          scope: 'chat',
-                        });
-                      }
-                    },
-                  })),
-                {
-                  id: 'snooze-custom',
-                  label: 'Pick a time…',
-                  icon: <Clock size={14} aria-hidden />,
-                  run: () =>
-                    useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
-                },
-              ],
-            },
-          ]),
-      ...(snoozed
-        ? []
-        : [
-            {
-              id: 'snooze-until-done',
-              label: 'Snooze until done',
-              icon: <Clock size={14} aria-hidden />,
-              run: () => snoozeUntilDone(row, navigate),
-            },
-          ]),
-      ...(hidden
-        ? []
-        : [
-            {
-              id: 'hide',
-              label: 'Hide',
-              icon: <EyeOff size={14} aria-hidden />,
-              run: applyHide,
-            },
-          ]),
-      {
-        id: 'archive',
-        label: archived ? 'Unarchive' : 'Archive',
-        icon: archived ? <PackageOpen size={14} aria-hidden /> : <Archive size={14} aria-hidden />,
-        run: applyArchive,
-      },
-      {
-        id: 'delete',
-        label: 'Delete',
-        icon: <DeleteIcon size={14} />,
-        danger: true,
-        run: () => void applyDelete(),
-      },
-    );
-    return items;
-  }
-
-  // Row click — plain vs shift (spec/14 § Sidebar → Selecting multiple rows).
-  // A plain click navigates as ever AND becomes the selection anchor, clearing
-  // any selection. A shift-click never navigates: it range-selects from the
-  // anchor. `preventDefault` here is what stops the router (and, without the
-  // app-wide guard, the browser's own same-origin page load) acting on it.
-  function handleRowClick(e: ReactMouseEvent): void {
-    // ⌘/Ctrl-click opens the chat in a new window and leaves this one alone.
-    if (e.metaKey || e.ctrlKey) {
-      e.preventDefault();
-      openChatInNewWindow(row.chatId);
-      return;
-    }
-    if (e.shiftKey) {
-      e.preventDefault();
-      if (selectable) useSelectionStore.getState().extendTo(row.chatId);
-      return;
-    }
-    if (selectable) useSelectionStore.getState().anchorAt(row.chatId);
-    else useSelectionStore.getState().clear();
-    // Shows the chat in a group (spec/14 § Groups): focuses the group already
-    // showing it, else switches the focused group to it. Called directly
-    // rather than left to the `<Link>` the row already is, because react-router
-    // only re-runs `ChatPaneRoute`'s own effect when the PATH actually changes,
-    // and clicking a chat whose group is not focused must still focus it.
-    useLayoutStore.getState().showChat(row.chatId);
-    onOpened?.();
-  }
-
-  // Middle-click opens the chat in a new group beside the focused one (spec/14
-  // § Groups), instead of the browser's own default of a new window/tab on the
-  // anchor's href.
-  function handleRowAuxClick(e: ReactMouseEvent): void {
-    if (e.button !== 1) return;
-    e.preventDefault();
-    useLayoutStore.getState().showChat(row.chatId, { newGroup: true });
-  }
-
-  // spec/14 § Copy: the row name ellipsises at rest and clips harder still while
-  // hovered (the row tools take the slot), so the full title is always carried
-  // as the row's tooltip. That is a VALUE, not an explanation, and it is the
-  // only tooltip a row gets.
-  const manualSort = useUiStore((s) => s.chatSort === 'manual');
-  const reorderable =
-    (manualSort || pinned) && !special && !archived && !deleted && !snoozed && !hidden && !to;
-  const [dropOver, setDropOver] = useState(false);
-  // Any chat row can be dragged onto a group or into the gap between groups
-  // (spec/14 § Groups); a manually sorted row also takes drops from its siblings.
-  // A file dragged from the desktop onto a row attaches to that chat's draft
-  // without opening it (same upload path as the composer's own drop).
-  const fileDroppable = !special && !deleted && !to;
-  const dragProps = {
-    draggable: true,
-    onDragStart: (e: DragEvent) => {
-      e.dataTransfer.setData('application/x-patch-chat', row.chatId);
-      e.dataTransfer.effectAllowed = 'move';
-    },
-    onDragOver: (e: DragEvent) => {
-      if (fileDroppable && Array.from(e.dataTransfer.types).includes('Files')) {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'copy';
-        setDropOver(true);
-        return;
-      }
-      if (!reorderable || !e.dataTransfer.types.includes('application/x-patch-chat')) return;
-      e.preventDefault();
-      setDropOver(true);
-    },
-    onDragLeave: () => setDropOver(false),
-    onDrop: (e: DragEvent) => {
-      if (fileDroppable && Array.from(e.dataTransfer.types).includes('Files')) {
-        e.preventDefault();
-        setDropOver(false);
-        void filesFromDataTransfer(e.dataTransfer).then((files) => {
-          if (files.length === 0) return;
-          useComposerAttachmentStore
-            .getState()
-            .attach(row.chatId, { kind: 'chat', chatId: row.chatId }, files);
-        });
-        return;
-      }
-      if (!reorderable) return;
-      e.preventDefault();
-      setDropOver(false);
-      const dragId = e.dataTransfer.getData('application/x-patch-chat');
-      if (dragId === '' || dragId === row.chatId) return;
-      const section = (e.currentTarget as HTMLElement).closest('.sb-folder');
-      if (section === null) throw new Error('manual reorder: row is outside a project section');
-      const siblings = Array.from(section.querySelectorAll('[data-testid^="chat-row-"]')).map(
-        (el) => (el.getAttribute('data-testid') as string).slice('chat-row-'.length),
-      );
-      if (!siblings.includes(dragId)) return; // dragged in from another project
-      useUiStore.getState().moveChatManual(siblings, dragId, row.chatId);
-    },
-  };
-  return (
-    <>
-      <Link
-        to={to ?? `/chats/${row.chatId}`}
-        className={dropOver ? `${cls} drop-target` : cls}
-        data-testid={`chat-row-${row.chatId}`}
-        {...dragProps}
-        onClick={handleRowClick}
-        onAuxClick={handleRowAuxClick}
-        {...(selectable ? { 'aria-selected': isSelected } : {})}
-        {...(special
-          ? {}
-          : {
-              onContextMenu: (e: ReactMouseEvent) => {
-                // A right-click outside the selection is about that row alone.
-                if (!isSelected) useSelectionStore.getState().clear();
-                menu.openAt(e);
-              },
-            })}
-        title={title}
-      >
-        {special ? (
-          <Compass className="manager-glyph" data-testid="manager-glyph" size={16} aria-hidden />
-        ) : badge === 'signin' ? (
-          // Waiting for sign-in carries its Sign in action on the row too
-          // (spec/05 § Chat status): the badge itself goes to the sign-in,
-          // so the row keeps its three-column shape.
-          <button
-            type="button"
-            className="row-signin"
-            data-testid={`row-signin-${row.chatId}`}
-            aria-label="Sign in"
-            title="Sign in"
-            onClick={(e) => {
-              e.stopPropagation();
-              navigate(CONNECT_PATH);
-            }}
-          >
-            <StatusBadge badge={badge} pendingWake={null} failureReason={null} />
-          </button>
-        ) : (
-          <StatusBadge
-            badge={badge}
-            pendingWake={row.pendingWake}
-            failureReason={row.chatStatus?.message ?? null}
-            statusKind={serverLabel?.kind ?? null}
-          />
-        )}
-        {/* spec/04 § Goals, spec/14 § Sidebar § Row marks — the goal marker is
-          the ONLY mark that sits beside the title. The status column already
-          says what the turn is doing, and the pin is read from the top-right
-          slot (`.when-pin`), so a row never stacks more than one glyph before
-          its name. The marker renders INSIDE `.name`'s own cell: the row is a
-          3-column grid (badge · name · top-right slot) with no column for an
-          extra sibling, so a sibling marker gets auto-placed into the name's
-          cell and shoves `.name` into an implicit next row. Only a goal row
-          takes the nested shape — an ordinary row keeps the plain text node. */}
-        {row.goal !== null || goalMet ? (
-          <span className="name has-marks">
-            <span className="name-text">{title}</span>
-            <span
-              className={goalMet ? 'goal-marker is-met' : 'goal-marker'}
-              data-testid={`goal-marker-${row.chatId}`}
-              data-goal-state={goalMet ? 'met' : 'working'}
-              title={goalMet ? `Goal met: ${row.lastGoal?.condition}` : `Goal: ${row.goal}`}
-            >
-              <Target size={12} aria-label={goalMet ? 'goal met' : 'working toward a goal'} />
-            </span>
-            <GroupNumber chatId={row.chatId} />
-          </span>
-        ) : (
-          <span className={groupNum ? 'name has-onscreen' : 'name'}>
-            {groupNum ? <span className="name-text">{title}</span> : title}
-            <GroupNumber chatId={row.chatId} />
-          </span>
-        )}
-        {project ? (
-          <span className="preview" data-testid={`row-project-${row.chatId}`}>
-            {project}
-          </span>
-        ) : null}
-        {statusLabel ? (
-          <span
-            className={`preview status-label is-${statusLabel.kind}`}
-            data-testid={`row-status-${row.chatId}`}
-          >
-            {statusLabel.text}
-          </span>
-        ) : preview ? (
-          <span className="preview" data-testid={`row-preview-${row.chatId}`}>
-            {preview}
-          </span>
-        ) : null}
-        {matchLine ?? null}
-        {back?.line ? (
-          <span
-            className={`snooze-back-line is-${back.line.tone}`}
-            data-testid={`snooze-back-line-${row.chatId}`}
-          >
-            {back.line.text}
-          </span>
-        ) : null}
-        {stateLine ? (
-          <span className="snooze-back-line" data-testid={`snooze-state-${row.chatId}`}>
-            <Clock size={12} aria-hidden />
-            {stateLine}
-          </span>
-        ) : null}
-        {hostLabel && !special ? (
-          <span className="preview" data-testid={`row-host-${row.chatId}`}>
-            {hostLabel}
-          </span>
-        ) : null}
-        {/* Deleted rows show a Restore action; every other non-special row shows
-          the relative time that swaps to an archive button on hover
-          (spec/14 ## Chat lifecycle → Manual archive). */}
-        {snoozed ? (
-          <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            <span className="when-time mono" data-testid={`snooze-when-${row.chatId}`}>
-              {row.snoozedUntil === null
-                ? ''
-                : `${isSnoozeUntilComplete(row.snoozedUntil) ? 'until ' : ''}${formatWakeAt(row.snoozedUntil)}`}
-            </span>
-            <button
-              type="button"
-              className="restore-btn"
-              data-testid={`unsnooze-btn-${row.chatId}`}
-              onClick={handleUnsnooze}
-              title="Unsnooze"
-              aria-label="Unsnooze chat"
-            >
-              <Clock size={14} aria-hidden />
-            </button>
-          </span>
-        ) : hidden ? (
-          <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            <span className="when-time mono">{formatWhen(row.lastUpdated)}</span>
-            <button
-              type="button"
-              className="restore-btn"
-              data-testid={`show-btn-${row.chatId}`}
-              onClick={handleShow}
-              title="Unhide"
-              aria-label="Unhide chat"
-            >
-              <Eye size={14} aria-hidden />
-            </button>
-          </span>
-        ) : deleted ? (
-          <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            <span className="when-time mono">{formatWhen(row.lastUpdated)}</span>
-            <button
-              type="button"
-              className="restore-btn"
-              data-testid={`restore-btn-${row.chatId}`}
-              onClick={handleRestore}
-              title="Restore"
-              aria-label="Restore chat"
-            >
-              <RotateCcw size={14} aria-hidden />
-            </button>
-          </span>
-        ) : !special ? (
-          <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            {/* spec/14 § Sidebar §3 — a pinned row marks its state at rest
-              with a small grey pin beside the time, in the slot the pin BUTTON
-              takes over on hover, so the state is read in the same place it
-              is changed. Beside the time rather than the title: the title
-              line carries at most one mark (the goal marker), and a pin
-              stacked in front of it next to the status badge was the third
-              glyph in a line on a pinned goal row. */}
-            {row.pinned ? (
-              <Pin
-                className="when-pin"
-                data-testid={`row-pin-${row.chatId}`}
-                size={11}
-                aria-label="pinned"
-              />
-            ) : null}
-            <span className="when-time mono">
-              {archived ? formatArchivedAt(row.lastUpdated) : formatWhen(row.lastUpdated)}
-            </span>
-          </span>
-        ) : null}
-        {deleted || snoozed || hidden ? null : (
-          <span className="row-tools">
-            {/* Archive (spec/14 ## Chat lifecycle → Manual archive). Grouped with
-            the other row actions top-right; special threads can't be archived. */}
-            {special ? null : (
-              <button
-                type="button"
-                className="pin-btn archive-btn"
-                data-testid={`archive-btn-${row.chatId}`}
-                onClick={handleArchive}
-                title={archived ? 'Unarchive' : 'Archive'}
-                aria-label={archived ? 'Unarchive chat' : 'Archive chat'}
-              >
-                {archived ? (
-                  <PackageOpen size={14} aria-hidden />
-                ) : (
-                  <Archive size={14} aria-hidden />
-                )}
-              </button>
-            )}
-            {/* E4: pin/unpin toggle. Special threads have fixed slots and can't be
-            pinned (spec/04 § Pinning), so the control is hidden for them. */}
-            {special ? null : (
-              <button
-                type="button"
-                className={`pin-btn ${row.pinned ? 'is-pinned' : ''}`}
-                data-testid={`pin-btn-${row.chatId}`}
-                onClick={handlePin}
-                title={row.pinned ? 'Unpin' : 'Pin'}
-                aria-label={row.pinned ? 'Unpin chat' : 'Pin chat'}
-                aria-pressed={row.pinned}
-              >
-                <Pin size={14} aria-hidden />
-              </button>
-            )}
-            {/* spec/06 ## Voice-note shortcuts on every chat row: press-and-hold
-            the mic to open the voice-note overlay targeted at THIS row's chat
-            (without opening it); release sends. A bare click must not navigate
-            into the chat. */}
-            <button
-              type="button"
-              // On the Manager row this sits in a trio with Call and Hands-free
-              // (spec/14 § Manager) — same accent-tinted, always-visible size as
-              // those two, rather than the small grey hover-tool ordinary rows use.
-              className={`mic-btn${special ? ' mic-btn--manager-ctl' : ''}`}
-              title="Voice note"
-              aria-label="voice note"
-              data-testid={`row-mic-${row.chatId}`}
-              onMouseDown={(e) => {
-                // Left button only: a right-click on the mic is a request for the
-                // row's context menu, and starting a recording from it would be a
-                // hidden side effect of opening a menu.
-                if (e.button !== 0) return;
-                e.preventDefault();
-                e.stopPropagation();
-                const note = useVoiceStore.getState().note;
-                // Second tap while already in a sustained toggle session → send.
-                if (note && note.chatId === row.chatId && note.gesture === 'toggle') {
-                  sendVoiceNote();
-                  pressAt.current = null;
-                  return;
-                }
-                pressAt.current = Date.now();
-                void startVoiceNote(row.chatId, 'ptt');
-              }}
-              onMouseUp={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const started = pressAt.current;
-                pressAt.current = null;
-                if (started === null) return; // release of the send-tap above
-                const note = useVoiceStore.getState().note;
-                if (!note || note.gesture !== 'ptt') return;
-                if (Date.now() - started < TAP_MS) {
-                  // Tap, not hold → enter persistent Superwhisper-style toggle mode.
-                  promoteNoteToToggle();
-                } else {
-                  sendVoiceNote();
-                }
-              }}
-              onMouseLeave={() => {
-                // Pointer left while holding: commit the PTT note (it was a hold,
-                // not a tap). A toggle session is unaffected — it persists.
-                const started = pressAt.current;
-                if (started === null) return;
-                pressAt.current = null;
-                const note = useVoiceStore.getState().note;
-                if (note && note.gesture === 'ptt' && Date.now() - started >= TAP_MS) {
-                  sendVoiceNote();
-                } else if (note && note.gesture === 'ptt') {
-                  // Left before the tap threshold elapsed — treat as a tap.
-                  promoteNoteToToggle();
-                }
-              }}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-            >
-              <Mic size={14} aria-hidden />
-            </button>
-            {/* Call — a live voice call with the Manager (spec/07 § Session modes,
-              mode 'call'). Same control, icon and behaviour as the composer's own
-              Call button (Composer.tsx `call-btn`, spec/14 § Composer): it opens
-              the session; ending it is the open session's own control (VoiceBar),
-              not a toggle here. Manager-only — ordinary rows reach calls by
-              opening the chat. */}
-            {special ? (
-              <button
-                type="button"
-                className="mic-btn mic-btn--manager-ctl"
-                title="Call"
-                aria-label="call"
-                data-testid="row-call"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  void startCall(row.chatId);
-                }}
-              >
-                <Phone size={14} aria-hidden />
-              </button>
-            ) : null}
-            {/* Hands-free — the same sustained session as Call, opened in
-              continuous mode (spec/07 § Session modes, mode 'hands-free'). It sits
-              open for hours while the user is plastering a wall or driving, and
-              only speaks when the Manager decides something is worth the
-              interruption. Clicking it while one is open ends it, so a single
-              control both starts and stops. */}
-            {special ? (
-              <button
-                type="button"
-                className={`mic-btn mic-btn--manager-ctl${handsFreeOpen ? ' active' : ''}`}
-                title={handsFreeOpen ? 'End hands-free session' : 'Hands-free'}
-                aria-label={handsFreeOpen ? 'end hands-free session' : 'start hands-free session'}
-                data-testid="row-handsfree"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (handsFreeOpen) {
-                    endVoiceCall();
-                    return;
-                  }
-                  void startVoiceCall(row.chatId, 'hands-free');
-                }}
-              >
-                <Ear size={14} aria-hidden />
-              </button>
-            ) : null}
-          </span>
-        )}
-      </Link>
-      {/* spec/14 § Row context menu. Portalled to the body, so it is drawn
-          outside the row's clipped, scrolling ancestors — and rendered as the
-          row's SIBLING, not its child: a portal still bubbles its events
-          through the REACT tree, so a menu item inside the <Link> would reach
-          the row's own click handler and navigate into the chat. Special
-          threads get no menu at all — none of its actions applies to them, so
-          the browser keeps its own. */}
-      {special ? null : (
-        <ContextMenu
-          anchor={menu.anchor}
-          items={menu.anchor === null ? [] : contextItems()}
-          onClose={menu.close}
-          label="Chat actions"
-          testId={`chat-context-menu-${row.chatId}`}
-        />
-      )}
-    </>
-  );
-});
-
-/** Compact relative time for sidebar rows (e.g. `2m`, `3h`, `5d`). */
-// An archived row's `lastUpdated` is frozen at archive time, so a bare "3d"
-// would read as the chat's age. Say what it is, with the absolute time.
-function formatArchivedAt(ms: number): string {
-  if (!ms) return '';
-  return `Archived ${formatDateTime(ms)}`;
-}
-
-function formatWhen(ms: number): string {
-  if (!ms) return '';
-  const delta = Date.now() - ms;
-  if (delta < 60_000) return 'now';
-  const mins = Math.floor(delta / 60_000);
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
-}
-
-/**
- * Folder-group header label. Full POSIX paths overflow and ellipsis truncates
- * the END — hiding the project name (the part that matters). Show the last two
- * segments with a leading ellipsis so the meaningful tail stays visible; the
- * full path is on the `title` tooltip.
- */
-/**
- * The project's name in a folder header: its basename, plus the host's name in
- * brackets when a project on another host shares that basename (spec/04 § Name
- * — the same rule a chat title follows). A name used on one host carries no host.
- */
-function projectLabel(
-  folder: string,
-  hostId: string,
-  groups: Array<{ folder: string; hostId: string }>,
-  hostNames: Record<string, string>,
-): string {
-  const base = folderBasename(folder);
-  const ambiguous = groups.some((g) => g.hostId !== hostId && folderBasename(g.folder) === base);
-  return ambiguous ? `${base} (${(hostNames[hostId] ?? hostId).trim()})` : base;
-}
-
-/** Last path segment (the folder's basename) — the folder-head + Recent label. */
-function folderBasename(folder: string): string {
-  const segs = folder.split('/').filter(Boolean);
-  return segs.length > 0 ? segs[segs.length - 1]! : folder;
-}
-
-/**
- * Archive a WHOLE project — every chat in the folder — at once (spec/14 §
- * Folders). Each archive is the same reversible per-chat soft-archive (restore
- * individually from Archived); once all are archived the folder drops out of the
- * active list. Confirmed first since it moves many chats. NO FALLBACK: a failed
- * archive reverts that chat and surfaces the error.
- */
-/**
- * The bulk-action bar for a shift-click selection (spec/14 § Sidebar →
- * Selecting multiple rows). `N selected` plus archive / delete / clear — icons
- * with tooltips, no explainer copy (§ Copy — no helper text). It renders only
- * while a selection exists, and Esc clears it.
- */
-function SelectionBar(): JSX.Element | null {
-  const selected = useSelectionStore((s) => s.selected);
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    if (selected.length === 0) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') useSelectionStore.getState().clear();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selected.length]);
-
-  if (selected.length === 0) return null;
-
-  return (
-    <div className="sb-selection" data-testid="selection-bar">
-      <span className="sel-count" data-testid="selection-count">
-        {selected.length} selected
-      </span>
-      <button
-        type="button"
-        className="pin-btn"
-        data-testid="selection-snooze"
-        onClick={() => useUiStore.getState().openSnoozeSheet({ kind: 'chats', chatIds: selected })}
-        title="Snooze selected"
-        aria-label={`snooze ${selected.length} selected chats`}
-      >
-        <Clock size={14} aria-hidden />
-      </button>
-      <button
-        type="button"
-        className="pin-btn"
-        data-testid="selection-archive"
-        onClick={() => archiveSelected(selected, navigate)}
-        title="Archive selected"
-        aria-label={`archive ${selected.length} selected chats`}
-      >
-        <Archive size={14} aria-hidden />
-      </button>
-      <button
-        type="button"
-        className="pin-btn danger"
-        data-testid="selection-delete"
-        onClick={() => deleteSelected(selected)}
-        title="Delete selected"
-        aria-label={`delete ${selected.length} selected chats`}
-      >
-        <DeleteIcon size={14} aria-hidden />
-      </button>
-      <button
-        type="button"
-        className="pin-btn"
-        data-testid="selection-clear"
-        onClick={() => useSelectionStore.getState().clear()}
-        title="Clear selection"
-        aria-label="Clear selection"
-      >
-        <CloseIcon size={14} aria-hidden />
-      </button>
-    </div>
-  );
-}
-
-/**
- * The right-click menu over a multi-selection (spec/14 § Row context menu): the
- * actions that make sense across several chats, each the single-row action
- * applied to every selected chat. Pin/Unpin follows the first selected chat.
- */
-function bulkContextItems(chatIds: string[], navigate: (to: string) => void): ContextMenuItem[] {
-  const chats = useChatStore.getState().chats;
-  const pinTo = !(chats[chatIds[0]!]?.pinned ?? false);
-  const each = (fn: (chatId: string) => void) => () => {
-    for (const chatId of chatIds) fn(chatId);
-    useSelectionStore.getState().clear();
-  };
-  return [
-    {
-      id: 'mark-unread',
-      label: 'Mark as unread',
-      icon: <MailOpen size={14} aria-hidden />,
-      run: each((chatId) => useChatStore.getState().markUnread(chatId)),
-    },
-    {
-      id: 'pin',
-      label: pinTo ? 'Pin' : 'Unpin',
-      icon: <Pin size={14} aria-hidden />,
-      run: each((chatId) => {
-        useChatStore.getState().setPinned(chatId, pinTo);
-        void api.pinChat(chatId, pinTo).catch((err) => {
-          useChatStore.getState().setPinned(chatId, !pinTo);
-          useUiStore
-            .getState()
-            .pushError(errorCopy.failed('pin'), { detail: (err as Error).message });
-        });
-      }),
-    },
-    {
-      id: 'snooze',
-      label: 'Snooze',
-      icon: <Clock size={14} aria-hidden />,
-      run: () => useUiStore.getState().openSnoozeSheet({ kind: 'chats', chatIds }),
-    },
-    {
-      id: 'hide',
-      label: 'Hide',
-      icon: <EyeOff size={14} aria-hidden />,
-      run: each((chatId) => {
-        useChatStore.getState().patchRow(chatId, { hidden: true });
-        void api.hideChat(chatId, true).catch((err) => {
-          useChatStore.getState().patchRow(chatId, { hidden: false });
-          useUiStore
-            .getState()
-            .pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
-        });
-      }),
-    },
-    {
-      id: 'archive',
-      label: 'Archive',
-      icon: <Archive size={14} aria-hidden />,
-      run: () => archiveSelected(chatIds, navigate),
-    },
-    {
-      id: 'delete',
-      label: 'Delete',
-      icon: <DeleteIcon size={14} />,
-      danger: true,
-      run: () => deleteSelected(chatIds),
-    },
-  ];
-}
-
-/**
- * Archive every selected chat, after ONE confirm naming the count (the app's
- * own modal, never `window.confirm`) — the same ask the folder header's
- * archive buttons make, since this too moves many chats on a single click.
- * On confirm it is the row's own archive action applied across the selection:
- * optimistic flip + REST, each row reverting on its own failure (NO FALLBACK —
- * a failure is toasted, never swallowed).
- */
-function archiveSelected(chatIds: string[], navigate: (to: string) => void): void {
-  if (chatIds.length === 0) return;
-  const ui = useUiStore.getState();
-  void ui
-    .confirm({
-      title: 'Archive chats',
-      message: `Archive ${chatIds.length} selected ${plural(chatIds.length, 'chat')}? ${plural(chatIds.length, 'It moves', 'They move')} to Archived (restore ${plural(chatIds.length, 'it', 'any of them')} individually).`,
-      confirmLabel: 'Archive',
-    })
-    .then((ok) => {
-      if (!ok) return;
-      const store = useChatStore.getState();
-      navigateAfterArchive(navigate, chatIds);
-      for (const chatId of chatIds) {
-        store.patchRow(chatId, { status: 'archived' });
-        void api.archiveChat(chatId, true).catch((err) => {
-          useChatStore.getState().patchRow(chatId, { status: 'active' });
-          ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
-        });
-      }
-      useSelectionStore.getState().clear();
-    });
-}
-
-/**
- * Soft-delete every selected chat, after ONE confirm naming the count (the
- * app's own modal, never `window.confirm`). Recoverable from the Deleted
- * section, exactly like a single-chat delete.
- */
-function deleteSelected(chatIds: string[]): void {
-  if (chatIds.length === 0) return;
-  const ui = useUiStore.getState();
-  void ui
-    .confirm({
-      title: 'Delete chats',
-      message: `Delete ${chatIds.length} selected ${plural(chatIds.length, 'chat')}? ${plural(chatIds.length, 'It moves', 'They move')} to Deleted and can be restored.`,
-      confirmLabel: 'Delete',
-      danger: true,
-    })
-    .then((ok) => {
-      if (!ok) return;
-      for (const chatId of chatIds) {
-        useChatStore.getState().patchRow(chatId, { status: 'deleted' });
-        void api
-          .deleteChat(chatId)
-          // Deleted for real — its unsent composer text goes with it (spec/14
-          // § Composer). A failed delete keeps what was typed.
-          .then(() => clearComposerDraft(chatId))
-          .catch((err) => {
-            useChatStore.getState().patchRow(chatId, { status: 'active' });
-            ui.pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
-          });
-      }
-      useSelectionStore.getState().clear();
-    });
-}
-
-function archiveProject(name: string, rows: ChatRow[], navigate: (to: string) => void): void {
-  if (rows.length === 0) return;
-  const ui = useUiStore.getState();
-  void ui
-    .confirm({
-      title: 'Archive project',
-      message: `Archive the "${name}" project? ${plural(rows.length, 'Its 1 chat moves', `Its ${rows.length} chats move`)} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
-      confirmLabel: 'Archive',
-    })
-    .then((ok) => {
-      if (!ok) return;
-      const store = useChatStore.getState();
-      navigateAfterArchive(
-        navigate,
-        rows.map((c) => c.chatId),
-      );
-      for (const c of rows) {
-        store.patchRow(c.chatId, { status: 'archived' });
-        void api.archiveChat(c.chatId, true).catch((err) => {
-          store.patchRow(c.chatId, { status: 'active' });
-          ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
-        });
-      }
-    });
-}
-
-/**
- * "Archive all in project" — the wider of the folder header's two archive
- * buttons (spec/14 § Sidebar → Folders). `archiveProject` above moves only the
- * rows DRAWN under the header; this moves every chat in the folder, including
- * the pinned and snoozed ones that live in their own sections.
- */
-function archiveAllInProject(
-  name: string,
-  folder: string,
-  hostId: string,
-  navigate: (to: string) => void,
-): void {
-  const rows = chatsInProject(Object.values(useChatStore.getState().chats), folder, hostId);
-  if (rows.length === 0) return;
-  const ui = useUiStore.getState();
-  void ui
-    .confirm({
-      title: 'Archive all in project',
-      message: `Archive ALL ${count(rows.length, 'chat')} in "${name}", including any pinned and snoozed ones? ${plural(rows.length, 'It moves', 'They move')} to Archived (restore ${plural(rows.length, 'it', 'any of them')} individually).`,
-      confirmLabel: 'Archive all',
-    })
-    .then((ok) => {
-      if (!ok) return;
-      const store = useChatStore.getState();
-      navigateAfterArchive(
-        navigate,
-        rows.map((c) => c.chatId),
-      );
-      for (const c of rows) {
-        store.patchRow(c.chatId, { status: 'archived' });
-        void api.archiveChat(c.chatId, true).catch((err) => {
-          store.patchRow(c.chatId, { status: 'active' });
-          ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
-        });
-      }
-    });
 }

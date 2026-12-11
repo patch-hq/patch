@@ -9,7 +9,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import { HostFilesPage } from '../components/HostFilesPage.js';
 import { FilesPage } from '../components/FilesPage.js';
-import { useLayoutStore, resolvePane } from '../stores/layoutStore.js';
+import { findByRef } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import type { PatchWs } from '../api/ws.js';
 import { useUiStore, EMPTY_HOST_BROWSE_STATE } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -166,9 +167,7 @@ describe('breadcrumb reaches / from a chat (spec/14 § File browser — climb ou
     fireEvent.click(screen.getByTestId('browse-breadcrumb-crumb-/home/tom/projects'));
 
     // One click above the chat folder opens the host files tab, rooted there.
-    const layout = useLayoutStore.getState();
-    const pane = resolvePane(layout.root, layout.activePaneId);
-    expect(pane.tabs.map((t) => t.descriptor)).toContainEqual({ kind: 'page', page: 'host-files' });
+    expect(findByRef(useLayoutStore.getState(), { kind: 'hostFiles' })).toBeDefined();
     expect(useUiStore.getState().hostBrowse).toMatchObject({
       hostId: 'd1',
       path: '/home/tom/projects',

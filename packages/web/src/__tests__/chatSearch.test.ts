@@ -5,7 +5,7 @@ import {
   highlightSegments,
   hostMarkerText,
   localSearchHits,
-  searchHitPath,
+  searchHitSeq,
   searchableQuery,
   sectionLabel,
 } from '../lib/chatSearch';
@@ -177,7 +177,7 @@ describe('localSearchHits', () => {
   });
 });
 
-describe('sectionLabel / searchHitPath', () => {
+describe('sectionLabel / searchHitSeq', () => {
   it('labels a folder hit by its project basename', () => {
     expect(sectionLabel({ section: 'folders', folder: '/home/tom/projects/patch' })).toBe('patch');
     expect(sectionLabel({ section: 'archived', folder: '/x' })).toBe('Archived');
@@ -187,14 +187,10 @@ describe('sectionLabel / searchHitPath', () => {
 
   it('carries the matched message seq when there is one', () => {
     const snippet = { text: 't', highlights: [], role: 'user' as const, createdAt: null };
-    expect(searchHitPath({ chatId: 'c1', snippet: { ...snippet, seq: 12 } })).toBe(
-      '/chats/c1?seq=12',
-    );
-    expect(searchHitPath({ chatId: 'c1', snippet: { ...snippet, seq: 0 } })).toBe(
-      '/chats/c1?seq=0',
-    );
-    expect(searchHitPath({ chatId: 'c1', snippet: { ...snippet, seq: null } })).toBe('/chats/c1');
-    expect(searchHitPath({ chatId: 'c1', snippet: null })).toBe('/chats/c1');
+    expect(searchHitSeq({ snippet: { ...snippet, seq: 12 } })).toBe(12);
+    expect(searchHitSeq({ snippet: { ...snippet, seq: 0 } })).toBe(0);
+    expect(searchHitSeq({ snippet: { ...snippet, seq: null } })).toBeUndefined();
+    expect(searchHitSeq({ snippet: null })).toBeUndefined();
   });
 });
 

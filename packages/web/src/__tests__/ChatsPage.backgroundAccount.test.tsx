@@ -3,7 +3,7 @@
 // account by its label.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { SettingsFrame } from './helpers/settingsFrame.js';
 import { ChatsPage } from '../routes/settings/ChatsPage.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import * as write from '../routes/settings/sharedWrite.js';
@@ -42,9 +42,9 @@ describe('Settings → Chats → Account for titles and status', () => {
       },
     });
     render(
-      <MemoryRouter>
+      <SettingsFrame>
         <ChatsPage />
-      </MemoryRouter>,
+      </SettingsFrame>,
     );
     const select = screen.getByTestId('background-account-select') as HTMLSelectElement;
     expect(screen.getByTestId('background-account')).toHaveTextContent(
@@ -73,9 +73,9 @@ describe('Settings → Chats → Account for titles and status', () => {
     });
     expect(usePreferencesStore.getState().preferences.backgroundAccount).toBe('a2');
     render(
-      <MemoryRouter>
+      <SettingsFrame>
         <ChatsPage />
-      </MemoryRouter>,
+      </SettingsFrame>,
     );
     expect((screen.getByTestId('background-account-select') as HTMLSelectElement).value).toBe('a2');
   });

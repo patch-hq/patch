@@ -35,7 +35,9 @@ describe('ContinuationDivider', () => {
     expect(screen.getByTestId('continuation-start').textContent).toBe(
       'Continued from Plan · Opus 5.5 → openai/gpt-5',
     );
-    expect(screen.getByTestId('continuation-start-link').getAttribute('href')).toBe('/chats/old');
+    expect(screen.getByTestId('continuation-start-link').getAttribute('href')).toBe(
+      '/app/chats/old',
+    );
   });
 
   it('ends the older chat naming the one that continues it', () => {
@@ -45,7 +47,7 @@ describe('ContinuationDivider', () => {
         <ContinuationDivider row={r} edge="end" />
       </MemoryRouter>,
     );
-    expect(screen.getByTestId('continuation-end-link').getAttribute('href')).toBe('/chats/new');
+    expect(screen.getByTestId('continuation-end-link').getAttribute('href')).toBe('/app/chats/new');
     expect(screen.getByTestId('continuation-end').textContent).toContain('Continued in Plan again');
   });
 

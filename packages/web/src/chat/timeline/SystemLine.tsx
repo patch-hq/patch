@@ -1,5 +1,4 @@
 import { Fragment, memo, useState, type JSX } from 'react';
-import { Link } from 'react-router-dom';
 import {
   ArrowLeftRight,
   Bot,
@@ -26,6 +25,7 @@ import {
 } from 'lucide-react';
 import type { SystemLine as Line } from '@patch/wire';
 import { describeLine, type LineBody, type LineFormat, type LineIcon } from '@patch/wire/rows';
+import { OpenableLink } from '../../components/OpenableLink.js';
 import { Markdown } from '../../components/Markdown.js';
 import { approvalWord } from '../../lib/approvalModes.js';
 import { formatClock } from '../../lib/formatDateTime.js';
@@ -120,10 +120,10 @@ export const SystemLine = memo(function SystemLine({
         ) : (
           <span className="sl-main">{text}</span>
         )}
-        {action?.to !== undefined ? (
-          <Link className="sl-action" to={action.to} data-testid={action.testid}>
+        {action?.opens !== undefined ? (
+          <OpenableLink className="sl-action" opens={action.opens} data-testid={action.testid}>
             {action.label}
-          </Link>
+          </OpenableLink>
         ) : action ? (
           <button
             type="button"

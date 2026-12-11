@@ -8,7 +8,7 @@
 // divider links to the other chat.
 
 import type { JSX } from 'react';
-import { Link } from 'react-router-dom';
+import { OpenableLink } from './OpenableLink.js';
 import { compactModelLabel } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -52,12 +52,12 @@ export function ContinuationDivider({
     <div className="mode-change" data-testid={`continuation-${edge}`}>
       <span className="mode-change-label">
         {edge === 'start' ? 'Continued from ' : 'Continued in '}
-        <Link
-          to={`/chats/${encodeURIComponent(otherId)}`}
+        <OpenableLink
+          opens={{ kind: 'chat', chatId: otherId }}
           data-testid={`continuation-${edge}-link`}
         >
           {title}
-        </Link>
+        </OpenableLink>
         {change !== null ? ` · ${change}` : ''}
       </span>
     </div>

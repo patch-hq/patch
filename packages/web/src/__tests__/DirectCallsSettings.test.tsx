@@ -9,6 +9,8 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportHost } from './presenceHelpers.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { chat, group, layout, split } from './layoutFixtures.js';
 import {
   makeFetch,
   preferencesServer,
@@ -184,15 +186,15 @@ describe('Direct calls', () => {
 
   it('Agent names the model of the chat open beside Settings', async () => {
     setup();
-    useChatStore.setState({
-      activeChatId: 'c1',
-      chats: { c1: { model: 'claude-opus-5-5' } as never },
-    });
+    useChatStore.setState({ chats: { c1: { model: 'claude-opus-5-5' } as never } });
+    useLayoutStore
+      .getState()
+      .load(layout(split('s', 'row', group('g1', [chat('c1')]), group('g2', [])), 'g2'));
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('direct-agent')).toHaveTextContent(
       "The chat's own agent · Opus 5.5",
     );
-    useChatStore.setState({ activeChatId: null, chats: {} });
+    useChatStore.setState({ chats: {} });
   });
 
   it('On device needs no model or voice', async () => {

@@ -328,17 +328,11 @@ describe('useShortcuts — chat-view scope', () => {
   ];
 
   for (const chord of PANE_CHORDS_IGNORE_TEXT_FIELDS) {
-    it(`${chord.name} fires while a chat view is showing`, () => {
-      renderWithScope(true);
-      fire(chord.init);
-      expect(handlers[chord.name]).toHaveBeenCalledTimes(1);
-    });
-
-    it(`${chord.name} does NOT fire outside a chat view`, () => {
+    it(`${chord.name} fires on a tab that is not a chat (Jobs, Settings, Pads)`, () => {
       renderWithScope(false);
       const ev = fire(chord.init);
-      expect(handlers[chord.name]).not.toHaveBeenCalled();
-      expect(ev.defaultPrevented).toBe(false);
+      expect(handlers[chord.name]).toHaveBeenCalledTimes(1);
+      expect(ev.defaultPrevented).toBe(true);
     });
 
     it(`${chord.name} fires even from the composer (opening a chat focuses it by default)`, () => {

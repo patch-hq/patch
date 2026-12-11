@@ -5,10 +5,11 @@
 // navigation rather than only at first mount.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act } from '@testing-library/react';
+import { render, cleanup } from '@testing-library/react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { documentTitleFor, useDocumentTitleSync } from '../lib/documentTitle.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { focusChat } from './helpers/focusChat.js';
 import type { ChatRow } from '../stores/types.js';
 
 function row(overrides: Partial<ChatRow> = {}): ChatRow {
@@ -99,7 +100,7 @@ describe('useDocumentTitleSync (live store wiring)', () => {
 
   it('sets the title for the active chat on mount', () => {
     useChatStore.getState().hydrate([row({ chatId: 'c1', folder: '/home/tom/projects/bus' })]);
-    useChatStore.getState().setActiveChat('c1');
+    focusChat('c1');
     render(<Probe />);
     expect(document.title).toBe('fix layout — bus — patch');
   });
@@ -111,25 +112,21 @@ describe('useDocumentTitleSync (live store wiring)', () => {
         row({ chatId: 'c1', name: 'one', folder: '/home/tom/projects/bus' }),
         row({ chatId: 'c2', name: 'two', folder: '/home/tom/projects/portfolio' }),
       ]);
-    useChatStore.getState().setActiveChat('c1');
+    focusChat('c1');
     render(<Probe />);
     expect(document.title).toBe('one — bus — patch');
 
-    act(() => {
-      useChatStore.getState().setActiveChat('c2');
-    });
+    focusChat('c2');
     expect(document.title).toBe('two — portfolio — patch');
   });
 
   it('falls back to "patch" leaving a chat for a route with none (Settings, Jobs, empty state)', () => {
     useChatStore.getState().hydrate([row({ chatId: 'c1', folder: '/home/tom/projects/bus' })]);
-    useChatStore.getState().setActiveChat('c1');
+    focusChat('c1');
     render(<Probe />);
     expect(document.title).toBe('fix layout — bus — patch');
 
-    act(() => {
-      useChatStore.getState().setActiveChat(null);
-    });
+    focusChat(null);
     expect(document.title).toBe('patch');
   });
 
@@ -140,7 +137,7 @@ describe('useDocumentTitleSync (live store wiring)', () => {
         folder: '/home/tom/.patch/threads/manager',
       }),
     ]);
-    useChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
+    focusChat(SPECIAL_THREAD_IDS.manager);
     render(<Probe />);
     expect(document.title).toBe('patch');
   });

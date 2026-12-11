@@ -2,8 +2,9 @@
 // the host last reported them (`patch.browser_view.frame`,
 // `patch.browser_view.status`, `patch.browser_handoff.state`,
 // `patch.browser_view.form`). The host owns all of it; this only mirrors it,
-// plus one thing that is the surface's own: how this window is showing each
-// chat's browser (nothing, the small preview, or the large view).
+// plus one thing that is the surface's own: whether this window floats a small
+// preview of each chat's browser or fills a narrow screen with it. Whether a
+// browser tab is open in the pane layout is the layout's to say.
 
 import { create } from 'zustand';
 import type {
@@ -40,11 +41,10 @@ export type BrowserStatus = Pick<
 export type BrowserForm = Pick<PatchBrowserViewFormEvent, 'tabId' | 'formId' | 'site' | 'fields'>;
 
 /**
- * How this window shows a chat's browser: `mini` is the small floating
- * preview, `large` the full view (a pane beside the chat, or the whole screen
- * on a phone). Absent: only the bar in the chat.
+ * How this window shows a chat's browser outside the pane layout: `mini` is the
+ * small floating preview. Absent: only the bar in the chat, or a browser tab.
  */
-export type BrowserViewMode = 'mini' | 'large';
+export type BrowserViewMode = 'mini';
 
 interface BrowserHandoffStoreState {
   status: Record<string, BrowserStatus | undefined>;

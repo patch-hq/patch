@@ -1,7 +1,11 @@
-import type { JSX } from 'react';
+import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
+import { openRef } from '../lib/open.js';
+import { focusedRef } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { chat } from './layoutFixtures.js';
 import { Sidebar } from '../components/Sidebar.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
@@ -120,8 +124,18 @@ function selectUnreadView(): void {
   fireEvent.click(screen.getByTestId('sidebar-view-option-unread'));
 }
 
+/** What opening a chat does: it is the focused tab, and the chat claims itself as read. */
+function attend(chatId: string | null): void {
+  if (chatId === null) useLayoutStore.getState()._reset();
+  else openRef(chat(chatId));
+  focusChat(chatId);
+  if (chatId !== null) useChatStore.getState().markRead(chatId);
+}
+
 describe('Sidebar', () => {
+  const shown = () => focusedRef(useLayoutStore.getState());
   beforeEach(() => {
+    useLayoutStore.getState()._reset();
     usePreferencesStore.setState({
       preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
@@ -294,17 +308,9 @@ describe('Sidebar', () => {
         hostOnline: true,
         hosts: { a: mk('a', false, 5) },
       });
-      render(
-        <MemoryRouter initialEntries={['/']}>
-          <Sidebar />
-          <Routes>
-            <Route path="/settings/hosts" element={<div data-testid="hosts-page" />} />
-            <Route path="*" element={null} />
-          </Routes>
-        </MemoryRouter>,
-      );
+      renderInRouter();
       fireEvent.click(screen.getByTestId('conn-dot'));
-      expect(screen.getByTestId('hosts-page')).toBeInTheDocument();
+      expect(shown()).toEqual({ kind: 'settings', page: 'hosts' });
     });
   });
 
@@ -565,7 +571,6 @@ describe('Sidebar', () => {
       },
       rowFixture({ chatId: 'other-chat', folder: '/home/tom/projects/foo' }),
     ]);
-    useChatStore.getState().setActiveChat('other-chat');
     renderInRouter({ path: '/chats/other-chat' });
 
     // Voice note.
@@ -1101,29 +1106,18 @@ describe('Sidebar', () => {
       expect(screen.getByTestId('new-chat-in-new-window')).not.toHaveAttribute('title');
     });
 
-    it('does NOT navigate the current window, unlike the + New chat segment beside it', () => {
+    it('does NOT change what this window shows, unlike the + New chat segment beside it', () => {
       const spy = vi.spyOn(newWindow, 'openNewChatInNewWindow').mockImplementation(() => {});
-      const seen: string[] = [];
-      function LocationProbe(): null {
-        const loc = useLocation();
-        seen.push(`${loc.pathname}${loc.search}`);
-        return null;
-      }
-      render(
-        <MemoryRouter initialEntries={['/chats/c1']}>
-          <Sidebar />
-          <LocationProbe />
-        </MemoryRouter>,
-      );
-      expect(seen.at(-1)).toBe('/chats/c1');
+      openRef(chat('c1'));
+      renderInRouter();
 
       fireEvent.click(screen.getByTestId('new-chat-split-toggle'));
       fireEvent.click(screen.getByTestId('new-chat-in-new-window'));
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(seen.at(-1)).toBe('/chats/c1');
+      expect(shown()).toEqual(chat('c1'));
 
       fireEvent.click(screen.getByTestId('new-chat-fab'));
-      expect(seen.at(-1)).toMatch(/^\/chats\/new/);
+      expect(shown()?.kind).toBe('newChat');
     });
 
     it('sits on one row: the + New chat segment, then the caret segment', () => {
@@ -1168,8 +1162,8 @@ describe('Sidebar', () => {
   it('bottom nav links to /jobs and /settings', () => {
     renderInRouter();
     const nav = screen.getByTestId('bottom-nav');
-    expect(nav.querySelector('a[href="/jobs"]')).toBeTruthy();
-    expect(nav.querySelector('a[href="/settings"]')).toBeTruthy();
+    expect(nav.querySelector('a[href="/app/jobs"]')).toBeTruthy();
+    expect(nav.querySelector('a[href="/app/settings"]')).toBeTruthy();
   });
 
   it('archive button archives an active chat and reverts + toasts on API failure', async () => {
@@ -1239,22 +1233,15 @@ describe('Sidebar', () => {
     useChatStore
       .getState()
       .hydrate([rowFixture({ chatId: 'nc1', folder: '/home/tom/projects/portfolio' })]);
-    const seen: string[] = [];
-    function LocationProbe(): null {
-      const loc = useLocation();
-      seen.push(`${loc.pathname}${loc.search}`);
-      return null;
-    }
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <Sidebar />
-        <LocationProbe />
-      </MemoryRouter>,
-    );
+    renderInRouter();
     const btn = screen.getByTestId('folder-new-chat-/home/tom/projects/portfolio');
     expect(btn).toHaveAttribute('aria-label', 'New chat in project portfolio');
     fireEvent.click(btn);
-    expect(seen.at(-1)).toBe('/chats/new?folder=%2Fhome%2Ftom%2Fprojects%2Fportfolio&host=d1');
+    expect(shown()).toEqual({
+      kind: 'newChat',
+      folder: '/home/tom/projects/portfolio',
+      host: 'd1',
+    });
   });
 
   it('archive-project is a no-op when the custom modal is dismissed', async () => {
@@ -1872,8 +1859,8 @@ describe('Sidebar', () => {
       seq: 2,
     });
     useChatStore.getState().markRead('active1');
-    useChatStore.getState().setActiveChat('active1');
-    renderInRouter({ path: '/chats/active1' });
+    openRef(chat('active1'));
+    renderInRouter();
     const rowEl = screen.getByTestId('chat-row-active1');
     expect(rowEl.className).toContain('active');
     expect(rowEl.className).toContain('is-read');
@@ -2052,24 +2039,17 @@ describe('Sidebar', () => {
         rowFixture({ chatId: 'a1', folder: '/srv/app', hostId: 'd1', status: 'archived' }),
         rowFixture({ chatId: 'a2', folder: '/srv/app', hostId: 'd2', status: 'archived' }),
       ]);
-    function Where(): JSX.Element {
-      const l = useLocation();
-      return <div data-testid="where">{l.pathname + l.search}</div>;
-    }
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <Sidebar />
-        <Where />
-      </MemoryRouter>,
-    );
+    renderInRouter();
     const names = Array.from(
       screen.getByTestId('recent-folders').querySelectorAll('.recent-folder-name'),
     ).map((n) => n.textContent);
     expect(names.sort()).toEqual(['app (mac)', 'app (netcup)']);
     fireEvent.click(screen.getAllByTestId('recent-folder-start-/srv/app')[1]!);
-    expect(screen.getByTestId('where').textContent).toMatch(
-      /^\/chats\/new\?folder=%2Fsrv%2Fapp&host=d[12]$/,
-    );
+    expect(shown()).toMatchObject({
+      kind: 'newChat',
+      folder: '/srv/app',
+      host: expect.stringMatching(/^d[12]$/),
+    });
     fireEvent.click(screen.getAllByTestId('recent-folder-forget-/srv/app')[0]!);
     expect(screen.getAllByTestId('recent-folder-/srv/app')).toHaveLength(1);
     expect(useUiStore.getState().forgottenFolders).toHaveLength(1);
@@ -2308,7 +2288,7 @@ describe('Sidebar', () => {
     // drops out of the list first), so its badge only flips to `read` once
     // `useSettledBadge`'s anti-flicker debounce elapses — assert via
     // `waitFor` rather than expecting it synchronously.
-    act(() => useChatStore.getState().setActiveChat('hold-a'));
+    act(() => attend('hold-a'));
     const rowA = screen.getByTestId('chat-row-hold-a');
     expect(rowA).toBeInTheDocument();
     await waitFor(() => expect(rowA.className).toContain('is-read'));
@@ -2316,14 +2296,14 @@ describe('Sidebar', () => {
 
     // Navigating to hold-b releases the hold on hold-a — it disappears —
     // while hold-b is now held in its place.
-    act(() => useChatStore.getState().setActiveChat('hold-b'));
+    act(() => attend('hold-b'));
     expect(screen.queryByTestId('chat-row-hold-a')).not.toBeInTheDocument();
     const rowB = screen.getByTestId('chat-row-hold-b');
     expect(rowB).toBeInTheDocument();
     await waitFor(() => expect(rowB.className).toContain('is-read'));
 
     // Navigating off entirely (closing the chat) releases hold-b too.
-    act(() => useChatStore.getState().setActiveChat(null));
+    act(() => attend(null));
     expect(screen.queryByTestId('chat-row-hold-b')).not.toBeInTheDocument();
   });
 
@@ -2341,7 +2321,7 @@ describe('Sidebar', () => {
       .hydrate([rowFixture({ chatId: 'notif-a', hostId: 'd1', name: 'a', folder: '~/nf' })]);
     // Activate (and thereby mark read) BEFORE the Sidebar ever mounts/renders
     // — the same order a notification or deep link produces.
-    act(() => useChatStore.getState().setActiveChat('notif-a'));
+    act(() => attend('notif-a'));
     renderInRouter();
     selectUnreadView();
     const row = screen.getByTestId('chat-row-notif-a');
@@ -2363,7 +2343,7 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('chat-row-reply-a')).toBeInTheDocument();
 
     // Open it — held, greyed, still the only row.
-    act(() => useChatStore.getState().setActiveChat('reply-a'));
+    act(() => attend('reply-a'));
     await waitFor(() =>
       expect(screen.getByTestId('chat-row-reply-a').className).toContain('is-read'),
     );

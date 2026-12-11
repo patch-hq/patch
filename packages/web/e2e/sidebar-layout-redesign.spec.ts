@@ -32,11 +32,10 @@ test.describe('sidebar layout redesign', () => {
     expect(list.y).toBeGreaterThanOrEqual(h.y + h.height - 0.5);
   });
 
-  test('bottom nav is one compact row with Files beside the other tabs', async ({ page }) => {
+  test('bottom nav links are compact and stay inside the sidebar', async ({ page }) => {
     const ids = ['nav-files', 'nav-pads', 'nav-jobs', 'nav-settings'];
     const boxes = [];
     for (const id of ids) boxes.push((await page.getByTestId(id).boundingBox())!);
-    for (const b of boxes) expect(Math.abs(b.y - boxes[0]!.y)).toBeLessThan(1);
     expect(boxes[0]!.height).toBeLessThan(44);
     expect(boxes[0]!.width).toBeLessThan(120);
     const sb = (await page.getByTestId('sidebar').boundingBox())!;

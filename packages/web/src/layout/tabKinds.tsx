@@ -1,0 +1,401 @@
+// What each tab kind looks like and where it lives: title, icon, URL, content.
+// Which fields a kind has, and whether it is a singleton, is in model/types.ts (KINDS).
+import { lazy, type ComponentType, type JSX } from 'react';
+import {
+  Archive,
+  Files,
+  FolderTree,
+  Globe,
+  Hourglass,
+  InboxIcon,
+  Layers,
+  ListChecks,
+  LayoutTemplate,
+  MessageSquare,
+  Settings,
+  SquarePen,
+  TerminalSquare,
+  type LucideIcon,
+} from 'lucide-react';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import type { PatchWs } from '../api/ws.js';
+import { deriveChatTitle } from '../lib/chatTitle.js';
+import { stripMarkdown } from '../lib/stripMarkdown.js';
+import { sendViewInput } from '../lib/browserView.js';
+import { useArtifactNavStore } from '../stores/artifactNavStore.js';
+import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
+import { useChatStore } from '../stores/chatStore.js';
+import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '../routes/settings/pages.js';
+import { current } from '../model/tab.js';
+import type { Kind, Ref, RefOf, Tab } from '../model/types.js';
+
+export interface TitleCtx {
+  /** The name of the thing a ref points at (chat, job, pad, artifact), when known. */
+  name(ref: Ref): string | undefined;
+}
+
+export interface ContentProps<R extends Ref> {
+  ref: R;
+  tab: Tab;
+  focused: boolean;
+  ws: PatchWs | null;
+  clearSeq(): void;
+}
+
+/** A tab whose page keeps its own history (browser): back/forward drive that, not the tab's entries. */
+export interface NavAdapter {
+  canBack: boolean;
+  canForward: boolean;
+  back(): void;
+  forward(): void;
+}
+
+export interface KindBehaviour<R extends Ref> {
+  title(ref: R, ctx: TitleCtx): string;
+  icon: LucideIcon;
+  path(ref: R): string;
+  parse(url: URL): R | null;
+  Content: ComponentType<ContentProps<R>>;
+  /** A hook: it reads the page's live state. */
+  useNav?(tab: Tab): NavAdapter;
+}
+
+const enc = encodeURIComponent;
+
+const segments = (url: URL): string[] =>
+  url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+
+function query(params: Record<string, string | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) q.set(k, v);
+  return q.size > 0 ? `?${q}` : '';
+}
+
+function pick<K extends string>(url: URL, keys: K[]): Partial<Record<K, string>> {
+  return Object.fromEntries(
+    keys.flatMap((k) => {
+      const v = url.searchParams.get(k);
+      return v === null ? [] : [[k, v]];
+    }),
+  ) as Partial<Record<K, string>>;
+}
+
+function chatTitle(chatId: string, ctx: TitleCtx): string {
+  if (chatId === SPECIAL_THREAD_IDS.manager) return 'Manager';
+  return stripMarkdown(deriveChatTitle(ctx.name({ kind: 'chat', chatId }) ?? null));
+}
+
+const content = <R extends Ref, C>(
+  load: () => Promise<C>,
+  render: (loaded: C, props: ContentProps<R>) => JSX.Element,
+) =>
+  lazy(async () => {
+    const loaded = await load();
+    return { default: (props: ContentProps<R>) => render(loaded, props) };
+  });
+
+const chatSub = (sub: string) => (url: URL) => {
+  const [head, chatId, tail] = segments(url);
+  return head === 'chats' && chatId && tail === sub && segments(url).length === 3 ? chatId : null;
+};
+
+const simple = <K extends Kind>(kind: K, path: string) => ({
+  path: () => path,
+  parse: (url: URL) => (url.pathname === path ? ({ kind } as RefOf<K>) : null),
+});
+
+export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
+  chat: {
+    title: (r, ctx) => chatTitle(r.chatId, ctx),
+    icon: MessageSquare,
+    path: (r) => `/chats/${enc(r.chatId)}`,
+    parse: (url) => {
+      const [head, chatId, ...rest] = segments(url);
+      return head === 'chats' && chatId && chatId !== 'new' && rest.length === 0
+        ? { kind: 'chat', chatId }
+        : null;
+    },
+    Content: content(
+      () =>
+        Promise.all([
+          import('../routes/ChatRoute.js').then((m) => m.ChatRoute),
+          import('../components/SideThreadsPanel.js').then((m) => m.SideThreadsPanel),
+        ]),
+      ([Chat, SideThreads], { ref, tab, focused, ws, clearSeq }) => (
+        <div className="chat-tab-host">
+          <Chat
+            ws={ws}
+            chatId={ref.chatId}
+            focused={focused}
+            initialSeq={tab.pendingSeq ?? null}
+            onSeqConsumed={clearSeq}
+          />
+          <SideThreads hostChatId={ref.chatId} />
+        </div>
+      ),
+    ),
+  },
+  newChat: {
+    title: () => 'New chat',
+    icon: SquarePen,
+    path: (r) =>
+      `/chats/new${query({ draft: r.draft, folder: r.folder, host: r.host, model: r.model })}`,
+    parse: (url) => {
+      const [head, id, ...rest] = segments(url);
+      return head === 'chats' && id === 'new' && rest.length === 0
+        ? { kind: 'newChat', ...pick(url, ['draft', 'folder', 'host', 'model']) }
+        : null;
+    },
+    Content: content(
+      () => import('../routes/NewChatRoute.js').then((m) => m.NewChatRoute),
+      (NewChat, { ref, tab, ws }) => <NewChat tabRef={ref} tabId={tab.id} ws={ws} />,
+    ),
+  },
+  terminal: {
+    title: (r, ctx) => `Terminal · ${chatTitle(r.chatId, ctx)}`,
+    icon: TerminalSquare,
+    path: (r) => `/chats/${enc(r.chatId)}/terminal`,
+    parse: (url) => {
+      const chatId = chatSub('terminal')(url);
+      return chatId ? { kind: 'terminal', chatId } : null;
+    },
+    Content: content(
+      () => import('../components/TerminalPanel.js').then((m) => m.TerminalPanel),
+      (Terminal, { ref, ws, focused }) => (
+        <Terminal
+          chatId={ref.chatId}
+          folder={useChatStore.getState().chats[ref.chatId]?.folder ?? ''}
+          ws={ws}
+          focused={focused}
+        />
+      ),
+    ),
+  },
+  browser: {
+    title: (r, ctx) => `Browser · ${chatTitle(r.chatId, ctx)}`,
+    icon: Globe,
+    path: (r) => `/chats/${enc(r.chatId)}/browser`,
+    parse: (url) => {
+      const chatId = chatSub('browser')(url);
+      return chatId ? { kind: 'browser', chatId } : null;
+    },
+    useNav: (tab) => {
+      const { chatId } = current(tab) as RefOf<'browser'>;
+      const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
+      const live = (frame?.inputVersion ?? 0) >= 2;
+      const go = (action: 'back' | 'forward') => (): void => {
+        if (frame) sendViewInput(chatId, frame.tabId, { kind: 'nav', action });
+      };
+      return {
+        canBack: live && frame?.canGoBack === true,
+        canForward: live && frame?.canGoForward === true,
+        back: go('back'),
+        forward: go('forward'),
+      };
+    },
+    Content: content(
+      () => import('../components/BrowserView.js').then((m) => m.BrowserView),
+      (Browser, { ref }) => <Browser chatId={ref.chatId} />,
+    ),
+  },
+  file: {
+    title: (r) => r.path.slice(r.path.lastIndexOf('/') + 1),
+    icon: Files,
+    path: (r) => `/chats/${enc(r.chatId)}/file${query({ path: r.path })}`,
+    parse: (url) => {
+      const chatId = chatSub('file')(url);
+      const path = url.searchParams.get('path');
+      return chatId && path ? { kind: 'file', chatId, path } : null;
+    },
+    Content: content(
+      () => import('../components/FileEditorTab.js').then((m) => m.FileEditorTab),
+      (Editor, { ref, tab, focused, ws }) => (
+        <Editor chatId={ref.chatId} path={ref.path} tabId={tab.id} focused={focused} ws={ws} />
+      ),
+    ),
+  },
+  files: {
+    title: (r, ctx) => `Files · ${chatTitle(r.chatId, ctx)}`,
+    icon: Files,
+    path: (r) => `/chats/${enc(r.chatId)}/files`,
+    parse: (url) => {
+      const chatId = chatSub('files')(url);
+      return chatId ? { kind: 'files', chatId } : null;
+    },
+    Content: content(
+      () => import('../components/FilesPage.js').then((m) => m.FilesPage),
+      (Files, { ref }) => <Files chatId={ref.chatId} />,
+    ),
+  },
+  hostFiles: {
+    title: () => 'Files',
+    icon: Files,
+    ...simple('hostFiles', '/files'),
+    Content: content(
+      () => import('../components/HostFilesPage.js').then((m) => m.HostFilesPage),
+      (Page, { ws }) => <Page ws={ws} />,
+    ),
+  },
+  jobs: {
+    title: () => 'Jobs',
+    icon: FolderTree,
+    ...simple('jobs', '/jobs'),
+    Content: content(
+      () => import('../routes/JobsRoute.js').then((m) => m.JobsRoute),
+      (Jobs) => <Jobs />,
+    ),
+  },
+  job: {
+    title: (r, ctx) => (r.jobId === 'new' ? 'New job' : (ctx.name(r) ?? 'Job')),
+    icon: FolderTree,
+    path: (r) => `/jobs/${enc(r.jobId)}${query({ run: r.run })}`,
+    parse: (url) => {
+      const [head, jobId, ...rest] = segments(url);
+      return head === 'jobs' && jobId && rest.length === 0
+        ? { kind: 'job', jobId, ...pick(url, ['run']) }
+        : null;
+    },
+    Content: content(
+      () => import('../routes/JobEditorRoute.js').then((m) => m.JobEditorRoute),
+      (Editor, { ref, tab }) => <Editor jobId={ref.jobId} run={ref.run} tabId={tab.id} />,
+    ),
+  },
+  settings: {
+    title: () => 'Settings',
+    icon: Settings,
+    path: (r) => `/settings${r.page ? `/${enc(r.page)}` : ''}${query({ host: r.host })}`,
+    parse: (url) => {
+      const [head, sub, ...rest] = segments(url);
+      if (head !== 'settings' || rest.length > 0) return null;
+      const page = sub === undefined ? undefined : (SETTINGS_PAGE_ALIASES[sub] ?? sub);
+      return SETTINGS_PAGES.some((p) => p.id === page) && page
+        ? { kind: 'settings', page, ...pick(url, ['host']) }
+        : { kind: 'settings' };
+    },
+    Content: content(
+      () => import('../routes/SettingsRoute.js').then((m) => m.SettingsRoute),
+      (Settings, { ref, tab }) => <Settings page={ref.page} host={ref.host} tabId={tab.id} />,
+    ),
+  },
+  pads: {
+    title: () => 'Pads',
+    icon: Layers,
+    ...simple('pads', '/pads'),
+    Content: content(
+      () => import('../components/PadsPage.js').then((m) => m.PadsPage),
+      (Pads) => <Pads />,
+    ),
+  },
+  pad: {
+    title: (r, ctx) => ctx.name(r) ?? 'Pad',
+    icon: Layers,
+    path: (r) => `/pads/${enc(r.padId)}`,
+    parse: (url) => {
+      const [head, padId, ...rest] = segments(url);
+      return head === 'pads' && padId && padId !== 'new' && rest.length === 0
+        ? { kind: 'pad', padId }
+        : null;
+    },
+    Content: content(
+      () => import('../components/PadPane.js').then((m) => m.PadPane),
+      (Pad, { ref }) => <Pad padId={ref.padId} />,
+    ),
+  },
+  newPad: {
+    title: () => 'New Pad',
+    icon: Layers,
+    path: (r) => `/pads/new${query({ chatId: r.chatId })}`,
+    parse: (url) => {
+      const [head, id, ...rest] = segments(url);
+      return head === 'pads' && id === 'new' && rest.length === 0
+        ? { kind: 'newPad', ...pick(url, ['chatId']) }
+        : null;
+    },
+    Content: content(
+      () => import('../components/NewPadPage.js').then((m) => m.NewPadPage),
+      (NewPad, { ref, tab }) => <NewPad chatId={ref.chatId} tabId={tab.id} />,
+    ),
+  },
+  triage: {
+    title: () => 'Triage',
+    icon: ListChecks,
+    ...simple('triage', '/triage'),
+    Content: content(
+      () => import('../components/TriagePage.js').then((m) => m.TriagePage),
+      (Triage, { ws }) => <Triage ws={ws} />,
+    ),
+  },
+  inbox: {
+    title: () => 'Inbox',
+    icon: InboxIcon,
+    ...simple('inbox', '/inbox'),
+    Content: content(
+      () => import('../components/InboxPage.js').then((m) => m.InboxPage),
+      (Inbox) => <Inbox />,
+    ),
+  },
+  waiting: {
+    title: () => 'Waiting',
+    icon: Hourglass,
+    ...simple('waiting', '/waiting'),
+    Content: content(
+      () => import('../components/WaitingPage.js').then((m) => m.WaitingPage),
+      (Waiting) => <Waiting />,
+    ),
+  },
+  artifact: {
+    title: (r, ctx) => ctx.name(r) ?? 'Artifact',
+    icon: LayoutTemplate,
+    path: (r) => `/chats/${enc(r.chatId)}/artifacts/${enc(r.artifactId)}`,
+    parse: (url) => {
+      const [head, chatId, sub, artifactId, ...rest] = segments(url);
+      return head === 'chats' && chatId && sub === 'artifacts' && artifactId && rest.length === 0
+        ? { kind: 'artifact', chatId, artifactId }
+        : null;
+    },
+    useNav: (tab) => {
+      const nav = useArtifactNavStore(
+        (s) => s.byArtifact[(current(tab) as RefOf<'artifact'>).artifactId],
+      );
+      return {
+        canBack: nav?.canGoBack === true,
+        canForward: nav?.canGoForward === true,
+        back: () => nav?.go('back'),
+        forward: () => nav?.go('forward'),
+      };
+    },
+    Content: content(
+      () => import('../components/ArtifactPane.js').then((m) => m.ArtifactPane),
+      (Artifact, { ref }) => <Artifact chatId={ref.chatId} artifactId={ref.artifactId} />,
+    ),
+  },
+  lifecycle: {
+    title: (r) => r.section.charAt(0).toUpperCase() + r.section.slice(1),
+    icon: Archive,
+    path: (r) => `/lifecycle/${enc(r.section)}`,
+    parse: (url) => {
+      const [head, section, ...rest] = segments(url);
+      return head === 'lifecycle' && section && rest.length === 0
+        ? { kind: 'lifecycle', section }
+        : null;
+    },
+    Content: content(
+      () => import('../routes/LifecycleRoute.js').then((m) => m.LifecycleRoute),
+      (Lifecycle, { ref }) => <Lifecycle section={ref.section} />,
+    ),
+  },
+};
+
+export function pathOf(ref: Ref): string {
+  return (TAB_KINDS[ref.kind] as KindBehaviour<Ref>).path(ref);
+}
+
+/** The ref a URL (path plus query) opens, or null when it names nothing. */
+export function parseUrl(path: string): Ref | null {
+  const url = new URL(path, 'http://patch.local');
+  for (const kind of Object.keys(TAB_KINDS) as Kind[]) {
+    const ref = (TAB_KINDS[kind] as KindBehaviour<Ref>).parse(url);
+    if (ref) return ref;
+  }
+  return null;
+}

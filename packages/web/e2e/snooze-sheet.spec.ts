@@ -50,10 +50,11 @@ async function seed(page: Page, rows: Row[]): Promise<void> {
     });
     w.__store.getState().hydrate(r);
   }, rows);
-  // The open chat's header shows the seeded name once the store has taken the rows; the
+  // The open chat's tab shows the seeded name once the store has taken the rows; the
   // sheet reads the same store, so opening it before this can show the harness's own name.
   const open = rows.find((r) => r['chatId'] === 'chat_md');
-  if (open) await expect(page.getByTestId('chat-title').first()).toHaveText(String(open['name']));
+  if (open)
+    await expect(page.getByRole('tab', { selected: true })).toContainText(String(open['name']));
 }
 
 async function stubSnooze(page: Page): Promise<Array<{ chatId: string; body: Row }>> {
@@ -80,7 +81,7 @@ const IDLE = (over: Row = {}): Row[] => THREE({ chatStatus: { state: 'idle', sin
 
 async function openSheet(page: Page): Promise<void> {
   await page.getByTestId('action-more').click();
-  await page.getByTestId('action-snooze').click();
+  await page.getByTestId('head-menu-snooze').click();
 }
 
 async function openProjectSheet(page: Page): Promise<void> {

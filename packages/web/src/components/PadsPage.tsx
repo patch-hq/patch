@@ -10,12 +10,10 @@ import { Layers, Plus } from 'lucide-react';
 import type { PadView } from '../api/rest.js';
 import { startPadsPolling, usePadsStore } from '../stores/padsStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { relativeTime } from '../lib/relativeTime.js';
-import { openPadBesideChat } from '../lib/openPad.js';
+import { openRef } from '../lib/open.js';
 import { OpenableButton } from './OpenableLink.js';
-import { NavHistoryControls } from './NavHistoryControls.js';
 import { count } from '@patch/wire';
 
 export function PadBadge({ pad }: { pad: PadView }): JSX.Element | null {
@@ -59,7 +57,6 @@ export function PadsPage(): JSX.Element {
   useEffect(() => startPadsPolling(5000), []);
   const chats = useChatStore((s) => s.chats);
   const [query, setQuery] = useState('');
-  const openTab = useLayoutStore((s) => s.openTab);
 
   const chatName = (chatId: string): string => {
     const name = chats[chatId]?.name;
@@ -97,14 +94,11 @@ export function PadsPage(): JSX.Element {
   return (
     <main className="pads-route" data-testid="pads-route">
       <header className="route-head">
-        <div className="route-head-title">
-          <NavHistoryControls />
-        </div>
         <button
           type="button"
           className="primary-btn pads-new"
           data-testid="pads-new"
-          onClick={() => openTab({ kind: 'page', page: 'new-pad' })}
+          onClick={() => openRef({ kind: 'newPad' })}
         >
           <Plus size={16} aria-hidden /> New Pad
         </button>
@@ -178,10 +172,9 @@ export function PadsPage(): JSX.Element {
               {pads.map((p) => (
                 <OpenableButton
                   key={p.id}
-                  opens={{ kind: 'page', page: 'pad', padId: p.id }}
+                  opens={{ kind: 'pad', padId: p.id }}
                   className={`pads-tile${p.device === 'phone' ? ' is-phone' : ''}`}
                   data-testid={`pad-tile-${p.id}`}
-                  onOpen={() => openPadBesideChat(p.id, p.chatId)}
                 >
                   <PadThumb pad={p} />
                   <span className="pads-tile-body">

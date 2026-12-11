@@ -9,7 +9,6 @@ import type { WireEvent } from '@patch/wire';
 import type { VoiceCatalog } from '@patch/wire/audio';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
 import { reportHost, setAccountKeys } from './presenceHelpers.js';
 import {
@@ -17,6 +16,7 @@ import {
   preferencesServer,
   renderSettings,
   resetSettingsState,
+  settingsPage,
 } from './settingsHarness.js';
 
 const CATALOG: VoiceCatalog = {
@@ -241,9 +241,8 @@ describe('Voice agent', () => {
     await screen.findByTestId('voice-local-model');
     const row = screen.getByTestId('voice-local-model-claude-subscription-addkey');
     expect(row).toHaveTextContent('Sign in a Claude account in Providers');
-    const request = vi.spyOn(useUiStore.getState(), 'requestSettingsPage');
     fireEvent.click(row);
-    expect(request).toHaveBeenCalledWith('providers');
+    expect(settingsPage()).toBe('providers');
   });
 
   it('Local shows a provider with no key as a row that opens Connected services, not as absent', async () => {
@@ -261,9 +260,8 @@ describe('Voice agent', () => {
       'Add a Gemini key in Connected services',
     );
     expect(screen.queryByTestId('voice-local-model-openai-addkey')).toBeNull();
-    const request = vi.spyOn(useUiStore.getState(), 'requestSettingsPage');
     fireEvent.click(addKey);
-    expect(request).toHaveBeenCalledWith('services');
+    expect(settingsPage()).toBe('services');
   });
 
   it('Local lists a provider’s recommended models first, then the rest, and finds one by search', async () => {

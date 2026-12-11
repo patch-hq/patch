@@ -9,9 +9,9 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { JobEditorRoute, timeZoneOptions } from '../routes/JobEditorRoute.js';
+import { JobTab } from './helpers/jobTab.js';
+import { timeZoneOptions } from '../routes/job/pickers.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -44,12 +44,7 @@ function renderNew(): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/jobs/new']}>
-        <Routes>
-          <Route path="/jobs/new" element={<JobEditorRoute />} />
-          <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-        </Routes>
-      </MemoryRouter>
+      <JobTab jobId="new" />
     </QueryClientProvider>,
   );
 }
@@ -58,12 +53,7 @@ function renderEdit(): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/jobs/j_tz']}>
-        <Routes>
-          <Route path="/jobs/:id" element={<JobEditorRoute />} />
-          <Route path="/jobs" element={<div data-testid="jobs-list" />} />
-        </Routes>
-      </MemoryRouter>
+      <JobTab jobId="j_tz" />
     </QueryClientProvider>,
   );
 }

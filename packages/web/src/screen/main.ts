@@ -9,6 +9,9 @@
 import './screen.css';
 // The chat store first: it and the chat grouping import each other, and only this order initialises them.
 import '../stores/chatStore.js';
+import { place } from '../model/place.js';
+import { emptyLayout } from '../model/tree.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
 import { callElapsedMs } from '@patch/wire/audio';
@@ -196,12 +199,19 @@ function snooze(t: ScreenTimer): void {
 
 // --- navigation, calls and dictation ---------------------------------------
 
+/** The screen has no tab row: its layout is the one chat it shows, or nothing. */
+function showChat(chatId: string | null): void {
+  const layout = useLayoutStore.getState();
+  if (chatId === null) layout.load(emptyLayout());
+  else layout.place(place(layout, { kind: 'chat', chatId }, 'here'));
+}
+
 function go(nav: Nav): void {
   const wasChat = state.nav.at === 'chat' ? state.nav.chatId : null;
   state.nav = nav;
   const next = nav.at === 'chat' ? nav.chatId : null;
   if (wasChat !== next) {
-    useChatStore.getState().setActiveChat(next);
+    showChat(next);
     if (next !== null) getActiveWs()?.requestHistory(next);
   }
   render();

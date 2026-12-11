@@ -3,7 +3,7 @@
 // to start from (a screen is photographed as it looks right now — Patch's own
 // are captured live, other apps' are the ones earlier Pads captured); Desktop or
 // Phone; the chat that owns it. Create captures, makes the Pad and opens it
-// beside its chat.
+// in this tab's place.
 
 import { useMemo, useState } from 'react';
 import type { JSX } from 'react';
@@ -11,13 +11,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Monitor, Plus, Smartphone } from 'lucide-react';
 import { api, type PadLibraryScreen } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { useLayoutStore, resolvePane } from '../stores/layoutStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { openPadBesideChat } from '../lib/openPad.js';
+import { promoteTab } from '../lib/open.js';
+import { chatIdOf, focusedGroup } from '../model/select.js';
+import { current } from '../model/tab.js';
 import { PATCH_SCREENS, PHONE_SIZE, DESKTOP_SIZE, captureRoute } from '../lib/padCapture.js';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
-import { NavHistoryControls } from './NavHistoryControls.js';
 import { usePadsStore } from '../stores/padsStore.js';
 
 const BLANK = '';
@@ -26,16 +27,21 @@ const PATCH = 'Patch';
 /** The chat a new Pad should default to: the focused tab's, else the latest. */
 function defaultChat(chatId: string | undefined): string {
   if (chatId) return chatId;
-  const layout = useLayoutStore.getState();
-  const pane = resolvePane(layout.root, layout.activePaneId);
-  for (const t of [...pane.tabs].reverse()) {
-    const d = t.descriptor;
-    if ('chatId' in d && d.chatId) return d.chatId;
+  const { tabs } = focusedGroup(useLayoutStore.getState());
+  for (const tab of [...tabs].reverse()) {
+    const id = chatIdOf(current(tab));
+    if (id !== null) return id;
   }
   return '';
 }
 
-export function NewPadPage({ chatId }: { chatId?: string | undefined }): JSX.Element {
+export function NewPadPage({
+  chatId,
+  tabId,
+}: {
+  chatId?: string | undefined;
+  tabId: string;
+}): JSX.Element {
   const qc = useQueryClient();
   const chats = useChatStore((s) => s.chats);
   const pushError = useUiStore((s) => s.pushError);
@@ -108,10 +114,7 @@ export function NewPadPage({ chatId }: { chatId?: string | undefined }): JSX.Ele
       });
       void usePadsStore.getState().refresh();
       void qc.invalidateQueries({ queryKey: ['pad-library'] });
-      const layout = useLayoutStore.getState();
-      const me = layout.findTab({ kind: 'page', page: 'new-pad', ...(chatId ? { chatId } : {}) });
-      if (me) layout.closeTab(me.pane.id, me.tab.id);
-      openPadBesideChat(pad.id, pad.chatId);
+      promoteTab(tabId, { kind: 'pad', padId: pad.id });
     } catch (e) {
       pushError(errorCopy.title('padNotCreated'), { detail: (e as Error).message });
     } finally {
@@ -123,7 +126,6 @@ export function NewPadPage({ chatId }: { chatId?: string | undefined }): JSX.Ele
     <main className="pads-new-route" data-testid="new-pad-route">
       <header className="route-head">
         <div className="route-head-title">
-          <NavHistoryControls />
           <h1 className="display">New Pad</h1>
         </div>
       </header>

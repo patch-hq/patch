@@ -113,7 +113,7 @@ describe('SystemLines', () => {
 
     it('links a continued chat to the one it moved to', () => {
       draw([{ type: 'linked_chat', chatId: 'c9' }]);
-      expect(screen.getByTestId('linked-chat-open')).toHaveAttribute('href', '/chats/c9');
+      expect(screen.getByTestId('linked-chat-open')).toHaveAttribute('href', '/app/chats/c9');
     });
   });
 

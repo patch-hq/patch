@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { activeTab } from './support/layout';
 
 // spec/14 § Main chat panel — Unknown chat. Opening a chatId this surface has
 // no row for used to render one line of unstyled text in the top-left of an
@@ -76,10 +77,10 @@ test.describe('unknown chat', () => {
     );
     await page.goto(HARNESS);
     await expect(page.getByTestId('chat-main')).toBeVisible();
-    await expect(page.locator('.chat-head-title')).toContainText('archived-by-url');
+    await expect(activeTab(page)).toContainText('archived-by-url');
     // Settle: nothing may carry the user on to another chat afterwards.
     await page.waitForTimeout(1500);
-    await expect(page.locator('.chat-head-title')).toContainText('archived-by-url');
+    await expect(activeTab(page)).toContainText('archived-by-url');
     expect(page.url()).toContain(MISSING);
   });
 
@@ -90,7 +91,7 @@ test.describe('unknown chat', () => {
     await page.goto(HARNESS);
     await page.getByTestId('chat-missing-manager').click();
     await expect(page.getByTestId('chat-main')).toBeVisible();
-    await expect(page.locator('.chat-head-title')).toContainText('Manager');
+    await expect(activeTab(page)).toContainText('Manager');
   });
 
   test('Retry re-asks the server and opens the chat when it turns up', async ({ page }) => {
@@ -132,7 +133,7 @@ test.describe('unknown chat', () => {
     found = true;
     await page.getByTestId('chat-missing-retry').click();
     await expect(page.getByTestId('chat-main')).toBeVisible();
-    await expect(page.locator('.chat-head-title')).toContainText('found-on-retry');
+    await expect(activeTab(page)).toContainText('found-on-retry');
     expect(attempts).toBeGreaterThan(before);
   });
 

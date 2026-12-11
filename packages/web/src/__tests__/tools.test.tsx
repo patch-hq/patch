@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
 import type { JSX } from 'react';
+import { openPath } from '../lib/open.js';
 import { ToolsPanel } from '../components/ToolsPanel.js';
 import { api } from '../api/rest.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
@@ -292,23 +292,23 @@ describe('toolsStore', () => {
   });
 });
 
-// The panel is route-aware (spec/14 § Tools panel — it belongs to the chat it
-// was opened for), so it is always mounted inside a router, exactly as the
-// shell mounts it. `/chats/c1` is the chat every test below opens it for.
+// The panel belongs to the chat it was opened for (spec/14 § Tools panel), so it is
+// mounted with that chat focused in the layout, as the shell has it. `/chats/c1` is
+// the chat every test below opens it for.
 function renderPanel(path = '/chats/c1', extra: JSX.Element | null = null) {
+  act(() => openPath(path));
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <>
       {extra}
       <ToolsPanel />
-    </MemoryRouter>,
+    </>,
   );
 }
 
-/** A bare control that pushes a route, so a test can navigate for real. */
+/** A bare control that opens a path in the focused tab, so a test can navigate for real. */
 function GoTo({ to }: { to: string }): JSX.Element {
-  const navigate = useNavigate();
   return (
-    <button type="button" data-testid="go" onClick={() => navigate(to)}>
+    <button type="button" data-testid="go" onClick={() => openPath(to)}>
       go
     </button>
   );

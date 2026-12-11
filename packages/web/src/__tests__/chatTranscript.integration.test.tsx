@@ -27,6 +27,7 @@ import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { openPath } from '../lib/open.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { WireEvent, AttachmentRef } from '@patch/wire';
 import { AppShell } from '../AppShell.js';
@@ -212,6 +213,7 @@ async function mountApp(
 ): Promise<{ fake: FakeWs; unmount: () => void }> {
   vi.stubGlobal('fetch', makeFetch(chats));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  openPath(path);
   const utils = render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>

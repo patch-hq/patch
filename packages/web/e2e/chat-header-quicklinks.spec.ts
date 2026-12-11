@@ -7,8 +7,8 @@ test('Files and Terminal are header buttons, not a row under the header', async 
   await page.goto('/app/dev-harness.html?chat=chat_md');
   await expect(page.getByTestId('chat-quicklinks')).toHaveCount(0);
   await expect(page.getByTestId('quicklink-files')).toHaveCount(0);
-  await expect(page.getByTestId('group-tool-files')).toBeVisible();
-  await expect(page.getByTestId('group-tool-files')).toHaveAttribute('aria-label', 'Files');
-  await expect(page.getByTestId('group-tool-terminal')).toBeVisible();
-  await expect(page.getByTestId('group-tool-terminal')).toHaveAttribute('aria-label', 'Terminal');
+  await expect(page.getByTestId('chat-tool-files')).toBeVisible();
+  await expect(page.getByTestId('chat-tool-files')).toHaveAttribute('aria-label', 'Files');
+  await expect(page.getByTestId('chat-tool-terminal')).toBeVisible();
+  await expect(page.getByTestId('chat-tool-terminal')).toHaveAttribute('aria-label', 'Terminal');
 });

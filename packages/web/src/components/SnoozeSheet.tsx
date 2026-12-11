@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { ChevronLeft, Settings } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { openRef } from '../lib/open.js';
 import { count } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
@@ -54,7 +54,6 @@ export function SnoozeSheet(): JSX.Element | null {
 function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   const close = useUiStore((s) => s.closeSnoozeSheet);
   const chats = useChatStore((s) => s.chats);
-  const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [step, setStep] = useState<Step>(target.kind === 'chat' ? (target.step ?? 'list') : 'list');
   const toList = useCallback(() => setStep('list'), []);
@@ -73,13 +72,12 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   function apply(until: number): void {
     close();
     if (target.kind === 'chats') useSelectionStore.getState().clear();
-    snooze(navigate, { targets, until, name, scope: target.kind === 'chat' ? 'chat' : 'set' });
+    snooze({ targets, until, name, scope: target.kind === 'chat' ? 'chat' : 'set' });
   }
 
   function openSettings(): void {
     close();
-    useUiStore.getState().requestSettingsPage('chats');
-    navigate('/settings');
+    openRef({ kind: 'settings', page: 'chats' });
   }
 
   return (

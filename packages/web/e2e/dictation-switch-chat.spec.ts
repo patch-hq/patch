@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { fakeMicScript } from './support/fakeMic.js';
 
 // Real-browser e2e for the live dictation preview (spec/07 § Dictation into the
@@ -108,20 +108,6 @@ async function stubVoiceRoutes(page: import('@playwright/test').Page): Promise<v
       }),
     }),
   );
-}
-
-/**
- * Tap the mic: down and up in one page-side call, so the press is unambiguously
- * a tap. Waits for the button first — a disabled one (the composer before its
- * host reports in) gets no mousedown at all, and a tap dispatched straight after
- * load on a slow runner did nothing.
- */
-async function tapMic(mic: Locator): Promise<void> {
-  await expect(mic).toBeEnabled();
-  await mic.evaluate((el) => {
-    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-  });
 }
 
 /**

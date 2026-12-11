@@ -5,6 +5,9 @@ import { MemoryRouter } from 'react-router-dom';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { openRef } from '../lib/open.js';
+import { current } from '../model/tab.js';
+import { groupsOf } from '../model/tree.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
@@ -74,6 +77,7 @@ async function reply(card: HTMLElement, text: string): Promise<void> {
 
 beforeEach(() => {
   localStorage.clear();
+  useLayoutStore.getState()._reset();
   resetTriageSession();
   usePreferencesStore.setState({
     preferences: { ...DEFAULT_PREFERENCES, experimentalTriage: true },
@@ -189,14 +193,22 @@ describe('TriagePage', () => {
     expect(screen.queryByTestId('triage-count')).toBeNull();
   });
 
-  it('opens the chat beside the Triage page', () => {
-    useLayoutStore.getState().openTab({ kind: 'page', page: 'triage' });
+  it('opens the chat beside the Triage page when there is room', () => {
+    openRef({ kind: 'triage' });
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 });
-    const showChat = vi.spyOn(useLayoutStore.getState(), 'showChat');
     mount();
     fireEvent.click(within(cards()[0]!).getByTestId('triage-open'));
-    expect(showChat).toHaveBeenCalledWith('a', expect.objectContaining({ newGroup: true }));
-    showChat.mockRestore();
+    const groups = groupsOf(useLayoutStore.getState().root);
+    expect(groups.map((g) => g.tabs.map((t) => current(t).kind))).toEqual([['triage'], ['chat']]);
+  });
+
+  it('takes over the Triage tab when there is no room for two groups', () => {
+    openRef({ kind: 'triage' });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 700 });
+    mount();
+    fireEvent.click(within(cards()[0]!).getByTestId('triage-open'));
+    const groups = groupsOf(useLayoutStore.getState().root);
+    expect(groups.map((g) => g.tabs.map((t) => current(t).kind))).toEqual([['chat']]);
   });
 
   it('keeps the card when a slash command runs locally and nothing is sent', async () => {

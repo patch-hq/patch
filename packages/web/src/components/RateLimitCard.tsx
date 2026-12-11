@@ -25,8 +25,9 @@ import { EXTRA_USAGE_URL, LIMIT_NAME, formatReset, formatResetDetail } from '../
 import { formatSpanShort, limitControls, type LimitControl } from '../lib/limitControls.js';
 import { accountRows } from './UsagePopover.js';
 import { LimitMenu } from './LimitMenu.js';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
+import { openPath } from '../lib/open.js';
 
 const EXTRA_USAGE_URLS: Record<string, string> = {
   claude: EXTRA_USAGE_URL,
@@ -49,7 +50,6 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
   const limitNext = block?.next ?? null;
   const creditReturned = block?.creditReturned === true;
   const shared = usePreferencesStore((s) => s.shared);
-  const navigate = useNavigate();
   const hosts = usePresenceStore((s) => s.hosts);
   const pushError = useUiStore((s) => s.pushError);
 
@@ -112,10 +112,8 @@ function RateLimitCardBody({ row }: { row: ChatRow }): JSX.Element {
       pushError(errorCopy.title('noModelAvailable'), { detail: target });
       return;
     }
-    draftLinkedChat(row.chatId, model.id).then(
-      (path) => navigate(path),
-      (err: unknown) =>
-        pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) }),
+    draftLinkedChat(row.chatId, model.id).then(openPath, (err: unknown) =>
+      pushError(errorCopy.title('linkedChatFailed'), { detail: linkedChatError(err) }),
     );
   };
   // The catalogue is how "Change provider" finds a model to move to; it is

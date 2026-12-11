@@ -53,7 +53,7 @@ test.describe('transcript typography', () => {
     const row = page
       .locator('.tool-call:not(.compaction):not(.trigger):not(.system-context), .tool-group')
       .first();
-    if ((await row.count()) === 0) throw new Error('harness chat_tools has no tool row');
+    await expect(row).toBeVisible();
     const size = await row.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     expect(size).toBeGreaterThanOrEqual(16);
   });

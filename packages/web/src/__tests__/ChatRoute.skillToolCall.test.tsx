@@ -8,9 +8,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ChatRoute } from '../routes/ChatRoute.js';
+import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { findByRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { deliveryTracker } from '../lib/deliveryTracker.js';
@@ -113,12 +114,13 @@ describe('ChatRoute — Skill tool call', () => {
 
     await waitFor(() => {
       expect(
-        useLayoutStore
-          .getState()
-          .findTab({ kind: 'file', chatId: 'c1', path: '.claude/skills/plant/SKILL.md' }),
-      ).not.toBeNull();
+        findByRef(useLayoutStore.getState(), {
+          kind: 'file',
+          chatId: 'c1',
+          path: '.claude/skills/plant/SKILL.md',
+        }),
+      ).toBeDefined();
     });
-    expect(useChatStore.getState().activeChatId).toBe('c1');
   });
 
   it('shows the reason instead of a link when the skill lives outside the chat folder', async () => {
@@ -169,10 +171,12 @@ describe('ChatRoute — Skill tool call', () => {
 
     await waitFor(() => {
       expect(
-        useLayoutStore
-          .getState()
-          .findTab({ kind: 'file', chatId: 'c1', path: '.claude/skills/plant/SKILL.md' }),
-      ).not.toBeNull();
+        findByRef(useLayoutStore.getState(), {
+          kind: 'file',
+          chatId: 'c1',
+          path: '.claude/skills/plant/SKILL.md',
+        }),
+      ).toBeDefined();
     });
   });
 });

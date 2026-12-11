@@ -27,7 +27,7 @@ test.describe('header dropdown menus paint an opaque background', () => {
     // row at the header's bottom edge, inside the menu's x-range — it should
     // read as the menu's own background colour, not the border colour.
     const sample = await page.evaluate(() => {
-      const head = document.querySelector('.chat-head') as HTMLElement;
+      const head = document.querySelector('.chat-bar') as HTMLElement;
       const m = document.querySelector('[data-testid="head-menu"]') as HTMLElement;
       const headRect = head.getBoundingClientRect();
       const menuRect = m.getBoundingClientRect();
@@ -40,7 +40,7 @@ test.describe('header dropdown menus paint an opaque background', () => {
   test('the snooze sheet is opaque, not transparent', async ({ page }) => {
     await page.goto(HARNESS);
     await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
+    await page.getByTestId('head-menu-snooze').click();
     const menu = page.getByTestId('snooze-sheet');
     await expect(menu).toBeVisible();
     const bg = await menu.evaluate((el) => getComputedStyle(el).backgroundColor);

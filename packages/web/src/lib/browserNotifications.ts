@@ -5,7 +5,8 @@
 // the grant lives in Settings → Notifications and a denied or ungranted state
 // is reported there, not papered over here.
 
-import { hostSettingsPath } from './hostPath.js';
+import { hostSettingsRef } from './hostPath.js';
+import { openPath, openRef } from './open.js';
 
 export type BrowserNotificationState = 'unsupported' | 'default' | 'granted' | 'denied';
 
@@ -30,12 +31,6 @@ export async function requestBrowserNotifications(): Promise<BrowserNotification
   return await Notification.requestPermission();
 }
 
-/** Go to a page inside the running SPA (router basename `/app`). */
-function openPath(path: string): void {
-  window.history.pushState({}, '', `/app${path}`);
-  window.dispatchEvent(new PopStateEvent('popstate'));
-}
-
 /**
  * Where a click lands, the same places the desktop app's toast goes
  * (`desktop/src/notificationTarget.ts`): the batch view, the settings page the
@@ -45,8 +40,8 @@ function openTarget(payload: BrowserNotifyPayload): void {
   // Lazy: a static import would load the batch store (and the REST client) with
   // every module that raises a notification.
   if (payload.kind === 'batch') void import('./batchNotifier.js').then((m) => m.showBatch());
-  else if (payload.kind === 'sign-in') openPath('/settings/providers');
-  else if (payload.kind === 'host-health') openPath(hostSettingsPath(payload.hostId));
+  else if (payload.kind === 'sign-in') openRef({ kind: 'settings', page: 'providers' });
+  else if (payload.kind === 'host-health') openRef(hostSettingsRef(payload.hostId));
   else if (CHAT_KINDS.has(payload.kind) && payload.chatId) {
     openPath(`/chats/${encodeURIComponent(payload.chatId)}`);
   }

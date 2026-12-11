@@ -5,9 +5,9 @@
 // successor.
 
 import type { JSX } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { retiredModelNotice } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
+import { openPath } from '../lib/open.js';
 
 export function newChatOnModelHref(row: Pick<ChatRow, 'folder' | 'hostId'>, model: string): string {
   const q = new URLSearchParams({ folder: row.folder, model });
@@ -16,7 +16,6 @@ export function newChatOnModelHref(row: Pick<ChatRow, 'folder' | 'hostId'>, mode
 }
 
 export function RetiredModelBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const navigate = useNavigate();
   const notice = retiredModelNotice(row.model);
   if (!notice) return null;
   return (
@@ -26,7 +25,7 @@ export function RetiredModelBanner({ row }: { row: ChatRow }): JSX.Element | nul
         type="button"
         className="archived-unarchive-btn"
         data-testid="retired-model-new-chat"
-        onClick={() => navigate(newChatOnModelHref(row, notice.replacementModel))}
+        onClick={() => openPath(newChatOnModelHref(row, notice.replacementModel))}
       >
         New chat with this model
       </button>

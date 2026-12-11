@@ -7,18 +7,10 @@ import { test, expect } from '@playwright/test';
 // `.chat-main` shrinks. At narrow viewports that used to force the page wider
 // than the window — a page-level horizontal scrollbar. The fix: below 768px
 // the sidebar auto-collapses (reusing the existing manual `sidebarCollapsed`
-// toggle), and the chat header's action-icon row is allowed to shrink instead
-// of imposing a hard floor on `.chat-main`. (The docked editor rail this
-// suite also used to narrow-collapse is gone — spec/14 § Panes and tabs: its
-// panes are already flex children that shrink with the window, the same as
-// `.chat-main`, so there is nothing left to auto-close.) The invariant this
+// toggle), and the chat bar's tool buttons drop their labels instead of
+// imposing a hard floor on the group. The invariant this
 // suite exists to prove: at NO width down to ~375px does
 // `document.documentElement.scrollWidth` exceed `window.innerWidth`.
-//
-// The action-icon row itself used to scroll within its own bounds once it
-// couldn't fit; App Updates later asked for that to become a hamburger
-// dropdown instead (`.chat-head-actions`'s `@container` rule in index.css) —
-// covered below in "the chat-header action icons collapse into a hamburger".
 
 function noHorizontalOverflow(page: import('@playwright/test').Page): Promise<{
   scrollWidth: number;
@@ -37,7 +29,7 @@ test.describe('narrow-width layout', () => {
     for (const width of [375, 700, 900]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto('/app/dev-harness.html?chat=chat_bus');
-      await expect(page.locator('.chat-head')).toBeVisible();
+      await expect(page.locator('.chat-bar')).toBeVisible();
       const { scrollWidth, innerWidth } = await noHorizontalOverflow(page);
       expect(scrollWidth, `width=${width}`).toBeLessThanOrEqual(innerWidth);
     }
@@ -46,7 +38,7 @@ test.describe('narrow-width layout', () => {
   test('below 768px the sidebar auto-collapses on load', async ({ page }) => {
     await page.setViewportSize({ width: 700, height: 800 });
     await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
     await expect(page.getByTestId('sidebar')).toHaveCount(0);
   });
 
@@ -113,40 +105,18 @@ test.describe('narrow-width layout', () => {
     await expect(page.getByTestId('sidebar')).toBeVisible();
   });
 
-  test('the chat-header action icons collapse into a hamburger at 375px rather than shrinking or scrolling', async ({
+  test('the chat bar fits a 375px window: the tool buttons keep their icons and drop their labels', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/app/dev-harness.html?chat=chat_bus');
     const actions = page.getByTestId('chat-head-actions');
     await expect(actions).toBeVisible();
-    const actionsBox = (await actions.boundingBox())!;
-    // The action row itself never exceeds the viewport width.
-    expect(actionsBox.width).toBeLessThanOrEqual(375);
-
-    // Too narrow for the full rail: the individual icons are hidden and a
-    // single hamburger trigger takes their place.
-    await expect(page.getByTestId('head-action-rail')).not.toBeVisible();
-    const hamburger = page.getByTestId('action-hamburger');
-    await expect(hamburger).toBeVisible();
-    // It keeps the same real tap size as any other header icon (32px), not squashed.
-    const iconBox = (await hamburger.boundingBox())!;
-    expect(iconBox.width).toBeGreaterThanOrEqual(28);
-
-    // Opening it reveals every action, labelled.
-    await hamburger.click();
-    await expect(page.getByTestId('head-hamburger-menu')).toBeVisible();
-    await expect(page.getByTestId('hamburger-archive')).toBeVisible();
-  });
-
-  test('at 1280px (plenty of room) the full icon rail shows directly and the hamburger stays hidden', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.getByTestId('head-action-rail')).toBeVisible();
+    const box = (await actions.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(375);
     await expect(page.getByTestId('action-archive')).toBeVisible();
-    await expect(page.getByTestId('action-hamburger')).not.toBeVisible();
+    await expect(page.getByTestId('action-more')).toBeVisible();
+    await expect(page.locator('.group-tool-label').first()).not.toBeVisible();
   });
 });
 
@@ -173,7 +143,7 @@ test.describe('narrow-width sidebar drawer', () => {
   test('reopened at 375px it overlays the chat panel instead of crushing it', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
     await expect(page.getByTestId('sidebar')).toHaveCount(0);
     await reopenSidebar(page);
 
@@ -192,7 +162,7 @@ test.describe('narrow-width sidebar drawer', () => {
   }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
     await reopenSidebar(page);
 
     const composer = (await page.getByTestId('composer').boundingBox())!;
@@ -206,7 +176,7 @@ test.describe('narrow-width sidebar drawer', () => {
   }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
     // Dragged out to the 600px ceiling at some earlier, wider session.
     await page.evaluate(() => {
       (
@@ -228,7 +198,7 @@ test.describe('narrow-width sidebar drawer', () => {
   }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
     await reopenSidebar(page);
 
     const backdrop = page.getByTestId('sidebar-backdrop');
@@ -246,7 +216,7 @@ test.describe('narrow-width sidebar drawer', () => {
   test('the drawer is not drag-resizable — its divider is not drawn', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-head')).toBeVisible();
+    await expect(page.locator('.chat-bar')).toBeVisible();
     await reopenSidebar(page);
     // Attached but not visible — asserting only `not.toBeVisible()` would also
     // pass if the divider were never rendered at all, proving nothing.

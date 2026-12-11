@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { LifecycleRoute } from '../routes/LifecycleRoute.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -15,10 +15,8 @@ import { api } from '../api/rest.js';
 
 function renderAt(kind: string): void {
   render(
-    <MemoryRouter initialEntries={[`/lifecycle/${kind}`]}>
-      <Routes>
-        <Route path="/lifecycle/:kind" element={<LifecycleRoute />} />
-      </Routes>
+    <MemoryRouter>
+      <LifecycleRoute section={kind} />
     </MemoryRouter>,
   );
 }

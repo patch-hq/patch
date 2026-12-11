@@ -1,10 +1,12 @@
-// Handover (spec/05 § Handover): URL <-> position mapping, and the sync
+// Handover (spec/05 § Handover): ref <-> position mapping, and the sync
 // component's rules — adopt on launch / foreground, report only after use.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
-import { positionFromPath, pathFromPosition } from '../lib/viewPosition.js';
+import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
+import { parseUrl } from '../layout/tabKinds.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { chat, group, layout, shownPath } from './layoutFixtures.js';
 import { ViewPositionSync, VIEW_POSITION_DEBOUNCE_MS } from '../components/ViewPositionSync.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
@@ -19,38 +21,31 @@ const scrollTo = (chatId: string, seq: number | null): void =>
     anchor: seq === null ? null : { seq, delta: 0 },
   });
 
-describe('position <-> path', () => {
+describe('position <-> ref', () => {
   it('maps pages both ways', () => {
-    expect(positionFromPath('/chats/c1', 12)).toEqual({ page: 'chat', id: 'c1', seq: 12 });
-    expect(positionFromPath('/chats/c1', null)).toEqual({ page: 'chat', id: 'c1' });
-    expect(positionFromPath('/chats/new', null)).toBeNull();
-    expect(positionFromPath('/jobs', null)).toEqual({ page: 'jobs' });
-    expect(positionFromPath('/jobs/j1', null)).toEqual({ page: 'job', id: 'j1' });
-    expect(positionFromPath('/pads/p1', null)).toEqual({ page: 'pad', id: 'p1' });
-    expect(positionFromPath('/settings/hosts', null)).toEqual({ page: 'settings' });
-    expect(positionFromPath('/lifecycle/x', null)).toBeNull();
-    expect(pathFromPosition({ page: 'chat', id: 'c1', seq: 12 })).toBe('/chats/c1?seq=12');
-    expect(pathFromPosition({ page: 'chat', id: 'c1' })).toBe('/chats/c1');
-    expect(pathFromPosition({ page: 'job', id: 'j1' })).toBe('/jobs/j1');
-    expect(pathFromPosition({ page: 'settings' })).toBe('/settings');
+    expect(positionFromRef(chat('c1'), 12)).toEqual({ page: 'chat', id: 'c1', seq: 12 });
+    expect(positionFromRef(chat('c1'), null)).toEqual({ page: 'chat', id: 'c1' });
+    expect(positionFromRef({ kind: 'newChat' }, null)).toBeNull();
+    expect(positionFromRef({ kind: 'jobs' }, null)).toEqual({ page: 'jobs' });
+    expect(positionFromRef({ kind: 'job', jobId: 'j1' }, null)).toEqual({ page: 'job', id: 'j1' });
+    expect(positionFromRef({ kind: 'pad', padId: 'p1' }, null)).toEqual({ page: 'pad', id: 'p1' });
+    expect(positionFromRef({ kind: 'settings', page: 'hosts' }, null)).toEqual({
+      page: 'settings',
+    });
+    expect(positionFromRef({ kind: 'lifecycle', section: 'x' }, null)).toBeNull();
+    expect(refFromPosition({ page: 'chat', id: 'c1', seq: 12 })).toEqual(chat('c1'));
+    expect(refFromPosition({ page: 'job', id: 'j1' })).toEqual({ kind: 'job', jobId: 'j1' });
+    expect(refFromPosition({ page: 'settings' })).toEqual({ kind: 'settings' });
   });
 });
 
-function Where(): null {
-  const l = useLocation();
-  (globalThis as { __where?: string }).__where = l.pathname + l.search;
-  return null;
-}
-const where = (): string => (globalThis as { __where?: string }).__where ?? '';
-
-function mount(initial: string): { send: ReturnType<typeof vi.fn> } {
+/** Mount with the layout showing what `path` names (nothing for `/`). */
+function mount(path: string): { send: ReturnType<typeof vi.fn> } {
+  const ref = parseUrl(path);
+  useLayoutStore.getState().load(layout(group('g1', ref ? [ref] : []), 'g1'));
+  window.history.replaceState(null, '', path);
   const send = vi.fn();
-  render(
-    <MemoryRouter initialEntries={[initial]}>
-      <ViewPositionSync ws={{ send } as unknown as PatchWs} />
-      <Where />
-    </MemoryRouter>,
-  );
+  render(<ViewPositionSync ws={{ send } as unknown as PatchWs} />);
   return { send };
 }
 
@@ -72,13 +67,14 @@ describe('ViewPositionSync', () => {
   });
   afterEach(() => {
     cleanup();
+    window.history.replaceState(null, '', '/');
     vi.useRealTimers();
   });
 
   it('adopts the other surface position when the launch snapshot arrives', () => {
     mount('/jobs');
     act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
-    expect(where()).toBe('/chats/c9?seq=5');
+    expect(shownPath()).toBe('/chats/c9?seq=5');
   });
 
   it.each(['/jobs?tabWindow=1&capture=1', '/jobs?tabWindow=1'])(
@@ -86,11 +82,11 @@ describe('ViewPositionSync', () => {
     (path) => {
       const { send } = mount(path);
       act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
-      expect(where()).toBe(path);
+      expect(shownPath()).toBe('/jobs');
       fireEvent.pointerDown(window);
       act(() => window.dispatchEvent(new Event('focus')));
       act(() => vi.advanceTimersByTime(VIEW_POSITION_DEBOUNCE_MS + 1));
-      expect(where()).toBe(path);
+      expect(shownPath()).toBe('/jobs');
       expect(send).not.toHaveBeenCalled();
       expect(useViewPositionStore.getState().handledAt).toBe(0);
     },
@@ -99,13 +95,13 @@ describe('ViewPositionSync', () => {
   it('restores its own last position when the launch snapshot is its own (a restart)', () => {
     mount('/');
     act(() => useViewPositionStore.getState().applyUpdated(remote({ surfaceId: 'desk' }), 'desk'));
-    expect(where()).toBe('/chats/c9?seq=5');
+    expect(shownPath()).toBe('/chats/c9?seq=5');
   });
 
   it("ignores its own surface's echo once the launch snapshot has arrived", () => {
     mount('/jobs');
     act(() => useViewPositionStore.getState().applyUpdated(remote({ updatedAt: 50 }), 'desk'));
-    expect(where()).toBe('/chats/c9?seq=5');
+    expect(shownPath()).toBe('/chats/c9?seq=5');
     act(() =>
       useViewPositionStore
         .getState()
@@ -114,7 +110,7 @@ describe('ViewPositionSync', () => {
     act(() => {
       window.dispatchEvent(new Event('focus'));
     });
-    expect(where()).toBe('/chats/c9?seq=5');
+    expect(shownPath()).toBe('/chats/c9?seq=5');
   });
 
   it('drops a position that arrives while the window is in use: the screen never moves under a hand', () => {
@@ -122,12 +118,12 @@ describe('ViewPositionSync', () => {
     mount('/jobs');
     fireEvent.pointerDown(window);
     act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
-    expect(where()).toBe('/jobs');
+    expect(shownPath()).toBe('/jobs');
     // Coming back to it later does not move it either: that move is gone.
     act(() => {
       window.dispatchEvent(new Event('focus'));
     });
-    expect(where()).toBe('/jobs');
+    expect(shownPath()).toBe('/jobs');
     expect(useViewPositionStore.getState().handledAt).toBe(100);
     focus.mockRestore();
   });
@@ -137,7 +133,7 @@ describe('ViewPositionSync', () => {
     mount('/jobs');
     fireEvent.pointerDown(window);
     act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
-    expect(where()).toBe('/chats/c9?seq=5');
+    expect(shownPath()).toBe('/chats/c9?seq=5');
     focus.mockRestore();
   });
 
@@ -239,7 +235,7 @@ describe('ViewPositionSync', () => {
     });
     const { send } = mount('/jobs');
     act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
-    expect(where()).toBe('/jobs');
+    expect(shownPath()).toBe('/jobs');
     fireEvent.pointerDown(window);
     act(() => scrollTo('c1', 3));
     act(() => {
@@ -252,8 +248,8 @@ describe('ViewPositionSync', () => {
     usePreferencesStore.setState({ loaded: false });
     mount('/jobs');
     act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
-    expect(where()).toBe('/jobs');
+    expect(shownPath()).toBe('/jobs');
     act(() => usePreferencesStore.setState({ loaded: true }));
-    expect(where()).toBe('/chats/c9?seq=5');
+    expect(shownPath()).toBe('/chats/c9?seq=5');
   });
 });

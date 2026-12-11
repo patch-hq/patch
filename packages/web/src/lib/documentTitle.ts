@@ -13,6 +13,7 @@
 // shared rather than re-implemented — so the title and the crumb can never
 // disagree about what a folder is called.
 import { useEffect } from 'react';
+import { useFocusedChatId } from '../stores/layoutStore.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { folderLabel } from './folderLabel.js';
@@ -58,19 +59,15 @@ function workspaceTitle(
   return chatName ? `${chatName} — ${label} — ${BASE_TITLE}` : `${label} — ${BASE_TITLE}`;
 }
 
-/**
- * Keeps `document.title` following the active chat's folder across
- * client-side route navigation (React Router never reloads the document, so
- * nothing else touches the title).
- */
+/** Keeps `document.title` following the focused chat's folder. */
 export function useDocumentTitleSync(): void {
-  const activeChatId = useChatStore((s) => s.activeChatId);
+  const activeChatId = useFocusedChatId();
   const activeFolder = useChatStore((s) =>
-    s.activeChatId === null ? undefined : s.chats[s.activeChatId]?.folder,
+    activeChatId === null ? undefined : s.chats[activeChatId]?.folder,
   );
 
   const activeName = useChatStore((s) =>
-    s.activeChatId === null ? undefined : s.chats[s.activeChatId]?.name,
+    activeChatId === null ? undefined : s.chats[activeChatId]?.name,
   );
 
   const call = useCallIndicatorLabel();
