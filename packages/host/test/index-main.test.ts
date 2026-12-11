@@ -2805,6 +2805,16 @@ describe('src/index.ts main() — full host boot', () => {
       });
       expect(res.statusCode).toBe(200);
     };
+    // A turn's run reaches the backend after the spawn answers; wait for that
+    // run, not for the previous turn's account to still be showing.
+    const turnOn = async (): Promise<string | undefined> => {
+      const before = accountsSeen.length;
+      await turn();
+      await vi.waitFor(() => expect(accountsSeen.length).toBeGreaterThan(before), {
+        timeout: 15_000,
+      });
+      return accountsSeen[before];
+    };
     try {
       await boot.fakeServer.waitForHello();
       boot.fakeServer.authNow();
@@ -2820,19 +2830,17 @@ describe('src/index.ts main() — full host boot', () => {
       expect(storeOrder()).toEqual(['acct-b', 'acct-c', 'acct-a']);
 
       // Priority: the first connected key.
-      await turn();
-      await vi.waitFor(() => expect(lastAccount()).toBe('acct-b'));
+      expect(await turnOn()).toBe('acct-b');
 
       // Round robin: the next turn starts on the next connected key.
       boot.fakeServer.send(snapshot(2, 'round-robin'));
       await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === 2);
-      await turn();
-      await vi.waitFor(() => expect(lastAccount()).toBe('acct-b'));
-      await turn();
-      await vi.waitFor(() => expect(lastAccount()).toBe('acct-a'));
+      expect(await turnOn()).toBe('acct-b');
+      expect(await turnOn()).toBe('acct-a');
 
       // A chat naming a preferred account starts there; one naming an account
       // this host does not hold is refused, named.
+      const preferredFrom = accountsSeen.length;
       mockSdk.enqueue([{ type: 'assistant', content: 'Title' }]);
       mockSdk.enqueue([{ type: 'assistant', content: 'hi' }]);
       boot.fakeServer.send({
@@ -2844,7 +2852,10 @@ describe('src/index.ts main() — full host boot', () => {
         chatId: 'chat-preferred',
         preferredAccountId: 'acct-a',
       });
-      await vi.waitFor(() => expect(lastAccount()).toBe('acct-a'));
+      await vi.waitFor(() => expect(accountsSeen.length).toBeGreaterThan(preferredFrom), {
+        timeout: 15_000,
+      });
+      expect(lastAccount()).toBe('acct-a');
       boot.fakeServer.send({
         type: 'chat.spawn_request',
         hostId: 'd1',
