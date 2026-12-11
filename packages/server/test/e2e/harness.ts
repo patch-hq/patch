@@ -38,6 +38,8 @@ import { ChatNotFoundError, FolderNotFoundError } from '../../../host/src/chat/e
 import { AttachmentChatNotFoundError } from '../../../host/src/chatAttachments.js';
 import { createMetaStore } from '../../../host/src/meta.js';
 import type { BrowserManager } from '../../../host/src/browser.js';
+import type { HostOptions } from '../../../host/src/hostOptions.js';
+import { chatInputToSendOptions } from '../../../host/src/sendOptions.js';
 import {
   createMockSdkBackend,
   type MockSdkBackend,
@@ -128,6 +130,8 @@ export interface HarnessOptions {
    * over the screen). Only for tests of what the host does around a hand-off.
    */
   browser?: BrowserManager;
+  /** The main host's goal judge, scripted in place of the real model call. */
+  evaluateGoal?: HostOptions['evaluateGoal'];
 }
 
 export interface E2EHarness {
@@ -314,6 +318,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       logger: silent,
       generateTitle: wrappedTitle,
       ...(opts.browser && id === hostId ? { browser: opts.browser } : {}),
+      ...(opts.evaluateGoal && id === hostId ? { evaluateGoal: opts.evaluateGoal } : {}),
     });
     hostDaemon.startup.hydrate();
 
@@ -572,6 +577,9 @@ function routeInboundFrame(
     case 'patch.doc_export.request':
       void handleDocExportRequest(event, daemon, send);
       return;
+    case 'chat.queue_held':
+      daemon.pending.setQueueHeld(event.chats, event.complete === true);
+      return;
     case 'chat.focus_change':
       // Focus-follow routing (voice sessions) is not exercised in these chat
       // modes — the audio stack isn't booted. No-op, same as a host with no
@@ -607,17 +615,8 @@ async function handleServerEvent(
         });
         return;
       case 'chat.input':
-        await daemon.pump.sendInput({
-          chatId: event.chatId,
-          message: event.message,
-          localId: event.localId,
-          // The voice-note path tags source: 'voice-app'; mirror the host's
-          // voicePrefix derivation so the reply reflects the ingress.
-          ...(event.source?.kind === 'voice-app'
-            ? { voicePrefix: `[voice • ${event.source.surfaceKind}] ` }
-            : {}),
-          ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
-        });
+        // The host's own frame conversion, so a queued turn keeps its trigger and origin.
+        await daemon.pump.sendInput(chatInputToSendOptions(event));
         return;
       case 'chat.stop_request':
         await daemon.stopChat(event.chatId, 'user');
@@ -640,6 +639,9 @@ async function handleServerEvent(
         return;
       case 'chat.todos_request':
         daemon.todos.set(event.chatId, event.todos);
+        return;
+      case 'chat.goal_request':
+        await daemon.goals.set(event.chatId, event.goals);
         return;
       case 'chat.permission_response':
         daemon.permissions.respond({

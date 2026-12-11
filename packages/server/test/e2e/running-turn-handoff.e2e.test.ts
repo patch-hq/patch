@@ -109,7 +109,7 @@ async function setup(opts: { goal?: string; noHandoff?: boolean } = {}): Promise
   const chatId = (res.json() as { chatId: string }).chatId;
   client.send({ type: 'chat.focus_change', chatId });
   await until(() => harness.daemon.chatState.has(chatId), 3000, 'chat on the host');
-  if (opts.goal) await harness.daemon.goals.setGoal(chatId, opts.goal);
+  if (opts.goal) await harness.daemon.goals.setProse(chatId, opts.goal);
 
   // The control socket the MCP child talks to, in front of the real Daemon.
   const sock = join(mkdtempSync(join(tmpdir(), 'ph-')), 'c.sock');
@@ -302,7 +302,7 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
       /^(stopped|interrupted)$/,
     );
     expect(
-      c.h.daemon.stateEvent.build(c.chatId)?.goalProgress?.pausedByStop,
+      c.h.daemon.stateEvent.build(c.chatId)?.goalSet?.phase === 'paused',
       'a promote does not pause the goal',
     ).toBeFalsy();
     expect(stoppedCauses(c), 'a promote is not a Stopped line').toEqual(['interrupted']);
@@ -315,7 +315,7 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
     await until(() => !handoffOpen(c), SETTLE, 'the hand-off to be settled by the stop');
     await until(() => c.stateOf() === 'idle', SETTLE, 'the chat to go idle');
     expect(c.turnEnds()[0], 'log outcome').toMatch(/^(stopped|interrupted)$/);
-    expect(c.h.daemon.stateEvent.build(c.chatId)?.goalProgress?.pausedByStop).toBe(true);
+    expect(c.h.daemon.stateEvent.build(c.chatId)?.goalSet?.phase).toBe('paused');
     expect(stoppedCauses(c), "the user's Stop button is the one stopped turn").toEqual(['stopped']);
     // One representation everywhere: cause stopped, by the user.
     expect(c.lastEnd()).toMatchObject({ cause: 'stopped', stoppedBy: 'user' });
@@ -343,7 +343,7 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
     expect(turnEndLine(c.lastEnd())).toBeNull();
     expect(turnEndOffersContinue(c.lastEnd())).toBe(false);
     expect(goalPausedByStop({ state: 'idle', lastEnd: c.lastEnd() as never })).toBe(false);
-    expect(c.h.daemon.stateEvent.build(c.chatId)?.goalProgress?.pausedByStop).toBeFalsy();
+    expect(c.h.daemon.stateEvent.build(c.chatId)?.goalSet?.phase).not.toBe('paused');
     // After a reload the log says the same.
     expect(c.loggedStoppedBy()[0]).toBe('other');
     const ends = await c.reloadedTurnEnds();

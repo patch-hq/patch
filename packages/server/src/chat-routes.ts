@@ -26,6 +26,7 @@ import {
   isReservedSpecialThread,
   parseDelayMs,
   pickAvailableModel,
+  GoalSetInput,
   ReminderEvery,
   TodoItem,
 } from '@patch/wire';
@@ -2256,16 +2257,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   );
 
   // ---- POST /api/chats/:id/goal ----
-  // patch/todo.md — `/goal`: set (or clear, with null) the chat's goal. Forwards
+  // patch/todo.md — `/goal`: set (or clear, with null) the chat's goals. Forwards
   // chat.goal_request to the host, which persists it + echoes chat.state.
-  const GoalBody = z
-    .object({
-      goal: z.string().nullable(),
-      then: z.array(z.string().min(1)).max(50).optional(),
-      remindEvery: ReminderEvery.nullable().optional(),
-      checkInEvery: ReminderEvery.nullable().optional(),
-    })
-    .strict();
+  const GoalBody = z.object({ goals: GoalSetInput.nullable() }).strict();
   app.post(
     '/api/chats/:id/goal',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
@@ -2279,12 +2273,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       deps.hostLink.send(auth.surfaceId, {
         type: 'chat.goal_request',
         chatId: req.params.id,
-        goal: parsed.data.goal,
-        ...(parsed.data.then !== undefined ? { then: parsed.data.then } : {}),
-        ...(parsed.data.remindEvery !== undefined ? { remindEvery: parsed.data.remindEvery } : {}),
-        ...(parsed.data.checkInEvery !== undefined
-          ? { checkInEvery: parsed.data.checkInEvery }
-          : {}),
+        goals: parsed.data.goals,
       });
       return reply.code(200).send({ ok: true });
     }),

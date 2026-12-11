@@ -9,6 +9,7 @@ import pino from 'pino';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '../src/jobs/types.js';
+import type { GoalSetInput } from '@patch/wire';
 import type { Job } from '../src/jobs/types.js';
 
 /** Every fire prefaces its first user-turn with the job's autonomy prompt
@@ -24,6 +25,12 @@ function withDefaultAutonomyPrompt(body: string): string {
 // This lets us deterministically exercise the fs-error catch branches in
 // dispatcher.ts (readFileSync/rmSync failures on the pending-buffer files)
 // without racy real-world filesystem tricks.
+const GOALS: GoalSetInput = {
+  goals: [{ id: 'g1', kind: 'prose', text: 'Ship the release by Friday', items: [] }],
+  strictness: 'review',
+  checkInEvery: null,
+  remindEvery: null,
+};
 const failReadFileFor = new Set<string>();
 const failRmFor = new Set<string>();
 
@@ -363,7 +370,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('spawn with action.goal forwards it on the chat.spawn_request (spec/04 § Goals, spec/08 ## Action)', () => {
+  it('spawn with action.goals forwards it on the chat.spawn_request (spec/04 § Goals, spec/08 ## Action)', () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -377,13 +384,13 @@ describe('JobDispatcher', () => {
       hostId: 'd1',
       folder: '/work',
       prompt: 'go',
-      goal: 'Ship the release by Friday',
+      goals: GOALS,
     };
     disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request') {
-      expect(sent.event.goal).toBe('Ship the release by Friday');
+      expect(sent.event.goals).toEqual(GOALS);
     }
     disp.close();
   });
@@ -414,7 +421,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('spawn with no action.goal sends no goal field at all', () => {
+  it('spawn with no action.goals sends no goals field at all', () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -427,7 +434,7 @@ describe('JobDispatcher', () => {
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request') {
-      expect(sent.event.goal).toBeUndefined();
+      expect(sent.event.goals).toBeUndefined();
     }
     disp.close();
   });
@@ -789,7 +796,7 @@ describe('JobDispatcher', () => {
   });
 
   // spec/04 § Goals, spec/08 ## Action — same creation-only rule as `hidden`.
-  it('continue with action.goal sets it on the durable chat it creates, never on a later input', () => {
+  it('continue with action.goals sets it on the durable chat it creates, never on a later input', () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -805,7 +812,7 @@ describe('JobDispatcher', () => {
         hostId: 'd1',
         folder: '/persist',
         prompt: 'tick',
-        goal: 'Keep the queue empty',
+        goals: GOALS,
       },
     });
     disp.dispatch(job, {}, 'cron');
@@ -813,11 +820,10 @@ describe('JobDispatcher', () => {
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(1);
     const spawn = spawns[0]?.event;
-    if (spawn && spawn.type === 'chat.spawn_request')
-      expect(spawn.goal).toBe('Keep the queue empty');
+    if (spawn && spawn.type === 'chat.spawn_request') expect(spawn.goals).toEqual(GOALS);
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
     expect(inputs).toHaveLength(1);
-    expect(inputs[0] && 'goal' in inputs[0].event).toBe(false);
+    expect(inputs[0] && 'goals' in inputs[0].event).toBe(false);
     disp.close();
   });
 

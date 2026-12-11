@@ -1318,7 +1318,7 @@ describe('shared settings routes', () => {
     }
   });
 
-  it('PATCH /api/settings sets the goal judge guidance, model and refusal limit, and refuses bad values', async () => {
+  it('PATCH /api/settings sets the goal judge guidance, model and stringency, and refuses bad values', async () => {
     const { built, auth } = await boot();
     try {
       const patch = (payload: object) =>
@@ -1326,23 +1326,18 @@ describe('shared settings routes', () => {
       const res = await patch({
         goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
-        goalRefusalLimit: 5,
         goalStringency: 3,
       });
       expect(res.statusCode).toBe(200);
       expect(res.json().preferences).toMatchObject({
         goalGuidance: 'Judge harshly.',
         goalModel: 'claude-sonnet-5',
-        goalRefusalLimit: 5,
         goalStringency: 3,
       });
       expect((await patch({ goalStringency: 4 })).statusCode).toBe(400);
       expect((await patch({ goalGuidance: '' })).statusCode).toBe(200);
       expect((await patch({ goalEvalPrompt: 'old' })).statusCode).toBe(400);
-      expect((await patch({ goalRefusalLimit: 0 })).statusCode).toBe(400);
       expect((await patch({ goalModel: '' })).statusCode).toBe(400);
-      const after = await built.app.inject({ method: 'GET', url: '/api/settings', headers: auth });
-      expect(after.json().preferences.goalRefusalLimit).toBe(5);
     } finally {
       await built.app.close();
     }
