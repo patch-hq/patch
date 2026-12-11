@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { TAB_KINDS } from '../layout/tabKinds.js';
 import { current } from '../model/tab.js';
 import { focusedGroup, focusedRef } from '../model/select.js';
 import { findGroup, groupsOf } from '../model/tree.js';
@@ -83,6 +84,76 @@ describe('closing', () => {
     store().closeWhere((r) => r.kind === 'chat' && (r.chatId === 'c' || r.chatId === 'gone'));
     expect(groupsOf(store().root).map((g) => g.id)).toEqual(['g1']);
     expect(focusedGroup(store()).tabs[1]!.entries).toEqual([chat('b'), chat('kept')]);
+  });
+});
+
+describe('closing a tab with unsaved changes', () => {
+  /** g1 [a*, edited-file (dirty)] | g2 [c*, other-file (dirty)] */
+  function dirty(): void {
+    store().load(
+      layout(
+        split(
+          's',
+          'row',
+          group('g1', [chat('a'), file('c', 'edited.txt')]),
+          group('g2', [chat('c'), file('c', 'other.txt')]),
+        ),
+        'g1',
+      ),
+    );
+    store().setDirty('g1-t1', true);
+    store().setDirty('g2-t1', true);
+  }
+  const answer = (ok: boolean) => {
+    const dialogs: string[] = [];
+    useUiStore.setState({
+      confirm: (opts: { message: string }) => {
+        dialogs.push(opts.message);
+        return Promise.resolve(ok);
+      },
+    } as never);
+    return dialogs;
+  };
+  const openTabs = () => groupsOf(store().root).flatMap((g) => g.tabs.map((t) => t.id));
+
+  it('asks before closing it, naming the tab, and keeps it when declined', async () => {
+    dirty();
+    const dialogs = answer(false);
+    await store().closeTab('g1-t1');
+    expect(dialogs).toEqual(['Discard unsaved changes to edited.txt?']);
+    expect(openTabs()).toContain('g1-t1');
+  });
+
+  it('closes it once the user agrees', async () => {
+    dirty();
+    answer(true);
+    await store().closeTab('g1-t1');
+    expect(openTabs()).not.toContain('g1-t1');
+  });
+
+  it('asks once for close-others, a closed group and closeWhere, closing nothing when declined', async () => {
+    dirty();
+    const dialogs = answer(false);
+    await store().closeOthers('g1-t0');
+    await store().closeGroup('g2');
+    await store().closeWhere((r) => r.kind === 'file' && r.path === 'other.txt');
+    expect(dialogs).toHaveLength(3);
+    expect(openTabs()).toEqual(['g1-t0', 'g1-t1', 'g2-t0', 'g2-t1']);
+  });
+
+  it('does not ask when nothing is dirty, even for a whole group', async () => {
+    two();
+    const dialogs = answer(false);
+    await store().closeGroup('g1');
+    expect(dialogs).toEqual([]);
+    expect(groupsOf(store().root)).toHaveLength(1);
+  });
+});
+
+describe('tab kind icons', () => {
+  it('give every kind an icon, and Chat, Triage, Inbox and Pads each their own', () => {
+    const own = ['chat', 'triage', 'inbox', 'pads'] as const;
+    expect(new Set(own.map((k) => TAB_KINDS[k].icon)).size).toBe(own.length);
   });
 });
 

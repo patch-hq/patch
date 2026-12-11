@@ -1,5 +1,5 @@
-// A group's row of tabs: the top bar first in the top-left group, the tabs
-// (scrolling sideways rather than squeezing), and a + as a small tab at the end.
+// A group's row of tabs (scrolling sideways rather than squeezing), and a + as a small
+// tab at the end. The top-left group's row leaves room at its start for Back and Forward.
 import { Fragment, useCallback, useState, type JSX, type MouseEvent } from 'react';
 import { Plus } from 'lucide-react';
 import type { Group, Tab } from '../model/types.js';
@@ -8,7 +8,6 @@ import { usePadsStore } from '../stores/padsStore.js';
 import { ContextMenu, useContextMenu } from './ContextMenu.js';
 import { TabButton } from './TabButton.js';
 import { tabMenuItems, useNewTabItems } from './tabMenus.js';
-import { TopBar } from './TopBar.js';
 import { useRowDrop } from './useTabDrag.js';
 
 const Marker = (): JSX.Element => <span className="tab-drop-marker" aria-hidden />;
@@ -41,7 +40,6 @@ export function TabRow({
       data-testid={`tab-row-${group.id}`}
       {...props}
     >
-      {origin ? <TopBar /> : null}
       <div className="tab-scroll" role="tablist" aria-label="Tabs">
         {group.tabs.map((tab, i) => (
           <Fragment key={tab.id}>

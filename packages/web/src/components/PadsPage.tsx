@@ -94,7 +94,6 @@ export function PadsPage(): JSX.Element {
   return (
     <main className="pads-route" data-testid="pads-route">
       <header className="route-head">
-        <div className="route-head-title"></div>
         <button
           type="button"
           className="primary-btn pads-new"

@@ -761,10 +761,33 @@ body {
 .tab-scroll::-webkit-scrollbar {
   display: none;
 }
-.tab-row .nav-history {
-  align-self: flex-end;
+.pane-area {
+  position: relative;
+  --row-start: 10px;
+  --nav-width: 59px;
+}
+/* Back / Forward stay put while a row of groups scrolls: they sit over the start of the
+   first group's tab row, which leaves room for them. */
+.nav-fixed {
+  position: absolute;
+  top: 0;
+  left: var(--row-start);
+  z-index: 6;
+  display: flex;
+  align-items: flex-end;
+  height: 56px;
+  padding-right: 6px;
+  background: var(--bg-soft);
+}
+.nav-fixed {
+  pointer-events: none;
+}
+.nav-fixed .nav-history {
   height: 36px;
-  margin-right: 6px;
+  pointer-events: auto;
+}
+.tab-row-origin {
+  padding-left: calc(var(--row-start) + var(--nav-width));
 }
 .pane-tab {
   position: relative;
@@ -867,11 +890,12 @@ body {
 .overlay-titlebar .tab-row-origin {
   -webkit-app-region: drag;
 }
+.overlay-titlebar .nav-fixed,
 .overlay-titlebar .tab-row-origin :is(.pane-tab, .tab-plus, button) {
   -webkit-app-region: no-drag;
 }
-.overlay-titlebar .three-col.sidebar-collapsed .tab-row-origin {
-  padding-left: calc(var(--overlay-titlebar-inset) + 36px);
+.overlay-titlebar .three-col.sidebar-collapsed .pane-area {
+  --row-start: calc(var(--overlay-titlebar-inset) + 36px);
 }
 
 /* Drop zones drawn over a group while a tab is dragged: the outer quarter of a side
@@ -2443,17 +2467,16 @@ body {
   padding: 8px 0;
   border-top: 1px solid var(--line-soft);
 }
-/* The tabs row: Files, Pads, Jobs, Settings side by side, on the sidebar's one
-   column (`--sb-inset`). */
+/* The page links in three equal columns, wrapping to a second row, on the sidebar's
+   one column (`--sb-inset`). */
 .nav-tabs {
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
 }
 .nav-row {
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
   gap: 10px;
@@ -9990,8 +10013,8 @@ button.view-file-download {
 /* With the sidebar collapsed its expand button sits over the top-left corner
    of the content (`.sidebar-expand-btn`, 8px + 28px); the titles step past it. */
 /* The same chevron sits over the top-left group's first tab. */
-.three-col.sidebar-collapsed .tab-row-origin {
-  padding-left: 44px;
+.three-col.sidebar-collapsed .pane-area {
+  --row-start: 44px;
 }
 .three-col.sidebar-collapsed .set-nav h1,
 .three-col.sidebar-collapsed .set-head {

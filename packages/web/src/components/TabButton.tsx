@@ -83,7 +83,7 @@ export const TabButton = memo(function TabButton({
   onContextMenu(e: MouseEvent, tab: Tab): void;
 }): JSX.Element {
   const onActivate = (): void => useLayoutStore.getState().setActive(groupId, tab.id);
-  const onClose = (): void => useLayoutStore.getState().closeTab(tab.id);
+  const onClose = (): void => void useLayoutStore.getState().closeTab(tab.id);
   const closeGlyphs = useActionGlyphs('closeTab');
   const el = useRef<HTMLDivElement>(null);
   const ref = current(tab);
@@ -113,11 +113,7 @@ export const TabButton = memo(function TabButton({
       onContextMenu={(e) => onContextMenu(e, tab)}
       {...dragSource(tab)}
     >
-      {ref.kind === 'chat' ? (
-        <ChatBadge chatId={ref.chatId} />
-      ) : Icon ? (
-        <Icon size={16} aria-hidden />
-      ) : null}
+      {ref.kind === 'chat' ? <ChatBadge chatId={ref.chatId} /> : <Icon size={16} aria-hidden />}
       <Title tabRef={ref} />
       {tab.dirty ? (
         <span

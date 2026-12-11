@@ -223,11 +223,14 @@ describe('TabRow', () => {
     expect(screen.getByTestId('tab-dirty-g1-t0')).toBeTruthy();
   });
 
-  it('the top bar is in the top-left group’s row only', () => {
+  it('the top bar is one fixed control outside every group’s scrolling row', () => {
     two();
     mount();
-    expect(within(screen.getByTestId('tab-row-g1')).getByTestId('nav-history')).toBeTruthy();
-    expect(within(screen.getByTestId('tab-row-g2')).queryByTestId('nav-history')).toBeNull();
+    expect(screen.getAllByTestId('nav-history')).toHaveLength(1);
+    for (const id of ['g1', 'g2']) {
+      expect(within(screen.getByTestId(`tab-row-${id}`)).queryByTestId('nav-history')).toBeNull();
+    }
+    expect(screen.getByTestId('nav-history').closest('.nav-fixed')).toBeTruthy();
   });
 });
 

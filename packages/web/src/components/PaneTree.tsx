@@ -8,6 +8,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { GroupView } from './GroupView.js';
 import { PaneDivider } from './PaneDivider.js';
 import { TabHosts } from './TabHost.js';
+import { TopBar } from './TopBar.js';
 
 /** A group narrower than this is not squeezed further: its row scrolls sideways. */
 export const MIN_GROUP_WIDTH_PX = 360;
@@ -45,6 +46,11 @@ export function PaneTree({ ws }: { ws: PatchWs | null }): JSX.Element {
   return (
     <div className="pane-area" data-testid="pane-area">
       {zen ? <GroupView groupId={focusedGroupId} /> : <NodeView node={root} />}
+      {zen ? null : (
+        <div className="nav-fixed">
+          <TopBar />
+        </div>
+      )}
       <TabHosts ws={ws} />
     </div>
   );

@@ -6,8 +6,11 @@ import {
   Files,
   FolderTree,
   Globe,
+  InboxIcon,
   Layers,
+  ListChecks,
   LayoutTemplate,
+  MessageSquare,
   Settings,
   SquarePen,
   TerminalSquare,
@@ -48,8 +51,7 @@ export interface NavAdapter {
 
 export interface KindBehaviour<R extends Ref> {
   title(ref: R, ctx: TitleCtx): string;
-  /** Null for a chat, which draws its status badge instead. */
-  icon: LucideIcon | null;
+  icon: LucideIcon;
   path(ref: R): string;
   parse(url: URL): R | null;
   Content: ComponentType<ContentProps<R>>;
@@ -104,7 +106,7 @@ const simple = <K extends Kind>(kind: K, path: string) => ({
 export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
   chat: {
     title: (r, ctx) => chatTitle(r.chatId, ctx),
-    icon: null,
+    icon: MessageSquare,
     path: (r) => `/chats/${enc(r.chatId)}`,
     parse: (url) => {
       const [head, chatId, ...rest] = segments(url);
@@ -315,7 +317,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
   },
   triage: {
     title: () => 'Triage',
-    icon: Layers,
+    icon: ListChecks,
     ...simple('triage', '/triage'),
     Content: content(
       () => import('../components/TriagePage.js').then((m) => m.TriagePage),
@@ -324,7 +326,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
   },
   inbox: {
     title: () => 'Inbox',
-    icon: Layers,
+    icon: InboxIcon,
     ...simple('inbox', '/inbox'),
     Content: content(
       () => import('../components/InboxPage.js').then((m) => m.InboxPage),

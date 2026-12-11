@@ -19,6 +19,8 @@ import {
   splitGroup,
   updateGroup,
 } from '../model/tree.js';
+import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
+import { current } from '../model/tab.js';
 import { useUiStore } from './uiStore.js';
 import type { Edge, Layout, Ref, Tab } from '../model/types.js';
 
@@ -35,13 +37,18 @@ export interface LayoutState extends Layout {
   forward(): void;
   focusGroup(groupId: string): void;
   setActive(groupId: string, tabId: string): void;
-  /** Closing a group's last tab removes the group; the last group of all stays, empty. */
-  closeTab(tabId: string): void;
-  closeGroup(groupId: string): void;
+  /**
+   * Every way a tab closes comes through here: when any of them has unsaved changes the
+   * user is asked first, and declining closes none. Closing a group's last tab removes
+   * the group; the last group of all stays, empty.
+   */
+  closeTabs(tabIds: string[]): Promise<void>;
+  closeTab(tabId: string): Promise<void>;
+  closeGroup(groupId: string): Promise<void>;
   /** Close every other tab in the group of `tabId`. */
-  closeOthers(tabId: string): void;
+  closeOthers(tabId: string): Promise<void>;
   /** Close tabs whose current ref matches and drop matching history entries from the rest. */
-  closeWhere(gone: (ref: Ref) => boolean): void;
+  closeWhere(gone: (ref: Ref) => boolean): Promise<void>;
   /** Reorder, move between groups, or drop on a group's edge to split it. */
   moveTab(tabId: string, target: MoveTarget): void;
   cycleTab(delta: number): void;
@@ -112,6 +119,25 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
     edit(tab.id, move);
   };
 
+  /** Run `close` now when nothing would be lost, otherwise once the user agrees to discard. */
+  const unlessDirty = async (tabs: Tab[], close: () => void): Promise<void> => {
+    const dirty = tabs.filter((t) => t.dirty);
+    if (dirty.length > 0) {
+      const names = dirty.map((t) => {
+        const ref = current(t);
+        return (TAB_KINDS[ref.kind] as KindBehaviour<Ref>).title(ref, { name: () => undefined });
+      });
+      const discard = await useUiStore.getState().confirm({
+        title: 'Unsaved changes',
+        message: `Discard unsaved changes to ${names.join(', ')}?`,
+        confirmLabel: 'Discard',
+        danger: true,
+      });
+      if (!discard) return;
+    }
+    close();
+  };
+
   return {
     ...emptyLayout(),
     load: (layout) => set({ root: layout.root, focusedGroupId: layout.focusedGroupId }),
@@ -128,32 +154,52 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
         root: updateGroup(get().root, groupId, (g) => ({ ...g, activeId: tabId })),
         focusedGroupId: groupId,
       }),
-    closeTab: (tabId) => set(closed(get(), tabId)),
-    closeGroup: (groupId) => set(withoutGroup(get(), groupId)),
+    closeTabs: (tabIds) => {
+      const tabs = groupsOf(get().root).flatMap((g) => g.tabs.filter((t) => tabIds.includes(t.id)));
+      return unlessDirty(tabs, () =>
+        set(tabs.reduce((layout, t) => closed(layout, t.id), get() as Layout)),
+      );
+    },
+    closeTab: (tabId) => get().closeTabs([tabId]),
+    closeGroup: (groupId) => {
+      const group = findGroup(get().root, groupId);
+      return unlessDirty(group?.tabs ?? [], () => set(withoutGroup(get(), groupId)));
+    },
     closeOthers: (tabId) => {
       const group = groupOf(get(), tabId);
-      if (!group) return;
-      const keep = group.tabs.filter((t) => t.id === tabId);
-      set({
-        root: updateGroup(get().root, group.id, (g) => ({ ...g, tabs: keep, activeId: tabId })),
-        focusedGroupId: group.id,
-      });
+      if (!group) return Promise.resolve();
+      return unlessDirty(
+        group.tabs.filter((t) => t.id !== tabId),
+        () =>
+          set({
+            root: updateGroup(get().root, group.id, (g) => ({
+              ...g,
+              tabs: g.tabs.filter((t) => t.id === tabId),
+              activeId: tabId,
+            })),
+            focusedGroupId: group.id,
+          }),
+      );
     },
     closeWhere: (gone) => {
-      let layout: Layout = get();
-      for (const g of groupsOf(layout.root)) {
-        for (const tab of g.tabs) {
-          if (history.prune(tab, gone) === null) layout = closed(layout, tab.id);
-        }
-      }
-      const root = mapGroups(layout.root, (g) => ({
-        ...g,
-        tabs: g.tabs.flatMap((t) => {
-          const kept = history.prune(t, gone);
-          return kept ? [kept] : [];
-        }),
-      }));
-      set({ ...layout, root });
+      const tabs = groupsOf(get().root).flatMap((g) => g.tabs);
+      return unlessDirty(
+        tabs.filter((t) => history.prune(t, gone) === null),
+        () => {
+          let layout: Layout = get();
+          for (const tab of tabs) {
+            if (history.prune(tab, gone) === null) layout = closed(layout, tab.id);
+          }
+          const root = mapGroups(layout.root, (g) => ({
+            ...g,
+            tabs: g.tabs.flatMap((t) => {
+              const kept = history.prune(t, gone);
+              return kept ? [kept] : [];
+            }),
+          }));
+          set({ ...layout, root });
+        },
+      );
     },
     moveTab: (tabId, target) => set(moved(get(), tabId, target)),
     cycleTab: (delta) => {

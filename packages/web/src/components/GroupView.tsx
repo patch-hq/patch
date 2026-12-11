@@ -1,6 +1,6 @@
 // One group: its tab row, then its active tab's content. It subscribes to its own
 // group only, so an edit in one group re-renders that group alone.
-import { memo, useEffect, useRef, type JSX } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, type JSX } from 'react';
 import { MessageSquarePlus } from 'lucide-react';
 import { newChatPath } from '../lib/newChat.js';
 import { openPath } from '../lib/open.js';
@@ -38,14 +38,17 @@ export const GroupView = memo(function GroupView({
   const origin = useLayoutStore((s) => groupsOf(s.root)[0]?.id === groupId);
   const zen = useUiStore((s) => s.zenMode);
   const section = useRef<HTMLElement>(null);
+  // A row of groups scrolls sideways; whichever takes focus (a split's new group does not exist
+  // until this commit) is brought fully into view.
+  useLayoutEffect(() => {
+    if (focused) section.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [focused]);
   // Native listeners: a tab's content is a portal into this section, so React would bubble its
   // events to wherever the tab is mounted, never through here.
   useEffect(() => {
     const el = section.current;
     if (!el) return;
-    const focus = (e: Event): void => {
-      // Back and Forward sit in the first group's row but drive whichever tab is focused.
-      if ((e.target as Element).closest('.nav-history')) return;
+    const focus = (): void => {
       const layout = useLayoutStore.getState();
       if (layout.focusedGroupId !== groupId) layout.focusGroup(groupId);
     };

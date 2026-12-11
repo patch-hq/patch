@@ -157,16 +157,7 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
         </div>
       ) : null}
       <header className="chat-head" data-testid="chat-head">
-        {/* The empty left zone carries the flex share that holds the title on centre. */}
         <div className="chat-head-left" />
-        {/* Centre: the "New chat" title, on the same centred zone as a live
-            chat's header. No folder/host crumb yet — the folder isn't chosen
-            until the setup row below. */}
-        <div className="chat-head-title">
-          <div className="chat-head-title-row">
-            <h1 className="chat-title display">New chat</h1>
-          </div>
-        </div>
         {/* Far right: Editor. A new chat has no session yet, so the button
             spawns the chat first, then opens the file browser (see
             createThenRun). Same control as a live chat's header, so the

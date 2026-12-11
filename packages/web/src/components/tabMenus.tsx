@@ -26,9 +26,9 @@ import { CloseIcon } from './icons.js';
 const chatTitle = (chatId: string, name: string | null | undefined): string =>
   chatId === SPECIAL_THREAD_IDS.manager ? 'Manager' : stripMarkdown(deriveChatTitle(name ?? null));
 
-const iconOf = (ref: Ref): JSX.Element | null => {
+const iconOf = (ref: Ref): JSX.Element => {
   const Icon = TAB_KINDS[ref.kind].icon;
-  return Icon ? <Icon size={16} aria-hidden /> : null;
+  return <Icon size={16} aria-hidden />;
 };
 
 /**
