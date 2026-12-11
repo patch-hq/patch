@@ -20,6 +20,7 @@ import { ensurePermission } from './permissionGate';
 import { notificationsOff, persistNotificationsOff } from './notificationsMaster';
 import { showIncomingCall } from './callkeep';
 import { receiveHandoverPush } from './handover';
+import { syncReadySurfaces } from './ready/readySurfaces';
 import {
   awaitsRepresentation,
   initNotificationCategories,
@@ -144,6 +145,7 @@ export async function setNotificationsOff(off: boolean): Promise<void> {
   if (off) {
     await api.pushUnregister();
     persistNotificationsOff(true);
+    void syncReadySurfaces();
     return;
   }
   persistNotificationsOff(false);
@@ -155,6 +157,8 @@ export async function setNotificationsOff(off: boolean): Promise<void> {
   } catch (e) {
     persistNotificationsOff(true);
     throw e;
+  } finally {
+    void syncReadySurfaces();
   }
 }
 

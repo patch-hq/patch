@@ -17,7 +17,11 @@ vi.mock('../src/api/rest', () => ({
   api: { pushRegister: vi.fn(async () => undefined), pushUnregister: vi.fn(async () => undefined) },
 }));
 
+const syncReadySurfaces = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../src/lib/ready/readySurfaces', () => ({ syncReadySurfaces }));
+
 beforeEach(() => {
+  syncReadySurfaces.mockClear();
   vi.resetModules();
 });
 
@@ -420,6 +424,7 @@ describe('master notifications switch', () => {
     await setNotificationsOff(true);
     expect(api.pushUnregister).toHaveBeenCalledTimes(1);
     expect(notificationsOff()).toBe(true);
+    expect(syncReadySurfaces).toHaveBeenCalledTimes(1);
     const handler = Notifications.__getNotificationHandler() as {
       handleNotification: (n: unknown) => Promise<{ shouldShowBanner: boolean }>;
     };
@@ -432,6 +437,7 @@ describe('master notifications switch', () => {
     await setNotificationsOff(false);
     expect(notificationsOff()).toBe(false);
     expect(api.pushRegister).toHaveBeenCalledTimes(2);
+    expect(syncReadySurfaces).toHaveBeenCalledTimes(2);
   });
 
   it('a failed unregister leaves the switch on and reports it', async () => {
@@ -441,5 +447,6 @@ describe('master notifications switch', () => {
     vi.mocked(api.pushUnregister).mockRejectedValueOnce(new Error('server 500'));
     await expect(setNotificationsOff(true)).rejects.toThrow('server 500');
     expect(notificationsOff()).toBe(false);
+    expect(syncReadySurfaces).not.toHaveBeenCalled();
   });
 });

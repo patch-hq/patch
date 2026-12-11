@@ -9,8 +9,6 @@
 //     is active"; ## Mobile equivalent of the menu bar — persistent shade
 //     notification). Without the module, src/lib/voiceAudioService.ts throws
 //     "native module missing" at runtime and background voice silently dies.
-//   - Android launcher long-press shortcuts: "Call Manager", "Manager voice note",
-//     "New chat" (## Mobile equivalent of the menu bar).
 //
 // Permissions are declared in app.config.ts. NO FALLBACK: if AndroidManifest
 // is missing the relevant nodes we throw.
@@ -23,9 +21,7 @@ const path = require('path');
 const {
   withAndroidManifest,
   withDangerousMod,
-  withStringsXml,
   withAppBuildGradle,
-  AndroidConfig,
 } = require('expo/config-plugins');
 
 const registerPackage = require('./registerPackage');
@@ -34,8 +30,7 @@ const PKG = 'dev.patchhq.app';
 const PKG_PATH = PKG.split('.').join('/');
 
 // ---------------------------------------------------------------------------
-// 1. Manifest services (ConnectionService + VoiceAudioService) + shortcuts
-//    meta-data on the launcher activity.
+// 1. Manifest services (ConnectionService + VoiceAudioService).
 // ---------------------------------------------------------------------------
 const withManifestNodes = (config) =>
   withAndroidManifest(config, (cfg) => {
@@ -106,41 +101,11 @@ const withManifestNodes = (config) =>
       });
     }
 
-    // Launcher shortcuts meta-data on the MAIN/LAUNCHER activity.
-    const mainActivity = AndroidConfig.Manifest.getMainActivityOrThrow(cfg.modResults);
-    mainActivity['meta-data'] = mainActivity['meta-data'] || [];
-    if (
-      !mainActivity['meta-data'].some((m) => m.$ && m.$['android:name'] === 'android.app.shortcuts')
-    ) {
-      mainActivity['meta-data'].push({
-        $: { 'android:name': 'android.app.shortcuts', 'android:resource': '@xml/shortcuts' },
-      });
-    }
-
     return cfg;
   });
 
 // ---------------------------------------------------------------------------
-// 2. Shortcut labels (strings.xml).
-// ---------------------------------------------------------------------------
-const withShortcutStrings = (config) =>
-  withStringsXml(config, (cfg) => {
-    const want = {
-      shortcut_call_manager: 'Call Manager',
-      shortcut_manager_voice_note: 'Manager voice note',
-      shortcut_new_chat: 'New chat',
-    };
-    for (const [name, value] of Object.entries(want)) {
-      cfg.modResults = AndroidConfig.Strings.setStringItem(
-        [{ _: value, $: { name, translatable: 'false' } }],
-        cfg.modResults,
-      );
-    }
-    return cfg;
-  });
-
-// ---------------------------------------------------------------------------
-// 3. Write res/xml/shortcuts.xml + the VoiceAudioService Kotlin sources.
+// 2. Write res/xml/network_security_config.xml + the VoiceAudioService Kotlin sources.
 // ---------------------------------------------------------------------------
 // Network security config: Android 9+ blocks cleartext (http://) traffic by
 // default in RELEASE builds (Expo only enables `usesCleartextTraffic` in the
@@ -158,20 +123,6 @@ const NETWORK_SECURITY_XML = `<?xml version="1.0" encoding="utf-8"?>
     <domain includeSubdomains="false">10.0.2.2</domain>
   </domain-config>
 </network-security-config>
-`;
-
-const SHORTCUTS_XML = `<?xml version="1.0" encoding="utf-8"?>
-<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-  <shortcut android:shortcutId="call_manager" android:enabled="true" android:shortcutShortLabel="@string/shortcut_call_manager">
-    <intent android:action="android.intent.action.VIEW" android:data="patch://call?chat=thread_manager" android:targetClass="${PKG}.MainActivity" android:targetPackage="${PKG}" />
-  </shortcut>
-  <shortcut android:shortcutId="manager_voice_note" android:enabled="true" android:shortcutShortLabel="@string/shortcut_manager_voice_note">
-    <intent android:action="android.intent.action.VIEW" android:data="patch://voice-note?chat=thread_manager" android:targetClass="${PKG}.MainActivity" android:targetPackage="${PKG}" />
-  </shortcut>
-  <shortcut android:shortcutId="new_chat" android:enabled="true" android:shortcutShortLabel="@string/shortcut_new_chat">
-    <intent android:action="android.intent.action.VIEW" android:data="patch://new-chat" android:targetClass="${PKG}.MainActivity" android:targetPackage="${PKG}" />
-  </shortcut>
-</shortcuts>
 `;
 
 const VOICE_SERVICE_KT = fs.readFileSync(
@@ -235,7 +186,6 @@ const withNativeFiles = (config) =>
       const root = cfg.modRequest.platformProjectRoot; // android/
       const xmlDir = path.join(root, 'app/src/main/res/xml');
       fs.mkdirSync(xmlDir, { recursive: true });
-      fs.writeFileSync(path.join(xmlDir, 'shortcuts.xml'), SHORTCUTS_XML);
       fs.writeFileSync(path.join(xmlDir, 'network_security_config.xml'), NETWORK_SECURITY_XML);
 
       const javaDir = path.join(root, 'app/src/main/java', PKG_PATH);
@@ -258,7 +208,7 @@ const withNativeFiles = (config) =>
   ]);
 
 // ---------------------------------------------------------------------------
-// 4. Smart Turn runs on onnxruntime-android; its feature port has a JVM test.
+// 3. Smart Turn runs on onnxruntime-android; its feature port has a JVM test.
 // ---------------------------------------------------------------------------
 const DIRECT_CALL_DEPENDENCIES = [
   '    // Smart Turn on the phone for a direct call (spec/07 § Direct calls).',
@@ -297,7 +247,7 @@ const withDirectCallDependencies = (config) =>
 module.exports = (config) =>
   withDirectCallDependencies(
     registerPackage(
-      withNativeFiles(withShortcutStrings(withManifestNodes(config))),
+      withNativeFiles(withManifestNodes(config)),
       'PatchVoiceAudioServicePackage',
     ),
   );

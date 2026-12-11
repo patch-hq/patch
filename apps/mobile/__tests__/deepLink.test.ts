@@ -70,6 +70,24 @@ describe('resolveDeepLink (launcher long-press shortcuts + patch:// links)', () 
     expect(resolveDeepLink('patch://chats')).toBeNull();
   });
 
+  it('routes patch://chats?view=unread to the Chats tab on its Unread view', () => {
+    expect(resolveDeepLink('patch://chats?view=unread')).toEqual({
+      kind: 'navigate',
+      route: '/(tabs)/chats?view=unread',
+    });
+  });
+
+  it('prefers the chat when a link names one and a view', () => {
+    expect(resolveDeepLink('patch://chats/c1?view=unread')).toEqual({
+      kind: 'navigate',
+      route: '/chats/c1',
+    });
+  });
+
+  it('returns null for a view the Chats tab does not know', () => {
+    expect(resolveDeepLink('patch://chats?view=nope')).toBeNull();
+  });
+
   it('ignores a bare credential deep link (handled by bootstrap)', () => {
     expect(resolveDeepLink('patch://?credential=abc.def.ghi')).toBeNull();
   });

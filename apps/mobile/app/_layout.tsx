@@ -12,7 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
 import { Platform, Text, View, useColorScheme } from 'react-native';
-import { startReadyChip } from '../src/lib/readyChip';
+import { startReadySurfaces } from '../src/lib/ready/readySurfaces';
 import { useStatusBarTone } from '../src/lib/statusBarTone';
 import { installRelayTransport } from '../src/lib/relayTransport';
 import { bootstrap } from '../src/lib/bootstrap';
@@ -263,11 +263,11 @@ export default function RootLayout(): React.ReactElement | null {
   const onScreen = pathname === '/screen';
   useShakeToCapture(pathname);
 
-  // The status-bar "N ready" chip (spec/15 § Ready chip). Android only; a
-  // tablet used as a screen is a display, not the user's phone.
+  // The status-bar "N ready" chip and the Unread widget (spec/15 § Ready chip).
+  // Android only; a tablet used as a screen is a display, not the user's phone.
   React.useEffect(() => {
     if (Platform.OS !== 'android' || onScreen) return undefined;
-    return startReadyChip();
+    return startReadySurfaces();
   }, [onScreen]);
 
   // An answered incoming call opens its chat (spec/15 § Manager incoming-call

@@ -26,7 +26,7 @@ type Section = 'manager' | 'pinned' | 'folders' | 'snoozed' | 'hidden' | 'archiv
 /**
  * What a subscriber can wait on: `structure` (which chats are listed where, and in what order), `status` (badge
  * and attention), `titles` (names and hosts), `recent` (the chats the feed follows) and `ready` (what the
- * status-bar chip says).
+ * status-bar chip and the Unread widget say).
  */
 type Channel = 'structure' | 'status' | 'titles' | 'recent' | 'ready';
 const CHANNELS: readonly Channel[] = ['structure', 'status', 'titles', 'recent', 'ready'];
@@ -279,6 +279,8 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
       continue;
     }
     changed.recent = noteUpdated(id, row.lastUpdated, rows) || changed.recent;
+    // The ready surfaces show a ready chat's preview and time, which no facet holds.
+    changed.ready ||= prev?.ready === true;
     const next = facetOf(row, rows, now);
     if (prev !== undefined && sameFacet(prev, next)) continue;
     if (prev !== undefined) remove(id, prev);
@@ -290,7 +292,7 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
         changed[channel] = true;
       }
     }
-    changed.ready ||= next.ready || prev?.ready === true;
+    changed.ready ||= next.ready;
   }
   if (changed.structure) armWake();
   for (const channel of Object.keys(changed) as Channel[]) {
@@ -358,7 +360,7 @@ export const roster = {
   /** The projects (a folder on a host) and their chats, A→Z by path, then host. */
   folders: (): [Project, readonly string[]][] => byPath(folders),
   attention: (): ReadonlySet<string> => attention,
-  /** The chats the status-bar chip counts, in the attention queue's order. */
+  /** The chats the status-bar chip and the Unread widget show, in the attention queue's order. */
   ready: (): readonly string[] => readyIds,
   recent: (): string[] => recent.map((r) => r.id),
   /** The chats the user can swipe between, in the Chats tab's top-to-bottom order. */
