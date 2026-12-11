@@ -73,7 +73,7 @@ const FIXTURES: Fixture[] = [
   },
   {
     key: 'acp-gemini',
-    name: 'Gemini CLI',
+    name: 'Gemini',
     secrets: (n, over) => ({
       acp: Array.from({ length: n }, (_, i) => ({
         id: `a${i}`,

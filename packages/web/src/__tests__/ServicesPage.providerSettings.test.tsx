@@ -113,7 +113,7 @@ describe("Settings → Providers → a provider's own settings", () => {
     const patch = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
     show();
     expect(screen.getByTestId('provider-settings-acp:gemini').textContent).toContain(
-      'Gemini CLI settings',
+      'Gemini settings',
     );
     const age = screen.getByTestId(
       'provider-setting-acp:gemini-general.sessionRetention.maxAge-input',
