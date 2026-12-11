@@ -48,7 +48,7 @@ import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
 import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/audio';
 import { mergeConfig } from '@patch/wire/audio';
 import type { VoiceTimeline, VoiceSessionLike } from './voice-session-like.js';
-import { SpokenReply } from './spokenReply.js';
+import { SpokenReply, unspokenOf } from './spokenReply.js';
 import { ZERO_TOKENS, type EngineCosting } from './voiceCost.js';
 import type { SessionInit, SessionState } from './session.js';
 import { isNoiseTranscript, voiceAgentInstructions, type VoiceAgentLink } from './voiceAgent.js';
@@ -493,6 +493,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       speakAbout: (text) => this.sendJson({ type: 'user_message', text }),
       isIdle: () => this.setupDone && !this.audioOpen && this.state === 'listening',
       playbackLeftMs: () => Math.max(this.reply?.leftMs() ?? 0, this.lastReply?.leftMs() ?? 0),
+      unspoken: () => unspokenOf(this.lastReply, this.reply),
       // The agent and its tools are created for the call before it connects; the conversation
       // socket has no message to change them.
       reloadTools: () => 'ElevenLabs cannot change tools during a call; the next call has them',
@@ -862,6 +863,10 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   }
 
   // --- other VoiceSessionLike surface ------------------------------------------
+
+  unspoken(): string {
+    return this.call.unspoken();
+  }
 
   pushMessage(
     text: string,

@@ -414,6 +414,14 @@ export function switchedMessage(name: string, context: string): string {
   return `The call is now on the chat "${name}".\n${context}`;
 }
 
+/**
+ * spec/07 § A call can move between devices — what the voice agent is told when
+ * the call moves to its device mid-reply: the words the old device had not said.
+ */
+export function continuedMessage(unspoken: string): string {
+  return `The user moved this call to another device while you were speaking. Carry straight on from where you were cut off, in the same voice and with no greeting or mention of the move, saying exactly these remaining words and nothing before them:\n${unspoken}`;
+}
+
 /** How long ago, in words the voice can say. */
 export function ageWords(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));

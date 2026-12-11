@@ -18,6 +18,8 @@ export interface CallLines {
   close(sessionId: string, reason: string): void;
   /** Whether the host still holds the session, so a redial can resume it. */
   has(sessionId: string): boolean;
+  /** The words of the session's reply its device has not yet said. */
+  unspoken(sessionId: string): string;
 }
 
 export interface CallRegistryOptions {
@@ -51,6 +53,8 @@ export type Dialled =
       resume: string | null;
       /** The host restarted since the call was last held: the chat is told it carried on. */
       afterRestart: boolean;
+      /** The words the device the call moved from had still to say: this one carries on with them. */
+      unspoken: string;
     }
   | { refused: string };
 
@@ -64,6 +68,8 @@ export class CallRegistry {
   private readonly records = new Map<string, CallRecord>();
   private readonly deadlines = new Map<string, NodeJS.Timeout>();
   private readonly restored = new Set<string>();
+  /** What a call's old device had still to say when the call moved, until its new device takes it up. */
+  private readonly unspoken = new Map<string, string>();
   private readonly windowMs: number;
   private readonly ringMs: number;
 
@@ -135,6 +141,7 @@ export class CallRegistry {
     if (state === 'ended') {
       this.records.delete(record.callId);
       this.restored.delete(record.callId);
+      this.unspoken.delete(record.callId);
     } else {
       this.records.set(record.callId, next);
       if (state === 'lost') this.armDeadline(next);
@@ -280,7 +287,10 @@ export class CallRegistry {
     if (record.surfaceId === holder.surfaceId && record.state !== 'ringing') return;
     const state = record.state === 'paused' ? 'paused' : 'connecting';
     this.change(record, state, { ...holder, sessionId: null });
-    if (record.sessionId !== null) this.o.lines.close(record.sessionId, 'transferred');
+    if (record.sessionId === null) return;
+    const said = this.o.lines.unspoken(record.sessionId);
+    if (said !== '') this.unspoken.set(record.callId, said);
+    this.o.lines.close(record.sessionId, 'transferred');
   }
 
   /** A surface dials an audio session in for a call. */
@@ -302,7 +312,7 @@ export class CallRegistry {
       record.sessionId !== null && this.o.lines.has(record.sessionId) ? record.sessionId : null;
     const afterRestart = this.restored.delete(record.callId);
     const next = this.change(record, 'connecting', { sessionId: resume ?? d.sessionId });
-    return { record: next, resume, afterRestart };
+    return { record: next, resume, afterRestart, unspoken: this.takeUnspoken(record.callId) };
   }
 
   /** A dial that names no call: an older build starting one, or moving the chat's call to itself. */
@@ -315,7 +325,18 @@ export class CallRegistry {
     const next = this.change(this.records.get(record.callId)!, 'connecting', {
       sessionId: d.sessionId,
     });
-    return { record: next, resume: null, afterRestart: false };
+    return {
+      record: next,
+      resume: null,
+      afterRestart: false,
+      unspoken: this.takeUnspoken(record.callId),
+    };
+  }
+
+  private takeUnspoken(callId: string): string {
+    const words = this.unspoken.get(callId) ?? '';
+    this.unspoken.delete(callId);
+    return words;
   }
 
   /** The session's first state past connecting, or a resumed line coming back. */

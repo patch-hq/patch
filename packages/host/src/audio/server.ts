@@ -76,7 +76,7 @@ import { FollowUpWindow } from './follow-up.js';
 import { CascadeSession, optionalTurnDetector } from './cascade.js';
 import { chatModel } from './cascade-model.js';
 import { claudeSubscriptionModel, type ClaudeSubscriptionModelOptions } from './cascade-claude.js';
-import type { VoiceAgentLink } from './voiceAgent.js';
+import { continuedMessage, type VoiceAgentLink } from './voiceAgent.js';
 import { voiceAgentChoiceRefusal } from './voiceCatalog.js';
 import { isManagerCall } from './chatLookup.js';
 import type { ManagerVoiceTools } from './managerVoice.js';
@@ -1042,6 +1042,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // An app call is a record on the host (`CallRegistry`): it says whether this
         // dial is a new call, a redial of one whose line dropped, or one that is over.
         let callSwitched = false;
+        let unspoken = '';
         const callSurface = deriveVoiceSurface({
           role: start.role,
           surfaceKind: start.surfaceKind,
@@ -1067,6 +1068,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           }
           callId = dialled.record.callId;
           callSwitched = dialled.afterRestart;
+          unspoken = dialled.unspoken;
           dialledSession = dialled.resume ?? start.sessionId;
           // The session is still here, held (or its old connection not yet noticed
           // gone): this connection is put back on it, with the same provider
@@ -1888,6 +1890,15 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         }
         if (isAppCall) opts.onCallStarted?.(sessionInit);
         if (callSwitched) opts.onCallSwitched?.(start.chatId);
+        if (unspoken !== '') {
+          const carried = sessions
+            .get(start.sessionId)!
+            .session.pushMessage(continuedMessage(unspoken));
+          log.info(
+            { sessionId: start.sessionId, chars: unspoken.length, carried },
+            'audio: the call moved mid-reply, the new device carries on with the rest',
+          );
+        }
         // a live device session is announced to every surface. `validateDeviceIdCoupling` above guarantees a
         // `device` session carries a deviceId.
         if (start.surfaceKind === 'device' && start.deviceId !== undefined) {

@@ -78,7 +78,7 @@ import {
 } from './deviceVoice.js';
 import { MIN_VOICEPRINT_SECONDS } from './speakerId.js';
 import type { VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
-import { SpokenReply } from './spokenReply.js';
+import { SpokenReply, unspokenOf } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
 import type { SessionInit, SessionState } from './session.js';
 import type { VideoSession, VoiceSessionLike } from './voice-session-like.js';
@@ -536,6 +536,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
         this.state !== 'speaking' &&
         this.state !== 'transcribing',
       playbackLeftMs: () => Math.max(this.reply?.leftMs() ?? 0, this.lastReply?.leftMs() ?? 0),
+      unspoken: () => unspokenOf(this.lastReply, this.reply),
       // `session.update` replaces the session's tools; the next response uses them.
       reloadTools: () => {
         this.sendJson({
@@ -941,6 +942,10 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
 
   setLine(up: boolean): void {
     this.call.setLine(up);
+  }
+
+  unspoken(): string {
+    return this.call.unspoken();
   }
 
   pushMessage(

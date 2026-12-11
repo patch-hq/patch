@@ -331,6 +331,10 @@ export class DeepgramDictationSession implements VoiceSessionLike {
   engineCosting(): EngineCosting {
     return { backend: 'local', model: DEEPGRAM_MODEL, tokens: null, stt: null };
   }
+  unspoken(): string {
+    return '';
+  }
+
   pushMessage(): boolean {
     return false;
   }

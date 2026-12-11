@@ -203,6 +203,10 @@ export class HostDictationSession implements VoiceSessionLike {
   engineCosting(): EngineCosting {
     return { backend: 'local', model: 'parakeet', tokens: null, stt: null };
   }
+  unspoken(): string {
+    return '';
+  }
+
   pushMessage(): boolean {
     return false;
   }

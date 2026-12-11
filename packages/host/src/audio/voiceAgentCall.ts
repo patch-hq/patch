@@ -66,6 +66,8 @@ export interface VoiceAgentEngine {
   isIdle(): boolean;
   /** How long the surface has still to play of what the voice agent has said. */
   playbackLeftMs(): number;
+  /** The words of its reply the surface has not yet said. */
+  unspoken(): string;
   /**
    * Give the open session the call's tools as they are now (`VoiceAgentCall.tools`).
    * Returns null when the provider took them for the next turn, or why it cannot
@@ -361,6 +363,11 @@ export class VoiceAgentCall {
       ...(opts.afterHangup !== undefined ? { afterHangup: opts.afterHangup } : {}),
     });
     this.flush();
+  }
+
+  /** The words of the voice agent's reply the device has not yet said. */
+  unspoken(): string {
+    return this.engine?.unspoken() ?? '';
   }
 
   /** The device's line went quiet or came back; pushes held meanwhile go out on its return. */

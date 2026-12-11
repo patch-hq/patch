@@ -20,13 +20,14 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function build(opts: { held?: string[] } = {}) {
+function build(opts: { held?: string[]; unspoken?: Record<string, string> } = {}) {
   const emitted: CallRecord[] = [];
   const closed: Array<[string, string]> = [];
   const held = new Set(opts.held ?? []);
   const lines: CallLines = {
     close: (id, why) => void closed.push([id, why]),
     has: (id) => held.has(id),
+    unspoken: (id) => opts.unspoken?.[id] ?? '',
   };
   const store = new CallStore(join(dir, 'calls.json'), logger);
   let n = 0;
@@ -58,6 +59,45 @@ describe('commands', () => {
     expect(emitted).toMatchObject([
       { callId: 'call-1', state: 'connecting', surfaceId: 'web', sessionId: null, rev: 1 },
     ]);
+  });
+
+  test('what the old device had still to say is handed to the dial that takes the call over, once', () => {
+    const { calls } = build({ unspoken: { s1: 'and the rest' } });
+    calls.command(cmd({ op: 'start', chatId: 'c1' }));
+    calls.dial({
+      callId: 'call-1',
+      sessionId: 's1',
+      chatId: 'c1',
+      surfaceId: 'web',
+      surfaceKind: 'web',
+    });
+    calls.command(cmd({ op: 'move', callId: 'call-1', surfaceId: 'phone', surfaceKind: 'mobile' }));
+    const phone = { callId: 'call-1', chatId: 'c1', surfaceId: 'phone', surfaceKind: 'mobile' };
+    expect(calls.dial({ ...phone, sessionId: 's2' })).toMatchObject({ unspoken: 'and the rest' });
+    expect(calls.dial({ ...phone, sessionId: 's3' })).toMatchObject({ unspoken: '' });
+  });
+
+  test('a call that ends before its new device dials keeps nothing of what was left unsaid', () => {
+    const { calls } = build({ unspoken: { s1: 'and the rest' } });
+    calls.command(cmd({ op: 'start', chatId: 'c1' }));
+    calls.dial({
+      callId: 'call-1',
+      sessionId: 's1',
+      chatId: 'c1',
+      surfaceId: 'web',
+      surfaceKind: 'web',
+    });
+    calls.command(cmd({ op: 'move', callId: 'call-1', surfaceId: 'phone', surfaceKind: 'mobile' }));
+    calls.end('call-1', 'ended');
+    calls.command(cmd({ op: 'start', chatId: 'c1', surfaceId: 'phone', surfaceKind: 'mobile' }));
+    const d = calls.dial({
+      callId: 'call-2',
+      sessionId: 's2',
+      chatId: 'c1',
+      surfaceId: 'phone',
+      surfaceKind: 'mobile',
+    });
+    expect(d).toMatchObject({ unspoken: '' });
   });
 
   test('a start on a chat that has a call moves it, and the old session is closed', () => {
