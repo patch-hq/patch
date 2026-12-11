@@ -4,7 +4,7 @@ import { TimersRequestEvent, spokenTime } from '@patch/wire';
 import type { TimerRequest } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import type { Daemon } from '../chatRunner.js';
-import { chatFailure, parse, refuse } from './errors.js';
+import { parse, refuse, viaChat } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface BackgroundDeps {
@@ -58,15 +58,6 @@ const WatchStartBody = ChatBody.extend({
 
 const TimerRequestBody = TimersRequestEvent.omit({ type: true, requestId: true, deviceId: true });
 
-/** A chat owner's refusal of the call: no such chat is a 404, anything else the caller's input. */
-const viaChat = <T>(fn: () => T): T => {
-  try {
-    return fn();
-  } catch (err) {
-    throw chatFailure(err);
-  }
-};
-
 export function registerBackground(
   app: FastifyInstance,
   kit: RouteKit,
@@ -78,9 +69,9 @@ export function registerBackground(
   app.post('/internal/wake', async (req) => {
     const { chatId, message, in: inDelay, at, every, notAfter } = parse(WakeBody, req.body);
     const tool = every !== undefined ? 'patch_loop' : 'patch_wake_me';
-    return logged({ tool, callerChatId: chatId }, () => {
+    return logged({ tool, callerChatId: chatId }, async () => {
       limit(`wake:${chatId}`);
-      const res = viaChat(() =>
+      const res = await viaChat(() =>
         daemon.wakes.schedule(chatId, {
           message,
           ...(inDelay !== undefined ? { in: inDelay } : {}),
@@ -130,9 +121,9 @@ export function registerBackground(
       WatchStartBody,
       req.body,
     );
-    return logged({ tool: 'patch_watch', callerChatId: chatId }, () => {
+    return logged({ tool: 'patch_watch', callerChatId: chatId }, async () => {
       limit(`watch:${chatId}`);
-      const rec = viaChat(() =>
+      const rec = await viaChat(() =>
         daemon.watches.start(chatId, { command, description, timeoutSec, ...optional }),
       );
       return { ok: true, taskId: rec.taskId };

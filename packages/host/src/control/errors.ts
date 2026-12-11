@@ -60,6 +60,15 @@ export function chatFailure(err: unknown): Refusal {
     : refuse(400, 'invalid_input', err);
 }
 
+/** Runs a call on one of this host's chats, answering its failure as `chatFailure` does. */
+export async function viaChat<T>(call: () => T | Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (err) {
+    throw chatFailure(err);
+  }
+}
+
 /** A failed read of, or request to, a chat on another host. */
 export function relayFailure(err: unknown): Refusal {
   const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';

@@ -3095,7 +3095,7 @@ describe('C1 Control IPC: POST /internal/jobs/:id/enable + /disable (patch_job_e
 
 describe('C1 Control IPC: GET /internal/jobs/:id/runs + /webhooks (patch_job_*_history)', () => {
   for (const seg of ['runs', 'webhooks'] as const) {
-    it(`${seg}: 501s when the store doesn't implement it (MemoryJobsStore)`, async () => {
+    it(`${seg}: the in-memory store keeps no history`, async () => {
       const { daemon } = setup();
       const jobs = new MemoryJobsStore();
       const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
@@ -3105,7 +3105,8 @@ describe('C1 Control IPC: GET /internal/jobs/:id/runs + /webhooks (patch_job_*_h
           url: `/internal/jobs/j1/${seg}`,
           headers: AUTH,
         });
-        expect(res.statusCode).toBe(501);
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual({ [seg]: [] });
       } finally {
         await app.close();
       }

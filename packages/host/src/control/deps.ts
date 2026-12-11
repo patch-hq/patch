@@ -1,5 +1,7 @@
 import type { RateLimiter } from '../rate-limit.js';
 import type { AccountDeps } from './account.js';
+import type { ArtifactsDeps } from './artifacts.js';
+import type { BackgroundDeps } from './background.js';
 import type { BrowserDeps } from './browser.js';
 import type { ChatsDeps } from './chats.js';
 import type { CrossChatDeps } from './crossChat.js';
@@ -33,9 +35,11 @@ export interface ControlDeps
     ChatsDeps,
     CrossChatDeps,
     JobsDeps,
+    BackgroundDeps,
     GoalsDeps,
     BrowserDeps,
     DocsDeps,
+    ArtifactsDeps,
     HostSettingsDeps,
     AccountDeps,
     VoiceDeps,

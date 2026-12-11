@@ -1,11 +1,11 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { ReminderEvery } from '@patch/wire';
-import { resolveAccountRef } from '../accountsClient.js';
 import type { Daemon } from '../chatRunner.js';
-import { chatFailure, parse, refuse } from './errors.js';
+import { parse, refuse, viaChat } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import type { RouteKit } from './kit.js';
+import { spawnAccount } from './spawn.js';
 
 export interface GoalsDeps extends Pick<CrossChatDeps, 'heldAccounts'> {
   daemon: Daemon;
@@ -78,15 +78,6 @@ const DelegateSendBody = z
 const DelegateListQuery = z.object({ chatId: z.string().min(1) }).strict();
 
 const DelegateStopBody = z.object({ chatId: z.string().min(1), id: z.string().min(1) }).strict();
-
-/** An owner's refusal of a goal call: no such chat is a 404, anything else the caller's input. */
-const viaChat = async <T>(call: () => Promise<T>): Promise<T> => {
-  try {
-    return await call();
-  } catch (err) {
-    throw chatFailure(err);
-  }
-};
 
 export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDeps): void {
   const { daemon } = deps;
@@ -170,14 +161,7 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
       { tool: 'patch_delegate', callerChatId: chatId },
       async (entry) => {
         limit(`delegate:${chatId}`);
-        let preferredAccountId: string | undefined;
-        if (account !== undefined) {
-          try {
-            preferredAccountId = resolveAccountRef(account, deps.heldAccounts(model));
-          } catch (err) {
-            throw refuse(400, 'account_not_found', err);
-          }
-        }
+        const preferredAccountId = spawnAccount(deps.heldAccounts, { account, model });
         const created = await viaChat(() =>
           daemon.delegates.create({
             parentChatId: chatId,

@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
+import type { Daemon } from '../chatRunner.js';
 import { z } from 'zod';
 import { MeetingAgentNotesEdit } from '@patch/wire';
 import { parse, refuse } from './errors.js';
-import { registerArtifacts, type ArtifactsDeps } from './artifacts.js';
 import type { RouteKit } from './kit.js';
 
-export interface DocsDeps extends ArtifactsDeps {
+export interface DocsDeps {
+  daemon: Daemon;
   /** The chat agent changing its meeting's notes; returns the chip label. */
   meetingAgentEdit: (chatId: string, edit: MeetingAgentNotesEdit) => string;
 }
@@ -95,6 +96,4 @@ export function registerDocs(app: FastifyInstance, kit: RouteKit, deps: DocsDeps
       }
     });
   });
-
-  registerArtifacts(app, kit, deps);
 }

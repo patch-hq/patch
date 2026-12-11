@@ -5,16 +5,15 @@ import {
   JobCreate as JobCreateSchema,
   JobUpdate as JobUpdateSchema,
   JobsLinkOfflineError,
-  type AsyncJobsInterface,
+  type JobsStore,
 } from '../jobs-interface.js';
 import { planWebhookWatch } from '../webhookWatch.js';
-import { registerBackground, type BackgroundDeps } from './background.js';
 import { parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
-export interface JobsDeps extends BackgroundDeps {
+export interface JobsDeps {
   /** Jobs store backing patch_job_*. Production: RemoteJobsStore. Tests: MemoryJobsStore. */
-  jobs: AsyncJobsInterface;
+  jobs: JobsStore;
 }
 
 function parseRunsLimit(raw: string | undefined): number {
@@ -44,7 +43,6 @@ const WebhookWatchCancelBody = z
 
 export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps): void {
   const { toolLog } = kit;
-  registerBackground(app, kit, deps);
 
   // The jobs live on the server; these routes are the agent's way to them.
   const jobFailure = (err: unknown): unknown => {
@@ -149,13 +147,8 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       async (req) => {
         // A malformed limit is a client error whichever store backs the route.
         const runsLimit = parseRunsLimit(req.query?.limit);
-        const store = deps.jobs as unknown as Record<string, unknown>;
-        const read = store[key] as ((id: string, limit?: number) => Promise<unknown[]>) | undefined;
-        if (typeof read !== 'function') {
-          throw refuse(501, `${what} not supported by this jobs store`);
-        }
         return {
-          [what]: await jobCall(undefined, () => read.call(store, req.params.id, runsLimit)),
+          [what]: await jobCall(undefined, () => deps.jobs[key](req.params.id, runsLimit)),
         };
       },
     );

@@ -177,9 +177,9 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/jobs/j1/runs": {
     "body": {
-      "error": "runs not supported by this jobs store",
+      "runs": [],
     },
-    "status": 501,
+    "status": 200,
   },
   "GET /internal/jobs/j1/runs?limit=abc": {
     "body": {
@@ -190,9 +190,9 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/jobs/j1/webhooks": {
     "body": {
-      "error": "webhooks not supported by this jobs store",
+      "webhooks": [],
     },
-    "status": 501,
+    "status": 200,
   },
   "GET /internal/peek/x": {
     "body": {
@@ -3221,8 +3221,8 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 404,
   },
   "49 GET /internal/jobs/nope/runs": {
-    "body": "{"error":"runs not supported by this jobs store"}",
-    "status": 501,
+    "body": "{"runs":[]}",
+    "status": 200,
   },
   "5 POST /internal/doc/convert": {
     "body": "{"error":"not_found","message":"no such file: a.docx"}",
