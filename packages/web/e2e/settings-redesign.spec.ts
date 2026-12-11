@@ -171,6 +171,7 @@ test.describe('Settings — desktop', () => {
       'Agent',
       'Chats',
       'Goals',
+      'Jobs',
       'Memories',
       'Manager',
       'Voice calls',
