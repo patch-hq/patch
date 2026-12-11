@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { api } from '../../../api/rest.js';
+import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { SequenceTab } from '../sequence/SequenceTab.js';
 import { follows, makeJob } from './fixtures.js';
@@ -20,7 +21,7 @@ function open(list = jobs()) {
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter>
-        <SequenceTab head="h" />
+        <SequenceTab head="h" tabId="t1" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -43,6 +44,13 @@ describe('SequenceTab', () => {
     expect(screen.getByTestId('step-b')).toHaveTextContent('3');
     expect(screen.getByTestId('sequence-save')).toBeDisabled();
     expect(screen.getByTestId('step-up-a')).toBeDisabled();
+  });
+
+  it('marks its tab dirty while it holds unsaved changes', async () => {
+    const setDirty = vi.spyOn(useLayoutStore.getState(), 'setDirty');
+    open();
+    fireEvent.change(await screen.findByTestId('step-cond-b'), { target: { value: 'any' } });
+    await waitFor(() => expect(setDirty).toHaveBeenLastCalledWith('t1', true));
   });
 
   it('a condition change writes just that job', async () => {

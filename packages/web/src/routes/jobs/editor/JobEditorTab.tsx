@@ -1,13 +1,13 @@
 // The job editor tab: /jobs/new and /jobs/:id. One form, no wizard; the draft
 // it edits lives in the draft store so the prompt tab can edit the same one.
 
-import { useEffect, useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { formatDateTime } from '../../../lib/formatDateTime.js';
 import { isSubmitChord } from '../../../lib/submitChord.js';
 import { UNSAVED_BADGE_LABEL } from '../../../lib/unsavedChanges.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
-import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { NEW_JOB_ID } from '../model/draft.js';
+import { useTabDirty } from '../useTabDirty.js';
 import { ActionBar } from './ActionBar.js';
 import { IdentityRow } from './IdentityRow.js';
 import { InstructionsSection } from './InstructionsSection.js';
@@ -54,8 +54,7 @@ function Editor({
   const { save, test, remove } = useSaveJob(tabId, draft, dirty);
   const [attempted, setAttempted] = useState(false);
 
-  useEffect(() => useLayoutStore.getState().setDirty(tabId, dirty), [tabId, dirty]);
-  useEffect(() => () => useLayoutStore.getState().setDirty(tabId, false), [tabId]);
+  useTabDirty(tabId, dirty);
 
   // A new job is not nagged about what it has not been given yet; what is being
   // typed into the schedule box is judged at once, as it decides what the box offers.

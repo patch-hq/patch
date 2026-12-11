@@ -110,7 +110,7 @@
 }
 .je-title {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 16px;
   margin-bottom: 26px;
 }

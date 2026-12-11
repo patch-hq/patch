@@ -303,7 +303,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../routes/jobs/sequence/SequenceTab.js').then((m) => m.SequenceTab),
-      (Sequence, { ref }) => <Sequence head={ref.head} />,
+      (Sequence, { ref, tab }) => <Sequence head={ref.head} tabId={tab.id} />,
     ),
   },
   settings: {

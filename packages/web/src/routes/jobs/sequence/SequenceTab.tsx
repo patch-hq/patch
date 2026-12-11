@@ -18,11 +18,12 @@ import {
   setCondition,
   swapWithNext,
 } from './edit.js';
+import { useTabDirty } from '../useTabDirty.js';
 import { StepRow } from './StepRow.js';
 import { useSequenceSave } from './useSequenceSave.js';
 import './sequence.css';
 
-export function SequenceTab({ head }: { head: string }): JSX.Element {
+export function SequenceTab({ head, tabId }: { head: string; tabId: string }): JSX.Element {
   const { data, isLoading } = useJobsQuery();
   const [edit, setEdit] = useState(NO_EDIT);
   const { saving, save } = useSequenceSave(() => setEdit(NO_EDIT));
@@ -37,6 +38,7 @@ export function SequenceTab({ head }: { head: string }): JSX.Element {
   const indent = useMemo(() => indents(steps), [steps]);
   const plan = planSave(jobs, steps, edit);
   const dirty = plan.patches.length + plan.deletes.length > 0;
+  useTabDirty(tabId, dirty);
 
   if (!headJob) {
     return <p className="seq-page">{isLoading ? 'Loading…' : 'Job not found'}</p>;
