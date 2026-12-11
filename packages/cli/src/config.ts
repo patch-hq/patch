@@ -62,11 +62,6 @@ export function defaultHostSocketPath(platform: NodeJS.Platform = process.platfo
   return `\\\\.\\pipe\\patch-host-${id}`;
 }
 
-/** The socket a host built before the rename listens on. */
-export function legacyHostSocketPath(): string {
-  return join(configHomeDir(), 'daemon.sock');
-}
-
 /**
  * Where the running host keeps this run's local key — beside the socket,
  * under the host user's own `~/.patch` (spec/02 § Control IPC). The fixed
@@ -129,20 +124,13 @@ export function loadConfig(): ResolvedConfig {
   if (envSocket && envSocket.length > 0) {
     hostSocket = envSocket;
   } else {
-    // A host older than the rename still listens on daemon.sock.
-    const candidates =
-      process.platform === 'win32'
-        ? [defaultHostSocketPath()]
-        : [defaultHostSocketPath(), legacyHostSocketPath()];
-    for (const defaultPath of candidates) {
-      // A Windows named pipe stats as something other than a socket.
-      if (
-        existsSync(defaultPath) &&
-        (process.platform === 'win32' || statSync(defaultPath).isSocket())
-      ) {
-        hostSocket = defaultPath;
-        break;
-      }
+    const defaultPath = defaultHostSocketPath();
+    // A Windows named pipe stats as something other than a socket.
+    if (
+      existsSync(defaultPath) &&
+      (process.platform === 'win32' || statSync(defaultPath).isSocket())
+    ) {
+      hostSocket = defaultPath;
     }
   }
 

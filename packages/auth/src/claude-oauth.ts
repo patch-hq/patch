@@ -346,12 +346,7 @@ export interface ClaudeStoredAccount {
   bedrock?: ClaudeBedrock;
 }
 
-/**
- * The id migrated legacy single-credential stores use for their one account,
- * and the id a brand-new store's first account gets. Stable so a host that
- * has never seen multi-account support still resolves the same account after
- * an upgrade.
- */
+/** The id a brand-new store's first account gets. */
 export const DEFAULT_ACCOUNT_ID = 'default';
 
 export interface PatchStoreContents {
@@ -362,7 +357,7 @@ export interface PatchStoreContents {
   seededFrom?: string;
 }
 
-/** Parse+validate one stored credential object. Shared by the legacy and multi-account shapes. */
+/** Parse+validate one stored credential object. */
 function parseStoredCredential(value: unknown, path: string): PatchStoredCredential {
   if (typeof value !== 'object' || value === null) {
     throw new ClaudeOAuthMalformedError(path, 'credential not an object');
@@ -405,11 +400,6 @@ export function findAccountByOrganization(
  * different from a store holding zero connected accounts (disconnected). The
  * caller MUST keep those apart: absent means "seed me", empty means "the user
  * said no".
- *
- * Transparently migrates an on-disk store still in the pre-multi-account
- * shape (`{ credential, seededFrom }`) into a one-account list — no manual
- * migration step, and a host upgrading in place never loses its existing
- * connection. The migrated account gets the stable id `DEFAULT_ACCOUNT_ID`.
  */
 export function readPatchStore(opts: LoadClaudeOAuthOptions = {}): PatchStoreContents | null {
   const path = resolvePatchStorePath(opts);
@@ -436,64 +426,54 @@ export function readPatchStore(opts: LoadClaudeOAuthOptions = {}): PatchStoreCon
   }
   const obj = parsed as Record<string, unknown>;
 
-  // New (multi-account) shape.
-  if ('accounts' in obj) {
-    const rawAccounts = obj['accounts'];
-    if (!Array.isArray(rawAccounts)) {
-      throw new ClaudeOAuthMalformedError(path, 'accounts is not an array');
-    }
-    const accounts: ClaudeStoredAccount[] = rawAccounts.map((entry, i) => {
-      if (typeof entry !== 'object' || entry === null) {
-        throw new ClaudeOAuthMalformedError(path, `accounts[${i}] is not an object`);
-      }
-      const e = entry as Record<string, unknown>;
-      if (typeof e['id'] !== 'string' || e['id'].length === 0) {
-        throw new ClaudeOAuthMalformedError(path, `accounts[${i}].id missing`);
-      }
-      if (typeof e['label'] !== 'string' || e['label'].length === 0) {
-        throw new ClaudeOAuthMalformedError(path, `accounts[${i}].label missing`);
-      }
-      let bedrock: ClaudeBedrock | undefined;
-      if (e['bedrock'] !== undefined) {
-        const parsedBedrock = ClaudeBedrock.safeParse(e['bedrock']);
-        if (!parsedBedrock.success) {
-          throw new ClaudeOAuthMalformedError(
-            path,
-            `accounts[${i}].bedrock invalid: ${parsedBedrock.error.message}`,
-          );
-        }
-        bedrock = parsedBedrock.data;
-      }
-      if (e['auto'] !== undefined && typeof e['auto'] !== 'boolean') {
-        throw new ClaudeOAuthMalformedError(path, `accounts[${i}].auto is not a boolean`);
-      }
-      return {
-        id: e['id'],
-        label: e['label'],
-        credential:
-          e['credential'] === null || e['credential'] === undefined
-            ? null
-            : parseStoredCredential(e['credential'], path),
-        ...(typeof e['auto'] === 'boolean' ? { auto: e['auto'] } : {}),
-        ...(bedrock !== undefined ? { bedrock } : {}),
-      };
-    });
-    const activeAccountId =
-      typeof obj['activeAccountId'] === 'string' ? obj['activeAccountId'] : null;
-    return {
-      accounts,
-      activeAccountId,
-      ...(typeof obj['seededFrom'] === 'string' ? { seededFrom: obj['seededFrom'] } : {}),
-    };
+  if (!('accounts' in obj)) {
+    throw new ClaudeOAuthMalformedError(path, 'accounts missing');
   }
-
-  // Legacy (single-credential) shape — migrate on read.
-  const cred = obj['credential'];
-  if (cred === null || cred === undefined) return { accounts: [], activeAccountId: null };
-  const credential = parseStoredCredential(cred, path);
+  const rawAccounts = obj['accounts'];
+  if (!Array.isArray(rawAccounts)) {
+    throw new ClaudeOAuthMalformedError(path, 'accounts is not an array');
+  }
+  const accounts: ClaudeStoredAccount[] = rawAccounts.map((entry, i) => {
+    if (typeof entry !== 'object' || entry === null) {
+      throw new ClaudeOAuthMalformedError(path, `accounts[${i}] is not an object`);
+    }
+    const e = entry as Record<string, unknown>;
+    if (typeof e['id'] !== 'string' || e['id'].length === 0) {
+      throw new ClaudeOAuthMalformedError(path, `accounts[${i}].id missing`);
+    }
+    if (typeof e['label'] !== 'string' || e['label'].length === 0) {
+      throw new ClaudeOAuthMalformedError(path, `accounts[${i}].label missing`);
+    }
+    let bedrock: ClaudeBedrock | undefined;
+    if (e['bedrock'] !== undefined) {
+      const parsedBedrock = ClaudeBedrock.safeParse(e['bedrock']);
+      if (!parsedBedrock.success) {
+        throw new ClaudeOAuthMalformedError(
+          path,
+          `accounts[${i}].bedrock invalid: ${parsedBedrock.error.message}`,
+        );
+      }
+      bedrock = parsedBedrock.data;
+    }
+    if (e['auto'] !== undefined && typeof e['auto'] !== 'boolean') {
+      throw new ClaudeOAuthMalformedError(path, `accounts[${i}].auto is not a boolean`);
+    }
+    return {
+      id: e['id'],
+      label: e['label'],
+      credential:
+        e['credential'] === null || e['credential'] === undefined
+          ? null
+          : parseStoredCredential(e['credential'], path),
+      ...(typeof e['auto'] === 'boolean' ? { auto: e['auto'] } : {}),
+      ...(bedrock !== undefined ? { bedrock } : {}),
+    };
+  });
+  const activeAccountId =
+    typeof obj['activeAccountId'] === 'string' ? obj['activeAccountId'] : null;
   return {
-    accounts: [{ id: DEFAULT_ACCOUNT_ID, label: deriveAccountLabel(credential, 0), credential }],
-    activeAccountId: DEFAULT_ACCOUNT_ID,
+    accounts,
+    activeAccountId,
     ...(typeof obj['seededFrom'] === 'string' ? { seededFrom: obj['seededFrom'] } : {}),
   };
 }
