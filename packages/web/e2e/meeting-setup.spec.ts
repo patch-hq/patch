@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
+import { fakeSilero } from './support/fakeSilero.js';
 
 // Meeting permissions (lib/meetingSetup.ts, components/MeetingSetup.tsx) against a
 // stand-in desktop bridge: `window.patch` reports and grants the three macOS
@@ -18,6 +19,8 @@ type Perms = Record<
 >;
 
 async function fakeShell(page: Page, perms: Perms) {
+  // Meeting capture needs Silero VAD to load; the harness does not serve the model.
+  await fakeSilero(page);
   await page.addInitScript(
     ({ perms }) => {
       const state = { ...perms };
