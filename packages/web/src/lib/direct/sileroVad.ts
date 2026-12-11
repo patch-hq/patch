@@ -31,11 +31,17 @@ export async function fetchSileroModel(fetchImpl: typeof fetch = fetch): Promise
   return bytes;
 }
 
+/** Silero VAD running in one worker; each `open()` is its own stream on it. */
+export interface SileroWorker {
+  open(): DirectVad;
+}
+
 /** Silero VAD running `model` in its worker. */
-export function startSileroVad(model: ArrayBuffer): Promise<DirectVad> {
+export function startSileroVad(model: ArrayBuffer): Promise<SileroWorker> {
   const worker = new Worker(new URL('./sileroVadWorker.ts', import.meta.url), { type: 'module' });
   const waiting = new Map<number, { ok(p: number): void; bad(e: Error): void }>();
   let nextId = 0;
+  let nextStream = 0;
   return new Promise((resolve, reject) => {
     let ready = false;
     worker.onmessage = (
@@ -45,16 +51,24 @@ export function startSileroVad(model: ArrayBuffer): Promise<DirectVad> {
       if (m.t === 'ready') {
         ready = true;
         resolve({
-          label: SILERO_VAD_LABEL,
-          probability(window) {
-            return new Promise((ok, bad) => {
-              const id = nextId++;
-              waiting.set(id, { ok, bad });
-              worker.postMessage({ t: 'run', id, window });
-            });
-          },
-          reset() {
-            worker.postMessage({ t: 'reset' });
+          open() {
+            const s = nextStream++;
+            return {
+              label: SILERO_VAD_LABEL,
+              probability(window) {
+                return new Promise((ok, bad) => {
+                  const id = nextId++;
+                  waiting.set(id, { ok, bad });
+                  worker.postMessage({ t: 'run', id, s, window });
+                });
+              },
+              reset() {
+                worker.postMessage({ t: 'reset', s });
+              },
+              close() {
+                worker.postMessage({ t: 'close', s });
+              },
+            };
           },
         });
         return;
@@ -82,15 +96,19 @@ export function startSileroVad(model: ArrayBuffer): Promise<DirectVad> {
   });
 }
 
-let loading: Promise<DirectVad> | null = null;
+let loading: Promise<SileroWorker> | null = null;
 
-/** The page's one Silero VAD; a failed load is retried on the next call. */
-export function loadSileroVad(): Promise<DirectVad> {
+/**
+ * A Silero VAD stream of its own on the page's one worker (loaded once; a failed
+ * load is retried on the next call). Streams do not share state, so a call,
+ * dictation and a meeting can listen at the same time.
+ */
+export async function loadSileroVad(): Promise<DirectVad> {
   loading ??= fetchSileroModel()
     .then(startSileroVad)
     .catch((err: Error) => {
       loading = null;
       throw err;
     });
-  return loading;
+  return (await loading).open();
 }

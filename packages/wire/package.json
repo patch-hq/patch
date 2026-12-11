@@ -62,6 +62,11 @@
       "import": "./dist/dictation-segmenter.js",
       "default": "./dist/dictation-segmenter.js"
     },
+    "./clip-speech": {
+      "types": "./dist/clip-speech.d.ts",
+      "import": "./dist/clip-speech.js",
+      "default": "./dist/clip-speech.js"
+    },
     "./app-csp": {
       "types": "./dist/app-csp.d.ts",
       "import": "./dist/app-csp.js",
