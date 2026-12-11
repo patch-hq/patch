@@ -2,8 +2,6 @@ import { useEffect, useRef } from 'react';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useUiStore } from '../stores/uiStore.js';
-import { errorCopy } from '@patch/wire';
 
 const FRESH_REPLY_MS = 60_000;
 
@@ -15,7 +13,6 @@ const FRESH_REPLY_MS = 60_000;
  */
 export function useReadAloudOfFresh(chatId: string, timeline: readonly ChatEventEntry[]): void {
   const readAll = useReadAloud((s) => s.readAll);
-  const pushError = useUiStore((s) => s.pushError);
   const callLive = useVoiceStore(
     (s) =>
       s.call?.chatId === chatId || Object.values(s.remoteCalls).some((c) => c.chatId === chatId),
@@ -42,10 +39,8 @@ export function useReadAloudOfFresh(chatId: string, timeline: readonly ChatEvent
     try {
       useReadAloud.getState().speak(`${chatId}:${fresh.seq}`, fresh.content ?? '');
     } catch (err) {
-      console.error('Read aloud failed', err);
-      pushError(errorCopy.failed('read aloud'), {
-        detail: err instanceof Error ? err.message : String(err),
-      });
+      // A background read never shows an error (spec/14 § Read everything aloud).
+      console.error('Read aloud skipped', err);
     }
-  }, [timeline, readAll, callLive, chatId, pushError]);
+  }, [timeline, readAll, callLive, chatId]);
 }

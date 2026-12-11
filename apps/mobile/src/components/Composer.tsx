@@ -89,7 +89,6 @@ import {
   TextInput,
   View,
   useWindowDimensions,
-  PanResponder,
   type ScrollViewInstance,
   type TextInputInstance,
   type ViewInstance,
@@ -204,7 +203,6 @@ import { runSlashCommand, SLASH_COMMANDS } from '../lib/slashCommands';
 
 const BUILTIN_COMMAND_NAMES: string[] = SLASH_COMMANDS.map((c) => c.name);
 import type { HookCheckResponse, HookRunResult } from '@patch/wire/hooks';
-import { StatusDot } from './CallParts';
 import { ensurePermission } from '../lib/permissionGate';
 import { enablePushNotifications } from '../lib/push';
 import {
@@ -965,9 +963,6 @@ export function Composer({
   // (No measured height any more: the mirror is laid out in normal flow while
   // dictating and the input fills it, so the box is sized in the same layout
   // pass as the text — no onLayout → setState → second render per line.)
-  // A height the user dragged the grip to, null for the default quarter cap.
-  const [dictCap, setDictCap] = React.useState<number | null>(null);
-  const dictCapStartRef = React.useRef(0);
   // Mic recording, or dictation mode with words being spoken: the input is painted over by the mirror.
   const livePreviewOn = micState !== 'idle' || livePartial !== '';
   // The interim words are drawn where the final ones will land: at the caret.
@@ -988,35 +983,7 @@ export function Composer({
   React.useEffect(() => {
     if (!livePreviewOn) mirrorStickRef.current = true;
   }, [livePreviewOn]);
-  const inputMaxHeight = livePreviewOn
-    ? (dictCap ?? dictationMaxHeight(windowHeight))
-    : COMPOSER_MAX_HEIGHT;
-  React.useEffect(() => {
-    if (!livePreviewOn) setDictCap(null);
-  }, [livePreviewOn]);
-  const gripResponder = React.useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onPanResponderGrant: () => {
-          dictCapStartRef.current = dictCapNowRef.current;
-        },
-        onPanResponderMove: (_e, g) => {
-          const h = dictCapStartRef.current - g.dy;
-          setDictCap(
-            Math.max(
-              COMPOSER_MIN_HEIGHT,
-              Math.min(Math.round(windowHeightRef.current * 0.6), Math.round(h)),
-            ),
-          );
-        },
-      }),
-    [],
-  );
-  const dictCapNowRef = React.useRef(inputMaxHeight);
-  dictCapNowRef.current = inputMaxHeight;
-  const windowHeightRef = React.useRef(windowHeight);
-  windowHeightRef.current = windowHeight;
+  const inputMaxHeight = livePreviewOn ? dictationMaxHeight(windowHeight) : COMPOSER_MAX_HEIGHT;
   // spec/15 § Skill autocomplete — chips: the mirror only needs to exist
   // while there's a chip to draw, and only when dictation isn't already using
   // the transparent-input trick for its own mirror — the two never overlap.
@@ -1241,13 +1208,10 @@ export function Composer({
         });
       },
       (message: string): void => {
-        // Preview or tidy-up only: the recording carries on and the words still land.
-        if (discardedRef.current) return;
-        const title =
-          engine === 'whisper'
-            ? errorCopy.title('liveTranscriptOff')
-            : errorCopy.failed('dictation');
-        useUiStore.getState().pushError(title, { detail: message });
+        // Preview or tidy-up only: optional, so logged and never shown — the
+        // recording carries on and the words still land (spec/07 § Dictation
+        // into the composer).
+        console.error(`[patch-voice] no live words: ${message}`);
       },
       { engine, tidy },
     );
@@ -2292,65 +2256,19 @@ export function Composer({
         </View>
       ) : null}
 
-      {micState === 'recording' || dictModeOn ? <DictationWave color={colors.red} /> : null}
-
-      {/* Listening strip (spec/15 § Composer): with the keyboard away, this is
-          what says the mic is live — a pulsing dot, the state named, and how
-          long it has been listening. */}
-      {dictModeOn || (micState !== 'idle' && !edit) ? (
-        <View
-          testID="dictation-mode-status"
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: space.sm,
-            paddingHorizontal: space.xs,
-          }}
-        >
-          <StatusDot
-            color={dictPending > 0 ? colors.ink3 : colors.red}
-            pulsing={dictPending === 0}
-          />
-          <Text style={{ ...typography.label, flex: 1, color: colors.ink }}>
-            {dictPending > 0 ? 'Sending…' : 'Dictating'}
-          </Text>
-          <Pressable
-            testID="dictation-cancel"
-            onPress={dictModeOn ? stopDictationMode : cancelDictation}
-            hitSlop={MIC_HIT_SLOP}
-            style={({ pressed }) => ({
-              width: FIELD_MIC_SIZE,
-              height: FIELD_MIC_SIZE,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: FIELD_MIC_SIZE / 2,
-              backgroundColor: pressed ? colors.divider : 'transparent',
-            })}
-            accessibilityRole="button"
-            accessibilityLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
-          >
-            <X size={FIELD_MIC_ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink2} />
-          </Pressable>
-        </View>
-      ) : null}
-
-      {/* Two stacked rows (spec/15 § Composer): the text input owns the FULL
-          width on its own row, and the action buttons sit on a second row
-          beneath it. The input is the thing that runs out of room first — a
-          five-button trio beside it left barely half the width for the text.
-          `position: 'relative'` is explicit because the live-dictation mirror
-          below is absolutely positioned against this box. */}
-      {livePreviewOn && !edit ? (
-        <View
-          testID="dictation-grip"
-          accessibilityLabel="Resize dictation box"
-          {...gripResponder.panHandlers}
-          style={{ height: 20, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <View
-            style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: colors.lineSoft }}
-          />
-        </View>
+      {/* The dictation line (spec/15 § Composer): one line above the input —
+          the elapsed time and the level wave while listening, a spinner while
+          the words are read — with the ✕ that discards it at its right end. */}
+      {dictModeOn || micState !== 'idle' ? (
+        <DictationLine
+          busy={micState === 'transcribing' || (dictModeOn && dictPending > 0)}
+          listening={micState === 'recording' || dictModeOn}
+          busyLabel={dictModeOn ? 'Sending' : 'Transcribing'}
+          onClear={
+            edit && !dictModeOn ? undefined : dictModeOn ? stopDictationMode : cancelDictation
+          }
+          clearLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
+        />
       ) : null}
       <View testID="composer-input-row" style={{ position: 'relative' }}>
         <TextInput
@@ -2571,7 +2489,7 @@ export function Composer({
               void warmDictation().catch(() => undefined);
             }}
             onPress={() => {
-              if (disabled) return;
+              if (disabled || micState === 'transcribing') return;
               if (dictModeOn) stopDictationMode();
               else if (micState !== 'idle') void commitDictation();
               else void beginDictation();
@@ -2581,23 +2499,25 @@ export function Composer({
               if (dictModeOn) stopDictationMode();
               else if (micState === 'idle') setMicMenuOpen(true);
             }}
-            disabled={disabled || micState === 'transcribing'}
+            // Never `disabled`: a disabled Pressable lets the tap fall through
+            // to the text field, which brings the keyboard up — the thing a
+            // dictation must never do (spec/15 § Composer). It owns the whole
+            // corner the field keeps clear for it, for the same reason.
             delayLongPress={350}
             hitSlop={FIELD_CONTROL_HIT_SLOP}
             pressRetentionOffset={MIC_PRESS_RETENTION}
             testID="composer-mic"
-            style={({ pressed }) => ({
+            style={{
               position: 'absolute',
-              right: FIELD_MIC_INSET,
-              bottom: FIELD_MIC_INSET,
-              width: FIELD_MIC_SIZE,
-              height: FIELD_MIC_SIZE,
+              right: 0,
+              bottom: 0,
+              width: FIELD_PAD_RIGHT,
+              height: COMPOSER_MIN_HEIGHT,
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: FIELD_MIC_SIZE / 2,
-              backgroundColor: pressed ? colors.divider : 'transparent',
-            })}
+            }}
             accessibilityRole="button"
+            accessibilityState={{ disabled: disabled || micState === 'transcribing' }}
             accessibilityLabel={
               disabled
                 ? `Dictate unavailable — ${disabledReason ?? 'disconnected'}`
@@ -2606,21 +2526,31 @@ export function Composer({
                   : 'Dictate into message'
             }
           >
-            <ListeningRing active={micState === 'recording' || dictModeOn} color={colors.red} />
-            {micState === 'transcribing' ? (
-              <ActivityIndicator testID="dictation-waiting" size="small" color={colors.ink3} />
-            ) : null}
-            <Mic
-              size={FIELD_MIC_ICON_SIZE}
-              strokeWidth={ICON_STROKE}
-              color={
-                disabled
-                  ? colors.inkFaint
-                  : micState === 'recording' || dictModeOn
-                    ? colors.red
-                    : colors.ink3
-              }
-            />
+            {({ pressed }) => (
+              <View
+                style={{
+                  width: FIELD_MIC_SIZE,
+                  height: FIELD_MIC_SIZE,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: FIELD_MIC_SIZE / 2,
+                  backgroundColor: pressed ? colors.divider : 'transparent',
+                }}
+              >
+                <ListeningRing active={micState === 'recording' || dictModeOn} color={colors.red} />
+                <Mic
+                  size={FIELD_MIC_ICON_SIZE}
+                  strokeWidth={ICON_STROKE}
+                  color={
+                    disabled || micState === 'transcribing'
+                      ? colors.inkFaint
+                      : micState === 'recording' || dictModeOn
+                        ? colors.red
+                        : colors.ink3
+                  }
+                />
+              </View>
+            )}
           </Pressable>
         ) : null}
         {/* + (spec/15 § Composer): what goes INTO the message — camera, photo,
@@ -2950,31 +2880,76 @@ export function Composer({
  * While dictating: a red dot, how long it has run, and the mic as a rolling
  * waveform, newest on the right — so the composer feels live as you speak.
  */
-function DictationWave({ color }: { color: string }): React.ReactElement {
+function DictationLine({
+  busy,
+  listening,
+  busyLabel,
+  onClear,
+  clearLabel,
+}: {
+  busy: boolean;
+  listening: boolean;
+  busyLabel: string;
+  onClear: (() => void) | undefined;
+  clearLabel: string;
+}): React.ReactElement {
   const colors = useTheme();
   const [startedAt] = React.useState(() => Date.now());
-  const now = useNow(true);
+  const now = useNow(!busy);
   return (
     <View
-      testID="dictation-level"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
+      testID="dictation-line"
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: space.sm,
-        marginHorizontal: space.xs + 2,
-        height: 26,
+        marginLeft: space.xs + 2,
+        height: FIELD_MIC_SIZE,
       }}
     >
-      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
-      <Text
-        testID="dictation-elapsed"
-        style={{ color: colors.ink3, fontSize: textMin, fontVariant: ['tabular-nums'] }}
-      >
-        {formatElapsed(now - startedAt)}
-      </Text>
-      <Waveform active color={color} />
+      {busy ? (
+        <View
+          testID="dictation-waiting"
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+        >
+          <ActivityIndicator size="small" color={colors.ink3} />
+          <Text style={{ color: colors.ink3, fontSize: textMin }}>{busyLabel}</Text>
+        </View>
+      ) : (
+        <View
+          testID="dictation-level"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+        >
+          <Text
+            testID="dictation-elapsed"
+            style={{ color: colors.ink3, fontSize: textMin, fontVariant: ['tabular-nums'] }}
+          >
+            {formatElapsed(now - startedAt)}
+          </Text>
+          <Waveform active={listening} color={colors.red} />
+        </View>
+      )}
+      {onClear ? (
+        <Pressable
+          testID="dictation-cancel"
+          onPress={onClear}
+          hitSlop={MIC_HIT_SLOP}
+          style={({ pressed }) => ({
+            width: FIELD_MIC_SIZE,
+            height: FIELD_MIC_SIZE,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: FIELD_MIC_SIZE / 2,
+            backgroundColor: pressed ? colors.divider : 'transparent',
+          })}
+          accessibilityRole="button"
+          accessibilityLabel={clearLabel}
+        >
+          <X size={FIELD_MIC_ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink2} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

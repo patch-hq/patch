@@ -5,7 +5,7 @@
 import React from 'react';
 import type { ChatEventEntry } from '../stores/chatStore';
 import { useVoiceStore } from '../stores/voiceStore';
-import { speakOrToast, useReadAloud } from './readAloud';
+import { useReadAloud } from './readAloud';
 
 const FRESH_MS = 60_000;
 
@@ -55,7 +55,14 @@ export function useReadEverything(chatId: string, timeline: readonly ChatEventEn
       baseline.current = Math.max(prev ?? -1, latestAssistantSeq(timeline));
     }
     if (readAll && !callLive && fresh !== undefined) {
-      speakOrToast(`${chatId}:${fresh.seq}`, fresh.content ?? '');
+      // A background read never shows an error (spec/14 § Read everything aloud).
+      try {
+        useReadAloud
+          .getState()
+          .speak(`${chatId}:${fresh.seq}`, fresh.content ?? '', { quiet: true });
+      } catch (e) {
+        console.error(`[read-aloud] background read skipped: ${(e as Error).message}`);
+      }
     }
   }, [timeline, readAll, callLive, chatId]);
 }

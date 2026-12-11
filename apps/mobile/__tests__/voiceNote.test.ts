@@ -362,12 +362,12 @@ describe('voice note — live words', () => {
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('a preview failure is surfaced but the note still records and sends', async () => {
+  it('a preview failure is not shown, and the note still records and sends', async () => {
     startVoiceNote('c1', 'tap');
     await vi.waitFor(() => expect(micStart).toHaveBeenCalled());
     previewHolder.onError?.('socket closed');
     expect(useUiStore.getState().errors.some((e) => /socket closed/.test(JSON.stringify(e)))).toBe(
-      true,
+      false,
     );
     await endVoiceNote(true);
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
