@@ -1,0 +1,67 @@
+import { z } from 'zod';
+import * as contract from '../control/contract/index.js';
+import { definedOnly, type ToolCtx } from './ctx.js';
+
+export function registerWatches(ctx: ToolCtx): void {
+  const { server, run, caller } = ctx;
+
+  server.registerTool(
+    'patch_watch_webhook',
+    {
+      description:
+        'Wake THIS chat when a webhook fires: each matching delivery arrives here as a new turn carrying the payload. You do NOT wait — call this and END your turn. Without `jobId` it creates a new hook for this watch (the result gives `hookPath` and a bearer `secret`; the full URL is the server URL plus the path, see `patch hooks list`). With `jobId` it taps an existing webhook job: that job keeps doing what it does and this chat is ALSO sent each delivery it accepts. `filter` is JSONata over `{ payload, now }`. `until` (ISO 8601) or `for` ("2h", "90m") ends the watch; it also ends when this chat is archived. List with `patch_watch_webhook_list`, end early with `patch_watch_webhook_cancel`. Not for processes or files (that is `patch_watch`) and not for time (that is `patch_wake_me`).',
+      inputSchema: {
+        jobId: z.string().optional(),
+        filter: z.string().optional(),
+        message: z.string().optional(),
+        until: z.string().optional(),
+        for: z.union([z.string(), z.number()]).optional(),
+      },
+    },
+    async (args) =>
+      run(contract.webhookWatch, { body: definedOnly({ chatId: caller.chatId, ...args }) }),
+  );
+
+  server.registerTool(
+    'patch_watch_webhook_list',
+    {
+      description:
+        "List this chat's webhook watches: id, the hook it listens on, filter and expiry.",
+      inputSchema: {},
+    },
+    async () => run(contract.webhookWatchList, { query: { chatId: caller.chatId } }),
+  );
+
+  server.registerTool(
+    'patch_watch_webhook_cancel',
+    {
+      description:
+        "End one of this chat's webhook watches by id (from `patch_watch_webhook` or `patch_watch_webhook_list`). A hook created for the watch stops existing with it.",
+      inputSchema: { id: z.string().min(1) },
+    },
+    async ({ id }) =>
+      run(contract.webhookWatchCancel, {
+        body: { chatId: caller.chatId, id },
+      }),
+  );
+
+  server.registerTool(
+    'patch_wake_status',
+    {
+      description:
+        "Read this chat's pending self-wake or loop (next fire time, cadence, cutoff) without changing it. `pending` is null if none. Use this to confirm a loop is armed instead of re-calling patch_loop.",
+      inputSchema: {},
+    },
+    async () => run(contract.wakeStatus, { body: { chatId: caller.chatId } }),
+  );
+
+  server.registerTool(
+    'patch_cancel_wake',
+    {
+      description:
+        "Cancel this chat's pending self-wake — a one-shot `patch_wake_me` OR a `patch_loop` (stop the loop). No-op if none is pending. Use when the reminder condition is satisfied and you should stop nagging.",
+      inputSchema: {},
+    },
+    async () => run(contract.wakeCancel, { body: { chatId: caller.chatId } }),
+  );
+}
