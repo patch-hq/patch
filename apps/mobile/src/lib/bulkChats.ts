@@ -14,6 +14,7 @@ import {
   type ChatQuery,
 } from '@patch/wire';
 import { api, ApiError } from '../api/rest';
+import type { Project } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
 
 function confirm(title: string, confirmLabel: string): Promise<boolean> {
@@ -74,8 +75,11 @@ export async function bulkChats(
 }
 
 /** Archive every chat a project's card holds, pinned ones included. */
-export async function archiveAllInProject(folder: string): Promise<boolean> {
-  const query: ChatQuery = { section: 'active', filters: { folders: [folder] } };
+export async function archiveAllInProject({ folder, hostId }: Project): Promise<boolean> {
+  const query: ChatQuery = {
+    section: 'active',
+    filters: { folders: [folder], hostIds: [hostId] },
+  };
   const { total } = await api.queryChats({ query, limit: 0 });
   if (total === 0) return false;
   return bulkChats(

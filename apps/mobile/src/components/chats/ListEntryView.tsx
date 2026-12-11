@@ -34,7 +34,7 @@ export function ListEntryView({
     case 'drafts':
       return <DraftsSection />;
     case 'header':
-      return <ProjectHeader label={entry.label} folder={entry.folder} />;
+      return <ProjectHeader label={entry.label} project={entry.project} />;
     case 'row':
       return <ChatRowItem chatId={entry.chatId} position={entry.pos} />;
     case 'snoozed-line':

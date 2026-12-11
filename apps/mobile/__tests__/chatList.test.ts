@@ -3,7 +3,7 @@
 // pins how that becomes the flat list the screen draws.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SNOOZE_UNTIL_COMPLETE, SPECIAL_THREAD_IDS } from '@patch/wire';
+import { folderGroupKey, SNOOZE_UNTIL_COMPLETE, SPECIAL_THREAD_IDS } from '@patch/wire';
 import {
   buildList,
   cardPos,
@@ -20,6 +20,7 @@ function row(overrides: Partial<HydrateRow> & { chatId: string }): HydrateRow {
   const merged: HydrateRow = {
     name: overrides.chatId,
     folder: '/work',
+    hostId: 'h1',
     chatStatus: { state: 'idle', since: 0 },
     status: 'active',
     pinned: false,
@@ -45,6 +46,7 @@ function list(over: Partial<ListInput> = {}): ListEntry[] {
     grouping: { by: 'project' },
     manager: false,
     drafts: false,
+    hostNames: { h1: 'Work Mac', h2: 'Home Server' },
     ...over,
   });
 }
@@ -103,23 +105,47 @@ describe('Pinned and projects', () => {
     expect(outline(list()).filter((l) => l.startsWith('#'))).toEqual(['# work', '# work-two']);
   });
 
-  it('names a project by its folder, growing the path only where two share a name', () => {
+  const labels = (): string[] =>
+    list()
+      .filter((e) => e.kind === 'header')
+      .map((e) => (e as { label: string }).label);
+
+  it('names a project by its folder, with the host only where another host has a project of that name', () => {
     seed(
-      row({ chatId: 'a', folder: '/home/a/portfolio' }),
-      row({ chatId: 'b', folder: '/home/b/portfolio' }),
+      row({ chatId: 'a', folder: '/home/a/portfolio', hostId: 'h1' }),
+      row({ chatId: 'b', folder: '/srv/portfolio', hostId: 'h2' }),
       row({ chatId: 'c', folder: '/home/c/other' }),
       row({ chatId: 'd', folder: '' }),
     );
-    const labels = list()
-      .filter((e) => e.kind === 'header')
-      .map((e) => (e as { label: string }).label);
-    expect(labels).toEqual(['(no folder)', '…/a/portfolio', '…/b/portfolio', 'other']);
+    expect(labels()).toEqual([
+      '(no folder)',
+      'portfolio (Work Mac)',
+      'other',
+      'portfolio (Home Server)',
+    ]);
   });
 
-  it('a project header carries its folder for the actions on the whole project; Pinned has none', () => {
+  it('keeps one card per folder and host, so the same path on two hosts is two projects', () => {
+    seed(
+      row({ chatId: 'a', hostId: 'h1' }),
+      row({ chatId: 'b', hostId: 'h2' }),
+      row({ chatId: 'c', hostId: 'h2' }),
+    );
+    expect(outline(list()).filter((l) => l.startsWith('#'))).toEqual([
+      '# work (Work Mac)',
+      '# work (Home Server)',
+    ]);
+  });
+
+  it('a project header carries its project for the actions on the whole project; Pinned has none', () => {
     seed(row({ chatId: 'p', pinned: true, pinnedAt: 1 }), row({ chatId: 'a' }));
-    const headers = list().filter((e) => e.kind === 'header') as { folder?: string }[];
-    expect(headers.map((h) => h.folder)).toEqual([undefined, '/work']);
+    const headers = list().filter((e) => e.kind === 'header') as {
+      project?: { folder: string; hostId: string };
+    }[];
+    expect(headers.map((h) => h.project)).toEqual([
+      undefined,
+      expect.objectContaining({ folder: '/work', hostId: 'h1' }),
+    ]);
   });
 
   it("orders a project's rows by the user's last activity, never by an agent's", () => {
@@ -292,7 +318,10 @@ describe('empty and Recent projects', () => {
       row({ chatId: 'z', folder: '/z', snoozedUntil: Date.now() + 1e6 }),
     );
     const last = list().at(-1)!;
-    expect(last).toEqual({ kind: 'recent', shown: ['/a', '/z'] });
+    expect(last).toEqual({
+      kind: 'recent',
+      shown: [folderGroupKey('h1', '/a'), folderGroupKey('h1', '/z')],
+    });
   });
 
   it('is absent under other groupings', () => {

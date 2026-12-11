@@ -1,6 +1,6 @@
 import { useMemo, type JSX } from 'react';
 import { MessageSquare } from 'lucide-react';
-import { projectLabel } from '../../lib/projectLabel.js';
+import { projectLabel } from '@patch/wire';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';

@@ -5,10 +5,11 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { folderLabels } from '@patch/wire';
+import { folderGroupKey, projectLabel } from '@patch/wire';
 import { cardPos } from '../../lib/chatList';
 import { useChatFolders } from '../../lib/chatFolders';
 import { typography, useTheme } from '../../lib/theme';
+import { useHostNames } from '../../stores/presenceStore';
 import { CardRow } from './Card';
 import { ProjectHeader } from './ProjectCard';
 
@@ -18,12 +19,12 @@ export function RecentFolders({ shown }: { shown: readonly string[] }): React.Re
   const colors = useTheme();
   const router = useRouter();
   const folders = useChatFolders();
+  const hostNames = useHostNames();
   const recent = (folders ?? [])
-    .filter((f) => !shown.includes(f.folder))
+    .filter((f) => !shown.includes(folderGroupKey(f.hostId, f.folder)))
     .sort((a, b) => b.lastUpdated - a.lastUpdated)
     .slice(0, RECENT_FOLDERS);
   if (recent.length === 0) return null;
-  const labels = folderLabels(recent.map((f) => f.folder));
   return (
     <View testID="recent-folders">
       <ProjectHeader label="Recent projects" />
@@ -40,7 +41,7 @@ export function RecentFolders({ shown }: { shown: readonly string[] }): React.Re
           }
         >
           <Text numberOfLines={1} style={{ ...typography.rowTitle, color: colors.ink, flex: 1 }}>
-            {labels[i]}
+            {projectLabel(f.folder, f.hostId, [...recent], hostNames)}
           </Text>
         </CardRow>
       ))}

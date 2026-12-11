@@ -35,6 +35,7 @@ const row = (chatId: string, folder: string, extra: object = {}): HydrateRow =>
     chatId,
     name: chatId,
     folder,
+    hostId: 'h1',
     chatStatus: { state: 'idle', since: 0 },
     status: 'active',
     pinned: false,
@@ -100,19 +101,19 @@ describe('Recent projects', () => {
     });
   });
 
-  it('grows a folder’s name only where two share one', async () => {
+  it('names a project by its folder, with the host only where another host has one of that name', async () => {
     foldersSpy.mockResolvedValue({
       folders: [
-        folder('/home/a/portfolio', 3),
-        folder('/home/b/portfolio', 2),
+        folder('/home/a/portfolio', 3, 'h1'),
+        folder('/home/b/portfolio', 2, 'h2'),
         folder('/home/c/other', 1),
       ],
     });
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
     const text = findHost(r.root, byTestId('recent-folders'));
-    expect(hasText(text, '…/a/portfolio')).toBe(true);
-    expect(hasText(text, '…/b/portfolio')).toBe(true);
+    expect(hasText(text, 'portfolio (h1)')).toBe(true);
+    expect(hasText(text, 'portfolio (h2)')).toBe(true);
     expect(hasText(text, 'other')).toBe(true);
   });
 
