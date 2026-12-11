@@ -9,8 +9,8 @@
 //       moved copy opens.
 //
 //   node scripts/smoke-app-location.mjs login-item <Patch.app> [<old Patch.app>]
-//       Opened with a remembered "This computer" setup, the app's login item
-//       is registered from <Patch.app>, as macOS's own background-items
+//       Opened with a remembered "This computer" setup and Open Patch at login
+//       turned on, the app's login item is registered from <Patch.app>, as macOS's own background-items
 //       database records it, and no longer from <old Patch.app>.
 //
 // PATCH_SMOKE_SHOTS, when set, is a directory for screenshots.
@@ -52,32 +52,11 @@ async function answering(origin) {
   return r?.ok ? await r.json().catch(() => ({})) : null;
 }
 
-// The app registers its login item only once the person has chosen on the
-// Keep running step (keep-running.json exists). This script stands in for that
-// choice: open at login on.
-if (mode === 'login-item') {
-  const prefs = join(DATA, 'keep-running.json');
-  if (!existsSync(prefs)) {
-    mkdirSync(DATA, { recursive: true });
-    writeFileSync(prefs, JSON.stringify({ openAtLogin: true, keepAwake: true }));
-    log(`recorded the Keep running choice in ${prefs}`);
-  }
-}
-
 const before = rememberedOrigin();
 if (before && (await answering(before))) {
   log(
     `before launch, a server is already answering on ${before}: ${JSON.stringify(await answering(before))}`,
   );
-}
-
-// A login item is only registered once the user has chosen (the welcome step's
-// Keep running). The smoke is that user: a remembered choice of the defaults.
-const keepRunningFile = join(DATA, 'keep-running.json');
-if (mode === 'login-item' && !existsSync(keepRunningFile)) {
-  mkdirSync(DATA, { recursive: true });
-  writeFileSync(keepRunningFile, JSON.stringify({ openAtLogin: true, keepAwake: true }));
-  log(`remembered the Keep running choice in ${keepRunningFile}`);
 }
 
 const port = await new Promise((ok, no) => {
@@ -215,6 +194,10 @@ const main = await until('Patch served by this computer', 120_000, async () =>
   pages().find((p) => /^http:\/\/127\.0\.0\.1:\d+\//.test(p.url())),
 );
 log(`Patch is at ${new URL(main.url()).origin}`);
+// The app registers a login item only when the person turns on Account → This
+// device → Open Patch at login; the smoke is that person.
+const turnedOn = await main.evaluate(() => window.patch.openAtLogin.set(true));
+if (!turnedOn.enabled) fail(`open at login did not turn on: ${JSON.stringify(turnedOn)}`);
 if (shots)
   await main.screenshot({
     path: join(shots, `login-item-${bundle.split('/').slice(-2, -1)[0]}.png`),

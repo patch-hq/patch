@@ -23,7 +23,13 @@ import { parseOpenChat, writeFrontChat } from './front-chat';
 import { spawn } from 'node:child_process';
 import { ensureSpotlightIndexed } from './spotlight';
 import { APP_NAME } from './app-id';
-import { KeepRunning, OPENED_AT_LOGIN_ARG, setLinuxAutostart } from './keep-running';
+import {
+  OPENED_AT_LOGIN_ARG,
+  openAtLoginState,
+  setLinuxAutostart,
+  setOpenAtLogin,
+  type OpenAtLoginHost,
+} from './keep-running';
 import { applyMacLoginItem, macLoginItemBlocker, shouldOfferMove } from './app-location';
 import {
   app,
@@ -37,7 +43,6 @@ import {
   nativeImage,
   nativeTheme,
   powerMonitor,
-  powerSaveBlocker,
   session,
   desktopCapturer,
   dialog,
@@ -149,15 +154,8 @@ let SERVER_URL = process.env['PATCH_DESKTOP_SERVER_URL'] ?? (app.isPackaged ? ''
 let initialUrl: string | null = null;
 /** What the first run started (the local server, a relay bridge), to stop at quit. */
 let activeLaunch: { stop(): Promise<void>; mode?: 'local' | 'remote' | 'relay' } | null = null;
-/**
- * spec/05 § Keep running — present only when this computer runs Patch itself:
- * open at login, and the system kept awake on mains power so a phone reaches it.
- */
-let keepRunning: KeepRunning | null = null;
 /** The setup window, kept on screen until the main window has drawn its first screen. */
 let handoverSetup: BrowserWindow | null = null;
-/** The command-line flag that tells the main window's preload this computer runs Patch. */
-const LOCAL_MACHINE_ARG = '--patch-local-machine';
 
 // Group 20 fix-7 (DX-11): the global hotkey is configurable via env.
 // Default `Control+Space` collides with macOS "Select previous input
@@ -580,7 +578,6 @@ export function createMainWindow(): BrowserWindow {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      ...(keepRunning ? { additionalArguments: [LOCAL_MACHINE_ARG] } : {}),
       // Group 19: explicit CSP relax — the renderer is the same web SPA
       // bundle Caddy serves; in dev we additionally need to talk to
       // localhost:3000 (server) and any audio WSS the host exposes.
@@ -908,11 +905,10 @@ function trayMenu(): Menu {
       checked: !notificationsMaster().isOff(),
       click: (item) => notificationsMaster().set(!item.checked),
     },
-    ...(keepRunning ? keepRunningMenuItems(keepRunning) : []),
     { type: 'separator' },
     {
-      label: keepRunning ? 'Quit Patch…' : 'Quit Patch',
-      click: () => void quitFromTray(),
+      label: 'Quit Patch',
+      click: quitApp,
     },
   ]);
 }
@@ -994,55 +990,12 @@ function openedAtLogin(): boolean {
 }
 
 /**
- * Rebuild the tray menu after a keep-running choice changes. A Linux tray holds
+ * Rebuild the tray menu after something it shows changes. A Linux tray holds
  * the menu it was given rather than asking for one on each click, so its
  * checkboxes would otherwise go on showing the old choice.
  */
 function refreshTrayMenu(): void {
   if (tray && process.platform !== 'darwin') tray.setContextMenu(trayMenu());
-}
-
-/** Change a keep-running choice from anywhere: the welcome step, Settings or the tray. */
-function setKeepRunning(
-  k: KeepRunning,
-  patch: { openAtLogin?: boolean; keepAwake?: boolean },
-): ReturnType<KeepRunning['set']> {
-  const state = k.set(patch);
-  refreshTrayMenu();
-  return state;
-}
-
-/** The tray's keep-running switches: the same choices as the welcome step and Settings. */
-function keepRunningMenuItems(k: KeepRunning): Electron.MenuItemConstructorOptions[] {
-  const state = k.state();
-  const report = (err: unknown): void =>
-    dialog.showErrorBox('Patch', err instanceof Error ? err.message : String(err));
-  const set = (patch: { openAtLogin?: boolean; keepAwake?: boolean }): void => {
-    try {
-      setKeepRunning(k, patch);
-    } catch (err) {
-      report(err);
-    }
-  };
-  return [
-    { type: 'separator' },
-    ...(state.canOpenAtLogin
-      ? [
-          {
-            label: 'Open at Login',
-            type: 'checkbox' as const,
-            checked: state.openAtLogin,
-            click: (item: Electron.MenuItem) => set({ openAtLogin: item.checked }),
-          },
-        ]
-      : []),
-    {
-      label: 'Keep Awake While Plugged In',
-      type: 'checkbox',
-      checked: state.keepAwake,
-      click: (item) => set({ keepAwake: item.checked }),
-    },
-  ];
 }
 
 /** The host process this computer runs, via its launchd or systemd service. */
@@ -1081,54 +1034,43 @@ function ensureLocalHost(credential: string, origin: string): void {
   );
 }
 
-/**
- * Quit, said plainly. When this computer runs Patch, quitting stops the agents
- * here and cuts the phone off until the app is opened again, so it is asked.
- */
-async function quitFromTray(): Promise<void> {
-  if (keepRunning) {
-    const { response } = await dialog.showMessageBox({
-      type: 'question',
-      buttons: ['Quit', 'Cancel'],
-      defaultId: 1,
-      cancelId: 1,
-      message: 'Quit Patch?',
-      detail: `Agents on this computer stop, and your phone cannot reach it, until Patch is opened again. Closing the window keeps Patch running in the ${process.platform === 'darwin' ? 'menu bar' : 'tray'}.`,
-    });
-    if (response !== 0) return;
-  }
+function quitApp(): void {
   (app as unknown as { isQuitting: boolean }).isQuitting = true;
   app.quit();
 }
 
-/** spec/05 § Keep running: start following the user's choices on this computer. */
-function startKeepRunning(userData: string, runsServer: boolean): void {
-  // On Linux the login entry has to start the AppImage file itself, which only
-  // a run from that file knows. On a Mac the login item is the bundle this run
-  // is, registered afresh when the app has moved (app-location.ts).
-  const linux = process.platform === 'linux';
-  const mac = process.platform === 'darwin';
-  const appImage = process.env['APPIMAGE'];
-  const bundlePath = mac ? join(process.execPath, '..', '..', '..') : '';
-  const macBlocker = mac ? macLoginItemBlocker(bundlePath) : null;
-  const autostart = join(
-    process.env['XDG_CONFIG_HOME'] ?? join(app.getPath('home'), '.config'),
-    'autostart',
-    'patch.desktop',
-  );
-  keepRunning = new KeepRunning(join(userData, 'keep-running.json'), {
-    canOpenAtLogin: linux ? appImage !== undefined : macBlocker === null,
-    whyNotOpenAtLogin: linux
-      ? 'Patch cannot open at login here: it was not started from its AppImage'
-      : (macBlocker ?? undefined),
-    // A quiet instance is a test run beside a real Patch: it never registers
-    // itself as a login item on the computer it runs on.
-    setOpenAtLogin: (on) => {
-      if (QUIET) console.log(`[patch] quiet instance: open at login ${on} not applied`);
-      else if (linux) setLinuxAutostart(autostart, appImage as string, on);
-      else if (mac) {
-        // Only a computer that runs the server has a server agent to register.
-        if (runsServer) loadFirstRun().setServerAtLogin(app.getPath('home'), userData, on);
+/** What this computer's OS holds about starting Patch at login (spec/05 § Keep running). */
+function openAtLoginHost(): OpenAtLoginHost {
+  const userData = app.getPath('userData');
+  if (QUIET) {
+    return {
+      unavailable: 'A test instance never registers itself as a login item',
+      registered: () => false,
+      set: () => undefined,
+    };
+  }
+  if (process.platform === 'linux') {
+    const appImage = process.env['APPIMAGE'];
+    const autostart = join(
+      process.env['XDG_CONFIG_HOME'] ?? join(app.getPath('home'), '.config'),
+      'autostart',
+      'patch.desktop',
+    );
+    return {
+      unavailable:
+        appImage === undefined
+          ? 'Patch cannot open at login here: it was not started from its AppImage'
+          : null,
+      registered: () => existsSync(autostart),
+      set: (on) => setLinuxAutostart(autostart, appImage as string, on),
+    };
+  }
+  if (process.platform === 'darwin') {
+    const bundlePath = join(process.execPath, '..', '..', '..');
+    return {
+      unavailable: macLoginItemBlocker(bundlePath),
+      registered: () => app.getLoginItemSettings().openAtLogin,
+      set: (on) =>
         applyMacLoginItem(on, {
           bundlePath,
           recordFile: join(userData, 'login-item.json'),
@@ -1137,18 +1079,14 @@ function startKeepRunning(userData: string, runsServer: boolean): void {
           unregister: () => app.setLoginItemSettings({ openAtLogin: false }),
           warn: (m) => console.error(`[patch] login item: ${m}`),
           info: (m) => console.log(`[patch] login item: ${m}`),
-        });
-      } else app.setLoginItemSettings({ openAtLogin: on });
-    },
-    onBattery: () => powerMonitor.isOnBatteryPower(),
-    onPowerSourceChange: (cb) => {
-      powerMonitor.on('on-battery', () => cb(true));
-      powerMonitor.on('on-ac', () => cb(false));
-    },
-    holdAwake: () => powerSaveBlocker.start('prevent-app-suspension'),
-    releaseAwake: (id) => powerSaveBlocker.stop(id),
-  });
-  keepRunning.start();
+        }),
+    };
+  }
+  return {
+    unavailable: null,
+    registered: () => app.getLoginItemSettings().openAtLogin,
+    set: (on) => app.setLoginItemSettings({ openAtLogin: on }),
+  };
 }
 
 function createVoiceOverlay(): BrowserWindow {
@@ -2101,19 +2039,12 @@ function registerSystemIpc(): void {
         }).show(),
     });
   });
-  // spec/05 § Keep running — the welcome step and Settings read and change the
-  // same choices the tray menu shows. Refused when this computer does not run
-  // Patch itself: there is nothing to keep running.
-  ipcMain.handle('patch:keep-running:get', () => {
-    if (!keepRunning) throw new Error('This computer does not run Patch itself');
-    return keepRunning.state();
-  });
-  ipcMain.handle('patch:keep-running:set', (_e, patch: unknown) => {
-    if (!keepRunning) throw new Error('This computer does not run Patch itself');
-    return setKeepRunning(
-      keepRunning,
-      (patch ?? {}) as { openAtLogin?: boolean; keepAwake?: boolean },
-    );
+  // spec/05 § Keep running — Account → This device reads and changes whether the
+  // OS starts Patch at login.
+  ipcMain.handle('patch:open-at-login:get', () => openAtLoginState(openAtLoginHost()));
+  ipcMain.handle('patch:open-at-login:set', (_e, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('on must be true or false');
+    return setOpenAtLogin(openAtLoginHost(), on);
   });
   ipcMain.handle('patch:host-responding:get', () => hostResponding);
   ipcMain.handle('patch:local-host:status', () => localHostStatus(app.getPath('home')));
@@ -2297,13 +2228,6 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     });
     activeLaunch = launched;
     console.log(`[patch] start: ${launched.mode} server at ${new URL(launched.appUrl).origin}`);
-    // A computer that joined an existing Patch always runs a host too, so it
-    // has something to keep running as well (spec/05 § Keep running).
-    const runsHost =
-      launched.installedHost === true || localHostStatus(app.getPath('home')).installed;
-    if (launched.mode === 'local' || runsHost) {
-      startKeepRunning(userData, launched.mode === 'local');
-    }
     if (launched.mode === 'local') {
       // A first run has only just installed and started the host; restarting it
       // while it connects would be the very hang this exists to cure.
@@ -2601,7 +2525,6 @@ export function bootstrap(): void {
       });
     }
     globalShortcut.unregisterAll();
-    keepRunning?.stop();
     systemAudio.stop();
     stopMicWatch?.();
     tray?.destroy();
