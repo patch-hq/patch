@@ -44,7 +44,8 @@ export interface ApplyResult {
 const PROBATION_BEAT_MS = 10_000;
 
 export interface UpdateServiceDeps extends Pick<LinkPort, 'send' | 'isLinkOnline'> {
-  serverUrl: string;
+  /** Where the server is now: it can move (spec/11 § Moving the server), so a function is read at each use. */
+  serverUrl: string | (() => string);
   internalToken: string;
   patchHome: string;
   version: string;
@@ -176,10 +177,15 @@ export class UpdateService {
     this.deps.announce();
   }
 
+  private serverUrl(): string {
+    const { serverUrl } = this.deps;
+    return typeof serverUrl === 'function' ? serverUrl() : serverUrl;
+  }
+
   private async once(manual: boolean): Promise<ApplyResult> {
-    const { serverUrl, version, target, logger } = this.deps;
+    const { version, target, logger } = this.deps;
     const check = await checkForUpdate({
-      serverUrl,
+      serverUrl: this.serverUrl(),
       currentVersion: version,
       target,
       ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
@@ -231,7 +237,7 @@ export class UpdateService {
     const artifact = manifest.artifacts.find((a) => a.target === this.deps.target);
     if (!artifact) throw new FetchError('artifact-pending', `no artifact for ${this.deps.target}`);
     return fetchBuild({
-      serverUrl: this.deps.serverUrl,
+      serverUrl: this.serverUrl(),
       manifest,
       artifact,
       work: join(updateWorkRoot(this.deps.patchHome), id),
@@ -337,9 +343,9 @@ export class UpdateService {
       return;
     }
     if (version === this.deps.version || this.staging) return;
-    const { serverUrl, internalToken, patchHome, target } = this.deps;
+    const { internalToken, patchHome, target } = this.deps;
     this.staging = stageUpdate({
-      serverUrl,
+      serverUrl: this.serverUrl(),
       internalToken,
       currentVersion: this.deps.version,
       target,

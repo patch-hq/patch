@@ -137,6 +137,11 @@
       "import": "./dist/numbered-log.js",
       "default": "./dist/numbered-log.js"
     },
+    "./server-move-files": {
+      "types": "./dist/server-move-files.d.ts",
+      "import": "./dist/server-move-files.js",
+      "default": "./dist/server-move-files.js"
+    },
     "./loop-lag": {
       "types": "./dist/loop-lag.d.ts",
       "import": "./dist/loop-lag.js",

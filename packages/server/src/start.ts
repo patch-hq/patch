@@ -1,7 +1,7 @@
 // Starting the server from a loaded config: the app, listening, and — when a relay
 // is configured — the tunnel that makes it reachable through it (spec/10 § Relay).
 
-import { chmodSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
 import {
@@ -21,6 +21,12 @@ import { createSelfUpdater } from './self-update.js';
 import { UpdateControl } from './update-control.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
+import { decideBoot, readEnded } from './server-move/marker.js';
+import { buildFrozen } from './server-move/frozen.js';
+import { MoveService } from './server-move/service.js';
+
+/** How the process ends; the real one is `process.exit`, a test's records the code. */
+export type ExitProcess = (code: number) => void;
 
 /** The longest a stop may take before the process exits regardless (spec/12 § Server restarts). */
 export const SHUTDOWN_DEADLINE_MS = 15_000;
@@ -51,13 +57,156 @@ export function readRestartTarget(
   return version === running ? null : version;
 }
 
+/** Listen where the config says: the socket systemd holds, a Unix socket, or the port. */
+export async function listenOn(app: FastifyInstance, config: ServerConfig): Promise<number> {
+  const fd = activatedFd();
+  try {
+    if (fd !== undefined) {
+      // systemd owns the socket and keeps it across restarts (socket-activation.ts).
+      // Fastify passes these options to net.Server.listen, which takes `fd`; its types omit it.
+      await app.listen({ fd } as unknown as FastifyListenOptions);
+      // Not for anything this process starts.
+      delete process.env.LISTEN_PID;
+      delete process.env.LISTEN_FDS;
+    } else if (config.socketPath) {
+      // A socket file left by a previous run would make listen fail with EADDRINUSE.
+      rmSync(config.socketPath, { force: true });
+      await app.listen({ path: config.socketPath });
+      // Group-accessible so the reverse proxy (a different user) can connect.
+      chmodSync(config.socketPath, 0o660);
+    } else {
+      await app.listen({ port: config.port, host: config.host });
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+      throw new Error(portInUseMessage(config.port), { cause: err });
+    }
+    throw err;
+  }
+  const address = app.server.address();
+  const port = typeof address === 'object' && address ? address.port : config.port;
+  if (fd !== undefined) app.log.info({ fd }, 'patch-server listening on the socket systemd holds');
+  else if (config.socketPath) app.log.info({ socket: config.socketPath }, 'patch-server listening');
+  else app.log.info({ port, host: config.host }, 'patch-server listening');
+  return port;
+}
+
+/**
+ * Close the app, telling hosts and surfaces first, then exit with `code`; the
+ * process exits regardless once the deadline passes. Nothing a restart waits on
+ * may hold it open for long: everything an outage costs is counted from here.
+ */
+export function stopAndExit(
+  app: FastifyInstance,
+  code: number,
+  exit: ExitProcess = (c) => process.exit(c),
+): void {
+  const deadline = setTimeout(() => {
+    app.log.error(
+      { deadlineMs: SHUTDOWN_DEADLINE_MS },
+      'patch-server: shutdown overran its deadline; exiting',
+    );
+    exit(1);
+  }, SHUTDOWN_DEADLINE_MS);
+  deadline.unref();
+  app
+    .close()
+    .then(() => {
+      clearTimeout(deadline);
+      exit(code);
+    })
+    .catch((err: unknown) => {
+      app.log.error({ err }, 'patch-server: shutdown failed');
+      exit(1);
+    });
+}
+
+/** SIGTERM and SIGINT stop the app with the going-away notice (app.ts preClose) rather than killing it with every socket open. */
+export function exitOnSignals(app: FastifyInstance, exit?: ExitProcess): void {
+  let stopping = false;
+  const stop = (signal: string): void => {
+    if (stopping) return;
+    stopping = true;
+    app.log.info({ signal }, 'patch-server stopping: telling hosts and surfaces');
+    stopAndExit(app, 0, exit);
+  };
+  const onTerm = (): void => stop('SIGTERM');
+  const onInt = (): void => stop('SIGINT');
+  process.once('SIGTERM', onTerm);
+  process.once('SIGINT', onInt);
+  app.server.once('close', () => {
+    process.off('SIGTERM', onTerm);
+    process.off('SIGINT', onInt);
+  });
+}
+
+/** The data folder is mid-move in a way that must not run; the process exits with `EXIT_MOVE_REFUSED`. */
+export class MoveRefusal extends Error {}
+/** Exit code for a folder that may not run: a service manager must not restart it (`RestartPreventExitStatus`). */
+export const EXIT_MOVE_REFUSED = 78;
+/** Exit code for a restart the move asks for (frozen, or back from frozen): any manager restarts it. */
+export const EXIT_RESTART = 75;
+
+/** A boot that ended at once (handed over): the process has been asked to exit with `code`. */
+export class ServerNotStarted extends Error {
+  constructor(readonly code: number) {
+    super(`patch-server did not start; exit ${code}`);
+  }
+}
+
 export async function startServer(
   config: ServerConfig,
   logger: boolean | object = { level: process.env.LOG_LEVEL ?? 'info' },
+  exit: ExitProcess = (code) => process.exit(code),
 ): Promise<{ app: FastifyInstance; relay?: RelayService; port: number }> {
+  const boot = decideBoot(config.dataDir);
+  if (boot.kind === 'handed-over') {
+    console.error(`[patch-server] ${boot.message}`);
+    exit(0);
+    throw new ServerNotStarted(0);
+  }
+  if (boot.kind === 'refused') throw new MoveRefusal(boot.message);
   const relay = config.relayUrl
     ? new RelayService({ dataDir: config.dataDir, url: config.relayUrl })
     : undefined;
+  let stopFor: (code: number) => void = () => undefined;
+  const moves = new MoveService({
+    dataDir: config.dataDir,
+    ...(relay && config.relayUrl
+      ? {
+          relay: {
+            url: config.relayUrl,
+            info: () => relay.info(),
+            connected: () => relay.status().connected,
+          },
+        }
+      : {}),
+    managed: process.env.PATCH_SERVICE_MANAGER !== undefined,
+    releasePublished: () =>
+      existsSync(
+        join(
+          process.env.PATCH_DOWNLOADS_DIR ?? '/app/downloads',
+          'server-release',
+          'patch-server.tar.gz',
+        ),
+      ),
+    previous: readEnded(config.dataDir),
+    lifecycle: {
+      freeze: () => stopFor(EXIT_RESTART),
+      resume: () => stopFor(EXIT_RESTART),
+      release: () => stopFor(0),
+    },
+  });
+  if (boot.kind === 'frozen') {
+    const app = await buildFrozen({ dataDir: config.dataDir, moves, logger });
+    stopFor = (code) => stopAndExit(app, code, exit);
+    if (relay) app.addHook('onClose', async () => relay.stop());
+    const port = await listenOn(app, config);
+    relay?.start(`http://127.0.0.1:${port}`);
+    app.log.warn('patch-server is FROZEN for a move: serving only the move');
+    exitOnSignals(app, exit);
+    return { app, ...(relay ? { relay } : {}), port };
+  }
   // One switch for every part of Patch; the app wires it to account settings.
   const updateControl = new UpdateControl({ dataDir: config.dataDir });
   const { app, issueFiler, audioCalls, checkVoiceFirmware } = await buildAll({
@@ -67,8 +216,10 @@ export async function startServer(
     internalToken: config.internalToken,
     restartTarget: () =>
       readRestartTarget(process.env.PATCH_SERVER_HOME, process.env.PATCH_VERSION),
+    moves,
     ...(relay ? { relay } : {}),
   });
+  stopFor = (code) => stopAndExit(app, code, exit);
   // The process is about to die, so the report is queued synchronously and files
   // on the next start. This only observes: Node still exits as it would have.
   process.on('uncaughtExceptionMonitor', (err) => {
@@ -100,35 +251,7 @@ export async function startServer(
   app.addHook('onClose', async () => stopMirror?.());
   let stopFirmwareWatch: (() => void) | undefined;
   app.addHook('onClose', async () => stopFirmwareWatch?.());
-  const fd = activatedFd();
-  try {
-    if (fd !== undefined) {
-      // systemd owns the socket and keeps it across restarts (socket-activation.ts).
-      // Fastify passes these options to net.Server.listen, which takes `fd`; its types omit it.
-      await app.listen({ fd } as unknown as FastifyListenOptions);
-      // Not for anything this process starts.
-      delete process.env.LISTEN_PID;
-      delete process.env.LISTEN_FDS;
-    } else if (config.socketPath) {
-      // A socket file left by a previous run would make listen fail with EADDRINUSE.
-      rmSync(config.socketPath, { force: true });
-      await app.listen({ path: config.socketPath });
-      // Group-accessible so the reverse proxy (a different user) can connect.
-      chmodSync(config.socketPath, 0o660);
-    } else {
-      await app.listen({ port: config.port, host: config.host });
-    }
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
-      throw new Error(portInUseMessage(config.port), { cause: err });
-    }
-    throw err;
-  }
-  const address = app.server.address();
-  const port = typeof address === 'object' && address ? address.port : config.port;
-  if (fd !== undefined) app.log.info({ fd }, 'patch-server listening on the socket systemd holds');
-  else if (config.socketPath) app.log.info({ socket: config.socketPath }, 'patch-server listening');
-  else app.log.info({ port, host: config.host }, 'patch-server listening');
+  const port = await listenOn(app, config);
   if (relay) {
     // The tunnel ends on this process's own loopback, so it starts once that listens.
     relay.start(`http://127.0.0.1:${port}`);
@@ -175,39 +298,6 @@ export async function startServer(
     log: (msg) => app.log.info(msg),
     logError: (msg) => app.log.error(msg),
   });
-  // systemd stops the unit with SIGTERM, which would kill the process with every
-  // socket still open: hosts and surfaces would see a bare drop instead of the
-  // going-away notice. Closing the app sends it first (app.ts preClose).
-  let stopping = false;
-  const stop = (signal: string): void => {
-    if (stopping) return;
-    stopping = true;
-    app.log.info({ signal }, 'patch-server stopping: telling hosts and surfaces');
-    // Nothing a restart waits on may hold it open for long: everything an
-    // outage costs is counted from here. Said loudly if it ever overruns.
-    const deadline = setTimeout(() => {
-      app.log.error(
-        { deadlineMs: SHUTDOWN_DEADLINE_MS },
-        'patch-server: shutdown overran its deadline; exiting',
-      );
-      process.exit(1);
-    }, SHUTDOWN_DEADLINE_MS);
-    deadline.unref();
-    app
-      .close()
-      .then(() => process.exit(0))
-      .catch((err: unknown) => {
-        app.log.error({ err }, 'patch-server: shutdown failed');
-        process.exit(1);
-      });
-  };
-  const onTerm = (): void => stop('SIGTERM');
-  const onInt = (): void => stop('SIGINT');
-  process.once('SIGTERM', onTerm);
-  process.once('SIGINT', onInt);
-  app.server.once('close', () => {
-    process.off('SIGTERM', onTerm);
-    process.off('SIGINT', onInt);
-  });
+  exitOnSignals(app, exit);
   return { app, ...(relay ? { relay } : {}), port };
 }

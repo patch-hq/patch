@@ -65,6 +65,16 @@ Actions that depend on the provider follow the chat's provider capabilities (`02
 
 A provider switch, and a move to another host, starts a new chat linked to the old one (`04-chats-and-folders.md` § Provider switches, § Moving to another host). Surfaces show the linked chats as one continuing thread: the new chat opens with a divider naming the chat it continues and both models or hosts, the earlier chat ends with a divider naming the chat that continues it, and each divider opens the other chat. The new chat's first message is the visible carried-over context. The chat list shows the thread once, as its newest chat.
 
+## Moving the server
+
+Settings → Server shows where the server lives and a Move server action. The backend contract is `03-wire-protocol.md` § Moving the server; the flow it supports:
+
+- Move server reads `GET /api/server-move/preflight`. An ineligible server shows its `reason` in place of the action. Eligible targets are the online hosts that can take it, each named; a machine without a host yet goes through Add host, and the new host's appearance in the list starts a normal move to it.
+- At or above `largeCopyBytes` the screen shows the size before confirming and sends `confirmLargeCopy: true`.
+- The progress screen draws `steps` in order with the record's `copy` bar and `hosts` count, from `server.move.progress` and `auth.ok.serverMove`. Cancel is offered while `cancellable`, and the screen says why it stops being offered once the old server has handed over.
+- The connection drops while the server stops and again when it hands over. The screen keeps its last record, reconnects and reads `GET /api/server-move`; on a relayed server the same address now reaches the new machine, and the screen finishes there, with the new server's record, when every host is back (`state: done`). A `failed` or `cancelled` record is shown with its `reason` until confirmed.
+- On a Mac whose own server moved away, the desktop app turns its server agent off and reconnects through the relay on its own (`11-deployment.md` § Moving the server).
+
 ## Speech engines
 
 Every app surface reports the speech engines it can run for a direct call (`07-voice-app.md` § Direct calls) when it connects and whenever that changes: for speech to text and for text to speech, each engine with where it runs (on the device, or a cloud provider), its models and, for text to speech, its voices. On-device engines are those installed on the device (on a Mac, Parakeet and Kokoro; on a phone, Android's own recogniser and voices); cloud engines are those the account has a key for, with the models and voices the hosts read from the provider (`host.host.voiceCatalog`), or, when that list could not be read, an empty list and why. The server keeps each surface's last report, so Settings shows every linked device's engines, including a device that is offline. A surface that has never reported shows as such, not as having none.

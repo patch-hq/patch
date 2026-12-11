@@ -75,6 +75,8 @@ export interface HostDescriptionInput {
   runsManager: boolean;
   /** This host hands a script fire its trigger event (`PATCH_PAYLOAD_FILE`). */
   scriptPayload?: boolean | undefined;
+  /** This host can take a server over and repoint itself when the server says where it is. */
+  serverMove?: boolean | undefined;
   managerFinished?: boolean | undefined;
   managerClear?: boolean | undefined;
   /**
@@ -179,6 +181,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
     runsManager: input.runsManager,
     ...(input.scriptPayload !== undefined ? { scriptPayload: input.scriptPayload } : {}),
+    ...(input.serverMove !== undefined ? { serverMove: input.serverMove } : {}),
     ...(input.managerFinished !== undefined ? { managerFinished: input.managerFinished } : {}),
     ...(input.managerClear !== undefined ? { managerClear: input.managerClear } : {}),
     ...(input.audioRelayHost !== undefined ? { audioRelayHost: input.audioRelayHost } : {}),

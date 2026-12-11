@@ -28,7 +28,7 @@ import type { createSnapshotHost } from '../snapshotHost.js';
 import type { MeetingManager } from '../meeting.js';
 import type { QueuePullClient } from '../queuePull.js';
 import type { LinkGreeting } from '../link/greeting.js';
-import type { FrameRouter } from '../link/router.js';
+import type { FrameRouter, FrameTable } from '../link/router.js';
 import type { Logger } from 'pino';
 import type { assembleAccounts } from './accounts.js';
 import type { MemorySync } from '../memorySync.js';
@@ -77,6 +77,7 @@ export interface LinkDeps {
   queuePull: QueuePullClient;
   serverApiClient: ServerApiClient;
   meetings: MeetingManager;
+  serverMoveFrames: FrameTable;
   audioServerNow: () => AudioServerHandle | undefined;
   calls: CallRegistry;
   memories: MemorySync;
@@ -286,6 +287,7 @@ export function assembleLink(d: LinkDeps) {
     },
     hostScoped: {
       ...requestFrames.hostScoped,
+      ...d.serverMoveFrames,
       ...voiceFrames.frames.hostScoped,
       'settings.snapshot': async (event, sender) => {
         const error = await applySnapshot(event);

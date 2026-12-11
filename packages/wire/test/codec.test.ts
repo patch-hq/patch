@@ -284,6 +284,33 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     backendId: 'claude-code',
     reason: 'oauth-expired',
   },
+  'server.move.start': { type: 'server.move.start', hostId: 'h1', moveId: 'm1' },
+  'server.endpoint': {
+    type: 'server.endpoint',
+    hostId: 'h1',
+    relay: { url: 'wss://relay.example', channel: 'c'.repeat(22), serverKey: 'k'.repeat(43) },
+  },
+  'server.move.progress': {
+    type: 'server.move.progress',
+    move: {
+      moveId: 'm1',
+      state: 'running',
+      targetHostId: 'h1',
+      targetName: 'Studio',
+      steps: [
+        { step: 'install', status: 'done' },
+        { step: 'stop', status: 'done' },
+        { step: 'copy', status: 'active' },
+        { step: 'start', status: 'pending' },
+        { step: 'reconnect', status: 'pending' },
+      ],
+      cancellable: true,
+      copy: { files: 10, filesDone: 4, bytes: 1000, bytesDone: 400 },
+      hosts: { expected: 2, reconnected: 0 },
+      startedAt: 1,
+      updatedAt: 2,
+    },
+  },
   'host.host': {
     type: 'host.host',
     hostId: 'host-a',

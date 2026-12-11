@@ -2229,6 +2229,12 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     activeLaunch = launched;
     console.log(`[patch] start: ${launched.mode} server at ${new URL(launched.appUrl).origin}`);
     if (launched.mode === 'local') {
+      // The server moved to another machine (spec/11 § Moving the server): the next launch
+      // finds it through the relay and has this Mac's agent off.
+      loadFirstRun().onHandover(userData, () => {
+        app.relaunch();
+        app.exit(0);
+      });
       // A first run has only just installed and started the host; restarting it
       // while it connects would be the very hang this exists to cure.
       if (!launched.firstRun) {

@@ -16,6 +16,7 @@ import { APP_BUNDLE_ID } from '../app-id.js';
 import { freePort, startLocalServer, startLocalService } from './local-server.js';
 import { serviceControl, type ServiceControl } from './server-service.js';
 import { bringUpLocal } from './setup-local.js';
+import { repointAfterHandover, watchHandover } from './handover.js';
 
 export type { Launch, SetupUi };
 
@@ -78,8 +79,26 @@ export function macService(userHome: string, userData: string): ServiceControl {
   });
 }
 
+const localDataDir = (userData: string): string => join(localHome(userData), 'data');
+
+/** Call `onHandover` when this Mac's server hands over to another machine (spec/11 § Moving the server). */
+export function onHandover(userData: string, handler: () => void): () => void {
+  return watchHandover(localDataDir(userData), handler);
+}
+
 export function launch(env: FirstRunEnv): Promise<Launch> {
   return launchPatch({
+    afterHandover: (saved) =>
+      repointAfterHandover(saved, {
+        dataDir: localDataDir(env.userData),
+        relayUrl: env.relayUrl,
+        freePort,
+        turnOff: () =>
+          process.platform === 'darwin'
+            ? macService(env.home, env.userData).stopAfterHandover()
+            : Promise.resolve(),
+        save: (saved) => writeSaved(connectionFile(env.userData), saved),
+      }),
     file: connectionFile(env.userData),
     ui: env.ui,
     label: env.label,
