@@ -31,6 +31,7 @@ export type CloseReason =
   | 'token'
   | 'account'
   | 'log'
+  | 'failed'
   | 'shutdown';
 
 /** After this long idle the process is closed. */
@@ -58,8 +59,10 @@ export interface SessionObserver {
   settle(): void;
   /** The process went before finishing these started messages. */
   cutOff(entries: LedgerEntry[]): void;
-  /** The provider reported a failure; the owner decides what it means. */
+  /** The provider reported a failure; the process is closed and the owner decides what it means. */
   failed(failure: SessionFailure): void;
+  /** The process kept dying before starting anything: these messages are kept, not run, until the owner delivers them again. */
+  gaveUp(entries: LedgerEntry[], exit: { code: number | null; signal: string | null }): void;
   requiresAction(): void;
 }
 
@@ -106,6 +109,7 @@ export class ChatSession {
     if (this.deps.inLog(input.localId) || ledger.has(input.localId)) return 'duplicate';
     const message: SessionMessage = { ...input, uuid: messageUuid(input.localId), mode };
     ledger.accept(message);
+    this.futileExits = 0;
     await this.deliverOwed();
     return 'accepted';
   }
@@ -165,8 +169,9 @@ export class ChatSession {
   /** Give the agent every message written down for it that it does not yet have. */
   async deliverOwed(): Promise<void> {
     if (this.closing !== undefined) await this.untilExited();
+    while (this.launching !== undefined) await this.launching;
     if (this.current === undefined) {
-      this.launching ??= this.launch().finally(() => {
+      this.launching = this.launch().finally(() => {
         this.launching = undefined;
       });
       await this.launching;
@@ -231,22 +236,26 @@ export class ChatSession {
         observer.requiresAction();
         break;
       case 'failed':
+        // Nothing more is written to a process that has failed; the owner says what happens next.
+        this.closing ??= 'failed';
         observer.failed(event.failure);
+        from.provider.close();
         break;
       case 'idle':
         // A message handed over as the agent finished is still to be run: the idle that follows it is the real one.
         if (!ledger.unsettled) this.settle(from);
         break;
       case 'exited':
-        this.onExit();
+        this.onExit(event);
         break;
     }
   }
 
   private settle(from: StartedProcess): void {
     this.setState('idle');
-    this.deps.observer.settle();
+    // Recorded first: a crash during the steps after it leaves them undone, not run twice.
     from.provider.markSettled();
+    this.deps.observer.settle();
     const reason = this.closeReasonAtSettle(from);
     if (reason !== undefined) void this.close(reason);
     else this.armIdleTimer();
@@ -263,9 +272,10 @@ export class ChatSession {
     return undefined;
   }
 
-  private onExit(): void {
+  private onExit(exit: { code: number | null; signal: string | null }): void {
     const { ledger } = this.deps;
-    const requested = this.closing !== undefined;
+    const requested = this.closing !== undefined && this.closing !== 'failed';
+    const failed = this.closing === 'failed';
     this.current = undefined;
     this.closing = undefined;
     this.pendingClose = undefined;
@@ -275,10 +285,12 @@ export class ChatSession {
     for (const w of this.exitWaiters.splice(0)) w();
     if (requested) return;
     this.cutOffStarted();
+    if (failed) return;
     if (!this.startedSinceLaunch) this.futileExits++;
-    if (ledger.in('accepted').length > 0 && this.futileExits < MAX_FUTILE_RESTARTS) {
-      void this.deliverOwed();
-    }
+    const owed = ledger.in('accepted');
+    if (owed.length === 0) return;
+    if (this.futileExits < MAX_FUTILE_RESTARTS) void this.deliverOwed();
+    else this.deps.observer.gaveUp(owed, exit);
   }
 
   /** Messages the agent had started that its process did not finish: withdrawn, and the owner told. */

@@ -39,6 +39,7 @@ class FakeProvider implements ProviderSession {
   settledTimes = 0;
   markSettled(): void {
     this.settledTimes++;
+    order.push('markSettled');
   }
   settings(): Promise<void> {
     return Promise.resolve();
@@ -60,9 +61,11 @@ class FakeProvider implements ProviderSession {
 
 let dir: string;
 let now: number;
+let order: string[];
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'chat-session-'));
   now = 1_000_000;
+  order = [];
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -73,13 +76,26 @@ let harnesses = 0;
 function harness(over: { expiresAt?: number; idleCloseMs?: number } = {}) {
   const ledger = new Ledger(join(dir, `session-${harnesses++}.json`), () => now);
   const procs: FakeProvider[] = [];
-  const calls = { settle: 0, cutOff: [] as string[][], started: [] as string[] };
+  const calls = {
+    settle: 0,
+    cutOff: [] as string[][],
+    started: [] as string[],
+    failed: [] as string[],
+    gaveUp: [] as { ids: string[]; code: number | null }[],
+    get order() {
+      return order;
+    },
+  };
   const observer: SessionObserver = {
     started: (e) => calls.started.push(e.localId),
     output: () => undefined,
-    settle: () => calls.settle++,
+    settle: () => {
+      calls.settle++;
+      order.push('settle');
+    },
     cutOff: (es) => calls.cutOff.push(es.map((e) => e.localId)),
-    failed: () => undefined,
+    failed: (f) => calls.failed.push(f.error.message),
+    gaveUp: (es, exit) => calls.gaveUp.push({ ids: es.map((e) => e.localId), code: exit.code }),
     requiresAction: () => undefined,
   };
   const session = new ChatSession({
@@ -226,6 +242,7 @@ describe('ChatSession', () => {
     p.emit({ type: 'idle' });
     expect(calls.settle).toBe(1);
     expect(p.settledTimes).toBe(1);
+    expect(calls.order).toEqual(['markSettled', 'settle']);
     expect(session.state).toBe('idle');
   });
 
@@ -348,6 +365,37 @@ describe('ChatSession', () => {
     await Promise.resolve();
     expect(h.procs).toHaveLength(2);
     expect(h.ledger.in('accepted')).toHaveLength(1);
+    expect(h.calls.gaveUp).toEqual([{ ids: ['a'], code: 1 }]);
+  });
+
+  it('a new message after giving up is a fresh try', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.crash();
+    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
+    h.procs[1]!.crash();
+    await h.session.send({ localId: 'b', content: '2' });
+    expect(h.procs).toHaveLength(3);
+    expect(h.procs[2]!.sent.map((m) => m.localId)).toEqual(['a', 'b']);
+  });
+
+  it('closes a process that reports a failure, reports what it had started, and does not restart it by itself', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    await h.session.send({ localId: 'b', content: '2' });
+    h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
+    h.procs[0]!.emit({
+      type: 'failed',
+      failure: { error: new Error('limit'), startedUuids: [uuidOf('a')] },
+    });
+    expect(h.procs[0]!.closed).toBe(true);
+    await vi.waitFor(() => expect(h.session.state).toBe('closed'));
+    expect(h.calls.failed).toEqual(['limit']);
+    expect(h.calls.cutOff).toEqual([['a']]);
+    expect(h.procs).toHaveLength(1);
+    await h.session.deliverOwed();
+    expect(h.procs).toHaveLength(2);
+    expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['b']);
   });
 
   it('adopts a surviving process as busy while the ledger holds started work, idle otherwise', async () => {
