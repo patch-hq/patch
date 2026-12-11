@@ -96,39 +96,6 @@ test.describe('sidebar', () => {
     expect(nameAfter.y - rowAfter.y).toBeCloseTo(nameBefore.y - rowBox.y, 0);
   });
 
-  test('a DELETED row keeps its Restore control on hover (the tools overlay never applies)', async ({
-    page,
-  }) => {
-    // Guard for the overlay rule: deleted rows have no `.row-tools`, so hiding
-    // the time on hover must not swallow their inline Restore button.
-    //
-    // Expanding Deleted lazily loads soft-deleted chats, and a failed load
-    // replaces the list with its error — so without this stub the harness's
-    // absent backend answered 500 and the row under test vanished a moment
-    // after it appeared. Same stub the Archived cases already carry.
-    await page.route('**/api/chats?deleted=only*', (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ chats: [] }),
-      }),
-    );
-    await page.goto(HARNESS);
-    await page.evaluate(() => {
-      const store = (window as unknown as { __store: { getState: () => Record<string, unknown> } })
-        .__store;
-      (store.getState().patchRow as (id: string, patch: object) => void)('chat_bus', {
-        status: 'deleted',
-      });
-    });
-    await page.getByTestId('deleted-toggle').click();
-    const row = page.getByTestId('chat-row-chat_bus');
-    await expect(row).toBeVisible();
-    await row.hover();
-    await expect(row.getByTestId('restore-btn-chat_bus')).toBeVisible();
-    await expect(row.locator('.when-time')).toBeVisible();
-  });
-
   test('archive-a-whole-project confirms via the CUSTOM modal (not native) and drops the folder', async ({
     page,
   }) => {
@@ -261,55 +228,6 @@ test.describe('sidebar', () => {
     const scBox = (await scroller.boundingBox())!;
     const lcBox = (await lifecycle.boundingBox())!;
     expect(lcBox.y).toBeGreaterThanOrEqual(scBox.y + scBox.height - 1);
-  });
-
-  test('an EXPANDED lifecycle section replaces the chat list, above the icon row', async ({
-    page,
-  }) => {
-    await page.route('**/api/chats?archived=only*', (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          chats: [
-            {
-              chatId: 'arch_1',
-              name: 'archived one',
-              preview: 'preview',
-              hostId: 'd1',
-              folder: '/home/tom/projects/portfolio',
-              chatStatus: { state: 'idle', since: 0 },
-              status: 'archived',
-              pinned: false,
-              pinnedAt: null,
-              lastUpdated: 1,
-            },
-          ],
-        }),
-      }),
-    );
-    await page.setViewportSize({ width: 1280, height: 1000 });
-    await page.goto(HARNESS);
-    await expect(page.locator('.sb-scroll [data-testid="chat-row-chat_bus"]')).toBeVisible();
-
-    await page.getByTestId('archived-toggle').click();
-    const section = page.getByTestId('archived-section');
-    await expect(section).toBeVisible();
-    await expect(page.getByTestId('lifecycle-view-head')).toContainText('Archived');
-    // The chat list is gone while the view is open.
-    await expect(page.locator('.sb-scroll [data-testid="chat-row-chat_bus"]')).toHaveCount(0);
-
-    // The view lives in the scrolling band, which sits above the icon row.
-    const iconsBox = (await page.getByTestId('sb-lifecycle-icons').boundingBox())!;
-    const secBox = (await section.boundingBox())!;
-    const scBox = (await page.getByTestId('sb-scroll').boundingBox())!;
-    expect(secBox.y).toBeGreaterThanOrEqual(scBox.y - 1);
-    expect(secBox.y + secBox.height).toBeLessThanOrEqual(iconsBox.y + 1);
-
-    // Closing it brings the chat list back.
-    await page.getByTestId('lifecycle-view-close').click();
-    await expect(section).toHaveCount(0);
-    await expect(page.locator('.sb-scroll [data-testid="chat-row-chat_bus"]')).toBeVisible();
   });
 
   test('+ New chat sits at the TOP of the sidebar, under the brand row and above everything else', async ({
@@ -485,58 +403,7 @@ test.describe('sidebar', () => {
     // at 2s this failed on a loaded box (four workers sharing it) and reported a
     // clipped-sidebar regression that wasn't there.
     await deletedToggle.click({ timeout: 10_000 });
-    await expect(page.getByTestId('deleted-section')).toBeVisible();
-  });
-
-  test('an EXPANDED archived list scrolls inside the chat-list band, nav still fixed', async ({
-    page,
-  }) => {
-    await page.route('**/api/chats?archived=only*', (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          chats: Array.from({ length: 40 }, (_v, i) => ({
-            chatId: `arch_${i}`,
-            name: `archived ${i}`,
-            preview: 'preview',
-            hostId: 'd1',
-            folder: '/home/tom/projects/portfolio',
-            chatStatus: { state: 'idle', since: 0 },
-            status: 'archived',
-            pinned: false,
-            pinnedAt: null,
-            lastUpdated: i,
-          })),
-        }),
-      }),
-    );
-    await page.goto(HARNESS);
-    await seedManyChats(page, 60);
-
-    const sidebar = page.getByTestId('sidebar');
-    const scroller = page.getByTestId('sb-scroll');
-    const bottomNav = page.getByTestId('bottom-nav');
-    const fab = page.getByTestId('new-chat-fab');
-
-    await page.getByTestId('archived-toggle').click();
-    await expect(page.getByTestId('archived-section')).toBeVisible();
-
-    const sbBox = (await sidebar.boundingBox())!;
-    const metrics = await scroller.evaluate((el) => ({
-      scrollHeight: el.scrollHeight,
-      clientHeight: el.clientHeight,
-      overflowY: getComputedStyle(el).overflowY,
-    }));
-    expect(metrics.overflowY).toBe('auto');
-    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
-
-    // Nav + New chat still fully on screen.
-    for (const el of [bottomNav, fab]) {
-      const box = (await el.boundingBox())!;
-      expect(box.y).toBeGreaterThanOrEqual(sbBox.y - 1);
-      expect(box.y + box.height).toBeLessThanOrEqual(sbBox.y + sbBox.height + 1);
-    }
+    await expect(page.getByTestId('lifecycle-route-deleted')).toBeVisible();
   });
 
   test('Drafts section lists drafts with text and switching a draft restores its composer text', async ({

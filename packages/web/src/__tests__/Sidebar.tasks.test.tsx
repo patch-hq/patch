@@ -14,7 +14,6 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useTasksStore, TASK_UNDO_MS } from '../stores/tasksStore.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
-import { api } from '../api/rest.js';
 import type { ChatRow } from '../stores/types.js';
 
 function chat(id: string, over: Partial<ChatRow> = {}): ChatRow {
@@ -77,8 +76,6 @@ describe('Sidebar — Tasks grouping', () => {
     useUiStore.getState().setSearchQuery('');
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });
     setActiveWs({ send: (e: WireEvent) => sent.push(e) } as unknown as PatchWs);
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
     useChatStore
       .getState()
       .hydrate([

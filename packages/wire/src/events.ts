@@ -4008,11 +4008,7 @@ export const TimersChangedEvent = z
   .strict();
 export type TimersChangedEvent = z.infer<typeof TimersChangedEvent>;
 
-/**
- * Server → surfaces: a bulk action changed `count` chats (spec/04 § Bulk
- * actions). Chat rows are not sent one by one; a surface refetches what it has
- * open (its section list, its counts).
- */
+/** Retired: no longer sent (see `ChatsMovedEvent`). */
 export const ChatsChangedEvent = z
   .object({
     type: z.literal('chats.changed'),
@@ -4021,6 +4017,22 @@ export const ChatsChangedEvent = z
   })
   .strict();
 export type ChatsChangedEvent = z.infer<typeof ChatsChangedEvent>;
+
+/**
+ * Server → surfaces: `count` chats moved between sections (spec/04 § Section
+ * change hints), by any route: an action here, one on another surface, a host
+ * report, a snooze. Rows are not sent; a surface refetches what it has open
+ * (its section list, its counts). Supersedes `chats.changed`, which named one
+ * bulk action and is no longer sent; its shape stays in the compatibility
+ * contract for builds that still know it.
+ */
+export const ChatsMovedEvent = z
+  .object({
+    type: z.literal('chats.moved'),
+    count: z.number().int().positive(),
+  })
+  .strict();
+export type ChatsMovedEvent = z.infer<typeof ChatsMovedEvent>;
 
 /** The most HTML a page on a screen may hold, in characters. */
 export const SCREEN_PAGE_MAX_CHARS = 1_000_000;
@@ -11783,6 +11795,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   NotificationsChangedEvent,
   TimersChangedEvent,
   ChatsChangedEvent,
+  ChatsMovedEvent,
   TimersRequestEvent,
   TimersResponseEvent,
   ScreensRequestEvent,
@@ -12150,6 +12163,7 @@ export const EVENT_SCHEMAS = {
   'notifications.changed': NotificationsChangedEvent,
   'timers.changed': TimersChangedEvent,
   'chats.changed': ChatsChangedEvent,
+  'chats.moved': ChatsMovedEvent,
   'timers.request': TimersRequestEvent,
   'timers.response': TimersResponseEvent,
   'screens.request': ScreensRequestEvent,

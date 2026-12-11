@@ -1,5 +1,5 @@
 // The lifecycle actions on one chat (spec/04 § Lifecycle): archive, unarchive,
-// soft-delete and restore, with the checks each makes. The single-chat routes
+// soft-delete, restore, hide and show, with the checks each makes. The single-chat routes
 // and the bulk action both call these, so a chat is refused for the same
 // reasons whichever way it was asked for.
 import { isReservedSpecialThread } from '@patch/wire';
@@ -14,7 +14,8 @@ export type LifecycleDeps = Pick<
 /** Why an action was not done; `message` is what the single-chat route answers with. */
 export type Refusal =
   | { reason: 'unknown_chat' }
-  | { reason: 'reserved_special_thread'; message: string };
+  | { reason: 'reserved_special_thread'; message: string }
+  | { reason: 'not_applicable'; message: string };
 
 /**
  * Archive or unarchive. Reserved special threads hold fixed sidebar slots and
@@ -76,5 +77,34 @@ export function restoreChat(
   if (!deps.chatRegistry.get(chatId)) return { reason: 'unknown_chat' };
   deps.hostLink.send(surfaceId, { type: 'chat.delete_request', chatId, deleted: false });
   deps.chatRegistry.setDeleted(chatId, false);
+  return null;
+}
+
+/**
+ * Hide or show (spec/04 § Hidden). Only an active chat can be hidden, and a
+ * reserved special thread never; showing has no precondition. The host applies
+ * the change and reports it, which moves the chat between sections.
+ */
+export function hideChat(
+  deps: LifecycleDeps,
+  surfaceId: string,
+  chatId: string,
+  hidden: boolean,
+): Refusal | null {
+  const chat = deps.chatRegistry.get(chatId);
+  if (!chat) return { reason: 'unknown_chat' };
+  if (hidden && isReservedSpecialThread(chatId)) {
+    return {
+      reason: 'reserved_special_thread',
+      message: `special threads cannot be hidden: ${chatId}`,
+    };
+  }
+  if (hidden && chat.status !== 'active') {
+    return {
+      reason: 'not_applicable',
+      message: `only an active chat can be hidden (this one is ${chat.status})`,
+    };
+  }
+  deps.hostLink.send(surfaceId, { type: 'chat.hide_request', chatId, hidden });
   return null;
 }

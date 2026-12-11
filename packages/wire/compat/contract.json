@@ -1364,6 +1364,8 @@
     "chats.changed:": {"kind":"event"},
     "chats.changed:action": {"kind":"enum","values":["archive","unarchive","delete","restore"]},
     "chats.changed:count": {"kind":"number"},
+    "chats.moved:": {"kind":"event"},
+    "chats.moved:count": {"kind":"number"},
     "composer_draft.attachments_changed:": {"kind":"event"},
     "composer_draft.attachments_changed:attachments": {"kind":"array"},
     "composer_draft.attachments_changed:attachments[]": {"kind":"object"},

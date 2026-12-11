@@ -62,6 +62,7 @@ import type {
 } from '@patch/wire';
 import { isReservedSpecialThread, type ChatQuery, type SnoozeRecord } from '@patch/wire';
 import { matches } from './chat-query.js';
+import { SectionWatchedMap } from './chat-section-watch.js';
 
 export interface ChatSummary {
   chatId: string;
@@ -302,7 +303,7 @@ const COMPACT_SLACK_LINES = 1_000;
 const SPAWN_TIME_ERROR_CODES: ReadonlySet<string> = new Set<ChatErrorCode>(['folder_not_found']);
 
 export class ChatRegistry {
-  private readonly chats = new Map<string, ChatSummary>();
+  private readonly chats: SectionWatchedMap;
   /** chatIds we've observed `chat.spawned` for. Gates `chat.state` admission. */
   private readonly spawnedSet = new Set<string>();
   /** `spawnLocalId` → chatId, for the rows that carry one. */
@@ -353,6 +354,7 @@ export class ChatRegistry {
   constructor(opts: ChatRegistryOptions = {}) {
     this.logger = opts.logger;
     this.now = opts.now ?? (() => Date.now());
+    this.chats = new SectionWatchedMap({ isSnoozed: (c) => this.isSnoozed(c) });
     this.jobChatLinks = opts.jobChatLinks;
     this.persistPath = opts.persistPath ?? null;
     this.legacyPath = opts.legacyPath ?? null;
@@ -616,6 +618,15 @@ export class ChatRegistry {
   onStatusChange(listener: (event: ChatStateEvent) => void): () => void {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);
+  }
+
+  /**
+   * Hear every tick in which chats moved between sections (archived, hidden,
+   * snoozed, deleted, or in or out of a job's chats), however it came about:
+   * one call with how many moved. Rows are not sent; a surface refetches.
+   */
+  onSectionsMoved(listener: (count: number) => void): void {
+    this.chats.onMoved(listener);
   }
 
   /** The facts the status is derived from, for tests and diagnostics. */

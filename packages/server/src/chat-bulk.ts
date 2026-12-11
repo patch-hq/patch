@@ -8,22 +8,19 @@ import type {
   BulkResponse,
   BulkSkipReason,
   BulkTotalMismatch,
-  WireEvent,
 } from '@patch/wire';
 import type { ChatSummary } from './chat-registry.js';
 import {
   archiveChat,
   deleteChat,
+  hideChat,
   restoreChat,
   type LifecycleDeps,
   type Refusal,
 } from './chat-lifecycle.js';
 import { resolveQuery, type QueryDeps } from './chat-query-run.js';
 
-export interface BulkDeps extends LifecycleDeps, QueryDeps {
-  /** Tell every connected surface. */
-  broadcast: (event: WireEvent) => void;
-}
+export type BulkDeps = LifecycleDeps & QueryDeps;
 
 export type BulkOutcome =
   | { status: 200; body: BulkResponse }
@@ -40,6 +37,10 @@ function appliesTo(action: BulkAction, c: ChatSummary): boolean {
       return c.status !== 'deleted';
     case 'restore':
       return c.status === 'deleted';
+    case 'hide':
+      return c.status === 'active' && !c.hidden;
+    case 'show':
+      return c.hidden;
   }
 }
 
@@ -58,6 +59,10 @@ function act(
       return deleteChat(deps, surfaceId, chatId);
     case 'restore':
       return restoreChat(deps, surfaceId, chatId);
+    case 'hide':
+      return hideChat(deps, surfaceId, chatId, true);
+    case 'show':
+      return hideChat(deps, surfaceId, chatId, false);
   }
 }
 
@@ -100,6 +105,5 @@ export async function runBulk(
       else skip(chatId, refusal.reason);
     }
   }
-  if (done > 0) deps.broadcast({ type: 'chats.changed', action, count: done });
   return { status: 200, body: { done, skipped } };
 }

@@ -489,72 +489,6 @@
   stroke: var(--accent-strong);
 }
 
-/* The head an opened section grows above its list (App Updates: "can also
-   open in main window") — the label repeated (the icon that opened it has no
-   text of its own to point back to) and a link into the same section at
-   `/lifecycle/:kind`, where the main panel's room suits a long list better
-   than this capped, scrolling band does. */
-.arch-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 var(--sb-inset-right) 2px var(--sb-inset);
-  padding: 2px 4px;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-.arch-panel-filter {
-  flex: 1;
-  min-width: 0;
-  margin: 0 8px;
-  padding: 2px 6px;
-  font: inherit;
-  text-transform: none;
-  letter-spacing: normal;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-.arch-panel-filter:focus {
-  outline: none;
-  border-color: var(--ink-3);
-}
-.arch-panel-expand {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  color: var(--ink-3);
-  border-radius: var(--radius-sm);
-}
-.arch-panel-expand:hover {
-  color: var(--accent-strong);
-  background: var(--bg-soft);
-}
-
-.sb-hidden,
-.sb-archived,
-.sb-deleted,
-.sb-snoozed,
-.sb-automations {
-  margin: 0 0 8px;
-}
-/* An expanded-but-empty section renders no children at all (the toggle's own
-   count is the empty state, spec/14 §6). Its box is then zero-height but its
-   margin is NOT — three empty sections would still push 24px into the chat
-   list's band, which is the whole thing this avoids. */
-.sb-hidden:empty,
-.sb-archived:empty,
-.sb-deleted:empty,
-.sb-snoozed:empty,
-.sb-automations:empty {
-  margin: 0;
-}
 
 /* The sidebar's scrolling middle band (spec/14 § Sidebar → Scroll regions):
    pinned chats, Drafts, Folders, Recent folders, Channels. It absorbs the free
@@ -738,51 +672,6 @@
   text-align: center;
 }
 
-/* Lifecycle lists (Archived / Hidden / Snoozed / Deleted / Automations) hold
-   rows a page at a time, but a long archive still piles up thousands of nodes
-   as it is scrolled. Off-screen rows skip layout and paint until they near the
-   viewport; rows have variable height, so the size is remembered once seen. */
-.sb-archived .sb-row,
-.sb-hidden .sb-row,
-.sb-snoozed .sb-row,
-.sb-deleted .sb-row,
-.sb-automations .sb-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 40px;
-}
-
-/* A lifecycle view (Archived, Hidden, ...) heads the list it replaces. */
-.lifecycle-view-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 10px 14px 8px;
-  margin: 0 0 4px;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--line);
-}
-.lifecycle-view-title {
-  font-weight: 600;
-  font-size: var(--text-min);
-}
-.lifecycle-view-count {
-  font-family: var(--font-mono);
-  font-size: var(--text-min);
-  color: var(--text-muted);
-}
-.lifecycle-view-close {
-  margin-left: auto;
-  align-self: center;
-  display: inline-flex;
-  padding: 4px;
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  cursor: pointer;
-}
 /* The sidebar with no chats in it. */
 .sb-empty {
   padding: 32px 20px;

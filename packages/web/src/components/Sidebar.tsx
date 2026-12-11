@@ -5,31 +5,26 @@
 //   2. Manager (always pinned top).
 //   3. Pinned chats (drag order; newly pinned on top).
 //   4. Folders (collapsible, ordered by recent activity).
-//   6. Archived row (collapsed default).
+//   6. Lifecycle icons (Hidden, Archived, Snoozed, Deleted, Automations).
 //   7. Bottom nav: Jobs + Settings.
 // The + New chat button leads the fixed top band, directly under the brand row
 // (spec/14 § Sidebar §8) — starting a chat is the most-reached-for action.
 
 import type { DragEvent, JSX } from 'react';
 import { useFocusedChatId } from '../stores/layoutStore.js';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Archive,
   Boxes,
-  Compass,
-  Clock,
-  EyeOff,
-  Zap,
   ChevronLeft,
   ChevronDown,
   ChevronRight,
   ExternalLink,
   MessageSquare,
 } from 'lucide-react';
-import { CloseIcon, DeleteIcon } from './icons.js';
 import { GettingStartedCard } from './GettingStarted.js';
-import { type PermissionMode, SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { StatusBadge } from './StatusBadge.js';
 import { ProjectSnoozeMenu } from './ProjectSnoozeMenu.js';
 import { ProjectSnoozedRow } from './ProjectSnoozedRow.js';
@@ -44,9 +39,7 @@ import { useExperimental, useExperimentalTasks } from '../stores/preferencesStor
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { connectionSummary, hostsDown } from '../lib/connectionSummary.js';
-import { api } from '../api/rest.js';
-import type { ChatRow, SectionCounts } from '../stores/types.js';
-import { snoozedRowsForStore } from '../lib/snoozedRows.js';
+import type { ChatRow } from '../stores/types.js';
 import {
   groupByStatus,
   groupChats,
@@ -67,13 +60,13 @@ import { openPath, openRef } from '../lib/open.js';
 import { folderBasename, projectLabel } from '../lib/projectLabel.js';
 import { ChatRowView } from './SidebarChatRow.js';
 import { DraftsSection } from './SidebarDrafts.js';
+import { SidebarLifecycleIcons } from './SidebarLifecycleIcons.js';
+import { ManagerRow, SidebarSkeleton } from './SidebarSkeleton.js';
 import { SidebarNav } from './SidebarNav.js';
 import { RecentFolders } from './SidebarRecentFolders.js';
 import { SelectionBar, archiveAllInProject, archiveProject } from './SidebarSelection.js';
-import { isNearScrollBottom } from '../lib/scrollPaging.js';
 import { searchableQuery, searchHitSeq } from '../lib/chatSearch.js';
 import { ChatSearchField, ChatSearchResults, SearchMatchLine } from './ChatSearch.js';
-import { WindowedRows } from './WindowedRows.js';
 import { newChatPath } from '../lib/newChat.js';
 import { openNewChatInNewWindow, openSidebarInNewWindow } from '../lib/newWindow.js';
 import { DevSourceBadge } from './DevSourceBadge.js';
@@ -82,16 +75,6 @@ import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { NewChatSplit } from './NewChatSplit.js';
 import { isRunning } from '../stores/types.js';
 
-// The cold-storage icon row's tooltip (spec/14 § Sidebar §6): an icon-only
-// button carries its label and count as its one hover/focus tooltip, same
-// rule as any other icon-only control (spec/14 § Copy). `null` is "not known
-// yet" and draws no count segment at all — the boot fetch hasn't landed, or
-// it failed — never a `0`, which would misreport an empty section as unknown
-// or vice versa.
-function lifecycleTitle(label: string, count: number | null, chord?: string): string {
-  const withCount = count === null ? label : `${label} · ${count}`;
-  return chord ? shortcutTitle(withCount, chord) : withCount;
-}
 export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): JSX.Element {
   const collapseGlyphs = useActionGlyphs('toggleSidebar');
   const chats = useChatStore((s) => s.chats);
@@ -115,16 +98,6 @@ export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): 
   // offline — even if another host is still online (`hostOnline` is "any").
   const anyHostDown = connection === 'connected' && hostsDown(hostStates).length > 0;
   const setSidebarCollapsed = useUiStore((s) => s.setSidebarCollapsed);
-  const hiddenOpen = useUiStore((s) => s.hiddenOpen);
-  const setHiddenOpen = useUiStore((s) => s.setHiddenOpen);
-  const archivedOpen = useUiStore((s) => s.archivedOpen);
-  const setArchivedOpen = useUiStore((s) => s.setArchivedOpen);
-  const deletedOpen = useUiStore((s) => s.deletedOpen);
-  const setDeletedOpen = useUiStore((s) => s.setDeletedOpen);
-  const snoozedOpen = useUiStore((s) => s.snoozedOpen);
-  const setSnoozedOpen = useUiStore((s) => s.setSnoozedOpen);
-  const automationsOpen = useUiStore((s) => s.automationsOpen);
-  const setAutomationsOpen = useUiStore((s) => s.setAutomationsOpen);
   const attentionOnly = useUiStore((s) => s.attentionOnly);
   const forgottenFolders = useUiStore((s) => s.forgottenFolders);
   const forgetFolder = useUiStore((s) => s.forgetFolder);
@@ -148,7 +121,6 @@ export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): 
   // Section counts (spec/04 § Section counts) — what the collapsed lifecycle
   // rows show. `null` until the boot fetch lands (or if it failed), which draws
   // no badge; see the group's own comment below.
-  const sectionCounts = useChatStore((s) => s.sectionCounts);
   const chatSort = useUiStore((s) => s.chatSort);
   const manualOrder = useUiStore((s) => s.manualOrder);
   const folderOrder = useUiStore((s) => s.folderOrder);
@@ -395,22 +367,11 @@ export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): 
           grouping={grouping}
           attentionOnly={attentionOnly}
           attentionEmpty={attentionEmpty}
-          hiddenOpen={hiddenOpen}
-          setHiddenOpen={setHiddenOpen}
-          archivedOpen={archivedOpen}
-          setArchivedOpen={setArchivedOpen}
-          deletedOpen={deletedOpen}
-          setDeletedOpen={setDeletedOpen}
-          snoozedOpen={snoozedOpen}
-          setSnoozedOpen={setSnoozedOpen}
-          automationsOpen={automationsOpen}
-          setAutomationsOpen={setAutomationsOpen}
           forgottenFolders={forgottenFolders}
           forgetFolder={forgetFolder}
           collapsedFolders={effectiveCollapsed}
           toggleFolderCollapsed={toggleFolderCollapsed}
           searchQuery={searchQuery}
-          sectionCounts={sectionCounts}
         />
       )}
     </aside>
@@ -469,22 +430,11 @@ function RegularSidebar({
   grouping,
   attentionOnly,
   attentionEmpty,
-  hiddenOpen,
-  setHiddenOpen,
-  archivedOpen,
-  setArchivedOpen,
-  deletedOpen,
-  setDeletedOpen,
-  snoozedOpen,
-  setSnoozedOpen,
-  automationsOpen,
-  setAutomationsOpen,
   forgottenFolders,
   forgetFolder,
   collapsedFolders,
   toggleFolderCollapsed,
   searchQuery,
-  sectionCounts,
 }: {
   showSidebarSkeleton: boolean;
   onListEnter: () => void;
@@ -494,22 +444,11 @@ function RegularSidebar({
   grouping: SidebarGrouping;
   attentionOnly: boolean;
   attentionEmpty: boolean;
-  hiddenOpen: boolean;
-  setHiddenOpen: (v: boolean) => void;
-  archivedOpen: boolean;
-  setArchivedOpen: (v: boolean) => void;
-  deletedOpen: boolean;
-  setDeletedOpen: (v: boolean) => void;
-  snoozedOpen: boolean;
-  setSnoozedOpen: (v: boolean) => void;
-  automationsOpen: boolean;
-  setAutomationsOpen: (v: boolean) => void;
   forgottenFolders: string[];
   forgetFolder: (key: string) => void;
   collapsedFolders: string[];
   toggleFolderCollapsed: (folder: string) => void;
   searchQuery: string;
-  sectionCounts: SectionCounts | null;
 }): JSX.Element {
   const managerOn = useExperimental('experimentalManager');
   const hydrated = useChatStore((s) => s.hydrated);
@@ -520,12 +459,10 @@ function RegularSidebar({
     Object.keys(s.chats).some((id) => id !== SPECIAL_THREAD_IDS.manager),
   );
   const noChats = !hasChats;
-  const archivedGlyphs = useActionGlyphs('toggleArchived');
   const chatSort = useUiStore((s) => s.chatSort);
   const groupSort = useUiStore((s) => s.groupSort);
   const projectsManual = (groupSort === 'same-as-chats' ? chatSort : groupSort) === 'manual';
   const [folderDropOver, setFolderDropOver] = useState<string | null>(null);
-  const bumpLifecycleScrollTick = useUiStore((s) => s.bumpLifecycleScrollTick);
   const presenceHosts = usePresenceStore((s) => s.hosts);
   const hostNames = useMemo(
     () =>
@@ -539,38 +476,6 @@ function RegularSidebar({
   // Global chat search (spec/03 § Chat search): once the trimmed query is long
   // enough to send, the scrolling band shows results instead of the chat list.
   const activeSearch = searchableQuery(searchQuery);
-  // A lifecycle view (Archived, Hidden, ...) replaces the chat list while open;
-  // the toggles are exclusive, so at most one is.
-  const openKind: LifecycleKind | null = attentionOnly
-    ? null
-    : hiddenOpen
-      ? 'hidden'
-      : archivedOpen
-        ? 'archived'
-        : snoozedOpen
-          ? 'snoozed'
-          : deletedOpen
-            ? 'deleted'
-            : automationsOpen
-              ? 'automations'
-              : null;
-  const closeView = (): void => {
-    setHiddenOpen(false);
-    setArchivedOpen(false);
-    setSnoozedOpen(false);
-    setDeletedOpen(false);
-    setAutomationsOpen(false);
-  };
-  // A cold-storage icon is drawn once its section has something in it (or is
-  // open): five icons for five empty sections tell a newcomer nothing. A count
-  // not loaded yet draws the icon, so a full section is never hidden.
-  // Snoozed is the exception: it is always drawn, even at 0.
-  const lifecycleShown = (kind: keyof SectionCounts, open: boolean): boolean =>
-    kind === 'snoozed' || open || sectionCounts === null || sectionCounts[kind] > 0;
-  const anyLifecycleShown =
-    (['hidden', 'archived', 'snoozed', 'deleted', 'automations'] as const).some((k) =>
-      lifecycleShown(k, false),
-    ) || openKind !== null;
   // Multi-select (spec/14 § Sidebar → Selecting multiple rows): publish the
   // DRAWN order of the selectable rows — pinned first, then each folder group,
   // top to bottom — so a shift-click resolves a range the user can actually
@@ -615,9 +520,8 @@ function RegularSidebar({
 
   return (
     <>
-      {/* Manager — always-visible top slot. Not in a lifecycle view, which is
-          its own list. */}
-      {openKind === null && managerOn ? <ManagerRow row={grouped.manager} /> : null}
+      {/* Manager — always-visible top slot. */}
+      {managerOn ? <ManagerRow row={grouped.manager} /> : null}
 
       {/* The chat search field (spec/14 § Chat search). Filtering to only
           chats needing attention is the sidebar view dropdown's Unread option
@@ -625,20 +529,12 @@ function RegularSidebar({
           through below still drives the filtering, set from there. */}
       <div className="sb-header" data-testid="sb-header">
         <div className="sb-top-row" data-testid="sb-top-row">
-          <ChatSearchField
-            placeholder={
-              openKind !== null && LIFECYCLE_SEARCH.includes(openKind)
-                ? `Search ${LIFECYCLE_LABELS[openKind].toLowerCase()}`
-                : undefined
-            }
-          />
+          <ChatSearchField />
         </div>
         {/* Getting started: under search, until every step is done or dropped. */}
-        {openKind === null ? <GettingStartedCard /> : null}
-        {/* A lifecycle view is its own list: the chat list's view and sort
-            controls do not apply to it. */}
+        <GettingStartedCard />
         {/* Nothing to filter or sort until there is a chat. */}
-        {openKind === null && hasChats ? (
+        {hasChats ? (
           <div className="sidebar-controls">
             <SidebarViewMenu />
             <SidebarSortMenu />
@@ -665,55 +561,10 @@ function RegularSidebar({
         onMouseEnter={onListEnter}
         onMouseLeave={onListLeave}
         data-scroll-host
-        onScroll={
-          openKind === null
-            ? undefined
-            : (e) => {
-                if (isNearScrollBottom(e.currentTarget)) bumpLifecycleScrollTick();
-              }
-        }
       >
-        {openKind !== null ? (
-          <div className="lifecycle-view-head" data-testid="lifecycle-view-head">
-            <span className="lifecycle-view-title">{LIFECYCLE_LABELS[openKind]}</span>
-            {sectionCounts !== null ? (
-              <span className="lifecycle-view-count" data-testid="lifecycle-view-count">
-                {sectionCounts[openKind].toLocaleString('en-GB')}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              className="lifecycle-view-close"
-              data-testid="lifecycle-view-close"
-              aria-label={`Close ${LIFECYCLE_LABELS[openKind].toLowerCase()}`}
-              onClick={closeView}
-            >
-              <CloseIcon size={16} />
-            </button>
-          </div>
-        ) : null}
-        {openKind !== null && activeSearch === null ? (
-          <div className="lifecycle-view" data-testid={`${openKind}-panel`}>
-            {openKind === 'hidden' ? (
-              <HiddenSection hidden={grouped.hidden} />
-            ) : openKind === 'archived' ? (
-              <ArchivedSection archived={grouped.archived} />
-            ) : openKind === 'snoozed' ? (
-              <SnoozedSection snoozed={grouped.snoozed} />
-            ) : openKind === 'deleted' ? (
-              <DeletedSection deleted={grouped.deleted} />
-            ) : (
-              <AutomationsSection automations={grouped.automations} />
-            )}
-          </div>
-        ) : activeSearch !== null ? (
+        {activeSearch !== null ? (
           <ChatSearchResults
             query={activeSearch}
-            section={
-              openKind !== null && LIFECYCLE_SEARCH.includes(openKind)
-                ? (openKind as 'hidden' | 'archived' | 'snoozed')
-                : undefined
-            }
             renderRow={(row, hit) => (
               <ChatRowView
                 key={row.chatId}
@@ -982,640 +833,10 @@ function RegularSidebar({
         )}
       </div>
 
-      {/* Hidden, Archived, Snoozed, Deleted, Automations — the lifecycle "cold
-          storage" controls, one icon-only row (spec/14 §6, "single icon
-          buttons on a bottom row" — App Updates: "patch hidden archived etc").
-          Sitting AFTER the scroll region — which grows to absorb the free
-          vertical space — pins the group to the bottom, directly over the
-          nav, rather than floating in the middle after the folders when the
-          list is short. A hairline (`.sb-lifecycle`'s own border-top) is the
-          divider that marks it off from the chat list above, on top of the
-          space that already separated them — the group reads as its own
-          bottom-of-window strip, not a continuation of the list. Hidden in
-          needs-attention mode along with the other "other chats".
-
-          Each icon carries its label and count as a tooltip (native `title`,
-          same mechanism every other icon-only control in the sidebar uses —
-          spec/14 § Copy), shown on hover/focus rather than drawn on the row:
-          five always-on text rows cost more of the sidebar's fixed bottom
-          band than a row of icons does, and the size of a section only
-          matters at the moment you're deciding whether to open it. The count
-          in the tooltip is the server's own total (spec/04 § Section counts),
-          NOT `grouped.<section>.length`: these lists lazy-load on expand, so
-          before a section has been opened the store holds none of its rows
-          and a locally-derived count would confidently read `0`.
-
-          A `null` count draws no count segment at all (lifecycleTitle) — the
-          boot fetch has not landed, or it failed (which raises a toast). NOT
-          a `0`: the count doubles as the entire empty state, since an empty
-          section renders no body at all, so a placeholder zero would read as
-          a definitive "nothing in there". */}
-      {attentionOnly || !anyLifecycleShown ? null : (
-        <div
-          className="sb-lifecycle"
-          data-testid="sb-lifecycle"
-          onScroll={(e) => {
-            // Every open section re-checks itself on a bump (§ useLifecyclePaging
-            // above) — this band can hold more than one at once, and it's simpler
-            // for each to no-op when it isn't the one near the bottom than for
-            // this handler to work out which is.
-            if (isNearScrollBottom(e.currentTarget)) bumpLifecycleScrollTick();
-          }}
-        >
-          <div className="sb-lifecycle-icons" data-testid="sb-lifecycle-icons">
-            {/* Hidden (spec/04 § Hidden). Chats running out of the way —
-            usually a job's runs whose action sets `startHidden`. Collapsed by
-            default; expanding lazily loads them, as they're absent from the
-            active `GET /api/chats` snapshot. Each row can be shown. */}
-            {lifecycleShown('hidden', hiddenOpen) ? (
-              <button
-                type="button"
-                className={`arch-toggle${hiddenOpen ? ' active' : ''}`}
-                data-testid="hidden-toggle"
-                title={lifecycleTitle(
-                  'Hidden',
-                  sectionCounts === null ? null : sectionCounts.hidden,
-                )}
-                aria-pressed={hiddenOpen}
-                onClick={() => setHiddenOpen(!hiddenOpen)}
-              >
-                <EyeOff size={18} aria-hidden className="arch-icon" />
-              </button>
-            ) : null}
-
-            {/* Archived. */}
-            {lifecycleShown('archived', archivedOpen) ? (
-              <button
-                type="button"
-                className={`arch-toggle${archivedOpen ? ' active' : ''}`}
-                data-testid="archived-toggle"
-                title={lifecycleTitle(
-                  'Archived',
-                  sectionCounts === null ? null : sectionCounts.archived,
-                  archivedGlyphs,
-                )}
-                aria-pressed={archivedOpen}
-                onClick={() => setArchivedOpen(!archivedOpen)}
-              >
-                <Archive size={18} aria-hidden className="arch-icon" />
-              </button>
-            ) : null}
-
-            {/* Snoozed (spec/04 § Snooze). Collapsed by default; expanding
-            lazily loads chats that are snoozed into the future — they're
-            absent from the active `GET /api/chats` snapshot. Each row shows
-            its wake time and can be unsnoozed. */}
-            {lifecycleShown('snoozed', snoozedOpen) ? (
-              <button
-                type="button"
-                className={`arch-toggle${snoozedOpen ? ' active' : ''}`}
-                data-testid="snoozed-toggle"
-                title={lifecycleTitle(
-                  'Snoozed',
-                  sectionCounts === null ? null : sectionCounts.snoozed,
-                )}
-                aria-pressed={snoozedOpen}
-                onClick={() => setSnoozedOpen(!snoozedOpen)}
-              >
-                <Clock size={18} aria-hidden className="arch-icon" />
-              </button>
-            ) : null}
-
-            {/* Deleted (soft-delete, spec/04 § Lifecycle → E5). Collapsed by
-            default; expanding lazily loads soft-deleted chats. Each row can be
-            restored. */}
-            {lifecycleShown('deleted', deletedOpen) ? (
-              <button
-                type="button"
-                className={`arch-toggle${deletedOpen ? ' active' : ''}`}
-                data-testid="deleted-toggle"
-                title={lifecycleTitle(
-                  'Deleted',
-                  sectionCounts === null ? null : sectionCounts.deleted,
-                )}
-                aria-pressed={deletedOpen}
-                onClick={() => setDeletedOpen(!deletedOpen)}
-              >
-                <DeleteIcon size={18} className="arch-icon" />
-              </button>
-            ) : null}
-
-            {/* Automations (spec/08 § Action, spec/14 § Sidebar). Every chat a
-            job's `spawn` action created, FIFO oldest-first (a run updating
-            settles at the bottom instead of jumping the whole list down) — an
-            ADDITIONAL always-current view, independent of the chat's own
-            hidden/archived/snoozed state (a job's chat often starts hidden,
-            so without this row its progress is invisible until you think to
-            check Hidden). Collapsed by default; expanding lazily loads
-            job-spawned chats the active snapshot excludes. */}
-            {lifecycleShown('automations', automationsOpen) ? (
-              <button
-                type="button"
-                className={`arch-toggle${automationsOpen ? ' active' : ''}`}
-                data-testid="automations-toggle"
-                title={lifecycleTitle(
-                  'Automations',
-                  sectionCounts === null ? null : sectionCounts.automations,
-                )}
-                aria-pressed={automationsOpen}
-                onClick={() => setAutomationsOpen(!automationsOpen)}
-              >
-                <Zap size={18} aria-hidden className="arch-icon" />
-              </button>
-            ) : null}
-          </div>
-        </div>
-      )}
+      {attentionOnly ? null : <SidebarLifecycleIcons />}
 
       {/* Bottom nav. */}
       <SidebarNav />
     </>
-  );
-}
-
-type LifecycleKind = 'hidden' | 'archived' | 'snoozed' | 'deleted' | 'automations';
-const LIFECYCLE_LABELS: Record<LifecycleKind, string> = {
-  hidden: 'Hidden',
-  archived: 'Archived',
-  snoozed: 'Snoozed',
-  deleted: 'Deleted',
-  automations: 'Automations',
-};
-// The kinds the server's chat search can place a hit in.
-const LIFECYCLE_SEARCH: readonly LifecycleKind[] = ['hidden', 'archived', 'snoozed'];
-
-/** One page's worth of rows at a time (spec/14 § Sidebar item 6: "load a
- *  limited number... then load more on scroll"). */
-const LIFECYCLE_PAGE_SIZE = 30;
-
-/**
- * Shared pagination scaffolding for the five lifecycle sections below. Loads
- * one page on mount — each of these components only mounts once its panel is
- * expanded, so "mount" already means "just opened" — then loads the next page
- * whenever the shared scroll region (the sidebar's `.sb-lifecycle` band, or
- * `/lifecycle/:kind`'s own `.lifecycle-route`) reports it neared its bottom
- * via `uiStore.lifecycleScrollTick`. That tick is a single shared counter
- * rather than a per-section flag: more than one panel can be open in the same
- * band at once, and it's cheaper for every mounted section to just re-check
- * itself on a bump than for the scroll host to work out which one the bump
- * was actually about — a section that has nothing left to fetch, or is mid-page
- * already, simply no-ops.
- *
- * `fetchPage` and `fold` are the only section-specific parts: which endpoint
- * to page through, and how to map its rows into the store.
- */
-function useLifecyclePaging(
-  fetchPage: (opts: {
-    limit: number;
-    cursor?: string;
-  }) => Promise<{ chats: unknown[]; nextCursor: string | null }>,
-  fold: (chats: unknown[]) => void,
-  label: string,
-): { error: string | null } {
-  const [error, setError] = useState<string | null>(null);
-  // `undefined` = first page not back yet; `null` = nothing further to fetch;
-  // a string = the cursor the next page starts after.
-  const nextCursorRef = useRef<string | null | undefined>(undefined);
-  const loadingRef = useRef(false);
-  const mountedRef = useRef(true);
-  const fetchRef = useRef(fetchPage);
-  fetchRef.current = fetchPage;
-  const foldRef = useRef(fold);
-  foldRef.current = fold;
-  const tick = useUiStore((s) => s.lifecycleScrollTick);
-  // Baselined to whatever the tick already was, so a bump from a DIFFERENT
-  // section that happened before this one ever mounted doesn't read as "the
-  // scroll region just moved" on this section's very first render.
-  const seenTickRef = useRef(tick);
-
-  const load = useCallback(
-    (cursor: string | undefined) => {
-      if (loadingRef.current) return;
-      loadingRef.current = true;
-      fetchRef
-        .current(
-          cursor === undefined
-            ? { limit: LIFECYCLE_PAGE_SIZE }
-            : { limit: LIFECYCLE_PAGE_SIZE, cursor },
-        )
-        .then(
-          (r) => {
-            loadingRef.current = false;
-            if (!mountedRef.current) return;
-            foldRef.current(r.chats);
-            nextCursorRef.current = r.nextCursor;
-            setError(null);
-          },
-          (e: unknown) => {
-            loadingRef.current = false;
-            if (!mountedRef.current) return;
-            setError(`Failed to load ${label}: ${(e as Error).message}`);
-          },
-        );
-    },
-    [label],
-  );
-
-  useEffect(() => {
-    mountedRef.current = true;
-    nextCursorRef.current = undefined;
-    load(undefined);
-    return () => {
-      mountedRef.current = false;
-    };
-  }, [load]);
-
-  useEffect(() => {
-    if (tick === seenTickRef.current) return;
-    seenTickRef.current = tick;
-    const next = nextCursorRef.current;
-    if (next === null || next === undefined) return;
-    load(next);
-  }, [tick, load]);
-
-  return { error };
-}
-
-/**
- * The archived list. Searching archived chats is the sidebar's global chat
- * search (components/ChatSearch.tsx), which covers every section.
- */
-export function ArchivedSection({ archived }: { archived: ChatRow[] }): JSX.Element {
-  const mergeChats = useChatStore((s) => s.mergeChats);
-
-  // Lazily fold the archived chats into the store a page at a time, starting
-  // when the section is first expanded (this component only mounts when
-  // open). The cold-start roster (GET /api/chats) excludes archived to keep
-  // the active inbox snapshot small; these rows are what the archived list
-  // reads. NO FALLBACK: a load failure surfaces as an error.
-  const { error } = useLifecyclePaging(
-    (opts) => api.listChatsArchived(opts),
-    (chats) => {
-      const rows = (
-        chats as Array<{
-          chatId: string;
-          name: string | null;
-          preview: string | null;
-          folder: string;
-          chatStatus?: import('@patch/wire').ChatStatusInfo;
-          status: 'active' | 'archived' | 'errored';
-          pinned: boolean;
-          pinnedAt: number | null;
-          lastUpdated: number;
-          lastUserActivity?: number;
-          hostId: string;
-          permissionMode: PermissionMode;
-          jobId: string | null;
-          hidden?: boolean;
-        }>
-      ).map((c) => ({
-        chatId: c.chatId,
-        name: c.name,
-        // G2-d4: carry the first-message preview so archived rows are labelled
-        // distinctly even when several chats share a folder basename.
-        preview: c.preview,
-        hostId: c.hostId,
-        permissionMode: c.permissionMode,
-        folder: c.folder,
-        ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),
-        status: c.status,
-        pinned: c.pinned,
-        pinnedAt: c.pinnedAt,
-        // Always false here: this endpoint lists ARCHIVED chats, and a
-        // special thread (the only kind that can be `disabled`) can never
-        // be archived (spec/06 § Disabled).
-        disabled: false,
-        lastUpdated: c.lastUpdated,
-        lastUserActivity: c.lastUserActivity,
-        jobId: c.jobId,
-        // The server has always sent these; this mapper picked the response
-        // apart field by field and left them behind, so every row in the one
-        // section that holds job-spawned chats arrived with no status at all.
-        // spec/04 § Hidden — an archived chat may keep the flag; it is where a
-        // host message starting the chat again returns it to.
-        hidden: c.hidden,
-      }));
-      mergeChats(rows);
-    },
-    'archived chats',
-  );
-
-  return (
-    <section className="sb-archived" data-testid="archived-section">
-      {error ? (
-        <div className="empty-hint" data-testid="archived-load-error">
-          {error}
-        </div>
-      ) : (
-        <WindowedRows
-          items={archived}
-          itemKey={(c) => c.chatId}
-          renderItem={(c) => <ChatRowView key={c.chatId} row={c} archived />}
-        />
-      )}
-    </section>
-  );
-}
-
-const SIDEBAR_SKELETON_WIDTHS = [62, 84, 48, 70, 56];
-
-// The cold-start / post-deploy-reload placeholder for the pinned + folder
-// rows below the fixed band — grey bars at row height, no copy, so the gap
-// before `GET /api/chats` resolves reads as "arriving" rather than "you have
-// no chats" (spec/14 § "loading is drawn, not implied").
-function SidebarSkeleton(): JSX.Element {
-  return (
-    <div className="browse-skeleton" data-testid="sidebar-skeleton">
-      {SIDEBAR_SKELETON_WIDTHS.map((w, i) => (
-        <span key={i} className="browse-skeleton-line" style={{ width: `${w}%` }} />
-      ))}
-    </div>
-  );
-}
-
-// The Manager row carries no explainer tooltip (spec/14 § Copy — no helper
-// text): it has a visible label, and what Manager IS belongs in the thread, not
-// in a two-sentence hover. Like every other row it falls back to its own full
-// title as the tooltip, which is the one tooltip a clipped name must have.
-function ManagerRow({ row }: { row: ChatRow | null }): JSX.Element {
-  if (!row) {
-    return (
-      <div className="sb-row special" data-testid="manager-row-empty" title="Manager">
-        <Compass className="manager-glyph" data-testid="manager-glyph" size={16} aria-hidden />
-        <span className="name">Manager</span>
-      </div>
-    );
-  }
-  return <ChatRowView row={row} special />;
-}
-
-/**
- * Deleted (soft-delete) list (spec/04 § Lifecycle → E5). Lazily folds the
- * soft-deleted chats into the store the first time it opens (the cold-start
- * roster excludes them). Each row can be restored back to the active list.
- */
-export function DeletedSection({ deleted }: { deleted: ChatRow[] }): JSX.Element {
-  const mergeChats = useChatStore((s) => s.mergeChats);
-
-  const { error } = useLifecyclePaging(
-    (opts) => api.listChatsDeleted(opts),
-    (chats) => {
-      const rows = (
-        chats as Array<{
-          chatId: string;
-          name: string | null;
-          preview: string | null;
-          folder: string;
-          chatStatus?: import('@patch/wire').ChatStatusInfo;
-          status: 'active' | 'archived' | 'errored' | 'deleted';
-          pinned: boolean;
-          pinnedAt: number | null;
-          lastUpdated: number;
-          lastUserActivity?: number;
-          hostId: string;
-          permissionMode: PermissionMode;
-          jobId: string | null;
-        }>
-      ).map((c) => ({
-        chatId: c.chatId,
-        name: c.name,
-        preview: c.preview,
-        hostId: c.hostId,
-        permissionMode: c.permissionMode,
-        folder: c.folder,
-        ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),
-        status: c.status,
-        pinned: c.pinned,
-        pinnedAt: c.pinnedAt,
-        disabled: false,
-        lastUpdated: c.lastUpdated,
-        lastUserActivity: c.lastUserActivity,
-        jobId: c.jobId,
-      }));
-      mergeChats(rows);
-    },
-    'deleted chats',
-  );
-
-  return (
-    <section className="sb-deleted" data-testid="deleted-section">
-      {error ? (
-        <div className="empty-hint" data-testid="deleted-load-error">
-          {error}
-        </div>
-      ) : (
-        // Nothing deleted renders nothing — the toggle's own `0` is the empty
-        // state (spec/14 §6).
-        <WindowedRows
-          items={deleted}
-          itemKey={(c) => c.chatId}
-          renderItem={(c) => <ChatRowView key={c.chatId} row={c} deleted />}
-        />
-      )}
-    </section>
-  );
-}
-
-/**
- * Hidden section (spec/04 § Hidden, spec/14 § Sidebar item 6). The active-inbox
- * snapshot excludes hidden chats, so expanding the section folds them into the
- * store on demand — the same lazy-load shape as Snoozed. After that `chat.state`
- * keeps it live: a chat that is shown leaves, one that is hidden joins.
- */
-export function HiddenSection({ hidden }: { hidden: ChatRow[] }): JSX.Element {
-  const mergeChats = useChatStore((s) => s.mergeChats);
-
-  const { error } = useLifecyclePaging(
-    (opts) => api.listChatsHidden(opts),
-    (chats) => {
-      const rows = (
-        chats as Array<{
-          chatId: string;
-          name: string | null;
-          preview: string | null;
-          folder: string;
-          chatStatus?: import('@patch/wire').ChatStatusInfo;
-          status: 'active' | 'archived' | 'errored' | 'deleted';
-          pinned: boolean;
-          pinnedAt: number | null;
-          snoozedUntil: number | null;
-          hidden: boolean;
-          lastUpdated: number;
-          lastUserActivity?: number;
-          hostId: string;
-          permissionMode: PermissionMode;
-          jobId: string | null;
-          backgroundTasks?: number | null;
-          runningAgents?: number | null;
-        }>
-      ).map((c) => ({
-        chatId: c.chatId,
-        name: c.name,
-        preview: c.preview,
-        hostId: c.hostId,
-        permissionMode: c.permissionMode,
-        folder: c.folder,
-        ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),
-        status: c.status,
-        pinned: c.pinned,
-        pinnedAt: c.pinnedAt,
-        disabled: false,
-        snoozedUntil: c.snoozedUntil,
-        hidden: c.hidden,
-        lastUpdated: c.lastUpdated,
-        lastUserActivity: c.lastUserActivity,
-        jobId: c.jobId,
-        // A hidden chat is expected to be doing something, so the row's badge
-        // is the point of the section — carry what it is drawn from.
-        backgroundTasks: c.backgroundTasks,
-        runningAgents: c.runningAgents,
-      }));
-      mergeChats(rows);
-    },
-    'hidden chats',
-  );
-
-  return (
-    <section className="sb-hidden" data-testid="hidden-section">
-      {error ? (
-        <div className="empty-hint" data-testid="hidden-load-error">
-          {error}
-        </div>
-      ) : (
-        // Nothing hidden renders nothing — the toggle's own `0` is the empty
-        // state (spec/14 §6).
-        <WindowedRows
-          items={hidden}
-          itemKey={(c) => c.chatId}
-          renderItem={(c) => <ChatRowView key={c.chatId} row={c} hidden />}
-        />
-      )}
-    </section>
-  );
-}
-
-/**
- * Snoozed section (spec/04 § Snooze, spec/14 § Chat lifecycle → Snooze). The
- * active-inbox snapshot excludes snoozed chats, so expanding the section folds
- * them into the store on demand — the same lazy-load shape the Archived and
- * Deleted sections use.
- */
-export function SnoozedSection({ snoozed }: { snoozed: ChatRow[] }): JSX.Element {
-  const mergeChats = useChatStore((s) => s.mergeChats);
-
-  const { error } = useLifecyclePaging(
-    (opts) => api.listChatsSnoozed(opts),
-    (chats) => mergeChats(snoozedRowsForStore(chats)),
-    'snoozed chats',
-  );
-
-  return (
-    <section className="sb-snoozed" data-testid="snoozed-section">
-      {error ? (
-        <div className="empty-hint" data-testid="snoozed-load-error">
-          {error}
-        </div>
-      ) : (
-        // Nothing snoozed renders nothing — the toggle's own `0` is the empty
-        // state (spec/14 §6).
-        <WindowedRows
-          items={snoozed}
-          itemKey={(c) => c.chatId}
-          renderItem={(c) => <ChatRowView key={c.chatId} row={c} snoozed />}
-        />
-      )}
-    </section>
-  );
-}
-
-/**
- * Automations section (spec/08 § Action, spec/14 § Sidebar). Every chat a
- * job's `spawn` action created — most-recently-active first, independent of
- * the chat's own archived/active/snoozed state — lazily loaded the same way
- * Archived/Snoozed/Deleted are: `GET /api/chats?automations=only` returns the
- * full always-current set, merged into the store on expand. This is a
- * DUPLICATE view, not a distinct list — a row here also lives in whichever
- * other section it belongs to.
- */
-export function AutomationsSection({ automations }: { automations: ChatRow[] }): JSX.Element {
-  const mergeChats = useChatStore((s) => s.mergeChats);
-
-  const { error } = useLifecyclePaging(
-    (opts) => api.listChatsAutomations(opts),
-    (chats) => {
-      const rows = (
-        chats as Array<{
-          chatId: string;
-          name: string | null;
-          preview: string | null;
-          folder: string;
-          chatStatus?: import('@patch/wire').ChatStatusInfo;
-          status: 'active' | 'archived' | 'errored' | 'deleted';
-          pinned: boolean;
-          pinnedAt: number | null;
-          snoozedUntil: number | null;
-          /**
-           * spec/04 § Hidden. This list includes a job's hidden runs, so a row
-           * that arrived without the flag would land in the active list.
-           * Absent from an older server, which `mergeChats` reads as unknown.
-           */
-          hidden?: boolean;
-          lastUpdated: number;
-          lastUserActivity?: number;
-          hostId: string;
-          permissionMode: PermissionMode;
-          jobId: string | null;
-          /**
-           * spec/02 § Background task completions. Absent from an older
-           * server's response, which `mergeChats` reads as "unknown, keep
-           * what you know" rather than as none running.
-           */
-          backgroundTasks?: number | null;
-          runningAgents?: number | null;
-        }>
-      ).map((c) => ({
-        chatId: c.chatId,
-        name: c.name,
-        preview: c.preview,
-        hostId: c.hostId,
-        permissionMode: c.permissionMode,
-        folder: c.folder,
-        ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),
-        status: c.status,
-        pinned: c.pinned,
-        pinnedAt: c.pinnedAt,
-        disabled: false,
-        snoozedUntil: c.snoozedUntil,
-        hidden: c.hidden,
-        lastUpdated: c.lastUpdated,
-        lastUserActivity: c.lastUserActivity,
-        jobId: c.jobId,
-        // This section exists to report whether a job-spawned chat is still
-        // working, and a job whose whole payload is a backgrounded build is
-        // exactly the case the badge was getting wrong.
-        backgroundTasks: c.backgroundTasks,
-        runningAgents: c.runningAgents,
-      }));
-      mergeChats(rows);
-    },
-    'automations',
-  );
-
-  return (
-    <section className="sb-automations" data-testid="automations-section">
-      {error ? (
-        <div className="empty-hint" data-testid="automations-load-error">
-          {error}
-        </div>
-      ) : (
-        // No automations renders nothing — the toggle's own `0` is the empty
-        // state (spec/14 §6).
-        <WindowedRows
-          items={automations}
-          itemKey={(c) => c.chatId}
-          renderItem={(c) => <ChatRowView key={c.chatId} row={c} automations />}
-        />
-      )}
-    </section>
   );
 }

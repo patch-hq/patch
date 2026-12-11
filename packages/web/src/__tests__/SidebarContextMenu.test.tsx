@@ -92,20 +92,13 @@ describe('sidebar row context menu', () => {
     useLayoutStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setArchivedOpen(false);
-    useUiStore.getState().setDeletedOpen(false);
     useUiStore.setState({
-      snoozedOpen: false,
-      hiddenOpen: false,
-      automationsOpen: false,
       snoozeSheet: null,
     });
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [], forgottenFolders: [], toolsPanelChatId: null });
     useUiStore.getState().resolveConfirm(false);
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
   });
 
   afterEach(() => {
@@ -462,31 +455,6 @@ describe('sidebar row context menu', () => {
     await waitFor(() => expect(del).toHaveBeenCalledWith('c1'));
   });
 
-  it('a deleted row offers Restore alone; a snoozed row leads with Unsnooze', () => {
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatId: 'c1', status: 'deleted' }), rowFixture({ chatId: 'c2' })]);
-    useUiStore.getState().setDeletedOpen(true);
-    renderSidebar();
-
-    rightClick(screen.getByTestId('chat-row-c1'));
-    expect(
-      [...screen.getByTestId(MENU).querySelectorAll('[role="menuitem"]')].map((n) => n.textContent),
-    ).toEqual(['Restore']);
-
-    cleanup();
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatId: 'c1', snoozedUntil: Date.now() + 60_000 })]);
-    useUiStore.setState({ snoozedOpen: true });
-    renderSidebar();
-    rightClick(screen.getByTestId('chat-row-c1'));
-    expect(
-      [...screen.getByTestId(MENU).querySelectorAll('[role="menuitem"]')][0]?.textContent,
-    ).toBe('Unsnooze');
-    expect(screen.getByTestId(MENU).textContent).not.toMatch(/^Snooze|\bSnooze(?!d)/);
-  });
-
   it('a special thread has no menu, so the browser keeps its own', () => {
     const managerId = SPECIAL_THREAD_IDS.manager;
     useChatStore.getState().hydrate([rowFixture({ chatId: managerId, name: 'Manager' })]);
@@ -568,20 +536,13 @@ describe('sidebar row context menu over a multi-selection', () => {
     useLayoutStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setArchivedOpen(false);
-    useUiStore.getState().setDeletedOpen(false);
     useUiStore.setState({
-      snoozedOpen: false,
-      hiddenOpen: false,
-      automationsOpen: false,
       snoozeSheet: null,
     });
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [], forgottenFolders: [], toolsPanelChatId: null });
     useUiStore.getState().resolveConfirm(false);
-    vi.spyOn(api, 'listChatsArchived').mockResolvedValue({ chats: [], nextCursor: null });
-    vi.spyOn(api, 'listChatsDeleted').mockResolvedValue({ chats: [], nextCursor: null });
     useChatStore
       .getState()
       .hydrate([

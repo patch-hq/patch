@@ -124,10 +124,8 @@ describe('uiStore layout widths (spec/14 ## Layout — drag-resize persists)', (
 });
 
 describe('uiStore simple boolean/string setters', () => {
-  it('toggles archived/sidebar/cheatsheet/search/editor state', () => {
+  it('toggles sidebar/cheatsheet/search/editor state', () => {
     const s = useUiStore.getState();
-    s.setArchivedOpen(true);
-    expect(useUiStore.getState().archivedOpen).toBe(true);
     s.setSidebarCollapsed(true);
     expect(useUiStore.getState().sidebarCollapsed).toBe(true);
     s.setCheatSheetOpen(true);
@@ -136,8 +134,6 @@ describe('uiStore simple boolean/string setters', () => {
     expect(useUiStore.getState().searchQuery).toBe('hello');
     s.setFilePickerOpen(true);
     expect(useUiStore.getState().filePickerOpen).toBe(true);
-    s.setDeletedOpen(true);
-    expect(useUiStore.getState().deletedOpen).toBe(true);
   });
 });
 
@@ -432,19 +428,5 @@ describe('uiStore running list preferences', () => {
     vi.resetModules();
     const fresh = await import('../stores/uiStore.js');
     expect(fresh.useUiStore.getState().runningListOpen).toBe(false);
-  });
-});
-
-describe('uiStore lifecycle toggles', () => {
-  it('opening one lifecycle section closes the others; closing leaves them alone', () => {
-    const s = useUiStore.getState();
-    s.setHiddenOpen(true);
-    s.setArchivedOpen(true);
-    expect(useUiStore.getState().hiddenOpen).toBe(false);
-    expect(useUiStore.getState().archivedOpen).toBe(true);
-    s.setAutomationsOpen(true);
-    expect(useUiStore.getState().archivedOpen).toBe(false);
-    s.setAutomationsOpen(false);
-    expect(useUiStore.getState().automationsOpen).toBe(false);
   });
 });

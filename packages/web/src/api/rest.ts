@@ -80,7 +80,7 @@ export interface ChatSummaryRow {
   hostId: string;
   folder: string;
   permissionMode: PermissionMode;
-  status: 'active' | 'archived' | 'errored';
+  status: 'active' | 'archived' | 'errored' | 'deleted';
   pinned: boolean;
   pinnedAt: number | null;
   /** A special thread turned off (spec/06 § Disabled). `false` for ordinary chats. */
@@ -95,6 +95,11 @@ export interface ChatSummaryRow {
   lastUserActivity?: number;
   /** ms epoch the chat was created; an older server omits it. */
   createdAt?: number;
+  /** ms epoch the server saw the chat become archived or deleted (spec/04 § Chat query). */
+  archivedAt?: number;
+  deletedAt?: number;
+  /** User and assistant messages in the server's record; absent when it holds none. */
+  messageCount?: number;
   /** The job whose `spawn` action created this chat, or null (spec/08 § Action). */
   jobId: string | null;
   /**
@@ -150,32 +155,6 @@ export class ApiError extends Error {
 
 interface RequestInit2 extends Omit<RequestInit, 'body'> {
   body?: unknown;
-}
-
-/**
- * Page size + cursor for a sidebar lifecycle list (spec/14 § Sidebar item 6:
- * "load a limited number... then load more on scroll"; spec/04 § Chat index
- * paging). Omitted `limit` fetches the whole list in one call, as every caller
- * did before pagination — only the Sidebar/LifecycleRoute sections pass one.
- * `cursor` is the previous page's `nextCursor`, opaque to the client.
- */
-export interface LifecyclePageOpts {
-  limit?: number;
-  cursor?: string;
-}
-
-/** A lifecycle list response: the page's rows, plus the next page's cursor (`null` once nothing is left). */
-export interface LifecycleListResponse {
-  chats: Array<unknown>;
-  nextCursor: string | null;
-}
-
-function pageParams(opts: LifecyclePageOpts): string {
-  const params = new URLSearchParams();
-  if (opts.limit !== undefined) params.set('limit', String(opts.limit));
-  if (opts.cursor !== undefined) params.set('cursor', opts.cursor);
-  const s = params.toString();
-  return s === '' ? '' : `&${s}`;
 }
 
 const HOOK_CHECK_TIMEOUT_MS = 20_000;
@@ -573,28 +552,7 @@ export const api = {
     request<{ ok: true }>(`/api/chats/${chatId}`, { method: 'DELETE' }),
   restoreChat: (chatId: string) =>
     request<{ ok: true }>(`/api/chats/${chatId}/restore`, { method: 'POST' }),
-  listChatsDeleted: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?deleted=only${pageParams(opts)}`),
-  // spec/04 § Snooze — the sidebar's Snoozed section. Snoozed chats are absent
-  // from the default active snapshot, so the section loads them on expand.
-  listChatsSnoozed: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?snoozed=only${pageParams(opts)}`),
-  // spec/04 § Hidden — the sidebar's Hidden section. Hidden chats are absent
-  // from the default active snapshot, so the section loads them on expand.
-  // Paged most-recent-first (the server default): the section draws working
-  // chats first, then settled ones newest-first, so page one must hold the
-  // chats drawn at the top — oldest-first paging filled it with the stalest
-  // runs and left the recent ones unloaded until scrolled to.
-  listChatsHidden: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?hidden=only${pageParams(opts)}`),
   listChats: () => request<{ chats: ChatSummaryRow[] }>('/api/chats'),
-  // `archived=only`, not `archived=include`: the section only ever draws the
-  // `status === 'archived'` rows (`web/src/lib/chatGroups.ts`), and the
-  // cold-start `GET /api/chats` already holds every active chat — paging a
-  // merged active+archived list by recency would mean a page of mostly-active
-  // rows could show no archived chats at all until several scroll-loads in.
-  listChatsArchived: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?archived=only${pageParams(opts)}`),
   // Global chat search (spec/03 § Chat search): names and full transcript text
   // across every chat on every host. The caller trims and enforces
   // CHAT_SEARCH_MIN_QUERY first — the server answers a shorter query with 400.
@@ -641,11 +599,6 @@ export const api = {
     request<{ folders: Array<{ folder: string; hostId: string; lastUpdated: number }> }>(
       '/api/chats/folders',
     ),
-  // spec/14 § Sidebar — Automations: every spawn-fired chat, wherever else it
-  // also sits (active/archived/snoozed) — an additional view, not a mover.
-  // `order=asc`: same FIFO-oldest-first pagination rationale as Hidden above.
-  listChatsAutomations: (opts: LifecyclePageOpts = {}) =>
-    request<LifecycleListResponse>(`/api/chats?automations=only&order=asc${pageParams(opts)}`),
   // Section counts (spec/04 § Section counts) — the size of each collapsed
   // lifecycle section, carrying no rows. Deliberately not derived from the
   // list calls above: those are exactly the unbounded fetches a collapsed
@@ -839,8 +792,12 @@ export const api = {
       body: { hostId, folder },
     }),
   // spec/04 § Chat query — one page of the chats a query selects; `limit: 0` is the count.
-  queryChats: (req: ChatQueryRequest) =>
-    request<ChatQueryResponse<ChatSummaryRow>>('/api/chats/query', { method: 'POST', body: req }),
+  queryChats: (req: ChatQueryRequest, signal?: AbortSignal) =>
+    request<ChatQueryResponse<ChatSummaryRow>>('/api/chats/query', {
+      method: 'POST',
+      body: req,
+      ...(signal !== undefined ? { signal } : {}),
+    }),
   // spec/04 § Bulk actions — a refused `expectedTotal` is an ApiError 409 whose body carries the current `total`.
   bulkChats: (req: BulkRequest) =>
     request<BulkResponse>('/api/chats/bulk', { method: 'POST', body: req }),
