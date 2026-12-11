@@ -309,8 +309,8 @@ test('a computer that joined an existing Patch has no where-agents-run step', as
   await page.goto('/app/dev-harness.html?route=/welcome?machine=joined');
   await expect(page.getByTestId('machines-step')).toHaveCount(0);
   await expect(page.getByTestId('welcome-providers')).toBeVisible();
-  // AI, permissions, phone (no model step with nothing connected).
-  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(3);
+  // AI, permissions, model, phone.
+  await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(4);
 });
 
 test('own server: the AI step can be skipped', async ({ page }) => {
