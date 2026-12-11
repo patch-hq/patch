@@ -36,6 +36,9 @@ class FakeDriver implements CallDriver {
     this.lineOn = null;
     this.log.push('hangUp');
   }
+  reannounce() {
+    this.log.push('reannounce');
+  }
 }
 
 function surface(id: string) {
@@ -50,6 +53,24 @@ function surface(id: string) {
 }
 
 describe('the surface controller', () => {
+  it('a direct call the host marked lost while this surface kept its line is announced again', () => {
+    const s = surface('me');
+    s.record(record({ kind: 'direct', state: 'live' }));
+    // The host restarted: it restores the call as lost, though the line here never dropped.
+    s.record(record({ kind: 'direct', state: 'lost', rev: 2 }));
+    expect(s.driver.log).toEqual(['dial c1:live', 'reannounce']);
+    // Announced, the host marks it live again, and nothing more is sent.
+    s.record(record({ kind: 'direct', state: 'live', rev: 3 }));
+    expect(s.driver.log).toEqual(['dial c1:live', 'reannounce']);
+  });
+
+  it("an agent call marked lost is left to its own line's redial", () => {
+    const s = surface('me');
+    s.record(record({ state: 'live' }));
+    s.record(record({ state: 'lost', rev: 2 }));
+    expect(s.driver.log).toEqual(['dial c1:live']);
+  });
+
   it('dials a call this surface holds that has no line yet, once however often it is told', () => {
     const s = surface('me');
     s.record(record());

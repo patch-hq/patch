@@ -22,9 +22,18 @@ export interface CallDriver {
   dial(record: CallRecord): void;
   /** Stop the line and say nothing about it: the call is over, paused or someone else's now. */
   hangUp(): void;
+  /**
+   * Tell the host again that this surface is running the direct call's line: the
+   * host marked it lost (it restarted, or lost sight of this surface) while the
+   * line here carried on.
+   */
+  reannounce(): void;
 }
 
-export type CallAction = { kind: 'dial'; record: CallRecord } | { kind: 'hangUp' };
+export type CallAction =
+  | { kind: 'dial'; record: CallRecord }
+  | { kind: 'hangUp' }
+  | { kind: 'reannounce' };
 
 /** The line is wanted while its call is held by this surface and not paused. */
 const wanted = (r: CallRecord): boolean => r.state !== 'paused' && r.state !== 'ringing';
@@ -37,7 +46,11 @@ export function reconcile(
   const mine = heldBy(set, surfaceId).filter(wanted);
   if (line !== null) {
     // A call that ended, was moved, was paused, or is not in the set at all: its line is not wanted.
-    return mine.some((r) => r.callId === line.callId) ? [] : [{ kind: 'hangUp' }];
+    const held = mine.find((r) => r.callId === line.callId);
+    if (held === undefined) return [{ kind: 'hangUp' }];
+    // A direct call's line runs on this surface, so only it can say the line is up again. An
+    // agent call's line is its audio socket, which redials by itself.
+    return held.kind === 'direct' && held.state === 'lost' ? [{ kind: 'reannounce' }] : [];
   }
   return mine.slice(0, 1).map((record) => ({ kind: 'dial', record }));
 }
@@ -52,6 +65,7 @@ export class CallController {
   update(set: CallSet): void {
     for (const action of reconcile(set, this.surfaceId(), this.driver.line())) {
       if (action.kind === 'dial') this.driver.dial(action.record);
+      else if (action.kind === 'reannounce') this.driver.reannounce();
       else this.driver.hangUp();
     }
   }
