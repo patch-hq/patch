@@ -1,7 +1,7 @@
 // What the query is filtered by, one removable chip each (spec/14 § Lifecycle views).
 import type { JSX } from 'react';
-import { X } from 'lucide-react';
 import { activeFilters, withoutFilter, type ChatQuery } from '@patch/wire';
+import { CloseIcon } from '../icons.js';
 import { useOptionLabels } from './FilterMenu.js';
 
 export function FilterChips({
@@ -28,7 +28,7 @@ export function FilterChips({
           <span>
             {c.label}: {c.value}
           </span>
-          <X size={12} aria-hidden />
+          <CloseIcon size={12} />
         </button>
       ))}
     </div>

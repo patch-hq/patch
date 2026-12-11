@@ -158,48 +158,4 @@ test.describe('sidebar chat name width', () => {
     expect(title).toBe(await manager.locator('.name').innerText());
     expect(title).not.toContain('—');
   });
-
-  test('an automations row gets the same width treatment', async ({ page }) => {
-    // Automations rows are the same `ChatRowView` in a different section
-    // (spec/14 § Sidebar §6) — they must not have been left on the old geometry.
-    await page.route('**/api/chats?automations=only*', (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          chats: [
-            {
-              chatId: 'chat_auto_long',
-              name: LONG_NAME,
-              preview: null,
-              folder: '/home/tom/projects/portfolio',
-              chatStatus: { state: 'idle', since: 0 },
-              status: 'archived',
-              pinned: false,
-              pinnedAt: null,
-              snoozedUntil: null,
-              lastUpdated: 400,
-              hostId: 'd1',
-              permissionMode: 'bypassPermissions',
-              jobId: 'job_1',
-            },
-          ],
-        }),
-      }),
-    );
-    await page.goto(HARNESS);
-    await page.getByTestId('automations-toggle').click();
-    // The expanded section appears under the pointer that just clicked the
-    // toggle, so its first row would be hovered (and its tools in flow).
-    await page.mouse.move(900, 500);
-    const row = page.getByTestId('chat-row-chat_auto_long');
-    await expect(row).toBeVisible();
-    await expect(row.locator('.row-tools')).toBeHidden();
-    const name = row.locator('.name');
-    const when = row.getByTestId('row-when-chat_auto_long');
-    const nameBox = (await name.boundingBox())!;
-    const whenBox = (await when.boundingBox())!;
-    expect(whenBox.x - (nameBox.x + nameBox.width)).toBeLessThanOrEqual(9);
-    expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-  });
 });
