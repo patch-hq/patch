@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { ClaudeTokenValidation } from '@patch/auth';
 import type { HostAccountEvent, SettingsChangedEvent, WireEvent } from '@patch/wire';
 import { SharedSettingsService } from '../src/shared-settings.js';
+import { memoryKeyStore } from './helpers/key-store.js';
 
 const TOKEN = 'sk-ant-oat01-fake-token-aaaaaaaaaaaa';
 const validateClaude = async (): Promise<ClaudeTokenValidation> => ({
@@ -22,6 +23,7 @@ describe('account states on the server', () => {
     new SharedSettingsService({
       hostName: (id) => id,
       dataDir: dir,
+      keyStore: memoryKeyStore(dir),
       sendToHost: () => {},
       onlineHostIds: () => [],
       broadcast: (e) => broadcasts.push(e),
@@ -135,6 +137,7 @@ describe('account states on the server', () => {
     service = new SharedSettingsService({
       hostName: (id) => id,
       dataDir: dir,
+      keyStore: memoryKeyStore(dir),
       sendToHost: () => {},
       onlineHostIds: () => [],
       broadcast: (e) => broadcasts.push(e),

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { AwsProfileInfo, WireEvent } from '@patch/wire';
 import { SharedSettingsService, type BedrockAccountInput } from '../src/shared-settings.js';
+import { memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -66,6 +67,7 @@ describe('Bedrock accounts in the shared settings', () => {
   const make = (): SharedSettingsService => {
     const svc: SharedSettingsService = new SharedSettingsService({
       dataDir: dir,
+      keyStore: memoryKeyStore(dir),
       now: () => now,
       profileCheckTimeoutMs: 50,
       hostName: (id) => (id === 'mac' ? 'Mac mini' : id),

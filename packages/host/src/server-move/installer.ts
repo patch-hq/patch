@@ -5,7 +5,7 @@
 // desktop app being open.
 
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,8 +23,8 @@ export interface InstallerOptions {
   platform?: NodeJS.Platform;
   uid?: number;
   fetchImpl?: typeof fetch;
-  /** Run a command; replaced in tests so nothing real is touched. */
-  exec?: (cmd: string, args: string[]) => Promise<void>;
+  /** Run a command, with `input` on its stdin; replaced in tests so nothing real is touched. */
+  exec?: (cmd: string, args: string[], input?: string) => Promise<void>;
 }
 
 /** Set `KEY=value` in a dotenv-style file, replacing any line that already sets it. */
@@ -51,7 +51,20 @@ export function createServerInstaller(o: InstallerOptions): ServerInstaller {
   const fetchImpl = o.fetchImpl ?? fetch;
   const platform = o.platform ?? process.platform;
   const exec =
-    o.exec ?? (async (cmd, args) => void (await run(cmd, args, { maxBuffer: 16 * 1024 * 1024 })));
+    o.exec ??
+    (async (cmd, args, input) => {
+      if (input === undefined) return void (await run(cmd, args, { maxBuffer: 16 * 1024 * 1024 }));
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'pipe'] });
+        let err = '';
+        child.stderr.on('data', (c: Buffer) => (err += c));
+        child.on('error', reject);
+        child.on('close', (code) =>
+          code === 0 ? resolve() : reject(new Error(err.trim() || `${cmd} exited ${code}`)),
+        );
+        child.stdin.end(input);
+      });
+    });
 
   const download = async (url: string): Promise<Buffer> => {
     const res = await fetchImpl(url);
@@ -88,6 +101,15 @@ export function createServerInstaller(o: InstallerOptions): ServerInstaller {
       if (await healthy(port)) {
         setEnvLine(env, 'PORT', String(await freePort()));
       }
+    },
+
+    async importKeys({ home, dataDir, keys }) {
+      // The installed release's own launcher, which keeps the keys where that server will look.
+      await exec(
+        join(home, 'current', 'patch-server'),
+        ['key', 'import', '--data', dataDir],
+        JSON.stringify(keys),
+      );
     },
 
     async start({ home, config }) {

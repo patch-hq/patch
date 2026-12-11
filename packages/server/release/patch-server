@@ -27,7 +27,8 @@ REL=$(cd "$(dirname "$0")" && pwd -P)
 # pairing code, so it works without the unit's environment: the home is the one
 # this release is installed in, the node the one the installer provisioned (or
 # the one on PATH), and the config is server.env, as the unit would load it.
-if [ "${1:-}" = "pair" ] || [ "${1:-}" = "channel" ] || [ "${1:-}" = "credential" ] || [ "${1:-}" = "move" ]; then
+# `key import` is the target of a server move keeping the secrets keys it was sent.
+if [ "${1:-}" = "pair" ] || [ "${1:-}" = "channel" ] || [ "${1:-}" = "credential" ] || [ "${1:-}" = "move" ] || [ "${1:-}" = "key" ]; then
   SUBCOMMAND="$1"
   shift
   PATCH_SERVER_HOME="${PATCH_SERVER_HOME:-$(cd "${REL}/../.." && pwd -P)}"

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { SharedSettingsService } from '../src/shared-settings.js';
+import { memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -42,6 +43,7 @@ describe('ACP accounts in the shared settings', () => {
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       dataDir: dir,
+      keyStore: memoryKeyStore(dir),
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
       },

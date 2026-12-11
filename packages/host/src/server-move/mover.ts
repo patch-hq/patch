@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import { ServerMoveFrozen } from '@patch/wire';
+import { ServerMoveFrozen, ServerMoveKeys } from '@patch/wire';
 import {
   MARKER_FILE,
   buildManifest,
@@ -33,6 +33,8 @@ import { pullData } from './pull.js';
 export interface ServerInstaller {
   /** Install the release the old server publishes into `home`: prepared, not started. */
   prepare(o: { home: string }): Promise<void>;
+  /** Keep the secrets keys the data folder does not carry, once each decrypts its account's secrets in `dataDir`; throws when one does not. */
+  importKeys(o: { home: string; dataDir: string; keys: Record<string, string> }): Promise<void>;
   /** Apply `config` to the prepared server's settings, start it and wait until it answers. */
   start(o: { home: string; config: Record<string, string> }): Promise<void>;
 }
@@ -193,6 +195,14 @@ export class ServerMover {
       writeDurably(receiptPath(this.dataDir), `${JSON.stringify(receipt)}\n`);
       advance({ ...state, phase: 'copied' });
     }
+    // Taken fresh each time this is reached: a restarted frozen server has to hear that they were.
+    const keysRes = await call(
+      `/api/server-move/keys?${new URLSearchParams({ moveId: state.moveId })}`,
+    );
+    if (!keysRes.ok)
+      throw new Error(`the old server would not give up its keys: HTTP ${keysRes.status}`);
+    const { keys } = ServerMoveKeys.parse(await keysRes.json());
+    await installer.importKeys({ home: this.d.home, dataDir: this.partialDir, keys });
     const res = await call('/api/server-move/commit', {
       method: 'POST',
       body: { moveId: state.moveId, rootHash: frozen.rootHash },

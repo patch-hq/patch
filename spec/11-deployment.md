@@ -99,10 +99,13 @@ It is pure JavaScript and runs on any OS/arch with Node 22.13 or newer.
   versions/<release>/   the current release and the two before it (rollback)
   current               -> versions/<release>, swapped atomically
   data/                 the server's state (registry, jobs, attachments, …)
+  keys/                 Linux only: the secrets keys, one systemd credential per account
   downloads/            the update channel: host artifacts, APK, desktop feed
   server.env            config + secrets, mode 600 — the unit's EnvironmentFile
   logs/server.log
 ```
+
+The server needs a place to keep its secrets key outside `data/`: on Linux that is `systemd-creds --user`, which needs **systemd 256 or newer**; on a Mac it is the login Keychain. On an older Linux the server starts but states that it cannot keep Patch's keys safe, and no account or key can be saved.
 
 A first install writes `server.env` from the template and carries straight on:
 nothing in it is required (`01-server.md` § Starting with no settings).
@@ -187,7 +190,7 @@ The server's data folder is self-contained (`01-server.md` § Data folder), so m
 
 What can move: a server reached through a relay (`10-auth.md` § Relay) and run by a service manager (the systemd unit, or the launchd agent a Mac gets), whose release is published on its own downloads (`server-release/`), to an online host that reports `serverMove` in `host.host`. Anything else is refused with a reason before anything stops: `not_relayed`, `relay_down`, `not_managed`, `no_release`, `host_too_old`, `host_offline`. A server reached only by its address is refused because hosts and devices have nowhere to follow it to.
 
-The target host runs the move; the old server only answers it.
+The target host runs the move; the old server only answers it. The secrets key is not in the data folder, so it is carried on purpose: while the old server is frozen the host asks for the keys over the same authenticated link (`GET /api/server-move/keys`), the installed release's `patch-server key import` checks each against that account's copied `secrets.json` and stores it (Keychain, or a credential under the new home's `keys/`), and only then is the commit called. The old server refuses to commit for a host that never took the keys (`keys_not_taken`). A key that does not decrypt the copy fails the move, the copy is discarded and the old server comes back as it was.
 
 1. Install the server. The host downloads the release the old server publishes and installs it into `~/.patch-server` (`--no-start`: the files and the service are laid down, nothing is enabled or started). Cancel is free until the copy is committed.
 2. Stop the server. The old server tells every capable host where the relay is (`server.endpoint`), writes `server-move.json` (`role: source`, `state: frozen`) durably, and exits with status 75 so its service manager restarts it. It comes back _frozen_: listening, holding its relay channel, serving only the move routes and `/api/healthz`, with no registry, chat or host work. Frozen is a state of the data folder, so a crash and restart anywhere in the move comes back the same way. It hashes the folder into a manifest (sha256 per file and the effective config that lives outside it, such as `PATCH_RELAY_URL`) and its root hash, and the host polls `POST /freeze` until it answers.
@@ -594,7 +597,7 @@ Certificate setup and the failure modes around it are in `docs/desktop-packaging
 
 ## Backup
 
-- `secrets.key` in the data directory is the key to `secrets.json`. The server makes it on first start and nothing needs setting; the two must travel together, so restore them as a pair (01-server.md § Settings).
+- The key to `secrets.json` is not in the data directory (Keychain on a Mac, a systemd credential in `<home>/keys/` on Linux; 01-server.md § Settings), so a backup of `data/` alone holds the secrets only in locked form. Restoring it on a machine without the key is not an error: the server states that the secrets cannot be read and the person signs in to their accounts again. There is no command to export the key. Back up `data/` as before; `keys/` is useless on another machine, because a credential only decrypts on the machine and user that made it.
 - `~/.patch-server/data` is the server's only stateful directory (`01-server.md` § Data folder), Patch's record of every chat included. Snapshot it off-host nightly (the reference deployment uses restic).
 - Provider session files and project folders live on each host. Each host is backed up on its own; a server snapshot does not carry them, and a chat whose provider session is lost stays readable from the server's record.
 

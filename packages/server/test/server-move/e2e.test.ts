@@ -1,10 +1,12 @@
 // A whole move of the server on loopback (spec/11 § Moving the server): two real
 // servers, a real relay, and real host links, with a test service manager.
 
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildManifest, rootOf } from '@patch/wire/server-move-files';
+import { memoryKeyStore } from '../helpers/key-store.js';
 import { fakeInstaller, gate, holdingFetch, makeWorld, until, type World } from './world.js';
 
 let world: World;
@@ -50,6 +52,12 @@ describe('moving the server', () => {
       30_000,
       'move done',
     );
+    // The key is not in the folder that was copied; it was carried and stored, and the new server reads its secrets.
+    expect(existsSync(join(world.fresh.config.dataDir, 'accounts', 'main', 'secrets.key'))).toBe(
+      false,
+    );
+    const settings = await world.apiOn(world.fresh, '/api/settings/shared');
+    expect(settings.body.problem).toBeUndefined();
     const done = (await world.apiOn(world.fresh, '/api/server-move')).body.move;
     expect(done.steps.every((s: { status: string }) => s.status === 'done')).toBe(true);
     expect(done.hosts).toEqual({ expected: 2, reconnected: 2 });
@@ -169,6 +177,7 @@ describe('moving the server', () => {
         mover: true,
         installer: {
           prepare: async () => Promise.reject(new Error('disk full')),
+          importKeys: async () => undefined,
           start: async () => undefined,
         },
       });
@@ -181,6 +190,28 @@ describe('moving the server', () => {
       expect((await record()).reason).toContain('disk full');
       await upAndUnfrozen();
       expect(world.fresh.current).toBeNull();
+    }, 90_000);
+
+    it('fails, and unfreezes the old server, when the carried key does not decrypt the secrets on the target', async () => {
+      world = await makeWorld();
+      await world.addHost({ id: 'target', mover: true, installer: fakeInstaller(world) });
+      for (const folder of readdirSync(join(world.old.config.dataDir, 'accounts'))) {
+        memoryKeyStore(join(world.old.config.dataDir, 'accounts', folder)).set(randomBytes(32));
+      }
+      expect((await start()).status).toBe(200);
+      await until(
+        async () => (await record().catch(() => null))?.state === 'failed',
+        30_000,
+        'failed',
+      );
+      expect((await record()).reason).toContain('does not decrypt');
+      await upAndUnfrozen();
+      expect(world.fresh.current).toBeNull();
+      await until(
+        () => !existsSync(join(world.root, 'new', 'data.partial')),
+        30_000,
+        'copy discarded',
+      );
     }, 90_000);
 
     it('refuses to cancel once the old server has handed over', async () => {

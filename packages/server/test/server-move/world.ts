@@ -18,6 +18,8 @@ import { InboxCursor } from '../../../host/src/inboxCursor.js';
 import { ServerEndpoint } from '../../../host/src/server-move/endpoint.js';
 import { createServerMove } from '../../../host/src/server-move/index.js';
 import type { ServerInstaller, ServerMover } from '../../../host/src/server-move/mover.js';
+import { importKeys } from '../../src/secrets-key/index.js';
+import { memoryKeyStore } from '../helpers/key-store.js';
 import { Registry } from '../../src/registry.js';
 import { writeChannel } from '../../src/release-channel.js';
 import { startServer, ServerNotStarted, MoveRefusal } from '../../src/start.js';
@@ -139,7 +141,7 @@ export function seedData(dataDir: string): { files: number } {
     }
   }
   put('accounts/main/blobs/big.bin', Buffer.alloc(48 * 1024 * 3 + 777, 9));
-  put('accounts/main/secrets.key', 'private key material', 0o600);
+  put('accounts/main/private.json', '{}', 0o600);
   put('notes/empty.txt', '');
   mkdirSync(join(dataDir, 'accounts', 'main', 'pads'), { recursive: true });
   symlinkSync(join(dataDir, 'accounts', 'main'), join(dataDir, 'legacy-alias'));
@@ -177,9 +179,7 @@ export interface World {
     path: string,
     init?: { method?: 'GET' | 'POST'; body?: unknown },
   ): Promise<{ status: number; body: any }>;
-  surface(
-    slot?: ServerSlot,
-  ): Promise<{
+  surface(slot?: ServerSlot): Promise<{
     client: WireTestClient;
     progress: ServerMoveRecord[];
     greeting: () => ServerMoveRecord | undefined;
@@ -346,7 +346,11 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
           endpoint,
           logger: silent,
           home: join(root, 'unused'),
-          installer: { prepare: async () => undefined, start: async () => undefined },
+          installer: {
+            prepare: async () => undefined,
+            importKeys: async () => undefined,
+            start: async () => undefined,
+          },
         }).frames;
       }
       const link = createServerLink({
@@ -425,6 +429,12 @@ export function fakeInstaller(
     async prepare({ home }) {
       mkdirSync(home, { recursive: true });
       await hooks.onPrepare?.();
+    },
+    // The real import, into the test key store under the folder the copy becomes (`data.partial` → `data`).
+    async importKeys({ home, dataDir, keys }) {
+      importKeys(dataDir, join(home, 'keys'), keys, ({ accountDir }) =>
+        memoryKeyStore(accountDir.replace('data.partial', 'data')),
+      );
     },
     async start() {
       await hooks.onStart?.();

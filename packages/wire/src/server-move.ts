@@ -142,6 +142,7 @@ export const SERVER_MOVE_ERRORS = [
   'unknown_move',
   'not_frozen',
   'frozen',
+  'keys_not_taken',
 ] as const;
 export type ServerMoveError = (typeof SERVER_MOVE_ERRORS)[number];
 
@@ -179,6 +180,10 @@ export const ServerMoveFrozen = z
   })
   .strict();
 export type ServerMoveFrozen = z.infer<typeof ServerMoveFrozen>;
+
+/** `GET /api/server-move/keys`: each account folder's secrets key, base64, which no longer travels in the data folder. */
+export const ServerMoveKeys = z.object({ keys: z.record(z.string()) }).strict();
+export type ServerMoveKeys = z.infer<typeof ServerMoveKeys>;
 
 /** `POST /api/server-move/progress` body, from the target host. */
 export const ServerMoveProgressReport = z

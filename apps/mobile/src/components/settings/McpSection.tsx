@@ -391,7 +391,7 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
                 accessibilityLabel="Address"
                 value={url}
                 onChangeText={setUrl}
-                placeholder="http://homeassistant.local:8123/api/mcp"
+                placeholder="https://example.com/mcp"
               />
               <McpToken url={url.trim()} value={token} onChange={setToken} />
             </>
