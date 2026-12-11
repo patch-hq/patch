@@ -6,7 +6,7 @@
 // `exp`, and a revoked surface is refused here as everywhere else.
 
 import * as ed from '@noble/ed25519';
-import { renewalProofMessage } from '@patch/wire';
+import { deviceKeyProofMessage, renewalProofMessage } from '@patch/wire';
 import { base64UrlToBytes } from './base64url.js';
 import { mintSurfaceCredential, verifySurfaceCredential } from './jwt.js';
 import { publicKeyBytes } from './identity.js';
@@ -57,17 +57,11 @@ export async function renewSurfaceCredential(
   if (Math.abs(opts.now - opts.at) > RENEWAL_PROOF_WINDOW_SECONDS) {
     return { ok: false, reason: 'stale proof' };
   }
-  let signed = false;
-  try {
-    signed = ed.verify(
-      base64UrlToBytes(opts.signature),
-      new TextEncoder().encode(renewalProofMessage(opts.credential, opts.at)),
-      publicKeyBytes(claims.surface_pubkey),
-    );
-  } catch {
-    signed = false;
+  if (
+    !signedBy(claims.surface_pubkey, renewalProofMessage(opts.credential, opts.at), opts.signature)
+  ) {
+    return { ok: false, reason: 'bad proof' };
   }
-  if (!signed) return { ok: false, reason: 'bad proof' };
   if (opts.isRevoked(claims.surface_id)) return { ok: false, reason: 'revoked' };
   const credential = await mintSurfaceCredential({
     userPrivateKey: opts.userPrivateKey,
@@ -76,6 +70,77 @@ export async function renewSurfaceCredential(
     label: claims.label,
     surfacePubkey: claims.surface_pubkey,
     now: opts.now,
+  });
+  return { ok: true, credential, surfaceId: claims.surface_id };
+}
+
+/** Whether `signature` (base64url) is `publicKey`'s Ed25519 signature of `message`. */
+function signedBy(publicKey: string, message: string, signature: string): boolean {
+  try {
+    return ed.verify(
+      base64UrlToBytes(signature),
+      new TextEncoder().encode(message),
+      publicKeyBytes(publicKey),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Why binding a device key was refused. */
+export type DeviceKeyRefusal = 'invalid credential' | 'bad proof' | 'stale proof';
+
+export interface BindDeviceKeyOptions {
+  /** The caller's current, unexpired credential (its bearer). */
+  credential: string;
+  /** The device's Ed25519 public key, base64url. */
+  publicKey: string;
+  /** Unix seconds the device signed. */
+  at: number;
+  /** Ed25519 signature of deviceKeyProofMessage(credential, publicKey, at), base64url. */
+  signature: string;
+  userPublicKey: string;
+  userPrivateKey: string;
+  /** Unix seconds. */
+  now: number;
+}
+
+export type BindDeviceKeyResult =
+  | { ok: true; credential: string; surfaceId: string }
+  | { ok: false; reason: DeviceKeyRefusal };
+
+/**
+ * Bind a live credential to the device key its holder proves it has, so the
+ * credential can be renewed when it runs out. For a credential minted with no
+ * key (an account's first device, a credential link, sign-in by approval) or
+ * with one the device does not hold. It adds nothing the holder could not
+ * already do: a live credential can pair a new device of its own choosing.
+ * The answer is the same credential, with the same expiry, bound to the key.
+ */
+export async function bindDeviceKey(opts: BindDeviceKeyOptions): Promise<BindDeviceKeyResult> {
+  let claims;
+  try {
+    claims = await verifySurfaceCredential(opts.credential, {
+      userPublicKey: opts.userPublicKey,
+      now: opts.now,
+    });
+  } catch {
+    return { ok: false, reason: 'invalid credential' };
+  }
+  if (Math.abs(opts.now - opts.at) > RENEWAL_PROOF_WINDOW_SECONDS) {
+    return { ok: false, reason: 'stale proof' };
+  }
+  const message = deviceKeyProofMessage(opts.credential, opts.publicKey, opts.at);
+  if (!signedBy(opts.publicKey, message, opts.signature)) return { ok: false, reason: 'bad proof' };
+  const credential = await mintSurfaceCredential({
+    userPrivateKey: opts.userPrivateKey,
+    surfaceId: claims.surface_id,
+    surfaceKind: claims.surface_kind,
+    label: claims.label,
+    surfacePubkey: opts.publicKey,
+    now: opts.now,
+    // Binding is not renewal: the credential runs out when it would have.
+    ...(claims.exp !== undefined ? { expiresAt: claims.exp } : {}),
   });
   return { ok: true, credential, surfaceId: claims.surface_id };
 }

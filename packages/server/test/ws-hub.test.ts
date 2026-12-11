@@ -11,6 +11,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import {
   AUTH_CLOSE_REASONS,
   CLOSE_SERVER_RESTARTING,
+  RENEWAL_PROTOCOL,
   restartingVersion,
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
@@ -157,6 +158,9 @@ describe('WS hub auth gate', () => {
       const expired = frames.find((f) => f.includes('"auth.expired"'));
       expect(expired).toBeDefined();
       expect(JSON.parse(expired as string).reason).toMatch(/expired/);
+      // It says it renews: a surface reads a server below RENEWAL_PROTOCOL as too old to.
+      expect(JSON.parse(expired as string).protocol).toBe(WIRE_PROTOCOL_VERSION);
+      expect(WIRE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(RENEWAL_PROTOCOL);
     } finally {
       await h.close();
     }

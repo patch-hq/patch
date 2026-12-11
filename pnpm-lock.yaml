@@ -649,6 +649,12 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.1.0
         version: 5.2.8
+      '@noble/ed25519':
+        specifier: ^2.2.3
+        version: 2.3.0
+      '@noble/hashes':
+        specifier: ^1.6.1
+        version: 1.8.0
       '@patch/outbox':
         specifier: workspace:*
         version: link:../outbox

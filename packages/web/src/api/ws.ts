@@ -15,7 +15,6 @@ import {
   HistoryLedger,
   isDurable,
   type HistoryRequest,
-  CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
   CLOSE_SERVER_RESTARTING,
   RESTART_RETRY_MS,
@@ -27,7 +26,13 @@ import {
   restartingVersion,
   type WireEvent,
   WIRE_PROTOCOL_VERSION,
+  RENEWAL_PROTOCOL,
+  SESSION_EXPIRED,
+  verdictOfClose,
+  verdictOfFrame,
+  type CredentialVerdict,
 } from '@patch/wire';
+import { ensureDeviceKey, renewCredential } from '../lib/renewCredential.js';
 import { loadCredential } from '../lib/credential.js';
 import { focusedChatId, visibleChatIds } from '../model/select.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -260,6 +265,12 @@ export class PatchWs {
   /** Store events gathered so far in the current batch window, in arrival order. */
   private storeQueue: WireEvent[] = [];
   private storeFlushTimer: number | null = null;
+  /** What `auth.expired` said on this socket: its close is read by it, whatever reason the close carries. */
+  private frameVerdict: CredentialVerdict | null = null;
+  /** A renewal is in flight; another expiry waits for it. */
+  private renewing = false;
+  /** "Server out of date" was said for a server too old to renew; said again only after a greeting. */
+  private cannotRenewSaid = false;
 
   constructor(url: string) {
     this.url = url;
@@ -725,17 +736,24 @@ export class PatchWs {
         at: Date.now(),
       });
       if (this.closed) return;
-      // 4401 is the hub REFUSING this credential, not a link that dropped
-      // (ws-hub CLOSE_AUTH_FAILED). Retrying cannot fix a refusal — it would
-      // report "reconnecting" for ever while the server has already said no.
-      // Announce it on the same channel a REST 401 uses, so the shell drops the
-      // credential and shows sign-in with a reason, and stop dialling.
-      if (close.code === CLOSE_AUTH_FAILED) {
-        this.endUnauthenticated(
-          close.reason && close.reason.length > 0 ? close.reason : 'invalid credential',
-        );
+      // A 4401 REFUSING this credential is not a link that dropped. Retrying
+      // cannot fix a refusal — it would report "reconnecting" for ever while the
+      // server has already said no. Announce it on the same channel a REST 401
+      // uses, so the shell drops the credential and shows sign-in with a reason.
+      // The rule is shared with the phone (`verdictOfClose` in @patch/wire): an
+      // expired credential is renewed and the session kept, a server that failed
+      // checking the hello is dialled again, and only a refusal signs out.
+      const verdict = this.frameVerdict ?? verdictOfClose(close.code, close.reason);
+      this.frameVerdict = null;
+      if (verdict?.kind === 'refused') {
+        this.endUnauthenticated(verdict.reason);
         return;
       }
+      if (verdict?.kind === 'expired') {
+        this.renewAndRedial();
+        return;
+      }
+      if (verdict?.kind === 'server too old') this.sayCannotRenew(verdict.protocol);
       // The server refused the hello as too old: this page's bundle predates the
       // protocol. Reload for the current one; do not redial the same hello.
       if (close.code === CLOSE_CLIENT_TOO_OLD) {
@@ -806,6 +824,52 @@ export class PatchWs {
     this.stopRunningResync();
     usePresenceStore.getState().setConnection('offline');
     window.dispatchEvent(new CustomEvent('patch:credential-rejected', { detail: reason }));
+  }
+
+  /**
+   * The server said this credential has expired. Renew it with the device key
+   * and dial again with the new one: the session stays. A server that will not
+   * renew it signs this surface out; one that cannot be reached is asked again
+   * on the usual backoff.
+   */
+  private renewAndRedial(): void {
+    usePresenceStore.getState().setConnection('reconnecting');
+    if (this.renewing) return;
+    this.renewing = true;
+    void renewCredential()
+      .then((outcome) => {
+        if (this.closed) return;
+        if (outcome.kind === 'renewed') {
+          this.reconnectNow();
+          return;
+        }
+        if (outcome.kind === 'refused') {
+          console.warn('[patch] credential renewal refused:', outcome.reason);
+          this.endUnauthenticated(SESSION_EXPIRED);
+          return;
+        }
+        console.warn('[patch] credential renewal failed, trying again:', outcome.reason);
+        this.scheduleReconnect();
+      })
+      .finally(() => {
+        this.renewing = false;
+      });
+  }
+
+  /**
+   * The credential ran out and the server is below RENEWAL_PROTOCOL, so it
+   * cannot renew it. The session stays; say so once and keep dialling, so an
+   * updated server is picked up.
+   */
+  private sayCannotRenew(protocol: number): void {
+    console.error(
+      `[patch] credential expired; server speaks protocol ${protocol}, renewal needs ${RENEWAL_PROTOCOL}`,
+    );
+    if (this.cannotRenewSaid) return;
+    this.cannotRenewSaid = true;
+    useUiStore.getState().pushError(errorCopy.title('serverTooOld'), {
+      detail: `This device's sign-in ran out and this server is too old to renew it (protocol ${protocol}, needs ${RENEWAL_PROTOCOL}). Update the Patch server; this device stays signed in and reconnects once it has.`,
+    });
   }
 
   /**
@@ -896,6 +960,13 @@ export class PatchWs {
     }
     // Auth identity from hello.
     if (event.type === 'auth.ok') {
+      this.cannotRenewSaid = false;
+      // A credential not bound to this device's key (sign-in by approval, a
+      // desktop join, a local credential) binds it now, so it renews when it
+      // runs out.
+      ensureDeviceKey(event.protocol).catch((err: unknown) =>
+        console.error('[patch] could not register this device key:', (err as Error).message),
+      );
       usePresenceStore.getState().setIdentity(event.accountId, event.surfaceId);
       // The greeting carries EVERY registered host with its presence and the
       // server's cached reports, so the Hosts list is complete from the first
@@ -948,9 +1019,9 @@ export class PatchWs {
       return;
     }
     if (event.type === 'auth.expired') {
-      // Transient — the credential aged out rather than being revoked. Show a
-      // non-destructive notice; do NOT clear the credential or force re-pair.
-      useUiStore.getState().pushError(errorCopy.title('sessionExpired'), { detail: event.reason });
+      // The credential aged out rather than being revoked. The close that
+      // follows renews it, or says the server is too old to; nothing to say yet.
+      this.frameVerdict = verdictOfFrame(event);
       return;
     }
     if (event.type === 'server.move.progress') {

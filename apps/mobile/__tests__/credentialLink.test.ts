@@ -259,7 +259,7 @@ describe('the live connection while a link is checked', () => {
     check.emitOpen();
     check.emitMessage(JSON.stringify({ type: 'auth.revoked', reason: 'surface revoked' }));
     await settle();
-    expect(toasts().map((t) => t.message)).toEqual(['Pairing link already used', 'Signed out']);
+    expect(toasts().map((t) => t.message)).toEqual(['Pairing link already used']);
     expect(loadCredential()).toBeNull();
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
   });
@@ -268,6 +268,6 @@ describe('the live connection while a link is checked', () => {
     const live = liveConnection();
     live.emitMessage(JSON.stringify({ type: 'auth.revoked', reason: 'surface revoked' }));
     expect(loadCredential()).toBeNull();
-    expect(toasts().map((t) => t.message)).toEqual(['Signed out']);
+    expect(toasts().map((t) => t.message)).toEqual([]);
   });
 });

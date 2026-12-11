@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPrivateKey, sign } from 'node:crypto';
-import { renewalProofMessage } from '@patch/wire';
+import { AUTH_CLOSE_REASONS, deviceKeyProofMessage, renewalProofMessage } from '@patch/wire';
 import { generateUserKeypair, mintSurfaceCredential, verifySurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -20,13 +20,23 @@ function b64url(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64url');
 }
 
+const deviceKey = createPrivateKey({
+  key: { kty: 'OKP', crv: 'Ed25519', d: device.privateKey, x: device.publicKey },
+  format: 'jwk',
+});
+
 function proof(credential: string, at = Math.floor(Date.now() / 1000)) {
-  const key = createPrivateKey({
-    key: { kty: 'OKP', crv: 'Ed25519', d: device.privateKey, x: device.publicKey },
-    format: 'jwk',
-  });
-  const signature = b64url(sign(null, Buffer.from(renewalProofMessage(credential, at)), key));
+  const signature = b64url(sign(null, Buffer.from(renewalProofMessage(credential, at)), deviceKey));
   return { credential, at, signature };
+}
+
+function keyProof(credential: string, at = Math.floor(Date.now() / 1000)) {
+  const message = deviceKeyProofMessage(credential, device.publicKey, at);
+  return {
+    publicKey: device.publicKey,
+    at,
+    signature: b64url(sign(null, Buffer.from(message), deviceKey)),
+  };
 }
 
 describe('POST /api/auth/renew', () => {
@@ -107,5 +117,138 @@ describe('POST /api/auth/renew', () => {
   it('refuses a malformed body', async () => {
     const res = await post({ credential });
     expect(res.statusCode).toBe(400);
+  });
+});
+
+// An account's first device, a credential link, sign-in by approval and a
+// desktop join all mint a credential with no device key the surface holds. The
+// surface binds its key while the credential is live, and from then on renews.
+describe('POST /api/auth/device-key', () => {
+  let dir: string;
+  let registry: Registry;
+  let live: string;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-device-key-'));
+    registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: account });
+    const now = Math.floor(Date.now() / 1000);
+    registry.upsertSurface({
+      surfaceId: 'phone-1',
+      surfaceKind: 'mobile',
+      label: 'Pixel',
+      issuedAt: now - 100,
+      deviceId: 'android-1',
+    });
+    live = await mintSurfaceCredential({
+      userPrivateKey: account.privateKey,
+      surfaceId: 'phone-1',
+      surfaceKind: 'mobile',
+      label: 'Pixel',
+      now: now - 100,
+    });
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function inject(url: string, payload: object, bearer?: string) {
+    const { app } = await buildAll({ logger: false, registry, hostLink: new InProcessHostLink() });
+    try {
+      return await app.inject({
+        method: 'POST',
+        url,
+        payload,
+        ...(bearer ? { headers: { authorization: `Bearer ${bearer}` } } : {}),
+      });
+    } finally {
+      await app.close();
+    }
+  }
+
+  it('binds a keyless credential to the device key, and the bound one renews once it runs out', async () => {
+    const res = await inject('/api/auth/device-key', keyProof(live), live);
+    expect(res.statusCode).toBe(200);
+    const bound = (res.json() as { credential: string }).credential;
+    const claims = await verifySurfaceCredential(bound, { userPublicKey: account.publicKey });
+    expect(claims).toMatchObject({ surface_id: 'phone-1', surface_pubkey: device.publicKey });
+    // The keyless one could not renew; the bound one can.
+    expect((await inject('/api/auth/renew', proof(live))).json()).toEqual({
+      error: 'not renewable',
+    });
+    const renewed = await inject('/api/auth/renew', proof(bound));
+    expect(renewed.statusCode).toBe(200);
+  });
+
+  it('needs the live credential as its bearer', async () => {
+    expect((await inject('/api/auth/device-key', keyProof(live))).statusCode).toBe(401);
+  });
+
+  it('refuses a revoked surface', async () => {
+    registry.revoke('phone-1');
+    expect((await inject('/api/auth/device-key', keyProof(live), live)).statusCode).toBe(401);
+  });
+
+  it('refuses a key the caller cannot sign with', async () => {
+    const res = await inject(
+      '/api/auth/device-key',
+      { ...keyProof(live), signature: b64url(new Uint8Array(64)) },
+      live,
+    );
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: 'bad proof' });
+  });
+
+  it('refuses something that is not a public key', async () => {
+    const res = await inject(
+      '/api/auth/device-key',
+      { ...keyProof(live), publicKey: 'nope' },
+      live,
+    );
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+// A REST call with a credential that ran out says so, in the socket's words,
+// so web and desktop renew it rather than signing out.
+describe('401 for an expired credential', () => {
+  it('names it credential expired; anything else stays unauthenticated', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-401-'));
+    try {
+      const registry = Registry.load(dir);
+      registry.bootstrapAccount({ keypair: account });
+      const now = Math.floor(Date.now() / 1000);
+      const expired = await mintSurfaceCredential({
+        userPrivateKey: account.privateKey,
+        surfaceId: 'web-1',
+        surfaceKind: 'web',
+        label: 'Chrome',
+        now: now - 1000,
+        expiresAt: now - 10,
+      });
+      const { app } = await buildAll({
+        logger: false,
+        registry,
+        hostLink: new InProcessHostLink(),
+      });
+      try {
+        const get = (bearer: string) =>
+          app.inject({
+            method: 'GET',
+            url: '/api/auth/me',
+            headers: { authorization: `Bearer ${bearer}` },
+          });
+        const res = await get(expired);
+        expect(res.statusCode).toBe(401);
+        expect(res.json()).toEqual({ error: AUTH_CLOSE_REASONS.expired });
+        const junk = await get('a.b.c');
+        expect(junk.statusCode).toBe(401);
+        expect(junk.json()).toEqual({ error: 'unauthenticated' });
+      } finally {
+        await app.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

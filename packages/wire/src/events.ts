@@ -159,6 +159,16 @@ export const AUTH_CLOSE_REASONS = {
 export function renewalProofMessage(credential: string, at: number): string {
   return `patch-renew\n${credential}\n${at}`;
 }
+
+/**
+ * What a surface signs with its device key to bind its credential to that key
+ * (`POST /api/auth/device-key`, spec/10 § Renewal): the credential it holds,
+ * the key, and the time in unix seconds. Proves the surface holds the private
+ * half of the key it names.
+ */
+export function deviceKeyProofMessage(credential: string, publicKey: string, at: number): string {
+  return `patch-device-key\n${credential}\n${publicKey}\n${at}`;
+}
 /**
  * The hello this surface sent does not meet the current protocol: it is too old
  * (a bundle or app that predates a required field). Every hello schema refusal
@@ -11603,6 +11613,12 @@ export const AuthExpiredEvent = z
   .object({
     type: z.literal('auth.expired'),
     reason: z.string(),
+    /**
+     * The protocol the server speaks. A server at `RENEWAL_PROTOCOL` or above
+     * renews the credential; one below it (or that sends none) cannot, and the
+     * surface keeps its pairing and says the server needs updating.
+     */
+    protocol: z.number().int().positive().optional(),
   })
   .strict();
 export type AuthExpiredEvent = z.infer<typeof AuthExpiredEvent>;

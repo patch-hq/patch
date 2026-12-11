@@ -1,0 +1,128 @@
+// What a server's answer says about a surface's credential (credential-verdict.ts),
+// per reason the server gives (packages/server/src/ws/hello.ts, ws/connection.ts,
+// areas/connections.ts). Phone, web and desktop all read it here; only a
+// refusal signs a surface out.
+
+import { describe, it, expect } from 'vitest';
+import {
+  AUTH_CLOSE_REASONS,
+  CLOSE_AUTH_FAILED,
+  credentialDeviceKey,
+  needsDeviceKey,
+  RENEWAL_PROTOCOL,
+  renewalRefused,
+  verdictOfClose,
+  verdictOfFrame,
+  WIRE_PROTOCOL_VERSION,
+} from '../src/index.js';
+
+function jwt(claims: object): string {
+  const b64 = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
+  return `${b64({ alg: 'EdDSA' })}.${b64({ surface_id: 's', ...claims })}.sig`;
+}
+
+describe('verdictOfClose', () => {
+  it('reads 4401 "credential expired" as expired', () => {
+    expect(verdictOfClose(4401, 'credential expired')).toEqual({ kind: 'expired' });
+  });
+
+  it('reads 4401 "auth error" as a retry', () => {
+    expect(verdictOfClose(4401, 'auth error')).toEqual({ kind: 'retry', reason: 'auth error' });
+  });
+
+  it.each([
+    'revoked',
+    'surface revoked',
+    'surface merged into the same device',
+    'invalid credential',
+    'missing auth',
+    'no account',
+    'expected hello',
+  ])('reads 4401 %j as a refusal, naming it', (reason) => {
+    expect(verdictOfClose(4401, reason)).toEqual({ kind: 'refused', reason });
+  });
+
+  it('names a reasonless 4401 an invalid credential', () => {
+    expect(verdictOfClose(4401, '')).toEqual({ kind: 'refused', reason: 'invalid credential' });
+  });
+
+  it('reads any other close as no verdict', () => {
+    expect(verdictOfClose(1006, 'credential expired')).toBeNull();
+    expect(verdictOfClose(4503, 'server restarting')).toBeNull();
+    expect(verdictOfClose(undefined)).toBeNull();
+  });
+
+  it('matches the reasons the server sends', () => {
+    expect(CLOSE_AUTH_FAILED).toBe(4401);
+    expect(AUTH_CLOSE_REASONS).toEqual({ expired: 'credential expired', error: 'auth error' });
+  });
+});
+
+describe('verdictOfFrame', () => {
+  it('reads auth.ok as accepted', () => {
+    expect(verdictOfFrame({ type: 'auth.ok' })).toEqual({ kind: 'accepted' });
+  });
+
+  it('reads auth.expired from a server that renews as expired', () => {
+    expect(
+      verdictOfFrame({
+        type: 'auth.expired',
+        reason: 'credential expired',
+        protocol: RENEWAL_PROTOCOL,
+      }),
+    ).toEqual({ kind: 'expired' });
+  });
+
+  // A phone that updates before its server: the pairing stays, the server needs updating.
+  it('reads auth.expired from a server too old to renew as that, never a refusal', () => {
+    expect(
+      verdictOfFrame({ type: 'auth.expired', reason: 'credential expired', protocol: 11 }),
+    ).toEqual({ kind: 'server too old', protocol: 11 });
+    expect(verdictOfFrame({ type: 'auth.expired', reason: 'credential expired' })).toEqual({
+      kind: 'server too old',
+      protocol: 0,
+    });
+  });
+
+  it('reads auth.revoked as a refusal with its reason', () => {
+    expect(verdictOfFrame({ type: 'auth.revoked', reason: 'surface revoked' })).toEqual({
+      kind: 'refused',
+      reason: 'surface revoked',
+    });
+  });
+
+  it('reads anything else as no verdict', () => {
+    expect(verdictOfFrame({ type: 'chat.state' })).toBeNull();
+  });
+
+  it('is spoken by this build', () => {
+    expect(WIRE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(RENEWAL_PROTOCOL);
+  });
+});
+
+describe('renewalRefused', () => {
+  it('is final for 403 and 400 only', () => {
+    expect(renewalRefused(403)).toBe(true);
+    expect(renewalRefused(400)).toBe(true);
+    for (const status of [404, 500, 502, undefined]) expect(renewalRefused(status)).toBe(false);
+  });
+});
+
+describe('device key', () => {
+  it('reads the key a credential is bound to', () => {
+    expect(credentialDeviceKey(jwt({ surface_pubkey: 'k1' }))).toBe('k1');
+    expect(credentialDeviceKey(jwt({}))).toBeNull();
+    expect(credentialDeviceKey('not a jwt')).toBeNull();
+  });
+
+  it('is needed when the credential has no key, or one this device does not hold', () => {
+    expect(needsDeviceKey(jwt({}), 'mine', RENEWAL_PROTOCOL)).toBe(true);
+    expect(needsDeviceKey(jwt({ surface_pubkey: 'theirs' }), 'mine', RENEWAL_PROTOCOL)).toBe(true);
+    expect(needsDeviceKey(jwt({ surface_pubkey: 'mine' }), 'mine', RENEWAL_PROTOCOL)).toBe(false);
+  });
+
+  it('is never asked of a server too old to take it', () => {
+    expect(needsDeviceKey(jwt({}), 'mine', RENEWAL_PROTOCOL - 1)).toBe(false);
+    expect(needsDeviceKey(jwt({}), 'mine', undefined)).toBe(false);
+  });
+});

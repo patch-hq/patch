@@ -126,7 +126,6 @@ const TITLES = {
   serverTooOld: 'Server out of date',
   notSignedIn: 'Not signed in',
   signedOut: 'Signed out',
-  sessionExpired: 'Session expired',
   pairingLinkUsed: 'Pairing link already used',
   pairingLinkRefused: 'Pairing link refused',
   pairingLinkExpired: 'Pairing link expired',
