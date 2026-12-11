@@ -43,6 +43,9 @@ export function ChatFindBar({
         placeholder="Find in chat"
         placeholderTextColor={colors.inkFaint}
         returnKeyType="search"
+        onKeyPress={(e) => {
+          if (e.nativeEvent.key === 'Escape') onClose();
+        }}
         style={{ flex: 1, ...typography.body, color: colors.ink, paddingVertical: space.sm }}
       />
       <Text testID="chat-find-count" style={{ ...typography.meta, color: colors.inkFaint }}>

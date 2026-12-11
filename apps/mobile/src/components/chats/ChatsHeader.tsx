@@ -68,6 +68,9 @@ export function ChatsHeader({
             value={query}
             onChangeText={onQuery}
             returnKeyType="search"
+            onKeyPress={(e) => {
+              if (e.nativeEvent.key === 'Escape') onCloseSearch();
+            }}
             placeholder={CHATS_SEARCH_PLACEHOLDER}
             placeholderTextColor={colors.ink3}
             accessibilityLabel="chats-search"
