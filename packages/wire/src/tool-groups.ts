@@ -127,6 +127,29 @@ export const VOICE_ALWAYS_ON_TOOLS = [
   'end_call',
 ] as const;
 
+/**
+ * What the account's hosts read from each MCP server (a host's reading of it
+ * is the first that got its tools, else the first error), and every host that
+ * could not run one: the only place Settings names a host for the tools.
+ */
+export function mcpToolsAcrossHosts(
+  hosts: readonly { label: string; mcpTools?: Record<string, McpServerTools> | undefined }[],
+): {
+  read: Record<string, McpServerTools>;
+  problems: { host: string; name: string; error: string }[];
+} {
+  const read: Record<string, McpServerTools> = {};
+  const problems: { host: string; name: string; error: string }[] = [];
+  for (const h of hosts) {
+    for (const [name, tools] of Object.entries(h.mcpTools ?? {})) {
+      if ('error' in tools) problems.push({ host: h.label, name, error: tools.error });
+      const held = read[name];
+      if (held === undefined || ('error' in held && 'tools' in tools)) read[name] = tools;
+    }
+  }
+  return { read, problems };
+}
+
 /** What Settings says under an MCP server: how many tools it has and how many are off for the voice. */
 export function mcpServerSummary(
   server: Pick<McpServerConfig, 'voice' | 'voiceOff'>,

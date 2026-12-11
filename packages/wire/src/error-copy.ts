@@ -168,7 +168,6 @@ const TITLES = {
   fontsFailed: 'Fonts failed',
   videoFailed: 'Video failed',
   videoUnavailable: 'Video unavailable',
-  claudeSettingsInvalid: 'Claude settings invalid',
   cameraFailed: 'Camera failed',
   micFailed: 'Microphone failed',
   recordingFailed: 'Recording failed',
