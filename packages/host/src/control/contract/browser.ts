@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { route } from './route.js';
 
 // `chatId` is baked from PATCH_CHAT_ID and carried to the tab; a browser tab is not scoped to
 // one chat's folder, so it is not checked against an existing chat.
-export const BrowserOpenBody = z
+const BrowserOpenBody = z
   .object({
     chatId: z.string().min(1),
     url: z.string().min(1),
@@ -10,7 +11,7 @@ export const BrowserOpenBody = z
   })
   .strict();
 
-export const BrowserHandoffBody = z
+const BrowserHandoffBody = z
   .object({
     chatId: z.string().min(1),
     branchId: z.string().min(1).optional(),
@@ -22,9 +23,9 @@ export const BrowserHandoffBody = z
   })
   .strict();
 
-export const BrowserTabIdBody = z.object({ tabId: z.string().min(1) }).strict();
+const BrowserTabIdBody = z.object({ tabId: z.string().min(1) }).strict();
 
-export const BrowserMouseBody = z
+const BrowserMouseBody = z
   .object({
     chatId: z.string().min(1),
     tabId: z.string().min(1),
@@ -38,7 +39,7 @@ export const BrowserMouseBody = z
   })
   .strict();
 
-export const BrowserKeyBody = z
+const BrowserKeyBody = z
   .object({
     chatId: z.string().min(1),
     tabId: z.string().min(1),
@@ -46,11 +47,9 @@ export const BrowserKeyBody = z
   })
   .strict();
 
-export const BrowserClickBody = z
-  .object({ tabId: z.string().min(1), ref: z.string().min(1) })
-  .strict();
+const BrowserClickBody = z.object({ tabId: z.string().min(1), ref: z.string().min(1) }).strict();
 
-export const BrowserTypeBody = z
+const BrowserTypeBody = z
   .object({
     tabId: z.string().min(1),
     ref: z.string().min(1),
@@ -59,18 +58,18 @@ export const BrowserTypeBody = z
   })
   .strict();
 
-export const BrowserFillFormBody = z
+const BrowserFillFormBody = z
   .object({
     tabId: z.string().min(1),
     fields: z.array(z.object({ ref: z.string().min(1), value: z.string() })).min(1),
   })
   .strict();
 
-export const BrowserSelectBody = z
+const BrowserSelectBody = z
   .object({ tabId: z.string().min(1), ref: z.string().min(1), value: z.string() })
   .strict();
 
-export const BrowserUploadBody = z
+const BrowserUploadBody = z
   .object({
     tabId: z.string().min(1),
     ref: z.string().min(1).optional(),
@@ -78,7 +77,7 @@ export const BrowserUploadBody = z
   })
   .strict();
 
-export const BrowserReadBody = z
+const BrowserReadBody = z
   .object({
     tabId: z.string().min(1),
     mode: z.enum(['snapshot', 'text', 'structured', 'accessibility']).optional(),
@@ -87,7 +86,7 @@ export const BrowserReadBody = z
   })
   .strict();
 
-export const BrowserScreenshotBody = z
+const BrowserScreenshotBody = z
   .object({
     tabId: z.string().min(1),
     ref: z.string().min(1).optional(),
@@ -95,7 +94,7 @@ export const BrowserScreenshotBody = z
   })
   .strict();
 
-export const BrowserNavigateBody = z
+const BrowserNavigateBody = z
   .object({
     tabId: z.string().min(1),
     action: z.enum(['goto', 'back', 'forward', 'reload']),
@@ -103,7 +102,7 @@ export const BrowserNavigateBody = z
   })
   .strict();
 
-export const BrowserWaitBody = z
+const BrowserWaitBody = z
   .object({
     tabId: z.string().min(1),
     text: z.string().min(1).optional(),
@@ -123,7 +122,7 @@ const BrowserTarget = {
   ref: z.string().min(1).optional(),
   selector: z.string().min(1).optional(),
 };
-export const BrowserInteractBody = z.discriminatedUnion('action', [
+const BrowserInteractBody = z.discriminatedUnion('action', [
   z.object({ ...BrowserTarget, action: z.literal('hover') }).strict(),
   z.object({ ...BrowserTarget, action: z.literal('scroll_to') }).strict(),
   z
@@ -156,7 +155,7 @@ export const BrowserInteractBody = z.discriminatedUnion('action', [
     .strict(),
 ]);
 
-export const BrowserDialogBody = z
+const BrowserDialogBody = z
   .object({
     tabId: z.string().min(1),
     accept: z.boolean().optional(),
@@ -164,7 +163,7 @@ export const BrowserDialogBody = z
   })
   .strict();
 
-export const BrowserDownloadsBody = z
+const BrowserDownloadsBody = z
   .object({
     tabId: z.string().min(1).optional(),
     waitSeconds: z.number().int().min(0).max(120).optional(),
@@ -180,7 +179,7 @@ const BrowserOrigins = z.array(
     })
     .strict(),
 );
-export const BrowserStateBody = z.discriminatedUnion('action', [
+const BrowserStateBody = z.discriminatedUnion('action', [
   z
     .object({
       tabId: z.string().min(1),
@@ -218,7 +217,7 @@ export const BrowserStateBody = z.discriminatedUnion('action', [
     .strict(),
 ]);
 
-export const BrowserEvalBody = z
+const BrowserEvalBody = z
   .object({
     tabId: z.string().min(1),
     expression: z.string().min(1),
@@ -226,7 +225,7 @@ export const BrowserEvalBody = z
   })
   .strict();
 
-export const BrowserConsoleBody = z
+const BrowserConsoleBody = z
   .object({
     tabId: z.string().min(1),
     level: z.string().min(1).optional(),
@@ -235,7 +234,7 @@ export const BrowserConsoleBody = z
   })
   .strict();
 
-export const BrowserNetworkBody = z
+const BrowserNetworkBody = z
   .object({
     tabId: z.string().min(1),
     urlContains: z.string().min(1).optional(),
@@ -245,7 +244,7 @@ export const BrowserNetworkBody = z
   })
   .strict();
 
-export const BrowserViewportBody = z
+const BrowserViewportBody = z
   .object({
     tabId: z.string().min(1),
     width: z.number().int().optional(),
@@ -254,3 +253,48 @@ export const BrowserViewportBody = z
     reset: z.boolean().optional(),
   })
   .strict();
+
+const ack = z.object({ ok: z.boolean() }).passthrough();
+const shot = z.object({ data: z.string(), mimeType: z.string() });
+const viewShot = ack.extend({ ...shot.shape, width: z.number(), height: z.number() });
+
+/** Every browser route answers `{ ok: true, ...whatever the manager returned }`. */
+const browserRoute = <const B extends z.ZodTypeAny, const R extends z.ZodTypeAny = typeof ack>(
+  name: string,
+  body: B,
+  result: R = ack as unknown as R,
+) => route({ method: 'POST', path: `/internal/browser/${name}`, body, result });
+
+export const browserOpen = browserRoute('open', BrowserOpenBody);
+export const browserRead = browserRoute('read', BrowserReadBody);
+export const browserClick = browserRoute('click', BrowserClickBody);
+export const browserHandoff = browserRoute('handoff', BrowserHandoffBody);
+export const browserMouse = browserRoute('mouse', BrowserMouseBody, viewShot);
+export const browserKey = browserRoute('key', BrowserKeyBody, viewShot);
+export const browserType = browserRoute('type', BrowserTypeBody);
+export const browserFillForm = browserRoute('fill_form', BrowserFillFormBody);
+export const browserSelect = browserRoute('select', BrowserSelectBody);
+export const browserUpload = browserRoute('upload', BrowserUploadBody);
+export const browserScreenshot = browserRoute(
+  'screenshot',
+  BrowserScreenshotBody,
+  ack.extend(shot.shape),
+);
+export const browserClose = browserRoute('close', BrowserTabIdBody);
+export const browserNavigate = browserRoute('navigate', BrowserNavigateBody);
+export const browserSwitchTab = browserRoute('switch_tab', BrowserTabIdBody);
+export const browserWait = browserRoute('wait', BrowserWaitBody);
+export const browserInteract = browserRoute('interact', BrowserInteractBody);
+export const browserDialog = browserRoute('dialog', BrowserDialogBody);
+export const browserDownloads = browserRoute('downloads', BrowserDownloadsBody);
+export const browserState = browserRoute('state', BrowserStateBody);
+export const browserEval = browserRoute('eval', BrowserEvalBody);
+export const browserConsole = browserRoute('console', BrowserConsoleBody);
+export const browserNetwork = browserRoute('network', BrowserNetworkBody);
+export const browserViewport = browserRoute('viewport', BrowserViewportBody);
+
+export const browserTabs = route({
+  method: 'GET',
+  path: '/internal/browser/tabs',
+  result: ack.extend({ tabs: z.array(z.unknown()) }),
+});

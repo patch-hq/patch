@@ -8,3 +8,4 @@ export * from './jobs.js';
 export * from './docs.js';
 export * from './artifacts.js';
 export * from './voice.js';
+export * from './browser.js';

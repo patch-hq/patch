@@ -98,6 +98,12 @@ function flag(b: boolean | undefined): 'true' | 'false' | undefined {
   return b === undefined ? undefined : b ? 'true' : 'false';
 }
 
+type AllKeys<T> = T extends unknown ? keyof T : never;
+/** The field names of a route's body. */
+type BodyKey<D extends RouteDef> = D extends { body: infer B extends z.ZodTypeAny }
+  ? AllKeys<z.input<B>>
+  : never;
+
 /** The one browser tool that is always listed; calling it enables the others. */
 const BROWSER_ENTRY_TOOL = 'patch_browser_open';
 const TAB_ID_PARAM = 'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).';
@@ -193,15 +199,10 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     if (opts.browserTabsOpen) enableBrowserTools();
   };
 
-  function uds<T>(req: UdsRequestOptions): Promise<T> {
-    const localKey = typeof opts.localKey === 'function' ? opts.localKey() : opts.localKey;
-    return withRetry(() => udsRequest<T>(opts.hostSocketPath, { ...req, localKey }));
-  }
-
-  /** Calls a control route: the path is built from `input`, and the answer is the route's result. */
+  /** Calls a control route on the host, retrying what is worth retrying. */
   function call<D extends RouteDef>(entry: D, input: RouteInput<D>): Promise<RouteResult<D>> {
-    const { body } = input as { body?: unknown };
-    return uds({ method: entry.method, path: buildPath(entry, input), body });
+    const localKey = typeof opts.localKey === 'function' ? opts.localKey() : opts.localKey;
+    return withRetry(() => routeRequest(opts.hostSocketPath, localKey, entry, input));
   }
 
   function toolResult(payload: unknown): { content: { type: 'text'; text: string }[] } {
@@ -1188,9 +1189,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ url, profile }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, url };
-      if (profile !== undefined) body['profile'] = profile;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/browser/open', body });
+      const body = definedOnly({ chatId: callerChatId, url, profile });
+      const res = await call(contract.browserOpen, { body });
       enableBrowserTools();
       return toolResult(res);
     },
@@ -1214,9 +1214,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, mode, ref, maxChars }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/read',
+      const res = await call(contract.browserRead, {
         body: definedOnly({ tabId, mode, ref, maxChars }),
       });
       return toolResult(res);
@@ -1232,11 +1230,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { tabId: z.string().min(1).describe(TAB_ID_PARAM), ref: z.string().min(1) },
     },
     async ({ tabId, ref }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/click',
-        body: { tabId, ref },
-      });
+      const res = await call(contract.browserClick, { body: { tabId, ref } });
       return toolResult(res);
     },
   );
@@ -1255,9 +1249,9 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ref, text, submit }) => {
-      const body: Record<string, unknown> = { tabId, ref, text };
-      if (submit !== undefined) body['submit'] = submit;
-      const res = await uds<unknown>({ method: 'POST', path: '/internal/browser/type', body });
+      const res = await call(contract.browserType, {
+        body: definedOnly({ tabId, ref, text, submit }),
+      });
       return toolResult(res);
     },
   );
@@ -1274,11 +1268,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, fields }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/fill_form',
-        body: { tabId, fields },
-      });
+      const res = await call(contract.browserFillForm, { body: { tabId, fields } });
       return toolResult(res);
     },
   );
@@ -1296,11 +1286,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ref, value }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/select',
-        body: { tabId, ref, value },
-      });
+      const res = await call(contract.browserSelect, { body: { tabId, ref, value } });
       return toolResult(res);
     },
   );
@@ -1321,9 +1307,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ref, filePaths }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/upload',
+      const res = await call(contract.browserUpload, {
         body: definedOnly({ tabId, ref, filePaths }),
       });
       return toolResult(res);
@@ -1343,9 +1327,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ref, fullPage }) => {
-      const res = await uds<{ data: string; mimeType: string }>({
-        method: 'POST',
-        path: '/internal/browser/screenshot',
+      const res = await call(contract.browserScreenshot, {
         body: definedOnly({ tabId, ref, fullPage }),
       });
       return { content: [{ type: 'image' as const, data: res.data, mimeType: res.mimeType }] };
@@ -1370,12 +1352,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, ...rest }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, tabId };
-      for (const [k, v] of Object.entries(rest)) if (v !== undefined) body[k] = v;
-      const res = await uds<{ data: string; mimeType: string; width: number; height: number }>({
-        method: 'POST',
-        path: '/internal/browser/mouse',
-        body,
+      const res = await call(contract.browserMouse, {
+        body: definedOnly({ chatId: callerChatId, tabId, ...rest }),
       });
       return screenshotResult(res);
     },
@@ -1393,9 +1371,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, keys }) => {
-      const res = await uds<{ data: string; mimeType: string; width: number; height: number }>({
-        method: 'POST',
-        path: '/internal/browser/key',
+      const res = await call(contract.browserKey, {
         body: { chatId: callerChatId, tabId, keys },
       });
       return screenshotResult(res);
@@ -1417,38 +1393,36 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       },
     },
     async ({ tabId, reason, callbackPort, timeoutSeconds, share }) => {
-      const body: Record<string, unknown> = { chatId: callerChatId, tabId, reason };
-      if (callerBranchId !== undefined) body['branchId'] = callerBranchId;
-      if (share !== undefined) body['share'] = share;
-      if (callbackPort !== undefined) body['callbackPort'] = callbackPort;
-      if (timeoutSeconds !== undefined) body['timeoutSeconds'] = timeoutSeconds;
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/handoff',
-        body,
+      const res = await call(contract.browserHandoff, {
+        body: definedOnly({
+          chatId: callerChatId,
+          tabId,
+          reason,
+          branchId: callerBranchId,
+          share,
+          callbackPort,
+          timeoutSeconds,
+        }),
       });
       return toolResult(res);
     },
   );
 
   // ---- The rest of the agent browser ------------------------------------------
-  const browserTool = (
+  // The tool's arguments may be looser than the route's body (the host validates it), but every
+  // one of them must name a field of that body.
+  const browserTool = <D extends RouteDef, S extends Record<string, z.ZodTypeAny>>(
     name: string,
     description: string,
-    route: string,
-    inputSchema: Record<string, z.ZodTypeAny>,
+    entry: D,
+    inputSchema: S & { [K in keyof S]: K extends BodyKey<D> ? S[K] : never },
   ): void => {
+    const shape: Record<string, z.ZodTypeAny> = inputSchema;
     server.registerTool(
       name,
-      { description, inputSchema },
-      async (args: Record<string, unknown>) => {
-        const res = await uds<unknown>({
-          method: 'POST',
-          path: `/internal/browser/${route}`,
-          body: definedOnly(args),
-        });
-        return toolResult(res);
-      },
+      { description, inputSchema: shape },
+      async (args: Record<string, unknown>) =>
+        toolResult(await call(entry, { body: definedOnly(args) } as RouteInput<D>)),
     );
   };
   const tabIdArg = z.string().min(1).describe(TAB_ID_PARAM);
@@ -1457,7 +1431,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_navigate',
     'Move an EXISTING tab: `goto` a url, go `back` or `forward` in its history, or `reload`. Returns { title, url, status? }. patch_browser_open is for a new tab; this keeps the tab, its cookies and its place in the tab list. Call patch_browser_read after.',
-    'navigate',
+    contract.browserNavigate,
     {
       tabId: tabIdArg,
       action: z
@@ -1469,13 +1443,13 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_switch_tab',
     'Bring a tab to the front, as a person clicks its tab. A link that opens a new tab (target=_blank, window.open) appears in patch_browser_tabs on its own, with `openerTabId`; switch to it, or just use its tabId directly.',
-    'switch_tab',
+    contract.browserSwitchTab,
     { tabId: tabIdArg },
   );
   browserTool(
     'patch_browser_wait',
     'Wait for the page instead of guessing: `text` to appear, `textGone` to vanish, a CSS `selector` to reach `state` (default visible), a `ref` to leave the page (or reach `state`), the address to contain `url`, the network to go idle (`networkIdle`), or a plain pause `ms` (max 30000). Several conditions are waited for in turn. Fails clearly after `timeoutMs` (default 30000, max 120000) — a timeout means the thing did not happen, so look at the page rather than retrying blindly.',
-    'wait',
+    contract.browserWait,
     {
       tabId: tabIdArg,
       text: z.string().min(1).optional(),
@@ -1492,7 +1466,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_interact',
     'What a person does besides click and type. Name the element with `ref` (from patch_browser_read) or, for something with no ref such as a paragraph or a drop zone, a CSS `selector`. `action`: hover, scroll_to (scroll it into view), drag (onto `toRef` / `toSelector`, real mouse drag and drop), press (focus it, then press `keys` — names or chords like "Enter", "Control+a"), select_text (`text` selects just that substring, else all of the element), copy / paste (Ctrl/Cmd+C / +V on whatever has focus), clipboard_read, clipboard_write (`text`; the page must be https or localhost). Ask the user first before anything irreversible.',
-    'interact',
+    contract.browserInteract,
     {
       tabId: tabIdArg,
       action: z.enum([
@@ -1524,7 +1498,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_dialog',
     'alert/confirm/prompt/beforeunload boxes never block the tab: an alert (and a beforeunload) is accepted, and a confirm or prompt you did not arm is DECLINED. To answer one yes, call this with `accept: true` (and `promptText` for a prompt) BEFORE the action that opens it; it answers the next one only. With no `accept` it just returns every dialog this tab has shown ({ type, message, handled, auto }) — check it after any action that might have raised one.',
-    'dialog',
+    contract.browserDialog,
     {
       tabId: tabIdArg,
       accept: z.boolean().optional(),
@@ -1534,7 +1508,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_downloads',
     'Files the browser downloaded, saved on THIS host: { filename, path, bytes, state: saving|done|failed }. Give `tabId` for one tab or omit it for all. `waitSeconds` waits for downloads still saving. Open the `path` with your ordinary file tools.',
-    'downloads',
+    contract.browserDownloads,
     {
       tabId: z.string().min(1).optional().describe(TAB_ID_PARAM),
       waitSeconds: z.number().int().min(0).max(120).optional(),
@@ -1543,7 +1517,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_state',
     'Cookies and localStorage of the tab\'s browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page\'s own origin), save (write the whole state to `path` on this host, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on the host: what you set stays set.',
-    'state',
+    contract.browserState,
     {
       tabId: tabIdArg,
       action: z.enum(['get', 'set', 'save', 'load', 'clear']),
@@ -1572,7 +1546,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_eval',
     'Run JavaScript in the page (or in the iframe whose address contains `frameUrl`) and return its JSON value: an expression ("document.title") or a function ("() => localStorage.length"); promises are awaited. Cut at 100000 characters. For debugging and for reading what the page holds that patch_browser_read does not.',
-    'eval',
+    contract.browserEval,
     {
       tabId: tabIdArg,
       expression: z.string().min(1),
@@ -1582,7 +1556,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_console',
     "The tab's console messages and uncaught page errors since it opened (last 500): { type, text, url }. `level` filters (log, warning, error, pageerror …), `limit` the newest N (default 100), `clear` empties the buffer.",
-    'console',
+    contract.browserConsole,
     {
       tabId: tabIdArg,
       level: z.string().min(1).optional(),
@@ -1593,7 +1567,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_network',
     "The tab's network requests (last 500): { id, method, url, resourceType, status, mimeType, ms, failure }. `urlContains` filters, `limit` the newest N (default 100), `clear` empties the buffer. Pass `bodyOf` (an id from the list) to get that response's body instead (text up to 100000 chars; binary is only sized).",
-    'network',
+    contract.browserNetwork,
     {
       tabId: tabIdArg,
       urlContains: z.string().min(1).optional(),
@@ -1605,7 +1579,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   browserTool(
     'patch_browser_viewport',
     'Resize the tab (`width`, `height`), emulate a named device (`device`, e.g. "Pixel 7", "iPhone 14": viewport, pixel ratio, touch and the matching mobile user agent) or put it back (`reset`). Returns the resulting size, user agent and pixel ratio. The user agent is changed ONLY when you ask for a device.',
-    'viewport',
+    contract.browserViewport,
     {
       tabId: tabIdArg,
       width: z.number().int().optional(),
@@ -1624,7 +1598,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: {},
     },
     async () => {
-      const res = await uds<unknown>({ method: 'GET', path: '/internal/browser/tabs' });
+      const res = await call(contract.browserTabs, {});
       return toolResult(res);
     },
   );
@@ -1638,11 +1612,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
       inputSchema: { tabId: z.string().min(1).describe(TAB_ID_PARAM) },
     },
     async ({ tabId }) => {
-      const res = await uds<unknown>({
-        method: 'POST',
-        path: '/internal/browser/close',
-        body: { tabId },
-      });
+      const res = await call(contract.browserClose, { body: { tabId } });
       return toolResult(res);
     },
   );
@@ -2250,6 +2220,22 @@ export async function withRetry<T>(
   }
 }
 
+/** One call of a control route over the socket: the path is built from `input`, the answer is the route's result. */
+export function routeRequest<D extends RouteDef>(
+  socketPath: string,
+  localKey: string,
+  entry: D,
+  input: RouteInput<D>,
+): Promise<RouteResult<D>> {
+  const { body } = input as { body?: unknown };
+  return udsRequest(socketPath, {
+    method: entry.method,
+    path: buildPath(entry, input),
+    body,
+    localKey,
+  });
+}
+
 /** Internal: HTTP request via UDS, JSON in / JSON out. NO FALLBACK on errors. */
 export function udsRequest<T>(socketPath: string, opts: UdsRequestOptions): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -2323,21 +2309,13 @@ export async function runPatchToolsServerStdio(): Promise<void> {
   // The user's edits of tool descriptions come from the host as this process
   // starts, so a turn's child always begins from the current set.
   const toolPromptOverrides = parseToolPromptOverrides(
-    await udsRequest<unknown>(hostSocketPath, {
-      method: contract.toolPrompts.method,
-      path: contract.toolPrompts.path,
-      localKey: currentKey(),
-    }),
+    await routeRequest(hostSocketPath, currentKey(), contract.toolPrompts, {}),
   );
   // A host with no browser component refuses this (503); that must not stop
   // every other tool from starting, so it is logged and read as "no tabs".
   let tabs: unknown[] = [];
   try {
-    ({ tabs } = await udsRequest<{ tabs: unknown[] }>(hostSocketPath, {
-      method: 'GET',
-      path: '/internal/browser/tabs',
-      localKey: currentKey(),
-    }));
+    ({ tabs } = await routeRequest(hostSocketPath, currentKey(), contract.browserTabs, {}));
   } catch (err) {
     console.error(`patch-tools-server: could not list browser tabs: ${(err as Error).message}`);
   }
