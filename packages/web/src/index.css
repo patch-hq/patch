@@ -10094,26 +10094,10 @@ button.set-row-open:focus-visible {
   border-radius: var(--radius-sm);
   background: var(--bg-soft);
 }
-.set-pre {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--bg-panel);
-  border: 1px solid var(--line-soft);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: var(--text-min);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-/* The built-in prompt, read-only: greyed so a customised one stands out. */
-.set-pre.folded {
-  max-height: 6.2em;
+.set-preview {
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
-  mask-image: linear-gradient(to bottom, #000 55%, transparent);
-}
-.set-pre.default {
-  color: var(--ink-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .set-inline {
   display: flex;

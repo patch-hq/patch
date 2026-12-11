@@ -7,7 +7,7 @@ import type { JSX } from 'react';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { Group, Row } from './settings/ui.js';
-import { LayerEditor } from './settings/AgentPage.js';
+import { PromptRow } from './settings/PromptRow.js';
 import { patchShared } from './settings/sharedWrite.js';
 import { useModelOptions } from './settings/modelOptions.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -21,18 +21,14 @@ export function JobDefaults(): JSX.Element {
       <Group testid="job-defaults-group">
         <JobDefaultModelRow />
         <AgentDefaultModelRow />
-        <LayerEditor
+        <PromptRow
+          id="job-autonomy"
           title="Autonomy prompt"
-          sub={prompt.split('\n')[0] ?? ''}
-          initial={prompt}
-          testid="job-autonomy-prompt-default"
-          placeholder={DEFAULT_JOB_AUTONOMY_PROMPT}
+          defaultText={DEFAULT_JOB_AUTONOMY_PROMPT}
+          current={prompt}
           onSave={(text) => patchShared('autonomy prompt', { jobAutonomyPrompt: text })}
-          onReset={
-            prompt === DEFAULT_JOB_AUTONOMY_PROMPT
-              ? undefined
-              : () =>
-                  patchShared('autonomy prompt', { jobAutonomyPrompt: DEFAULT_JOB_AUTONOMY_PROMPT })
+          onDefault={() =>
+            patchShared('autonomy prompt', { jobAutonomyPrompt: DEFAULT_JOB_AUTONOMY_PROMPT })
           }
         />
       </Group>

@@ -1,6 +1,6 @@
 import { useLayoutStore } from '../stores/layoutStore.js';
 // Every prompt Patch sends lives once, on the page for the feature it drives,
-// each Default or Custom, with a way back to the default. The old Prompts
+// previewed on one line, edited in place, with a way back to the default. The old Prompts
 // address lands on the Agent page.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -38,6 +38,8 @@ afterEach(() => {
   setActiveWs(null);
 });
 
+const firstLine = (text: string): string => text.split('\n')[0]!;
+
 const serve = () => {
   const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
   vi.stubGlobal('fetch', makeFetch({}, server.handler));
@@ -45,12 +47,10 @@ const serve = () => {
 };
 
 describe('Settings prompts', () => {
-  it('every prompt sits on its own page, showing its default and marked Default', async () => {
+  it('every prompt sits on its own page, previewed on one line', async () => {
     serve();
     const shown = async (id: string): Promise<string | null> =>
       (await screen.findByTestId(`prompt-${id}-shown`)).textContent;
-    const isDefault = (id: string): string | null =>
-      screen.getByTestId(`prompt-${id}-mode-default`).getAttribute('aria-pressed');
     const pages: Array<[string, Array<[string, string]>]> = [
       [
         'agent',
@@ -81,8 +81,7 @@ describe('Settings prompts', () => {
     for (const [page, prompts] of pages) {
       const view = renderSettings(`/settings/${page}`);
       for (const [id, text] of prompts) {
-        expect(await shown(id)).toBe(text);
-        expect(isDefault(id)).toBe('true');
+        expect(await shown(id)).toBe(firstLine(text));
       }
       view.unmount();
       useLayoutStore.getState()._reset();
@@ -98,20 +97,11 @@ describe('Settings prompts', () => {
     );
   });
 
-  it('a long prompt starts folded and opens with Show all', async () => {
-    serve();
-    renderSettings('/settings/agent');
-    const pre = await screen.findByTestId('prompt-question-expired-shown');
-    expect(pre.className).toContain('folded');
-    fireEvent.click(screen.getByTestId('prompt-question-expired-more'));
-    expect(pre.className).not.toContain('folded');
-  });
-
   it('an emptied tools guidance can be saved, and reads as Off', async () => {
     const server = serve();
     reportHost('d1', { harnessToolsPromptDefault: 'Use the patch tools.' });
     renderSettings('/settings/agent');
-    fireEvent.click(await screen.findByTestId('prompt-tools-mode-custom'));
+    fireEvent.click(await screen.findByTestId('prompt-tools-edit'));
     fireEvent.change(screen.getByTestId('prompt-tools-text'), { target: { value: '' } });
     fireEvent.click(screen.getByTestId('prompt-tools-save'));
     await waitFor(() => expect(server.writes).toEqual([{ harnessToolsPrompt: '' }]));
@@ -128,12 +118,13 @@ describe('Settings prompts', () => {
     await waitFor(() => expect(server.writes).toEqual([{ watchCheckInMinutes: 15 }]));
   });
 
-  it('switches to Custom seeded with the default, saves, then goes back to the default', async () => {
+  it('edits in place seeded with the text in force, saves, then resets to the default', async () => {
     const server = serve();
     renderSettings('/settings/agent');
-    fireEvent.click(await screen.findByTestId('prompt-watch-check-in-mode-custom'));
+    fireEvent.click(await screen.findByTestId('prompt-watch-check-in-edit'));
     const box = screen.getByTestId('prompt-watch-check-in-text') as HTMLTextAreaElement;
     expect(box.value).toBe(DEFAULT_WATCH_CHECK_IN_PROMPT);
+    expect(screen.queryByTestId('prompt-watch-check-in-reset')).toBeNull();
     fireEvent.change(box, { target: { value: 'Still alive, {description}?' } });
     fireEvent.click(screen.getByTestId('prompt-watch-check-in-save'));
     await waitFor(() =>
@@ -144,29 +135,25 @@ describe('Settings prompts', () => {
         'Still alive, {description}?',
       ),
     );
-    expect(
-      screen.getByTestId('prompt-watch-check-in-mode-custom').getAttribute('aria-pressed'),
-    ).toBe('true');
-    fireEvent.click(screen.getByTestId('prompt-watch-check-in-mode-default'));
+    fireEvent.click(screen.getByTestId('prompt-watch-check-in-edit'));
+    fireEvent.click(screen.getByTestId('prompt-watch-check-in-reset'));
     await waitFor(() =>
       expect(server.writes[1]).toEqual({ watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT }),
     );
     await waitFor(() =>
       expect(screen.getByTestId('prompt-watch-check-in-shown').textContent).toBe(
-        DEFAULT_WATCH_CHECK_IN_PROMPT,
+        firstLine(DEFAULT_WATCH_CHECK_IN_PROMPT),
       ),
     );
   });
 
-  it('cancelling a switch to Custom writes nothing', async () => {
+  it('cancelling an edit writes nothing', async () => {
     const server = serve();
     renderSettings('/settings/manager');
-    fireEvent.click(await screen.findByTestId('prompt-manager-mode-custom'));
+    fireEvent.click(await screen.findByTestId('prompt-manager-edit'));
     fireEvent.click(screen.getByTestId('prompt-manager-cancel'));
     expect(server.writes).toEqual([]);
-    expect(screen.getByTestId('prompt-manager-mode-default').getAttribute('aria-pressed')).toBe(
-      'true',
-    );
+    expect(screen.queryByTestId('prompt-manager-text')).toBeNull();
   });
 
   it('the Meetings page has the now, notes and actions prompts, editable', async () => {
@@ -175,10 +162,10 @@ describe('Settings prompts', () => {
     const group = await screen.findByTestId('settings-meeting-prompts');
     expect(group).toBeTruthy();
     const shown = (id: string) => screen.getByTestId(`prompt-${id}-shown`).textContent;
-    expect(shown('meeting-now')).toBe(DEFAULT_MEETING_NOW_PROMPT);
-    expect(shown('meeting-notes')).toBe(DEFAULT_MEETING_NOTES_PROMPT);
-    expect(shown('meeting-actions')).toBe(DEFAULT_MEETING_ACTIONS_PROMPT);
-    fireEvent.click(screen.getByTestId('prompt-meeting-notes-mode-custom'));
+    expect(shown('meeting-now')).toBe(firstLine(DEFAULT_MEETING_NOW_PROMPT));
+    expect(shown('meeting-notes')).toBe(firstLine(DEFAULT_MEETING_NOTES_PROMPT));
+    expect(shown('meeting-actions')).toBe(firstLine(DEFAULT_MEETING_ACTIONS_PROMPT));
+    fireEvent.click(screen.getByTestId('prompt-meeting-notes-edit'));
     fireEvent.change(screen.getByTestId('prompt-meeting-notes-text'), {
       target: { value: 'Terse.' },
     });
@@ -189,7 +176,7 @@ describe('Settings prompts', () => {
   it('disables Save for a blank or unchanged prompt draft', async () => {
     const server = serve();
     renderSettings('/settings/meetings');
-    fireEvent.click(await screen.findByTestId('prompt-meeting-notes-mode-custom'));
+    fireEvent.click(await screen.findByTestId('prompt-meeting-notes-edit'));
     const save = screen.getByTestId('prompt-meeting-notes-save') as HTMLButtonElement;
     const box = screen.getByTestId('prompt-meeting-notes-text');
     expect(save.disabled).toBe(true);

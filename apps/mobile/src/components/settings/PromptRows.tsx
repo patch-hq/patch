@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { useRouter } from 'expo-router';
-import { LAYER_TITLE, TEXT_PROMPTS, type Layer } from './AgentBehaviorSection';
+import { LAYER_TITLE, promptSummary, TEXT_PROMPTS, type Layer } from './AgentBehaviorSection';
 import { ModelChoice } from './ModelChoice';
 import { writePreferences } from './PreferenceSections';
 import { Field, Muted, Row, SettingsButton } from './ui';
@@ -49,20 +49,14 @@ export function CheckInInterval({
   );
 }
 
-/** One prompt: its title, whether it is the Default or a Custom version, and Edit (full screen). */
-export function PromptLink({
-  layer,
-  custom,
-}: {
-  layer: Layer;
-  custom: boolean;
-}): React.ReactElement {
+/** One prompt: its title, a one-line preview of the text in force, and Edit (full screen). */
+export function PromptLink({ layer, text }: { layer: Layer; text: string }): React.ReactElement {
   const router = useRouter();
   return (
     <Row
       title={LAYER_TITLE[layer]}
-      subtitle={custom ? 'Custom' : 'Default'}
-      subtitleTestID={`prompt-${layer}-state`}
+      subtitle={promptSummary(text)}
+      subtitleTestID={`prompt-${layer}-shown`}
       right={
         <SettingsButton
           testID={`prompt-${layer}-edit`}
@@ -75,7 +69,7 @@ export function PromptLink({
   );
 }
 
-/** A plain-text prompt's row, Default or Custom against its built-in text. */
+/** A plain-text prompt's row. */
 export function TextPromptLink({
   layer,
   preferences,
@@ -83,8 +77,7 @@ export function TextPromptLink({
   layer: keyof typeof TEXT_PROMPTS;
   preferences: AccountPreferences;
 }): React.ReactElement {
-  const { key, fallback } = TEXT_PROMPTS[layer];
-  return <PromptLink layer={layer} custom={preferences[key] !== fallback} />;
+  return <PromptLink layer={layer} text={preferences[TEXT_PROMPTS[layer].key]} />;
 }
 
 /** The meeting models and how often the notes are refreshed, saved on blur like the other fields. */

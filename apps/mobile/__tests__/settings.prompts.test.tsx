@@ -5,7 +5,12 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DEFAULT_WATCH_CHECK_IN_PROMPT } from '@patch/wire';
-import { AgentPage, LayerEditor } from '../src/components/settings/AgentBehaviorSection';
+import {
+  AgentPage,
+  LayerEditor,
+  promptSummary,
+  TEXT_PROMPTS,
+} from '../src/components/settings/AgentBehaviorSection';
 import { VoicePersonEditor } from '../src/components/settings/VoiceProfilesSection';
 import { GoalsPage } from '../src/components/settings/GoalsSection';
 import {
@@ -91,7 +96,7 @@ describe('Settings prompts', () => {
     expect(SETTINGS_PAGES.find((p) => p.id === 'prompts')).toBeUndefined();
   });
 
-  it('every prompt sits on its own page as Default, and opens its editor', async () => {
+  it('every prompt sits on its own page previewed on one line, and opens its editor', async () => {
     const pages: Array<[React.ReactElement, string[]]> = [
       [<AgentPage key="a" />, ['question-expired', 'watch-check-in', 'job-autonomy']],
       [<ManagerPage key="m" />, ['manager', 'manager-voice']],
@@ -115,7 +120,11 @@ describe('Settings prompts', () => {
       if (queryTestId(r, 'voice-instructions-section') !== null) {
         await actAsync(() => get(r, 'voice-instructions-section').props.onPress());
       }
-      for (const layer of layers) expect(textOf(get(r, `prompt-${layer}-state`))).toBe('Default');
+      for (const layer of layers) {
+        expect(textOf(get(r, `prompt-${layer}-shown`))).toBe(
+          promptSummary(TEXT_PROMPTS[layer as keyof typeof TEXT_PROMPTS].fallback),
+        );
+      }
     }
     const r = mount(<AgentPage />);
     await flush();
@@ -145,13 +154,13 @@ describe('Settings prompts', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ watchCheckInMinutes: 15 });
   });
 
-  it('marks an edited prompt Custom', async () => {
+  it('previews an edited prompt', async () => {
     seedSettings({
       preferences: { ...settingsFixture().preferences, watchCheckInPrompt: 'Mine.' },
     });
     const r = mount(<AgentPage />);
     await flush();
-    expect(textOf(get(r, 'prompt-watch-check-in-state'))).toBe('Custom');
+    expect(textOf(get(r, 'prompt-watch-check-in-shown'))).toBe('Mine.');
   });
 });
 
