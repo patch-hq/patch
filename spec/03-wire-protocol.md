@@ -60,7 +60,7 @@ Logged chat events are `chat.message`, `chat.tool_call`, `chat.tool_result`, `ch
 
 ### System lines
 
-A line is anything Patch puts in the record that the model did not write and the user did not type: a compaction, an approval-mode change, a goal outcome, a trigger that started a turn, the host being offline. It is carried by one optional field on `chat.message`, `line`, a union discriminated on `type`:
+A line is anything Patch puts in the record that the model did not write and the user did not type: a compaction, an approval-mode change, a goal started, checked or ended, a trigger that started a turn, the host being offline. It is carried by one optional field on `chat.message`, `line`, a union discriminated on `type`:
 
 `compaction`, `approval_mode`, `provider_switch`, `linked_chat`, `session_gone`, `host_offline`, `account_switch`, `trigger` (with a `source`: job, wake, watch, todo, hook, goal, user_done, user_rejected, pad, finished_chats or automated; a goal turn also carries a `step`: started, continue or question, and draws no row of its own), `goal` (a goal started, checked, met or impossible, on a system message whose `content` is what the agent was told for `started` and the reason or summary otherwise; never shown when `line` parses), `goal_appeal` (old records only), `background_task`, `agent_returned`, `call`, `call_reply`, `note` and `notice`. A failed turn is not a line: it is its own row (`12-error-and-offline.md` § A turn that did not finish). `notice` is for words with no further structure; a producer uses a specific type wherever the content has one.
 
@@ -709,6 +709,12 @@ say which peers are still supported; the server closes a surface below the
 minimum with "client too old". Once the lowest of them is above the contract's
 `minProtocol`, `pnpm --filter @patch/wire contract:rebaseline` starts a new
 contract from the current schemas. It refuses otherwise.
+
+Protocol 11 is the goals change (`04-chats-and-folders.md` § Goals): `goalSet`
+replaces the old goal fields on `chat.state`, `chat.goal_request` carries a
+`GoalSetInput`, the `goal` line replaces `goal_outcome` and `goal_appeal`, and
+the `goal` trigger line carries a `step`. All three minimums are 11, with no
+legacy fields.
 
 ## Meeting events
 
