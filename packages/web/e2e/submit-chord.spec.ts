@@ -8,7 +8,7 @@ import { chordLabel, ENTER_LABEL } from './support/keyboard.js';
 // behaviour: a chord has to reach a field that is genuinely focused (jsdom fires
 // keydown at whatever element it is told to), and the chord a tooltip prints
 // comes from the platform the page is actually running on.
-const FORKED = '/app/dev-harness.html?chat=chat_forked&ws=fake';
+const FORKED = '/app/dev-harness.html?chat=chat_forked&ws=fake&counts=route';
 
 /** Frames the surface has sent, as the harness records them. */
 async function sent(page: Page): Promise<Array<{ type: string; [k: string]: unknown }>> {
@@ -75,6 +75,12 @@ test.describe('editing a message in the main composer', () => {
 
 test.describe('tooltips carry their shortcut', () => {
   test('every control with a chord names it, for THIS keyboard', async ({ page }) => {
+    // The harness's default counts draw no Archived icon; give it one to name.
+    await page.route('**/api/chats/counts', (route) =>
+      route.fulfill({
+        json: { hidden: 0, archived: 1, snoozed: 0, deleted: 0, automations: 0 },
+      }),
+    );
     await page.goto(FORKED);
     await expect(page.getByTestId('sidebar')).toBeVisible();
     await expect(page.getByTestId('sidebar-collapse')).toHaveAttribute(
