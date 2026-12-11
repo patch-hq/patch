@@ -89,7 +89,7 @@ patch-server-<release>/
 ```
 
 The server and the SPA it serves are one release, so they cannot drift apart.
-It is pure JavaScript and runs on any OS/arch with Node 20 or newer.
+It is pure JavaScript and runs on any OS/arch with Node 22.13 or newer.
 
 `<release>/install [--home DIR]` lays out the install home (default
 `~/.patch-server`):
@@ -131,7 +131,7 @@ curl -fsSL https://<server>/api/server-release/install.sh | sudo sh [-s -- --dom
 ```
 
 It makes a `patch` user, installs the release into `/var/lib/patch-server` as a
-system service, provisions Node 22 into that home when the box has no Node 20+,
+system service, provisions Node 22 into that home when the box has no Node 22.13+,
 and runs Caddy (`patch-caddy.service`, its own binary, nothing shared with a
 Caddy the box already has) as the TLS front: a Let's Encrypt certificate for
 `--domain`, or with none for `<ip>.sslip.io`, a name that resolves to the box's

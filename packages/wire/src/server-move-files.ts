@@ -69,6 +69,10 @@ const EMPTY_SHA = createHash('sha256').update('').digest('hex');
 /** What is never carried: the marker is the move's own, and a socket is the old process's. */
 const SKIPPED = new Set([MARKER_FILE]);
 export const SKIP_AT_TOP = SKIPPED;
+/** Files derived from the rest and rebuilt on the target, never carried, at any depth. */
+export const DERIVED_FILE = /^search-index\.db(-wal|-shm)?$/;
+const skipped = (rel: string, name: string): boolean =>
+  (rel === '' && SKIPPED.has(name)) || DERIVED_FILE.test(name);
 
 export interface Manifest {
   entries: ManifestEntry[];
@@ -119,7 +123,7 @@ export async function buildManifest(
     let any = false;
     for (const d of names) {
       const path = rel === '' ? d.name : `${rel}/${d.name}`;
-      if (rel === '' && SKIPPED.has(d.name)) continue;
+      if (skipped(rel, d.name)) continue;
       const abs = join(root, path);
       const st = await lstat(abs);
       if (st.isSymbolicLink()) {

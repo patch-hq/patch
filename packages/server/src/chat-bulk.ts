@@ -78,7 +78,7 @@ export async function resolveTarget(
   target: BulkTarget,
 ): Promise<{ ids: string[] } | { mismatch: BulkTotalMismatch }> {
   if ('ids' in target) return { ids: [...new Set(target.ids)] };
-  const { rows } = await resolveQuery(deps, target.query);
+  const { rows } = resolveQuery(deps, target.query);
   if (rows.length !== target.expectedTotal) {
     return { mismatch: { error: 'total_changed', total: rows.length } };
   }

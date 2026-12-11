@@ -1,15 +1,15 @@
 // Account-wide chat listing and search through the server (spec/06 § Cross-chat
 // toolset — `patch_list_chats`, `patch_search_chats`).
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { registerCrossHostBridge } from '../src/cross-host.js';
-import { ChatLogStore } from '../src/chat-log-store.js';
 import { searchChats } from '../src/chat-search.js';
 import type { HostLink } from '../src/host-link.js';
 import type { ChatRegistry } from '../src/chat-registry.js';
 import type { Registry } from '../src/registry.js';
+import { searchStore } from './helpers/search-store.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -35,14 +35,14 @@ function setup() {
   const chats = [
     chat('c-local', 'host-a', { name: 'Deploy pipeline', lastUpdated: 300 }),
     chat('c-remote', 'host-b', { name: 'Garden', folder: '/home/garden', lastUpdated: 200 }),
-    chat('c-nolog', 'host-b', { name: 'Old', statusSummary: 'waiting on deploy approval' }),
+    chat('c-nolog', 'host-b', { name: 'Old deploy notes' }),
   ];
   const chatRegistry = {
     list: () => chats,
     get: () => undefined,
     isSnoozed: () => false,
   } as unknown as ChatRegistry;
-  const store = new ChatLogStore({ logger });
+  const store = searchStore();
   store.commit(msg('c-remote', 1, 'user', 'can you check the DEPLOY of the greenhouse sensors?'));
   store.commit(msg('c-remote', 2, 'assistant', 'nothing relevant here'));
   store.commit(msg('c-local', 1, 'user', 'hello'));
@@ -50,10 +50,11 @@ function setup() {
 }
 
 describe('searchChats', () => {
-  it('finds by name, summary and message text across hosts, name matches first', async () => {
+  it('finds by name and message text across hosts, name matches first', () => {
     const { chatRegistry, store } = setup();
-    const r = await searchChats({ chatRegistry, chatLogStore: store }, 'deploy');
+    const r = searchChats({ chatRegistry, chatLogStore: store }, 'deploy');
     expect(r.results.map((x) => x.chatId)).toEqual(['c-local', 'c-nolog', 'c-remote']);
+    expect(r.results[0]!.matchedIn).toEqual(['name']);
     expect(r.results[2]).toMatchObject({
       hostId: 'host-b',
       matchedIn: ['messages'],
@@ -61,67 +62,41 @@ describe('searchChats', () => {
     });
     expect(r.results[2]!.excerpts[0]!.text).toContain('DEPLOY');
     // An excerpt carries when it was said, for the host to tell in words.
-    expect(r.results[2]!.excerpts[0]!.ts).toBe(5_001);
+    expect((r.results[2]!.excerpts[0] as { ts?: number }).ts).toBe(5_001);
   });
 
-  it("a project name (the folder name) lists that project's active chats ahead of other hits", async () => {
-    const chats = [
-      chat('c-body', 'host-a', { name: 'Notes', folder: '/work', lastUpdated: 900 }),
-      chat('c-hidden', 'host-a', {
-        name: 'Old brief',
-        folder: '/p/bcyc',
-        hidden: true,
-        lastUpdated: 800,
-      }),
-      chat('c-run', 'host-a', {
-        name: 'Run consultation searches',
-        folder: '/p/bcyc',
-        lastUpdated: 100,
-      }),
-    ];
-    const chatRegistry = {
-      list: () => chats,
-      get: () => undefined,
-      isSnoozed: () => false,
-    } as unknown as ChatRegistry;
-    const store = new ChatLogStore({ logger });
-    store.commit(msg('c-body', 1, 'user', 'remember the bcyc thing'));
-    const r = await searchChats({ chatRegistry, chatLogStore: store }, 'bcyc');
-    expect(r.results.map((x) => x.chatId)).toEqual(['c-run', 'c-hidden', 'c-body']);
-    // The path above the project is not a project name.
-    expect(
-      (await searchChats({ chatRegistry, chatLogStore: store }, 'p')).results[0]!.chatId,
-    ).not.toBe('c-body');
-  });
-
-  it('says how many chats were searched by metadata only', async () => {
+  it('matches a fragment inside a word, and a pasted chat id', () => {
     const { chatRegistry, store } = setup();
-    expect(await searchChats({ chatRegistry, chatLogStore: store }, 'zzz')).toEqual({
+    expect(
+      searchChats({ chatRegistry, chatLogStore: store }, 'ensor').results.map((x) => x.chatId),
+    ).toEqual(['c-remote']);
+    expect(searchChats({ chatRegistry, chatLogStore: store }, 'c-local').results[0]).toMatchObject({
+      chatId: 'c-local',
+      matchedIn: ['name'],
+    });
+  });
+
+  it('matches names only under three characters', () => {
+    const { chatRegistry, store } = setup();
+    const r = searchChats({ chatRegistry, chatLogStore: store }, 'ga');
+    expect(r.results.map((x) => x.chatId)).toEqual(['c-remote']);
+    expect(r.results[0]!.matchedIn).toEqual(['name']);
+  });
+
+  it('counts the chats whose message log is not indexed, and says while the index is catching up', () => {
+    const { chatRegistry, store } = setup();
+    expect(searchChats({ chatRegistry, chatLogStore: store }, 'zzz')).toEqual({
       results: [],
       truncated: false,
       chatsWithoutLog: 1,
     });
   });
 
-  it('truncates to the limit and reports it', async () => {
+  it('truncates to the limit and reports it', () => {
     const { chatRegistry, store } = setup();
-    const r = await searchChats({ chatRegistry, chatLogStore: store }, 'deploy', 1);
+    const r = searchChats({ chatRegistry, chatLogStore: store }, 'deploy', 1);
     expect(r.results).toHaveLength(1);
     expect(r.truncated).toBe(true);
-  });
-});
-
-describe('searchChats does not hold the event loop', () => {
-  it('lets other work run while it searches, so a live call relayed through the server is not starved', async () => {
-    const { chatRegistry, store } = setup();
-    const order: string[] = [];
-    const searching = searchChats({ chatRegistry, chatLogStore: store }, 'deploy').then(() =>
-      order.push('search done'),
-    );
-    // Other work queued while the search is under way runs before it finishes.
-    setImmediate(() => order.push('other work'));
-    await searching;
-    expect(order).toEqual(['other work', 'search done']);
   });
 });
 
@@ -166,32 +141,24 @@ describe('cross-host bridge: listing and search', () => {
     });
   });
 
-  it('a search that fails is logged, not left as an unhandled rejection that exits the server', async () => {
-    const unhandled: unknown[] = [];
-    const onUnhandled = (r: unknown): void => {
-      unhandled.push(r);
-    };
-    process.on('unhandledRejection', onUnhandled);
-    try {
-      const b = bridge({ brokenRegistry: true });
+  it('a search that fails is logged and leaves the server running', () => {
+    const b = bridge({ brokenRegistry: true });
+    expect(() =>
       b.feed(
         { type: 'patch.search_chats.request', sourceChatId: 'x', query: 'greenhouse' } as WireEvent,
         'host-a',
-      );
-      await new Promise((r) => setTimeout(r, 20));
-      expect(unhandled).toEqual([]);
-    } finally {
-      process.off('unhandledRejection', onUnhandled);
-    }
+      ),
+    ).not.toThrow();
+    expect(b.sent).toEqual([]);
   });
 
-  it('answers a search request to the asking host', async () => {
+  it('answers a search request to the asking host', () => {
     const b = bridge();
     b.feed(
       { type: 'patch.search_chats.request', sourceChatId: 'x', query: 'greenhouse' } as WireEvent,
       'host-a',
     );
-    await vi.waitFor(() => expect(b.sent).toHaveLength(1));
+    expect(b.sent).toHaveLength(1);
     expect(b.sent[0]!.hostId).toBe('host-a');
     expect(b.sent[0]!.event).toMatchObject({
       type: 'patch.search_chats.response',

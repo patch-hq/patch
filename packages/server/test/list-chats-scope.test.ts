@@ -5,12 +5,12 @@ import { describe, it, expect } from 'vitest';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { ChatRegistry } from '../src/chat-registry.js';
-import { ChatLogStore } from '../src/chat-log-store.js';
 import { registerCrossHostBridge } from '../src/cross-host.js';
 import { searchChats } from '../src/chat-search.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
 import type { ActivityReader } from '../src/activity.js';
+import { searchStore } from './helpers/search-store.js';
 
 const logger = pino({ level: 'silent' });
 const NOW = 1_000_000;
@@ -39,7 +39,7 @@ function world() {
   add('snoozed', { snoozedUntil: NOW + 60_000 });
   add('archived', { status: 'archived' });
   add('deleted', { status: 'deleted' });
-  return { chatRegistry, chatLogStore: new ChatLogStore({ logger }) };
+  return { chatRegistry, chatLogStore: searchStore() };
 }
 
 function ask(scope?: 'archived' | 'all') {
@@ -91,9 +91,9 @@ describe('patch.list_chats.request scope', () => {
     expect(ask('archived').chats.map((c) => c.chatId)).toEqual(['archived']);
   });
 
-  it('search covers hidden and snoozed chats and labels them', async () => {
+  it('search covers hidden and snoozed chats and labels them', () => {
     const { w } = ask();
-    const { results } = await searchChats(w, 'chat');
+    const { results } = searchChats(w, 'chat');
     expect(results.map((r) => r.chatId).sort()).toEqual([
       'active',
       'archived',

@@ -1,10 +1,10 @@
 // Chat search REST (spec/03 § Chat search).
 //
-// The server searches every chat itself — names, the stored first-message
-// preview and the message text in its record — whichever host the chat is on
-// and whether or not that host is online. No host is ever asked. Results are
-// ranked under the one shared ordering (most recently active first) and paged,
-// and every host is named with how many of its chats were searched.
+// The server searches every chat itself — names and the message text in its
+// search index — whichever host the chat is on and whether or not that host is
+// online. No host is ever asked. Results are ranked under the one shared
+// ordering and paged; `exclude` leaves groups out and `counts` says how many
+// each holds.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { ChatSearchResponse, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { ChatLogStore } from '../src/chat-log-store.js';
+import { searchStore } from './helpers/search-store.js';
 
 describe('chat search route', () => {
   let dir: string;
@@ -104,6 +104,7 @@ describe('chat search route', () => {
       for (const flag of ['fullText', 'includeArchived', 'includeHidden']) {
         expect((await get(`q=boiler&${flag}=maybe`)).statusCode).toBe(400);
       }
+      expect((await get('q=boiler&exclude=archived,nope')).statusCode).toBe(400);
     } finally {
       await built.app.close();
     }
@@ -127,14 +128,14 @@ describe('chat search route', () => {
       chat('quiet', 'd1', { messages: [{ role: 'user', content: 'kettle' }] });
       const sentBefore = link.sent.length;
       const res = await body('q=boiler');
-      expect(res.hits.map((h) => h.chatId)).toEqual(['pi-chat', 'mac-chat', 'd1-chat']);
+      expect(res.hits.map((h) => h.chatId)).toEqual(['d1-chat', 'pi-chat', 'mac-chat']);
       expect(res.total).toBe(3);
-      expect(res.hits[0]!.snippet).toMatchObject({
+      expect(res.hits[1]!.snippet).toMatchObject({
         role: 'user',
         seq: 0,
         createdAt: 1_700_000_000_000,
       });
-      expect(res.hits[2]).toMatchObject({ nameMatch: true, messageMatches: 0, snippet: null });
+      expect(res.hits[0]).toMatchObject({ nameMatch: true, messageMatches: 0, snippet: null });
       expect('mirrored' in res.hits[0]!).toBe(false);
       // Every host is named, as searched, with its count of chats.
       expect(res.hosts).toEqual([
@@ -150,44 +151,76 @@ describe('chat search route', () => {
     }
   });
 
-  it('fullText=false matches names and ids only', async () => {
+  it('matches a fragment of a word, a pasted chat id, and only names under three characters', async () => {
     const { built, body, chat } = await boot();
     try {
-      chat('pi-chat', 'pi', { messages: [{ role: 'user', content: 'boiler' }] });
-      chat('named', 'd1', { name: 'boiler notes' });
-      expect((await body('q=boiler&fullText=false')).hits.map((h) => h.chatId)).toEqual(['named']);
-      // A pasted chat id finds the chat, with or without full text.
-      for (const q of ['q=pi-chat', 'q=PI-CHAT&fullText=false']) {
-        expect((await body(q)).hits.map((h) => h.chatId)).toEqual(['pi-chat']);
-      }
+      chat('pi-chat', 'pi', { messages: [{ role: 'user', content: 'the boilermaker' }] });
+      chat('named', 'd1', { name: 'ok notes', messages: [{ role: 'user', content: 'ok then' }] });
+      expect((await body('q=ilerma')).hits.map((h) => h.chatId)).toEqual(['pi-chat']);
+      expect((await body('q=PI-CHAT')).hits.map((h) => h.chatId)).toEqual(['pi-chat']);
+      const short = await body('q=ok');
+      expect(short.hits.map((h) => h.chatId)).toEqual(['named']);
+      expect(short.hits[0]).toMatchObject({ nameMatch: true, snippet: null });
     } finally {
       await built.app.close();
     }
   });
 
-  it('falls back to the stored preview where the record holds no match', async () => {
+  it('ranks a name match above a newer message match', async () => {
     const { built, body, chat } = await boot();
     try {
-      chat('old', 'pi', { state: { preview: 'the boiler from long ago' } });
-      const res = await body('q=boiler');
-      expect(res.hits.map((h) => h.chatId)).toEqual(['old']);
-      expect(res.hits[0]!.snippet).toMatchObject({ role: 'user', seq: null, createdAt: null });
-      expect(res.hits[0]!.messageMatches).toBe(1);
+      chat('said', 'd1', { lastUpdated: 900, messages: [{ role: 'user', content: 'boiler' }] });
+      chat('named', 'd1', { name: 'Boiler', lastUpdated: 100 });
+      expect((await body('q=boiler')).hits.map((h) => h.chatId)).toEqual(['named', 'said']);
     } finally {
       await built.app.close();
     }
   });
 
-  it('leaves archived and hidden chats out unless asked for', async () => {
+  it('searches every group, counts each before exclude, and leaves excluded ones out', async () => {
+    const { built, body, chat } = await boot();
+    try {
+      chat('act', 'd1', { name: 'boiler act' });
+      chat('arch', 'd1', { name: 'boiler a', state: { status: 'archived' } });
+      chat('hid', 'd1', { name: 'boiler h', state: { hidden: true } });
+      chat('snz', 'd1', { name: 'boiler s', state: { snoozedUntil: Date.now() + 3_600_000 } });
+      const all = await body('q=boiler&exclude=');
+      expect(all.hits).toHaveLength(4);
+      expect(all.counts).toEqual({ active: 1, snoozed: 1, archived: 1, hidden: 1 });
+      const some = await body('q=boiler&exclude=archived,hidden');
+      expect(some.hits.map((h) => h.chatId).sort()).toEqual(['act', 'snz']);
+      expect(some.total).toBe(2);
+      expect(some.counts).toEqual(all.counts);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it("excludes nothing by default; an older client's false flags leave their group out; fullText is ignored", async () => {
     const { built, body, chat } = await boot();
     try {
       chat('arch', 'd1', { name: 'boiler a', state: { status: 'archived' } });
       chat('hid', 'd1', { name: 'boiler h', state: { hidden: true } });
-      expect((await body('q=boiler')).hits).toEqual([]);
-      expect((await body('q=boiler&includeArchived=true')).hits.map((h) => h.chatId)).toEqual([
-        'arch',
+      chat('said', 'd1', { messages: [{ role: 'user', content: 'boiler' }] });
+      const ids = async (qs: string): Promise<string[]> =>
+        (await body(qs)).hits.map((h) => h.chatId).sort();
+      expect(await ids('q=boiler')).toEqual(['arch', 'hid', 'said']);
+      expect(await ids('q=boiler&fullText=false')).toEqual(['arch', 'hid', 'said']);
+      expect(await ids('q=boiler&includeArchived=false&includeHidden=true')).toEqual([
+        'hid',
+        'said',
       ]);
-      expect((await body('q=boiler&includeHidden=1')).hits.map((h) => h.chatId)).toEqual(['hid']);
+      expect(await ids('q=boiler&includeArchived=1&includeHidden=0')).toEqual(['arch', 'said']);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('never returns the Manager', async () => {
+    const { built, body, chat } = await boot();
+    try {
+      chat('thread_manager', 'd1', { name: 'boiler manager' });
+      expect((await body('q=boiler')).hits).toEqual([]);
     } finally {
       await built.app.close();
     }
@@ -222,8 +255,8 @@ describe('chat search route', () => {
     }
   });
 
-  it('answers from the record kept before this start', async () => {
-    new ChatLogStore({ dataDir: dir, logger: { warn: () => undefined } }).commit({
+  it('answers from the index kept before this start', async () => {
+    searchStore(dir).commit({
       type: 'chat.message',
       chatId: 'pi-old',
       seq: 3,

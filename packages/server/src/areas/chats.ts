@@ -79,7 +79,6 @@ export function buildChatsArea(
   });
   app.addHook('onClose', async () => stopReadMarkPush());
   registerChatSearchRoutes(app, {
-    logger: log.child({ component: 'chat-search-routes' }),
     registry,
     hostLink,
     chatRegistry,
