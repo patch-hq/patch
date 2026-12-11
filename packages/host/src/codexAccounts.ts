@@ -321,7 +321,14 @@ export class CodexAccounts {
         delete account.expired;
         if (result.account?.email) account.email = result.account.email;
         if (account.connected && account.kind === 'chatgpt') {
-          const result = await client.request('account/rateLimits/read');
+          const result = await client.request('account/rateLimits/read').catch((error) => {
+            if (isTokenExpired((error as Error).message)) throw error;
+            this.opts.logger?.warn(
+              { accountId: account.id, err: (error as Error).message },
+              'codex usage reading failed, keeping the last known usage',
+            );
+          });
+          if (!result) continue;
           const now = Date.now();
           const raw = codexRawWindows(result);
           // Every reading, with the reset instant as ISO text, so a date that
