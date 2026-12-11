@@ -24,6 +24,7 @@ import { chat, group, layout } from './layoutFixtures.js';
 vi.mock('../api/rest.js', () => ({
   api: {
     deleteChat: vi.fn(),
+    getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
     pinChat: vi.fn(),
     snoozeChat: vi.fn(async () => undefined),
     draftGoal: vi.fn(),

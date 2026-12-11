@@ -1,5 +1,4 @@
-// Getting started — a compact card in the sidebar under search (`n of m`, a thin
-// bar, ×) that opens a panel listing the steps, each with its action and its own
+// Getting started — one compact line in the sidebar (`n of m`, a thin bar, ×) that opens a panel listing the steps, each with its action and its own
 // × to drop it. Per-step dismissals and "hide for good" are account preferences
 // (shared settings `guideStepsDismissed`, `introDismissed`), so they follow the
 // person across devices. The card goes when every step is done or dropped.
@@ -77,26 +76,10 @@ function GettingStartedBody(): JSX.Element | null {
           }
         }}
       >
-        <div className="gs-head">
-          <span>Getting started</span>
-          <span className="gs-count">
-            <span data-testid="getting-started-count">
-              {state.doneCount} of {state.total}
-            </span>
-            <button
-              type="button"
-              className="gs-x"
-              data-testid="getting-started-hide"
-              aria-label="Hide Getting started"
-              onClick={(e) => {
-                e.stopPropagation();
-                hide();
-              }}
-            >
-              <CloseIcon />
-            </button>
-          </span>
-        </div>
+        <span className="gs-label">Getting started</span>
+        <span className="gs-count" data-testid="getting-started-count">
+          {state.doneCount} of {state.total}
+        </span>
         <div
           className="gs-bar"
           role="progressbar"
@@ -106,6 +89,18 @@ function GettingStartedBody(): JSX.Element | null {
         >
           <span style={{ width: `${(state.doneCount / state.total) * 100}%` }} />
         </div>
+        <button
+          type="button"
+          className="gs-x"
+          data-testid="getting-started-hide"
+          aria-label="Hide Getting started"
+          onClick={(e) => {
+            e.stopPropagation();
+            hide();
+          }}
+        >
+          <CloseIcon size={14} />
+        </button>
       </div>
       {open && anchor
         ? createPortal(

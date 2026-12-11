@@ -18,7 +18,8 @@ import { ArchivedBanner } from '../components/ArchivedBanner.js';
 import { SnoozedBanner } from '../components/SnoozedBanner.js';
 import { HiddenBanner } from '../components/HiddenBanner.js';
 import { ParentChatBar } from '../components/ParentChatBar.js';
-import { FinishedGoalBanner, GoalBanner } from '../components/GoalBanner.js';
+import { FinishedGoalBanner } from '../components/FinishedGoalBanner.js';
+import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
 import { TaskBar } from '../components/TaskBar.js';
 import { ReminderBanner } from '../components/ReminderBanner.js';
 import { ManagerBar } from '../components/ManagerBar.js';
@@ -42,10 +43,8 @@ import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { PatchWs } from '../api/ws.js';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
-import { RunningList } from '../components/running/RunningList.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { SignInCard } from '../components/SignInCard.js';
-import { ArtifactBar } from '../components/ArtifactBar.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
@@ -179,7 +178,12 @@ export function ChatRoute({
           {chatDrop.dropBlocked ? 'Can’t attach right now' : 'Drop to attach'}
         </div>
       ) : null}
-      <ChatBar row={row} />
+      <ChatBar
+        row={row}
+        onGoalDone={() =>
+          void handleSend('I have done what the goal was waiting on. Carry on with the goal.')
+        }
+      />
       {/* Under the header, not across the top of the window: up there it sat
           on the desktop's traffic lights and the header's buttons. Only the
           focused pane draws it, so a split view shows it once. */}
@@ -201,20 +205,11 @@ export function ChatRoute({
           spawnedName={row.parentChatName}
         />
       ) : null}
-      <div className="status-list" data-testid="status-list">
-        <GoalBanner
-          row={row}
-          onDone={() =>
-            void handleSend('I have done what the goal was waiting on. Carry on with the goal.')
-          }
-        />
-        <FinishedGoalBanner
-          row={row}
-          onReset={(condition) => void handleSend(`/goal ${condition}`)}
-        />
-        <RunningList chatId={chatId} />
-        <ArtifactBar chatId={chatId} />
-      </div>
+      <FinishedGoalBanner
+        row={row}
+        onReset={(condition) => void handleSend(`/goal ${condition}`)}
+      />
+      <RunningProblemsBanner chatId={chatId} />
       {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
       <ReminderBanner row={row} />
       <ProviderContextPanel row={row} />

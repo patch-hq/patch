@@ -185,7 +185,7 @@ test.describe('pinned sidebar row', () => {
     const manager = page.getByTestId('chat-row-thread_manager');
     await expect(manager).toBeVisible();
     await unhover(page);
-    await expect(manager.locator('.row-tools')).toBeVisible();
+    await expect(manager.getByTestId('row-call')).toBeVisible();
     await expect(manager.getByTestId('row-pin-thread_manager')).toHaveCount(0);
   });
 });

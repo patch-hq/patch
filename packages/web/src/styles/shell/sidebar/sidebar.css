@@ -134,8 +134,7 @@
      below, and their bottom margins are 0 — the idiom the rest of the sidebar
      already uses (`.sb-folder`, `.sb-recent-folders`, `.sb-pinned` and
      `.sb-lifecycle` all separate themselves from what precedes them). The one
-     bottom margin left in the stack is `.sb-row.special`'s, which has nothing
-     below it but the band itself and so cannot double with anything. */
+     bottom margin left in the stack. */
   display: flex;
   flex-direction: column;
   /* The aside itself NEVER scrolls (spec/14 § Sidebar → Scroll regions) — its
@@ -280,12 +279,6 @@
   background: var(--bg-soft);
   color: var(--ink);
 }
-/* The Manager identity glyph — an accent-coloured compass marking the row as
-   the meta-operator hub, replacing the ordinary status dot. */
-.manager-glyph {
-  justify-self: center;
-  color: var(--accent-strong);
-}
 
 .sb-pinned {
   margin-top: 4px;
@@ -393,40 +386,15 @@
   border-color: var(--accent-strong);
 }
 
-/* The chat search field's own row (spec/14 § Chat search). Filtering used to
-   share this row with the Needs attention chip — that's the view dropdown's
-   Unread option now (`.sidebar-view-menu` below), so the field is the row's
-   only child and simply fills it. */
-.sb-top-row {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  /* No bottom margin — one gap per seam (see `.sb`). */
-  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
-  flex-shrink: 0;
-}
-
-/* The sidebar's one view dropdown (spec/14 § Sidebar §1b) — replaces the old
-   Chats/Batch tabs, state-filter select and Needs attention chip. A pill +
-   pop-up, the same shape as the folder/model pickers (`.folder-pill`,
-   `.model-pill`), filling the row's width; the sort pill wraps below it. */
+/* Filter on the left, grouping and sort on the right, as text-weight menus. */
 .sidebar-controls {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 6px;
-  margin: 10px var(--sb-inset-right) 0 var(--sb-inset);
-}
-.sidebar-controls > .sidebar-view-menu:first-child {
-  flex: 1 1 100%;
-  min-width: 0;
-}
-.sidebar-controls > .sidebar-view-menu:first-child .sidebar-view-trigger {
-  width: 100%;
-}
-.sidebar-controls > .sidebar-view-menu:first-child .sidebar-view-trigger-label {
-  flex: 1;
-  text-align: left;
+  margin: 8px 0 0;
+  padding: 8px var(--sb-inset-right) 4px var(--sb-inset);
+  border-top: 1px solid var(--line-soft);
 }
 
 /* Hidden / Archived / Snoozed / Deleted / Automations — one row of icon-only
@@ -579,24 +547,6 @@
   padding: 4px 14px;
   color: var(--ink-3);
   font-size: var(--text-min);
-}
-
-/* Search field + view/sort controls as ONE fixed header (spec/14 § Sidebar §1).
-   Opaque with a hard bottom edge, above the scroll band in stacking order, so a
-   list row can never show through or across it. */
-.sb-header {
-  display: flow-root;
-  flex-shrink: 0;
-  position: relative;
-  z-index: 2;
-  background: var(--bg-panel);
-  /* One gap per seam (see `.sb`): the header owns the gap above it. */
-  margin-top: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-}
-.sb-header .sb-top-row {
-  margin-top: 0;
 }
 
 /* /lifecycle/:kind — the main-window view of a cold-storage section (App

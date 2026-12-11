@@ -1,96 +1,62 @@
 import React from 'react';
 import { useRouter, type Href } from 'expo-router';
-import { apiUrl } from '../../../config';
 import { api } from '../../../api/rest';
 import { useChatStore } from '../../../stores/chatStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { useTaskDraftStore } from '../../../stores/taskDraftStore';
 import { useUiStore } from '../../../stores/uiStore';
 import type { ChatRow } from '../../../stores/types';
-import { deriveArtifacts, mergeArtifacts } from '../../../lib/artifacts';
 import { providerContextVerbosity } from '../../../lib/preferences';
-import { openArtifactTarget } from '../../../lib/pads';
-import { openArtifactViewer } from '../../ArtifactViewer';
-import { buildAboutItems, type AboutContext } from './aboutBuilders';
-import type { StatusItem } from './types';
+import type { AboutContext } from './aboutBuilders';
 
-/** The transcript is paged, so the server's list supplies older artifacts and is refetched on a new one. */
-type Served = Awaited<ReturnType<typeof api.getChatArtifacts>>['artifacts'];
-
-function useServedArtifacts(chatId: string, liveCount: number): Served {
-  const [served, setServed] = React.useState<Served>([]);
+/** The job's name once loaded; a failure is returned for the caller to show. */
+export function useJobName(jobId: string | null): { name: string | null; error: string | null } {
+  const [state, setState] = React.useState<{ name: string | null; error: string | null }>({
+    name: null,
+    error: null,
+  });
   React.useEffect(() => {
-    let cancelled = false;
-    api
-      .getChatArtifacts(chatId)
-      .then((r) => {
-        if (!cancelled) setServed(r.artifacts);
-      })
-      .catch((err) => console.error('status: could not load the artifact list', err));
-    return () => {
-      cancelled = true;
-    };
-  }, [chatId, liveCount]);
-  return served;
-}
-
-function useJobLabel(jobId: string | null): string {
-  const [label, setLabel] = React.useState('Loading job…');
-  React.useEffect(() => {
+    setState({ name: null, error: null });
     if (jobId === null) return;
     let live = true;
-    setLabel('Loading job…');
     api
       .getJob(jobId)
-      .then((job) => {
-        if (live) setLabel(`Run by "${(job as { name: string }).name}" job`);
-      })
-      .catch((e: Error) => {
-        if (live) setLabel(`Failed to load job: ${e.message}`);
-      });
+      .then((job) => live && setState({ name: (job as { name: string }).name, error: null }))
+      .catch((e: Error) => live && setState({ name: null, error: e.message }));
     return () => {
       live = false;
     };
   }, [jobId]);
-  return label;
+  return state;
 }
 
 /** Reads each store slice once and hands the pure builders everything they need. */
-export function useAboutItems(chatId: string, row: ChatRow | undefined): Array<StatusItem | null> {
+export function useAboutContext(
+  chatId: string,
+  row: ChatRow | undefined,
+  jobName: string | null,
+): AboutContext | null {
   const router = useRouter();
-  const draft = useTaskDraftStore((s) => s.drafts[chatId]);
+  const queuedTasks = useTaskDraftStore((s) => s.drafts[chatId]?.queued.length);
   const tasksSummoned = useUiStore((s) => s.taskAddChatId === chatId);
   const goalSummoned = useUiStore((s) => s.goalEditChatId === chatId);
-  const timeline = useChatStore((s) => s.timelines[chatId]);
   const providerContext = useChatStore((s) => s.providerContext[chatId]);
-  const parentId = row?.parentChatId ?? null;
+  const parentId = row?.parentChatId;
   const parentName = useChatStore((s) =>
-    parentId === null ? null : (s.chats[parentId]?.name ?? row?.parentChatName ?? null),
+    parentId === undefined ? undefined : s.chats[parentId]?.name,
   );
+  // A Settings load or edit since boot is newer than the boot-time read.
   const fromSettings = useSettingsStore((s) => s.data?.preferences.providerContextVerbosity);
-  const live = deriveArtifacts(timeline ?? []);
-  const served = useServedArtifacts(chatId, live.length);
-  const jobLabel = useJobLabel(row?.jobId ?? null);
-  if (!row) return [];
-  const ctx: AboutContext = {
+  if (!row) return null;
+  return {
     row,
-    queuedTasks: draft?.queued.length ?? 0,
-    hasTaskDraft: draft !== undefined,
+    queuedTasks,
     tasksSummoned,
     goalSummoned,
-    artifacts: mergeArtifacts(live, served),
-    openArtifact: (a) =>
-      openArtifactTarget(
-        a.url,
-        a.title,
-        { pushRoute: (r) => router.push(r as Href), viewer: openArtifactViewer },
-        apiUrl,
-      ),
     parentName,
-    jobLabel,
+    jobName,
     providerContext,
     contextVerbosity: fromSettings ?? providerContextVerbosity(),
     navigate: (path) => router.push(path as Href),
   };
-  return buildAboutItems(ctx);
 }

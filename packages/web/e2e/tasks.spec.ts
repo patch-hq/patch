@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { chooseListOption } from './sidebarView';
 
 // spec/14 § Tasks view — the Tasks grouping, in a real browser, against the dev
 // harness (real Sidebar + real CSS). The harness plays the server's part: it
@@ -16,17 +17,14 @@ async function ops(page: Page): Promise<Array<{ kind: string; [k: string]: unkno
 
 async function openTasks(page: Page, url = HARNESS): Promise<void> {
   await page.goto(url);
-  await page.getByTestId('sidebar-grouping-tasks').click();
+  await chooseListOption(page, 'grouping', 'tasks');
   await expect(page.getByTestId('tasks-list')).toBeVisible();
 }
 
 test.describe('Tasks grouping', () => {
-  test('the switch offers Tasks and draws areas, tasks and unsorted chats', async ({ page }) => {
+  test('the menu offers Tasks and draws areas, tasks and unsorted chats', async ({ page }) => {
     await openTasks(page);
-    await expect(page.getByTestId('sidebar-grouping-tasks')).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    await expect(page.getByTestId('list-options-trigger')).toContainText('Tasks');
     for (const name of ['Home', 'Work', 'Patch']) {
       await expect(page.locator('.task-area .folder-head-label', { hasText: name })).toBeVisible();
     }
@@ -121,7 +119,7 @@ test.describe('Tasks grouping', () => {
       .poll(() => ops(page))
       .toEqual([{ kind: 'chat.assign', chatId: 'chat_furniture', taskId: 'task-timesheet' }]);
     // Now under that task: its menu ticks it and offers Take out of task.
-    await page.getByTestId('sidebar-grouping-tasks').click();
+    await chooseListOption(page, 'grouping', 'tasks');
     const row = page.getByTestId('task-task-timesheet').getByTestId('chat-row-chat_furniture');
     await expect(row).toBeVisible();
     // The row re-renders and the sidebar can still scroll as the grouping settles; a
@@ -198,8 +196,10 @@ test.describe('Tasks grouping', () => {
     // A stored Tasks choice is kept but the project grouping is drawn.
     await page.addInitScript(() => localStorage.setItem('patch.sidebar.grouping', 'tasks'));
     await page.goto('/app/dev-harness.html?chat=thread_manager&experimentalFeatures=off');
+    await page.getByTestId('list-options-trigger').click();
     await expect(page.getByTestId('sidebar-grouping-project')).toBeVisible();
     await expect(page.getByTestId('sidebar-grouping-tasks')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('tasks-list')).toHaveCount(0);
     await expect(page.locator('[data-testid^="folder-collapse-"]').first()).toBeVisible();
     await page.getByTestId('chat-row-chat_furniture').click({ button: 'right' });

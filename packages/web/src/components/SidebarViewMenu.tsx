@@ -1,23 +1,13 @@
-// SidebarViewMenu — the sidebar's ONE view dropdown (spec/14 § Sidebar §1b),
-// directly under the brand row. Replaces three former controls: the Chats/
-// Batch tab switch, the state-filter select, and the Needs attention toggle
-// — each of which owned one piece of "what does the list show" and competed
-// for the same strip of fixed-band height. Picking an option here filters
-// the list to exactly one thing; the Unread option keeps the old Needs
-// attention toggle's behaviour (including holding the chat you're looking
-// at — Sidebar.tsx owns that, unchanged, off the same `attentionOnly` flag).
-//
-// A pill + pop-up control, the same shape as the folder/model pickers
-// (spec/14 § New-chat setup row → folder picker, § Model selector) rather
-// than a native `<select>`: Batch needs to carry its member count the way its
-// old tab did, which a `<select>`'s plain-text options can't draw.
+// The sidebar's filter dropdown (spec/14 § Sidebar §1b): All, Unread, a state,
+// or Batch. Each option sets exactly one of the three underlying pieces of state
+// (lib/sidebarView.ts), so two filters can never stack.
 
-import { useEffect, useRef, useState, type JSX } from 'react';
+import type { JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useBatchStore, useBatchView } from '../stores/batchStore.js';
 import { useExperimental } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
+import { useAnchoredMenu } from '../lib/useAnchoredMenu.js';
 import {
   applySidebarView,
   sidebarViewFrom,
@@ -27,9 +17,7 @@ import {
 } from '../lib/sidebarView.js';
 
 export function SidebarViewMenu(): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const { open, toggle, close, triggerRef, menuRef } = useAnchoredMenu();
 
   const experimental = useExperimental('experimentalBatch');
   const { shown: batchShown } = useBatchView();
@@ -41,25 +29,13 @@ export function SidebarViewMenu(): JSX.Element {
 
   const view = sidebarViewFrom(batchShown, attentionOnly, stateFilter);
 
-  useDismissOnClickOff(open, [menuRef, triggerRef], () => setOpen(false));
-
-  // Esc closes the menu (spec/14 § Dismissing pop-ups (click-off)).
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') setOpen(false);
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
-
   function choose(next: SidebarView): void {
     applySidebarView(next, {
       setBatchMode: (on) => setMode(on ? 'batch' : 'regular'),
       setAttentionOnly,
       setStateFilter,
     });
-    setOpen(false);
+    close();
   }
 
   return (
@@ -71,7 +47,7 @@ export function SidebarViewMenu(): JSX.Element {
         data-testid="sidebar-view-trigger"
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggle}
       >
         <span className="sidebar-view-trigger-label">{sidebarViewTriggerLabel(view)}</span>
         <ChevronDown size={14} aria-hidden className="sidebar-view-caret" />

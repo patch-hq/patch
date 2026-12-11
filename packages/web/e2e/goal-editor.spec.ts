@@ -22,7 +22,8 @@ for (const [name, viewport] of [
         await r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
       });
       await page.goto(HARNESS);
-      await page.getByTestId('goal-banner-text').click();
+      await page.getByTestId('goal-chip').click();
+      await page.getByTestId('goal-edit-link').click();
       await page.getByTestId('goal-then-add').click();
       await page.getByTestId('goal-then-0').fill('Write the release notes and tag the release');
       await page.getByTestId('goal-then-add').click();
@@ -56,8 +57,8 @@ for (const [name, viewport] of [
           remindEvery: { unit: 'turns', n: 3 },
           checkInEvery: { unit: 'minutes', n: 15 },
         });
-      await expect(page.getByTestId('goal-banner')).toContainText('2 to follow');
-      await page.getByTestId('goal-pill').click();
+      await expect(page.getByTestId('goal-chip')).toContainText('2 to follow');
+      await page.getByTestId('goal-chip').click();
       await expect(page.getByTestId('goal-banner-plan')).toContainText(
         'Then: Write the release notes and tag the release → Publish the APK',
       );
@@ -69,11 +70,12 @@ for (const [name, viewport] of [
         r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"nope"}' }),
       );
       await page.goto(HARNESS);
-      await page.getByTestId('goal-banner-text').click();
+      await page.getByTestId('goal-chip').click();
+      await page.getByTestId('goal-edit-link').click();
       await page.getByTestId('goal-then-add').click();
       await page.getByTestId('goal-then-0').fill('Second goal');
       await page.getByTestId('goal-edit-save').click();
-      await expect(page.getByTestId('goal-banner')).not.toContainText('to follow');
+      await expect(page.getByTestId('goal-chip')).not.toContainText('to follow');
     });
   });
 }

@@ -8,41 +8,41 @@ import { test, expect } from '@playwright/test';
 // and it never runs off the edge of the window.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_md';
-// The read-aloud button is icon-only, so its tooltip is its name.
-const READ_TIP = 'Read everything aloud';
+// The ⋯ button is icon-only, so its tooltip is its name.
+const MORE_TIP = 'More';
 
 test.describe('the app tooltip', () => {
   test('appears on hover, names the control, and silences the native title meanwhile', async ({
     page,
   }) => {
     await page.goto(HARNESS);
-    const readBtn = page.getByTestId('action-read-all');
-    await expect(readBtn).toBeVisible();
-    await expect(readBtn).toHaveAttribute('title', READ_TIP);
+    const moreBtn = page.getByTestId('action-more');
+    await expect(moreBtn).toBeVisible();
+    await expect(moreBtn).toHaveAttribute('title', MORE_TIP);
 
-    await readBtn.hover();
+    await moreBtn.hover();
     const tooltip = page.getByTestId('app-tooltip');
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText(READ_TIP);
+    await expect(tooltip).toHaveText(MORE_TIP);
     // Only one tooltip may show at a time — the browser's own must be out of
     // the running while this one is up.
-    await expect(readBtn).not.toHaveAttribute('title', READ_TIP);
+    await expect(moreBtn).not.toHaveAttribute('title', MORE_TIP);
 
     // Moving away restores it and takes the app tooltip back down.
     await page.mouse.move(0, 0);
     await expect(tooltip).toBeHidden();
-    await expect(readBtn).toHaveAttribute('title', READ_TIP);
+    await expect(moreBtn).toHaveAttribute('title', MORE_TIP);
   });
 
   test('appears on keyboard focus, for a control reached without a pointer', async ({ page }) => {
     await page.goto(HARNESS);
-    const readBtn = page.getByTestId('action-read-all');
-    await expect(readBtn).toBeVisible();
+    const moreBtn = page.getByTestId('action-more');
+    await expect(moreBtn).toBeVisible();
 
-    await readBtn.focus();
+    await moreBtn.focus();
     const tooltip = page.getByTestId('app-tooltip');
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText(READ_TIP);
+    await expect(tooltip).toHaveText(MORE_TIP);
   });
 
   test('never runs off the edge of the window', async ({ page }) => {
@@ -79,19 +79,19 @@ test.describe('the app tooltip', () => {
 
   test('dismisses on Escape and on scroll', async ({ page }) => {
     await page.goto(HARNESS);
-    const readBtn = page.getByTestId('action-read-all');
-    await readBtn.hover();
+    const moreBtn = page.getByTestId('action-more');
+    await moreBtn.hover();
     const tooltip = page.getByTestId('app-tooltip');
     await expect(tooltip).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(tooltip).toBeHidden();
 
-    // Move away and back — the pointer never left `readBtn` for Escape, and
+    // Move away and back — the pointer never left `moreBtn` for Escape, and
     // Playwright's hover is a no-op (no new mouseover) when it's already
     // there.
     await page.mouse.move(0, 0);
-    await readBtn.hover();
+    await moreBtn.hover();
     await expect(tooltip).toBeVisible();
     // A wheel gesture over the (non-scrollable, in this harness view) header
     // proves nothing either way; dispatch the scroll event directly, which is

@@ -83,8 +83,8 @@ test.describe('overlay title bar', () => {
     expect(await region(page.locator('.sb-brand'))).toBe('drag');
     // An element inside a drag region stops receiving clicks unless it opts
     // out, so every control in the row must be punched back out. Without this
-    // the collapse chevron and the open-in-new-window button go dead.
-    for (const testId of ['sidebar-collapse', 'sidebar-open-window']) {
+    // the collapse chevron and the notification bell go dead.
+    for (const testId of ['sidebar-collapse', 'notif-bell']) {
       expect(await region(page.getByTestId(testId))).toBe('no-drag');
     }
     // The status light is a span, not a button, but it carries the host-status
@@ -198,7 +198,7 @@ test.describe('overlay title bar', () => {
 
     const sidebar = (await page.getByTestId('sidebar').boundingBox())!;
     expect(Math.round(sidebar.width)).toBe(200);
-    for (const testId of ['sidebar-open-window', 'sidebar-collapse']) {
+    for (const testId of ['notif-bell', 'sidebar-collapse']) {
       const box = (await page.getByTestId(testId).boundingBox())!;
       expect(box.x + box.width, testId).toBeLessThanOrEqual(sidebar.x + sidebar.width);
     }

@@ -394,25 +394,24 @@ describe('uiStore collapsed projects (spec/14 § Sidebar §4)', () => {
   });
 });
 
-// The running list's open and show-ended states are per-user display
-// preferences: one boolean each, not per chat, so they survive a reload.
+// Whether the agents popover lists ended items is a per-user display preference,
+// not per chat, so it survives a reload.
 describe('uiStore running list preferences', () => {
-  const KEY = 'patch.chat.runningListOpen';
+  const KEY = 'patch.chat.runningListShowEnded';
 
   beforeEach(() => {
     window.localStorage.clear();
-    useUiStore.setState({ runningListOpen: false });
+    useUiStore.setState({ runningListShowEnded: false });
   });
 
-  it('defaults to folded', () => {
-    expect(useUiStore.getState().runningListOpen).toBe(false);
+  it('defaults to hiding ended items', () => {
+    expect(useUiStore.getState().runningListShowEnded).toBe(false);
   });
 
-  it('persists opening and folding to localStorage', () => {
-    useUiStore.getState().setRunningListOpen(true);
-    expect(useUiStore.getState().runningListOpen).toBe(true);
+  it('persists the choice to localStorage', () => {
+    useUiStore.getState().setRunningListShowEnded(true);
     expect(window.localStorage.getItem(KEY)).toBe('true');
-    useUiStore.getState().setRunningListOpen(false);
+    useUiStore.getState().setRunningListShowEnded(false);
     expect(window.localStorage.getItem(KEY)).toBe('false');
   });
 
@@ -420,13 +419,13 @@ describe('uiStore running list preferences', () => {
     window.localStorage.setItem(KEY, 'true');
     vi.resetModules();
     const fresh = await import('../stores/uiStore.js');
-    expect(fresh.useUiStore.getState().runningListOpen).toBe(true);
+    expect(fresh.useUiStore.getState().runningListShowEnded).toBe(true);
   });
 
-  it('a garbled stored value reads as folded, not a crash', async () => {
+  it('a garbled stored value reads as hidden, not a crash', async () => {
     window.localStorage.setItem(KEY, 'yes please');
     vi.resetModules();
     const fresh = await import('../stores/uiStore.js');
-    expect(fresh.useUiStore.getState().runningListOpen).toBe(false);
+    expect(fresh.useUiStore.getState().runningListShowEnded).toBe(false);
   });
 });

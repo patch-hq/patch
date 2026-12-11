@@ -202,13 +202,9 @@ function persistStateFilter(v: ChatStateFilter): void {
   localStorage.setItem(STATE_FILTER_KEY, v);
 }
 
-// Whether the running list is opened to one row per item, and whether it also
-// lists the chat's ended items. Per-user display preferences, not per-chat:
-// keyed on chat id they would grow a list in localStorage that is never pruned.
-const RUNNING_LIST_OPEN_KEY = 'patch.chat.runningListOpen';
+// Whether the running list also lists the chat's ended items. A per-user display
+// preference, not per-chat: keyed on chat id it would grow a list in localStorage that is never pruned.
 const RUNNING_LIST_SHOW_ENDED_KEY = 'patch.chat.runningListShowEnded';
-
-const ARTIFACTS_OPEN_KEY = 'patch.chat.artifactsOpen';
 
 function loadWidth(key: string, fallback: number): number {
   /* v8 ignore next -- jsdom (the test environment) always defines `localStorage`; this SSR/non-DOM guard cannot be exercised under vitest+jsdom. */
@@ -808,6 +804,8 @@ interface UiState {
    * Held here, not in the field, so it survives opening a result.
    */
   searchQuery: string;
+  /** The sidebar's search field is shown in place of the New chat row. */
+  searchOpen: boolean;
   /**
    * Whether the sidebar search also reads message text (true) or matches chat
    * names only (false, the default). Ticking the results band's "Full text" box.
@@ -832,12 +830,8 @@ interface UiState {
   browseTreeWidth: number;
   /** F1: whether the file-browser directory tree is collapsed to a thin strip. */
   browseTreeCollapsed: boolean;
-  /** Running list opened to one row per item? */
-  runningListOpen: boolean;
-  /** Opened running list also listing ended items? */
+  /** Running list also listing ended items? */
   runningListShowEnded: boolean;
-  /** Artifacts group opened to one row per artifact? */
-  artifactsOpen: boolean;
   /**
    * Group 19/20: pending diffs keyed by chatId. spec/14 § Panes and tabs: a
    * `FileEditorTab` reads its OWN chat's entry directly — there is no more
@@ -936,6 +930,9 @@ interface UiState {
   setDiagnosticsOpen(v: boolean): void;
   closeDiagnosticsBlocking(): void;
   setSearchQuery(q: string): void;
+  openSearch(): void;
+  /** Hides the field and clears what was typed. */
+  closeSearch(): void;
   setSearchFullText(v: boolean): void;
   setSearchIncludeArchived(v: boolean): void;
   setSearchIncludeHidden(v: boolean): void;
@@ -950,9 +947,7 @@ interface UiState {
   setBrowseTreeWidth(w: number): void;
   /** F1: collapse/expand the browse-tree column (persisted). */
   setBrowseTreeCollapsed(v: boolean): void;
-  setRunningListOpen(v: boolean): void;
   setRunningListShowEnded(v: boolean): void;
-  setArtifactsOpen(v: boolean): void;
   /** Record a pending permission diff for `d.chatId`. */
   setPendingDiff(d: PendingDiff): void;
   /**
@@ -1054,6 +1049,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   diagnosticsOpen: false,
   diagnosticsBlockingClosed: false,
   searchQuery: '',
+  searchOpen: false,
   searchFullText: false,
   searchIncludeArchived: false,
   searchIncludeHidden: false,
@@ -1071,9 +1067,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   browseTreeWidth: loadWidth(BROWSE_TREE_W_KEY, DEFAULT_BROWSE_TREE_W),
   browseTreeCollapsed: loadBool(BROWSE_TREE_COLLAPSED_KEY),
-  runningListOpen: loadBool(RUNNING_LIST_OPEN_KEY),
   runningListShowEnded: loadBool(RUNNING_LIST_SHOW_ENDED_KEY),
-  artifactsOpen: loadBool(ARTIFACTS_OPEN_KEY),
   pendingDiffByChat: {},
   fileDiff: null,
   browseByChat: loadBrowseState(),
@@ -1164,6 +1158,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   setSearchQuery(q) {
     set({ searchQuery: q });
   },
+  openSearch() {
+    set({ searchOpen: true });
+  },
+  closeSearch() {
+    set({ searchOpen: false, searchQuery: '' });
+  },
   setSearchFullText(v) {
     set({ searchFullText: v });
   },
@@ -1231,17 +1231,9 @@ export const useUiStore = create<UiState>((set, get) => ({
     persistBool(BROWSE_TREE_COLLAPSED_KEY, v);
     set({ browseTreeCollapsed: v });
   },
-  setRunningListOpen(v) {
-    persistBool(RUNNING_LIST_OPEN_KEY, v);
-    set({ runningListOpen: v });
-  },
   setRunningListShowEnded(v) {
     persistBool(RUNNING_LIST_SHOW_ENDED_KEY, v);
     set({ runningListShowEnded: v });
-  },
-  setArtifactsOpen(v) {
-    persistBool(ARTIFACTS_OPEN_KEY, v);
-    set({ artifactsOpen: v });
   },
   setPendingDiff(d) {
     const next = { ...get().pendingDiffByChat, [d.chatId]: d };

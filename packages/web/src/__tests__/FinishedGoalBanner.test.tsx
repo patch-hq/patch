@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { FinishedGoalBanner } from '../components/GoalBanner.js';
+import { FinishedGoalBanner } from '../components/FinishedGoalBanner.js';
 import type { ChatRow } from '../stores/types.js';
 
 const long =
@@ -33,8 +33,6 @@ describe('FinishedGoalBanner', () => {
     render(<FinishedGoalBanner row={row()} />);
     expect(screen.getByTestId('finished-goal-summary')).toHaveTextContent(long);
     expect(screen.getByTestId('finished-goal-pill')).toHaveTextContent('Met');
-    expect(screen.queryByTestId('finished-goal-detail')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('finished-goal-pill'));
     expect(screen.getByTestId('finished-goal-detail')).toHaveTextContent(
       '9m 00s · 3 checks · 8.2k tokens. All checks pass',
     );

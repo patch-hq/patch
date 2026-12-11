@@ -41,7 +41,7 @@ test.describe('chat bar actions', () => {
 
     await more.click();
     await expect(page.getByTestId('head-menu')).toBeVisible();
-    await page.getByTestId('chat-bar-where').click();
+    await page.getByTestId('chat-stream').click();
     await expect(page.getByTestId('head-menu')).toHaveCount(0);
   });
 

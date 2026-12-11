@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { chooseSidebarView } from './sidebarView';
+import { chooseSidebarView, searchField } from './sidebarView';
 
 // Todoist: "sidebar empty-state text is misaligned with every other row".
 // `.empty-hint`'s shared `padding: 8px 2px` put every sidebar placeholder
@@ -34,7 +34,7 @@ test.describe('sidebar empty-state inset', () => {
     await page.goto(HARNESS);
     const rowBox = (await page.locator('.sb-row').first().boundingBox())!;
 
-    await page.getByTestId('chat-search').fill('zzz-no-such-chat');
+    await (await searchField(page)).fill('zzz-no-such-chat');
 
     for (const id of ['chat-search-empty', 'chat-search-host-mac1']) {
       const hint = page.getByTestId(id);

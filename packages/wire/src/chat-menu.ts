@@ -11,6 +11,7 @@ export type ChatMenuItemId =
   | 'wake'
   | 'tasks'
   | 'threads'
+  | 'read-all'
   | 'zen'
   | 'copy-id'
   | 'disable'
@@ -44,6 +45,8 @@ export interface ChatMenuState {
   noTasks: boolean;
   /** The chat has side threads to open. */
   hasThreads: boolean;
+  /** Whether everything is read aloud as it arrives; absent where the surface cannot. */
+  readAll?: boolean;
 }
 
 export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] {
@@ -55,6 +58,11 @@ export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] 
     { id: 'wake', label: 'Loop or wake…', when: true },
     { id: 'tasks', label: 'Add tasks', when: s.noTasks },
     { id: 'threads', label: 'Threads', when: s.hasThreads },
+    {
+      id: 'read-all',
+      label: s.readAll ? 'Stop reading aloud' : 'Read everything aloud',
+      when: s.readAll !== undefined,
+    },
     { id: 'zen', label: 'Zen mode', when: true },
     { id: 'copy-id', label: 'Copy chat ID', when: true },
     {

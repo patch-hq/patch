@@ -90,9 +90,10 @@ test.describe('Manager view', () => {
     ).toHaveCount(1);
   });
 
-  test('the sidebar Manager row carries both Talk and the hands-free control', async ({ page }) => {
+  test('the sidebar Manager row carries a voice note and a call', async ({ page }) => {
     await page.goto(MANAGER);
-    await expect(page.getByTestId('row-handsfree')).toBeVisible();
+    await expect(page.getByTestId('row-call')).toBeVisible();
+    await expect(page.getByTestId('row-handsfree')).toHaveCount(0);
     await expect(page.getByTestId('batch-tab-manager')).toHaveCount(0);
   });
 });
