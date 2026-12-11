@@ -3,6 +3,7 @@ import type { BuildOptions } from '../app.js';
 import { registerSettingsRoutes } from '../settings-routes.js';
 import type { SharedSettingsService } from '../shared-settings.js';
 import { registerWebBotAuthRoutes } from '../web-bot-auth-routes.js';
+import { configuredPublicUrl } from '../public-url.js';
 import type { CoreArea } from './core.js';
 
 /** The provider accounts and keys the account signs in with on its hosts: ACP agent sign-in, provider keys and Web Bot Auth. */
@@ -28,5 +29,6 @@ export function buildAccountsArea(
     registry,
     settings: () => settings.current(),
     keyB64: () => settings.webBotAuthKey(),
+    publicUrl: configuredPublicUrl,
   });
 }
