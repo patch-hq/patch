@@ -397,6 +397,13 @@ jobs:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      - name: Take gh-retry from the workflow's own commit
+        run: |
+          # The release can build an older commit than the workflow file, which
+          # may not have the script yet.
+          git show "${{ github.sha }}:scripts/gh-retry.sh" > "$RUNNER_TEMP/gh-retry.sh"
+          chmod +x "$RUNNER_TEMP/gh-retry.sh"
+          echo "GH_RETRY=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
       - name: Does this release change anything inside the Mac app?
         id: scope
         env:
@@ -404,17 +411,17 @@ jobs:
         run: |
           set -euo pipefail
           # The release this run follows (runs are serialised: see `concurrency`).
-          PREV=$(scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
+          PREV=$("$GH_RETRY" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
             --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
           BASE=""
           # Read first, test after: a failed read must fail this step, not read as "no app".
           ASSETS=""
           if [ -n "$PREV" ]; then
-            ASSETS=$(scripts/gh-retry.sh release view "$PREV" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            ASSETS=$("$GH_RETRY" release view "$PREV" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           fi
           if grep -qx 'desktop-latest.json' <<<"$ASSETS"; then
             mkdir -p "$RUNNER_TEMP/prev"
-            scripts/gh-retry.sh release download "$PREV" --repo "$GITHUB_REPOSITORY" --pattern desktop-latest.json --dir "$RUNNER_TEMP/prev"
+            "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --pattern desktop-latest.json --dir "$RUNNER_TEMP/prev"
             # The commit the app in that release was BUILT from: a carried-forward
             # app keeps its original commit, so this is the last real build.
             BASE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).gitSha)' "$RUNNER_TEMP/prev/desktop-latest.json")
@@ -617,7 +624,7 @@ jobs:
           ZIP=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).file)' "$RUNNER_TEMP/out/desktop-latest.json")
           # A build from before the disk image has none to carry.
           DMG=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).dmg ?? "")' "$RUNNER_TEMP/out/desktop-latest.json")
-          scripts/gh-retry.sh release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/out" \
+          "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/out" \
             --pattern latest-mac.yml --pattern "$ZIP" --pattern "$ZIP.blockmap" ${DMG:+--pattern "$DMG"}
           # NO FALLBACK: the feed and the zip it names must both be there.
           test -f "$RUNNER_TEMP/out/latest-mac.yml"
@@ -652,22 +659,29 @@ jobs:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      - name: Take gh-retry from the workflow's own commit
+        run: |
+          # The release can build an older commit than the workflow file, which
+          # may not have the script yet.
+          git show "${{ github.sha }}:scripts/gh-retry.sh" > "$RUNNER_TEMP/gh-retry.sh"
+          chmod +x "$RUNNER_TEMP/gh-retry.sh"
+          echo "GH_RETRY=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
       - name: Does this release change anything inside the Linux app?
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          PREV=$(scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
+          PREV=$("$GH_RETRY" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
             --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
           BASE=""
           ASSETS=""
           if [ -n "$PREV" ]; then
-            ASSETS=$(scripts/gh-retry.sh release view "$PREV" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            ASSETS=$("$GH_RETRY" release view "$PREV" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           fi
           if grep -qx 'desktop-linux-latest.json' <<<"$ASSETS"; then
             mkdir -p "$RUNNER_TEMP/prev"
-            scripts/gh-retry.sh release download "$PREV" --repo "$GITHUB_REPOSITORY" --pattern desktop-linux-latest.json --dir "$RUNNER_TEMP/prev"
+            "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --pattern desktop-linux-latest.json --dir "$RUNNER_TEMP/prev"
             BASE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).gitSha)' "$RUNNER_TEMP/prev/desktop-linux-latest.json")
           fi
           DECISION=$(node scripts/desktop-scope.mjs "$BASE")
@@ -726,7 +740,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           cp "$RUNNER_TEMP/prev/desktop-linux-latest.json" "$RUNNER_TEMP/out/"
           IMAGE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).file)' "$RUNNER_TEMP/out/desktop-linux-latest.json")
-          scripts/gh-retry.sh release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/out" \
+          "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/out" \
             --pattern latest-linux.yml --pattern "$IMAGE"
           # NO FALLBACK: the feed and the AppImage it names must both be there.
           test -f "$RUNNER_TEMP/out/latest-linux.yml"
