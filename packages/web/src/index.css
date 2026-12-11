@@ -20113,9 +20113,6 @@ button.set-row-open.vs-more-btn {
   flex: 1;
   min-width: 0;
 }
-.vs-kids .set-row .set-row-title {
-  padding-left: 14px;
-}
 .vs-chip {
   font-size: var(--text-min);
   color: var(--ink-3);
