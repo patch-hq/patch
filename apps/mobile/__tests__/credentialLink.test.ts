@@ -60,6 +60,13 @@ describe('credential link', () => {
     expect(getRoute()).toBeNull();
   });
 
+  it('opens no screen for a call or voice-note link, which the root layout acts on', () => {
+    for (const path of ['patch:///call?chat=thread_manager', 'patch://voice-note?chat=c1']) {
+      expect(redirectSystemPath({ path, initial: false })).toBeNull();
+      expect(redirectSystemPath({ path, initial: true })).toBe('/');
+    }
+  });
+
   it('passes every other link through untouched', () => {
     expect(redirectSystemPath({ path: 'patch://chats/c1', initial: true })).toBe(
       'patch://chats/c1',
