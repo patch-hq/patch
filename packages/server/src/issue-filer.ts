@@ -121,6 +121,9 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
   if (/API Error: No response from API/.test(message)) return null;
   // The machine cannot reach the API (firewall, proxy, no network): its setup, not Patch.
   if (/API Error: Connection refused/.test(message)) return null;
+  // Claude Code's session ended by an abort (a stop, an interruption or a restart asked
+  // for it): the turn is retried or stopped by design, so there is no defect to chase (#748).
+  if (/\[session_crash\] error_name=AbortError\b/.test(message)) return null;
   // setSnoozed refuses on purpose (empty chat, no goal drafted, nothing running):
   // the chat is unchanged and the caller is told why, so it is not a defect.
   if (/^setSnoozed: /.test(message)) return null;
