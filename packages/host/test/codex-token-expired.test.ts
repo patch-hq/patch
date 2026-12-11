@@ -36,9 +36,7 @@ rl.on('line', line => {
   );
   writeFileSync(
     join(root, 'accounts.json'),
-    JSON.stringify([
-      { id: 'a', label: 'Sub', home, adopted: false, store: 'file', kind: 'chatgpt' },
-    ]),
+    JSON.stringify([{ id: 'a', label: 'Sub', home, store: 'file', kind: 'chatgpt' }]),
   );
   const accounts = new CodexAccounts({ root, hostId: 'h', onChange: () => {}, executable });
   const count = () => (existsSync(spawns) ? readFileSync(spawns, 'utf8').length : 0);

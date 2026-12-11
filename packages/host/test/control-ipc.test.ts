@@ -3593,7 +3593,6 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
     hostVersion: '9.9.9',
     updateAvailable: false,
     permissionModeDefault: 'default' as const,
-    permissionOverrides: 0,
     runsManager: true,
     audioRelayHost: '127.0.0.1:3003',
     backends: [

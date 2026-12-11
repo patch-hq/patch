@@ -5,7 +5,6 @@ import {
   providerDescriptor,
   providerForModel,
   SPECIAL_THREAD_IDS,
-  type AdoptedChat,
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
 } from '@patch/wire';
@@ -245,40 +244,6 @@ export class SpecialThread {
       localId: `handover-${chatId}-${at}`,
       fromUser: true,
     });
-  }
-
-  /**
-   * This host takes over a chat of a host it replaces (spec/11 § Replacing a
-   * host): same id, continuing from the server's high-water mark. A chat this
-   * host already has keeps what it has and only moves its numbering forward.
-   */
-  adopt(chat: AdoptedChat): void {
-    const { metaStore, chatState } = this.host;
-    if (metaStore.read(chat.chatId) === undefined) {
-      const now = this.host.now();
-      metaStore.write({
-        chatId: chat.chatId,
-        folder: chat.folder,
-        name: chat.name,
-        nextSeq: chat.nextSeq,
-        pinned: chat.pinned,
-        pinnedAt: chat.pinned ? now : null,
-        disabled: false,
-        status: chat.status,
-        archivedAt: chat.status === 'archived' ? now : null,
-        ...(chat.model !== undefined ? { model: chat.model } : {}),
-        ...(chat.permissionMode !== undefined ? { permissionMode: chat.permissionMode } : {}),
-        ...(chat.sessionId !== undefined ? { sessionId: chat.sessionId } : {}),
-        createdAt: chat.createdAt ?? now,
-        updatedAt: now,
-        lastUserActivity: now,
-      });
-    }
-    if (!chatState.get(chat.chatId)) {
-      throw new Error(`adoptChat: ${chat.chatId} could not be loaded after writing its meta.json`);
-    }
-    this.continueFrom(chat.chatId, chat.nextSeq);
-    this.host.emitState(chat.chatId);
   }
 
   /** The chat's numbering moves forward to `nextSeq`, never back, and is saved at once. */

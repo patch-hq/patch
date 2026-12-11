@@ -8,7 +8,6 @@ describe('host.host update stuck', () => {
     hostVersion: '1.0.1',
     updateAvailable: true,
     permissionModeDefault: 'default',
-    permissionOverrides: 0,
     runsManager: false,
   } as unknown as Parameters<typeof describeHost>[0];
 
@@ -19,12 +18,5 @@ describe('host.host update stuck', () => {
 
   it('leaves it out when there is none', () => {
     expect('updateStuck' in describeHost(base)).toBe(false);
-  });
-
-  it('says stray detection is unsupported only when it is', () => {
-    expect(describeHost({ ...base, strayProcesses: 'unsupported' }).strayProcesses).toBe(
-      'unsupported',
-    );
-    expect('strayProcesses' in describeHost(base)).toBe(false);
   });
 });

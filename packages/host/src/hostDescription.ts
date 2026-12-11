@@ -34,7 +34,7 @@ import { BUILT_AT, GIT_SHA, VERSION } from './version.js';
 export interface HostDescriptionParts {
   hostId: string;
   audioRelayHost: string | undefined;
-  link: Pick<ReturnType<typeof createServerLink>, 'lastDrop' | 'send'>;
+  link: Pick<ReturnType<typeof createServerLink>, 'send'>;
   daemon: Pick<Daemon, 'permissionMode' | 'settings' | 'strays'>;
   claudeAccounts: Pick<ClaudeAccounts, 'awsProfiles' | 'credentialOk'>;
   oauthError: { message: string } | undefined;
@@ -61,7 +61,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
     const plan = p.elevenLabsPlan();
     const firstChunkMs = p.speech()?.tts.firstChunkMs();
     return buildHostDescription({
-      ...(p.link.lastDrop() ? { lastDisconnect: p.link.lastDrop() } : {}),
       awsProfiles: p.claudeAccounts.awsProfiles(),
       hostId: p.hostId,
       hostName: settings.hostName,
@@ -72,7 +71,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       userEnv: p.hostEnv.state(),
       sandbox: p.sandbox(),
       permissionModeDefault: p.daemon.permissionMode.default(),
-      permissionOverrides: p.daemon.settings.permissionOverrideCount(),
       ...(settings.defaultModel !== undefined ? { defaultModel: settings.defaultModel } : {}),
       runsManager: settings.runsManager,
       scriptPayload: true,
@@ -149,7 +147,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
       patchMcpEnabled: settings.patchMcpEnabled,
       keepAwakeOnAc: settings.keepAwakeOnAc,
-      ...(p.daemon.strays.supported ? {} : { strayProcesses: 'unsupported' as const }),
       voiceToolGroupsOff: settings.voiceToolGroupsOff,
       agentToolGroupsOff: settings.agentToolGroupsOff,
       mcpTools: p.harness.mcpTools(),

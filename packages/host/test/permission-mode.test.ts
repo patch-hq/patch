@@ -182,7 +182,6 @@ describe("permission mode: a chat's mode survives a host restart", () => {
     restarted.startup.hydrate();
 
     expect(restarted.permissionMode.of(chatId)).toBe('bypassPermissions');
-    expect(restarted.settings.permissionOverrideCount()).toBe(1);
     expect(metaStore.read(chatId)?.permissionMode).toBe('bypassPermissions');
   });
 

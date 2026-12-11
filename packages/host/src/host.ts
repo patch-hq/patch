@@ -35,7 +35,6 @@ import type {
   ToolGroup,
 } from '@patch/wire';
 import type { SdkPermissionMode } from './chatState.js';
-import type { LinkDrop } from './linkDropCause.js';
 
 export { CLAUDE_BACKEND_ID } from '@patch/wire';
 export const CLAUDE_BACKEND_LABEL = 'Claude Code';
@@ -69,7 +68,6 @@ export interface HostDescriptionInput {
   /** Whether the agent sandbox works. */
   sandbox?: SandboxState | undefined;
   permissionModeDefault: SdkPermissionMode;
-  permissionOverrides: number;
   /**
    * Absent until this host has read a model catalogue successfully. Absent is
    * meaningful — a spawn naming no model on a host with none is an error saying
@@ -161,8 +159,6 @@ export interface HostDescriptionInput {
   patchMcpEnabled?: boolean | undefined;
   /** Whether the host holds system sleep off on AC power (Settings → Hosts). */
   keepAwakeOnAc?: boolean | undefined;
-  /** Set when this host cannot detect stray processes (no `/proc`). */
-  strayProcesses?: 'unsupported' | undefined;
   /** Patch's own voice tool groups switched off for the voice (Settings → MCP). */
   voiceToolGroupsOff: ToolGroup[];
   /** Patch's own tool groups switched off for every chat's agent (Settings → Tools). */
@@ -171,8 +167,6 @@ export interface HostDescriptionInput {
   mcpTools: Record<string, McpServerTools>;
   /** Always true now: the shipped Manager CLAUDE.md always loads. */
   harnessClaudeMdEnabled: boolean;
-  /** Why this host's server link last dropped (`host.host.lastDisconnect`). */
-  lastDisconnect?: LinkDrop | undefined;
   /** The AWS profiles this host has, names and regions only (spec/10 § Backend credentials). */
   awsProfiles?: AwsProfileInfo[] | undefined;
 }
@@ -197,7 +191,6 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.userEnv ? { userEnv: input.userEnv } : {}),
     ...(input.sandbox ? { sandbox: input.sandbox } : {}),
     permissionModeDefault: input.permissionModeDefault,
-    permissionOverrides: input.permissionOverrides,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
     runsManager: input.runsManager,
     ...(input.scriptPayload !== undefined ? { scriptPayload: input.scriptPayload } : {}),
@@ -276,12 +269,10 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     unsupportedMcpEntries: input.unsupportedMcpEntries,
     ...(input.patchMcpEnabled !== undefined ? { patchMcpEnabled: input.patchMcpEnabled } : {}),
     ...(input.keepAwakeOnAc !== undefined ? { keepAwakeOnAc: input.keepAwakeOnAc } : {}),
-    ...(input.strayProcesses !== undefined ? { strayProcesses: input.strayProcesses } : {}),
     voiceToolGroupsOff: input.voiceToolGroupsOff,
     agentToolGroupsOff: input.agentToolGroupsOff,
     mcpTools: input.mcpTools,
     harnessClaudeMdEnabled: input.harnessClaudeMdEnabled,
-    ...(input.lastDisconnect !== undefined ? { lastDisconnect: input.lastDisconnect } : {}),
     // Present, even empty, says this host runs Claude on Amazon Bedrock accounts.
     ...(input.awsProfiles !== undefined ? { awsProfiles: input.awsProfiles } : {}),
   };

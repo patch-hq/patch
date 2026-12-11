@@ -33,7 +33,6 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
           id: 'expired-account',
           label: 'Subscription',
           home: join(root, 'expired'),
-          adopted: false,
           kind: 'chatgpt',
           identity,
         },

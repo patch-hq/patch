@@ -93,7 +93,7 @@ export function assembleLink(d: LinkDeps) {
   } = d;
   const { oauth, claudeSettingsSnapshot, recordImports, remote, serverAsk, sessions, meetings } = d;
   const { audioRelayBridge, queuePull, serverApiClient, hostStateStore, secretsStore } = d;
-  const { applySnapshot, answerAdopt, warmModelCatalog } = d.snapshot;
+  const { applySnapshot, warmModelCatalog } = d.snapshot;
   const audioServer = d.audioServerNow;
   const { sleepGuard, claude, components, hostOps, selfUpdate, providerKeys } = d;
   const { aiJobs, mcpApps } = d;
@@ -293,9 +293,6 @@ export function assembleLink(d: LinkDeps) {
           version: event.version,
           ...(error ? { error } : {}),
         });
-      },
-      'settings.adopt.request': async (event, sender) => {
-        sender(await answerAdopt(event));
       },
       ...hostAdmin,
       'patch.spawn': (event, sender) => handleCrossHostSpawn(event, spawnServices, sender),
