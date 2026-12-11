@@ -170,7 +170,8 @@ interface ChatLogState {
   open: Map<string, string>;
   /** The turns a dead process left open, found when the log was loaded: the only ones a restart's resume may end. */
   inherited: Set<string>;
-  localIds: Set<string> | undefined;
+  /** Every localId the chat accepted a turn under, with the seq its user message was drawn at (none for a turn start alone). */
+  localIds: Map<string, number | undefined> | undefined;
   /** Set when the log cannot be written; every append refuses with this. */
   broken: string | undefined;
   /** Branch of the last record written, for the flush-time reservation. */
@@ -1238,18 +1239,7 @@ export class ChatLog {
    */
   /** The seq the user's message of the turn sent under `localId` was drawn at, or undefined if it never was. */
   drawnSeqOf(chatId: string, localId: string): number | undefined {
-    for (const rec of this.read(chatId)) {
-      const r = rec.rec;
-      if (
-        r.k === 'event' &&
-        r.event.type === 'chat.message' &&
-        r.event.role === 'user' &&
-        r.event.localId === localId
-      ) {
-        return r.event.seq;
-      }
-    }
-    return undefined;
+    return this.localIdIndex(chatId).get(localId);
   }
 
   /** How the turn sent under `localId` ended, from the log's turn end: the one record of a turn being over. */
@@ -1276,9 +1266,13 @@ export class ChatLog {
   }
 
   localIds(chatId: string): Set<string> {
+    return new Set(this.localIdIndex(chatId).keys());
+  }
+
+  private localIdIndex(chatId: string): Map<string, number | undefined> {
     const state = this.stateOf(chatId);
     if (!state.localIds) {
-      const ids = new Set<string>();
+      const ids = new Map<string, number | undefined>();
       for (const rec of this.read(chatId)) collectLocalIds(rec, ids);
       state.localIds = ids;
     }
@@ -1297,16 +1291,17 @@ function messageHead(record: LogRecord): string | null {
   return r.event.content.slice(0, LAST_MESSAGE_HEAD);
 }
 
-function collectLocalIds(record: LogRecord, into: Set<string>): void {
+function collectLocalIds(record: LogRecord, into: Map<string, number | undefined>): void {
   const r = record.rec;
-  if (r.k === 'turn.start' && r.localId !== undefined) into.add(r.localId);
-  else if (
+  if (r.k === 'turn.start' && r.localId !== undefined) {
+    if (!into.has(r.localId)) into.set(r.localId, undefined);
+  } else if (
     r.k === 'event' &&
     r.event.type === 'chat.message' &&
     r.event.role === 'user' &&
     r.event.localId !== undefined
   ) {
-    into.add(r.event.localId);
+    if (into.get(r.event.localId) === undefined) into.set(r.event.localId, r.event.seq);
   }
 }
 

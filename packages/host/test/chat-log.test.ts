@@ -720,6 +720,21 @@ describe('Host → history log', () => {
     expect([...turnIds][0]).toBeTruthy();
   });
 
+  it('answers drawnSeqOf from the localId index: the user message seq, none for a turn start alone', async () => {
+    const home = tmp('chatlog-drawn-');
+    const folder = tmp('chatlog-drawn-folder-');
+    const { daemon, sdk } = makeHost(home);
+    sdk.enqueue([{ type: 'assistant', content: 'one', sessionId: 'S' }]);
+    await daemon.spawner.spawn({ folder, chatId: 'drawn' });
+    await daemon.pump.sendInput({ chatId: 'drawn', message: 'first', localId: 'L-drawn' });
+    await new Promise((r) => setTimeout(r, 20));
+    const seq = daemon.chatLog.drawnSeqOf('drawn', 'L-drawn');
+    expect(seq).toBeTypeOf('number');
+    expect(daemon.chatLog.drawnSeqOf('drawn', 'L-never')).toBeUndefined();
+    expect(daemon.chatLog.localIds('drawn').has('L-drawn')).toBe(true);
+    daemon.shutdown();
+  });
+
   it('remembers accepted localIds across a restart; Continue after a cut-off turn runs under a new id', async () => {
     const home = tmp('chatlog-ids-');
     const folder = tmp('chatlog-ids-folder-');
