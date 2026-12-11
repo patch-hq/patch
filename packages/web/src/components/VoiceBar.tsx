@@ -120,15 +120,16 @@ export function VoiceBar(): JSX.Element | null {
 
   if (!call) return null;
 
+  const lineNow = callActivity({
+    phase: call.phase,
+    speaking: call.agentSpeaking,
+    direct: call.direct?.status ?? null,
+  });
   const input = {
     connecting: call.phase === 'connecting',
     reconnecting: call.reconnecting,
     paused: call.paused !== null,
-    activity: callActivity({
-      phase: call.phase,
-      speaking: call.agentSpeaking,
-      direct: call.direct?.status ?? null,
-    }),
+    activity: lineNow,
     muted: call.muted,
     onCallChat,
   } as const;
@@ -141,7 +142,7 @@ export function VoiceBar(): JSX.Element | null {
     view.tint !== 'live' ||
     call.muted ||
     call.phase === 'connecting' ||
-    (input.activity !== 'listening' && input.activity !== 'speaking');
+    (lineNow !== 'listening' && lineNow !== 'speaking');
 
   return (
     <div
