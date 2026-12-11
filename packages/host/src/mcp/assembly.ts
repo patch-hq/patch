@@ -11,6 +11,7 @@ import { registerBackground } from './background.js';
 import { registerBrowser } from './browser.js';
 import { registerChatReads } from './chatReads.js';
 import { registerReach } from './reach.js';
+import { registerArtifacts } from './artifacts.js';
 import { registerLegacy } from './legacy.js';
 import { wrapRegisterTool } from './register.js';
 import { routeRequest, withRetry } from './transport.js';
@@ -106,6 +107,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   registerBrowser(ctx);
   registerChatReads(ctx);
   registerReach(ctx);
+  registerArtifacts(ctx);
   registerLegacy(ctx);
   if (opts.browserTabsOpen) enableBrowserTools();
   return server;
