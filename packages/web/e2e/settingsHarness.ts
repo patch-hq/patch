@@ -215,16 +215,19 @@ export async function reportHost(
   );
 }
 
-/** A second host, `d2` "mac", online and reported. */
+/** A second host (`d2` "mac" unless told otherwise), online and reported. */
 export async function addSecondHost(
   page: Page,
   patch: Record<string, unknown> = {},
+  hostId = 'd2',
 ): Promise<void> {
-  await reportHost(page, { hostName: 'mac', runsManager: false, ...patch }, 'd2');
-  await page.evaluate(() =>
-    (window as unknown as { __presenceStore: Store }).__presenceStore
-      .getState()
-      .setHostOnline('d2', true),
+  await reportHost(page, { hostName: 'mac', runsManager: false, ...patch }, hostId);
+  await page.evaluate(
+    (id) =>
+      (window as unknown as { __presenceStore: Store }).__presenceStore
+        .getState()
+        .setHostOnline(id, true),
+    hostId,
   );
 }
 

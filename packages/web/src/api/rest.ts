@@ -24,6 +24,8 @@ import type {
   TodoItem,
   ManagerFinishedStatus,
   ServerInfo,
+  ServerMovePreflight,
+  ServerMoveRecord,
 } from '@patch/wire';
 import type { MemoryDetail, MemoryList } from '@patch/wire';
 import type { GoalPlan } from '../stores/types.js';
@@ -510,6 +512,15 @@ export const api = {
   // Validated at the boundary: a partial report must reach the panel's error state,
   // not render as "all layers agree".
   server: () => request<ServerInfo>('/api/server'),
+  serverMovePreflight: () => request<ServerMovePreflight>('/api/server-move/preflight'),
+  serverMoveStart: (targetHostId: string, confirmLargeCopy: boolean) =>
+    request<{ move: ServerMoveRecord }>('/api/server-move', {
+      method: 'POST',
+      body: { targetHostId, ...(confirmLargeCopy ? { confirmLargeCopy } : {}) },
+    }),
+  serverMoveCancel: () =>
+    request<{ move: ServerMoveRecord }>('/api/server-move/cancel', { method: 'POST' }),
+  serverMoveConfirm: () => request<{ ok: true }>('/api/server-move/confirm', { method: 'POST' }),
   version: async () => assertVersionReport(await request<unknown>('/api/version')),
   setReleaseChannel: (channel: 'stable' | 'dev') =>
     request<{ channel: 'stable' | 'dev' }>('/api/release-channel', {

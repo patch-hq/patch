@@ -204,6 +204,7 @@ export * from './events.js';
 export * from './call-model.js';
 export * from './call-legacy.js';
 export * from './memories.js';
+export * from './server-move.js';
 export * from './ownSettings.js';
 export * from './reminder-cadence.js';
 export * from './meeting.js';

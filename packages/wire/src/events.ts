@@ -23,6 +23,12 @@ import {
   MemoriesChangedEvent,
   MemoryChangesEvent,
 } from './memories.js';
+import {
+  ServerEndpointEvent,
+  ServerMoveProgressEvent,
+  ServerMoveRecord,
+  ServerMoveStartEvent,
+} from './server-move.js';
 import { HostUpdateStuck } from './host-update-stuck.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { RecoveryLine } from './recovery-line.js';
@@ -4252,6 +4258,12 @@ export const HostInfoEvent = z
      * sent one.
      */
     scriptPayload: z.boolean().optional(),
+    /**
+     * This host can take a server over (`server.move.start`) and repoint itself
+     * when told where the server is reached (`server.endpoint`). Optional: an older
+     * host never says, and is never sent either; a move to it is refused with that reason.
+     */
+    serverMove: z.boolean().optional(),
     /**
      * This host delivers finished chats to the Manager (`manager.finished_run`).
      * Optional: an older host never says, and is never sent one; its chats are
@@ -11623,6 +11635,8 @@ export const AuthOkEvent = z
      * nothing says the server is too old to show history.
      */
     accountFeed: z.literal(true).optional(),
+    /** A move of this server that is under way or just finished (spec/11 § Moving the server); absent when none is. */
+    serverMove: ServerMoveRecord.optional(),
   })
   .strict();
 export type AuthOkEvent = z.infer<typeof AuthOkEvent>;
@@ -11760,6 +11774,9 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostUpdateFailedEvent,
   HostFolderAddEvent,
   HostFolderRemoveEvent,
+  ServerMoveProgressEvent,
+  ServerMoveStartEvent,
+  ServerEndpointEvent,
   SettingsSnapshotEvent,
   SettingsAppliedEvent,
   SettingsChangedEvent,
@@ -12124,6 +12141,9 @@ export const EVENT_SCHEMAS = {
   'host.update_failed': HostUpdateFailedEvent,
   'host.folder_add': HostFolderAddEvent,
   'host.folder_remove': HostFolderRemoveEvent,
+  'server.move.progress': ServerMoveProgressEvent,
+  'server.move.start': ServerMoveStartEvent,
+  'server.endpoint': ServerEndpointEvent,
   'settings.snapshot': SettingsSnapshotEvent,
   'settings.applied': SettingsAppliedEvent,
   'settings.changed': SettingsChangedEvent,
