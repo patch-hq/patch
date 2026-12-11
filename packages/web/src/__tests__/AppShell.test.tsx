@@ -23,7 +23,7 @@ import { useTerminalStore } from '../stores/terminalStore.js';
 import { openPath, openRef } from '../lib/open.js';
 import { shownPath } from './layoutFixtures.js';
 import { isBarePath } from '../layout/boot.js';
-import { findByRef, focusedChatId, focusedRef } from '../model/select.js';
+import { findTab, focusedChatId, focusedRef, tabsOf } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { getActiveWs } from '../api/ws.js';
@@ -828,11 +828,11 @@ describe('AppShell', () => {
     await renderShell('/chats/c-term');
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
     expect(
-      findByRef(useLayoutStore.getState(), { kind: 'terminal', chatId: 'c-term' }),
+      findTab(useLayoutStore.getState(), { kind: 'terminal', chatId: 'c-term' }),
     ).toBeDefined();
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
     expect(
-      findByRef(useLayoutStore.getState(), { kind: 'terminal', chatId: 'c-term' }),
+      findTab(useLayoutStore.getState(), { kind: 'terminal', chatId: 'c-term' }),
     ).toBeUndefined();
   });
 
@@ -841,13 +841,12 @@ describe('AppShell', () => {
     useLayoutStore.getState()._reset();
     await renderShell('/chats/new');
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
-    expect(
-      findByRef(useLayoutStore.getState(), { kind: 'terminal', chatId: 'new' }),
-    ).toBeUndefined();
+    expect(findTab(useLayoutStore.getState(), { kind: 'terminal', chatId: 'new' })).toBeUndefined();
     await renderShell('/settings');
     useLayoutStore.getState()._reset();
+    const before = tabsOf(useLayoutStore.getState()).length;
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
-    expect(useLayoutStore.getState().root).toMatchObject({ type: 'group', tabs: [] });
+    expect(tabsOf(useLayoutStore.getState())).toHaveLength(before);
   });
 
   it('⌘K and ⌘F focus a marked search field, and are no-ops when absent', async () => {
@@ -952,9 +951,7 @@ describe('AppShell', () => {
     await renderShell('/chats/c-files', [makeRow('c-files')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: 'e', altKey: true });
-    expect(
-      findByRef(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' }),
-    ).toBeDefined();
+    expect(findTab(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' })).toBeDefined();
   });
 
   it('⌘P opens the file picker, having opened the Files tab', async () => {
@@ -962,9 +959,7 @@ describe('AppShell', () => {
     await renderShell('/chats/c-files', [makeRow('c-files')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
-    expect(
-      findByRef(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' }),
-    ).toBeDefined();
+    expect(findTab(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' })).toBeDefined();
     expect(useUiStore.getState().filePickerOpen).toBe(true);
   });
 
@@ -973,9 +968,7 @@ describe('AppShell', () => {
     await renderShell('/chats/c-files', [makeRow('c-files')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true, shiftKey: true });
-    expect(
-      findByRef(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' }),
-    ).toBeDefined();
+    expect(findTab(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' })).toBeDefined();
   });
 
   it('⌘1 jumps to the Manager chat when present; is a no-op when absent', async () => {
@@ -1360,7 +1353,7 @@ describe('AppShell', () => {
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
     await waitFor(() =>
       expect(
-        findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c-diff2', path: 'a.ts' }),
+        findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c-diff2', path: 'a.ts' }),
       ).toBeDefined(),
     );
   });

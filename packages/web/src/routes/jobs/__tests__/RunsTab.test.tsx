@@ -6,8 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { openRef } from '../../../lib/open.js';
-import { current } from '../../../model/tab.js';
-import { groupsOf } from '../../../model/tree.js';
+import { groupRefs } from '../../../__tests__/layoutFixtures.js';
 import { useChatStore } from '../../../stores/chatStore.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { RunsTab } from '../runs/RunsTab.js';
@@ -84,15 +83,10 @@ function renderTab(run?: string): void {
   );
 }
 
-const groups = () =>
-  groupsOf(useLayoutStore.getState().root).map((g) => g.tabs.map((t) => current(t)));
+const groups = groupRefs;
 const RUNS = { kind: 'jobRuns', jobId: 'j1' };
 const chat = (chatId: string) => ({ kind: 'chat', chatId });
 const links = () => Array.from(document.querySelectorAll<HTMLElement>('a.run-line'));
-const focusTabGroup = () => {
-  const { root, focusGroup } = useLayoutStore.getState();
-  focusGroup(groupsOf(root)[0]!.id);
-};
 
 beforeEach(() => {
   useLayoutStore.getState()._reset();
@@ -107,32 +101,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('runs open beside the tab', () => {
-  it('a plain click splits a chat group to the right; a second run replaces it', async () => {
+describe('runs open in place of the page', () => {
+  it('a plain click swaps the group to the run’s chat; a second run swaps again', async () => {
     renderTab();
     await waitFor(() => expect(links()).toHaveLength(3));
     fireEvent.click(links()[0]!);
-    expect(groups()).toEqual([[RUNS], [chat('chat-a')]]);
-    focusTabGroup();
+    expect(groups()).toEqual([[chat('chat-a')]]);
     fireEvent.click(links()[1]!);
-    expect(groups()).toEqual([[RUNS], [chat('chat-b')]]);
+    expect(groups()).toEqual([[chat('chat-b')]]);
   });
 
-  it('arrow keys step through runs, focusing each and updating the pane', async () => {
+  it('arrow keys step through runs, focusing each and swapping the chat shown', async () => {
     renderTab();
     await waitFor(() => expect(links()).toHaveLength(3));
     links()[0]!.focus();
     fireEvent.click(links()[0]!);
-    focusTabGroup();
     fireEvent.keyDown(links()[0]!, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(links()[1]);
-    expect(groups()).toEqual([[RUNS], [chat('chat-b')]]);
-    focusTabGroup();
+    expect(groups()).toEqual([[chat('chat-b')]]);
     fireEvent.keyDown(links()[1]!, { key: 'ArrowUp' });
-    expect(groups()).toEqual([[RUNS], [chat('chat-a')]]);
-    focusTabGroup();
+    expect(groups()).toEqual([[chat('chat-a')]]);
     fireEvent.keyDown(links()[0]!, { key: 'ArrowUp' });
-    expect(groups()).toEqual([[RUNS], [chat('chat-a')]]);
+    expect(groups()).toEqual([[chat('chat-a')]]);
   });
 
   it('arrows skip a run with no chat', async () => {
@@ -146,10 +136,10 @@ describe('runs open beside the tab', () => {
     links()[0]!.focus();
     fireEvent.keyDown(links()[0]!, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(links()[1]);
-    expect(groups()).toEqual([[RUNS], [chat('chat-c')]]);
+    expect(groups()).toEqual([[chat('chat-c')]]);
   });
 
-  it('middle-click opens a new tab beside the runs; ⌘-click leaves the layout alone', async () => {
+  it('middle-click adds a tab to the runs; ⌘-click leaves the layout alone', async () => {
     renderTab();
     await waitFor(() => expect(links()).toHaveLength(3));
     fireEvent.click(links()[0]!, { ctrlKey: true });
@@ -174,7 +164,7 @@ describe('the runs card', () => {
     expect(live[1]).toHaveTextContent('Queued');
     expect(live[1]!.querySelector('a')).toBeNull();
     fireEvent.click(live[0]!.querySelector('a')!);
-    expect(groups()).toEqual([[RUNS], [chat('chat-live')]]);
+    expect(groups()).toEqual([[chat('chat-live')]]);
     const rows = document.querySelectorAll('.runs-card li');
     expect(rows[0]).toBe(live[0]);
     expect(rows).toHaveLength(2 + 3);

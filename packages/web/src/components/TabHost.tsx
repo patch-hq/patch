@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import type { PatchWs } from '../api/ws.js';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import { activeTab } from '../model/select.js';
-import { current, refKey } from '../model/tab.js';
+import { refKey } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
 import type { Ref, Tab } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -60,7 +60,7 @@ const HostedTab = memo(function HostedTab({
   // Deferred, so a page whose code is still loading leaves the old one on screen instead of a blank.
   // The tab is deferred whole: a page must never see its ref with another page's jump target.
   const shown = useDeferredValue(tab);
-  const ref = current(shown);
+  const ref = shown.ref;
   const clearSeq = useCallback(() => useLayoutStore.getState().clearSeq(tab.id), [tab.id]);
   const { Content } = TAB_KINDS[ref.kind] as KindBehaviour<Ref>;
   return createPortal(
@@ -83,14 +83,13 @@ const HostedTab = memo(function HostedTab({
 /** Every group's active tab, mounted. One flat list keyed by tab, so a move never remounts. */
 export function TabHosts({ ws }: { ws: PatchWs | null }): JSX.Element {
   const root = useLayoutStore((s) => s.root);
+  const workspaces = useLayoutStore((s) => s.workspaces);
   const focusedGroupId = useLayoutStore((s) => s.focusedGroupId);
   return (
     <>
-      {groupsOf(root).flatMap((g) => {
-        const tab = activeTab(g);
-        return tab
-          ? [<HostedTab key={tab.id} tab={tab} focused={g.id === focusedGroupId} ws={ws} />]
-          : [];
+      {groupsOf(root).map((g) => {
+        const tab = activeTab(workspaces[g.workspaceId]!);
+        return <HostedTab key={tab.id} tab={tab} focused={g.id === focusedGroupId} ws={ws} />;
       })}
     </>
   );

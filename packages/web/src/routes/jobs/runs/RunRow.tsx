@@ -55,7 +55,6 @@ export function RunLine({
   return chatId ? (
     <OpenableLink
       opens={{ kind: 'chat', chatId }}
-      intent="side"
       className="run-line"
       data-run-key={rowKey}
       data-chat-id={chatId}

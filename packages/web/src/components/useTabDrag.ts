@@ -5,7 +5,6 @@
 import { useState, type DragEvent } from 'react';
 import { TAB_DRAG_TYPE } from '../lib/dragState.js';
 import { openRef } from '../lib/open.js';
-import { current } from '../model/tab.js';
 import { isRef, type Edge, type Ref, type Tab } from '../model/types.js';
 import { useLayoutStore, type MoveTarget } from '../stores/layoutStore.js';
 
@@ -73,7 +72,7 @@ export function dragSource(tab: Tab): {
         e.clientX > window.innerWidth ||
         e.clientY > window.innerHeight;
       if (e.dataTransfer.dropEffect !== 'none' || !outside) return;
-      openRef(current(tab), 'window');
+      openRef(tab.ref, 'window');
       useLayoutStore.getState().closeTab(tab.id);
     },
   };

@@ -34,7 +34,6 @@ import {
   type Overrides,
 } from '../lib/keymap.js';
 import { loadDictateChord, saveDictateChord, type DictateChord } from '../lib/dictateChord.js';
-import { place } from '../model/place.js';
 import { useLayoutStore } from './layoutStore.js';
 
 // Column widths persist per-user across reloads (spec/14 ## Layout: "State
@@ -1264,7 +1263,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     if (clicked) ordered.push(clicked);
     for (const entry of ordered) {
       const layout = useLayoutStore.getState();
-      layout.place(place(layout, { kind: 'file', chatId: d.chatId, path: entry.path }, 'tab'));
+      layout.place({ kind: 'file', chatId: d.chatId, path: entry.path }, 'add');
     }
   },
   setFileDiffIndex(i) {

@@ -6,7 +6,7 @@ import { render, cleanup, act, fireEvent } from '@testing-library/react';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
 import { parseUrl } from '../layout/tabKinds.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { chat, group, layout, shownPath } from './layoutFixtures.js';
+import { chat, shownPath, single } from './layoutFixtures.js';
 import { ViewPositionSync, VIEW_POSITION_DEBOUNCE_MS } from '../components/ViewPositionSync.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
@@ -42,7 +42,7 @@ describe('position <-> ref', () => {
 /** Mount with the layout showing what `path` names (nothing for `/`). */
 function mount(path: string): { send: ReturnType<typeof vi.fn> } {
   const ref = parseUrl(path);
-  useLayoutStore.getState().load(layout(group('g1', ref ? [ref] : []), 'g1'));
+  useLayoutStore.getState().load(single(ref ? [ref] : [{ kind: 'newChat', draft: 'd' }]));
   window.history.replaceState(null, '', path);
   const send = vi.fn();
   render(<ViewPositionSync ws={{ send } as unknown as PatchWs} />);

@@ -29,7 +29,7 @@ export function ArtifactCard({
   return (
     <OpenableButton
       opens={artifactRef(url, chatId)}
-      intent="side"
+      intent="add"
       className="artifact-card"
       data-testid="artifact-card"
     >

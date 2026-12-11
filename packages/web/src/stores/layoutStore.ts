@@ -58,6 +58,8 @@ export interface LayoutState extends Layout {
   closeWhere(gone: (ref: Ref) => boolean): Promise<void>;
   /** Reorder, move to another group's workspace, or split into a group of its own. */
   moveTab(tabId: string, target: MoveTarget): void;
+  /** Split the active tab into a group of its own (⌘\\); on the subject tab, a new group. */
+  split(): void;
   cycleTab(delta: number): void;
   resize(splitId: string, index: number, delta: number): void;
   setDirty(tabId: string, dirty: boolean): void;
@@ -149,6 +151,11 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
     closeOthers: (tabId) => unlessDirty((l) => closeOthers(l, tabId)),
     closeWhere: (gone) => unlessDirty((l) => closeWhere(l, gone)),
     moveTab: (tabId, to) => write(moveTab(snapshot(), tabId, to)),
+    split: () => {
+      const { activeId, tabs } = focusedWorkspace(get());
+      if (activeId === tabs[0]!.id) get().newGroup();
+      else get().moveTab(activeId, { groupId: get().focusedGroupId, edge: 'right' });
+    },
     cycleTab: (delta) => {
       const workspace = focusedWorkspace(get());
       const i = workspace.tabs.findIndex((t) => t.id === workspace.activeId);

@@ -92,7 +92,7 @@ export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
       ...(r.id !== undefined ? { id: r.id } : {}),
       ...(r.seq !== undefined ? { seq: r.seq } : {}),
     };
-    openRef(refFromPosition(r), 'here', r.seq);
+    openRef(refFromPosition(r), 'open', r.seq);
   };
 
   const settleRef = useRef(settle);

@@ -37,7 +37,7 @@ export function AgentsPopover({ chatId }: { chatId: string }): JSX.Element {
     if (item.kind !== 'watch' || !terminalOn) return undefined;
     return () => {
       queuePending(chatId, { kind: 'command', text: watchTailCommand(item.outputFile) });
-      openRef({ kind: 'terminal', chatId }, 'tool');
+      openRef({ kind: 'terminal', chatId }, 'add');
     };
   };
 

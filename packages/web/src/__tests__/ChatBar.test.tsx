@@ -7,7 +7,7 @@ import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { chat, single } from './layoutFixtures.js';
 import { clearHosts } from './presenceHelpers.js';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {
@@ -32,7 +32,7 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
 beforeEach(() => {
   clearHosts();
   useChatStore.getState()._reset();
-  useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
+  useLayoutStore.getState().load(single([chat('c1')]));
 });
 afterEach(cleanup);
 

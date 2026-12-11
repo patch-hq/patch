@@ -4,10 +4,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { OpenableLink, OpenableButton } from '../components/OpenableLink.js';
-import { focusedRef } from '../model/select.js';
+import { focusedRef, focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { chat, single } from './layoutFixtures.js';
 
 const store = () => useLayoutStore.getState();
 
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 beforeEach(() => {
   open = vi.spyOn(window, 'open').mockReturnValue(null);
-  store().load(layout(group('g1', [chat('a')]), 'g1'));
+  store().load(single([chat('a')]));
 });
 
 function rightClick(el: HTMLElement): boolean {
@@ -60,7 +60,6 @@ describe('OpenableLink', () => {
     );
     const ev = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
     fireEvent(screen.getByTestId('l'), ev);
-    console.log('DBG', JSON.stringify(store().root).slice(0, 400), ev.defaultPrevented);
     expect(open.mock.calls[0]![0]).toBe('/app/jobs/j1?tabWindow=1&sidebar=hidden');
     expect(ev.defaultPrevented).toBe(true);
     expect(focusedRef(store())).toEqual(chat('a'));
@@ -68,7 +67,7 @@ describe('OpenableLink', () => {
 
   it('a plain click opens with the intent it was given', () => {
     render(
-      <OpenableLink opens={chat('c1')} intent="side" data-testid="l">
+      <OpenableLink opens={chat('c1')} intent="group" data-testid="l">
         c
       </OpenableLink>,
     );
@@ -77,7 +76,7 @@ describe('OpenableLink', () => {
     expect(focusedRef(store())).toEqual(chat('c1'));
   });
 
-  it('a plain click defaults to here: the active tab navigates', () => {
+  it('a plain click defaults to open: the group swaps to the chat', () => {
     render(
       <OpenableLink opens={chat('c1')} data-testid="l">
         c
@@ -98,7 +97,7 @@ describe('OpenableLink', () => {
     expect(open.mock.calls[0]![0]).toBe('/app/chats/c1?tabWindow=1&sidebar=hidden&seq=12');
   });
 
-  it('middle-click opens a new tab', () => {
+  it('middle-click adds a tab', () => {
     render(
       <OpenableLink opens={{ kind: 'jobs' }} data-testid="l">
         jobs
@@ -108,7 +107,7 @@ describe('OpenableLink', () => {
       screen.getByTestId('l'),
       new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }),
     );
-    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(2);
+    expect(focusedWorkspace(store()).tabs).toHaveLength(2);
     expect(focusedRef(store())).toEqual({ kind: 'jobs' });
   });
 
@@ -119,7 +118,7 @@ describe('OpenableLink', () => {
       </OpenableLink>,
     );
     expect(rightClick(screen.getByTestId('l'))).toBe(true);
-    for (const id of ['here', 'tab', 'side', 'window'])
+    for (const id of ['open', 'add', 'group', 'window'])
       expect(screen.getByTestId(`open-menu-${id}`)).toBeTruthy();
     fireEvent.click(screen.getByTestId('open-menu-window'));
     expect(open.mock.calls[0]![0]).toBe('/app/settings?tabWindow=1&sidebar=hidden');
@@ -129,14 +128,14 @@ describe('OpenableLink', () => {
 describe('OpenableButton', () => {
   it('click opens the ref; cmd-click opens a window instead', () => {
     render(
-      <OpenableButton opens={chat('c9')} intent="tab" data-testid="b">
+      <OpenableButton opens={chat('c9')} intent="add" data-testid="b">
         b
       </OpenableButton>,
     );
     fireEvent.click(screen.getByTestId('b'));
-    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(2);
+    expect(focusedWorkspace(store()).tabs).toHaveLength(2);
     fireEvent.click(screen.getByTestId('b'), { metaKey: true });
     expect(open.mock.calls[0]![0]).toBe('/app/chats/c9?tabWindow=1&sidebar=hidden');
-    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(2);
+    expect(focusedWorkspace(store()).tabs).toHaveLength(2);
   });
 });

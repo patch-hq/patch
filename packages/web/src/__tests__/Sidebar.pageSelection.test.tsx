@@ -1,5 +1,5 @@
 // What the sidebar lights is what the layout shows: a chat row for every chat on
-// a visible tab, a bottom-nav row for the page in the focused tab. Nothing is read
+// a visible tab, a bottom-nav row for the subject of the focused group. Nothing is read
 // from the URL or from `chatStore.activeChatId` (spec/14 § Sidebar §7).
 
 import { focusChat } from './helpers/focusChat.js';
@@ -89,9 +89,9 @@ describe('Sidebar selection tracks the page you are actually on', () => {
         rowFixture({ chatId: 'r3' }),
       ]);
     openRef(chat('r1'));
-    openRef(chat('r2'), 'side');
-    openRef(chat('r3'), 'tab');
-    openRef(chat('r2'), 'here');
+    openRef(chat('r2'), 'group');
+    openRef(chat('r3'), 'add');
+    openRef(chat('r2'));
     mount();
     expect(screen.getByTestId('chat-row-r2')).toHaveClass('active');
     expect(screen.getByTestId('chat-row-r1')).not.toHaveClass('active');
@@ -137,12 +137,12 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     expect(screen.getByTestId('nav-settings')).not.toHaveClass('active');
   });
 
-  it('lights nothing for a page behind another tab', () => {
+  it('lights the subject, not a page added to its group', () => {
     openRef({ kind: 'jobs' });
-    openRef({ kind: 'settings' }, 'tab');
+    openRef({ kind: 'settings' }, 'add');
     mount();
-    expect(screen.getByTestId('nav-settings')).toHaveClass('active');
-    expect(screen.getByTestId('nav-jobs')).not.toHaveClass('active');
+    expect(screen.getByTestId('nav-jobs')).toHaveClass('active');
+    expect(screen.getByTestId('nav-settings')).not.toHaveClass('active');
   });
 
   // spec/14 § Sidebar §7, § File browser — open without a chat: the Files row
@@ -156,7 +156,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     expect(screen.getByTestId('nav-files')).toHaveClass('active');
   });
 
-  it('a plain click on a nav row opens its page in the focused tab, not a new one', () => {
+  it('a plain click on a nav row swaps the focused group to its page', () => {
     openRef({ kind: 'pads' });
     mount();
     fireEvent.click(screen.getByTestId('nav-jobs'));
@@ -171,7 +171,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
       within(screen.getByTestId('open-menu'))
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
-    ).toEqual(['Open', 'Open in new tab', 'Open to the side', 'Open in new window']);
+    ).toEqual(['Open', 'Add to this group', 'Open in new group', 'Open in new window']);
   });
 
   it('leaves Triage out of the nav while its own switch is off', () => {

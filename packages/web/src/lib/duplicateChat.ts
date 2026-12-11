@@ -21,7 +21,7 @@ export async function duplicateChat(row: ChatRow): Promise<void> {
       useChatStore.getState().patchRow(res.chatId, { name: name });
       await api.renameChat(res.chatId, name);
     }
-    openRef({ kind: 'chat', chatId: res.chatId }, 'side');
+    openRef({ kind: 'chat', chatId: res.chatId }, 'group');
   } catch (err) {
     const detail = err instanceof ApiError ? err.message : (err as Error).message;
     useUiStore.getState().pushError(errorCopy.title('chatNotDuplicated'), { detail: detail });

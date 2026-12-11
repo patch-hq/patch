@@ -11,7 +11,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SettingsRoute } from '../routes/SettingsRoute.js';
 import { openRef } from '../lib/open.js';
-import { focusedTab } from '../model/select.js';
+import { focusedRef, focusedTab } from '../model/select.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { PromptModal } from '../components/PromptModal.js';
@@ -135,16 +135,15 @@ export function makeFetch(overrides: Record<string, unknown> = {}, handler?: Han
 function SettingsTab({ page }: { page: string | undefined }): JSX.Element {
   const [tabId] = useState(() => {
     openRef(page === undefined ? { kind: 'settings' } : ({ kind: 'settings', page } as Ref));
-    return focusedTab(useLayoutStore.getState())!.id;
+    return focusedTab(useLayoutStore.getState()).id;
   });
-  const ref = useLayoutStore((s) => focusedTab(s)!.entries[focusedTab(s)!.at]!);
+  const ref = useLayoutStore((s) => focusedRef(s));
   return <SettingsRoute page={ref.kind === 'settings' ? ref.page : undefined} tabId={tabId} />;
 }
 
 /** The page the focused Settings tab is showing. */
 export function settingsPage(): string | undefined {
-  const tab = focusedTab(useLayoutStore.getState())!;
-  const ref = tab.entries[tab.at]!;
+  const ref = focusedRef(useLayoutStore.getState());
   return ref.kind === 'settings' ? ref.page : undefined;
 }
 

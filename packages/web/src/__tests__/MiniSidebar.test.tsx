@@ -14,7 +14,7 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { chat, single } from './layoutFixtures.js';
 
 function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
   const now = Date.now();
@@ -55,7 +55,7 @@ function mount(): void {
 
 describe('MiniSidebar', () => {
   beforeEach(() => {
-    useLayoutStore.getState().load(layout(group('g1', [chat('a')]), 'g1'));
+    useLayoutStore.getState().load(single([chat('a')]));
     useUiStore.setState({ sidebarMini: true });
     usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
     useChatStore.setState({

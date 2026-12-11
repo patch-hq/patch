@@ -15,7 +15,7 @@ import {
 import { SPECIAL_THREAD_IDS, headerPill } from '@patch/wire';
 import { toggleRef, openRef } from '../lib/open.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
-import { findByRef } from '../model/select.js';
+import { findTab } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useExperimental } from '../stores/preferencesStore.js';
@@ -38,7 +38,7 @@ function ToolButton({
   chord?: string;
   icon: JSX.Element;
 }): JSX.Element {
-  const open = useLayoutStore((s) => findByRef(s, tabRef) !== undefined);
+  const open = useLayoutStore((s) => findTab(s, tabRef) !== undefined);
   return (
     <button
       type="button"

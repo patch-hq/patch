@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bootLayout, appPath, enterApp } from '../layout/boot.js';
 import { LAYOUT_KEY, LAYOUT_KEY_V2, encodeLayout } from '../layout/persist.js';
-import { focusedRef } from '../model/select.js';
+import { focusedRef, focusedTab, focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { chat, group, layout, single, split, ws } from './layoutFixtures.js';
 
 const store = () => useLayoutStore.getState();
 let stop: () => void = () => {};
@@ -13,6 +13,10 @@ let stop: () => void = () => {};
 function at(path: string): void {
   history.replaceState(null, '', path);
 }
+const savedSubjects = (): unknown[] =>
+  (JSON.parse(localStorage.getItem(LAYOUT_KEY)!).workspaces as { subject: unknown }[]).map(
+    (w) => w.subject,
+  );
 const boot = (): void => {
   stop = bootLayout();
 };
@@ -39,47 +43,66 @@ describe('leaving a bare screen', () => {
   it('boots the layout at the page asked for, and the address follows it', () => {
     at('/app/welcome');
     boot();
-    expect(focusedRef(store())).toBeUndefined();
+    expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
     stop = enterApp('/chats/new');
-    expect(focusedRef(store())).toEqual({ kind: 'newChat' });
+    expect(focusedRef(store())).toMatchObject({ kind: 'newChat' });
     expect(location.pathname).toBe('/app/chats/new');
   });
 });
 
 describe('boot', () => {
   it('opens a deep link, with its seq, into the saved layout', () => {
-    localStorage.setItem(LAYOUT_KEY, encodeLayout(layout(group('g1', [chat('a')]), 'g1')));
+    localStorage.setItem(LAYOUT_KEY, encodeLayout(single([chat('a')])));
     at('/app/chats/b?seq=5');
     boot();
     expect(focusedRef(store())).toEqual(chat('b'));
-    expect(groupsOf(store().root)[0]!.tabs[0]!.pendingSeq).toBe(5);
+    expect(focusedTab(store()).pendingSeq).toBe(5);
   });
 
-  it('on a reload the URL’s tab is already open, so it is only focused', () => {
+  it('a chat already shown in a group is only focused', () => {
     localStorage.setItem(
       LAYOUT_KEY,
-      encodeLayout(layout(group('g1', [chat('a'), chat('b')], 0), 'g1')),
+      encodeLayout(
+        layout(
+          split('s', 'row', group('g1'), group('g2')),
+          'g1',
+          ws('g1', [chat('a')]),
+          ws('g2', [chat('b')]),
+        ),
+      ),
     );
     at('/app/chats/b');
     boot();
-    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(2);
+    expect(groupsOf(store().root)).toHaveLength(2);
+    expect(store().focusedGroupId).toBe('g2');
+  });
+
+  it('a chat that is not shown swaps in, and the saved workspace stays parked', () => {
+    localStorage.setItem(LAYOUT_KEY, encodeLayout(single([chat('a'), chat('x')])));
+    at('/app/chats/b');
+    boot();
     expect(focusedRef(store())).toEqual(chat('b'));
+    expect(
+      Object.values(store().workspaces)
+        .map((w) => w.tabs.length)
+        .sort(),
+    ).toEqual([1, 2]);
   });
 
   it('a corrupt layout is reported once, with its path, and boot starts empty', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    localStorage.setItem(LAYOUT_KEY, '{"v":3,"root":{"type":"group"}}');
+    localStorage.setItem(LAYOUT_KEY, '{"v":4,"root":{"type":"group"}}');
     boot();
     expect(error).toHaveBeenCalledWith(
       expect.stringContaining('$.root'),
       expect.objectContaining({ path: '$.root.id' }),
     );
     expect(useUiStore.getState().errors).toHaveLength(1);
-    expect(groupsOf(store().root)[0]!.tabs).toEqual([]);
+    expect(focusedRef(store())).toMatchObject({ kind: 'newChat' });
     error.mockRestore();
   });
 
-  it('a v2 layout is migrated and saved as v3, v2 left in place', () => {
+  it('a v2 layout is migrated and saved as v4, v2 left in place', () => {
     const leaf = (id: string) => ({
       type: 'leaf',
       id: `p-${id}`,
@@ -116,22 +139,18 @@ describe('boot', () => {
 describe('persistence', () => {
   it('saves every change to the layout', () => {
     boot();
-    store().place({ op: 'insert', groupId: store().focusedGroupId, index: 0, ref: chat('a') });
-    expect(JSON.parse(localStorage.getItem(LAYOUT_KEY)!).root.tabs[0].entries[0]).toEqual(
-      chat('a'),
-    );
+    store().place(chat('a'), 'open');
+    expect(savedSubjects()).toContainEqual(chat('a'));
   });
 
   it('a tab window starts empty, opens its tab, and never saves', () => {
-    localStorage.setItem(LAYOUT_KEY, encodeLayout(layout(group('g1', [chat('a')]), 'g1')));
+    localStorage.setItem(LAYOUT_KEY, encodeLayout(single([chat('a')])));
     at('/app/chats/b?tabWindow=1&sidebar=hidden');
     boot();
-    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(1);
+    expect(focusedWorkspace(store()).tabs).toHaveLength(1);
     expect(focusedRef(store())).toEqual(chat('b'));
-    store().place({ op: 'insert', groupId: store().focusedGroupId, index: 0, ref: chat('c') });
-    expect(JSON.parse(localStorage.getItem(LAYOUT_KEY)!).root.tabs[0].entries[0]).toEqual(
-      chat('a'),
-    );
+    store().place(chat('c'), 'open');
+    expect(savedSubjects()).toEqual([chat('a')]);
   });
 });
 
@@ -140,13 +159,13 @@ describe('the address bar', () => {
     at('/app/chats/b?tabWindow=1&sidebar=hidden&seq=3');
     boot();
     expect(location.pathname + location.search).toBe('/app/chats/b?tabWindow=1&sidebar=hidden');
-    store().place({ op: 'insert', groupId: store().focusedGroupId, index: 0, ref: chat('c') });
+    store().place(chat('c'), 'open');
     expect(location.pathname).toBe('/app/chats/c');
   });
 
   it('does not rewrite the URL for a change that leaves the focused ref alone', () => {
     boot();
-    store().place({ op: 'insert', groupId: store().focusedGroupId, index: 0, ref: chat('a') });
+    store().place(chat('a'), 'open');
     const spy = vi.spyOn(history, 'replaceState');
     store().resize('none', 0, 0);
     store().focusGroup(store().focusedGroupId);
@@ -154,8 +173,8 @@ describe('the address bar', () => {
     spy.mockRestore();
   });
 
-  it('an empty layout shows the root', () => {
+  it('a fresh layout is a new chat and the address says so', () => {
     boot();
-    expect(location.pathname).toBe('/app/');
+    expect(location.pathname).toBe('/app/chats/new');
   });
 });

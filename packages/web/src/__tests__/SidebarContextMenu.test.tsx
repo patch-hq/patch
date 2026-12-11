@@ -22,9 +22,8 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from '../lib/open.js';
 import { focusedRef } from '../model/select.js';
-import { current } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
-import { chat } from './layoutFixtures.js';
+import { chat, groupRefs } from './layoutFixtures.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api } from '../api/rest.js';
 import { SPECIAL_THREAD_IDS, SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
@@ -80,9 +79,7 @@ const MENU = 'chat-context-menu-c1';
 
 /** Every open tab's chat, in reading order. */
 const shown = (): string[] =>
-  groupsOf(useLayoutStore.getState().root).flatMap((g) =>
-    g.tabs.map((t) => (current(t) as { chatId: string }).chatId),
-  );
+  groupRefs().flatMap((refs) => refs.flatMap((r) => (r.kind === 'chat' ? [r.chatId] : [])));
 
 describe('sidebar row context menu', () => {
   beforeEach(() => {
@@ -120,8 +117,8 @@ describe('sidebar row context menu', () => {
     expect(menu.getAttribute('role')).toBe('menu');
     expect([...menu.querySelectorAll('[role="menuitem"]')].map((n) => n.textContent)).toEqual([
       'Open',
-      'Open in new tab',
-      'Open to the side',
+      'Add to this group',
+      'Open in new group',
       'Open in new window',
       'Rename',
       'Duplicate chat',
@@ -351,27 +348,27 @@ describe('sidebar row context menu', () => {
     await waitFor(() => expect(useChatStore.getState().chats['c1']?.hidden).toBe(false));
   });
 
-  it('"Open to the side" shows the chat in a group of its own (spec/14 § Panes and tabs)', async () => {
+  it('"Open in new group" shows the chat in a group of its own (spec/14 § Panes and tabs)', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
     await act(async () => {
-      fireEvent.click(screen.getByTestId(`${MENU}-side`));
+      fireEvent.click(screen.getByTestId(`${MENU}-group`));
     });
 
     expect(groupsOf(useLayoutStore.getState().root)).toHaveLength(2);
     expect(focusedRef(useLayoutStore.getState())).toEqual(chat('c1'));
   });
 
-  it('"Open in new tab" adds a tab beside the active one', async () => {
+  it('"Add to this group" adds a tab beside the active one', async () => {
     useChatStore.getState().hydrate([rowFixture(), rowFixture({ chatId: 'c2' })]);
     openRef(chat('c2'));
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
     await act(async () => {
-      fireEvent.click(screen.getByTestId(`${MENU}-tab`));
+      fireEvent.click(screen.getByTestId(`${MENU}-add`));
     });
 
     expect(shown()).toEqual(['c2', 'c1']);
@@ -404,7 +401,7 @@ describe('sidebar row context menu', () => {
     expect(focusedRef(useLayoutStore.getState())).toEqual(chat('c2'));
   });
 
-  it('a click opens the chat in the focused tab, keeping the one before in its history', () => {
+  it('a click swaps the focused group to the chat, and Back returns to the one before', () => {
     useChatStore.getState().hydrate([rowFixture(), rowFixture({ chatId: 'c2' })]);
     renderSidebar();
 
@@ -412,16 +409,14 @@ describe('sidebar row context menu', () => {
     fireEvent.click(screen.getByTestId('chat-row-c2'));
 
     expect(shown()).toEqual(['c2']);
-    expect(groupsOf(useLayoutStore.getState().root)[0]!.tabs[0]!.entries).toEqual([
-      chat('c1'),
-      chat('c2'),
-    ]);
+    useLayoutStore.getState().go(-1);
+    expect(shown()).toEqual(['c1']);
   });
 
   it('a click on a chat already showing in another group focuses that group', () => {
     useChatStore.getState().hydrate([rowFixture(), rowFixture({ chatId: 'c2' })]);
     openRef(chat('c1'));
-    openRef(chat('c2'), 'side');
+    openRef(chat('c2'), 'group');
     renderSidebar();
 
     fireEvent.click(screen.getByTestId('chat-row-c1'));

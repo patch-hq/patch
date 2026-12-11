@@ -16,7 +16,7 @@ import { FilesPage } from '../components/FilesPage.js';
 import { FileEditorTab } from '../components/FileEditorTab.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { findByRef } from '../model/select.js';
+import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 
@@ -118,7 +118,7 @@ describe('FilesPage — inline "untitled" create', () => {
     // it — as its own tab (spec/14 § Panes and tabs).
     await waitFor(() =>
       expect(
-        findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'untitled' }),
+        findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'untitled' }),
       ).toBeDefined(),
     );
     cleanup();

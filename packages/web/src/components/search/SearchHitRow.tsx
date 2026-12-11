@@ -29,7 +29,7 @@ export const SearchHitRow = memo(function SearchHitRow({
   active: boolean;
 }): JSX.Element {
   const seq = searchHitSeq(hit);
-  const open = useOpenable({ kind: 'chat', chatId: hit.chatId }, 'here', seq);
+  const open = useOpenable({ kind: 'chat', chatId: hit.chatId }, 'open', seq);
   const title = hit.name ?? hit.preview ?? 'New chat';
   const meta = hitMeta(hit);
   return (

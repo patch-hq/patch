@@ -1,4 +1,5 @@
 // Pure selectors over a layout.
+import { refKey } from './tab.js';
 import { findGroup, groupsOf } from './tree.js';
 import type { Group, Ref, Scene, Tab, Workspace } from './types.js';
 
@@ -45,6 +46,10 @@ export const visibleChatIds = (layout: Scene): string[] =>
 
 export const tabsOf = (layout: Scene): Tab[] =>
   Object.values(layout.workspaces).flatMap((w) => w.tabs);
+
+/** The tab showing `ref` in any workspace. */
+export const findTab = (layout: Scene, ref: Ref): Tab | undefined =>
+  tabsOf(layout).find((t) => t.ref.kind === ref.kind && refKey(t.ref) === refKey(ref));
 
 export const workspaceOfTab = (layout: Scene, tabId: string): Workspace | undefined =>
   Object.values(layout.workspaces).find((w) => w.tabs.some((t) => t.id === tabId));

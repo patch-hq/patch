@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { openRef } from '../lib/open.js';
-import { findByRef, focusedRef } from '../model/select.js';
+import { findTab, focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat } from './layoutFixtures.js';
 import { Sidebar } from '../components/Sidebar.js';
@@ -196,7 +196,7 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByTestId('archived-toggle'));
     expect(focusedRef(useLayoutStore.getState())).toEqual(ref);
     fireEvent.click(screen.getByTestId('archived-toggle'));
-    expect(findByRef(useLayoutStore.getState(), ref)).toBeUndefined();
+    expect(findTab(useLayoutStore.getState(), ref)).toBeUndefined();
   });
 
   it('New chat names its chord in the tooltip only, with no tag on the button', () => {
@@ -1050,11 +1050,12 @@ describe('Sidebar', () => {
     const btn = screen.getByTestId('folder-new-chat-/home/tom/projects/portfolio');
     expect(btn).toHaveAttribute('aria-label', 'New chat in project portfolio');
     fireEvent.click(btn);
-    expect(shown()).toEqual({
+    expect(shown()).toMatchObject({
       kind: 'newChat',
       folder: '/home/tom/projects/portfolio',
       host: 'd1',
     });
+    expect((shown() as { draft?: string }).draft).toBeDefined();
   });
 
   it('archive-project is a no-op when the custom modal is dismissed', async () => {

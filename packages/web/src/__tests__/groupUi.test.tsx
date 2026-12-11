@@ -6,13 +6,13 @@ import { PaneTree } from '../components/PaneTree.js';
 import { TAB_KINDS } from '../layout/tabKinds.js';
 import { TAB_DRAG_TYPE, _setTabDragging } from '../lib/dragState.js';
 import { focusedRef } from '../model/select.js';
-import { current } from '../model/tab.js';
-import { findGroup, groupsOf } from '../model/tree.js';
+import { focusedWorkspace } from '../model/select.js';
+import { groupsOf } from '../model/tree.js';
 import type { Layout } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { chat, group, layout, split } from './layoutFixtures.js';
+import { chat, group, groupRefs, layout, single, split, ws } from './layoutFixtures.js';
 
 const openWindow = vi.spyOn(window, 'open');
 const store = () => useLayoutStore.getState();
@@ -33,17 +33,19 @@ afterEach(() => {
   TAB_KINDS.settings.Content = original.settings;
 });
 
-/** g1 [a*, b] | g2 [c*] — focused g1 */
+/** g1 shows workspace w1 [a, b] | g2 shows w2 [c] — focused g1; a, c are the subjects */
 function two(): Layout {
   const l = layout(
-    split('s', 'row', group('g1', [chat('a'), chat('b')]), group('g2', [chat('c')])),
+    split('s', 'row', group('g1', 'w1'), group('g2', 'w2')),
     'g1',
+    ws('w1', [chat('a'), chat('b')]),
+    ws('w2', [chat('c')]),
   );
   store().load(l);
   return l;
 }
 
-const mount = () => render(<PaneTree ws={null} />);
+const mount = () => render(<PaneTree ws={null} navSlot={false} />);
 const tab = (id: string) => screen.getByTestId(`tab-${id}`);
 
 /** jsdom lays nothing out: give the tabs of a row 100px slots and a zone a 400×300 box. */
@@ -89,10 +91,10 @@ describe('GroupView', () => {
     expect(store().focusedGroupId).toBe('g2');
   });
 
-  it('an empty last group offers a New chat button', () => {
-    store().load(layout(group('g1', []), 'g1'));
+  it('marks focus only by its data attribute: no group has a focused outline class', () => {
+    two();
     mount();
-    expect(screen.getByTestId('group-empty-new-chat').textContent).toContain('New chat');
+    expect(screen.getByTestId('group-g1').className).toBe('group-view');
   });
 
   it('zen draws the focused group’s content alone, with no tab row', async () => {
@@ -113,23 +115,31 @@ describe('GroupView', () => {
     two();
     mount();
     await screen.findByTestId('content-chat-a');
-    act(() => store().moveTab('g1-t0', { groupId: 'g2', index: 0 }));
-    expect(mounts.mock.calls.filter(([id]) => id === 'a')).toHaveLength(1);
+    act(() => store().setActive('g1', 'w1-t1'));
+    await screen.findByTestId('content-chat-b');
+    act(() => store().moveTab('w1-t1', { groupId: 'g2', index: 1 }));
+    expect(mounts.mock.calls.filter(([id]) => id === 'b')).toHaveLength(1);
     expect(
-      within(screen.getByTestId('group-content-g2')).getByTestId('content-chat-a'),
+      within(screen.getByTestId('group-content-g2')).getByTestId('content-chat-b'),
     ).toBeTruthy();
   });
 });
 
 describe('at scale: 20 groups of 50 tabs', () => {
   function big(): void {
-    const groups = Array.from({ length: 20 }, (_, g) =>
-      group(
-        `g${g}`,
-        Array.from({ length: 50 }, (_, i) => chat(`c${g}-${i}`)),
+    const indexes = Array.from({ length: 20 }, (_, g) => g);
+    store().load(
+      layout(
+        split('row', 'row', ...indexes.map((g) => group(`g${g}`, `w${g}`))),
+        'g0',
+        ...indexes.map((g) =>
+          ws(
+            `w${g}`,
+            Array.from({ length: 50 }, (_, i) => chat(`c${g}-${i}`)),
+          ),
+        ),
       ),
     );
-    store().load(layout(split('row', 'row', ...groups), 'g0'));
   }
 
   it('mounts only each group’s active tab', async () => {
@@ -158,42 +168,53 @@ describe('at scale: 20 groups of 50 tabs', () => {
         ))}
       </>,
     );
-    act(() => store().navigate('g3-t0', chat('elsewhere')));
+    act(() => store().navigate('w3-t0', chat('elsewhere')));
     expect(Object.keys(updates)).toEqual(['g3']);
   });
 });
 
 describe('TabRow', () => {
-  it('activates a tab on click and closes it with × or a middle click', async () => {
+  it('activates a tab on click and closes it with × or a middle click; closing the subject tab closes the group', async () => {
     two();
     mount();
-    fireEvent.click(tab('g1-t1'));
+    fireEvent.click(tab('w1-t1'));
     expect(store().focusedGroupId).toBe('g1');
-    expect(findGroup(store().root, 'g1')!.activeId).toBe('g1-t1');
-    fireEvent.click(screen.getByTestId('tab-close-g1-t1'));
-    expect(findGroup(store().root, 'g1')!.tabs).toHaveLength(1);
-    fireEvent(tab('g1-t0'), new MouseEvent('auxclick', { button: 1, bubbles: true }));
+    expect(focusedWorkspace(store()).activeId).toBe('w1-t1');
+    fireEvent.click(screen.getByTestId('tab-close-w1-t1'));
+    expect(focusedWorkspace(store()).tabs).toHaveLength(1);
+    fireEvent(tab('w1-t0'), new MouseEvent('auxclick', { button: 1, bubbles: true }));
     expect(groupsOf(store().root).map((g) => g.id)).toEqual(['g2']);
   });
 
   it('a chat tab’s right-click menu: Rename, Open in new window, Close tab, Close other tabs', () => {
     two();
     mount();
-    fireEvent.contextMenu(tab('g1-t0'));
+    fireEvent.contextMenu(tab('w1-t0'));
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
       'Rename',
       'Open in new window',
-      'Close tab',
+      'Close group',
       'Close other tabs',
     ]);
     fireEvent.click(screen.getByText('Close other tabs'));
-    expect(findGroup(store().root, 'g1')!.tabs.map((t) => current(t))).toEqual([chat('a')]);
+    expect(groupRefs()[0]).toEqual([chat('a')]);
+  });
+
+  it('the subject tab says Close group and cannot be dragged; another tab says Close tab', () => {
+    two();
+    mount();
+    expect(screen.getByTestId('tab-close-w1-t0').getAttribute('aria-label')).toBe('Close group');
+    expect(screen.getByTestId('tab-close-w1-t1').getAttribute('aria-label')).toBe('Close tab');
+    expect(tab('w1-t0').getAttribute('draggable')).not.toBe('true');
+    expect(tab('w1-t1').getAttribute('draggable')).toBe('true');
+    fireEvent.contextMenu(tab('w1-t1'));
+    expect(screen.getByText('Close tab')).toBeTruthy();
   });
 
   it('a page tab has no Rename; Open in new window opens a window', () => {
-    store().load(layout(group('g1', [{ kind: 'settings' }]), 'g1'));
+    store().load(single([{ kind: 'settings' }]));
     mount();
-    fireEvent.contextMenu(tab('g1-t0'));
+    fireEvent.contextMenu(tab('w1-t0'));
     expect(screen.queryByText('Rename')).toBeNull();
     expect(screen.queryByText('Close other tabs')).toBeNull();
     fireEvent.click(screen.getByText('Open in new window'));
@@ -204,33 +225,30 @@ describe('TabRow', () => {
     );
   });
 
-  it('the + menu opens a page as a new tab in its own group', () => {
+  it('the + menu adds a page as a tab of its own group’s workspace', () => {
     two();
     mount();
     fireEvent.click(screen.getByTestId('tab-new-g2'));
     expect(store().focusedGroupId).toBe('g2');
     fireEvent.click(screen.getByText('Settings'));
-    expect(findGroup(store().root, 'g2')!.tabs.map((t) => current(t))).toEqual([
-      chat('c'),
-      { kind: 'settings' },
-    ]);
+    expect(groupRefs()[1]).toEqual([chat('c'), { kind: 'settings' }]);
   });
 
   it('a dirty tab shows its dot', () => {
-    store().load(layout(group('g1', [{ kind: 'file', chatId: 'a', path: 'x.ts' }]), 'g1'));
-    store().setDirty('g1-t0', true);
+    store().load(single([{ kind: 'file', chatId: 'a', path: 'x.ts' }]));
+    store().setDirty('w1-t0', true);
     mount();
-    expect(screen.getByTestId('tab-dirty-g1-t0')).toBeTruthy();
+    expect(screen.getByTestId('tab-dirty-w1-t0')).toBeTruthy();
   });
 
-  it('the top bar is one fixed control outside every group’s scrolling row', () => {
+  it('New group sits at the far right of the groups area and adds a new-chat group', () => {
     two();
     mount();
-    expect(screen.getAllByTestId('nav-history')).toHaveLength(1);
-    for (const id of ['g1', 'g2']) {
-      expect(within(screen.getByTestId(`tab-row-${id}`)).queryByTestId('nav-history')).toBeNull();
-    }
-    expect(screen.getByTestId('nav-history').closest('.nav-fixed')).toBeTruthy();
+    expect(screen.getAllByTestId('new-group')).toHaveLength(1);
+    expect(within(screen.getByTestId('tab-row-g2')).getByText('New group')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('new-group'));
+    expect(groupsOf(store().root)).toHaveLength(3);
+    expect(focusedRef(store())).toMatchObject({ kind: 'newChat' });
   });
 });
 
@@ -238,20 +256,15 @@ describe('dragging a tab', () => {
   it('shows an insertion marker in the row and drops at the gap under the pointer', () => {
     two();
     mount();
-    layoutRects('g1');
-    const row = screen.getByTestId('tab-row-g1');
-    drag(row, 'dragover', { clientX: 130, dataTransfer: dragData('g2-t0') });
+    layoutRects('g2');
+    const row = screen.getByTestId('tab-row-g2');
+    drag(row, 'dragover', { clientX: 130, dataTransfer: dragData('w1-t1') });
     const marks = row.querySelectorAll('.tab-drop-marker');
     expect(marks).toHaveLength(1);
-    expect(marks[0]!.previousElementSibling).toBe(tab('g1-t0'));
-    dropOn(row, { clientX: 130, dataTransfer: dragData('g2-t0') });
-    expect(findGroup(store().root, 'g1')!.tabs.map((t) => current(t))).toEqual([
-      chat('a'),
-      chat('c'),
-      chat('b'),
-    ]);
-    // g2 emptied and closed, so the split collapsed and g1 was drawn afresh.
-    expect(screen.getByTestId('tab-row-g1').querySelector('.tab-drop-marker')).toBeNull();
+    expect(marks[0]!.previousElementSibling).toBe(tab('w2-t0'));
+    dropOn(row, { clientX: 130, dataTransfer: dragData('w1-t1') });
+    expect(groupRefs()).toEqual([[chat('a')], [chat('c'), chat('b')]]);
+    expect(row.querySelector('.tab-drop-marker')).toBeNull();
   });
 
   it('ignores a drag that is not a tab', () => {
@@ -266,7 +279,7 @@ describe('dragging a tab', () => {
   it('released outside the window, the tab leaves for a window of its own', () => {
     two();
     mount();
-    drag(tab('g1-t1'), 'dragend', {
+    drag(tab('w1-t1'), 'dragend', {
       clientX: -20,
       clientY: 10,
       dataTransfer: { dropEffect: 'none' },
@@ -276,13 +289,13 @@ describe('dragging a tab', () => {
       '_blank',
       'noopener',
     );
-    expect(findGroup(store().root, 'g1')!.tabs).toHaveLength(1);
+    expect(groupRefs()[0]).toEqual([chat('a')]);
   });
 
   it('released over something that took it, nothing leaves', () => {
     two();
     mount();
-    drag(tab('g1-t1'), 'dragend', {
+    drag(tab('w1-t1'), 'dragend', {
       clientX: -20,
       clientY: 10,
       dataTransfer: { dropEffect: 'move' },
@@ -314,7 +327,7 @@ describe('DropZones', () => {
   it('the outer quarter of a side highlights that side and accepts the drop', () => {
     const zones = zonesOf('g2');
     const at = (clientX: number, clientY: number) =>
-      drag(zones, 'dragover', { clientX, clientY, dataTransfer: dragData('g1-t1') });
+      drag(zones, 'dragover', { clientX, clientY, dataTransfer: dragData('w1-t1') });
     expect(at(390, 150)).toBe(false);
     expect(screen.getByTestId('drop-zone-right')).toBeTruthy();
     expect(at(200, 20)).toBe(false);
@@ -323,7 +336,7 @@ describe('DropZones', () => {
 
   it('the middle accepts nothing', () => {
     const zones = zonesOf('g2');
-    const data = dragData('g1-t1');
+    const data = dragData('w1-t1');
     expect(drag(zones, 'dragover', { clientX: 200, clientY: 150, dataTransfer: data })).toBe(true);
     expect(screen.queryByTestId(/^drop-zone-/)).toBeNull();
     dropOn(zones, { clientX: 200, clientY: 150, dataTransfer: data });
@@ -332,13 +345,10 @@ describe('DropZones', () => {
 
   it('dropping on the left edge splits the group, the tab in a group of its own', () => {
     const zones = zonesOf('g2');
-    dropOn(zones, { clientX: 5, clientY: 150, dataTransfer: dragData('g1-t1') });
+    dropOn(zones, { clientX: 5, clientY: 150, dataTransfer: dragData('w1-t1') });
     const groups = groupsOf(store().root);
-    expect(groups.map((g) => g.tabs.map((t) => current(t)))).toEqual([
-      [chat('a')],
-      [chat('b')],
-      [chat('c')],
-    ]);
+    expect(groups).toHaveLength(3);
+    expect(groupRefs()).toEqual([[chat('a')], [chat('b')], [chat('c')]]);
     expect(focusedRef(store())).toEqual(chat('b'));
   });
 });

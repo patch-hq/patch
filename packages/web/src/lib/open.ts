@@ -1,21 +1,21 @@
 // Opening anything: the one entry point for the UI, chords, links, notifications
 // and boot. Where a ref lands is decided by model/place.ts; this applies it.
 import { parseUrl } from '../layout/tabKinds.js';
-import { place, type Intent } from '../model/place.js';
-import { focusedTab, findByRef } from '../model/select.js';
+import type { Intent } from '../model/place.js';
+import { findTab, focusedTab } from '../model/select.js';
+import { refKey } from '../model/tab.js';
 import type { Ref } from '../model/types.js';
+import { homeOf } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRefInNewWindow } from './newWindow.js';
 
-export function openRef(ref: Ref, intent: Intent = 'here', seq?: number): void {
-  const layout = useLayoutStore.getState();
-  const plan = place(layout, ref, intent, seq);
-  if (plan.op === 'window') openRefInNewWindow(plan.ref, plan.seq);
-  else layout.place(plan);
+export function openRef(ref: Ref, intent: Intent = 'open', seq?: number): void {
+  if (intent === 'window') openRefInNewWindow(ref, seq);
+  else useLayoutStore.getState().place(ref, intent, seq);
 }
 
 /** Open what a URL names (a deep link or notification). Its `?seq=` is the chat's jump target. */
-export function openPath(path: string, intent: Intent = 'here'): void {
+export function openPath(path: string, intent: Intent = 'open'): void {
   const ref = parseUrl(path);
   if (!ref) throw new Error(`Nothing opens at ${path}`);
   const seq = new URL(path, 'http://patch.local').searchParams.get('seq');
@@ -24,23 +24,16 @@ export function openPath(path: string, intent: Intent = 'here'): void {
   openRef(ref, intent, seq === null ? undefined : Number(seq));
 }
 
-/** A link inside content: another chat opens in place, anything else beside the page being read. */
+/** A link inside content: a chat or page (a subject) is a plain click, anything else joins the page being read. */
 export function openLink(path: string): void {
-  openPath(path, parseUrl(path)?.kind === 'chat' ? 'here' : 'side');
+  const ref = parseUrl(path);
+  openPath(path, ref && refKey(homeOf(ref)) === refKey(ref) ? 'open' : 'add');
 }
 
-/** A tool button: close the ref's tab if it is the one on screen, otherwise open it. */
-export function toggleRef(ref: Ref, intent: Intent = 'tool'): void {
+/** A tool button: close the ref's tab if it is the one on screen, otherwise add it. */
+export function toggleRef(ref: Ref, intent: Intent = 'add'): void {
   const layout = useLayoutStore.getState();
-  const open = findByRef(layout, ref);
-  if (open && focusedTab(layout)?.id === open.tab.id) layout.closeTab(open.tab.id);
+  const open = findTab(layout, ref);
+  if (open && focusedTab(layout).id === open.id) void layout.closeTab(open.id);
   else openRef(ref, intent);
 }
-
-/**
- * A draft tab became the thing it was a draft of (a new job saved, a new chat sent):
- * the same tab shows `ref`, with no history entry and no change of focus. If the
- * tab was closed meanwhile nothing opens.
- */
-export const promoteTab = (tabId: string, ref: Ref): void =>
-  useLayoutStore.getState().navigate(tabId, ref, { replace: true });
