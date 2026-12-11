@@ -16,7 +16,7 @@
 // then echoes and sends exactly as it would into any chat, and this screen
 // navigates into the new chat at once — attachments upload there, in the
 // stream, and a failed one stays there as `Not uploaded` with Retry / ×
-// (spec/15 § Composer → Attachments; lib/sendQueue.ts). So a created chat is
+// (spec/15 § Composer → Attachments; lib/outbox.ts). So a created chat is
 // always one that was sent into, and backing out before sending leaves no
 // chat behind — the draft text and attachments stay under the new-chat draft
 // key for next time, as web keeps a new-chat draft.

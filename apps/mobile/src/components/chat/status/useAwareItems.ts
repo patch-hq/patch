@@ -1,5 +1,5 @@
 // The things the user must act on or that are wrong: each becomes a full-width line.
-// (spec/15 § Chat detail → Status). One hook per old bar, merged by `useAwareItems`.
+// (spec/15 § Chat detail → Status). One hook per kind of line, merged by `useAwareItems`.
 
 import { useRouter } from 'expo-router';
 import {
