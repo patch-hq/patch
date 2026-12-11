@@ -26,6 +26,7 @@ test.describe('settings pages — titles + values only, no explainer prose', () 
             surfaceKind: 'mobile',
             label: 'Pixel',
             status: 'offline',
+            lastSeenAt: Date.now(),
             isCurrent: false,
           },
         ],
