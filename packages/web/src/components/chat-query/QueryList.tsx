@@ -49,7 +49,7 @@ const SelectableRow = memo(function SelectableRow({
           onChange={() => onToggle(row.chat.chatId)}
         />
       )}
-      <ChatRowView row={row.chat} {...flag} />
+      <ChatRowView row={row.chat} archivedAt={row.archivedAt} {...flag} />
     </div>
   );
 });
