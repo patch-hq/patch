@@ -15,8 +15,9 @@ import type {
   SessionFailure,
   SessionMessage,
 } from '../providers/session.js';
-import type { Ledger, LedgerEntry } from './ledger.js';
+import type { Ledger, LedgerEntry, TurnMeta } from './ledger.js';
 import { messageUuid } from './ledger.js';
+import { specHash, type SessionSpec } from './spec.js';
 
 export type SessionState = 'closed' | 'starting' | 'busy' | 'idle';
 
@@ -45,6 +46,8 @@ const MAX_FUTILE_RESTARTS = 2;
 
 export interface StartedProcess {
   provider: ProviderSession;
+  /** What the process was started with; the session id is filled in once the provider names it. */
+  spec: SessionSpec;
   /** When the credential the process was started with stops working. */
   credentialExpiresAt?: number | undefined;
 }
@@ -64,6 +67,8 @@ export interface SessionObserver {
   /** The process kept dying before starting anything: these messages are kept, not run, until the owner delivers them again. */
   gaveUp(entries: LedgerEntry[], exit: { code: number | null; signal: string | null }): void;
   requiresAction(): void;
+  /** The process could not be started: the messages that asked for it are withdrawn and the owner says why. */
+  startFailed(entries: LedgerEntry[], error: Error): void;
 }
 
 export interface ChatSessionDeps {
@@ -71,6 +76,8 @@ export interface ChatSessionDeps {
   ledger: Ledger;
   /** Start the process. Called only with no process running. */
   start(): Promise<StartedProcess>;
+  /** What a process must have been started with to be given this message. */
+  wantedSpec(entry: LedgerEntry): SessionSpec;
   /** Whether the chat's log already holds this localId. */
   inLog(localId: string): boolean;
   observer: SessionObserver;
@@ -100,18 +107,27 @@ export class ChatSession {
     this.stateListeners.push(listener);
   }
 
-  /** Take a message: written down first, then given to the agent. A localId already held is not run again. */
+  /** Write a message down. A localId already held is not run again. Call `deliverOwed` to give it to the agent. */
+  accept(
+    input: { localId: string; content: string; images?: SessionMessage['images'] },
+    mode: SendMode = 'normal',
+    turn: TurnMeta = {},
+  ): 'accepted' | 'duplicate' {
+    const { ledger } = this.deps;
+    if (this.deps.inLog(input.localId) || ledger.has(input.localId)) return 'duplicate';
+    ledger.accept({ ...input, uuid: messageUuid(input.localId), mode }, turn);
+    this.futileExits = 0;
+    return 'accepted';
+  }
+
   async send(
     input: { localId: string; content: string; images?: SessionMessage['images'] },
     mode: SendMode = 'normal',
+    turn: TurnMeta = {},
   ): Promise<'accepted' | 'duplicate'> {
-    const { ledger } = this.deps;
-    if (this.deps.inLog(input.localId) || ledger.has(input.localId)) return 'duplicate';
-    const message: SessionMessage = { ...input, uuid: messageUuid(input.localId), mode };
-    ledger.accept(message);
-    this.futileExits = 0;
-    await this.deliverOwed();
-    return 'accepted';
+    const result = this.accept(input, mode, turn);
+    if (result === 'accepted') await this.deliverOwed();
+    return result;
   }
 
   /** Withdraw a message the agent has not started. */
@@ -168,16 +184,29 @@ export class ChatSession {
 
   /** Give the agent every message written down for it that it does not yet have. */
   async deliverOwed(): Promise<void> {
-    if (this.closing !== undefined) await this.untilExited();
-    while (this.launching !== undefined) await this.launching;
-    if (this.current === undefined) {
-      this.launching = this.launch().finally(() => {
-        this.launching = undefined;
-      });
-      await this.launching;
-      return;
+    for (;;) {
+      if (this.closing !== undefined) await this.untilExited();
+      while (this.launching !== undefined) await this.launching;
+      if (this.current === undefined) break;
+      if (!this.staleFor(this.current)) {
+        this.flush();
+        return;
+      }
+      // Started with something the next message needs different: it waits for a settle and a new process.
+      await this.closeWhenIdle('settings');
+      if (this.current !== undefined) await this.untilExited();
     }
-    this.flush();
+    if (this.deps.ledger.in('accepted').length === 0) return;
+    this.launching = this.launch().finally(() => {
+      this.launching = undefined;
+    });
+    await this.launching;
+  }
+
+  /** The next message owed needs a process started differently from this one. */
+  private staleFor(proc: StartedProcess): boolean {
+    const [next] = this.deps.ledger.in('accepted');
+    return next !== undefined && specHash(this.deps.wantedSpec(next)) !== specHash(proc.spec);
   }
 
   private async launch(): Promise<void> {
@@ -188,7 +217,10 @@ export class ChatSession {
       started = await this.deps.start();
     } catch (err) {
       this.setState('closed');
-      throw err;
+      const asked = this.deps.ledger.in('accepted');
+      for (const e of asked) this.deps.ledger.advance(e.uuid, 'cancelled');
+      this.deps.observer.startFailed(asked, err instanceof Error ? err : new Error(String(err)));
+      return;
     }
     this.attach(started);
     this.flush();
@@ -199,14 +231,18 @@ export class ChatSession {
     started.provider.onEvent((event) => this.onEvent(started, event));
   }
 
+  /** Hand over what is owed, in order, up to the first message that needs a differently started process. */
   private flush(): void {
-    const { provider } = this.current!;
+    const proc = this.current!;
     const owed = this.deps.ledger.in('accepted');
+    let handed = 0;
     for (const entry of owed) {
-      provider.send(entry);
+      if (specHash(this.deps.wantedSpec(entry)) !== specHash(proc.spec)) break;
+      proc.provider.send(entry);
       this.deps.ledger.advance(entry.uuid, 'handed');
+      handed++;
     }
-    if (owed.length > 0) this.setState('busy');
+    if (handed > 0) this.setState('busy');
   }
 
   private onEvent(from: StartedProcess, event: SessionEvent): void {

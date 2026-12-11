@@ -72,6 +72,16 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+const baseSpec: SessionSpec = {
+  cwd: '/w',
+  accountId: 'a',
+  disabledTools: [],
+  systemPrompt: undefined,
+  resumeSessionId: undefined,
+  fork: undefined,
+  settingSources: undefined,
+};
+
 let harnesses = 0;
 function harness(over: { expiresAt?: number; idleCloseMs?: number } = {}) {
   const ledger = new Ledger(join(dir, `session-${harnesses++}.json`), () => now);
@@ -82,6 +92,7 @@ function harness(over: { expiresAt?: number; idleCloseMs?: number } = {}) {
     started: [] as string[],
     failed: [] as string[],
     gaveUp: [] as { ids: string[]; code: number | null }[],
+    startFailed: [] as { ids: string[]; error: string }[],
     get order() {
       return order;
     },
@@ -97,21 +108,33 @@ function harness(over: { expiresAt?: number; idleCloseMs?: number } = {}) {
     failed: (f) => calls.failed.push(f.error.message),
     gaveUp: (es, exit) => calls.gaveUp.push({ ids: es.map((e) => e.localId), code: exit.code }),
     requiresAction: () => undefined,
+    startFailed: (es, err) =>
+      calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message }),
   };
+  let wanted: SessionSpec = baseSpec;
   const session = new ChatSession({
     chatId: 'c1',
     ledger,
     start: () => {
       const provider = new FakeProvider();
       procs.push(provider);
-      return Promise.resolve({ provider, credentialExpiresAt: over.expiresAt });
+      return Promise.resolve({ provider, spec: wanted, credentialExpiresAt: over.expiresAt });
     },
+    wantedSpec: () => wanted,
     inLog: () => false,
     observer,
     now: () => now,
     ...(over.idleCloseMs !== undefined ? { idleCloseMs: over.idleCloseMs } : {}),
   });
-  return { ledger, procs, calls, session };
+  return {
+    ledger,
+    procs,
+    calls,
+    session,
+    wantSpec: (next: SessionSpec) => {
+      wanted = next;
+    },
+  };
 }
 
 const uuidOf = messageUuid;
@@ -402,11 +425,55 @@ describe('ChatSession', () => {
     const busy = harness();
     busy.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });
     busy.ledger.advance(uuidOf('a'), 'started');
-    await busy.session.resume({ provider: new FakeProvider() });
+    await busy.session.resume({ provider: new FakeProvider(), spec: baseSpec });
     expect(busy.session.state).toBe('busy');
     const idle = harness();
-    await idle.session.resume({ provider: new FakeProvider() });
+    await idle.session.resume({ provider: new FakeProvider(), spec: baseSpec });
     expect(idle.session.state).toBe('idle');
+  });
+  it('holds a message that needs a differently started process until the agent settles, then starts a new one', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.wantSpec({ ...baseSpec, cwd: '/elsewhere' });
+    const next = h.session.send({ localId: 'b', content: '2' });
+    await Promise.resolve();
+    expect(h.procs[0]!.sent.map((m) => m.localId)).toEqual(['a']);
+    work(h.procs[0]!, 'a');
+    h.procs[0]!.emit({ type: 'idle' });
+    await next;
+    expect(h.procs).toHaveLength(2);
+    expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['b']);
+  });
+
+  it('withdraws the messages that asked for a process that could not start, and says why', async () => {
+    const h = harness();
+    const failing = new ChatSession({
+      chatId: 'c1',
+      ledger: h.ledger,
+      start: () => Promise.reject(new Error('no credential')),
+      wantedSpec: () => baseSpec,
+      inLog: () => false,
+      observer: {
+        started: () => undefined,
+        output: () => undefined,
+        settle: () => undefined,
+        cutOff: () => undefined,
+        failed: () => undefined,
+        gaveUp: () => undefined,
+        requiresAction: () => undefined,
+        startFailed: (es, err) =>
+          h.calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message }),
+      },
+      now: () => now,
+    });
+    await failing.send({ localId: 'a', content: '1' });
+    await failing.send({ localId: 'b', content: '2' });
+    expect(h.calls.startFailed).toEqual([
+      { ids: ['a'], error: 'no credential' },
+      { ids: ['b'], error: 'no credential' },
+    ]);
+    expect(h.ledger.in('accepted', 'handed')).toEqual([]);
+    expect(failing.state).toBe('closed');
   });
 });
 
@@ -415,7 +482,7 @@ describe('resuming after a restart', () => {
     const h = harness();
     h.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });
     const survivor = new FakeProvider();
-    await h.session.resume({ provider: survivor });
+    await h.session.resume({ provider: survivor, spec: baseSpec });
     expect(survivor.sent.map((m) => m.uuid)).toEqual([uuidOf('a')]);
     expect(h.session.state).toBe('busy');
   });

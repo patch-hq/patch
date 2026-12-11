@@ -20,9 +20,23 @@ const RANK: Record<EntryState, number> = {
   cancelled: 3,
 };
 
+/** What the chat needs to run a message as a turn of its own: who sent it and what it answers. Opaque to the provider. */
+export interface TurnMeta {
+  origin?: 'machine';
+  jobTrigger?: boolean;
+  hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
+  goalTrigger?: { kind?: string; reason: string };
+  /** The bubble in the record this message folds back onto. */
+  retryOfSeq?: number;
+  /** The message is already in the record at this seq: it is delivered, not drawn again. */
+  drawnSeq?: number;
+  fork?: { throughNativeId: string | null; fromSessionId?: string };
+}
+
 export interface LedgerEntry extends SessionMessage {
   state: EntryState;
   acceptedAt: number;
+  turn: TurnMeta;
 }
 
 /** How many finished entries are kept for dedupe; older ones are still in the chat's log. */
@@ -50,7 +64,7 @@ export class Ledger {
   constructor(
     private readonly path: string,
     private readonly now: () => number,
-    migrate?: () => SessionMessage[],
+    migrate?: () => Array<SessionMessage & { turn: TurnMeta }>,
   ) {
     if (existsSync(path)) {
       this.entries = (JSON.parse(readFileSync(path, 'utf8')) as { entries: LedgerEntry[] }).entries;
@@ -66,9 +80,9 @@ export class Ledger {
   }
 
   /** Write the message down. A localId already held is a redelivery and changes nothing. */
-  accept(message: SessionMessage): 'new' | 'duplicate' {
+  accept(message: SessionMessage, turn: TurnMeta = {}): 'new' | 'duplicate' {
     if (this.has(message.localId)) return 'duplicate';
-    this.entries.push({ ...message, state: 'accepted', acceptedAt: this.now() });
+    this.entries.push({ ...message, turn, state: 'accepted', acceptedAt: this.now() });
     this.save();
     return 'new';
   }

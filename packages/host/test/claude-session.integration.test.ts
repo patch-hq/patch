@@ -24,6 +24,7 @@ import {
 } from '../src/durableTurn.js';
 import { ClaudeSession } from '../src/providers/claude/ClaudeSession.js';
 import { ChatSession, type SessionObserver } from '../src/session/ChatSession.js';
+import type { SessionSpec } from '../src/session/spec.js';
 import { Ledger, messageUuid } from '../src/session/ledger.js';
 import type { SdkRunOptions } from '../src/sdkBackend.js';
 
@@ -103,6 +104,16 @@ const runnerPid = (): number =>
     }
   ).claudePid;
 
+const spec: SessionSpec = {
+  cwd: '/w',
+  accountId: 'a',
+  disabledTools: [],
+  systemPrompt: undefined,
+  resumeSessionId: undefined,
+  fork: undefined,
+  settingSources: undefined,
+};
+
 function observer(into: {
   settles: number;
   texts: string[];
@@ -120,6 +131,9 @@ function observer(into: {
     failed: (f) => into.failed.push(f),
     gaveUp: () => undefined,
     requiresAction: () => undefined,
+    startFailed: (_es, err) => {
+      throw err;
+    },
   };
 }
 
@@ -131,7 +145,8 @@ function chat(
   const session = new ChatSession({
     chatId: 'chat1',
     ledger,
-    start: async () => ({ provider: await ClaudeSession.start(runOptions(attach)) }),
+    start: async () => ({ provider: await ClaudeSession.start(runOptions(attach)), spec }),
+    wantedSpec: () => spec,
     inLog: () => false,
     observer: observer(seen),
     now: () => Date.now(),
@@ -191,12 +206,16 @@ describe('a chat session over a real runner', () => {
     const s2 = new ChatSession({
       chatId: 'chat1',
       ledger: new Ledger(join(root, 'session.json'), () => Date.now()),
-      start: async () => ({ provider: await ClaudeSession.start(runOptions({ consumed })) }),
+      start: async () => ({
+        provider: await ClaudeSession.start(runOptions({ consumed })),
+        spec,
+      }),
+      wantedSpec: () => spec,
       inLog: () => false,
       observer: observer(second),
       now: () => Date.now(),
     });
-    await s2.resume({ provider: await ClaudeSession.start(runOptions({ consumed })) });
+    await s2.resume({ provider: await ClaudeSession.start(runOptions({ consumed })), spec });
     expect(s2.state).toBe('busy');
     release('alpha');
     await until(() => second.settles === 1, 'settle after reattach');
@@ -225,7 +244,7 @@ describe('a chat session over a real runner', () => {
     const second = newSeen();
     const ledger2 = new Ledger(join(root, 'session.json'), () => Date.now());
     const s2 = chat(ledger2, second, { consumed });
-    await s2.resume({ provider: await ClaudeSession.start(runOptions({ consumed })) });
+    await s2.resume({ provider: await ClaudeSession.start(runOptions({ consumed })), spec });
     release('alpha');
     await until(() => s2.state === 'closed', 'the protocol-2 process to exit');
     expect(second.texts).toEqual(['done alpha']);
