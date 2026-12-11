@@ -12,7 +12,13 @@ import { readDaemonKey } from '../registration.js';
 import { currentVersion, versionDir } from '../update/current.js';
 import { commit, prepare } from './activate.js';
 import { parseArgs, USAGE, type Args } from './args.js';
-import { readBuildInfo, serviceManagerFor, stageArtifact, targetProblem } from './artifact.js';
+import {
+  readBuildInfo,
+  serviceManagerFor,
+  stableRuntimePath,
+  stageArtifact,
+  targetProblem,
+} from './artifact.js';
 import { EXIT, InstallerError } from './exitCodes.js';
 import { runFirstRun } from './firstRun.js';
 import { passThroughEnv, readMachineSettings, writeMachineSettings } from './machineSettings.js';
@@ -61,7 +67,7 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
         platform: ctx.platform,
         env: ctx.env,
         installDir,
-        stableNode: '',
+        stableNode: stableRuntimePath(patchHome, ctx.platform),
         previousDir: undefined,
         ...(ctx.provisionSandbox ? { provisionSandbox: ctx.provisionSandbox } : {}),
       },
