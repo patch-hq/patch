@@ -129,6 +129,7 @@ const TITLES = {
   sessionExpired: 'Session expired',
   pairingLinkUsed: 'Pairing link already used',
   pairingLinkRefused: 'Pairing link refused',
+  pairingLinkExpired: 'Pairing link expired',
   pairingLinkUnchecked: 'Couldn’t check link',
   notAllowed: 'Not allowed',
   accountDisconnected: 'Account disconnected',

@@ -8,6 +8,7 @@
 
 import { helloFrame, verdictOfClose, verdictOfFrame } from '../lib/hello';
 import { holdRefusalWhileCheckingLink } from '../lib/credentialLink';
+import { renewCredential, SESSION_EXPIRED } from '../lib/renewCredential';
 import { handlePhoneControl } from '../lib/phoneControl';
 import { createSpeechEngineReporter, type SpeechEngineReporter } from '@patch/wire/direct-call';
 import { currentSpeechEngines } from '../lib/directCall';
@@ -216,6 +217,10 @@ export class PatchWs {
   /** Running while a visible outage heads for `SERVER_LOST_MS`. */
   private lostTimer: TimerHandle | null = null;
   private closed = false;
+  /** `auth.expired` came on this socket: its close means renew, whatever reason it carries. */
+  private expiredSeen = false;
+  /** A renewal is in flight; another expiry waits for it. */
+  private renewing = false;
   private url: string;
   private appStateSub: NativeEventSubscription | null = null;
   private currentAppState: string | null | undefined = AppState.currentState;
@@ -657,9 +662,19 @@ export class PatchWs {
       // A refusal (4401) is not a link that dropped. Retrying cannot fix it —
       // it just reports "reconnecting" for ever while the server has already
       // said no, leaving the user to diagnose it. End the session instead.
-      const verdict = verdictOfClose(ev?.code, ev?.reason);
+      // Only a refusal signs the phone out. An expired credential is renewed
+      // and the pairing kept; a server that failed checking the hello is
+      // dialled again like any dropped link (src/lib/hello.ts reads which).
+      const verdict = this.expiredSeen
+        ? ({ kind: 'expired' } as const)
+        : verdictOfClose(ev?.code, ev?.reason);
+      this.expiredSeen = false;
       if (verdict?.kind === 'refused') {
         this.endUnauthenticated(verdict.reason);
+        return;
+      }
+      if (verdict?.kind === 'expired') {
+        this.renewAndRedial();
         return;
       }
       // The server is too old for this app: nothing here can fix that, so say
@@ -772,6 +787,38 @@ export class PatchWs {
     // stand (src/lib/credentialLink.ts).
     if (holdRefusalWhileCheckingLink(() => this.sayUnauthenticated(reason, opts))) return;
     this.sayUnauthenticated(reason, opts);
+  }
+
+  /**
+   * The server said this credential has expired. Renew it with the device key
+   * (src/lib/renewCredential.ts) and dial again with the new one: the pairing
+   * stays. A server that will not renew it signs the phone out; one that cannot
+   * be reached is asked again on the usual backoff.
+   */
+  private renewAndRedial(): void {
+    usePresenceStore.getState().setConnection('reconnecting');
+    usePresenceStore.getState().setHost('unknown');
+    this.armOutage();
+    if (this.renewing) return;
+    this.renewing = true;
+    void renewCredential()
+      .then((outcome) => {
+        if (this.closed) return;
+        if (outcome.kind === 'renewed') {
+          this.reconnectNow();
+          return;
+        }
+        if (outcome.kind === 'refused') {
+          console.warn('[ws] credential renewal refused:', outcome.reason);
+          this.endUnauthenticated(SESSION_EXPIRED);
+          return;
+        }
+        console.warn('[ws] credential renewal failed, trying again:', outcome.reason);
+        this.scheduleReconnect();
+      })
+      .finally(() => {
+        this.renewing = false;
+      });
   }
 
   /** Drop the refused credential and say so; the app goes back to pairing. */
@@ -908,10 +955,9 @@ export class PatchWs {
       this.endUnauthenticated(verdict.reason);
       return;
     }
-    if (event.type === 'auth.expired') {
-      // Transient — the credential simply aged out. Surface a non-destructive
-      // notice; do NOT wipe the credential or force re-pairing.
-      useUiStore.getState().pushError(errorCopy.title('sessionExpired'), { detail: event.reason });
+    if (verdict?.kind === 'expired') {
+      // The credential aged out. The close that follows renews it; nothing to say yet.
+      this.expiredSeen = true;
       return;
     }
     if (event.type === 'host.online') {

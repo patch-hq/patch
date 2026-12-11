@@ -627,12 +627,11 @@ describe('message dispatch', () => {
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
   });
 
-  it('auth.expired surfaces a non-destructive UI error', () => {
+  it('auth.expired is not a sign-out and says nothing: the close that follows renews it', () => {
     const sock = open();
-    sock.emitMessage(JSON.stringify({ type: 'auth.expired', reason: 'ttl' }));
-    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Session expired'))).toBe(
-      true,
-    );
+    sock.emitMessage(JSON.stringify({ type: 'auth.expired', reason: 'credential expired' }));
+    expect(useUiStore.getState().errors).toEqual([]);
+    expect(usePresenceStore.getState().connection).not.toBe('unauthenticated');
   });
 
   it('host.online sets host presence + redelivers pending', () => {

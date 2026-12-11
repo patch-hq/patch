@@ -1,5 +1,6 @@
 import {
   CLIENT_TOO_OLD_REASON,
+  AUTH_CLOSE_REASONS,
   CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
   encode,
@@ -77,8 +78,8 @@ export async function authenticate(
         { err: err.message, clientType: hello.clientType, clientVersion: hello.clientVersion },
         'hello rejected: credential expired',
       );
-      socket.send(encode({ type: 'auth.expired', reason: 'credential expired' }));
-      serverClose(socket, CLOSE_AUTH_FAILED, 'credential expired');
+      socket.send(encode({ type: 'auth.expired', reason: AUTH_CLOSE_REASONS.expired }));
+      serverClose(socket, CLOSE_AUTH_FAILED, AUTH_CLOSE_REASONS.expired);
       return null;
     }
     // Name the client: the crypto error alone cannot say which surface holds the dead credential.

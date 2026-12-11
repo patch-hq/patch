@@ -1,7 +1,7 @@
 // EdDSA-JWT mint/verify per spec/10-auth.md "Tokens on the wire".
 // Library: jose. Algorithm: EdDSA (RFC 8037) with Ed25519 keys.
 
-import { SignJWT, jwtVerify, importJWK, type JWK } from 'jose';
+import { SignJWT, jwtVerify, importJWK, type JWK, type JWTPayload } from 'jose';
 import { loadUserIdentity, privateKeyBytes, publicKeyBytes } from './identity.js';
 import { bytesToBase64Url } from './base64url.js';
 import {
@@ -98,6 +98,12 @@ export interface VerifySurfaceCredentialOptions {
    * deliberately long-lived tokens can pass this. Default: false (exp required).
    */
   expectAnyExp?: boolean;
+  /**
+   * Accept a credential whose `exp` has passed, its signature and every other
+   * claim still checked. Only for renewal, where the caller also demands proof
+   * that the holder has the device key the credential is bound to.
+   */
+  allowExpired?: boolean;
 }
 
 function privateJwk(privateKey: string, publicKey: string): JWK {
@@ -174,10 +180,13 @@ export async function verifySurfaceCredential(
     // tampered/forged/revoked credential — callers (e.g. ws-hub) must be able
     // to tell them apart so an expired token does NOT trigger the destructive
     // re-pair signal. Surface it as a dedicated error type.
-    if ((err as { code?: string }).code === 'ERR_JWT_EXPIRED') {
-      throw new CredentialExpiredError((err as { payload?: { exp?: number } }).payload?.exp);
+    if ((err as { code?: string }).code !== 'ERR_JWT_EXPIRED') {
+      throw new CredentialVerificationError((err as Error).message);
     }
-    throw new CredentialVerificationError((err as Error).message);
+    // jose checks the signature before the claims, so an expiry error's payload is authentic.
+    const expired = (err as { payload?: JWTPayload }).payload;
+    if (!opts.allowExpired || !expired) throw new CredentialExpiredError(expired?.exp);
+    payload = expired;
   }
 
   if (payload.sub !== opts.userPublicKey) {

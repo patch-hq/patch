@@ -128,6 +128,28 @@ describe('credential link', () => {
     expect(loadCredential()).toBeNull();
   });
 
+  it('an expired link says so and changes nothing', async () => {
+    saveCredential('working.cred.x');
+    redirectSystemPath({ path: documentedLink('old.cred.y'), initial: false });
+    await serverAnswers(
+      [{ type: 'auth.expired', reason: 'credential expired' }],
+      [4401, 'credential expired'],
+    );
+    expect(toasts()).toEqual([
+      { message: 'Pairing link expired', detail: 'Make a new one on your computer.' },
+    ]);
+    expect(loadCredential()).toBe('working.cred.x');
+    expect(boot.bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('a server error while checking says to try again, and changes nothing', async () => {
+    saveCredential('working.cred.x');
+    redirectSystemPath({ path: documentedLink('a.b.c'), initial: false });
+    await serverAnswers([], [4401, 'auth error']);
+    expect(toasts()).toEqual([{ message: 'Couldn’t check link', detail: 'Try the link again.' }]);
+    expect(loadCredential()).toBe('working.cred.x');
+  });
+
   it('a server that cannot be reached says the link was not checked, and changes nothing', async () => {
     saveCredential('working.cred.x');
     redirectSystemPath({ path: documentedLink('a.b.c'), initial: false });

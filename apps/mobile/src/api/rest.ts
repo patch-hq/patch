@@ -985,6 +985,10 @@ export const api = {
     request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/deny`, { method: 'POST' }),
   // Pairing: complete a QR-initiated pair using the nonce shown on an
   // already-linked surface. Server returns a fresh JWT for this device.
+  // A fresh credential for this phone's expired one (spec/10 § Renewal),
+  // proved with the device key it paired with. 403 is final: pair again.
+  renewCredential: (body: { credential: string; at: number; signature: string }) =>
+    request<{ credential: string }>('/api/auth/renew', { method: 'POST', body }),
   pairComplete: (body: {
     nonce: string;
     devicePublicKey: string;
