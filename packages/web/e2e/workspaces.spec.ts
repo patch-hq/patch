@@ -31,7 +31,7 @@ test('clicking a chat swaps the group and parks what it showed, tabs and all', a
 test('clicking a chat another group shows focuses that group', async ({ page }) => {
   await page.goto(HARNESS);
   await settleInitialFocus(page);
-  await page.getByTestId('chat-row-chat_md').click({ button: 'right' });
+  await openRowMenu(page, 'chat-row-chat_md');
   await page.getByText('Open in new group').click();
   await expect(groups(page)).toHaveCount(2);
   await expect(groups(page).last()).toHaveAttribute('data-focused', 'true');

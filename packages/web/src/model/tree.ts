@@ -111,6 +111,16 @@ export function splitGroup(node: Node, targetId: string, edge: Edge, group: Grou
   });
   const visit = (n: Node): Node => {
     if (n.type === 'group') return n.id === targetId ? wrap(n) : n;
+    const at = n.dir === dir ? n.children.findIndex((c) => c.node.id === targetId) : -1;
+    if (at >= 0 && n.children[at]!.node.type === 'group') {
+      const target = n.children[at]!;
+      const half = target.size / 2;
+      const added = { node: group, size: half };
+      const kept = { ...target, size: half };
+      const children = [...n.children];
+      children.splice(at, 1, ...(before ? [added, kept] : [kept, added]));
+      return build(n.id, n.dir, children)!;
+    }
     const children = n.children.map((c) => ({ ...c, node: visit(c.node) }));
     return build(n.id, n.dir, children)!;
   };
