@@ -221,7 +221,7 @@
         "action": {
           "type": "script",
           "command": "./run.sh",
-          "folder": "/Users/tomchambers/projects/patch-cli/packages/cli",
+          "folder": "<cwd>",
           "hostId": "h1"
         }
       }
