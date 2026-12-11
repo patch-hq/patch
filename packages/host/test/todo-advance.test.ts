@@ -93,6 +93,9 @@ const lastTodos = (events: WireEvent[]): unknown =>
     .map((e) => (e.type === 'chat.state' ? (e as { todos?: unknown }).todos : undefined))
     .find((t) => Array.isArray(t));
 
+const headStatus = (events: WireEvent[]): string | undefined =>
+  (lastTodos(events) as Array<{ status?: string }> | undefined)?.[0]?.status;
+
 describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
   it('fires each next pending todo as a [todo] turn until the list is done', async () => {
     const { backend, prompts } = scriptedBackend({
@@ -138,7 +141,7 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
-    await tick(120);
+    await vi.waitFor(() => expect(todoPrompts(prompts)).toHaveLength(1), { timeout: 10_000 });
 
     const fired = prompts.find((p) => withoutReminder(p).startsWith('[todo]'));
     expect(fired).toBeDefined();
@@ -160,7 +163,15 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
-    await tick(120);
+    await vi.waitFor(
+      () =>
+        expect(
+          events.some(
+            (e) => e.type === 'chat.message' && e.role === 'user' && e.content === '[todo] sweep',
+          ),
+        ).toBe(true),
+      { timeout: 10_000 },
+    );
 
     const firedMsg = events.find(
       (e): e is Extract<WireEvent, { type: 'chat.message' }> =>
@@ -200,7 +211,10 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.pump.sendInput({ chatId, message: 'help me', localId: 'u1' });
-    await tick(120);
+    // The fired turn settles and the item is marked in progress, in place of a second fire.
+    await vi.waitFor(() => expect(headStatus(events)).toBe('in_progress'), {
+      timeout: 10_000,
+    });
 
     expect(todoPrompts(prompts)).toEqual(['[todo] decide the colour']);
     expect(lastTodos(events)).toEqual([
@@ -218,12 +232,15 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       'help me': [['decide the colour', 'pending']],
       '[todo] decide the colour': [['decide the colour', 'pending']],
     });
-    const { daemon, folder } = setup(backend, { autoAdvanceTodos: true });
+    const { daemon, folder, events } = setup(backend, { autoAdvanceTodos: true });
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
     await daemon.pump.sendInput({ chatId, message: 'help me', localId: 'u1' });
-    await tick(120);
+    // Fired once, came back pending: marked in progress rather than fired again.
+    await vi.waitFor(() => expect(headStatus(events)).toBe('in_progress'), {
+      timeout: 10_000,
+    });
 
     expect(todoPrompts(prompts)).toEqual(['[todo] decide the colour']);
   });
@@ -245,7 +262,7 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     await tick();
 
     await daemon.pump.sendInput({ chatId, message: 'plan it', localId: 'u1' });
-    await tick(120);
+    await vi.waitFor(() => expect(lastTodos(events)).toBeDefined(), { timeout: 10_000 });
 
     const withTodos = asServerSees(events).filter(
       (e) => e.type === 'chat.state' && Array.isArray((e as { todos?: unknown }).todos),
