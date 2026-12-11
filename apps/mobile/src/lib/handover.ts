@@ -80,7 +80,7 @@ export function writeHandledAt(updatedAt: number): void {
   if (updatedAt > readHandledAt()) store().set(HANDLED_KEY, updatedAt);
 }
 
-/** "Sync position between surfaces", as last loaded; null until it ever has been. */
+/** "Open where I left off on other devices", as last loaded; null until it ever has been. */
 export function readSyncEnabled(): boolean | null {
   const v = store().getBoolean(ENABLED_KEY);
   return v === undefined ? null : v;

@@ -52,7 +52,10 @@ export function serverPlistPath(userHome: string): string {
   return join(userHome, 'Library', 'LaunchAgents', `${SERVER_SERVICE_LABEL}.plist`);
 }
 
-/** The agent: starts at login, comes back whatever stopped it but `launchctl bootout`. */
+/**
+ * The agent: starts at login and comes back after a failure or a restart a move asks for. A server
+ * that handed over to another machine exits cleanly and stays stopped (spec/11 § Moving the server).
+ */
 export function serverPlist(env: ServiceEnv, userHome: string): string {
   const vars: Record<string, string> = {
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
@@ -60,6 +63,7 @@ export function serverPlist(env: ServiceEnv, userHome: string): string {
     ...env.node.env,
     PATCH_SERVER_HOME: env.home,
     PATCH_NODE: env.node.execPath,
+    PATCH_SERVICE_MANAGER: 'launchd',
     PORT: String(env.port),
     HOST: '127.0.0.1',
     ...(env.relayUrl ? { PATCH_RELAY_URL: env.relayUrl } : {}),
@@ -89,7 +93,7 @@ ${entries}
     <string>${xml(env.appId)}</string>
   </array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>StandardOutPath</key><string>${log}</string>
   <key>StandardErrorPath</key><string>${log}</string>
 </dict>
@@ -150,6 +154,11 @@ export interface ServiceControl {
   install(plist: string, restart: boolean): Promise<void>;
   /** Whether launchd has the agent loaded. */
   loaded(): Promise<boolean>;
+  /**
+   * After this Mac's server has handed over to another machine: stop the agent and drop it from
+   * login, so it never starts again here (spec/11 § Moving the server).
+   */
+  stopAfterHandover(): Promise<void>;
 }
 
 export function serviceControl(opts: {
@@ -195,6 +204,11 @@ export function serviceControl(opts: {
         }
       }
       await must(['bootstrap', domain, path]);
+    },
+    async stopAfterHandover() {
+      rmSync(loginPath, { force: true });
+      await must(['disable', target]);
+      if (await loaded()) await must(['bootout', target]);
     },
   };
 }

@@ -18,6 +18,7 @@ import { buildMemoriesArea } from './areas/memories.js';
 import { buildHubArea } from './areas/hub.js';
 import { buildJobsArea, openJobStore } from './areas/jobs.js';
 import { buildManagerArea } from './areas/manager.js';
+import { buildMoveArea } from './areas/move.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
@@ -56,6 +57,7 @@ import type { HostInbox } from './host-inbox.js';
 import type { IssueFiler } from './issue-filer.js';
 import type { GeoResult } from './ip-geo.js';
 import type { RelayService } from './relay-service.js';
+import type { MoveService } from './server-move/service.js';
 
 export interface BuildOptions {
   logger?: boolean | object;
@@ -83,6 +85,8 @@ export interface BuildOptions {
   internalToken?: string;
   /** The server's reachability through a relay, when it has one (`relay-service.ts`). */
   relay?: RelayService;
+  /** The server's part in a move to another machine (`server-move/`); absent in tests that have none. */
+  moves?: MoveService;
   /** Holds pairing-code slots for a public address with no relay (tests supply their own; otherwise the relay's slot directory is used). */
   directSlots?: { claim(slot: string, expiresAt: number): Promise<void> };
   /** Override clock for tests. */
@@ -217,6 +221,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     serverQueue,
     downloadsDir: downloads.dir,
   });
+  buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
   buildServerInfoArea(app, core);
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });

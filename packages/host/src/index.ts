@@ -2,7 +2,7 @@ import { removeRetiredHostState } from './assemble/retired.js';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
 import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
-import { startRelayBridgeFromEnv } from './relayBridge.js';
+import { relayBridgeEnv, startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
@@ -46,6 +46,8 @@ import { HostStateStore } from './hostState.js';
 import { createHarness } from './harness.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
 import { assembleLink } from './assemble/link.js';
+import { ServerEndpoint } from './server-move/endpoint.js';
+import { createServerMove } from './server-move/index.js';
 import { createSnapshotHost } from './snapshotHost.js';
 import { createRemoteHost } from './link/remoteHost.js';
 import { createAiJobs } from './aiJobs.js';
@@ -118,6 +120,22 @@ async function startHost(
   const providerKeys = new ProviderKeyStore();
 
   const { selfHostId, daemonKey, localKey } = await pairHost(config, logger);
+  const relayEnv = relayBridgeEnv(process.env);
+  const endpoint = await ServerEndpoint.open({
+    patchHome: config.patchHome,
+    http: config.serverUrl,
+    ws: config.serverWsUrl,
+    relay: relayEnv,
+  });
+  const serverMove = createServerMove({
+    hostId: selfHostId,
+    hostName: config.hostName,
+    patchHome: config.patchHome,
+    daemonKey,
+    endpoint,
+    logger,
+    home: join(homedir(), '.patch-server'),
+  });
   const port: LinkPort = {
     emit,
     send: (event) => link.send(event),
@@ -217,7 +235,7 @@ async function startHost(
     connect: mcpAppConnector(logger),
   });
   const selfUpdate = new UpdateService({
-    serverUrl: config.serverUrl,
+    serverUrl: () => endpoint.http(),
     internalToken: config.internalToken,
     patchHome: config.patchHome,
     version: VERSION,
@@ -349,7 +367,7 @@ async function startHost(
     }
   });
   const link = createServerLink({
-    url: config.serverWsUrl,
+    url: () => endpoint.ws(),
     daemonKey,
     outbox: hostOutbox,
     inbox: new InboxCursor(join(config.patchHome, 'inbox.json')),
@@ -659,8 +677,10 @@ async function startHost(
     queuePull,
     serverApiClient,
     meetings,
+    serverMoveFrames: serverMove.frames,
   });
   link.start();
+  void serverMove.mover.resume();
   sessions.adopt();
   logger.info({ url: config.serverWsUrl }, 'patch-daemon: dialing patch-server WS');
 

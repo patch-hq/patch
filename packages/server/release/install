@@ -2,12 +2,16 @@
 # Install (or upgrade to) the Patch server release this file sits in.
 #
 #   ./install [--home DIR] [--no-service] [--system [--user NAME]]
-#             [--public-url URL] [--host ADDR] [--socket PATH]
+#             [--public-url URL] [--host ADDR] [--socket PATH] [--no-start]
 #
 # --home        the install home (default ~/.patch-server)
 # --no-service  lay the release out and stop there: no systemd unit, no start.
 #               For hosts without systemd — run <home>/current/patch-server
 #               yourself with PATCH_SERVER_HOME and PATCH_NODE set.
+# --no-start    lay out the release and write the service (a systemd user unit, or
+#               on a Mac a launchd agent at <home>/agent.plist) but enable and
+#               start nothing: a server prepared to take over from another
+#               machine (spec/11 § Moving the server).
 # --system      a system-wide unit (/etc/systemd/system) running as --user
 #               (default: the user running this), for a server box. Needs root.
 # --public-url  where devices reach this server; written to server.env on a
@@ -41,6 +45,7 @@ set -eu
 REL=$(cd "$(dirname "$0")" && pwd -P)
 HOME_DIR="${HOME}/.patch-server"
 SERVICE=1
+NO_START=0
 SYSTEM=0
 RUN_USER=$(id -un)
 PUBLIC_URL=""
@@ -51,6 +56,7 @@ while [ $# -gt 0 ]; do
     --home) HOME_DIR="$2"; shift 2 ;;
     --home=*) HOME_DIR="${1#--home=}"; shift ;;
     --no-service) SERVICE=0; shift ;;
+    --no-start) NO_START=1; shift ;;
     --system) SYSTEM=1; shift ;;
     --user) RUN_USER="$2"; shift 2 ;;
     --user=*) RUN_USER="${1#--user=}"; shift ;;
@@ -210,6 +216,23 @@ if [ "${SYSTEM}" = 1 ]; then chown -R "${RUN_USER}" "${HOME_DIR}"; fi
 
 [ "${SERVICE}" = 1 ] || exit 0
 
+if [ "$(uname -s)" = Darwin ]; then
+  [ "${NO_START}" = 1 ] || die "on a Mac the desktop app runs the server; this installer only prepares one (--no-start)"
+  [ "${SYSTEM}" = 0 ] || die "--system is for Linux"
+  # The agent sources server.env on every start, so a setting added to it later
+  # (a move carries the relay's address) needs no change here.
+  "${NODE}" -e "
+    const fs = require('fs');
+    const [home, node, file] = process.argv.slice(1);
+    const x = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const env = { PATH: process.env.PATH, PATCH_SERVER_HOME: home, PATCH_NODE: node, PATCH_SERVICE_MANAGER: 'launchd' };
+    const vars = Object.entries(env).map(([k, v]) => '      <key>' + x(k) + '</key><string>' + x(v) + '</string>').join('\\n');
+    const script = 'set -a; . \"\$1/server.env\"; set +a; exec \"\$1/current/patch-server\"';
+    fs.writeFileSync(file, '<?xml version=\"1.0\" encoding=\"UTF-8\"?>\\n<plist version=\"1.0\">\\n<dict>\\n  <key>Label</key><string>io.github.patch-hq.server</string>\\n  <key>ProgramArguments</key>\\n  <array><string>/bin/sh</string><string>-c</string><string>' + x(script) + '</string><string>sh</string><string>' + x(home) + '</string></array>\\n  <key>EnvironmentVariables</key>\\n  <dict>\\n' + vars + '\\n  </dict>\\n  <key>RunAtLoad</key><true/>\\n  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\\n  <key>StandardOutPath</key><string>' + x(home) + '/logs/server.log</string>\\n  <key>StandardErrorPath</key><string>' + x(home) + '/logs/server.log</string>\\n</dict>\\n</plist>\\n');
+  " "${HOME_DIR}" "${NODE}" "${HOME_DIR}/agent.plist"
+  echo "prepared the launchd agent at ${HOME_DIR}/agent.plist; nothing is started"
+  exit 0
+fi
 command -v systemctl >/dev/null || die "no systemctl here — re-run with --no-service and start ${HOME_DIR}/current/patch-server yourself"
 if [ "${SYSTEM}" = 1 ]; then
   UNIT_DIR=/etc/systemd/system
@@ -286,9 +309,13 @@ ${RUNTIME_LINES}
 EnvironmentFile=${ENV_FILE}
 Environment="PATCH_SERVER_HOME=${HOME_DIR}"
 Environment="PATCH_NODE=${NODE}"
+Environment="PATCH_SERVICE_MANAGER=systemd"
 Environment="PATH=${PATH}"
 ExecStart=${HOME_DIR}/current/patch-server
-Restart=always
+# A server that handed over to another machine exits 0 and stays stopped; a folder
+# that must not run exits 78 and is not retried. A move restarts it with 75.
+Restart=on-failure
+RestartPreventExitStatus=78
 RestartSec=3s
 StandardOutput=append:${HOME_DIR}/logs/server.log
 StandardError=append:${HOME_DIR}/logs/server.log
@@ -297,6 +324,10 @@ StandardError=append:${HOME_DIR}/logs/server.log
 WantedBy=${WANTED_BY}
 EOF
 ${SYSTEMCTL} daemon-reload
+if [ "${NO_START}" = 1 ]; then
+  echo "prepared ${UNIT_DIR}/patch-server.service; nothing is started"
+  exit 0
+fi
 ${SYSTEMCTL} enable patch-server.socket patch-server >/dev/null 2>&1
 if ! ${SYSTEMCTL} is-active --quiet patch-server.socket; then
   # First install, or an upgrade from a server that held the port itself: that

@@ -68,6 +68,8 @@ export interface LaunchOptions {
     progress: (message: string) => void,
     name?: string,
   ): Promise<{ saved: SavedConnection; server: LocalServer }>;
+  /** After a hand-over, the remembered connection pointed at where the server went; null while this Mac still serves it. */
+  afterHandover(saved: SavedConnection): Promise<SavedConnection | null>;
   /** Install a host on this computer that serves the account `credential` on `origin`. */
   installHost(origin: string, credential: string, name: string): Promise<void>;
 }
@@ -86,6 +88,8 @@ async function bridgeFor(
 async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Launch> {
   const { connection } = saved;
   if (connection.mode === 'local') {
+    const moved = await opts.afterHandover(saved);
+    if (moved) return resume(moved, opts);
     const { server } = await opts.startLocal(saved, () => undefined);
     return {
       appUrl: appUrl(server.origin, saved.credential),

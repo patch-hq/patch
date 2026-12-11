@@ -73,6 +73,7 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       ...(settings.defaultModel !== undefined ? { defaultModel: settings.defaultModel } : {}),
       runsManager: settings.runsManager,
       scriptPayload: true,
+      serverMove: true,
       managerFinished: true,
       managerClear: true,
       audioRelayHost: p.audioRelayHost,

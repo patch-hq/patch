@@ -227,9 +227,12 @@
   color: var(--ink-3);
 }
 /* Chips in the new-chat setup rows (spec/14 §8) are `.chip`s sized to their
-   label, capped so a long folder name ellipsises. */
+   label, capped so a long folder name ellipsises. Inline text, not the chip's
+   flex row: `text-overflow` only cuts inline content, and the `default` tag
+   keeps its own 6px rather than adding the flex gap to it. */
 .folder-quick,
 .model-quick {
+  display: inline-block;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;

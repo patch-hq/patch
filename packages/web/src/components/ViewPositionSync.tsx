@@ -40,7 +40,7 @@ export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
   // What the focused tab shows: the page the user is on.
   const shown = useLayoutStore((s) => focusedRef(s));
   const scroll = useViewPositionStore((s) => s.scroll);
-  // Account-wide "Sync position between surfaces". Until the preferences have
+  // Account-wide "Open where I left off on other devices". Until the preferences have
   // loaded the answer is unknown, so nothing is reported or adopted.
   const enabled = usePreferencesStore((s) => s.loaded && s.preferences.syncPosition) && !isolated;
   // The user has touched this surface since it launched / came to the front.

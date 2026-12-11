@@ -155,6 +155,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
               sharedSettings: deps.sharedSettings,
               timersSnapshot: deps.timersSnapshot,
               cardsSnapshot: deps.cardsSnapshot,
+              serverMove: deps.serverMove,
             },
             sock,
             hello,

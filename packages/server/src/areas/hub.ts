@@ -148,6 +148,7 @@ export function buildHubArea(
       sharedSettings: () => settings.changedEvent(),
       timersSnapshot: () => ({ type: 'timers.changed', timers: devices.timers.list() }),
       cardsSnapshot: () => ({ type: 'cards.changed', cards: devices.screens.allCards() }),
+      ...(opts.moves ? { serverMove: () => opts.moves?.record() ?? null } : {}),
       registry,
       presence,
       hostLink,

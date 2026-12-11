@@ -14,7 +14,7 @@ export const HANDOVER_PUSH_SETTLE_MS = 3_000;
 
 export interface HandoverPushDeps {
   viewPosition: ViewPositionStore;
-  /** Whether the account has "Sync position between surfaces" on. */
+  /** Whether the account has "Open where I left off on other devices" on. */
   enabled: () => boolean;
   /** Every phone that can be pushed: its surface and token. */
   phones: () => { surfaceId: string; token: string }[];

@@ -16,6 +16,8 @@ import { useRouter } from 'expo-router';
 import { api } from '../../api/rest';
 import {
   TOOL_GROUPS,
+  groupsInUse,
+  offeredToolGroups,
   mcpServerSummary,
   mcpToolsAcrossHosts,
   voiceToolCount,
@@ -88,16 +90,14 @@ export function McpPage(): React.ReactElement {
                 />
               }
             />
-            {TOOL_GROUPS.filter((g) => screensOn || (g.id !== 'screens' && g.id !== 'tv')).map(
-              (g) => (
-                <GroupRow
-                  key={g.id}
-                  group={g}
-                  off={preferences.voiceToolGroupsOff}
-                  agentOff={preferences.agentToolGroupsOff}
-                />
-              ),
-            )}
+            {offeredToolGroups(screensOn).map((g) => (
+              <GroupRow
+                key={g.id}
+                group={g}
+                off={preferences.voiceToolGroupsOff}
+                agentOff={preferences.agentToolGroupsOff}
+              />
+            ))}
           </SettingsSection>
           <SettingsSection title="MCP servers" testID="mcp-servers">
             {preferences.harnessMcpServers.map((s) => (
@@ -111,7 +111,11 @@ export function McpPage(): React.ReactElement {
             <NoticeRow
               testID="mcp-voice-count"
               text={voiceToolCountNote(
-                voiceToolCount(preferences.harnessMcpServers, preferences.voiceToolGroupsOff, read),
+                voiceToolCount(
+                  preferences.harnessMcpServers,
+                  groupsInUse(preferences.voiceToolGroupsOff, screensOn),
+                  read,
+                ),
               )}
             />
           </SettingsSection>

@@ -9,6 +9,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { SurfaceKind } from '@patch/auth';
+import type { ServerMoveRecord } from '@patch/wire';
 import type { SurfaceConnections } from './areas/connections.js';
 import type { ActivityLog } from './activity-log.js';
 import type { ChatLogStore } from './chat-log-store.js';
@@ -40,6 +41,8 @@ export interface WsHubDeps {
   timersSnapshot?: () => WireEvent;
   /** The glance cards held now, sent in the greeting (spec/16 § Glance cards). */
   cardsSnapshot?: () => WireEvent;
+  /** The move of this server under way or just ended, sent in the greeting (spec/11 § Moving the server). */
+  serverMove?: () => ServerMoveRecord | null;
   registry: Registry;
   presence: PresenceTracker;
   hostLink: HostLink;

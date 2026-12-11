@@ -6,6 +6,9 @@ import {
   voiceToolCount,
   toolGroupOf,
   TOOL_GROUPS,
+  SCREEN_TOOL_GROUPS,
+  groupsInUse,
+  offeredToolGroups,
   agentDisabledToolIds,
   agentToolGroupOf,
   withVoiceToolSwitch,
@@ -167,5 +170,19 @@ describe('mcpToolsAcrossHosts', () => {
       error: 'e',
     });
     expect(mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: ok } }]).problems).toEqual([]);
+  });
+});
+
+describe('Screens and TV groups follow the experiment', () => {
+  it('are left out of what is offered, and counted out, while it is off', () => {
+    expect(offeredToolGroups(false).map((g) => g.id)).not.toContain('screens');
+    expect(offeredToolGroups(true).map((g) => g.id)).toContain('tv');
+    const on = voiceToolCount([], groupsInUse([], true), {});
+    const off = voiceToolCount([], groupsInUse([], false), {});
+    const hidden = TOOL_GROUPS.filter((g) => SCREEN_TOOL_GROUPS.includes(g.id)).reduce(
+      (n, g) => n + g.tools.length,
+      0,
+    );
+    expect(on - off).toBe(hidden);
   });
 });
