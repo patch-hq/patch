@@ -1,0 +1,53 @@
+# Web styles
+
+The app's stylesheet. `src/index.css` is only the manifest: it imports the
+fonts, the highlight.js themes and Tailwind's preflight, then every file here in
+cascade order. Nothing else goes in it.
+
+## Layers
+
+Imported in this order, so a later layer overrides an earlier one at the same
+specificity.
+
+| Folder        | Holds                                                                                                                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tokens/`     | `color.css` (light, dark and fixed palettes, shadows) and `scale.css` (type, fonts, corners, layers, layout sizes)                                                                       |
+| `base/`       | the reset, scrollbars, body text, `.display` and `.mono`                                                                                                                                 |
+| `primitives/` | reusable pieces with no feature in their name: buttons, chips, menus, modals, tooltips, toasts, banners, status badges, page heads, setting rows, toggles, the date-time field, markdown |
+| `shell/`      | the frame every route sits in: window chrome, panes and tabs, the sidebar, the menu bar                                                                                                  |
+| `features/`   | one folder or file per feature, named after it                                                                                                                                           |
+
+## Using the primitives
+
+- Buttons: `btn`, plus `btn-primary`, `btn-danger` or `btn-ghost`
+  (`btn-ghost btn-danger` for a quiet destructive action), and `btn-lg` for
+  dialog and page buttons.
+- Small pill controls: `chip`, with `selected` for the pressed choice.
+- Floating lists: `menu` on the surface and `menu-item` on each row,
+  `menu-sep` between groups.
+
+A feature class sits beside the primitive (`class="btn btn-primary pads-new"`)
+and only places it or adds what is genuinely its own. If a feature needs a
+button that looks different, the difference belongs in the primitive as a
+modifier, not in a one-off.
+
+## Rules
+
+`src/__tests__/stylesStructure.test.ts` enforces these:
+
+- Every file is imported exactly once, in layer order.
+- No file over 1200 lines; split a big one by component.
+- Colours come from `tokens/color.css`. A shade of a token is
+  `color-mix(in srgb, var(--token) N%, transparent)`.
+- UI text sizes come from the type scale (`--text-min` to `--text-lg`); only
+  display headings above 18px set their own size.
+- Corners on the scale use the radius tokens.
+- A `z-index` above 10 uses a `--z-*` layer token, with a small offset where two
+  things in one layer must stack.
+
+`definedTokens.test.ts` adds that every `var()` names a token that exists and no
+defined token hides behind a fallback. `minFontSize.test.ts` holds the 14px
+floor.
+
+Tests that need the whole stylesheet read it with `readAppCss()`, or
+`readAppCssResolved()` to see scale tokens as their values (`styles/readAppCss.ts`).

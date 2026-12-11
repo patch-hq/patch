@@ -7,7 +7,7 @@
   z-index: var(--z-blocking);
   display: flex;
   flex-direction: column;
-  background: rgba(0, 0, 0, 0.86);
+  background: var(--scrim-media);
   /* Drag regions are native hit-testing by geometry, not paint order: the chat
      header's `drag` rectangle underneath would swallow every click on the
      toolbar (Tom, App Updates: "cannot click on top buttons"). The backdrop is

@@ -91,7 +91,7 @@
   position: absolute;
   inset: 0;
   z-index: var(--z-drawer);
-  background: rgba(20, 20, 20, 0.55);
+  background: var(--scrim);
 }
 
 .sb {
@@ -710,24 +710,6 @@
   flex-shrink: 1;
   overflow: hidden;
 }
-
-/* A fetch in flight used to draw the file browser's RESOLVED-EMPTY shape: an
-   empty tree, a blank document, a ⌘P picker with no rows. "Loading" and "there
-   is nothing here" were the same picture (Todoist: "patch file viewer has no
-   loading state just lookes empty"). Grey bars at row height, no copy. */
-.browse-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  padding: 12px 14px;
-}
-.browse-skeleton-line {
-  height: 9px;
-  border-radius: var(--radius-xs);
-  background: var(--ink-3);
-  opacity: 0.22;
-  animation: browse-skeleton-fade 1.4s ease-in-out infinite;
-}
 @keyframes browse-skeleton-fade {
   0%,
   100% {
@@ -735,14 +717,6 @@
   }
   50% {
     opacity: 0.34;
-  }
-}
-/* A frozen bar reads as a stalled load, but motion is the part that has to go
-   under a reduced-motion preference — the bars themselves still say "arriving". */
-@media (prefers-reduced-motion: reduce) {
-  .browse-skeleton-line {
-    animation: none;
-    opacity: 0.24;
   }
 }
 .arch-toggle {

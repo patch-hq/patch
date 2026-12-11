@@ -1,106 +1,3 @@
-.pane-tab {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 1 auto;
-  width: 200px;
-  min-width: 44px;
-  height: 36px;
-  padding: 0 8px 0 12px;
-  box-sizing: border-box;
-  font-size: var(--text-md);
-  color: var(--ink-3);
-  background: var(--bg-panel);
-  border-radius: 10px 10px 0 0;
-  cursor: pointer;
-  user-select: none;
-}
-.pane-tab:not(.active):hover {
-  color: var(--ink-2);
-  background: color-mix(in srgb, var(--bg-panel) 70%, var(--line));
-}
-.pane-tab:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.pane-tab.active {
-  color: var(--ink);
-  background: var(--bg-elevated);
-}
-.pane-tab .badge {
-  flex: 0 0 auto;
-}
-.pane-tab-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pane-tab-close {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  background: none;
-  border: 0;
-  border-radius: 50%;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.pane-tab:not(.active):not(:hover) .pane-tab-close {
-  display: none;
-}
-.pane-tab-close:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-/* A skill chip's preview card: full description, the rest of the frontmatter,
-   an Edit link. */
-.composer-skill-preview {
-  min-width: 0;
-  max-height: 220px;
-  overflow-y: auto;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
-  font-size: var(--text-min);
-}
-.composer-skill-preview-name {
-  margin: 0 0 4px;
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-weight: 600;
-}
-.composer-skill-preview-desc {
-  margin: 0 0 8px;
-  color: var(--ink-2);
-}
-.composer-skill-preview-fields {
-  margin: 0 0 8px;
-}
-.composer-skill-preview-field {
-  display: flex;
-  gap: 6px;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
-.composer-skill-preview-field dt {
-  font-weight: 600;
-}
-.composer-skill-preview-field dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.composer-skill-preview-edit {
-  font-size: var(--text-min);
-}
-
 /* ---------- Tools panel (per-chat tool inventory + on/off) ----------
    App Updates: "tools should show in its own sidebar on right hand side" —
    this was a `.modal-card`, then a takeover of the LEFT sidebar's body. It is
@@ -172,7 +69,7 @@
   z-index: var(--z-popover);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-lg);
 }
 /* The panel's tab strip is the pane tab bar (same `.pane-tab` look); this
    only adds the panel's own close at the trailing edge and the status dot. */

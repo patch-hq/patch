@@ -63,17 +63,17 @@ describe('useTheme — follows the OS colour scheme', () => {
 });
 
 // Both palettes say they are "kept in sync with the web palette in
-// packages/web/src/index.css". The two are one brand, and the phone reading as
+// packages/web/src/styles/tokens/color.css". The two are one brand, and the phone reading as
 // a different, harsher app than the desktop (a darker, more saturated green on
 // a browner paper) is exactly the drift this seam exists to stop: every token
 // that names the same colour on both surfaces is locked, in BOTH schemes.
 describe('palette parity with web', () => {
   const css = readFileSync(
-    resolve(import.meta.dirname, '../../../packages/web/src/styles/tokens.css'),
+    resolve(import.meta.dirname, '../../../packages/web/src/styles/tokens/color.css'),
     'utf8',
   );
 
-  /** A custom property's value inside one CSS block of index.css. */
+  /** A custom property's value inside one CSS block of tokens/color.css. */
   function webToken(blockStart: string, name: string): string {
     const at = css.indexOf(blockStart);
     expect(at, `${blockStart} moved or was renamed`).toBeGreaterThan(-1);

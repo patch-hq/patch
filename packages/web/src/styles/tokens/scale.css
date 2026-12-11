@@ -1,7 +1,11 @@
 /* Scale tokens — every size, step and layer that does not change with the
    theme. Components read these; a raw number in a component is either a local
    detail (a 1px nudge, a stacking order inside one component) or a gap in this
-   scale. */
+   scale.
+
+   Tailwind's own theme variables share some of these names (--text-sm,
+   --font-mono, --radius-md…). These are declared outside any layer, so the
+   values here always win; never rely on a Tailwind variable directly. */
 :root {
   /* Type. Body is 17px; UI text steps down from it and never goes below
      --text-min (spec/14 § Legibility, enforced by minFontSize.test.ts). Sizes

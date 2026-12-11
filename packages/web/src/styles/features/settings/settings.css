@@ -1,8 +1,3 @@
-.editor-window .editor-rail.open,
-.editor-window .editor-rail.fullscreen {
-  width: 100% !important;
-}
-
 /* ---------- Settings (design/settings-redesign) ----------
    A left nav of pages (Agents / Setup / System) and the chosen page beside
    it. Every page is a Fraunces title, then groups: an uppercase label over a
@@ -556,49 +551,6 @@ button.set-row-open:focus-visible {
   font-size: var(--text-min);
   color: var(--ink-2);
 }
-.welcome {
-  min-height: 100%;
-  /* Never squeezed by the shell's flex column: a card taller than a short
-     window grows the page, which scrolls, keeping its bottom padding. */
-  flex: none;
-  display: grid;
-  /* The 48px top padding clears the macOS traffic-light buttons. */
-  justify-items: center;
-  /* The step is one card centred in the window. */
-  align-content: safe center;
-  background: var(--bg-app);
-  padding: 48px 24px;
-  box-sizing: border-box;
-}
-@media (max-width: 600px) {
-  .welcome {
-    padding: 24px 0;
-    align-content: start;
-  }
-  .welcome-card {
-    padding: 24px 20px 18px;
-    border-radius: 0;
-    border: 0;
-    box-shadow: none;
-    background: transparent;
-  }
-  .welcome-footer {
-    margin: 8px -20px 0;
-    padding: 16px 20px 0;
-  }
-  .welcome-phone {
-    grid-template-columns: 1fr;
-    justify-items: center;
-  }
-  .welcome-phone-side {
-    justify-items: center;
-    text-align: center;
-  }
-}
-.welcome .set-error {
-  margin: 0;
-  font-size: var(--text-min);
-}
 
 .set-val-available {
   color: var(--waiting);
@@ -683,6 +635,3 @@ button.set-row-open.vs-more-btn {
   outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
-.task.is-done .task-tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.task.is-done .task-row .name { color: var(--ink-3); text-decoration: line-through; font-weight: 400; }
-.task.is-done .task-chats .sb-row { opacity: .45; }

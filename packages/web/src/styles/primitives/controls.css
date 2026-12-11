@@ -44,7 +44,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--white);
   box-shadow: var(--shadow-sm);
   transition: transform 0.15s ease;
 }

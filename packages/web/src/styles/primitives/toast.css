@@ -135,7 +135,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   z-index: var(--z-debug);
@@ -268,5 +268,5 @@
   border-radius: 50%;
   background: var(--accent);
   flex-shrink: 0;
-  box-shadow: 0 0 0 2px rgba(120, 175, 130, 0.25);
+  box-shadow: 0 0 0 2px var(--accent-tint);
 }

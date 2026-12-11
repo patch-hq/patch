@@ -23,6 +23,19 @@
   gap: 2px;
   margin-left: auto;
 }
+.chat-drop-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  opacity: 0.94;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+  pointer-events: none;
+}
 .chat-head {
   padding: 22px 28px;
   /* Every page header (chat, route, job editor, settings) shares this height so
@@ -53,6 +66,103 @@
   align-items: center;
   gap: 16px;
 }
+/* Far-left zone: Back / Forward alone. The ZONE carries the `1 1 0` share
+   that keeps the title optically centred, so the nav controls sit inside it
+   rather than beside it — a fourth flex child would drag the title off
+   centre by its own half-width. */
+.chat-head-left {
+  flex: 1 1 0;
+  /* No explicit floor: this zone now holds only Back/Forward (the folder/host
+     crumb moved under the title), so the default flex-item floor — the nav
+     control's own min-content size, which `.nav-history`'s `flex-shrink: 0`
+     already protects — is the right one. A larger floor here would claim
+     width `.chat-head-actions` needs for its own equal `1 1 0` share, at
+     narrow viewports squeezing it to zero. */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* NOT `overflow: hidden`: this zone only ever holds `.nav-history` (the
+     crumb that once lived here, and needed the clip for its ellipsis, moved
+     under the title). With it, `.nav-history`'s own -12px pull-back (below)
+     poked 12px of the Back button out of this box's left edge and that
+     overflow got clipped off — Todoist, "patch left back arrow is clipped".
+     Nothing here still needs clipping, so the fix is to stop clipping it. */
+  overflow: visible;
+}
+.chat-head-title {
+  /* Shrinks before it overlaps: `flex-shrink: 1` + `min-width: 0` is what makes
+     a long chat name ellipsise instead of running over the crumb. It is the ONLY
+     zone that gives up space without a floor — the title is the one thing here
+     that degrades gracefully. Stacked: the title row, then the quiet
+     folder/host line underneath it (spec/14 § Chat panel header). */
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+}
+.chat-head-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+  /* 100% plus the side padding below, which the negative margin hands back: a
+     plain 100% clipped every title 6px short of fitting, so it always ended in
+     an ellipsis. */
+  max-width: calc(100% + 6px);
+  /* Room for the status dot's edge and descenders, which overflow:hidden was
+     shaving off. The vertical negative margin cancels the padding so the header
+     keeps the one height every page header shares (--page-head-height). Not the
+     horizontal: cancelling that clipped 6px off every short title ("New c…"). */
+  padding: 2px 3px;
+  margin: -2px 0;
+  overflow: hidden;
+}
+.chat-head-title-row > :not(.chat-title) {
+  flex-shrink: 0;
+}
+.chat-title {
+  margin: 0;
+  font-size: 22px;
+  /* Truncate rather than overflow onto the crumb; the full name is on hover. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Rename in place (spec/14 § Chat panel header). The only affordance is the
+   text cursor — no hover box, no tooltip (the general clipped-text tooltip
+   rule is deliberately NOT applied to this title). The input that replaces it
+   on click renders in the exact same font, size and position — same zero
+   padding/margin as the static `<h1>` above, so swapping between the two
+   never shifts anything — with a subtle underline standing in for the box a
+   text field usually gets. */
+.chat-title.is-renameable {
+  cursor: text;
+}
+.chat-title-input {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--accent);
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  padding: 0;
+  margin: 0;
+  outline: none;
+}
+/* Open in new window, beside the title (spec/14 § Chat panel header) — a
+   smaller glyph than the action rail's, since it sits against 22px display
+   type rather than the rail's own 32px buttons. */
+.chat-title-open-window {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
 @media (max-width: 640px) {
   .chat-head .chat-title-open-window,
   .chat-head .chat-title-zen:not(.on) {
@@ -81,29 +191,64 @@
   container-type: inline-size;
   container-name: chat-head-actions;
 }
-.head-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: var(--z-panel);
-  min-width: 140px;
-  /* An absolutely positioned box shrink-to-fits against its containing block —
-     here the 28px hamburger button — so without this the menu collapsed to its
-     140px floor and the longest label ("Open chat in new window") wrapped,
-     stranding its icon halfway down the item. Sized to the widest label, the
-     menu holds every item on one line. */
-  width: max-content;
-  display: flex;
-  flex-direction: column;
-  padding: 4px;
-  /* `--bg` isn't a real token (`--bg-elevated`/`--bg-panel`/`--bg-soft`/`--bg-app`
-     are) — that typo silently resolved to a transparent background, letting the
-     header's own bottom border and the chat behind it paint through the menu
-     (Tom: "delete button has wrong z index"). Same fix on `.snooze-menu` below. */
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
+/* Icon-only header action buttons (Editor / Archive / Open in new window / …). */
+.head-action {
+  width: 32px;
+  height: 32px;
+  /* Never shrunk by the row's flex-shrink (`.chat-head-actions` above) — an
+     icon that got squeezed smaller than its 32px tap target on a narrow
+     viewport would still "work" but would be needlessly harder to hit; the
+     whole rail collapses into the hamburger instead once it wouldn't fit. */
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.head-action:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.head-action.is-on {
+  color: var(--ink);
+  background: var(--bg-soft);
+}
+.head-action.is-pinned {
+  color: var(--accent-strong);
+}
+.head-action.danger:hover {
+  color: var(--danger);
+  background: var(--danger-tint);
+}
+/* Snooze (spec/04 § Snooze): the trigger reads as active while the chat is
+   snoozed, and its menu is anchored under the icon. */
+.head-action.is-snoozed {
+  color: var(--accent-strong);
+}
+/* Archive reads as active while the chat is archived, like pin and snooze. */
+.head-action.is-archived {
+  color: var(--accent-strong);
+}
+.head-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.head-menu-item.danger:hover {
+  color: var(--danger);
+  background: var(--danger-tint);
 }
 .scroll-down-anchor {
   position: sticky;
@@ -245,15 +390,6 @@
     opacity: 1;
   }
 }
-.composer-readonly {
-  border-top: 1px solid var(--line);
-  padding: 14px 20px;
-  background: var(--bg-panel);
-  color: var(--text-muted);
-  font-size: var(--text-min);
-  font-style: italic;
-  text-align: center;
-}
 
 /* Archived banner — shown in the chat panel when the open chat is archived
    (patch/todo.md). Makes the state visible + offers a direct Unarchive. */
@@ -355,7 +491,7 @@
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  box-shadow: var(--shadow);
 }
 .chat-find-input {
   width: 200px;
@@ -377,29 +513,10 @@
   padding: 2px 6px;
 }
 ::highlight(chat-find) {
-  background-color: rgb(255 214 0 / 0.45);
+  background-color: var(--find-hit);
 }
 ::highlight(chat-find-current) {
-  background-color: rgb(255 140 0 / 0.8);
-}
-/* One container under the header for Goal, Agents, Tasks and Artifacts. Every
-   row shares one grid: 16px icon | label word | content | meta | action. */
-.status-list {
-  padding: 6px 0;
-  background: var(--bg-elevated);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-min);
-  line-height: 20px;
-  color: var(--ink);
-  /* An opened Artifacts or Agents list can run to dozens of rows: cap it so the
-     transcript keeps room, and scroll inside it rather than overflowing. */
-  flex: 0 1 auto;
-  max-height: 45%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.status-list:empty {
-  display: none;
+  background-color: var(--find-current);
 }
 .group-tool {
   display: inline-flex;
@@ -439,10 +556,10 @@
   align-items: center;
   gap: 10px;
   padding: 4px 16px;
-  background: #1f1c17;
-  color: #f4f0e4;
+  background: var(--call-bg);
+  color: var(--call-ink);
   font-size: var(--text-min);
-  border-bottom: 1px solid #3a342a;
+  border-bottom: 1px solid var(--call-line);
 }
 .remote-call .rc-text {
   flex: 1 1 auto;
@@ -454,8 +571,8 @@
 .remote-call .rc-end {
   flex: 0 0 auto;
   background: transparent;
-  color: #f4f0e4;
-  border: 1px solid #5a5242;
+  color: var(--call-ink);
+  border: 1px solid var(--call-line-strong);
   border-radius: var(--radius-sm);
   padding: 2px 10px;
   font: inherit;
@@ -464,8 +581,8 @@
 }
 .remote-call .rc-switch {
   flex: 0 0 auto;
-  background: #a9d391;
-  color: #1f1c17;
+  background: var(--call-accent);
+  color: var(--call-bg);
   border: 0;
   border-radius: var(--radius-sm);
   padding: 2px 10px;

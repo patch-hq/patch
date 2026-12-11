@@ -144,8 +144,8 @@
 .set-pre.folded {
   max-height: 6.2em;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
-  mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, black 55%, transparent);
+  mask-image: linear-gradient(to bottom, black 55%, transparent);
 }
 .set-pre.default {
   color: var(--ink-faint);
@@ -172,9 +172,6 @@
 }
 .set-spacer {
   flex: 1;
-}
-.set-add .set-form {
-  margin-top: 8px;
 }
 .set-field {
   display: flex;
@@ -243,12 +240,6 @@
 .set-pills button:disabled {
   cursor: default;
   opacity: 0.55;
-}
-.set-models {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
 }
 .set-row-ctrl .set-pills + .set-pills {
   margin-left: 10px;

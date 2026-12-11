@@ -50,7 +50,7 @@
   margin: -7px 0 0 -7px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid #fff;
+  border: 2px solid var(--white);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 .signin-map-credit {
@@ -58,8 +58,8 @@
   right: 4px;
   bottom: 2px;
   font-size: var(--text-min);
-  color: #333;
-  background: rgba(255, 255, 255, 0.7);
+  color: var(--ink-on-white);
+  background: color-mix(in srgb, var(--white) 70%, transparent);
   padding: 0 3px;
 }
 .signin-place {

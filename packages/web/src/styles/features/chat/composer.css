@@ -1,35 +1,9 @@
-/* The message editor is the composer in edit mode (spec/14 § Editing a sent
-   message): it sits inside the turn, so it drops the composer's page padding and
-   reading-column centring and fills the turn's width. */
-.msg-editor,
-.composer.composer-editing {
-  width: 100%;
-  padding: 0;
-  align-items: stretch;
-}
 .composer-editing .msg-edit-cancel,
 .composer-editing .msg-edit-save {
   padding: 5px 12px;
   font-size: var(--text-min);
   border-radius: var(--radius-sm);
   cursor: pointer;
-}
-.msg-edit-cancel {
-  color: var(--ink-2);
-  background: transparent;
-  border: 1px solid var(--line);
-}
-.msg-edit-save {
-  color: var(--on-accent);
-  background: var(--accent);
-  border: 1px solid var(--accent);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.msg-edit-save:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 /* One class for every chord drawn INSIDE a button (spec/14 § Discoverability —
    "Buttons display their shortcut in a small monospace tag aligned right of the
@@ -126,7 +100,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  box-shadow: var(--shadow);
 }
 .composer-skill-option {
   display: flex;
@@ -181,6 +155,48 @@
   margin: 0;
   padding: 6px 8px;
   color: var(--ink-3);
+  font-size: var(--text-min);
+}
+/* A skill chip's preview card: full description, the rest of the frontmatter,
+   an Edit link. */
+.composer-skill-preview {
+  min-width: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  font-size: var(--text-min);
+}
+.composer-skill-preview-name {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.composer-skill-preview-desc {
+  margin: 0 0 8px;
+  color: var(--ink-2);
+}
+.composer-skill-preview-fields {
+  margin: 0 0 8px;
+}
+.composer-skill-preview-field {
+  display: flex;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.composer-skill-preview-field dt {
+  font-weight: 600;
+}
+.composer-skill-preview-field dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.composer-skill-preview-edit {
   font-size: var(--text-min);
 }
 /* Attachment thumbnails/chips shown above the input before send. */
@@ -468,10 +484,33 @@
 .composer-input:disabled {
   opacity: 0.6;
 }
+.composer-readonly {
+  border-top: 1px solid var(--line);
+  padding: 14px 20px;
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: var(--text-min);
+  font-style: italic;
+  text-align: center;
+}
 .composer-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+/* Always one line (spec/14 § Composer): tools (call, meeting), the standing
+   settings (approval mode, model, account, effort) and the end group (context
+   ring, stop/send) pinned right. Each setting is an icon and a short word;
+   when the words don't fit, `is-compact` (measured in
+   lib/composerActionsLayout.ts) keeps only the icons. The model has no icon
+   and keeps its short name. */
+.composer-tools,
+.composer-settings,
+.composer-actions-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
 }
 .composer-settings {
   gap: 2px;
@@ -484,6 +523,16 @@
 }
 .composer-actions-end {
   margin-left: auto;
+}
+/* Call and meeting read as quiet icons, not boxed buttons. */
+.composer-tools .call-btn:not(.live):not(.mm-live) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-3);
+}
+.composer-tools .call-btn:not(.live):not(.mm-live):hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink-2);
 }
 .composer-actions.is-compact .setting-word {
   max-width: 0;

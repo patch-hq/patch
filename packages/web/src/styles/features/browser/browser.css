@@ -8,7 +8,7 @@
   width: 20px;
   height: 20px;
   border-radius: 5px;
-  color: #fff;
+  color: var(--white);
   font-size: var(--text-min);
   font-weight: 700;
   line-height: 20px;
@@ -331,7 +331,7 @@
 .bv-picture {
   position: relative;
   flex: none;
-  background: #fff;
+  background: var(--white);
 }
 .bv-frame {
   display: block;
@@ -361,7 +361,7 @@
   width: 22px;
   height: 22px;
   fill: var(--accent);
-  stroke: #fff;
+  stroke: var(--white);
   stroke-width: 1.6;
   stroke-linejoin: round;
 }
@@ -370,7 +370,7 @@
   padding: 4px 8px;
   border-radius: var(--radius);
   background: var(--accent);
-  color: #fff;
+  color: var(--white);
   font-size: var(--text-min);
   font-weight: 600;
   line-height: 1;
@@ -414,7 +414,7 @@
   display: flex;
   justify-content: center;
   padding: 12px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.18));
+  background: linear-gradient(transparent, color-mix(in srgb, var(--black) 18%, transparent));
 }
 .bv-signin {
   width: min(420px, 100%);

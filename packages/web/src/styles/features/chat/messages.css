@@ -1,3 +1,50 @@
+/* Two-sided conversation (spec/14 ## Main chat panel). No USER/ASSISTANT caps
+   labels: the user's turns read as a subtle tinted bubble offset to the right;
+   the assistant's replies flow as clean text flush-left at the full reading
+   measure — mirroring the mobile app (green user bubble / paper assistant),
+   adapted so the wider desktop column doesn't box assistant prose in a bubble. */
+.msg {
+  --msg-tail: 16px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  /* Skip layout and paint for turns that are off screen. Browser-native
+     windowing, chosen over a JS virtual list deliberately: the DOM stays
+     whole, so scroll anchoring, jump-to-message, deep links and find-in-page
+     all keep working exactly as they did — the three things most likely to
+     break under virtualisation and hardest to notice when they do.
+     `contain-intrinsic-size` is the height to assume for a turn not yet
+     laid out; `auto` means the real height is remembered once measured, so
+     the scrollbar settles rather than jumping as you move through. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+  /* Paint containment, which `content-visibility: auto` implies, clips to the
+     message box — and a wide table borrows the gutters either side of it
+     (spec/14 § Wide tables), so it lost its edges (Todoist: "patch tables are
+     cut off"). So the box itself spans the gutters too: margin out by the
+     slack, padding back in by the same, leaving the content where it was. */
+  margin-inline: calc(-1 * var(--measure-slack, 0px));
+  padding-inline: var(--measure-slack, 0px);
+  /* Turn separation must clearly beat the block separation INSIDE a turn
+     (spec/14 § Breathing room). Assistant replies carry no bubble and no label,
+     so when the two gaps are comparable, consecutive turns read as one wall of
+     text. Keep this well above `.msg .content p`'s margin. */
+  margin-bottom: calc(28px - var(--msg-tail));
+  /* The meta strip (`.msg-meta`) hangs in this tail, out of flow, so a turn's
+     visible gap is the same whether or not the strip exists. In flow it was
+     invisible at rest yet added ~20px under every real message, which made the
+     gap to a tool row 38px against 16px the other way. */
+  padding-bottom: var(--msg-tail);
+  /* Hover covers the message itself, not the turn box around it. The box spans
+     the whole row plus the gutters (above), so a short user bubble would
+     otherwise light up when the pointer is anywhere across from it, and the
+     gutter would hold the hover. The box takes no pointer events; its children
+     do, and `:hover` still reaches the box through them. */
+  pointer-events: none;
+}
+.msg > * {
+  pointer-events: auto;
+}
 /* spec/14 § Messages — the side-thread, copy and retry buttons live INSIDE the
    per-message meta strip (`.msg-meta`), in line with the time, so they reveal
    with it (hover/focus, always visible under `hover: none`) and need no gutter
@@ -55,6 +102,89 @@
   padding: 3px 10px;
   border: 0;
 }
+.msg-user {
+  align-items: flex-end;
+}
+/* Jump-to from a search result (ChatRoute `?seq=`): the message the result
+   named is ringed in the accent for a moment, then fades. */
+.msg.msg-jump-target {
+  border-radius: var(--radius);
+  animation: msg-jump-fade 2s ease-out forwards;
+}
+.msg-assistant,
+.msg-system {
+  align-items: flex-start;
+}
+.msg .content {
+  /* Long replies are the normal case in this transcript, so prose gets real
+     leading rather than the tight 1.55 it was tuned to (spec/14 § Breathing
+     room). */
+  line-height: 1.65;
+  /* A long unbroken token (URL, hash, etc.) must wrap inside the bubble
+     rather than overflow its edge — todo item: "long text in a message
+     flows over the edge of the message box". */
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+/* Chat-style markdown spacing. Without these, the message body falls back to the
+   browser's LARGE default margins on <p>/<h*>/<ul>/<hr>, so a long profile reads
+   as if it's full of blank lines. Collapse the outer margins and pull the gaps
+   between blocks in — but only to ~0.6em, NOT to the old 0.35em, which squeezed
+   markdown structure flat (spec/14 § Breathing room). Render `---` as a thin,
+   quiet divider. */
+.msg .content > :first-child {
+  margin-top: 0;
+}
+.msg .content > :last-child {
+  margin-bottom: 0;
+}
+.msg .content p {
+  margin: 0.6em 0;
+}
+.msg .content h1,
+.msg .content h2,
+.msg .content h3,
+.msg .content h4,
+.msg .content h5,
+.msg .content h6 {
+  /* Headings separate MORE than the 0.6em between paragraphs, but must stay
+     clearly under the browser's ~1.2em default — the whole reason these margins
+     are overridden (spec/14 § Breathing room → Block spacing). 1.1em was
+     effectively the default back again, which collapsed the distinction. */
+  margin: 0.75em 0 0.4em;
+  line-height: 1.3;
+}
+.msg .content ul,
+.msg .content ol {
+  margin: 0.6em 0;
+  padding-left: 1.4em;
+}
+/* Room for a two-digit number ("17.") outside the text edge: at 1.4em it was
+   clipped by the message's own edge. */
+.msg .content ol {
+  padding-left: 2.1em;
+}
+.msg .content li {
+  margin: 0.25em 0;
+}
+.msg .content li > p {
+  margin: 0.2em 0;
+}
+.msg .content hr {
+  /* Quiet the `---` the model sprinkles between sections: mostly breathing
+     room, with a barely-there hairline instead of a hard rule. */
+  margin: 1.15em 0;
+  border: none;
+  border-top: 1px solid var(--line-soft);
+  opacity: 0.5;
+}
+/* Said in a call: an outline call icon in the gutter, outside the message. It
+   hangs off the left edge of the bubble (user) or of the text (agent). */
+.msg.voice,
+.msg.ho-msg {
+  /* The gutter mark hangs outside the box; paint containment would clip it. */
+  content-visibility: visible;
+}
 .msg-content-row {
   display: contents;
 }
@@ -63,6 +193,94 @@
   display: flex;
   flex-direction: column;
   max-width: 100%;
+}
+.msg-user .msg-voice-row {
+  align-items: flex-end;
+  width: max-content;
+  max-width: 100%;
+}
+.msg-user .msg-voice-row .content {
+  max-width: 100%;
+}
+.msg .msg-voice-mark {
+  position: absolute;
+  right: 100%;
+  margin-right: 8px;
+  top: calc((1.65em - 14px) / 2 + 12px);
+  display: inline-flex;
+  color: var(--ink-3);
+  opacity: 0.7;
+  line-height: 0;
+}
+.msg-assistant .msg-voice-mark {
+  top: calc((1.65em - 14px) / 2);
+}
+/* The user's own voice sits on the right-hand side of their bubble. */
+.msg-user .msg-voice-mark {
+  right: auto;
+  margin-right: 0;
+  left: 100%;
+  margin-left: 8px;
+}
+.msg-user .content {
+  /* The full column: a cap below it wrapped lines that fitted with room to
+     spare. */
+  max-width: 100%;
+  background: var(--accent-tint);
+  border: 1px solid var(--accent-soft);
+  color: var(--ink);
+  /* Text must not press against the bubble edge (spec/14 § Breathing room). */
+  padding: 12px 16px;
+  /* Asymmetric radius (flat bottom-right corner) nods to the sender, iMessage-
+     style, without shouting. */
+  border-radius: 16px 16px 4px 16px;
+}
+.msg-assistant .content,
+.msg-system .content {
+  align-self: stretch;
+  color: var(--ink);
+}
+/* A user types their message as plain text, so a single newline is a line
+   break — markdown would otherwise fold it into a space. Scoped to text blocks:
+   pre-wrap on the container would also render the newlines between blocks. */
+.msg-user .content p,
+.msg-user .content li {
+  white-space: pre-wrap;
+}
+/* Code blocks inside a user bubble sit on a translucent white so they read
+   against the green tint rather than clashing with the elevated-white default. */
+.msg-user .content .md-pre,
+.msg-user .content .md-inline-code {
+  background: var(--bg-code-on-accent);
+  border-color: var(--accent-soft);
+}
+
+/* spec/04 ## Message queueing — a user turn parked behind the running turn.
+   Dimmed + a dashed bubble outline to read as "pending, not yet sent to the
+   agent", with a Queued chip and a remove (×) affordance. */
+.msg.queued {
+  opacity: 0.62;
+}
+.msg-user.queued .content {
+  border-style: dashed;
+}
+/* spec/04 ## Message queueing § Edit — a queued message's text is clicked to
+   edit it in place. */
+.msg-user.queued .content.queued-editable {
+  cursor: text;
+}
+/* A queued message: the bubble with its controls on the same line, to its left.
+   The controls are always there but quiet; no status text (spec/14 § Running-turn
+   controls). */
+.msg-user.queued:not(.queued-editing) {
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+.msg-user.queued:not(.queued-editing) .msg-content-row {
+  min-width: 0;
+  max-width: calc(100% - 150px);
 }
 .queued-tools {
   display: inline-flex;
@@ -104,6 +322,15 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+/* Hovering or focusing ↑: the messages Send now would send are outlined, the ones
+   that would stay queued fade. */
+.msg-user.queued.scope-send .content {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.msg-user.queued.scope-stay {
+  opacity: 0.45;
+}
 
 /* spec/04 § Branching + spec/14 § Main chat panel — edit a user turn (forks a
    new track from it) and switch between the tracks at a fork point.
@@ -125,6 +352,10 @@
   opacity: 0;
   transition: opacity 0.12s ease;
 }
+.msg:hover .msg-edit,
+.msg-edit:focus-visible {
+  opacity: 1;
+}
 @media (hover: none) {
   .msg-edit {
     opacity: 1;
@@ -133,6 +364,70 @@
 .msg-edit:hover {
   background: var(--bg-soft);
   color: var(--ink);
+}
+/* The pencil belongs to the turn it edits and sits in a gutter to its LEFT
+   (spec/14 § Main chat panel), not on a line of its own beneath the bubble —
+   where, on touch (`hover: none` keeps it permanently visible), it read as an
+   icon floating in empty space. A zero-width first track lets the pencil hang
+   into the gutter without taking width from the bubble. Other parts of the
+   turn — attachments, track switcher, queue and delivery status — stay stacked
+   in the second track, in source order. */
+.msg-user.has-edit {
+  /* Paint containment must include the pencil even when the reading column
+     fills a narrow pane. Borrow the stream's left padding without shrinking
+     the bubble, as the wide-table gutter above does. */
+  --user-left-gutter: max(26px, var(--measure-slack, 0px));
+  margin-left: calc(-1 * var(--user-left-gutter));
+  padding-left: var(--user-left-gutter);
+  display: grid;
+  grid-template-columns: 0 minmax(0, max-content);
+  justify-content: end;
+  justify-items: end;
+  align-items: end;
+  column-gap: 0;
+}
+.msg-user.has-edit > .msg-copy {
+  left: calc(var(--user-left-gutter) - 26px);
+}
+.msg-user.has-edit > * {
+  grid-column: 2;
+}
+.msg-user.has-edit > .content {
+  max-width: 100%;
+}
+.msg-user.has-edit > .msg-collapse-toggle {
+  justify-self: center;
+}
+.msg-user.has-edit > .msg-edit {
+  grid-column: 1;
+  grid-row: 1;
+  transform: translateX(-4px);
+}
+/* The message editor is the composer in edit mode (spec/14 § Editing a sent
+   message): it sits inside the turn, so it drops the composer's page padding and
+   reading-column centring and fills the turn's width. */
+.msg-editor,
+.composer.composer-editing {
+  width: 100%;
+  padding: 0;
+  align-items: stretch;
+}
+.msg-edit-cancel {
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.msg-edit-save {
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.msg-edit-save:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Track switcher — arrows and a count, no explanatory copy (spec/14 § Copy). */
@@ -170,6 +465,18 @@
   font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
 }
+
+/* spec/14 § Messages — Long user messages collapse (accordion). Clamped to 6
+   lines with a bottom fade so the cut reads as "more below", not a hard
+   truncation; `min-width: 0` carries over from `.msg .content` so the flex
+   shrink/wrap fix (spec/14 gotcha above) still holds while clamped. */
+.msg .content.clamped {
+  position: relative;
+  max-height: calc(6 * 1.65em);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 1.65em), transparent 100%);
+  mask-image: linear-gradient(to bottom, black calc(100% - 1.65em), transparent 100%);
+}
 /* Always visible (not hover-revealed like `.msg-edit`) — same reasoning as
    the queued turn's promote affordance (spec/14 § Running-turn controls): it
    is the collapsed message's only way to read the rest, so it must not
@@ -194,6 +501,16 @@
 }
 .msg-collapse-toggle svg {
   transition: transform 0.12s ease;
+}
+.msg.collapsed .msg-collapse-toggle svg {
+  transform: rotate(-90deg);
+}
+
+/* spec/12 § Guaranteed input delivery — an OUTGOING turn we haven't yet
+   observed take effect. `sending` is in-flight; `delivery-failed` needs a
+   retry. Kept visually distinct from the type-ahead `queued` state above. */
+.msg.sending {
+  opacity: 0.72;
 }
 .delivery-status {
   margin-top: 4px;
@@ -267,10 +584,57 @@
      when a message is selected and copied. Metadata is not message text. */
   user-select: none;
 }
+.msg-user .msg-meta {
+  inset-inline-start: auto;
+  inset-inline-end: var(--measure-slack, 0px);
+}
+.msg:hover .msg-meta,
+.msg:focus-within .msg-meta,
+.msg-meta:has(.msg-copy:not([data-state='idle'])) {
+  opacity: 1;
+}
+/* Wide panel: the strip moves out of the 16px tail into the right-hand gutter,
+   stacked and top-aligned with the turn, so the message keeps its padding and
+   time / host / model get room to read. It starts just past the measure edge. Narrower
+   panels have no gutter to lend and keep the strip in the tail. A turn holding a
+   table keeps it in the tail too: a wide table borrows those same gutters, and
+   the strip hung on top of its last column on hover (Todoist: "patch big table
+   overlaps hover state"). */
+@container (min-width: 1100px) {
+  .msg:not(:has(.md-table-wrap)) .msg-meta {
+    top: 2px;
+    bottom: auto;
+    inset-inline-start: auto;
+    inset-inline-end: auto;
+    left: calc(100% - var(--measure-slack, 0px) + 34px);
+    width: calc(var(--measure-slack, 0px) - 42px);
+    height: auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+}
 @media (hover: none) {
   .msg-meta {
     opacity: 1;
   }
+}
+
+/* Live voice-note placeholder (the user, patch/todo.md — "Voice message should
+   appear live."): the user's message bubble is up the instant they finish
+   speaking, showing an animated mic + "Transcribing…" until the recognised text
+   replaces it in place. Sits in the same accent bubble as a normal user turn. */
+.msg-user .content.transcribing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-style: italic;
+  color: var(--ink-2);
+}
+.msg-user .content.transcribing svg {
+  animation: transcribing-pulse 1.1s ease-in-out infinite;
 }
 .transcribing-label {
   letter-spacing: 0.01em;
@@ -294,6 +658,18 @@
   50% {
     opacity: 0;
   }
+}
+/* Prose ↔ tool rhythm within a turn (spec/14 § Breathing room). A message
+   ends with the 28px turn gap, so a tool row sat 38px under the prose it
+   follows but only 10px above the prose after it — reading as belonging to
+   the next paragraph. The gap either side of a tool row that meets prose, or
+   the working dots, is the same 16px; tool rows among themselves keep 10px. */
+.msg-assistant:has(+ :is(.tool-group, .tool-call, .tool-result, .view-file)) {
+  margin-bottom: 0;
+}
+/* The message's own tail (16px) is the gap. */
+.msg-assistant + :is(.tool-group, .tool-call, .tool-result, .view-file) {
+  margin-top: 0;
 }
 /* spec/14 § Artifacts — a published page reads as its own object in the
    transcript: title, then the source file, and nothing else. */
@@ -493,7 +869,7 @@
   margin: 0 0 8px;
   padding: 14px 18px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   font-family: var(--font-body);
   font-size: var(--text-sm);
@@ -575,6 +951,10 @@
   background: var(--bg-soft);
 }
 .delivery-status.pending[data-waiting='true'] {
+  opacity: 0.62;
+}
+.msg-user[data-waiting='true'] .content {
+  border-style: dashed;
   opacity: 0.62;
 }
 /* A voice reply's words not yet said (spec/14 § Messages): grey, after the

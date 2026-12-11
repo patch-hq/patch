@@ -1,3 +1,6 @@
+.chat-stream-content:has(> .new-chat-intro) {
+  justify-content: flex-start;
+}
 /* The chat header's `waiting on you` pill is the SAME state as the sidebar's
    `permission` badge, so it carries the same hue — left on `--waiting` it would
    give one state two different colours on two surfaces of the same screen. */
@@ -13,6 +16,70 @@
   border-radius: var(--radius-pill);
   font-size: var(--text-min);
   font-weight: 500;
+}
+
+/* The transcript scrolls; its content is capped to a comfortable reading
+   measure and centred in the panel (spec/14 ## Main chat panel — no edge-to-edge
+   lines on a wide window). `.chat-stream` is a flex column so a lone empty-state
+   (which sets `margin:auto`) centres vertically as well as horizontally. */
+.chat-stream {
+  flex: 1;
+  overflow-y: auto;
+  /* Edge gutters (spec/14 § Main chat panel — Breathing room): the first message
+     never touches the header rule and the last never presses on the composer,
+     which is what made the page read as cramped. Deeper at the foot than the
+     head because the composer sits right below it. */
+  padding: 32px 32px 40px;
+  /* The scroll box ends where the composer's own 14px top padding begins, so a
+     message scrolling past was cut off hard with a dead band between the cut
+     and the input. Run the box down under that transparent padding (the
+     composer paints above it) so text scrolls right up to the input, and
+     add the same 14px back to the padding so the resting gap is unchanged. */
+  margin-bottom: -14px;
+  padding-bottom: 54px;
+  display: flex;
+  flex-direction: column;
+  /* The reading measure, and the panel space left over either side of it
+     (spec/14 § Readable measure, § Wide tables). A query container so a table
+     deep in the transcript can measure the PANEL it is in — every intermediate
+     box is capped to the measure, so nothing below this point can otherwise
+     tell how much room the window is actually offering. `max()` clamps the
+     slack at zero: on a panel narrower than the measure there is none to lend,
+     and a negative value would push the table out through the panel edge. */
+  container-type: inline-size;
+  --measure: 780px;
+  --measure-slack: max(0px, calc((100cqw - var(--measure)) / 2));
+}
+@container (min-width: 600px) {
+  .chat-stream-content {
+    padding-right: max(0px, calc(32px - var(--measure-slack)));
+  }
+}
+.chat-stream-content {
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  /* Keep the scroll rail's lane clear on desktop-width panels too narrow to
+     leave a gutter beside the column (see .scroll-rail). Always applied, so
+     the text never shifts when the rail appears. */
+  box-sizing: border-box;
+  /* Grow to fill the stream so a lone empty-state child centres; content taller
+     than the panel overflows and `.chat-stream` scrolls as normal. */
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  /* A chat reads as a transcript that ends at the composer (spec/14 § Main
+     chat panel — "opening a chat lands on the latest message, scrolled to
+     the bottom"), so a short chat's slack space belongs ABOVE the oldest
+     message, not below the newest — todo: "gap is too big between last
+     message and ...". Without this, `flex: 1 0 auto` stretches this element
+     to fill the panel and the default `flex-start` packs messages against
+     the TOP, leaving a huge gap between the last message and the composer
+     that grows the emptier the chat is. `.empty-chat`'s own `margin: auto`
+     still centres it regardless of this, since auto margins win over
+     `justify-content` for that item. Content taller than the panel overflows
+     upward as normal — this only affects the under-full case. */
+  justify-content: flex-end;
 }
 
 .turn-error-code {
@@ -139,6 +206,40 @@
 .permission.resolved {
   background: var(--bg-panel);
   opacity: 0.7;
+}
+
+/* Flex children don't collapse margins the way block siblings do, so every
+   entry's own trailing margin (`.msg`'s 28px turn separation, `.tool-call`'s
+   10px row gap, `.sysline-group`'s 16px, etc.) used to ADD to
+   `.chat-stream`'s 40px bottom padding instead of being absorbed by it — the
+   last entry sat up to 68px+ above the composer, and the gap changed size
+   depending on which entry kind happened to end the chat (todo: "gap is too
+   big between last message and ..."). The 40px edge gutter (spec/14 §
+   Breathing room) is meant to be the WHOLE gap, so the last entry never
+   contributes its own trailing margin regardless of kind. Placed last in the
+   cascade (after every entry type's own margin rule, which this must beat on
+   equal specificity) rather than given `!important`. */
+.chat-stream-content > *:last-child {
+  margin-bottom: 0;
+}
+/* A short pane (the Manager with its Threads panel, a banner above, a small
+   window) has less room than the drawing wants. The transcript is pinned to
+   its foot, so an empty state taller than the pane had its top scrolled out of
+   sight, under the banner. Instead it shrinks to fit: the stream's content may
+   be no taller than the stream, the drawing
+   scales down. */
+.chat-stream-content:has(> .empty-chat:only-child) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.chat-stream-content > .empty-chat:only-child {
+  min-height: 0;
+  padding-block: 0;
+}
+.chat-stream-content > .empty-chat:only-child .empty-chat-art {
+  flex: 0 1 132px;
+  min-height: 48px;
+  width: auto;
 }
 .content.has-unspoken > :not(.msg-unspoken) {
   display: inline;

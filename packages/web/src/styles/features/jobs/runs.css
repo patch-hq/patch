@@ -173,5 +173,5 @@
   color: var(--ink-3);
 }
 .run-row-linked {
-  background: rgba(127, 127, 127, 0.15);
+  background: var(--bg-soft);
 }

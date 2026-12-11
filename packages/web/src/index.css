@@ -19,62 +19,74 @@
 
 @import './styles/tokens/color.css';
 @import './styles/tokens/scale.css';
+
 @import './styles/base/reset.css';
 @import './styles/base/typography.css';
-@import './styles/primitives/banner.css';
-@import './styles/primitives/badge.css';
-@import './styles/primitives/modal.css';
-@import './styles/primitives/menu.css';
-@import './styles/primitives/markdown.css';
-@import './styles/primitives/tooltip.css';
-@import './styles/primitives/toast.css';
+
 @import './styles/primitives/button.css';
 @import './styles/primitives/chip.css';
+@import './styles/primitives/menu.css';
+@import './styles/primitives/modal.css';
+@import './styles/primitives/tooltip.css';
+@import './styles/primitives/toast.css';
+@import './styles/primitives/banner.css';
+@import './styles/primitives/badge.css';
 @import './styles/primitives/page.css';
 @import './styles/primitives/form.css';
 @import './styles/primitives/controls.css';
 @import './styles/primitives/date-time.css';
+@import './styles/primitives/markdown.css';
+
 @import './styles/shell/window-chrome.css';
-@import './styles/shell/sidebar/sidebar.css';
 @import './styles/shell/layout.css';
+@import './styles/shell/sidebar/sidebar.css';
 @import './styles/shell/sidebar/mini.css';
 @import './styles/shell/sidebar/rows.css';
 @import './styles/shell/sidebar/nav.css';
 @import './styles/shell/sidebar/batch.css';
 @import './styles/shell/sidebar/search.css';
 @import './styles/shell/menubar.css';
-@import './styles/features/settings/settings.css';
-@import './styles/features/side-panels.css';
+
 @import './styles/features/chat/header.css';
+@import './styles/features/chat/timeline.css';
+@import './styles/features/chat/empty.css';
+@import './styles/features/chat/messages.css';
+@import './styles/features/chat/tools.css';
+@import './styles/features/chat/cards.css';
+@import './styles/features/chat/bars.css';
+@import './styles/features/chat/composer.css';
+
 @import './styles/features/new-chat/new-chat.css';
 @import './styles/features/new-chat/model-picker.css';
+@import './styles/features/new-chat/folders.css';
+
 @import './styles/features/usage.css';
-@import './styles/features/chat/timeline.css';
 @import './styles/features/snooze.css';
-@import './styles/features/pads.css';
-@import './styles/features/chat/tools.css';
-@import './styles/features/chat/messages.css';
+@import './styles/features/side-panels.css';
 @import './styles/features/attention.css';
 @import './styles/features/voice.css';
-@import './styles/features/chat/composer.css';
-@import './styles/features/chat/cards.css';
-@import './styles/features/files/annotator.css';
-@import './styles/features/files/editor.css';
-@import './styles/features/files/browse.css';
-@import './styles/features/files/documents.css';
-@import './styles/features/chat/bars.css';
 @import './styles/features/meeting/setup.css';
-@import './styles/features/jobs/editor.css';
-@import './styles/features/onboarding/pairing.css';
+@import './styles/features/meeting/meeting.css';
+
+@import './styles/features/files/browse.css';
+@import './styles/features/files/editor.css';
+@import './styles/features/files/documents.css';
+@import './styles/features/files/annotator.css';
+@import './styles/features/files/terminal.css';
+
+@import './styles/features/pads.css';
 @import './styles/features/jobs/list.css';
-@import './styles/features/onboarding/setup.css';
+@import './styles/features/jobs/editor.css';
+@import './styles/features/jobs/runs.css';
+
+@import './styles/features/settings/settings.css';
+@import './styles/features/settings/providers.css';
 @import './styles/features/settings/hosts.css';
 @import './styles/features/settings/memories.css';
-@import './styles/features/settings/providers.css';
-@import './styles/features/new-chat/folders.css';
-@import './styles/features/jobs/runs.css';
-@import './styles/features/files/terminal.css';
-@import './styles/features/meeting/meeting.css';
+
+@import './styles/features/onboarding/pairing.css';
+@import './styles/features/onboarding/setup.css';
+@import './styles/features/onboarding/welcome.css';
+
 @import './styles/features/browser/browser.css';
 @import './styles/features/browser/sign-in.css';
-@import './styles/features/onboarding/welcome.css';

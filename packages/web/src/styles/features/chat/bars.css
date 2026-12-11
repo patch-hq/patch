@@ -148,21 +148,6 @@
   margin: 0;
   padding: 0 16px 12px 16px;
 }
-.task-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 0;
-}
-.task-row-completed .task-text {
-  color: var(--ink-3);
-}
-.task-row-completed .task-status-btn {
-  color: var(--ink-3);
-}
-.task-row-pending .task-text {
-  color: var(--ink-2);
-}
 .task-pending-icon {
   stroke-dasharray: 2.5 3;
 }
@@ -197,18 +182,12 @@
   color: var(--ink-2);
   background: var(--bg-elevated);
 }
-.task-row-in_progress .task-status-btn {
-  color: var(--accent);
-}
 .task-text {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.task-row-draft .task-text {
-  color: var(--ink-3);
 }
 .task-done-btn {
   flex: none;
@@ -433,6 +412,25 @@
   white-space: nowrap;
   text-decoration: none;
 }
+/* One container under the header for Goal, Agents, Tasks and Artifacts. Every
+   row shares one grid: 16px icon | label word | content | meta | action. */
+.status-list {
+  padding: 6px 0;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-min);
+  line-height: 20px;
+  color: var(--ink);
+  /* An opened Artifacts or Agents list can run to dozens of rows: cap it so the
+     transcript keeps room, and scroll inside it rather than overflowing. */
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.status-list:empty {
+  display: none;
+}
 .status-row {
   display: grid;
   /* The action column grows for a worded action ("Reset" beside the close
@@ -623,7 +621,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--accent-soft);
   border-radius: var(--radius);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow);
 }
 .needs-you-bar .ask-human-icon {
   display: none;
@@ -669,27 +667,3 @@
     justify-content: flex-end;
   }
 }
-
-/* Tasks view (spec/14 § Tasks view). */
-
-/* A task: drawn on the chat row's own grid (badge · name · slot), so it sits on
-   the sidebar's one column. Its name is the semibold line; its chats follow,
-   their labels stepped in under the task name. */
-.task-row {
-  display: grid;
-  grid-template-columns: 18px 1fr auto;
-  grid-template-rows: minmax(24px, auto);
-  align-items: center;
-  column-gap: 8px;
-  padding: 6px 14px;
-  margin: 2px var(--sb-inset-right) 0 var(--sb-inset);
-  border-radius: var(--radius);
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink);
-}
-.task-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-row .row-tools { display: none; gap: 2px; }
-.task-row:hover, .task-row.is-hover { background: var(--bg-soft); }
-.task-row:hover .row-tools, .task-row.is-hover .row-tools { display: inline-flex; }
-.task-row:hover .task-count, .task-row.is-hover .task-count { display: none; }

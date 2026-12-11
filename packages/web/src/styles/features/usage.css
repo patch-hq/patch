@@ -64,8 +64,8 @@
   opacity: 0.45;
 }
 .new-chat-usage-card.used {
-  border-color: #2e9d55;
-  box-shadow: 0 0 0 1px #2e9d55;
+  border-color: var(--goal-met);
+  box-shadow: 0 0 0 1px var(--goal-met);
 }
 .new-chat-usage-name {
   display: flex;
@@ -134,80 +134,6 @@
 .new-chat-usage-missing {
   grid-column: 2 / -1;
 }
-.chat-head-title {
-  /* Shrinks before it overlaps: `flex-shrink: 1` + `min-width: 0` is what makes
-     a long chat name ellipsise instead of running over the crumb. It is the ONLY
-     zone that gives up space without a floor — the title is the one thing here
-     that degrades gracefully. Stacked: the title row, then the quiet
-     folder/host line underneath it (spec/14 § Chat panel header). */
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  overflow: hidden;
-  text-align: center;
-}
-.chat-head-title-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 12px;
-  min-width: 0;
-  /* 100% plus the side padding below, which the negative margin hands back: a
-     plain 100% clipped every title 6px short of fitting, so it always ended in
-     an ellipsis. */
-  max-width: calc(100% + 6px);
-  /* Room for the status dot's edge and descenders, which overflow:hidden was
-     shaving off. The vertical negative margin cancels the padding so the header
-     keeps the one height every page header shares (--page-head-height). Not the
-     horizontal: cancelling that clipped 6px off every short title ("New c…"). */
-  padding: 2px 3px;
-  margin: -2px 0;
-  overflow: hidden;
-}
-.chat-head-title-row > :not(.chat-title) {
-  flex-shrink: 0;
-}
-.chat-title {
-  margin: 0;
-  font-size: 22px;
-  /* Truncate rather than overflow onto the crumb; the full name is on hover. */
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Rename in place (spec/14 § Chat panel header). The only affordance is the
-   text cursor — no hover box, no tooltip (the general clipped-text tooltip
-   rule is deliberately NOT applied to this title). The input that replaces it
-   on click renders in the exact same font, size and position — same zero
-   padding/margin as the static `<h1>` above, so swapping between the two
-   never shifts anything — with a subtle underline standing in for the box a
-   text field usually gets. */
-.chat-title.is-renameable {
-  cursor: text;
-}
-.chat-title-input {
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--accent);
-  color: inherit;
-  font: inherit;
-  text-align: center;
-  padding: 0;
-  margin: 0;
-  outline: none;
-}
-/* Open in new window, beside the title (spec/14 § Chat panel header) — a
-   smaller glyph than the action rail's, since it sits against 22px display
-   type rather than the rail's own 32px buttons. */
-.chat-title-open-window {
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-}
 
 /* Out of usage everywhere on this host. A WARNING colour, not an error one:
    nothing is broken, and it comes back on its own at the time the banner
@@ -262,7 +188,7 @@
   color: var(--ink-3);
 }
 .chat-usage-crumb.warn {
-  color: #c98a00;
+  color: var(--amber);
 }
 .chat-usage-crumb.blocked {
   color: var(--danger);

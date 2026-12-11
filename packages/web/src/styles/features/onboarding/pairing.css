@@ -88,7 +88,7 @@
 }
 .set-qr canvas {
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--white);
 }
 .pairing-code-input {
   width: 100%;

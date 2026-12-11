@@ -1,3 +1,17 @@
+.welcome {
+  min-height: 100%;
+  /* Never squeezed by the shell's flex column: a card taller than a short
+     window grows the page, which scrolls, keeping its bottom padding. */
+  flex: none;
+  display: grid;
+  /* The 48px top padding clears the macOS traffic-light buttons. */
+  justify-items: center;
+  /* The step is one card centred in the window. */
+  align-content: safe center;
+  background: var(--bg-app);
+  padding: 48px 24px;
+  box-sizing: border-box;
+}
 .welcome-drag {
   position: fixed;
   inset: 0 0 auto 0;
@@ -159,6 +173,24 @@
 .welcome-provider .set-add-bar {
   margin-top: 0;
 }
+.welcome-primary {
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 600;
+  padding: 10px 20px;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+.welcome-primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+.welcome-primary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .welcome-skip,
 .welcome-back {
   font: inherit;
@@ -245,8 +277,8 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
 }
 .welcome-switch input:checked + .welcome-switch-track {
   background: var(--accent);
@@ -304,6 +336,31 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
+@media (max-width: 600px) {
+  .welcome {
+    padding: 24px 0;
+    align-content: start;
+  }
+  .welcome-card {
+    padding: 24px 20px 18px;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .welcome-footer {
+    margin: 8px -20px 0;
+    padding: 16px 20px 0;
+  }
+  .welcome-phone {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .welcome-phone-side {
+    justify-items: center;
+    text-align: center;
+  }
+}
 .welcome-phone-steps {
   margin: 0;
   padding: 0;
@@ -349,8 +406,12 @@
   display: block;
   padding: 12px;
   border-radius: 12px;
-  background: #fff;
+  background: var(--white);
   border: 1px solid var(--line);
+}
+.welcome .set-error {
+  margin: 0;
+  font-size: var(--text-min);
 }
 /* Where should agents run? and Add a computer or server (spec/05 § Desktop first run). */
 .machine-list {

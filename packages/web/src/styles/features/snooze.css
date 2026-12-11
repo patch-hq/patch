@@ -8,23 +8,6 @@
 .snooze-wrap-row > .head-menu-item.is-snoozed {
   color: var(--accent-strong);
 }
-.head-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.head-menu-item.danger:hover {
-  color: var(--danger);
-  background: var(--danger-tint);
-}
 .snooze-wrap {
   position: relative;
   display: inline-flex;
@@ -33,7 +16,7 @@
 
 /* Snooze sheet (spec/14 § Snooze sheet) */
 .snooze-scrim {
-  background: rgba(20, 18, 12, 0.28);
+  background: var(--scrim-soft);
 }
 .snooze-sheet {
   position: relative;
@@ -44,7 +27,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-lg);
   outline: none;
 }
 .snooze-sheet h2 {

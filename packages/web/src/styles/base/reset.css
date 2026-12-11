@@ -54,24 +54,3 @@ body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
-
-/* The editor rail popped out into its own window (`/chats/:id/editor-window`,
-   spec/14 § Editor — popout window). A header naming the chat, then the rail
-   filling everything below it. The rail's own inline width (a docked-layout
-   fraction of a shared three-column window, driven by `editorWidth`) means
-   nothing here — there is no sidebar or chat column to leave room for — so it
-   is capped at 100% same as `.sidebar-window .sb` above. `!important` beats
-   the inline `style={{ width: editorWidth }}` EditorRail sets for its normal
-   docked home. */
-.editor-window {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  background: var(--bg-panel);
-}
-.editor-window .editor-rail {
-  border-left: 0;
-  flex: 1;
-  min-height: 0;
-}

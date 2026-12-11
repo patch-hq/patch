@@ -602,13 +602,6 @@
   width: 44px;
   font-family: var(--font-mono);
 }
-.mm-ln.prov {
-  font-style: italic;
-  color: var(--ink-faint);
-}
-.mm-ln.prov b {
-  font-style: normal;
-}
 .mm-transcript {
   gap: 6px;
 }

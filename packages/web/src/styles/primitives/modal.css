@@ -45,7 +45,7 @@
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(20, 20, 20, 0.55);
+  background: var(--scrim);
 }
 .modal-card {
   position: relative;
@@ -84,7 +84,7 @@
 .cheat-sheet-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(20, 20, 20, 0.55);
+  background: var(--scrim);
 }
 .cheat-sheet-card {
   position: relative;

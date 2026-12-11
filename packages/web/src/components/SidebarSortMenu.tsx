@@ -21,7 +21,7 @@ export function SidebarSortMenu(): JSX.Element {
   return (
     <>
       <div
-        className="sidebar-sort-seg"
+        className="sidebar-sort-seg sidebar-grouping"
         role="radiogroup"
         aria-label="Group chats by"
         data-testid="sidebar-grouping"

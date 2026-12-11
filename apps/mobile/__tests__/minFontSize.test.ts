@@ -57,9 +57,12 @@ function offenders(): Offender[] {
 
 describe('spec/14 § Legibility — mobile enforces the same minimum font size', () => {
   it('the floor matches web`s --text-min', () => {
-    const webCss = readFileSync(resolve(ROOT, '../../packages/web/src/styles/tokens.css'), 'utf8');
+    const webCss = readFileSync(
+      resolve(ROOT, '../../packages/web/src/styles/tokens/scale.css'),
+      'utf8',
+    );
     const m = /--text-min:\s*([0-9.]+)px;/.exec(webCss);
-    if (m === null) throw new Error('--text-min is not defined in web`s styles/tokens.css');
+    if (m === null) throw new Error('--text-min is not defined in web`s styles/tokens/scale.css');
     expect(textMin).toBe(Number(m[1]));
   });
 

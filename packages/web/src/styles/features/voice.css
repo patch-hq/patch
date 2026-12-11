@@ -25,30 +25,6 @@
   margin: 3px 0 0;
   line-height: 1.55;
 }
-/* Always one line (spec/14 § Composer): tools (call, meeting), the standing
-   settings (approval mode, model, account, effort) and the end group (context
-   ring, stop/send) pinned right. Each setting is an icon and a short word;
-   when the words don't fit, `is-compact` (measured in
-   lib/composerActionsLayout.ts) keeps only the icons. The model has no icon
-   and keeps its short name. */
-.composer-tools,
-.composer-settings,
-.composer-actions-end {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-/* Call and meeting read as quiet icons, not boxed buttons. */
-.composer-tools .call-btn:not(.live):not(.mm-live) {
-  background: transparent;
-  border-color: transparent;
-  color: var(--ink-3);
-}
-.composer-tools .call-btn:not(.live):not(.mm-live):hover:not(:disabled) {
-  background: var(--bg-soft);
-  color: var(--ink-2);
-}
 /* On a call on this chat (spec/07 § 2. Voice call): lit in the live colour,
    pulsing gently, and pressing it ends the call. */
 .call-btn.live {
@@ -74,7 +50,7 @@
 .voice-overlay-route {
   width: 100%;
   height: 100%;
-  background: linear-gradient(180deg, #2a221a 0%, #1a1410 100%);
+  background: linear-gradient(180deg, var(--call-bg-top) 0%, var(--call-bg-bottom) 100%);
   color: var(--bg-elevated);
   display: flex;
   align-items: center;
@@ -100,7 +76,7 @@
   position: absolute;
   inset: -4px;
   border-radius: 50%;
-  border: 1.5px solid rgba(166, 74, 58, 0.4);
+  border: 1.5px solid var(--call-voice-ring);
   animation: ripple 1.6s ease-out infinite;
 }
 .voice-overlay-mic.listening::after {
@@ -112,7 +88,7 @@
 }
 .voice-overlay-label {
   font-size: var(--text-min);
-  color: rgba(255, 255, 255, 0.55);
+  color: color-mix(in srgb, var(--white) 55%, transparent);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   margin-bottom: 3px;
@@ -128,8 +104,8 @@
 .voice-overlay-hint {
   font-family: var(--font-mono);
   font-size: var(--text-min);
-  color: rgba(255, 255, 255, 0.55);
-  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  color: color-mix(in srgb, var(--white) 55%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--white) 18%, transparent);
   padding-left: 14px;
   flex-shrink: 0;
 }
@@ -214,12 +190,12 @@
   align-items: flex-start;
   width: min(560px, 86vw);
   padding: 14px 22px 14px 20px;
-  color: #fff;
-  background: rgba(30, 30, 32, 0.88);
+  color: var(--white);
+  background: var(--call-glass-strong);
   backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid color-mix(in srgb, var(--white) 14%, transparent);
   border-radius: 22px;
-  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-lg);
 }
 .vn-pill > svg {
   flex: none;
@@ -410,10 +386,10 @@
   flex-direction: column;
   gap: 4px;
   padding: 8px 16px;
-  background: #1f1c17;
-  color: #f4f0e4;
+  background: var(--call-bg);
+  color: var(--call-ink);
   font-size: var(--text-min);
-  border-bottom: 1px solid #3a342a;
+  border-bottom: 1px solid var(--call-line);
 }
 .vb-row {
   display: flex;
@@ -430,13 +406,13 @@
   margin-left: auto;
 }
 .vb-note {
-  color: #cfc8b8;
+  color: var(--call-ink-2);
   font-size: var(--text-min);
   overflow-wrap: anywhere;
 }
 .vb-note-error {
   /* A direct call's failed engine, named — on the dark bar, a light red that stays readable. */
-  color: #f0a597;
+  color: var(--call-danger);
 }
 .voice-bar[data-state='heard'] .vb-note {
   opacity: 0.75;
@@ -448,7 +424,7 @@
   gap: 6px;
   /* The strip is the same dark in both themes, so its inks are fixed too —
      a theme token here went dark-on-dark in the dark theme. */
-  color: #a9d391;
+  color: var(--call-accent);
   font-weight: 600;
   flex: 0 0 auto;
 }
@@ -465,7 +441,7 @@
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
-  color: #a9d391;
+  color: var(--call-accent);
   font-variant-numeric: tabular-nums;
 }
 .vb-text {
@@ -477,7 +453,7 @@
 .voice-bar[data-state='waiting'] .vb-text,
 .voice-bar[data-state='connecting'] .vb-text,
 .voice-bar[data-state='reconnecting'] .vb-text {
-  color: #cfc8b8;
+  color: var(--call-ink-2);
 }
 /* Heard but not sent: the mic worked, the words were dropped for want of the
    address word. Greyed and italic, and it clears itself back to waiting. */
@@ -489,7 +465,7 @@
 }
 .voice-bar[data-state='speaking'] .vb-text,
 .voice-bar[data-state='hearing'] .vb-text {
-  color: #a9d391;
+  color: var(--call-accent);
 }
 /* Desktop shell (spec/07 § 2. Voice call): the bar is the window's top row, so
    it clears the traffic lights, is tall enough not to cut them, and drags the
@@ -540,14 +516,14 @@
   max-width: 3px;
   min-height: 2px;
   border-radius: 1px;
-  background: #a9d391;
+  background: var(--call-accent);
   opacity: 0.85;
 }
 .vb-timer,
 .vb-cost {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: #cfc8b8;
+  color: var(--call-ink-2);
   flex: 0 0 auto;
   white-space: nowrap;
   overflow: hidden;
@@ -561,7 +537,7 @@
   width: 10ch; /* ≈ $12.3456, or "cost unknown" clipped */
 }
 .vb-setup {
-  color: #cfc8b8;
+  color: var(--call-ink-2);
   font-size: var(--text-min);
   flex: 0 1 auto;
   min-width: 0;
@@ -573,9 +549,9 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 1px solid #3a342a;
-  background: #2c2820;
-  color: #f4f0e4;
+  border: 1px solid var(--call-line);
+  background: var(--call-raised);
+  color: var(--call-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -583,7 +559,7 @@
   flex: 0 0 auto;
 }
 .vb-action.muted {
-  background: #555049;
+  background: var(--call-muted);
 }
 .vb-action.live {
   background: var(--voice);
@@ -594,7 +570,7 @@
   opacity: 0.5;
 }
 .vb-note-warn {
-  color: #e8c77a;
+  color: var(--call-amber);
 }
 .vb-video {
   /* A small window over the page; its place is set inline. */
@@ -604,8 +580,8 @@
   cursor: grab;
   border-radius: 12px;
   overflow: hidden;
-  background: #000;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  background: var(--black);
+  box-shadow: var(--shadow);
 }
 .vb-video-preview {
   display: block;
@@ -625,8 +601,8 @@
   height: 32px;
   border: 0;
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  background: var(--scrim);
+  color: var(--white);
   cursor: pointer;
 }
 .vb-video-chip {
@@ -697,13 +673,13 @@
   max-width: min(600px, calc(100vw - 16px));
   padding: 14px 14px 14px 20px;
   border-radius: 22px;
-  color: #fff;
-  background: rgba(28, 28, 30, 0.82);
+  color: var(--white);
+  background: var(--call-glass);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   backdrop-filter: blur(24px) saturate(1.4);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-    0 12px 40px rgba(0, 0, 0, 0.35);
+    inset 0 0 0 1px color-mix(in srgb, var(--white) 16%, transparent),
+    0 12px 40px color-mix(in srgb, var(--black) 35%, transparent);
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -714,7 +690,7 @@
 .dictation-popup .dp-icon {
   flex: none;
   margin-top: 3px;
-  color: #fff;
+  color: var(--white);
 }
 .dictation-popup[data-phase='starting'] .dp-icon {
   opacity: 0.45;
@@ -748,14 +724,14 @@
 }
 .dictation-popup .dp-fresh,
 .dictation-popup .dp-quiet {
-  color: rgba(255, 255, 255, 0.55);
+  color: color-mix(in srgb, var(--white) 55%, transparent);
 }
 .dictation-popup .dp-error {
-  color: #ff9f9a;
+  color: var(--call-danger-strong);
 }
 .dictation-popup .dp-target {
   font-size: var(--text-min);
-  color: rgba(255, 255, 255, 0.5);
+  color: color-mix(in srgb, var(--white) 50%, transparent);
 }
 .dictation-popup .dp-actions {
   display: flex;
@@ -773,10 +749,10 @@
   justify-content: center;
   border: 0;
   border-radius: 50%;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.14);
+  color: var(--white);
+  background: color-mix(in srgb, var(--white) 14%, transparent);
   cursor: pointer;
 }
 .dictation-popup .dp-btn:hover {
-  background: rgba(255, 255, 255, 0.26);
+  background: color-mix(in srgb, var(--white) 26%, transparent);
 }

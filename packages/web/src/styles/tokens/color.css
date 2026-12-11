@@ -277,3 +277,37 @@
     --shadow-lg: 0 14px 32px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
   }
 }
+
+/* Fixed colours — the same in both themes, for surfaces that do not follow the
+   page: imagery and QR codes, the backdrops behind dialogs and the media
+   viewer, find-in-chat highlights, and the call UI, which is always dark. */
+:root {
+  --white: #ffffff;
+  --black: #000000;
+  /* Text on a white surface that stays white in dark mode (a map tile). */
+  --ink-on-white: #333333;
+
+  --scrim: rgba(20, 20, 20, 0.55);
+  --scrim-soft: rgba(20, 18, 12, 0.28);
+  --scrim-media: rgba(0, 0, 0, 0.82);
+
+  --find-hit: rgb(255 214 0 / 0.45);
+  --find-current: rgb(255 140 0 / 0.8);
+
+  --call-bg: #1f1c17;
+  --call-bg-top: #2a221a;
+  --call-bg-bottom: #1a1410;
+  --call-raised: #2c2820;
+  --call-muted: #555049;
+  --call-line: #3a342a;
+  --call-line-strong: #5a5242;
+  --call-glass: rgba(28, 28, 30, 0.82);
+  --call-glass-strong: rgba(30, 30, 32, 0.88);
+  --call-ink: #f4f0e4;
+  --call-ink-2: #cfc8b8;
+  --call-accent: #a9d391;
+  --call-amber: #e8c77a;
+  --call-danger: #f0a597;
+  --call-danger-strong: #ff9f9a;
+  --call-voice-ring: rgba(166, 74, 58, 0.4);
+}

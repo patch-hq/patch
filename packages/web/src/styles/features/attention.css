@@ -1,52 +1,3 @@
-.msg-assistant,
-.msg-system {
-  align-items: flex-start;
-}
-.msg-assistant .msg-voice-mark {
-  top: calc((1.65em - 14px) / 2);
-}
-.msg-assistant .content,
-.msg-system .content {
-  align-self: stretch;
-  color: var(--ink);
-}
-/* Prose ↔ tool rhythm within a turn (spec/14 § Breathing room). A message
-   ends with the 28px turn gap, so a tool row sat 38px under the prose it
-   follows but only 10px above the prose after it — reading as belonging to
-   the next paragraph. The gap either side of a tool row that meets prose, or
-   the working dots, is the same 16px; tool rows among themselves keep 10px. */
-.msg-assistant:has(+ :is(.tool-group, .tool-call, .tool-result, .view-file)) {
-  margin-bottom: 0;
-}
-/* The message's own tail (16px) is the gap. */
-.msg-assistant + :is(.tool-group, .tool-call, .tool-result, .view-file) {
-  margin-top: 0;
-}
-/* Jobs list sections (spec/14 § Jobs view): recurring / one-off / expired.
-   Only drawn when more than one group exists, so an unsectioned list keeps
-   exactly the padding it always had. */
-.jobs-section-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 18px 28px 0;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  background: transparent;
-  border: 0;
-  text-align: left;
-}
-/* The header already sets the group apart, so the list below it does not need
-   its own full top margin as well. */
-.jobs-section-head + .jobs-list {
-  padding-top: 10px;
-}
-
 /* Notifications bell (spec/09 § bell). */
 .notif-bell {
   position: relative;
@@ -64,7 +15,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-lg);
   /* Portaled to <body> but opens over the desktop shell's drag row; drag is
      native hit-testing by geometry, so without this "Mark all read" starts a
      window drag instead of clicking. */
@@ -233,12 +184,6 @@
     animation: none;
   }
 }
-.pads-count {
-  margin-left: 6px;
-  font-weight: 600;
-  color: var(--ink-faint);
-  letter-spacing: 0;
-}
 
 .notif-links {
   display: flex;
@@ -282,12 +227,6 @@
   .status-spinner {
     animation: none;
   }
-}
-.task-row-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
 }
 .status-checkin {
   cursor: pointer;
