@@ -89,7 +89,7 @@ describe('rows', () => {
     serve([makeJob({ id: 'a', name: 'Alpha' })]);
     renderList();
     const link = await screen.findByTestId('job-link-a');
-    expect(link.getAttribute('href')).toBe('/jobs/a/runs');
+    expect(link.getAttribute('href')).toBe('/app/jobs/a/runs');
   });
 });
 

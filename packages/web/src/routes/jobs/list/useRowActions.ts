@@ -19,7 +19,7 @@ import { api } from '../../../api/rest.js';
 import type { ContextMenuItem } from '../../../components/ContextMenu.js';
 import { openRef } from '../../../lib/open.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
-import { useJobDraftStore, type JobDraftForm } from '../../../stores/jobDraftStore.js';
+import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { duplicateDraft, followsDraft, NEW_JOB_ID, type JobDraft } from '../model/draft.js';
 
@@ -28,7 +28,7 @@ const icon = (Icon: typeof Play): ReactNode =>
 
 /** The editor opens on a new job; the draft is what it starts from. */
 export function openNewJob(draft: JobDraft): void {
-  useJobDraftStore.getState().set(NEW_JOB_ID, draft as unknown as JobDraftForm);
+  useJobDraftStore.getState().set(NEW_JOB_ID, draft);
   openRef({ kind: 'job', jobId: NEW_JOB_ID });
 }
 
