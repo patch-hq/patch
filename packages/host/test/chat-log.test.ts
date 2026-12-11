@@ -17,7 +17,7 @@ import { ChatLog, BLOB_INLINE_LIMIT_BYTES, type ChatLogFs } from '../src/chatLog
 import { CONTINUE_TEXT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend, type MockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend, type MockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 /** A real, complete 1x1 PNG — so the IHDR parse has something true to read. */

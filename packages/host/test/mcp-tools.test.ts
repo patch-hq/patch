@@ -17,7 +17,7 @@ import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC); the MCP child

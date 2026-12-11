@@ -4,7 +4,8 @@
 // the chat's own provider, shaped like `titleGen.ts`. NO FALLBACK: a failed
 // draft resolves to null and the caller refuses the snooze, saying why.
 
-import { type BedrockRun, type SdkBackend } from './sdkBackend.js';
+import { type BedrockRun } from './providers/claude/env.js';
+import { type SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
 import { makeChatSmallJob, type ChatSmallJobOptions } from './chatSmallJob.js';
 import { cutAt, stripWrappingQuotes } from './textClean.js';

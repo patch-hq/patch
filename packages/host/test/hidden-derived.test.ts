@@ -7,7 +7,7 @@ import type { ChatStateEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 

@@ -11,7 +11,7 @@ import type { ChatBranchesEvent, NativeRef, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { TurnControl } from '../src/turnControl.js';
 import type { ChatEvents } from '../src/chat/events.js';
 import { MAIN_TRACK_POLICY, TurnRun } from '../src/chat/turnRun.js';

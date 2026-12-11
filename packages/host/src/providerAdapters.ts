@@ -8,7 +8,8 @@
 
 import type { AccountStrategy, ChatErrorCode, HarnessId } from '@patch/wire';
 import { providerForModel } from '@patch/wire';
-import type { BedrockRun, SdkBackend } from './sdkBackend.js';
+import type { BedrockRun } from './providers/claude/env.js';
+import type { SdkBackend } from './sdkBackend.js';
 import type { OwnConfigFile } from './providerSettings.js';
 
 export type CredentialResult =

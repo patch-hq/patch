@@ -14,7 +14,7 @@ import { OUT_OF_BAND_SEQ, type WireEvent, type ChatErrorCode } from '@patch/wire
 import { Daemon } from '../../host/src/chatRunner.js';
 import { ChatNotFoundError, FolderNotFoundError } from '../../host/src/chat/errors.js';
 import { createMetaStore } from '../../host/src/meta.js';
-import { createMockSdkBackend } from '../../host/src/sdkBackend.js';
+import { createMockSdkBackend } from '../../host/src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../../host/src/history.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';

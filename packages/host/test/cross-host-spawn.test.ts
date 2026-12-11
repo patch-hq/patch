@@ -19,7 +19,7 @@ import { RemoteSpawnError } from '../src/control/errors.js';
 import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';

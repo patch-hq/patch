@@ -6,7 +6,7 @@ import pino from 'pino';
 import { makeLinkSummariser } from '../src/linkSummary.js';
 import { handleLinkSummaryRequest } from '../src/link/surfaceRequests.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 
 const silent = pino({ level: 'silent' });
 const input = {

@@ -4,7 +4,7 @@
 // and be logged, rather than look like the tool's own empty answer.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { translateSdkMessage, LOST_TOOL_RESULT } from '../src/sdkBackend.js';
+import { translateSdkMessage, LOST_TOOL_RESULT } from '../src/providers/claude/translate.js';
 
 const toolUse = {
   type: 'assistant',

@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
 import { sanitizeRecurrenceRule, makeRecurrenceTranslator } from '../src/recurrenceTranslate.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import type { OAuthCheckResult } from '../src/hostOptions.js';
 
 const silent = pino({ level: 'silent' });

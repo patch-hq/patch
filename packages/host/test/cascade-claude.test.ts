@@ -12,7 +12,7 @@ import {
   type ChatMessage,
   type ModelEvent,
 } from '../src/audio/cascade-model.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
 
 const gate: RunOnAccountWithCredit = (_label, run) => run('token-1');

@@ -10,7 +10,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { HookCheckRequestEvent } from '@patch/wire';
 import { handleHookCheck, parseHookOutcome } from '../src/hookCheck.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import type { OAuthCheckResult } from '../src/hostOptions.js';
 
 const silentLogger = pino({ level: 'silent' });

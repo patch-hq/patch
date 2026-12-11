@@ -19,7 +19,8 @@ import {
   resetDurableTurnsForTest,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
-import { TurnFailedError, type SdkEnvelope, type SdkRunOptions } from '../src/sdkBackend.js';
+import { TurnFailedError } from '../src/providers/claude/limits.js';
+import { type SdkEnvelope, type SdkRunOptions } from '../src/sdkBackend.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { fakeAgent } from './fixtures/acpFake.js';

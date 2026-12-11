@@ -21,7 +21,7 @@ import {
   type ResearchInput,
 } from '../src/meeting.js';
 import { buildResearchPrompt, makeMeetingResearcher, parseResearch } from '../src/meetingGen.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';

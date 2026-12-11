@@ -20,7 +20,7 @@ import type { ChatActivity, WireEvent } from '@patch/wire';
 import { Daemon, HISTORY_PAGE_HARD_CAP } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 

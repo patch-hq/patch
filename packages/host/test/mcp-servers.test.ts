@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { enabledMcpServers, mcpAppServers } from '../src/mcpServers.js';
 import { codexDisabledMcpTools, codexMcpServers } from '../src/codexBackend.js';
-import { buildSdkEnv } from '../src/sdkBackend.js';
+import { buildSdkEnv } from '../src/providers/claude/env.js';
 
 describe('enabledMcpServers', () => {
   const other = { name: 'mine', command: 'x', args: [], env: {}, enabled: true };

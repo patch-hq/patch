@@ -15,7 +15,8 @@ import pino from 'pino';
 import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
+import { TurnFailedError } from '../src/providers/claude/limits.js';
+import { type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
@@ -26,7 +27,7 @@ const NOW = 1_700_000_000_000;
 function throwingOnce(
   errMsg: string,
   after: SdkEnvelope[] = [],
-  limit?: import('../src/sdkBackend.js').LimitFacts,
+  limit?: import('../src/providers/claude/limits.js').LimitFacts,
 ): SdkBackend {
   let calls = 0;
   return {

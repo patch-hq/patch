@@ -33,7 +33,7 @@ import {
 } from '../src/meetingGen.js';
 import type { MeetingWriteup } from '@patch/wire';
 import { nameFixes } from '../src/meetingVocab.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { handleServerEvent } from './helpers/handleServerEvent.js';
 
 const logger = pino({ level: 'silent' });

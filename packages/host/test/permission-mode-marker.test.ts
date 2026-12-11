@@ -14,7 +14,7 @@ import pino from 'pino';
 import type { ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { permissionModeChangeLine } from '../src/permissionMode.js';
 import { readBack } from './helpers/readBack.js';
 import { fakeAccountService } from '../src/testingAccountService.js';

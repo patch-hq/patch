@@ -26,7 +26,8 @@ import type {
 } from '@patch/wire';
 
 import { chatDirOf, patchHomeOf, type MetaStore, type UnreadableChat } from './meta.js';
-import { type ExtraMcpServer, type SdkEnvelope, type SdkRunOptions } from './sdkBackend.js';
+import { type ExtraMcpServer } from './providers/claude/env.js';
+import { type SdkEnvelope, type SdkRunOptions } from './sdkBackend.js';
 import { type SessionProbe } from './history.js';
 import {
   ChatStateMap,
@@ -62,7 +63,7 @@ import { RunningWork } from './chat/running.js';
 import { SPECIAL_THREAD_IDS, agentDisabledToolIds } from '@patch/wire';
 import { modelHasCapability, patchToolsOmittedFor } from '@patch/wire';
 import { ChatPermissionMode } from './permissionMode.js';
-import { TurnFailedError } from './sdkBackend.js';
+import { TurnFailedError } from './providers/claude/limits.js';
 import { AccountRoute } from './chat/accountRoute.js';
 import { ParkRegistry } from './chat/park.js';
 import type { HostOptions, OAuthCheckResult } from './hostOptions.js';

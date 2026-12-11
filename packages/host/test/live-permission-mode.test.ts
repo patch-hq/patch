@@ -22,7 +22,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   },
 }));
 
-import { createRealSdkBackend, setLiveRunPermissionMode } from '../src/sdkBackend.js';
+import { createRealSdkBackend } from '../src/sdkBackend.js';
+import { setLiveRunPermissionMode } from '../src/providers/claude/permissions.js';
 
 beforeEach(() => {
   // mockReset drops any unconsumed mockRejectedValueOnce; capturedOptions would

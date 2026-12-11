@@ -13,7 +13,7 @@ import { FolderNotFoundError } from '../src/chat/errors.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import * as chatRunnerModule from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';

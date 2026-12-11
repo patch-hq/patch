@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import pino from 'pino';
 import { makeBranchSendBackSummarizer } from '../src/branchSendBackGen.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 
 const withToken: RunOnAccountWithCredit = (_label, run) => run('tok');
 const input = {

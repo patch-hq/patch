@@ -46,12 +46,8 @@ import { AcpTranslator } from './acpTranslate.js';
 import { DurableCodexProcess } from './codexDurable.js';
 import { keepRunnerLog, retireTurn, turnDirFor } from './durableTurn.js';
 import { RUNNER_IN, RUNNER_OUT } from './turnRunner.js';
-import {
-  TurnFailedError,
-  type SdkBackend,
-  type SdkEnvelope,
-  type SdkRunOptions,
-} from './sdkBackend.js';
+import { TurnFailedError } from './providers/claude/limits.js';
+import { type SdkBackend, type SdkEnvelope, type SdkRunOptions } from './sdkBackend.js';
 
 export const ACP_SESSION_PREFIX = 'acp-';
 

@@ -8,7 +8,8 @@
 // timeout, empty reply — resolves to null, and the host leaves the chat
 // unnamed (client shows folder / "New chat"), logged.
 
-import { type BedrockRun, type SdkBackend } from './sdkBackend.js';
+import { type BedrockRun } from './providers/claude/env.js';
+import { type SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
 import { makeChatSmallJob, type ChatSmallJobOptions } from './chatSmallJob.js';
 import { cutAt, stripWrappingQuotes } from './textClean.js';

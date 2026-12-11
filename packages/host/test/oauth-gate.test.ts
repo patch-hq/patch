@@ -15,7 +15,8 @@ import type { LoadClaudeOAuthOptions } from '@patch/auth';
 import { Daemon } from '../src/chatRunner.js';
 import { type OAuthCheckResult } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { type SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });

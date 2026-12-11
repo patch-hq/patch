@@ -71,7 +71,7 @@ describe('skillsReloader', () => {
 
 describe('skillsMissingFromInit', () => {
   it('names disk skills the init message does not list', async () => {
-    const { skillsMissingFromInit } = await import('../src/sdkBackend.js');
+    const { skillsMissingFromInit } = await import('../src/providers/claude/options.js');
     const init = { type: 'system', subtype: 'init', slash_commands: ['a'] };
     const cwd = mkdtempSync(join(tmpdir(), 'patch-init-'));
     expect(skillsMissingFromInit({ type: 'assistant' }, cwd)).toEqual([]);

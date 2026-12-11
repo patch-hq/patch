@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { CodexSessions } from '../src/codexSessions.js';
 import { CodexBackend } from '../src/codexBackend.js';
-import { setLiveRunPermissionMode } from '../src/sdkBackend.js';
+import { setLiveRunPermissionMode } from '../src/providers/claude/permissions.js';
 
 // A mode chosen while a Codex turn is running applies from the next turn, except
 // that a turn sitting in plan moves at once ("Approve & resume bypass"): the host

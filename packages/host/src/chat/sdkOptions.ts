@@ -1,6 +1,7 @@
 import { modelHasCapability, type HarnessId } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
-import { sdkCredential, type BedrockRun, type SdkRunOptions } from '../sdkBackend.js';
+import { sdkCredential, type BedrockRun } from '../providers/claude/env.js';
+import { type SdkRunOptions } from '../sdkBackend.js';
 import type { ChatPart } from './context.js';
 import { chatInputToSendOptions } from '../sendOptions.js';
 import type { TurnRun } from './turnRun.js';

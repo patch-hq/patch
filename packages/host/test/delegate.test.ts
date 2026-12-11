@@ -18,7 +18,8 @@ import { Daemon } from '../src/chatRunner.js';
 import { SUBAGENT_REPLY_INSTRUCTION } from '../src/chat/delegates.js';
 import { SUBAGENT_PERMISSION_DENIED_MESSAGE } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend, type SdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { type SdkBackend } from '../src/sdkBackend.js';
 import { RecordImport } from '../src/recordImport.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 

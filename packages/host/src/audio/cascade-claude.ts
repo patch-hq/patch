@@ -11,7 +11,7 @@
 
 import type { RunOnAccountWithCredit } from '../accountFailover.js';
 import type { VoiceTurnBackend } from '../sdkBackend.js';
-import { sdkCredential } from '../sdkBackend.js';
+import { sdkCredential } from '../providers/claude/env.js';
 import {
   CascadeModelError,
   type CascadeModel,

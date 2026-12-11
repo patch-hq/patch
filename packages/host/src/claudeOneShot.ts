@@ -16,7 +16,8 @@ import {
   type FailoverAccount,
   type RouteOptions,
 } from './accountFailover.js';
-import type { BedrockRun, LimitFacts } from './sdkBackend.js';
+import type { BedrockRun } from './providers/claude/env.js';
+import type { LimitFacts } from './providers/claude/limits.js';
 import { bedrockRunOf } from './bedrockAccounts.js';
 import { isAnthropicApiKey } from '@patch/wire';
 

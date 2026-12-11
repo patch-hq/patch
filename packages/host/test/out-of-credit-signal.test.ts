@@ -6,7 +6,7 @@ import {
   mergeRejectedLimit,
   rejectedLimitOfEvent,
   TurnFailedError,
-} from '../src/sdkBackend.js';
+} from '../src/providers/claude/limits.js';
 import { codexLimitOf } from '../src/codexBackend.js';
 import { isAccountExhausted } from '../src/accountFailover.js';
 

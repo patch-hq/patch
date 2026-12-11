@@ -20,7 +20,7 @@ import { MemoryJobsStore, JobNotFoundError, JobsLinkOfflineError } from '../src/
 import type { Job, JobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { RateLimiter } from '../src/rate-limit.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { ChatStateMap, type ChatState } from '../src/chatState.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
 import { fakeAccountService } from '../src/testingAccountService.js';

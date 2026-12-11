@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSdkEnv } from '../src/sdkBackend.js';
+import { buildSdkEnv } from '../src/providers/claude/env.js';
 
 describe('agent environment', () => {
   it('switches the 1Password desktop-app integration off, whatever the host has', () => {

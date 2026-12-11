@@ -16,7 +16,7 @@ import pino from 'pino';
 import type { ChatErrorEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { TurnFailedError } from '../src/sdkBackend.js';
+import { TurnFailedError } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';

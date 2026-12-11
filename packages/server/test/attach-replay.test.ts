@@ -19,7 +19,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import { LogRecord, type WireEvent } from '@patch/wire';
 import { Daemon } from '../../host/src/chatRunner.js';
 import { createMetaStore } from '../../host/src/meta.js';
-import { createMockSdkBackend } from '../../host/src/sdkBackend.js';
+import { createMockSdkBackend } from '../../host/src/providers/claude/mock.js';
 import { createClaudeSessionProbe, encodeFolder } from '../../host/src/history.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';

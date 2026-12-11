@@ -20,7 +20,7 @@ import pino from 'pino';
 import type { ChatErrorEvent, ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { PermissionModeDowngradedError } from '../src/sdkBackend.js';
+import { PermissionModeDowngradedError } from '../src/providers/claude/permissions.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 

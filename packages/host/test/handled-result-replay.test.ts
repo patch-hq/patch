@@ -2,7 +2,7 @@
 // skipped it, so the consumer saw a stream with no final result and retried a
 // turn that had finished (issue #686).
 import { describe, it, expect } from 'vitest';
-import { handledResultToReplay } from '../src/sdkBackend.js';
+import { handledResultToReplay } from '../src/providers/claude/limits.js';
 
 describe('handledResultToReplay', () => {
   const result = { type: 'result' as const, sessionId: 'S', content: 'done' };

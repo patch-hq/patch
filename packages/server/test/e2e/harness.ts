@@ -43,8 +43,8 @@ import { chatInputToSendOptions } from '../../../host/src/sendOptions.js';
 import {
   createMockSdkBackend,
   type MockSdkBackend,
-  type SdkBackend,
-} from '../../../host/src/sdkBackend.js';
+} from '../../../host/src/providers/claude/mock.js';
+import { type SdkBackend } from '../../../host/src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../../../host/src/history.js';
 import { createServerLink, type ServerLink } from '../../../host/src/serverLink.js';
 import { Outbox } from '../../../host/src/outbox.js';

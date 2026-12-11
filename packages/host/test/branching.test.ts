@@ -16,7 +16,7 @@ import type { ChatBranchesEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe, encodeFolder } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { readBack } from './helpers/readBack.js';
 import { forkAt, sideAt } from './forkPointFromLog.js';
 import { fakeAccountService } from '../src/testingAccountService.js';

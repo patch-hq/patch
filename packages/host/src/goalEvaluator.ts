@@ -17,7 +17,8 @@ import type { OAuthCheckResult } from './hostOptions.js';
 import type { GoalEvalInput, GoalEvalResult } from './goalEvalTypes.js';
 import { buildPrompt } from './goalPrompt.js';
 import { parseRuling, verdictTool } from './goalVerdictTool.js';
-import { sdkCredential, type SdkBackend } from './sdkBackend.js';
+import { sdkCredential } from './providers/claude/env.js';
+import { type SdkBackend } from './sdkBackend.js';
 
 /** Abort a hung evaluator call so it never leaks a warm SDK query. The judge reads files over several steps, so it gets minutes. */
 const GOAL_EVAL_TIMEOUT_MS = 180_000;

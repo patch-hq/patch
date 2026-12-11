@@ -2,7 +2,7 @@
 // `give_verdict`): offered and allowed, with the schema as given.
 
 import { describe, it, expect } from 'vitest';
-import { answerToolOptions } from '../src/sdkBackend.js';
+import { answerToolOptions } from '../src/providers/claude/options.js';
 
 describe('answerToolOptions', () => {
   it('adds nothing without a tool', async () => {

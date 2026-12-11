@@ -12,12 +12,9 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
-import {
-  ENDPOINT_NO_KEY,
-  buildSdkEnv,
-  createMockSdkBackend,
-  type SdkRunOptions,
-} from '../src/sdkBackend.js';
+import { ENDPOINT_NO_KEY, buildSdkEnv } from '../src/providers/claude/env.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { type SdkRunOptions } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const base = {

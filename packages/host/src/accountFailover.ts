@@ -109,7 +109,7 @@ export function outOfCreditSignal(
 }
 
 import type { AccountStrategy } from '@patch/wire';
-import type { BedrockRun } from './sdkBackend.js';
+import type { BedrockRun } from './providers/claude/env.js';
 
 /**
  * What a chat is told when every account it may use is already known to have

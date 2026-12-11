@@ -33,7 +33,13 @@ let priorPatchHome: string | undefined;
 async function loadRealBackend(queryImpl: QueryFactory) {
   vi.resetModules();
   vi.doMock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryImpl }));
-  return import('../src/sdkBackend.js');
+  const [backend, options, permissions, limits] = await Promise.all([
+    import('../src/sdkBackend.js'),
+    import('../src/providers/claude/options.js'),
+    import('../src/providers/claude/permissions.js'),
+    import('../src/providers/claude/limits.js'),
+  ]);
+  return { ...backend, ...options, ...permissions, ...limits };
 }
 
 beforeEach(() => {

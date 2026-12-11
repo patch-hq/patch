@@ -14,7 +14,8 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { type SdkEnvelope } from '../src/sdkBackend.js';
 
 async function drain(
   backend: ReturnType<typeof createMockSdkBackend>,

@@ -13,7 +13,7 @@ import WS, { type WebSocket } from 'ws';
 import { WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createServerLink } from '../src/serverLink.js';
 import { Outbox } from '../src/outbox.js';
 import { InboxCursor } from '../src/inboxCursor.js';

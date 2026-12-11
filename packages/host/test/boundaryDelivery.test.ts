@@ -209,12 +209,12 @@ describe('delivery at a tool boundary (spec/04)', () => {
 
 describe('boundaryHooks (SDK wiring)', () => {
   it('adds no hooks when the run has no boundary callback', async () => {
-    const { boundaryHooks } = await import('../src/sdkBackend.js');
+    const { boundaryHooks } = await import('../src/providers/claude/options.js');
     expect(boundaryHooks({})).toEqual({});
   });
 
   it('returns the callback text as PostToolBatch context, and nothing when there is none', async () => {
-    const { boundaryHooks } = await import('../src/sdkBackend.js');
+    const { boundaryHooks } = await import('../src/providers/claude/options.js');
     let next: string | undefined = 'hello';
     const hooks = boundaryHooks({ onToolBoundary: () => next }).hooks;
     const run = hooks!.PostToolBatch[0]!.hooks[0]!;

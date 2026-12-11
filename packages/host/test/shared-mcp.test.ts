@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SharedMcpPool } from '../src/sharedMcp.js';
-import { buildSdkEnv, type SdkRunOptions } from '../src/sdkBackend.js';
+import { buildSdkEnv } from '../src/providers/claude/env.js';
+import { type SdkRunOptions } from '../src/sdkBackend.js';
 import { codexMcpServers } from '../src/codexBackend.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/echo-mcp-server.mjs', import.meta.url));

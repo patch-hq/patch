@@ -27,7 +27,7 @@ const { Daemon } = await import('../src/chatRunner.js');
 const { CapabilityUnsupportedError } = await import('../src/chat/errors.js');
 const { createClaudeSessionProbe } = await import('../src/history.js');
 const { createMetaStore } = await import('../src/meta.js');
-const { createMockSdkBackend } = await import('../src/sdkBackend.js');
+const { createMockSdkBackend } = await import('../src/providers/claude/mock.js');
 
 function setup(extra: Partial<import('../src/chatRunner.js').HostOptions> = {}) {
   const home = mkdtempSync(join(tmpdir(), 'patch-capgate-'));

@@ -20,7 +20,8 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { ClaudeStoredAccount } from '@patch/auth';
-import { BEDROCK_STRIPPED_ENV, type BedrockRun, type SdkBackend } from './sdkBackend.js';
+import { BEDROCK_STRIPPED_ENV, type BedrockRun } from './providers/claude/env.js';
+import { type SdkBackend } from './sdkBackend.js';
 
 /** The exact copy a surface shows for a Bedrock account whose profile is signed out (spec/10). */
 export const AWS_SIGN_IN_EXPIRED = 'AWS sign-in expired';

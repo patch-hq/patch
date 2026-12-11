@@ -4,7 +4,7 @@
 // did not, so a session window showed "resets Thu 01 Jan 1970".
 
 import { describe, it, expect } from 'vitest';
-import { translateSdkMessage } from '../src/sdkBackend.js';
+import { translateSdkMessage } from '../src/providers/claude/translate.js';
 
 const event = (resetsAt: number) => ({
   type: 'rate_limit_event',

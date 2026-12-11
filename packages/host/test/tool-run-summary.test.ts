@@ -12,7 +12,8 @@ import { DEFAULT_AUTO_JOBS, type ChatToolRunSummaryEvent, type WireEvent } from 
 import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { type SdkEnvelope } from '../src/sdkBackend.js';
 import {
   buildToolRunPrompt,
   parseToolRunSummary,

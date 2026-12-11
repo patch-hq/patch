@@ -11,7 +11,7 @@ import { isOutboxEvent, type LogRecord, type WireEvent } from '@patch/wire';
 import { ChatLog } from '../src/chatLog.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { recordEntries, turnBoundaryOf } from '../src/recordEntries.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 

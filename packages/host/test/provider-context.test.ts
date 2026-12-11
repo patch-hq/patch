@@ -13,7 +13,8 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend, translateSdkMessage } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { translateSdkMessage } from '../src/providers/claude/translate.js';
 import { translateAttachment } from '../src/history.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 

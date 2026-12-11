@@ -13,7 +13,7 @@ import { carriedMessages, finishedLine } from '../src/chat/specialThread.js';
 import type { RemoteHost } from '../src/link/remoteHost.js';
 import { createMetaStore } from '../src/meta.js';
 import { readTrack } from '../src/readTrack.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });

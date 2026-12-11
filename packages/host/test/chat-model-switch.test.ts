@@ -23,7 +23,7 @@ import {
   ProviderSwitchNeedsNewChatError,
 } from '../src/chat/errors.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { chatStateFromMeta } from '../src/chatState.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';

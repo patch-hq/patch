@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { noteStopReason } from '../src/sdkBackend.js';
+import { noteStopReason } from '../src/providers/claude/limits.js';
 
 const delta = (stop_reason: string) => ({
   type: 'stream_event',

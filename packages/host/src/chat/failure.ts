@@ -13,7 +13,8 @@ import {
   type HarnessTraits,
 } from '../harnesses.js';
 import { limitFailureMessage, statedLimitOf } from '../limitFailure.js';
-import { PermissionModeDowngradedError, TurnFailedError, type LimitFacts } from '../sdkBackend.js';
+import { PermissionModeDowngradedError } from '../providers/claude/permissions.js';
+import { TurnFailedError, type LimitFacts } from '../providers/claude/limits.js';
 import { HistoryWriteError } from '../chatLog.js';
 import type { ChatLastError } from '../chatState.js';
 import type { ChatPart } from './context.js';
