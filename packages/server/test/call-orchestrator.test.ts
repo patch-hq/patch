@@ -1,7 +1,6 @@
-// Direct unit coverage of src/notifications/call-orchestrator.ts, closing the
-// gaps not already exercised by test/notifications.test.ts's CallOrchestrator
-// suite: fanout failure catches, the unknown-call / decline branches of
-// handleResponse, and the timeout fallback-push failure catch.
+// The policy of src/notifications/call-orchestrator.ts: whether a patch_call
+// rings, is spoken, or is not placed, and what is pushed. The ringing call
+// itself is the host's record (host/test/calls).
 
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
@@ -23,13 +22,18 @@ interface FakeWsHub {
   sendToKinds: (kinds: ReadonlySet<string>, ev: WireEvent) => number;
   sendToSurface: (id: string, ev: WireEvent) => boolean;
   sendToAll: (ev: WireEvent) => number;
+  ringCall: (ev: WireEvent) => boolean;
+  rung: WireEvent[];
   delivered: { event: WireEvent; surfaceId?: string }[];
 }
 
 function makeFakeWsHub(): FakeWsHub {
   const delivered: FakeWsHub['delivered'] = [];
+  const rung: WireEvent[] = [];
   return {
     delivered,
+    rung,
+    ringCall: (ev) => (rung.push(ev), true),
     sendToKind: (_kind, ev) => {
       delivered.push({ event: ev });
       return 1;
@@ -46,6 +50,15 @@ function makeFakeWsHub(): FakeWsHub {
       delivered.push({ event: ev });
       return 1;
     },
+  };
+}
+
+/** The orchestrator's three ports, backed by one fake: a chat on `host-1`, whose link records what it is sent. */
+function wired(hub: FakeWsHub) {
+  return {
+    connections: hub,
+    hostLink: { sendTo: (_hostId: string, _from: string, ev: WireEvent) => hub.ringCall(ev) },
+    chatRegistry: { get: () => ({ hostId: 'host-1' }) as never },
   };
 }
 
@@ -67,251 +80,172 @@ function tmpDir(): string {
 }
 
 describe('CallOrchestrator — fanout failure catches', () => {
-  it('logs a warning (does not throw) when the desktop fanout notify rejects', async () => {
+  const place = async (route: (event: { channel: string }) => Promise<void>): Promise<string> => {
     const dir = tmpDir();
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount({ keypair: ACCOUNT });
-    const presence = new PresenceTracker();
     const wsHub = makeFakeWsHub();
-    const router = new NotificationRouter({
-      logger: silent,
-      registry,
-      presence,
-      connections: wsHub as never,
-      dataDir: dir,
-    });
-    // routeDesktop is synchronous and never throws itself; force a failure by
-    // making the desktop channel's account lookup absent instead is not
-    // possible here (desktop doesn't check account) — so monkeypatch route()
-    // to reject only for the desktop channel.
-    const originalRoute = router.route.bind(router);
-    vi.spyOn(router, 'route').mockImplementation(async (event) => {
-      if (event.channel === 'desktop') throw new Error('desktop unreachable');
-      return originalRoute(event);
-    });
+    const router = makeRouter(dir);
+    vi.spyOn(router, 'route').mockImplementation(route as never);
     const orch = new CallOrchestrator({
       logger: silent,
-      connections: wsHub as never,
+      ...wired(wsHub),
       router,
-      timeoutMs: 60_000,
-      idGenerator: () => 'call-desktop-fail',
+      idGenerator: () => 'call-fail',
     });
-    await expect(orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'hi' })).resolves.toBe(
-      'call-desktop-fail',
-    );
-    orch.shutdown();
-  });
+    return orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'hi' });
+  };
 
-  it('logs a warning (does not throw) when the push fanout notify rejects', async () => {
-    const dir = tmpDir();
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount({ keypair: ACCOUNT });
-    const presence = new PresenceTracker();
-    const wsHub = makeFakeWsHub();
-    const router = new NotificationRouter({
-      logger: silent,
-      registry,
-      presence,
-      connections: wsHub as never,
-      dataDir: dir,
-      // No pushBackend configured → routePush throws "no push backend configured".
-    });
-    const orch = new CallOrchestrator({
-      logger: silent,
-      connections: wsHub as never,
-      router,
-      timeoutMs: 60_000,
-      idGenerator: () => 'call-push-fail',
-    });
-    await expect(orch.startCall({ type: 'patch.call', chatId: 'c1' })).resolves.toBe(
-      'call-push-fail',
-    );
-    orch.shutdown();
-  });
-});
-
-describe('CallOrchestrator — default id/timeout/clock (no overrides injected)', () => {
-  it('uses randomUUID() for callId and Date.now() for the clock when neither is injected', async () => {
-    const dir = tmpDir();
-    const router = makeRouter(dir);
-    const wsHub = makeFakeWsHub();
-    // No idGenerator, no nowMs, no timeoutMs — exercises every `?? `/ternary
-    // default branch in startCall()/now().
-    const orch = new CallOrchestrator({ logger: silent, connections: wsHub as never, router });
-    const callId = await orch.startCall({ type: 'patch.call', chatId: 'c1' });
-    // randomUUID() shape check (loose — just confirms it's not our fixture ids).
-    expect(callId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(orch.getCall(callId)?.startedAt).toBeGreaterThan(0);
-    orch.shutdown();
-  });
-
-  it('uses the injected nowMs() clock when provided', async () => {
-    const dir = tmpDir();
-    const router = makeRouter(dir);
-    const wsHub = makeFakeWsHub();
-    const orch = new CallOrchestrator({
-      logger: silent,
-      connections: wsHub as never,
-      router,
-      idGenerator: () => 'call-custom-clock',
-      nowMs: () => 42,
-    });
-    await orch.startCall({ type: 'patch.call', chatId: 'c1' });
-    expect(orch.getCall('call-custom-clock')?.startedAt).toBe(42);
-    orch.shutdown();
-  });
-});
-
-describe('CallOrchestrator.handleResponse — unknown call / decline branches', () => {
-  it('logs info and returns for an unknown callId (no matching in-memory state)', () => {
-    const dir = tmpDir();
-    const router = makeRouter(dir);
-    const wsHub = makeFakeWsHub();
-    const orch = new CallOrchestrator({ logger: silent, connections: wsHub as never, router });
-    expect(() =>
-      orch.handleResponse('srf-1', {
-        type: 'chat.call_response',
-        callId: 'never-started',
-        response: 'accept',
+  it('does not throw when the desktop notify rejects', async () => {
+    await expect(
+      place(async (e) => {
+        if (e.channel === 'desktop') throw new Error('desktop unreachable');
       }),
-    ).not.toThrow();
-    expect(wsHub.delivered).toHaveLength(0);
-    orch.shutdown();
+    ).resolves.toBe('call-fail');
   });
 
-  it('a decline does not resolve the call — other surfaces may still accept', async () => {
-    const dir = tmpDir();
-    const router = makeRouter(dir);
-    const wsHub = makeFakeWsHub();
+  it('does not throw when the push notify rejects', async () => {
+    await expect(
+      place(async (e) => {
+        if (e.channel === 'push') throw new Error('no push backend configured');
+      }),
+    ).resolves.toBe('call-fail');
+  });
+
+  it('still resolves when the chat host cannot be reached', async () => {
+    const wsHub = { ...makeFakeWsHub(), ringCall: () => false };
     const orch = new CallOrchestrator({
       logger: silent,
-      connections: wsHub as never,
-      router,
-      timeoutMs: 60_000,
-      idGenerator: () => 'call-decline',
+      ...wired(wsHub),
+      router: makeRouter(tmpDir()),
     });
-    await orch.startCall({ type: 'patch.call', chatId: 'c1' });
-    orch.handleResponse('srf-declined', {
-      type: 'chat.call_response',
-      callId: 'call-decline',
-      response: 'decline',
-    });
-    expect(orch.getCall('call-decline')?.status).toBe('ringing');
-    expect(wsHub.delivered.find((d) => d.event.type === 'chat.call_winner')).toBeUndefined();
-    // A later accept from a different surface still resolves the call.
-    orch.handleResponse('srf-accept', {
-      type: 'chat.call_response',
-      callId: 'call-decline',
-      response: 'accept',
-    });
-    expect(orch.getCall('call-decline')?.status).toBe('accepted');
-    orch.shutdown();
+    await expect(orch.startCall({ type: 'patch.call', chatId: 'c1' })).resolves.toMatch(
+      /^[0-9a-f-]{36}$/,
+    );
   });
 });
 
-describe('CallOrchestrator — timeout fallback push failure', () => {
-  it('logs a warning (does not throw) when the timeout fallback push rejects', async () => {
-    vi.useFakeTimers();
-    try {
-      const dir = tmpDir();
-      const registry = Registry.load(dir);
-      registry.bootstrapAccount({ keypair: ACCOUNT });
-      const presence = new PresenceTracker();
-      const wsHub = makeFakeWsHub();
-      // No pushBackend → every routePush call (both the initial urgent fanout
-      // and the timeout fallback) throws "no push backend configured".
-      const router = new NotificationRouter({
-        logger: silent,
-        registry,
-        presence,
-        connections: wsHub as never,
-        dataDir: dir,
-      });
-      const orch = new CallOrchestrator({
-        logger: silent,
-        connections: wsHub as never,
-        router,
-        timeoutMs: 30_000,
-        idGenerator: () => 'call-timeout-fail',
-      });
-      await orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'pick up' });
-      await vi.advanceTimersByTimeAsync(30_001);
-      const timeout = wsHub.delivered.find((d) => d.event.type === 'chat.call_timeout');
-      expect(timeout).toBeDefined();
-      expect(orch.getCall('call-timeout-fail')?.status).toBe('timeout');
-      orch.shutdown();
-    } finally {
-      vi.useRealTimers();
-    }
+describe('CallOrchestrator.missed — a call that rang unanswered', () => {
+  const record = (message?: string) =>
+    ({
+      callId: 'call-1',
+      kind: 'agent',
+      chatId: 'c1',
+      state: 'ended',
+      endReason: 'unanswered',
+      ...(message !== undefined ? { message } : {}),
+      surfaceId: null,
+      surfaceKind: null,
+      sessionId: null,
+      startedAt: 1,
+      rev: 2,
+    }) as const;
+
+  it('pushes what the agent said, or that a call was missed', async () => {
+    const router = makeRouter(tmpDir());
+    const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
+    const orch = new CallOrchestrator({
+      logger: silent,
+      ...wired(makeFakeWsHub()),
+      router,
+    });
+    await orch.missed(record('pick up'));
+    await orch.missed(record());
+    expect(routeSpy.mock.calls.map(([e]) => (e as { message: string }).message)).toEqual([
+      'pick up',
+      'Missed call from Patch',
+    ]);
   });
 
-  it('timeoutCall(): no-ops for a callId with no in-memory state (defensive re-entrancy guard)', async () => {
-    const dir = tmpDir();
-    const router = makeRouter(dir);
+  it('does not throw when the push rejects', async () => {
+    const router = makeRouter(tmpDir());
+    vi.spyOn(router, 'route').mockRejectedValue(new Error('no push backend configured'));
+    const orch = new CallOrchestrator({
+      logger: silent,
+      ...wired(makeFakeWsHub()),
+      router,
+    });
+    await expect(orch.missed(record())).resolves.toBeUndefined();
+  });
+});
+
+describe('CallOrchestrator — not placed', () => {
+  const quiet = async (deps: Partial<ConstructorParameters<typeof CallOrchestrator>[0]>) => {
     const wsHub = makeFakeWsHub();
-    const orch = new CallOrchestrator({ logger: silent, connections: wsHub as never, router });
-    await (orch as unknown as { timeoutCall: (id: string) => Promise<void> }).timeoutCall(
-      'never-started',
-    );
-    expect(wsHub.delivered).toHaveLength(0);
-    orch.shutdown();
+    const router = makeRouter(tmpDir());
+    const routeSpy = vi.spyOn(router, 'route');
+    const orch = new CallOrchestrator({
+      logger: silent,
+      ...wired(wsHub),
+      router,
+      ...deps,
+    });
+    await orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'hi' });
+    return { wsHub, routeSpy };
+  };
+
+  it('a snoozed chat neither rings nor notifies', async () => {
+    const { wsHub, routeSpy } = await quiet({ isChatSnoozed: () => true });
+    expect(wsHub.rung).toEqual([]);
+    expect(routeSpy).not.toHaveBeenCalled();
   });
 
-  it('timeoutCall(): no-ops when invoked twice for the same call (already resolved by the first run)', async () => {
-    const dir = tmpDir();
-    const router = makeRouter(dir);
+  it('with agent calls off nothing rings, whatever the host believes', async () => {
+    const { wsHub, routeSpy } = await quiet({
+      agentCalls: () => ({ canCall: false, autoAnswer: false }),
+    });
+    expect(wsHub.rung).toEqual([]);
+    expect(routeSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('CallOrchestrator — ringing', () => {
+  it('asks the chat host to ring, and pushes and notifies the desktop with the call id', async () => {
+    const wsHub = makeFakeWsHub();
+    const router = makeRouter(tmpDir());
+    const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
+    const orch = new CallOrchestrator({
+      logger: silent,
+      ...wired(wsHub),
+      router,
+      idGenerator: () => 'call-ring',
+    });
+    await orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'picking up?' });
+    expect(wsHub.rung).toEqual([
+      { type: 'chat.call_request', callId: 'call-ring', chatId: 'c1', message: 'picking up?' },
+    ]);
+    expect(routeSpy.mock.calls.map(([e]) => [e.channel, e.callId])).toEqual([
+      ['desktop', 'call-ring'],
+      ['push', 'call-ring'],
+    ]);
+  });
+
+  it('answered automatically, it rings with the flag, and only the push goes out', async () => {
+    const wsHub = makeFakeWsHub();
+    const router = makeRouter(tmpDir());
+    const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
+    const orch = new CallOrchestrator({
+      logger: silent,
+      ...wired(wsHub),
+      router,
+      idGenerator: () => 'call-auto-answer',
+      agentCalls: () => ({ canCall: true, autoAnswer: true }),
+      userAtComputer: () => false,
+    });
+    await orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'hi' });
+    expect(wsHub.rung[0]).toMatchObject({ autoAnswer: true });
+    expect(routeSpy.mock.calls.map(([e]) => [e.channel, e.autoAnswer])).toEqual([['push', true]]);
+  });
+
+  it('at a computer, auto-answer rings as usual', async () => {
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      connections: wsHub as never,
-      router,
-      idGenerator: () => 'call-double-timeout',
+      ...wired(wsHub),
+      router: makeRouter(tmpDir()),
+      agentCalls: () => ({ canCall: true, autoAnswer: true }),
+      userAtComputer: () => true,
     });
-    await orch.startCall({ type: 'patch.call', chatId: 'c1' }); // message omitted → default fallback text
-    const timeoutCall = (
-      orch as unknown as { timeoutCall: (id: string) => Promise<void> }
-    ).timeoutCall.bind(orch);
-    await timeoutCall('call-double-timeout');
-    expect(orch.getCall('call-double-timeout')?.status).toBe('timeout');
-    const firstTimeoutEvents = wsHub.delivered.filter((d) => d.event.type === 'chat.call_timeout');
-    expect(firstTimeoutEvents).toHaveLength(1);
-    // Second invocation: status is no longer 'ringing' → early return, no
-    // duplicate chat.call_timeout event.
-    await timeoutCall('call-double-timeout');
-    const timeoutEvents = wsHub.delivered.filter((d) => d.event.type === 'chat.call_timeout');
-    expect(timeoutEvents).toHaveLength(1);
-    orch.shutdown();
-  });
-
-  it('a call that resolves before its timeout fires does not re-resolve (timeoutCall early return)', async () => {
-    vi.useFakeTimers();
-    try {
-      const dir = tmpDir();
-      const router = makeRouter(dir);
-      const wsHub = makeFakeWsHub();
-      const orch = new CallOrchestrator({
-        logger: silent,
-        connections: wsHub as never,
-        router,
-        timeoutMs: 30_000,
-        idGenerator: () => 'call-early-accept',
-      });
-      await orch.startCall({ type: 'patch.call', chatId: 'c1' });
-      orch.handleResponse('srf-1', {
-        type: 'chat.call_response',
-        callId: 'call-early-accept',
-        response: 'accept',
-      });
-      expect(orch.getCall('call-early-accept')?.status).toBe('accepted');
-      await vi.advanceTimersByTimeAsync(30_001);
-      // Still accepted, not flipped to timeout — and only one call_winner event.
-      expect(orch.getCall('call-early-accept')?.status).toBe('accepted');
-      const timeoutEvents = wsHub.delivered.filter((d) => d.event.type === 'chat.call_timeout');
-      expect(timeoutEvents).toHaveLength(0);
-      orch.shutdown();
-    } finally {
-      vi.useRealTimers();
-    }
+    await orch.startCall({ type: 'patch.call', chatId: 'c1' });
+    expect(wsHub.rung[0]).not.toHaveProperty('autoAnswer');
   });
 });
 
@@ -323,7 +257,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const routeSpy = vi.spyOn(router, 'route');
     const orch = new CallOrchestrator({
       logger: silent,
-      connections: wsHub as never,
+      ...wired(wsHub),
       router,
       idGenerator: () => 'call-auto',
       reach: () => 'auto-notify',
@@ -352,7 +286,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
     const orch = new CallOrchestrator({
       logger: silent,
-      connections: wsHub as never,
+      ...wired(wsHub),
       router,
       idGenerator: () => 'call-nobody',
       reach: () => 'auto-notify',
@@ -370,13 +304,12 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      connections: wsHub as never,
+      ...wired(wsHub),
       router: makeRouter(dir),
       idGenerator: () => 'call-ring',
-      timeoutMs: 60_000,
     });
     await orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'picking up?' });
-    expect(wsHub.delivered.map((d) => d.event.type)).toContain('chat.call_request');
+    expect(wsHub.rung.map((e) => e.type)).toEqual(['chat.call_request']);
     expect(wsHub.delivered.map((d) => d.event.type)).not.toContain('chat.speak');
   });
 
@@ -385,7 +318,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      connections: wsHub as never,
+      ...wired(wsHub),
       router: makeRouter(dir),
       idGenerator: () => 'call-feed-auto',
       reach: () => 'auto-notify',
@@ -407,10 +340,9 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const routeSpy = vi.spyOn(router, 'route');
     const orch = new CallOrchestrator({
       logger: silent,
-      connections: wsHub as never,
+      ...wired(wsHub),
       router,
       idGenerator: () => 'call-feed-notify',
-      timeoutMs: 60_000,
       reach: () => 'notify',
     });
     await orch.startCall({
@@ -420,6 +352,7 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
       speakOnly: true,
     });
     expect(wsHub.delivered).toEqual([]);
+    expect(wsHub.rung).toEqual([]);
     expect(routeSpy).not.toHaveBeenCalled();
   });
 
@@ -428,13 +361,12 @@ describe('CallOrchestrator — reach (spec/09 § Reaching the user)', () => {
     const wsHub = makeFakeWsHub();
     const orch = new CallOrchestrator({
       logger: silent,
-      connections: wsHub as never,
+      ...wired(wsHub),
       router: makeRouter(dir),
       idGenerator: () => 'call-bare',
-      timeoutMs: 60_000,
       reach: () => 'auto-notify',
     });
     await orch.startCall({ type: 'patch.call', chatId: 'c1' });
-    expect(wsHub.delivered.map((d) => d.event.type)).toContain('chat.call_request');
+    expect(wsHub.rung.map((e) => e.type)).toEqual(['chat.call_request']);
   });
 });

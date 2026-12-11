@@ -201,6 +201,8 @@ export * from './agent-return.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';
+export * from './call-model.js';
+export * from './call-legacy.js';
 export * from './ownSettings.js';
 export * from './reminder-cadence.js';
 export * from './meeting.js';

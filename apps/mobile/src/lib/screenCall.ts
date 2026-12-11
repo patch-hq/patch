@@ -22,15 +22,6 @@ export interface ScreenCallDeps {
   stop(): Promise<void>;
   /** Run a script in the page. */
   inject(script: string): void;
-  /** End a session on its host through the server (callEnds). */
-  endSession(chatId: string, sessionId: string): void;
-  /**
-   * Keep the session on disk until the server confirms its end (callRecord), so a
-   * display killed with a call on it has the call ended when the app next starts.
-   */
-  remember(chatId: string, sessionId: string): void;
-  /** The page ended the call itself: nothing is left to end at the next start. */
-  forget(sessionId: string): void;
   /** The notification's buttons; returns an unsubscribe. */
   onAction(handler: (action: VoiceServiceAction) => void): () => void;
   /** Said where the user sees it. */
@@ -83,12 +74,10 @@ export class ScreenCallHolder {
   private apply(next: ScreenCall | null): void {
     const prev = this.call;
     this.call = next;
-    if (next?.sessionId) this.deps.remember(next.chatId, next.sessionId);
     const report = (what: string) => (e: Error) =>
       this.deps.fail(`The call notification could not ${what}: ${e.message}`);
     if (next === null) {
       if (prev === null) return;
-      if (prev.sessionId !== null) this.deps.forget(prev.sessionId);
       this.release();
       this.deps.stop().catch(report('close'));
       return;
@@ -110,13 +99,12 @@ export class ScreenCallHolder {
     this.unsubscribe = null;
   }
 
-  /** The display is going away: a call still on it ends, and its notification goes. */
+  /** The display is going away: its notification goes with it. */
   close(): void {
     const call = this.call;
     this.call = null;
     if (call === null) return;
     this.release();
-    if (call.sessionId !== null) this.deps.endSession(call.chatId, call.sessionId);
     this.deps
       .stop()
       .catch((e: Error) => this.deps.fail(`The call notification could not close: ${e.message}`));

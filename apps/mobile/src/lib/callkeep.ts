@@ -1,8 +1,8 @@
 // react-native-callkeep wrapper. Per spec/15 ## Manager incoming-call UX:
-// - chat.call_request arrives via FCM data message OR live WS.
+// - A ringing call arrives as a call record over the WS, or as an FCM data message.
 // - We trigger the native ConnectionService UI (full-screen incoming call).
-// - On accept → emit chat.call_response { decision: 'accept' } and open the
-//   voice-call overlay, opening with the reason the agent rang.
+// - On accept → ask the host to accept the call (`call.command`), and open it with the
+//   reason the agent rang.
 // - Answer automatically in hands-free (spec/07 § Agent-initiated voice): the
 //   same call is answered on its own the moment it arrives — through
 //   ConnectionService like a tapped answer, so the call runs as a phone call
@@ -15,11 +15,9 @@
 // would silently lose Manager calls.
 
 import RNCallKeep from 'react-native-callkeep';
-import { getWs } from '../api/ws';
-import { useUiStore } from '../stores/uiStore';
-import { useVoiceStore, type IncomingCall } from '../stores/voiceStore';
+import type { IncomingCall } from '../stores/voiceStore';
+import { callSurface } from './callSurface';
 import { startVoiceCall } from './voiceCall';
-import { errorCopy } from '@patch/wire';
 
 let _initialised = false;
 /** callkeep's end reason for a ring that was answered and carries on as the call itself. */
@@ -62,20 +60,6 @@ export async function initCallKeep(): Promise<void> {
   RNCallKeep.addEventListener('answerCall', ({ callUUID }) => {
     const call = _activeCall;
     if (callUUID !== _activeCallUuid || call === null) return;
-    try {
-      getWs().send({
-        type: 'chat.call_response',
-        callId: call.callId,
-        response: 'accept',
-      });
-    } catch (e) {
-      // Surface the failure: cold-start FCM woke the native UI before WS
-      // reconnected. The server reaper times out after 30s; the UI banner
-      // tells the user we couldn't ack.
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('call response'), { detail: (e as Error).message });
-    }
     const auto = call.autoAnswer === true;
     // The ring's job is done: the call itself registers with Android as its own
     // call (VoiceAudioService), so the ringing one ends now rather than lingering
@@ -84,30 +68,17 @@ export async function initCallKeep(): Promise<void> {
     _activeCall = null;
     RNCallKeep.reportEndCallWithUUID(callUUID, ANSWERED_ELSEWHERE);
     startVoiceCall(call.chatId, auto ? 'hands-free' : 'call', {
+      answers: call.callId,
       ...(call.message !== undefined ? { callReason: call.message } : {}),
       ...(auto ? { transientFocus: true } : {}),
     });
-    useVoiceStore.getState().setIncoming(null);
   });
 
   RNCallKeep.addEventListener('endCall', ({ callUUID }) => {
     if (callUUID !== _activeCallUuid) return;
-    try {
-      if (_activeCall) {
-        getWs().send({
-          type: 'chat.call_response',
-          callId: _activeCall.callId,
-          response: 'decline',
-        });
-      }
-    } catch (e) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('call response'), { detail: (e as Error).message });
-    }
+    if (_activeCall) callSurface.decline(_activeCall.callId);
     _activeCallUuid = null;
     _activeCall = null;
-    useVoiceStore.getState().setIncoming(null);
   });
 
   _initialised = true;

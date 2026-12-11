@@ -172,7 +172,7 @@ describe('Composer — starting a dictation puts the keyboard away', () => {
     const { factory } = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     await actAsync(() => mic(r)['onPress']!());
-    expect(findHost(r.root, byType('TextInput')).props['editable']).toBe(true);
+    expect(findHost(r.root, byType('TextInput')).props['editable']).not.toBe(false);
   });
 });
 

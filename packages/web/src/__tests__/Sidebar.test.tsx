@@ -20,9 +20,10 @@ import { api, ApiError } from '../api/rest.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import * as newWindow from '../lib/newWindow.js';
-import { __setAudioOpenerForTests } from '../lib/voiceController.js';
+import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import type { AudioSession, OpenAudioSessionOpts } from '../lib/audioSession.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { clearCalls, fakeHost } from './helpers/calls.js';
 
 // Stub for the streaming audio-session opener (Call / Hands-free), matching
 // the one `voiceController.test.ts` uses — no real audio/network is touched.
@@ -582,15 +583,17 @@ describe('Sidebar', () => {
     // Call (reads the account's call mode, so the settings must have loaded).
     usePreferencesStore.setState({ loaded: true });
     __setAudioOpenerForTests(stubOpener);
+    const host = fakeHost();
     fireEvent.click(screen.getByTestId('row-call'));
     await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('thread_manager'));
-    useVoiceStore.getState().endCall();
+    clearCalls();
 
     // Hands-free.
     fireEvent.click(screen.getByTestId('row-handsfree'));
     await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('thread_manager'));
     expect(useVoiceStore.getState().call?.mode).toBe('hands-free');
-    useVoiceStore.getState().endCall();
+    clearCalls();
+    host.mockRestore();
     __setAudioOpenerForTests(null);
     usePreferencesStore.setState({ loaded: false });
   });

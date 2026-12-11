@@ -1,15 +1,8 @@
 // lib/callStatus.ts — the wording every call surface shares (spec/15 § Voice
-// states): the m:ss clock, the plain mode names, the phase names (connecting
-// distinct from listening), the hands-free hint and the pill's chat name.
+// states): the m:ss clock and the chat name a call shows.
 
 import { describe, it, expect } from 'vitest';
-import {
-  callChatName,
-  callModeLabel,
-  callPhaseLabel,
-  formatElapsed,
-  handsFreeHint,
-} from '../src/lib/callStatus';
+import { callChatName, formatElapsed } from '../src/lib/callStatus';
 
 describe('formatElapsed', () => {
   it('reads m:ss', () => {
@@ -21,43 +14,6 @@ describe('formatElapsed', () => {
 
   it('never goes negative on a skewed clock', () => {
     expect(formatElapsed(-4_000)).toBe('0:00');
-  });
-});
-
-describe('callModeLabel', () => {
-  it('names the two modes plainly', () => {
-    expect(callModeLabel('call')).toBe('Call');
-    expect(callModeLabel('hands-free')).toBe('Hands-free');
-  });
-});
-
-describe('callPhaseLabel', () => {
-  it('connecting is its own state, never "Listening"', () => {
-    expect(callPhaseLabel('connecting')).toBe('Connecting');
-    expect(callPhaseLabel('listening')).toBe('Listening');
-  });
-
-  it('names every live phase', () => {
-    expect(callPhaseLabel('transcribing')).toBe('Hearing you');
-    expect(callPhaseLabel('thinking')).toBe('Thinking');
-    expect(callPhaseLabel('speaking')).toBe('Speaking');
-  });
-});
-
-describe('handsFreeHint', () => {
-  it('no hint in a call — every utterance is a turn', () => {
-    expect(handsFreeHint('call', 'patch')).toBeNull();
-  });
-
-  it('hands-free names the address word the session is gated on', () => {
-    expect(handsFreeHint('hands-free', 'patch')).toBe('Start with “patch”');
-    expect(handsFreeHint('hands-free', 'patch')).not.toMatch(/30|reply/);
-    expect(handsFreeHint('hands-free', '  jarvis ')).toContain('“jarvis”');
-  });
-
-  it('without a loaded word it says so rather than guessing one', () => {
-    expect(handsFreeHint('hands-free', null)).toBe('Start with your address word');
-    expect(handsFreeHint('hands-free', '   ')).toContain('your address word');
   });
 });
 

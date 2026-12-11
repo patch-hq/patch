@@ -132,8 +132,13 @@ describe('startVoiceCall (overlay-on-gesture)', () => {
     vi.doMock('../src/lib/voiceAudioService', () => ({
       startVoiceAudioService: async () => undefined,
       stopVoiceAudioService: async () => undefined,
+      updateVoiceAudioService: async () => undefined,
+      onVoiceServiceAction: () => () => {},
+      currentCallRoute: async () => 'earpiece',
     }));
     const { startVoiceCall } = await import('../src/lib/voiceCall');
+    // The host answers a start with its record, which is what brings the bar up.
+    (await import('./testUtils/calls')).fakeHost();
     // After resetModules the voiceCall module holds a FRESH voiceStore
     // instance; assert against that same instance, not the top-level import.
     const { useVoiceStore: freshStore } = await import('../src/stores/voiceStore');

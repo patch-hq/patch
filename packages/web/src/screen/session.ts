@@ -8,6 +8,7 @@ import { PatchWs, defaultWsUrl, setActiveWs } from '../api/ws.js';
 import { useCredentialStorageKey } from '../lib/credential.js';
 import { warmCallSounds } from '../lib/callSound.js';
 import { loadChatIndex } from '../lib/chatIndex.js';
+import { resumeOutbox } from '../lib/outbox.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { type ErrorTitle, errorCopy } from '@patch/wire';
@@ -20,6 +21,9 @@ export function startSession(tokenKey: string): void {
   const ws = new PatchWs(defaultWsUrl());
   setActiveWs(ws);
   ws.connect();
+  resumeOutbox().catch((e: Error) =>
+    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e.message }),
+  );
   // Render the call sounds now, so the first call button has one ready to start (as the app does).
   warmCallSounds().catch((e: Error) => console.error('call sounds warm-up:', e.message));
   void loadChatIndex().catch(report(errorCopy.title('loadChatsFailed')));

@@ -35,11 +35,23 @@ test('a call re-pins the chat and follows a turn growing in place; scrolling up 
 
   // The call starts: back at the bottom, no button.
   await page.evaluate(() => {
-    (
-      window as unknown as { __voiceStore: { getState(): { startCall(c: string): void } } }
-    ).__voiceStore
-      .getState()
-      .startCall('chat_scroll');
+    const w = window as unknown as {
+      __voiceStore: { getState(): { applyCallRecord(r: object, surfaceId: string): void } };
+    };
+    w.__voiceStore.getState().applyCallRecord(
+      {
+        callId: 'scroll-call',
+        kind: 'agent',
+        chatId: 'chat_scroll',
+        state: 'live',
+        surfaceId: 'harness-self',
+        surfaceKind: 'web',
+        sessionId: null,
+        startedAt: Date.now(),
+        rev: 1,
+      },
+      'harness-self',
+    );
   });
   await expect.poll(gap, { timeout: 4000 }).toBeLessThan(2);
   await expect(page.getByTestId('scroll-to-bottom')).toHaveCount(0);

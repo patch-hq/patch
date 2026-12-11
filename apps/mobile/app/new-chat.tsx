@@ -41,6 +41,7 @@ import {
 import { useModelCatalog } from '../src/lib/models';
 import { api, ApiError } from '../src/api/rest';
 import { getWs } from '../src/api/ws';
+import { ensureDraftChat } from '@patch/outbox';
 import { FolderPickerSheet } from '../src/components/FolderPickerSheet';
 import { draftDictationChatId } from '@patch/wire/audio';
 import { Composer, type NewChatSetup } from '../src/components/Composer';
@@ -245,63 +246,69 @@ export default function NewChat(): React.ReactElement {
     setFolderSheetOpen(false);
   };
 
-  // ── Create on first send ──────────────────────────────────────────────────
-  // Once created, the send goes into the chat at once (its uploads follow it
-  // there), so there is never a created chat left to retry into or discard.
-  // One chat per draft: a call pressed after a send (or a second call press)
-  // continues the chat this draft already made instead of creating another.
-  const createdChatId = React.useRef<string | null>(null);
-  const createChat = async (): Promise<string | null> => {
-    if (createdChatId.current !== null) return createdChatId.current;
+  // ── Create on first send or call ──────────────────────────────────────────
+  // The first of Send and Call creates the chat; the other gets the same one
+  // (the draft remembers it). Once created, the send goes into the chat at
+  // once (its uploads follow it there).
+  const createChat = (localId: string): Promise<string> => {
     const pushError = useUiStore.getState().pushError;
     if (hostId === null) {
       pushError(errorCopy.title('chooseHost'));
-      return null;
+      return Promise.reject(new Error('no host chosen'));
     }
     if (folder === null) {
       pushError(errorCopy.title('chooseFolder'));
-      return null;
+      return Promise.reject(new Error('no folder chosen'));
     }
-    try {
-      const res = await api.createChat({
+    return api
+      .createChat({
         hostId,
         folder,
+        localId,
         ...(model === null ? {} : { model }),
         ...(mode === null ? {} : { permissionMode: mode }),
         ...(preferredAccountId === null ? {} : { preferredAccountId }),
         ...(continuedFrom !== undefined ? { continuedFrom } : {}),
+      })
+      .then((res) => {
+        // Seed the row BEFORE the composer echoes into it and before navigating
+        // (spec/15 § New chat flow): a chat with no store row is invisible to
+        // the WS replay loop, so it would never receive a reply. The server's
+        // echoed folder is the canonical path `chat.spawned` will carry.
+        useChatStore.getState().ensureChat(res.chatId, res.folder);
+        saveLastNewChat({ hostId, folder, model, permissionMode: mode });
+        if (effort !== null) {
+          getWs().send({ type: 'chat.effort_request', chatId: res.chatId, effort });
+        }
+        // The create route does not carry the task (only `chat.spawn_request` does),
+        // so file the chat the same way a task's tick or a move would.
+        if (taskForChat !== undefined) {
+          useTasksStore
+            .getState()
+            .send({ kind: 'chat.assign', chatId: res.chatId, taskId: taskForChat.id });
+        }
+        return res.chatId;
+      })
+      .catch((e: unknown) => {
+        // The host's `chat.error` for a refused spawn may already have seeded
+        // a row for a chat that does not exist — retract it (web does the same).
+        const body = e instanceof ApiError ? (e.body as { retractChatId?: string } | null) : null;
+        if (body?.retractChatId) useChatStore.getState().removeChat(body.retractChatId);
+        pushError(errorCopy.title('chatNotCreated'), { detail: (e as Error).message });
+        throw e;
       });
-      // Seed the row BEFORE the composer echoes into it and before navigating
-      // (spec/15 § New chat flow): a chat with no store row is invisible to
-      // the WS replay loop, so it would never receive a reply. The server's
-      // echoed folder is the canonical path `chat.spawned` will carry.
-      useChatStore.getState().ensureChat(res.chatId, res.folder);
-      saveLastNewChat({ hostId, folder, model, permissionMode: mode });
-      if (effort !== null) {
-        getWs().send({ type: 'chat.effort_request', chatId: res.chatId, effort });
-      }
-      // The create route does not carry the task (only `chat.spawn_request` does),
-      // so file the chat the same way a task's tick or a move would.
-      if (taskForChat !== undefined) {
-        useTasksStore
-          .getState()
-          .send({ kind: 'chat.assign', chatId: res.chatId, taskId: taskForChat.id });
-      }
-      createdChatId.current = res.chatId;
-      return res.chatId;
-    } catch (e) {
-      // The host's `chat.error` for a refused spawn may already have seeded
-      // a row for a chat that does not exist — retract it (web does the same).
-      const body = e instanceof ApiError ? (e.body as { retractChatId?: string } | null) : null;
-      if (body?.retractChatId) useChatStore.getState().removeChat(body.retractChatId);
-      pushError(errorCopy.title('chatNotCreated'), { detail: (e as Error).message });
-      throw e;
-    }
   };
+
+  const ensureChat = (): Promise<string> =>
+    ensureDraftChat(draftId, {
+      committed: useNewChatDraftStore.getState().get(draftId)?.chatId,
+      create: createChat,
+      commit: (chatId) => useNewChatDraftStore.getState().commitChat(draftId, chatId),
+    });
 
   const sendTarget = async (): Promise<string | null> => {
     try {
-      return await createChat();
+      return await ensureChat();
     } catch (e) {
       // The message stays as a failed chat (spec/04 § Spawn), with a resend.
       const drafts = useNewChatDraftStore.getState();
@@ -323,7 +330,7 @@ export default function NewChat(): React.ReactElement {
     if (callStarting.current) return;
     callStarting.current = true;
     try {
-      const chatId = await createChat().catch(() => null);
+      const chatId = await ensureChat().catch(() => null);
       if (chatId === null) return;
       adoptDictation(chatId);
       if (callMode === 'call') void startCallOnChat(chatId);

@@ -9,7 +9,7 @@ import type { AttachmentRef, TodoItem } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { downscaleImageFile } from './imageResize.js';
-import type { OutgoingFile } from './sendQueue.js';
+import type { OutgoingFile } from './outgoingAttachments.js';
 
 export async function addToTodoList(
   chatId: string,

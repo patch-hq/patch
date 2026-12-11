@@ -1,0 +1,381 @@
+import { randomUUID } from 'node:crypto';
+import type { Logger } from 'pino';
+import {
+  CALL_RING_MS,
+  canTransition,
+  type CallCommandEvent,
+  type CallKind,
+  type CallRecord,
+  type CallState,
+  type WireEvent,
+} from '@patch/wire';
+import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
+import type { CallStore } from './callStore.js';
+
+/** The audio sessions that carry agent calls; the registry closes and asks after them, and never holds them. */
+export interface CallLines {
+  /** Close the session now, for `reason`. Its close is not reported back as the call ending. */
+  close(sessionId: string, reason: string): void;
+  /** Whether the host still holds the session, so a redial can resume it. */
+  has(sessionId: string): boolean;
+}
+
+export interface CallRegistryOptions {
+  store: Pick<CallStore, 'load' | 'save'>;
+  logger: Logger;
+  emit: (event: WireEvent) => void;
+  lines: CallLines;
+  resumeWindowMs?: number;
+  ringMs?: number;
+  now?: () => number;
+  newId?: () => string;
+}
+
+/** A surface dialling a session in. */
+export interface Dial {
+  /** The call it is dialling, or the session an older build last held; neither: a new call. */
+  callId?: string;
+  resumes?: string;
+  sessionId: string;
+  chatId: string;
+  surfaceId: string;
+  surfaceKind: string;
+  /** An older build's way of asking to move the call on the chat here. */
+  takeOver?: boolean;
+}
+
+export type Dialled =
+  | {
+      record: CallRecord;
+      /** The held session this dial takes over; null: a new session is opened. */
+      resume: string | null;
+      /** The host restarted since the call was last held: the chat is told it carried on. */
+      afterRestart: boolean;
+    }
+  | { refused: string };
+
+/**
+ * Every call this host holds, one record each (spec/07 § A call is a record). It
+ * applies the commands surfaces send, keeps the record in step with what the audio
+ * sessions and surfaces report, and emits a record on each change. A call whose
+ * line is lost waits one resume window for its holder to redial.
+ */
+export class CallRegistry {
+  private readonly records = new Map<string, CallRecord>();
+  private readonly deadlines = new Map<string, NodeJS.Timeout>();
+  private readonly restored = new Set<string>();
+  private readonly windowMs: number;
+  private readonly ringMs: number;
+
+  constructor(private readonly o: CallRegistryOptions) {
+    this.windowMs = o.resumeWindowMs ?? CALL_RESUME_WINDOW_MS;
+    this.ringMs = o.ringMs ?? CALL_RING_MS;
+  }
+
+  private now(): number {
+    return (this.o.now ?? Date.now)();
+  }
+
+  /** Reload the calls a previous run held: each has lost its line, and gets one window to be redialled. */
+  restore(): void {
+    for (const record of this.o.store.load()) {
+      if (record.state === 'ringing' || record.state === 'ended') continue;
+      this.records.set(record.callId, record);
+      this.restored.add(record.callId);
+      this.change(
+        record,
+        record.state === 'paused' ? 'paused' : 'lost',
+        {
+          lostAt: record.lostAt ?? this.now(),
+        },
+        false,
+      );
+    }
+    this.o.store.save([...this.records.values()]);
+  }
+
+  snapshot(): CallRecord[] {
+    return [...this.records.values()];
+  }
+
+  get(callId: string): CallRecord | undefined {
+    return this.records.get(callId);
+  }
+
+  private onChat(chatId: string): CallRecord | undefined {
+    return this.snapshot().find((r) => r.chatId === chatId);
+  }
+
+  /** One change: the record becomes `state` with `extra`, is kept, and is announced unless it is a quiet reload. */
+  private change(
+    record: CallRecord,
+    state: CallState,
+    extra: Partial<CallRecord> = {},
+    announce = true,
+  ): CallRecord {
+    if (state !== record.state && !canTransition(record.state, state)) {
+      throw new Error(`call ${record.callId}: ${record.state} cannot become ${state}`);
+    }
+    const {
+      lostAt: _l,
+      pauseReason: _p,
+      message: _m,
+      autoAnswer: _a,
+      endReason: _e,
+      ...stripped
+    } = record;
+    const next: CallRecord = {
+      ...(state === record.state ? record : stripped),
+      ...extra,
+      state,
+      rev: record.rev + 1,
+    };
+    clearTimeout(this.deadlines.get(record.callId));
+    this.deadlines.delete(record.callId);
+    if (state === 'ended') {
+      this.records.delete(record.callId);
+      this.restored.delete(record.callId);
+    } else {
+      this.records.set(record.callId, next);
+      if (state === 'lost') this.armDeadline(next);
+    }
+    if (announce) {
+      this.o.store.save(this.snapshot());
+      this.o.emit({ type: 'call.record', record: next });
+    }
+    return next;
+  }
+
+  private armDeadline(record: CallRecord): void {
+    const wait = Math.max(0, (record.lostAt ?? this.now()) + this.windowMs - this.now());
+    const timer = setTimeout(
+      () =>
+        this.end(record.callId, this.restored.has(record.callId) ? 'host_restarted' : 'line_lost'),
+      wait,
+    );
+    timer.unref();
+    this.deadlines.set(record.callId, timer);
+    this.o.logger.warn(
+      { callId: record.callId, windowMs: wait },
+      'calls: line lost, waiting for its holder to redial',
+    );
+  }
+
+  /** The call is over: tell everyone, and close its session if one is open. */
+  end(callId: string, reason: string): void {
+    const record = this.records.get(callId);
+    if (record === undefined) return;
+    this.change(record, 'ended', { endReason: reason });
+    if (record.sessionId !== null) this.o.lines.close(record.sessionId, reason);
+  }
+
+  /** A surface asked for something; commands that cannot apply are refused loudly and change nothing. */
+  command(cmd: CallCommandEvent): void {
+    try {
+      this.apply(cmd);
+    } catch (err) {
+      this.o.logger.error(
+        { err: (err as Error).message, op: cmd.op, callId: cmd.callId, chatId: cmd.chatId },
+        'calls: command refused',
+      );
+    }
+  }
+
+  private apply(cmd: CallCommandEvent): void {
+    if (cmd.op === 'start') return this.start(cmd);
+    const record = cmd.callId === undefined ? undefined : this.records.get(cmd.callId);
+    // A command for a call that is already over has nothing left to do.
+    if (record === undefined) return;
+    switch (cmd.op) {
+      case 'end':
+        return this.end(record.callId, 'ended_by_user');
+      case 'move':
+        return this.hold(record, cmd);
+      case 'accept':
+        if (record.state === 'ringing') this.hold(record, cmd);
+        return;
+      case 'pause':
+        if (cmd.pauseReason === undefined) throw new Error('pause needs a pauseReason');
+        this.change(record, 'paused', { sessionId: null, pauseReason: cmd.pauseReason });
+        if (record.sessionId !== null) this.o.lines.close(record.sessionId, 'paused');
+        return;
+      case 'resume':
+        if (record.state === 'paused') this.change(record, 'connecting', { sessionId: null });
+        return;
+    }
+  }
+
+  private surfaceOf(cmd: CallCommandEvent): { surfaceId: string; surfaceKind: string } {
+    if (cmd.surfaceId === undefined || cmd.surfaceKind === undefined) {
+      throw new Error(`${cmd.op} needs the sending surface`);
+    }
+    return { surfaceId: cmd.surfaceId, surfaceKind: cmd.surfaceKind };
+  }
+
+  /** A call on a chat that is up already is moved or answered, never a second one. */
+  private start(cmd: CallCommandEvent): void {
+    const holder = this.surfaceOf(cmd);
+    if (cmd.chatId === undefined) throw new Error('start needs a chatId');
+    const there = this.onChat(cmd.chatId);
+    if (there !== undefined) return this.hold(there, cmd);
+    this.open(cmd.kind ?? 'agent', cmd.chatId, holder);
+  }
+
+  /** An agent is calling: no surface holds the line until one answers, and unanswered it is missed. */
+  ring(call: { callId: string; chatId: string; message?: string; autoAnswer?: boolean }): void {
+    if (this.onChat(call.chatId) !== undefined) {
+      this.o.logger.info(
+        { callId: call.callId, chatId: call.chatId },
+        'calls: chat is on a call, not ringing',
+      );
+      return;
+    }
+    const record: CallRecord = {
+      callId: call.callId,
+      kind: 'agent',
+      chatId: call.chatId,
+      state: 'ringing',
+      ...(call.message !== undefined ? { message: call.message } : {}),
+      ...(call.autoAnswer === true ? { autoAnswer: true } : {}),
+      surfaceId: null,
+      surfaceKind: null,
+      sessionId: null,
+      startedAt: this.now(),
+      rev: 1,
+    };
+    this.records.set(record.callId, record);
+    const missed = setTimeout(() => this.end(record.callId, 'unanswered'), this.ringMs);
+    missed.unref();
+    this.deadlines.set(record.callId, missed);
+    this.o.emit({ type: 'call.record', record });
+  }
+
+  private open(
+    kind: CallKind,
+    chatId: string,
+    holder: { surfaceId: string; surfaceKind: string },
+  ): CallRecord {
+    for (const other of this.snapshot()) {
+      if (other.surfaceId === holder.surfaceId) this.end(other.callId, 'replaced_by_new_dial');
+    }
+    const record: CallRecord = {
+      callId: (this.o.newId ?? randomUUID)(),
+      kind,
+      chatId,
+      state: 'connecting',
+      ...holder,
+      sessionId: null,
+      startedAt: this.now(),
+      rev: 1,
+    };
+    this.records.set(record.callId, record);
+    this.o.store.save(this.snapshot());
+    this.o.emit({ type: 'call.record', record });
+    return record;
+  }
+
+  /** Put the call in the sending surface's hands: whoever held it is hung up on. */
+  private hold(record: CallRecord, cmd: CallCommandEvent): void {
+    const holder = this.surfaceOf(cmd);
+    if (record.surfaceId === holder.surfaceId && record.state !== 'ringing') return;
+    const state = record.state === 'paused' ? 'paused' : 'connecting';
+    this.change(record, state, { ...holder, sessionId: null });
+    if (record.sessionId !== null) this.o.lines.close(record.sessionId, 'transferred');
+  }
+
+  /** A surface dials an audio session in for a call. */
+  dial(d: Dial): Dialled {
+    if (d.callId === undefined && d.resumes === undefined) return this.openFor(d);
+    const record =
+      d.callId !== undefined
+        ? this.records.get(d.callId)
+        : this.snapshot().find((r) => r.sessionId === d.resumes);
+    if (
+      record === undefined ||
+      record.surfaceId !== d.surfaceId ||
+      record.kind !== 'agent' ||
+      record.state === 'paused'
+    ) {
+      return { refused: 'the call is over' };
+    }
+    const resume =
+      record.sessionId !== null && this.o.lines.has(record.sessionId) ? record.sessionId : null;
+    const afterRestart = this.restored.delete(record.callId);
+    const next = this.change(record, 'connecting', { sessionId: resume ?? d.sessionId });
+    return { record: next, resume, afterRestart };
+  }
+
+  /** A dial that names no call: an older build starting one, or moving the chat's call to itself. */
+  private openFor(d: Dial): Dialled {
+    const holder = { surfaceId: d.surfaceId, surfaceKind: d.surfaceKind };
+    const there = d.takeOver === true ? this.onChat(d.chatId) : undefined;
+    if (there !== undefined)
+      this.hold(there, { type: 'call.command', requestId: '', op: 'move', ...holder });
+    const record = there ?? this.open('agent', d.chatId, holder);
+    const next = this.change(this.records.get(record.callId)!, 'connecting', {
+      sessionId: d.sessionId,
+    });
+    return { record: next, resume: null, afterRestart: false };
+  }
+
+  /** The session's first state past connecting, or a resumed line coming back. */
+  live(callId: string, sessionId: string): void {
+    const record = this.records.get(callId);
+    if (
+      record?.sessionId === sessionId &&
+      (record.state === 'connecting' || record.state === 'lost')
+    ) {
+      this.change(record, 'live');
+    }
+  }
+
+  /** The session's connection dropped: it is held for its holder to redial. */
+  lost(callId: string, sessionId: string): void {
+    const record = this.records.get(callId);
+    if (
+      record?.sessionId === sessionId &&
+      (record.state === 'connecting' || record.state === 'live')
+    ) {
+      this.change(record, 'lost', { lostAt: this.now() });
+    }
+  }
+
+  /** A session ended on its own (hung up by the agent, failed, out of money): the call ends with it. */
+  sessionEnded(callId: string, sessionId: string, reason: string): void {
+    if (this.records.get(callId)?.sessionId === sessionId) this.end(callId, reason);
+  }
+
+  /** The voice agent moved the call to another chat. */
+  chatSwitched(callId: string, chatId: string): void {
+    const record = this.records.get(callId);
+    if (record !== undefined) this.change(record, record.state, { chatId });
+  }
+
+  /** A direct call's engines are running on its holder: it is live. True when this is the call's first line. */
+  directLive(callId: string): boolean {
+    const record = this.records.get(callId);
+    if (record?.kind !== 'direct' || (record.state !== 'connecting' && record.state !== 'lost')) {
+      return false;
+    }
+    this.change(record, 'live');
+    return record.state === 'connecting';
+  }
+
+  /** A surface has no connection left: a direct call it held has lost its line. An agent call's line is its own audio socket. */
+  surfaceGone(surfaceId: string): void {
+    for (const record of this.snapshot()) {
+      if (
+        record.surfaceId === surfaceId &&
+        record.kind === 'direct' &&
+        (record.state === 'connecting' || record.state === 'live')
+      ) {
+        this.change(record, 'lost', { lostAt: this.now() });
+      }
+    }
+  }
+
+  close(): void {
+    for (const timer of this.deadlines.values()) clearTimeout(timer);
+    this.deadlines.clear();
+  }
+}

@@ -275,14 +275,14 @@ describe('audioSession', () => {
     });
   });
 
-  it('takeOver goes on the session_start frame when asked for', async () => {
-    const { ws } = await open(noopCallbacks(), { takeOver: true });
-    expect(JSON.parse(ws.sent[0] as string).takeOver).toBe(true);
+  it('the call it belongs to goes on the session_start frame', async () => {
+    const { ws } = await open(noopCallbacks(), { callId: 'call-1' });
+    expect(JSON.parse(ws.sent[0] as string).callId).toBe('call-1');
   });
 
-  it('a session_start frame carries no takeOver unless asked for', async () => {
+  it('a session_start frame carries no callId for a session that is not a call', async () => {
     const { ws } = await open(noopCallbacks());
-    expect('takeOver' in JSON.parse(ws.sent[0] as string)).toBe(false);
+    expect('callId' in JSON.parse(ws.sent[0] as string)).toBe(false);
   });
 
   it('a normal session opens the default output, for the speech it plays', async () => {
@@ -364,15 +364,6 @@ describe('audioSession', () => {
       data: JSON.stringify({ type: 'audio.barge_in', sessionId: 'sess-9', at: 1 }),
     });
     expect(ctx.bufferSources.every((n) => n.stopped)).toBe(true);
-  });
-
-  it('a chat switch moves the call bar to the new chat', async () => {
-    const onChatSwitched = vi.fn();
-    const { ws } = await open(noopCallbacks({ onChatSwitched }));
-    ws.emit('message', {
-      data: JSON.stringify({ type: 'audio.chat_switched', sessionId: 'sess-9', chatId: 'c2' }),
-    });
-    expect(onChatSwitched).toHaveBeenCalledWith('c2');
   });
 
   it('a failed voice tool is a notice the call carries on through, not an error', async () => {

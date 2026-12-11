@@ -24,7 +24,6 @@ import { deriveChatTitle } from '../lib/chatTitle.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useSend } from '../chat/useSend.js';
-import { usePromote } from '../chat/useChatActions.js';
 import type { ChatRow } from '../stores/types.js';
 import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
@@ -55,7 +54,6 @@ function TriageCard({
   const chatId = row.chatId;
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const message = lastAssistantMessage(timeline);
-  const handlePromote = usePromote(chatId, ws);
   const {
     handleSend,
     hookChecking,
@@ -70,7 +68,6 @@ function TriageCard({
     turnEdit: null,
     handleFork: () => Promise.resolve(false),
     endTurnEdit: () => {},
-    handlePromote,
   });
 
   // The transcript of a chat nobody has opened is not loaded yet; ask for it.

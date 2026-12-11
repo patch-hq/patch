@@ -372,6 +372,16 @@ export function waitForAttachmentUpload(
   );
 }
 
+/** Take a settled attach-time upload; a later attempt (Retry) starts over instead of meeting it again. */
+export async function takeAttachmentUpload(
+  draftKey: string,
+  key: string,
+): Promise<PendingAttachment | undefined> {
+  const settled = await waitForAttachmentUpload(draftKey, key);
+  if (settled?.status === 'failed') settledUploads.delete(`${draftKey}::${key}`);
+  return settled;
+}
+
 async function runUpload(
   draftKey: string,
   target: AttachmentTarget,
@@ -430,6 +440,16 @@ async function runUpload(
       return { byKey: { ...s.byKey, [draftKey]: list } };
     });
     useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
-    return updated;
+    // A send may have taken the chip already; the failure still has to reach it.
+    return (
+      updated ?? {
+        key,
+        uri: file.uri,
+        name: file.name,
+        mimeType: file.mimeType,
+        kind: file.mimeType.startsWith('image/') ? 'image' : 'file',
+        status: 'failed',
+      }
+    );
   }
 }

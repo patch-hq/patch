@@ -6,7 +6,7 @@ import { findHost, byLabel, byType, renderRN, update, flushMicrotasks } from './
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { api } from '../src/api/rest';
@@ -52,7 +52,7 @@ beforeEach(() => {
     },
   ]);
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
   vi.mocked(api.setGoal).mockClear();
   vi.mocked(api.setLoop).mockClear();
 });

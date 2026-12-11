@@ -18,6 +18,9 @@
 //   1. the server `name` (the AI title / user override), if set;
 //   2. "New chat" until it lands.
 
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { stripMarkdown } from './stripMarkdown.js';
+
 /**
  * Best human-readable title for a chat. `name` is the server-authoritative
  * label (null until the AI title lands after the first turn). Never returns the
@@ -26,4 +29,9 @@
 export function deriveChatTitle(name: string | null): string {
   if (name && name.trim() !== '') return name;
   return 'New chat';
+}
+
+/** The name a call shows for its chat: the one the sidebar and header show. */
+export function callChatName(chatId: string, name: string | null): string {
+  return chatId === SPECIAL_THREAD_IDS.manager ? 'Manager' : stripMarkdown(deriveChatTitle(name));
 }

@@ -21,7 +21,7 @@ import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { observeDelivery, resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -55,7 +55,7 @@ function seedRow(): void {
 
 /** Every event the surface receives goes through both observers, in ws.ts order. */
 function receive(event: Record<string, unknown>): void {
-  deliveryTracker.observe(event as never);
+  observeDelivery(event as never);
   useChatStore.getState().applyEvent(event as never);
 }
 
@@ -80,7 +80,7 @@ describe('a message sent into a live chat', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 

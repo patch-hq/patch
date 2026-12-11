@@ -30,6 +30,8 @@ export const lightColors = {
   // Group 22 design tokens (mobile cards layout):
   accentTint: '#e7f0dd',
   accentSoft: '#cfddc1',
+  amberTint: 'rgba(214, 140, 0, 0.14)',
+  dangerTint: 'rgba(180, 70, 47, 0.1)',
   lineSoft: '#e8e2d4',
   bgSoft: '#f4f2eb',
   bgElevated: '#ffffff',
@@ -81,6 +83,8 @@ export const darkColors: ThemeColors = {
   shade: 'rgba(0, 0, 0, 0.86)',
   accentTint: '#252e1f',
   accentSoft: '#415337',
+  amberTint: 'rgba(224, 164, 58, 0.16)',
+  dangerTint: 'rgba(205, 126, 112, 0.14)',
   lineSoft: '#3e3a34',
   bgSoft: '#211f1d',
   bgElevated: '#2d2b28',

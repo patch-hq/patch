@@ -1,4 +1,5 @@
 import { createChatLookup } from '../src/audio/chatLookup.js';
+import { makeCalls } from './helpers/calls.js';
 import { emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 // A whole voice call, end to end, with only Gemini and the agent's model faked:
 // the surface's audio socket, the real audio server, the real Gemini session,
@@ -167,6 +168,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
   };
   const start = async (): Promise<void> => {
     const handle = await startAudioServer({
+      calls: makeCalls().calls,
       host: '127.0.0.1',
       port: 0,
       logger: silent,
@@ -516,17 +518,15 @@ describe('a voice call, end to end', () => {
     expect(r.geminiCount()).toBe(0);
   });
 
-  it('a redial naming a session this host never held (it restarted) opens a new call, with a single chat line', async () => {
+  it('a redial naming a session no call of this host holds is ended: a restart resumes the call it persisted, and nothing else is given a new one', async () => {
     const chatId = await begin();
     const r = (await w.call(chatId, 'held-before-the-restart')) as {
+      closed: Promise<string>;
       geminiCount: () => number;
     };
-    await vi.waitFor(() => expect(r.geminiCount()).toBe(1));
-    await vi.waitFor(() =>
-      expect(w.banners().filter((b) => b.includes('Switched to a new call'))).toEqual([
-        '[call] Switched to a new call',
-      ]),
-    );
+    await expect(r.closed).resolves.toBe('ended_by_agent');
+    expect(r.geminiCount()).toBe(0);
+    expect(w.banners()).toEqual([]);
   });
 
   it('leaves a banner for a call that handed nothing off', async () => {

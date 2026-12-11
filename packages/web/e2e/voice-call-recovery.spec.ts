@@ -105,13 +105,13 @@ test('a call whose socket drops says Lost contact, resumes, and sends the log on
   await page.goto('/app/dev-harness.html?chat=thread_manager&ws=fake&shell=1');
   await page.getByTestId('call-btn').click();
   const bar = page.getByTestId('voice-bar');
-  await expect(bar).toHaveAttribute('data-state', 'listening');
+  await expect(bar).toHaveAttribute('data-state', 'live');
 
   // The heartbeats stop and the socket closes: the line is lost.
   await expect(bar).toHaveAttribute('data-state', 'reconnecting', { timeout: 6_000 });
-  await expect(page.getByTestId('voice-bar-connecting')).toContainText('Lost contact');
+  await expect(page.getByTestId('voice-bar-word')).toContainText('Reconnecting…');
   // …and the resume brings it back.
-  await expect(bar).toHaveAttribute('data-state', 'listening', { timeout: 6_000 });
+  await expect(bar).toHaveAttribute('data-state', 'live', { timeout: 6_000 });
 
   const sockets = await page.evaluate(() =>
     (
@@ -123,8 +123,16 @@ test('a call whose socket drops says Lost contact, resumes, and sends the log on
   const [first, second] = audio as [Array<Record<string, unknown>>, Array<Record<string, unknown>>];
   // Every heartbeat was echoed.
   expect(first.filter((f) => f.type === 'audio.heartbeat').map((f) => f.n)).toEqual([0, 1, 2]);
-  // The attempt names the session it resumes.
-  expect(second[0]).toMatchObject({ type: 'audio.session_start', resumes: expect.any(String) });
+  // The redial is the same call, not a new one: it names the call's id and chat
+  // (the host's record resolves the held session from the callId), and it does
+  // not name a session to resume.
+  expect(first[0]).toMatchObject({ type: 'audio.session_start', callId: expect.any(String) });
+  expect(second[0]).toMatchObject({
+    type: 'audio.session_start',
+    callId: (first[0] as { callId: string }).callId,
+    chatId: (first[0] as { chatId: string }).chatId,
+  });
+  expect(second[0]).not.toHaveProperty('resumes');
   // The log of the drop went on the new session.
   await expect
     .poll(async () =>

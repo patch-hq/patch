@@ -65,6 +65,11 @@ export interface Draft {
    */
   continuedFrom?: string;
   /**
+   * The chat this draft became, once Send or Call created it. Written once and
+   * never synced: whichever button comes next reuses it (`ensureDraftChat`).
+   */
+  chatId?: string;
+  /**
    * Why the chat this draft tried to start was refused (spec/04 § Spawn). Set
    * when a first send fails, so the message stays in the sidebar as a failed
    * chat with its error and a resend. Device-local: never sent to the server.
@@ -102,6 +107,7 @@ function load(): { drafts: Record<string, Draft>; order: string[] } {
             ...(typeof dd.model === 'string' ? { model: dd.model } : {}),
             ...(typeof dd.hostId === 'string' ? { hostId: dd.hostId } : {}),
             ...(typeof dd.continuedFrom === 'string' ? { continuedFrom: dd.continuedFrom } : {}),
+            ...(typeof dd.chatId === 'string' ? { chatId: dd.chatId } : {}),
             ...(isFailure(dd.failure) ? { failure: dd.failure } : {}),
             updatedAt: typeof dd.updatedAt === 'number' ? dd.updatedAt : 0,
           };
@@ -208,6 +214,8 @@ interface DraftStore {
   create(folder?: string): string;
   /** Patch a draft's folder/text/model; no-op if the draft is gone. */
   update(id: string, patch: Partial<Pick<Draft, 'folder' | 'text' | 'model' | 'hostId'>>): void;
+  /** The chat this draft became has been created; `null` after it was refused. */
+  commitChat(id: string, chatId: string | null): void;
   /**
    * A first send was refused: keep `text` as the draft and record why, so it
    * lists as a failed chat. Resending clears it (`clearFailure`).
@@ -263,6 +271,16 @@ export const useDraftStore = create<DraftStore>((set, get) => ({
     persist(drafts, order);
     set({ drafts, order });
     if (hasDraftText(next.text) || hasDraftText(cur.text) || pendingOp.has(id)) owe(id, false);
+  },
+
+  commitChat(id, chatId) {
+    const cur = get().drafts[id];
+    if (!cur) return;
+    const { chatId: _prior, ...rest } = cur;
+    void _prior;
+    const drafts = { ...get().drafts, [id]: chatId === null ? rest : { ...rest, chatId } };
+    persist(drafts, get().order);
+    set({ drafts });
   },
 
   markFailed(id, text, failure) {
@@ -378,9 +396,13 @@ function fromBody(b: NewChatDraftBody, updatedAt: number): Draft {
   };
 }
 
-/** A server snapshot knows nothing of this device's failure marker: keep it. */
+/** A server snapshot knows nothing of this device's failure marker or the chat it became: keep them. */
 function withFailure(d: Draft, prior: Draft | undefined): Draft {
-  return prior?.failure ? { ...d, failure: prior.failure } : d;
+  return {
+    ...d,
+    ...(prior?.failure ? { failure: prior.failure } : {}),
+    ...(prior?.chatId !== undefined ? { chatId: prior.chatId } : {}),
+  };
 }
 
 function e2ids(entries: { id: string }[]): string[] {

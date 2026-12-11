@@ -15,7 +15,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { observeDelivery, outbox, resetOutbox, sendMessage } from '../lib/outbox.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 import { setActiveWs } from '../api/ws.js';
@@ -116,6 +116,18 @@ function renderChat(chatId: string, ws: Parameters<typeof ChatRoute>[0]['ws'] = 
   );
 }
 
+/** A render whose socket is also the one the outbox sends on. */
+function renderChatSending(...args: Parameters<typeof renderChat>) {
+  if (args[1]) setActiveWs(args[1] as never);
+  return renderChat(...args);
+}
+
+/** The turns a test's socket was handed (the route also sends focus and meeting frames). */
+const chatInputs = (send: ReturnType<typeof vi.fn>) =>
+  send.mock.calls
+    .map(([e]) => e as { type?: string; localId?: string; retryOfSeq?: number })
+    .filter((e) => e?.type === 'chat.input');
+
 describe('ChatRoute regression', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
@@ -128,7 +140,7 @@ describe('ChatRoute regression', () => {
   });
   afterEach(() => {
     cleanup();
-    deliveryTracker.reset();
+    resetOutbox();
     permissionDeliveryTracker.reset();
     setActiveWs(null);
   });
@@ -1907,7 +1919,7 @@ describe('ChatRoute regression', () => {
   it('sends a message through the composer: optimistic echo + ws chat.input', async () => {
     const send = vi.fn();
     seedChat('c-send', []);
-    renderChat('c-send', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-send', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     const composer = screen.getByTestId('composer-input');
@@ -1931,7 +1943,7 @@ describe('ChatRoute regression', () => {
     useToolsStore.getState()._reset();
     useToolsStore.getState().toggle('c-tools-send', 'Bash');
     seedChat('c-tools-send', []);
-    renderChat('c-tools-send', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-tools-send', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     const composer = screen.getByTestId('composer-input');
@@ -1949,7 +1961,7 @@ describe('ChatRoute regression', () => {
     const send = vi.fn();
     useToolsStore.getState()._reset();
     seedChat('c-tools-none', []);
-    renderChat('c-tools-none', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-tools-none', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     const composer = screen.getByTestId('composer-input');
@@ -2248,7 +2260,7 @@ describe('ChatRoute regression', () => {
       seedChat('c-cmd-running', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }], {
         chatStatus: { state: 'running', since: 0 },
       });
-      renderChat('c-cmd-running', wsMock(send));
+      renderChatSending('c-cmd-running', wsMock(send));
       const composer = screen.getByTestId('composer-input');
       fireEvent.change(composer, { target: { value: 'actually do this' } });
       fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
@@ -2258,6 +2270,12 @@ describe('ChatRoute regression', () => {
       // the first Ctrl+↵ can still be ignored: retry the key, not the text. A
       // sent composer is empty, so a retry after the send is a no-op.
       await waitFor(() => expect(types(send).filter((t) => t === 'chat.input')).toHaveLength(1));
+      // The host takes the first turn before the outbox sends the next.
+      observeDelivery({
+        type: 'chat.input_ack',
+        chatId: 'c-cmd-running',
+        localId: chatInputs(send)[0]!.localId!,
+      });
       fireEvent.change(composer, { target: { value: 'and this' } });
       await waitFor(() => {
         fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
@@ -2284,7 +2302,7 @@ describe('ChatRoute regression', () => {
         ],
         { chatStatus: { state: 'running', since: 0 } },
       );
-      renderChat('c-double-enter', wsMock(send));
+      renderChatSending('c-double-enter', wsMock(send));
       const composer = screen.getByTestId('composer-input');
       fireEvent.change(composer, { target: { value: 'still slow' } });
       fireEvent.keyDown(composer, { key: 'Enter' });
@@ -2499,33 +2517,26 @@ describe('ChatRoute regression', () => {
     }
   });
 
-  it('taps "retry" on a failed delivery, which re-sends the same localId over the active ws', () => {
+  it('taps "retry" on a failed delivery, which re-sends the same localId over the active ws', async () => {
     const send = vi.fn();
-    seedChat('c-retry', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'retry me',
-        localId: 'L-retry',
-        deliveryFailed: true,
-      },
-    ]);
-    // Seed the tracker's own pending-entry bookkeeping so `retry()` finds it
-    // (mirrors a real failed delivery: submit() was called, then the timeout
-    // path called failDelivery without ever removing the pending entry).
-    deliveryTracker.submit('c-retry', 'retry me', 'L-retry');
+    seedChat('c-retry', []);
     setActiveWs({ send, requestHistory() {} } as unknown as Parameters<typeof ChatRoute>[0]['ws']);
+    const localId = (await sendMessage('c-retry', 'retry me'))!;
+    // Three reconnects without an ack use up the send attempts.
+    for (let i = 0; i < 3; i++) outbox.reconnected();
+    send.mockClear();
     renderChat('c-retry');
     expect(screen.getByTestId('delivery-failed')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('delivery-retry'));
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.input',
-        chatId: 'c-retry',
-        message: 'retry me',
-        localId: 'L-retry',
-      }),
+    await waitFor(() =>
+      expect(chatInputs(send)).toContainEqual(
+        expect.objectContaining({
+          type: 'chat.input',
+          chatId: 'c-retry',
+          message: 'retry me',
+          localId,
+        }),
+      ),
     );
   });
 
@@ -2595,22 +2606,24 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('turn-failure-details')).not.toBeInTheDocument();
   });
 
-  it('tapping "retry" on a failed turn re-runs it IN PLACE: a fresh localId naming the original seq, and no second bubble', () => {
+  it('tapping "retry" on a failed turn re-runs it IN PLACE: a fresh localId naming the original seq, and no second bubble', async () => {
     const send = vi.fn();
     seedChat('c-turn-retry', [...failed(1, { message: 'something broke' })]);
-    renderChat('c-turn-retry', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-turn-retry', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('turn-failure-retry'));
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.input',
-        chatId: 'c-turn-retry',
-        message: 'do the thing',
-        retryOfSeq: 1,
-      }),
+    await waitFor(() =>
+      expect(chatInputs(send)).toContainEqual(
+        expect.objectContaining({
+          type: 'chat.input',
+          chatId: 'c-turn-retry',
+          message: 'do the thing',
+          retryOfSeq: 1,
+        }),
+      ),
     );
-    const sentLocalId = send.mock.calls[0]?.[0]?.localId;
+    const sentLocalId = chatInputs(send)[0]?.localId;
     expect(sentLocalId).toBeDefined();
     expect(sentLocalId).not.toBe('L-1');
     // Nothing new is drawn: the host's re-sent turn folds into this bubble.
@@ -2621,22 +2634,24 @@ describe('ChatRoute regression', () => {
 
   // spec/12 § Retry vs Continue — Retry restarts from the message, Continue
   // keeps the work done so far and nudges the agent on.
-  it('a failed turn offers Continue, which sends a fresh nudge turn and keeps the failed bubble', () => {
+  it('a failed turn offers Continue, which sends a fresh nudge turn and keeps the failed bubble', async () => {
     const send = vi.fn();
     seedChat('c-turn-fail-continue', [...failed(1, { message: 'something broke' })]);
-    renderChat('c-turn-fail-continue', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-turn-fail-continue', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     expect(screen.getByTestId('turn-failure-retry')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('turn-failure-continue'));
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.input',
-        chatId: 'c-turn-fail-continue',
-        message: 'Continue',
-      }),
+    await waitFor(() =>
+      expect(chatInputs(send)).toContainEqual(
+        expect.objectContaining({
+          type: 'chat.input',
+          chatId: 'c-turn-fail-continue',
+          message: 'Continue',
+        }),
+      ),
     );
-    expect(send.mock.calls[0]?.[0]?.retryOfSeq).toBeUndefined();
+    expect(chatInputs(send)[0]?.retryOfSeq).toBeUndefined();
   });
 
   it('only the newest failed turn offers actions; an earlier one is the quiet line', () => {
@@ -2741,7 +2756,7 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('turn-stopped-continue')).not.toBeInTheDocument();
   });
 
-  it('tapping "Continue" on a stopped turn sends a fresh nudge turn', () => {
+  it('tapping "Continue" on a stopped turn sends a fresh nudge turn', async () => {
     const send = vi.fn();
     seedChat(
       'c-stop-continue',
@@ -2756,18 +2771,20 @@ describe('ChatRoute regression', () => {
       ],
       { chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'stopped' } } },
     );
-    renderChat('c-stop-continue', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-stop-continue', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('turn-stopped-continue'));
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.input',
-        chatId: 'c-stop-continue',
-        message: 'Continue',
-      }),
+    await waitFor(() =>
+      expect(chatInputs(send)).toContainEqual(
+        expect.objectContaining({
+          type: 'chat.input',
+          chatId: 'c-stop-continue',
+          message: 'Continue',
+        }),
+      ),
     );
-    const sentLocalId = send.mock.calls[0]?.[0]?.localId;
+    const sentLocalId = chatInputs(send)[0]?.localId;
     expect(sentLocalId).toBeDefined();
     expect(sentLocalId).not.toBe('L-stop-old');
     const tl = useChatStore.getState().timelines['c-stop-continue'] ?? [];

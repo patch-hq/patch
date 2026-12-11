@@ -1,0 +1,423 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AttachmentRef, ChatInputEvent } from '@patch/wire';
+import {
+  Outbox,
+  chatInputEvent,
+  ensureDraftChat,
+  phaseOf,
+  type OutboxChange,
+  type OutboxFile,
+  type OutboxPorts,
+  type OutboxTurn,
+} from '../src/index.js';
+
+const ref = (id: string): AttachmentRef => ({
+  id,
+  name: id,
+  mimeType: 'image/png',
+  kind: 'image',
+});
+const file = (key: string): OutboxFile => ({
+  key,
+  name: key,
+  mimeType: 'image/png',
+  kind: 'image',
+  source: `file:///${key}`,
+});
+const turn = (chatId: string, text: string, files: OutboxFile[] = []): OutboxTurn => ({
+  chatId,
+  text,
+  files,
+  disabledTools: [],
+});
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+/** An outbox over in-memory storage that survives being "killed" and recreated. */
+function world(overrides: Partial<OutboxPorts> = {}) {
+  const store = new Map<string, string>();
+  const sent: ChatInputEvent[] = [];
+  const uploads: string[] = [];
+  const state = { linkUp: true, upload: (f: OutboxFile) => Promise.resolve(ref(f.key)) };
+  const make = (): Outbox =>
+    new Outbox({
+      storage: {
+        set: (k, v) => void store.set(k, v),
+        delete: (k) => void store.delete(k),
+        values: (prefix) => [...store].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v),
+      },
+      promote: () => Promise.resolve({}),
+      upload: (_e, f) => {
+        uploads.push(f.key);
+        return state.upload(f);
+      },
+      send: (event) => {
+        if (!state.linkUp) throw new Error('not connected');
+        sent.push(event);
+      },
+      ...overrides,
+    });
+  return { make, store, sent, uploads, state };
+}
+
+afterEach(() => vi.useRealTimers());
+
+describe('outbox', () => {
+  it('stores a turn before enqueue returns, sends it, and removes it on ack', async () => {
+    const w = world();
+    const box = w.make();
+    const changes: OutboxChange[] = [];
+    box.subscribe((c) => changes.push(c));
+    const localId = await box.enqueue(turn('c1', 'hello'));
+    expect(w.store.has(`outbox/c1/${localId}`)).toBe(true);
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['hello']);
+    box.ack('c1', localId);
+    await settle();
+    expect(w.store.size).toBe(0);
+    expect(changes.at(-1)).toEqual({ type: 'remove', chatId: 'c1', localId, delivered: true });
+  });
+
+  it('ignores a duplicate or unknown ack', async () => {
+    const w = world();
+    const box = w.make();
+    const localId = await box.enqueue(turn('c1', 'a'));
+    await settle();
+    box.ack('c1', localId);
+    box.ack('c1', localId);
+    box.ack('c1', 'nope');
+    expect(box.get('c1', localId)).toBeUndefined();
+  });
+
+  it('sends one turn per chat at a time, in order, and lanes are independent', async () => {
+    const w = world();
+    const box = w.make();
+    const a = await box.enqueue(turn('c1', 'first'));
+    await box.enqueue(turn('c1', 'second'));
+    await box.enqueue(turn('c2', 'other'));
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['first', 'other']);
+    box.ack('c1', a);
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['first', 'other', 'second']);
+  });
+
+  it('a slow upload holds back the turns behind it, an earlier-finishing one does not jump the queue', async () => {
+    const w = world();
+    let finish!: () => void;
+    w.state.upload = (f) => new Promise((r) => (finish = () => r(ref(f.key))));
+    const box = w.make();
+    await box.enqueue(turn('c1', 'with image', [file('i1')]));
+    await box.enqueue(turn('c1', 'text only'));
+    await settle();
+    expect(w.sent).toEqual([]);
+    finish();
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['with image']);
+    expect(w.sent[0]!.attachments).toEqual([ref('i1')]);
+  });
+
+  it('a failed upload does not block later turns and waits for retry', async () => {
+    const w = world();
+    w.state.upload = () => Promise.reject(new Error('boom'));
+    const box = w.make();
+    const changes: OutboxChange[] = [];
+    box.subscribe((c) => changes.push(c));
+    const bad = await box.enqueue(turn('c1', 'bad', [file('i1')]));
+    await box.enqueue(turn('c1', 'good'));
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['good']);
+    expect(box.get('c1', bad)!.failure).toEqual({ stage: 'upload', message: 'boom' });
+    expect(changes.filter((c) => c.type === 'failed')).toHaveLength(1);
+    expect(phaseOf(box.get('c1', bad)!)).toBe('failed');
+    w.state.upload = (f) => Promise.resolve(ref(f.key));
+    box.retry('c1', bad);
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['good']);
+    box.ack('c1', w.sent[0]!.localId);
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['good', 'bad']);
+  });
+
+  it('retry does nothing for a turn that has not failed', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'a'));
+    box.retry('c1', id);
+    await settle();
+    expect(w.sent).toHaveLength(1);
+  });
+
+  it('times out a hung upload and fails the turn', async () => {
+    vi.useFakeTimers();
+    const w = world({ uploadTimeoutMs: 1000 });
+    w.state.upload = () => new Promise(() => {});
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'x', [file('i1')]));
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(box.get('c1', id)!.failure?.message).toMatch(/timed out/);
+  });
+
+  it('uploads a turn’s files in parallel and keeps the refs that landed when one fails', async () => {
+    const w = world();
+    w.state.upload = (f) =>
+      f.key === 'bad' ? Promise.reject(new Error('no')) : Promise.resolve(ref(f.key));
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'x', [file('ok'), file('bad')]));
+    await settle();
+    const e = box.get('c1', id)!;
+    expect(e.files.map((f) => f.ref?.id)).toEqual(['ok', undefined]);
+    w.state.upload = (f) => Promise.resolve(ref(f.key));
+    box.retry('c1', id);
+    await settle();
+    expect(w.uploads).toEqual(['ok', 'bad', 'bad']);
+  });
+
+  it('promotes draft files once, before uploading what the draft did not have', async () => {
+    const promote = vi.fn(() => Promise.resolve({ a: ref('promoted-a') }));
+    const w = world({ promote });
+    const box = w.make();
+    await box.enqueue({ ...turn('c1', 'x', [file('a'), file('b')]), draftId: 'd1' });
+    await settle();
+    expect(promote).toHaveBeenCalledTimes(1);
+    expect(w.uploads).toEqual(['b']);
+    expect(w.sent[0]!.attachments!.map((r) => r.id)).toEqual(['promoted-a', 'b']);
+  });
+
+  it('a failed promote fails the turn; retry promotes again', async () => {
+    let ok = false;
+    const promote = vi.fn(() => (ok ? Promise.resolve({}) : Promise.reject(new Error('down'))));
+    const w = world({ promote });
+    const box = w.make();
+    const id = await box.enqueue({ ...turn('c1', 'x', [file('a')]), draftId: 'd1' });
+    await settle();
+    expect(box.get('c1', id)!.failure?.stage).toBe('upload');
+    ok = true;
+    box.retry('c1', id);
+    await settle();
+    expect(promote).toHaveBeenCalledTimes(2);
+    expect(w.sent).toHaveLength(1);
+  });
+
+  it('waits for the link and sends again on reconnect, failing after the attempt budget', async () => {
+    const w = world({ sendAttempts: 2 });
+    w.state.linkUp = false;
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'x'));
+    await settle();
+    expect(w.sent).toEqual([]);
+    w.state.linkUp = true;
+    box.reconnected();
+    box.reconnected();
+    expect(w.sent).toHaveLength(2);
+    expect(w.sent[0]!.localId).toBe(id);
+    box.reconnected();
+    expect(box.get('c1', id)!.failure?.stage).toBe('send');
+    expect(w.sent).toHaveLength(2);
+  });
+
+  it('a send failure does not block the next turn, and retry resends', async () => {
+    const w = world({ sendAttempts: 1 });
+    const box = w.make();
+    const first = await box.enqueue(turn('c1', 'first'));
+    await box.enqueue(turn('c1', 'second'));
+    await settle();
+    box.reconnected();
+    expect(w.sent.map((e) => e.message)).toEqual(['first', 'second']);
+    box.retry('c1', first);
+    await settle();
+    box.ack('c1', w.sent[1]!.localId);
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['first', 'second', 'first']);
+  });
+
+  it('a refused chat input retires the turn in flight', async () => {
+    const w = world();
+    const box = w.make();
+    await box.enqueue(turn('c1', 'a'));
+    await box.enqueue(turn('c1', 'b'));
+    await settle();
+    box.refused('c1');
+    box.refused('other');
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['a', 'b']);
+  });
+
+  it('holds a turn until released, and discard withdraws it', async () => {
+    const w = world();
+    const box = w.make();
+    const held = await box.enqueue({ ...turn('c1', 'held'), held: true });
+    await box.enqueue(turn('c1', 'behind'));
+    await settle();
+    expect(phaseOf(box.get('c1', held)!)).toBe('held');
+    expect(w.sent).toEqual([]);
+    box.release('c1', held);
+    box.release('c1', 'nope');
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['held']);
+    const gone = await box.enqueue({ ...turn('c2', 'no'), held: true });
+    box.discard('c2', gone);
+    box.discard('c2', gone);
+    await settle();
+    expect(w.store.has(`outbox/c2/${gone}`)).toBe(false);
+  });
+
+  it('a blocked turn survives a restart with its files and sends anyway on retry', async () => {
+    const w = world();
+    const killed = w.make();
+    const id = await killed.enqueue({ ...turn('c1', 'blocked', [file('i1')]), held: true });
+    await settle();
+    const box = w.make();
+    await box.resume();
+    box.block('c1', id, 'a hook said no');
+    await settle();
+    const blocked = box.get('c1', id)!;
+    expect(phaseOf(blocked)).toBe('failed');
+    expect(blocked.files.map((f) => f.key)).toEqual(['i1']);
+    expect(w.sent).toEqual([]);
+    const again = w.make();
+    await again.resume();
+    expect(phaseOf(again.get('c1', id)!)).toBe('failed');
+    again.retry('c1', id);
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['blocked']);
+  });
+
+  it('a failed turn gets another go after a restart', async () => {
+    const w = world();
+    w.state.upload = () => Promise.reject(new Error('disk full'));
+    const first = w.make();
+    const id = await first.enqueue(turn('c1', 'one', [file('i1')]));
+    await settle();
+    expect(phaseOf(first.get('c1', id)!)).toBe('failed');
+    w.state.upload = (f) => Promise.resolve(ref(f.key));
+    const second = w.make();
+    await second.resume();
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['one']);
+  });
+
+  it('survives a kill mid-upload: the new outbox uploads and sends what was stored', async () => {
+    const w = world();
+    w.state.upload = () => new Promise(() => {});
+    const killed = w.make();
+    await killed.enqueue(turn('c1', 'one', [file('i1')]));
+    await killed.enqueue(turn('c1', 'two'));
+    await settle();
+    expect(w.sent).toEqual([]);
+
+    w.state.upload = (f) => Promise.resolve(ref(f.key));
+    const revived = w.make();
+    await revived.resume();
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['one']);
+    revived.ack('c1', w.sent[0]!.localId);
+    await settle();
+    expect(w.sent.map((e) => e.message)).toEqual(['one', 'two']);
+  });
+
+  it('survives a kill mid-send: the new outbox sends the unacked turn again with the same localId', async () => {
+    const w = world();
+    const killed = w.make();
+    const id = await killed.enqueue(turn('c1', 'one', [file('i1')]));
+    await settle();
+    const revived = w.make();
+    await revived.resume();
+    await settle();
+    expect(w.sent.map((e) => e.localId)).toEqual([id, id]);
+    expect(w.uploads).toEqual(['i1']);
+    revived.ack('c1', id);
+    await settle();
+    expect(w.store.size).toBe(0);
+  });
+
+  it('keeps a failed turn failed across a restart', async () => {
+    const w = world();
+    w.state.upload = () => Promise.reject(new Error('boom'));
+    const killed = w.make();
+    const id = await killed.enqueue(turn('c1', 'x', [file('i1')]));
+    await settle();
+    const revived = w.make();
+    await revived.resume();
+    await settle();
+    expect(revived.get('c1', id)!.failure).toBeDefined();
+    expect(w.sent).toEqual([]);
+  });
+
+  it('rejects, and leaves nothing behind, when storage fails', async () => {
+    const w = world({
+      storage: {
+        set: () => Promise.reject(new Error('disk full')),
+        delete: () => undefined,
+        values: () => [],
+      },
+    });
+    const box = w.make();
+    const changes: OutboxChange[] = [];
+    box.subscribe((c) => changes.push(c));
+    await expect(box.enqueue(turn('c1', 'x'))).rejects.toThrow('disk full');
+    expect(changes.at(-1)).toMatchObject({ type: 'remove', delivered: false });
+    expect(w.sent).toEqual([]);
+  });
+
+  it('releases what the surface kept for an entry once it leaves', async () => {
+    const release = vi.fn();
+    const w = world({ release });
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'x'));
+    await settle();
+    box.ack('c1', id);
+    await settle();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds the wire event from the entry', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.enqueue({
+      ...turn('c1', 'x'),
+      disabledTools: ['Bash'],
+      retryOfSeq: 4,
+      afterTurn: true,
+    });
+    expect(chatInputEvent(box.get('c1', id)!)).toEqual({
+      type: 'chat.input',
+      chatId: 'c1',
+      message: 'x',
+      localId: id,
+      disabledTools: ['Bash'],
+      retryOfSeq: 4,
+      afterTurn: true,
+    });
+  });
+});
+
+describe('ensureDraftChat', () => {
+  it('creates the chat once for concurrent callers and commits it', async () => {
+    const create = vi.fn((_localId: string) => Promise.resolve('chat-1'));
+    const commit = vi.fn();
+    const draft = { committed: undefined, create, commit };
+    const [a, b] = await Promise.all([ensureDraftChat('d1', draft), ensureDraftChat('d1', draft)]);
+    expect([a, b]).toEqual(['chat-1', 'chat-1']);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith('d1');
+    expect(commit).toHaveBeenCalledWith('chat-1');
+  });
+
+  it('returns the chat a draft already committed without creating one', async () => {
+    const create = vi.fn();
+    expect(await ensureDraftChat('d2', { committed: 'chat-2', create, commit: vi.fn() })).toBe(
+      'chat-2',
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('lets the next caller try again after a failed creation', async () => {
+    const create = vi
+      .fn<(localId: string) => Promise<string>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce('chat-3');
+    const draft = { committed: undefined, create, commit: vi.fn() };
+    await expect(ensureDraftChat('d3', draft)).rejects.toThrow('offline');
+    expect(await ensureDraftChat('d3', draft)).toBe('chat-3');
+  });
+});

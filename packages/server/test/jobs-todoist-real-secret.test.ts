@@ -67,7 +67,6 @@ async function startServer(dir: string): Promise<Harness> {
     built,
     close: async () => {
       built.wsHub.shutdown();
-      built.callOrchestrator.shutdown();
       await built.app.close();
     },
   };

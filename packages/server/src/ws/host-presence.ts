@@ -8,7 +8,6 @@ import type { Registry } from '../registry.js';
 import type { ChatStateRelay } from './chat-state.js';
 import type { ChatHistory } from './history.js';
 import type { HostReports } from './host-reports.js';
-import type { LiveCalls } from './live-calls.js';
 import type { TerminalRoutes } from './terminal-routes.js';
 
 /** A chat used within this long before its host went away gets the "was offline" line. */
@@ -27,7 +26,6 @@ export interface HostPresenceDeps {
   >;
   connections: Pick<SurfaceConnections, 'sendToAll' | 'sendToSurface'>;
   reports: Pick<HostReports, 'registeredHostIds' | 'noteSeen' | 'nameOf'>;
-  calls: Pick<LiveCalls, 'endOnHost'>;
   terminals: Pick<TerminalRoutes, 'armLossTimer' | 'hostReturned' | 'forgetSearchesOn'>;
   history: Pick<ChatHistory, 'forgetRunningOn'>;
   chatState: Pick<ChatStateRelay, 'broadcast'>;
@@ -142,7 +140,6 @@ export class HostPresence {
     if (status !== 'offline') return;
     deps.history.forgetRunningOn(hostId);
     this.reportUnanswered(hostId);
-    deps.calls.endOnHost(hostId);
     deps.terminals.armLossTimer(hostId);
     deps.terminals.forgetSearchesOn(hostId);
   }

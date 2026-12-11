@@ -1,7 +1,6 @@
 // lib/screenCall.ts — a call held by the display page on a tablet used as a
 // screen gets the call notification for its whole life, the notification's
-// buttons reach the page, and the display going away with a call on it ends
-// the call rather than leaving it live with nothing showing it.
+// buttons reach the page, and the notification goes when the display does.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ScreenCallHolder, type ScreenCallDeps } from '../src/lib/screenCall';
@@ -26,9 +25,6 @@ let deps: ScreenCallDeps & {
   update: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
   inject: ReturnType<typeof vi.fn>;
-  endSession: ReturnType<typeof vi.fn>;
-  remember: ReturnType<typeof vi.fn>;
-  forget: ReturnType<typeof vi.fn>;
   fail: ReturnType<typeof vi.fn>;
 };
 let press: ((a: VoiceServiceAction) => void) | null;
@@ -42,9 +38,6 @@ beforeEach(() => {
     update: vi.fn(async () => undefined),
     stop: vi.fn(async () => undefined),
     inject: vi.fn(),
-    endSession: vi.fn(),
-    remember: vi.fn(),
-    forget: vi.fn(),
     fail: vi.fn(),
     onAction: (h) => {
       press = h;
@@ -84,14 +77,14 @@ describe('a call on a screen', () => {
     expect(deps.stop).not.toHaveBeenCalled();
   });
 
-  it('takes the notification down when the page’s call ends, without ending it a second time', () => {
+  it('takes the notification down when the page’s call ends, and once only', () => {
     const h = new ScreenCallHolder(deps);
     h.onMessage(report(CALL));
     h.onMessage(report(null));
     expect(deps.stop).toHaveBeenCalledTimes(1);
     expect(unsubscribed).toBe(1);
     h.close();
-    expect(deps.endSession).not.toHaveBeenCalled();
+    expect(deps.stop).toHaveBeenCalledTimes(1);
   });
 
   it('hands the notification’s buttons to the page; headphone events are not the page’s', () => {
@@ -108,11 +101,10 @@ describe('a call on a screen', () => {
     expect(deps.inject).not.toHaveBeenCalled();
   });
 
-  it('the display going away with a call on it ends the call through the server', () => {
+  it('the display going away with a call on it takes the notification down', () => {
     const h = new ScreenCallHolder(deps);
     h.onMessage(report(CALL));
     h.close();
-    expect(deps.endSession).toHaveBeenCalledWith('c1', 'sess-1');
     expect(deps.stop).toHaveBeenCalled();
   });
 
@@ -122,16 +114,5 @@ describe('a call on a screen', () => {
     h.onMessage(JSON.stringify({ type: 'patch.screen.call', call: { chatId: '' } }));
     expect(deps.fail).toHaveBeenCalledTimes(2);
     expect(deps.start).not.toHaveBeenCalled();
-  });
-});
-
-describe('a display killed with a call on it', () => {
-  it('records the call session so the next start can end it, and drops the record when the page ends the call', () => {
-    const h = new ScreenCallHolder(deps);
-    h.onMessage(report(CALL));
-    expect(deps.remember).toHaveBeenCalledWith('c1', 'sess-1');
-    h.onMessage(report(null));
-    expect(deps.forget).toHaveBeenCalledWith('sess-1');
-    expect(deps.endSession).not.toHaveBeenCalled();
   });
 });

@@ -69,9 +69,12 @@ async function flush(n = 14): Promise<void> {
   for (let i = 0; i < n; i++) await Promise.resolve();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   FakeCallTransport.reset();
   vi.clearAllMocks();
+  const { clearCalls, fakeHost } = await import('./testUtils/calls');
+  fakeHost();
+  clearCalls();
   meMock.mockResolvedValue({
     account: { accountId: 'acc1', userPublicKey: 'k', createdAt: 0 },
     surface: { surfaceId: 'surf1', surfaceKind: 'mobile', label: 'l', issuedAt: 0 },
@@ -118,7 +121,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   const { endVoiceCall } = await import('../src/lib/voiceCall');
-  await endVoiceCall();
+  endVoiceCall();
   vi.useRealTimers();
 });
 
@@ -127,10 +130,11 @@ describe('pause', () => {
     const ws = await live();
     const { pauseVoiceCall } = await import('../src/lib/voiceCall');
     pauseVoiceCall();
+    await flush();
     const st = useVoiceStore.getState();
     expect(st.callPaused).toBe('button');
     expect(st.activeSession?.chatId).toBe('c1');
-    expect(frames(ws).at(-1)).toMatchObject({ type: 'audio.session_end', reason: 'paused' });
+    expect(frames(ws).map((f) => f.type)).not.toContain('audio.session_end');
     expect(ws.close).toHaveBeenCalled();
     expect(stopVoiceAudioServiceMock).not.toHaveBeenCalled();
     expect(updateVoiceAudioServiceMock).toHaveBeenLastCalledWith(
@@ -277,7 +281,7 @@ describe("an agent's call", () => {
     again.emitOpen();
     await flush();
     const start = frames(again).find((f) => f.type === 'audio.session_start')!;
-    expect(start['resumes']).toEqual(expect.any(String));
+    expect(start['callId']).toEqual(expect.any(String));
     expect(start['callReason']).toBeUndefined();
   });
 

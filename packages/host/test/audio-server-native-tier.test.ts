@@ -12,6 +12,7 @@
 //   (each provider's working session is covered in audio-server-hosted-backends.test.ts)
 //   - a call is never answered on host speech: with no key it is refused
 
+import { makeCalls } from './helpers/calls.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach } from 'vitest';
@@ -129,6 +130,7 @@ describe('audio server — voice config matrix selection', () => {
   }): Promise<AudioServerHandle & { port: number }> {
     const voiceConfig: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...opts.voiceConfig };
     const handle = await startAudioServer({
+      calls: makeCalls().calls,
       makeTimeline: () => ({
         beginTurn: () => ({ set() {}, finish() {} }),
       }),

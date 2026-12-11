@@ -10,7 +10,7 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deliveryTracker } from '../lib/deliveryTracker.js';
+import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -84,7 +84,7 @@ describe('ChatRoute — jump to a message (?seq=)', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
-    deliveryTracker.reset();
+    resetOutbox();
     setActiveWs(null);
   });
 

@@ -2,6 +2,7 @@
 // turn-based call reads speech with the engine the account chose, and a host
 // that cannot run it refuses the call by name — never reading with another.
 
+import { makeCalls } from './helpers/calls.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach, vi } from 'vitest';
@@ -112,6 +113,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
     local: { kokoro: boolean } = { kokoro: true },
   ): Promise<number> {
     const handle = await startAudioServer({
+      calls: makeCalls().calls,
       makeTimeline: () => ({
         beginTurn: () => ({ set() {}, finish() {} }),
       }),

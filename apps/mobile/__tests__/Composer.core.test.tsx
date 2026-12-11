@@ -33,7 +33,7 @@ import {
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 // Message hooks have their own tests (Composer.hooks.test.tsx); here the check passes.
@@ -74,7 +74,7 @@ beforeEach(() => {
   });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
 });
 
 afterEach(() => {
@@ -159,7 +159,7 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
       disabled: false,
     });
     const input = findHost(r.root, byType('TextInput'));
-    expect(input.props['editable']).toBe(true);
+    expect(input.props['editable']).not.toBe(false);
     input.props['onChangeText']('hi');
     update(r, <Composer chatId="c1" folder="work" />);
     expect(findHost(r.root, byLabel('Send message')).props['disabled']).toBe(false);
@@ -204,7 +204,7 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     // Typing AND sending stay possible while the link is down (Todoist
     // 6hWrcpCQFqXGJpF6) — a send here queues and flushes on reconnect, same
     // as daemon-offline (spec/12).
-    expect(input.props['editable']).toBe(true);
+    expect(input.props['editable']).not.toBe(false);
     input.props['onChangeText']('hi');
     update(r, <Composer chatId="c1" folder="work" />);
     const send = findHost(r.root, byLabel('Send message (queued until the agent reconnects)'));
@@ -326,7 +326,7 @@ describe('Composer — dictation never blurs/disables the input (spec/07 § Dict
   it('the text input stays editable regardless of mic state — dictation has no overlay to protect', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const input = findHost(r.root, byType('TextInput'));
-    expect(input.props['editable']).toBe(true);
+    expect(input.props['editable']).not.toBe(false);
   });
 });
 

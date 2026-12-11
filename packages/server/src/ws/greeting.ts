@@ -8,13 +8,13 @@ import type { TaskStore } from '../tasks.js';
 import type { ViewPositionStore } from '../view-position.js';
 import type { HostPresence } from './host-presence.js';
 import type { HostReports } from './host-reports.js';
-import type { LiveCalls } from './live-calls.js';
+import type { CallRelay } from './call-relay.js';
 
 export interface GreetingDeps {
   hostLink: Pick<HostLink, 'isOnline'>;
   reports: Pick<HostReports, 'roster' | 'registeredHostIds' | 'foldersOf' | 'claudeSettingsFor'>;
   hostPresence: Pick<HostPresence, 'offlineEvent'>;
-  calls: Pick<LiveCalls, 'snapshot'>;
+  calls: Pick<CallRelay, 'snapshot'>;
   composerDrafts?: Pick<ComposerDraftStore, 'list'>;
   composerAttachments?: Pick<DraftAttachmentStore, 'list'>;
   viewPosition?: Pick<ViewPositionStore, 'get'>;
@@ -98,7 +98,7 @@ export function sendGreeting(
     const claudeSettings = deps.reports.claudeSettingsFor(hostId);
     if (claudeSettings) send(claudeSettings);
   }
-  send(deps.calls.snapshot());
+  for (const event of deps.calls.snapshot()) send(event);
   const shared = deps.sharedSettings?.();
   if (shared) send(shared);
   const timersNow = deps.timersSnapshot?.();

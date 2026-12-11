@@ -17,7 +17,7 @@ import { __clearAllMmkv } from './stubs/mmkv';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { deliveryTracker } from '../src/lib/deliveryTracker';
+import { captureSends } from './testUtils/outbox';
 
 const { listJobsSpy, runJobSpy } = vi.hoisted(() => ({ listJobsSpy: vi.fn(), runJobSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({
@@ -66,7 +66,7 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  submitSpy = vi.spyOn(deliveryTracker, 'submit').mockImplementation(() => {});
+  submitSpy = captureSends();
   listJobsSpy.mockReset();
   runJobSpy.mockReset();
   listJobsSpy.mockResolvedValue({
