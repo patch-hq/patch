@@ -85,8 +85,11 @@ export interface VoiceSessionLike {
    * one of this call's hand-offs. A session with no voice agent (the local
    * tier, dictation) has nobody to tell: there the chat agent's reply is
    * already what the session speaks or writes, so it ignores this.
+   * `afterHangup`: what reaches the user in plain words if the call ends before
+   * this is said. Returns true when the call takes it to say (spec/09 § Said in
+   * a call), false when this session says nothing of it.
    */
-  pushMessage(text: string, opts?: { handoffSettled?: boolean }): void;
+  pushMessage(text: string, opts?: { handoffSettled?: boolean; afterHangup?: string }): boolean;
   /**
    * spec/07 § A dropped call comes back — the device's line went quiet
    * (`up: false`) and the session is held for it, or the device is back

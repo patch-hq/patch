@@ -331,7 +331,9 @@ export class DeepgramDictationSession implements VoiceSessionLike {
   engineCosting(): EngineCosting {
     return { backend: 'local', model: DEEPGRAM_MODEL, tokens: null, stt: null };
   }
-  pushMessage(): void {}
+  pushMessage(): boolean {
+    return false;
+  }
 
   /** A session with no voice agent holds nothing for the line (only app calls are held). */
   setLine(): void {}

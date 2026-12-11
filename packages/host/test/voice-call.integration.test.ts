@@ -144,6 +144,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
     relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
     daemon,
     sessionsOnChat: (chatId) => server?.sessionsOnChat(chatId) ?? [],
+    isDirectCall: () => false,
     sessionById: (sessionId) => server?.sessionById(sessionId),
     lookup: createChatLookup({
       listChats: async () => [],

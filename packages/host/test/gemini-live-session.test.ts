@@ -1031,8 +1031,9 @@ const dispatchCall = {
 };
 
 describe('GeminiLiveSession — waiting on a hand-off', () => {
-  const answer = (session: GeminiLiveSession, text: string): void =>
+  const answer = (session: GeminiLiveSession, text: string): void => {
     session.pushMessage(`Answer from the chat's agent: ${text}`, { handoffSettled: true });
+  };
 
   test('the model talking on its own while a hand-off runs is played: the host drops none of it', async () => {
     const { deps, lastWs, binaryFrames } = makeDeps();

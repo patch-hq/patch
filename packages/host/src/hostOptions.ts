@@ -314,6 +314,12 @@ export interface HostOptions {
    */
   directCallNote?: (chatId: string) => string | undefined;
   /**
+   * spec/09 § Said in a call — whether the chat's last turn was said to the user
+   * in a call, read onto every `chat.state` as `turnSpokenInCall`. Absent on a
+   * host with no voice: no turn is ever said in a call.
+   */
+  turnSpokenInCall?: (chatId: string) => boolean;
+  /**
    * Every open chat on the account, one line each (spec/06 § Open chats), for the
    * front of a Manager session's first turn. Rejects when the server cannot be asked.
    */

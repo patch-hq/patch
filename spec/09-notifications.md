@@ -274,10 +274,26 @@ When a chat's turn settles — its status goes from running to idle — the serv
 
 - It is one normal notification, routed as any other (§ Reaching the user): a toast on every computer, and a push too when the user is away from their computer. A device where the user is in this exact chat drops it; a window that is not focused or is hidden, or has the chat in a pane the user is not working in, is not showing it.
 - Archived and deleted chats are skipped (and the reason logged), snoozed ones are silent unless they need you (§ Snoozed chats), as are the special threads — Manager and Speakers each already reach the user through their own channel, and a Manager turn answering finished chats is caused by other chats finishing rather than being news of its own.
+- A turn the user heard in a call is skipped (§ Said in a call).
 - A chat a job created is skipped when that job's action sets `notifyOnComplete: false` (`08-triggers-and-jobs.md` § Action). Absent — the default — the job's chats notify like any other.
 - A chat that is a member of the currently-running batch (`14-design-web.md` § Batch mode) is skipped — only while the account's `Batch view` switch is on, and never a hidden or snoozed chat, which is not a member — and so is § A turn that failed below for the same chat — that is the suppression the feature is for. It applies for as long as the batch is running, check-in included: the one check-in notification already said what there was to say, and a member finishing afterwards must not go back to pinging one at a time. § Waiting on you is unaffected — a permission ask is not a finish, and stays live.
 
 It goes out at normal priority, so overnight silence is Do Not Disturb's job as it is for every other notification here.
+
+### Said in a call
+
+A turn the user has already heard in a call does not also notify: the call said it, so a toast or a push for it says the same thing twice. This holds for § A turn that failed too.
+
+A turn counts as heard when, as it ends, the chat's host
+
+- pushes its reply into a voice agent call on the chat (`07-voice-app.md` § The voice agent and the chat's agent), or its answer or failure into the call whose hand-off it settles, and the call takes it to say; or
+- has a direct call open on the chat (`07-voice-app.md` § Direct calls), which reads the reply as it streams — open meaning its record is connecting, live or lost (a lost line still reads; a restarted host keeps the record), not paused. A failed turn's error is not read, so it still rings.
+
+It does not count when the call has nothing to say it with: a dictation session, a Manager call (its agent's results stay in the chat), a speaker the call may not let hear the chat, or a turn on a chat no call is on. Those turns ring as ever.
+
+Only the host knows what its calls said, so it decides, and says so on the settling `chat.state` as `turnSpokenInCall` (`03-wire-protocol.md`); the server skips that turn and logs why. It describes one turn, like `turnSummary`, and is read off the settling frame for the same reason. A host too old to send it is read as not, so its chats ring as before.
+
+A reply held back for the call is still never left only in the chat. A push waits for a quiet moment, so the call can end before it is said; it then reaches the user as an answer after hang-up does (`07-voice-app.md` § Answers after hang-up).
 
 ### What the message says
 

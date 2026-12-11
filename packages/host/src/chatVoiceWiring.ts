@@ -39,6 +39,8 @@ export interface ChatVoiceWiringDeps {
   sendToRemoteChat: NonNullable<ChatDeliveryDeps['sendToRemoteChat']>;
   emit: NonNullable<ChatDeliveryDeps['emitWire']>;
   audioServer: () => AudioServerHandle | undefined;
+  /** True while a device has a direct call open on the chat. */
+  isDirectCall: (chatId: string) => boolean;
   replies: VoiceDeps['replies'];
   voiceLedger: VoiceDeps['ledger'];
   providerKeys: { get(id: string): string | undefined };
@@ -137,6 +139,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     },
     startMessages: () => settings.voiceStartMessages,
     sessionsOnChat: (chatId) => deps.audioServer()?.sessionsOnChat(chatId) ?? [],
+    isDirectCall: deps.isDirectCall,
     sessionById: (sessionId) => deps.audioServer()?.sessionById(sessionId),
     lookup,
     deliver: ({ callerChatId, chatId, message, localId }) =>

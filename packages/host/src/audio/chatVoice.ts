@@ -105,6 +105,13 @@ export interface ChatVoice {
   handoffStarted(info: { chatId: string; handoffId: string }): void;
   /** Feed every outbound wire event through here. */
   observe(event: WireEvent): void;
+  /**
+   * Whether the chat's last turn was said to the user in a call (spec/09 § Said
+   * in a call): its reply, hand-off answer or failure pushed into a voice agent
+   * call, or its reply read by a direct call open on the chat. Set as the turn
+   * ends, before the chat's settling state goes out; cleared as the next starts.
+   */
+  turnSpokenInCall(chatId: string): boolean;
   /** An app call opened: its quiet `Call started` line in the chat. */
   callStarted(init: SessionInit): void;
   /** A provider's session limit ended a call's provider session and the call went on in a new one. */
@@ -161,6 +168,8 @@ export function createChatVoice(deps: {
   replies: Pick<VoiceReplyBridge, 'awaitReply' | 'abandon'>;
   /** The open sessions on a chat; empty before the audio server is up. */
   sessionsOnChat: (chatId: string) => VoiceSessionLike[];
+  /** True while a device has a direct call open on the chat: it reads the chat's replies aloud. */
+  isDirectCall: (chatId: string) => boolean;
   /** One open session by id; undefined once it has closed. */
   sessionById?: (sessionId: string) => VoiceSessionLike | undefined;
   /** How many of a chat's last messages a call starts with (`voiceStartMessages`), read at each call start. */
@@ -281,12 +290,13 @@ export function createChatVoice(deps: {
   const chatFact = (session: VoiceSessionLike, chatId: string): string[] =>
     session.getCurrentChatId() === chatId ? [] : [`Chat: ${chatLabel(chatId)}`];
 
+  /** Settle a hand-off; true when its answer or failure went into its call to be said. */
   const settleHandoff = (
     h: Handoff,
     outcome: { answer: string; seqs: number[] } | { error: string },
-  ): void => {
+  ): boolean => {
     const r = h.record;
-    if (r.state === 'answered' || r.state === 'failed') return;
+    if (r.state === 'answered' || r.state === 'failed') return false;
     settleOwed(h.sessionId);
     const session = deps.sessionById?.(h.sessionId);
     const where = session ? chatFact(session, r.chatId) : [];
@@ -308,7 +318,7 @@ export function createChatVoice(deps: {
         h.source,
         'answer' in outcome ? answer : `"${r.request}" failed: ${outcome.error}`,
       );
-      return;
+      return false;
     }
     const relay = deps.relayInstructions();
     const push =
@@ -337,11 +347,23 @@ export function createChatVoice(deps: {
       { sessionId: h.sessionId, chatId: r.chatId, state: h.record.state },
       'voice: hand-off settled, pushing it into the call',
     );
-    session.pushMessage(push, { handoffSettled: true });
+    return session.pushMessage(push, {
+      handoffSettled: true,
+      afterHangup: 'answer' in outcome ? answer : `"${r.request}" failed: ${outcome.error}`,
+    });
   };
+
+  /** Chats whose last turn was said to the user in a call (see `turnSpokenInCall`). */
+  const spokenTurns = new Set<string>();
 
   /** A turn on `chatId` ended: settle the hand-offs it carried, or push its reply to the calls on it. */
   const turnEnded = (chatId: string, failed: string | null): void => {
+    spokenTurns.delete(chatId);
+    if (relayTurnEnd(chatId, failed)) spokenTurns.add(chatId);
+  };
+
+  /** Settle or push what the ended turn says; true when a call says it to the user. */
+  const relayTurnEnd = (chatId: string, failed: string | null): boolean => {
     const c = chatNow(chatId);
     const reply = c.lastReply;
     const seqs = c.replySeqs;
@@ -354,31 +376,42 @@ export function createChatVoice(deps: {
     c.lastReply = undefined;
     c.replySeqs = [];
     c.handoffs.clear();
+    // A direct call reads every reply on its chat as it streams (spec/07 § Direct calls).
+    const readByDirectCall = failed === null && reply !== undefined && deps.isDirectCall(chatId);
     if (carried.length > 0) {
+      let said = readByDirectCall;
       for (const { h, seqs: answerSeqs } of carried) {
-        settleHandoff(
+        const pushed = settleHandoff(
           h,
           failed !== null
             ? { error: failed }
             : { answer: reply ?? 'It finished without writing a reply.', seqs: answerSeqs },
         );
+        said = pushed || said;
       }
-      return;
+      return said;
     }
     // Not in answer to a hand-off (a typed message, a job, another surface): a
     // reply that ends a turn is pushed to every call on the chat. A Manager
     // call's chat is the Manager's own; its agent's results stay in the chat
     // (spec/07 § A call to the Manager).
-    if (failed !== null || reply === undefined || chatId === MANAGER_CHAT_ID) return;
+    if (failed !== null || reply === undefined || chatId === MANAGER_CHAT_ID) {
+      return readByDirectCall;
+    }
+    let said = readByDirectCall;
     for (const session of deps.sessionsOnChat(chatId)) {
-      session.pushMessage(
+      const pushed = session.pushMessage(
         relayPush(
           deps.relayInstructions().unprompted,
           [`Replied: ${spokenTime(now(), now(), accountTimeZone())}`],
           reply.trim(),
         ),
+        // Its notification is held back for the call, so a call that ends first still reaches the user.
+        { afterHangup: reply.trim() },
       );
+      said = pushed || said;
     }
+    return said;
   };
 
   async function startContext(chatId: string): Promise<string> {
@@ -837,6 +870,7 @@ export function createChatVoice(deps: {
     observe(event) {
       switch (event.type) {
         case 'chat.turn_started': {
+          spokenTurns.delete(event.chatId);
           const c = chatNow(event.chatId);
           c.turnStartedAt = event.at;
           c.step = undefined;
@@ -875,6 +909,10 @@ export function createChatVoice(deps: {
         default:
           return;
       }
+    },
+
+    turnSpokenInCall(chatId) {
+      return spokenTurns.has(chatId);
     },
 
     directCallEnded(costing) {

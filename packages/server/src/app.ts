@@ -204,9 +204,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildMemoriesArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core, settings);
-  const notifications = buildNotificationsArea(app, core, settings, devices, jobs, (chatId) =>
-    hub.callLiveOnChat(chatId),
-  );
+  const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
     settings,

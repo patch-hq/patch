@@ -411,8 +411,8 @@ async function startHost(
   // Reads a voice turn's streaming and final reply off this host's outbound stream.
   const voiceReplies = createVoiceReplyBridge();
 
-  // `daemon` and `audioServer` are read lazily: both exist by the time a
-  // voice session or a chat message reaches this.
+  // `daemon`, `audioServer` and `linked` are read lazily: all exist by the time
+  // a voice session or a chat message reaches this.
   const serverApiClient = new ServerApiClient(port);
   const voiceWiring = createChatVoiceWiring({
     settings,
@@ -424,6 +424,7 @@ async function startHost(
     emit,
     replies: voiceReplies,
     audioServer: () => audioServer,
+    isDirectCall: (chatId) => linked!.voiceFrames.onDirectCall(chatId),
     voiceLedger,
     providerKeys,
     notePlanCredits,

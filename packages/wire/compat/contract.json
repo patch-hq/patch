@@ -1282,6 +1282,7 @@
     "chat.state:todos[].text": {"kind":"string"},
     "chat.state:turnOrigin": {"kind":"enum","values":["user","machine"],"optional":true},
     "chat.state:turnSummary": {"kind":"string","optional":true,"nullable":true},
+    "chat.state:turnSpokenInCall": {"kind":"boolean","optional":true},
     "chat.state:waitingForWakeSince": {"kind":"number","optional":true,"nullable":true},
     "chat.stop_request:": {"kind":"event"},
     "chat.stop_request:branchId": {"kind":"string","optional":true},

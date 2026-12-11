@@ -67,6 +67,7 @@ function setup(backend: SdkBackend) {
       relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
       daemon,
       sessionsOnChat: () => [],
+      isDirectCall: () => false,
       ledger: createVoiceLedger(join(mkdtempSync(join(tmpdir(), 'patch-vhol-')), 'v.jsonl')),
       logger: silent,
       onCosted: () => undefined,

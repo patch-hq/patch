@@ -145,16 +145,6 @@ describe('WS hub — live voice calls', () => {
     await client.close();
   });
 
-  it('knows a call is live on a chat only while its line is up', async () => {
-    hostLink.emit({ type: 'call.record', record: record() });
-    await settle();
-    expect(built.wsHub.callLiveOnChat('c1')).toBe(true);
-    expect(built.wsHub.callLiveOnChat('c2')).toBe(false);
-    hostLink.emit({ type: 'call.record', record: record({ rev: 2, state: 'paused' }) });
-    await settle();
-    expect(built.wsHub.callLiveOnChat('c1')).toBe(false);
-  });
-
   describe('commands', () => {
     it("go to the call's host, stamped with the sender, and are answered once handed on", async () => {
       hostLink.emit({ type: 'call.record', record: record() });

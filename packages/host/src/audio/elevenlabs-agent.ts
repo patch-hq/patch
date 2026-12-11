@@ -863,8 +863,12 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
 
   // --- other VoiceSessionLike surface ------------------------------------------
 
-  pushMessage(text: string, opts: { handoffSettled?: boolean } = {}): void {
+  pushMessage(
+    text: string,
+    opts: { handoffSettled?: boolean; afterHangup?: string } = {},
+  ): boolean {
     this.call.push(text, opts);
+    return true;
   }
 
   setLine(up: boolean): void {

@@ -24,7 +24,7 @@ export type StateEventHost = ChatPart<
   | 'pending'
   | 'permissions'
   | 'pump',
-  'hostId' | 'accountService'
+  'hostId' | 'accountService' | 'turnSpokenInCall'
 >;
 
 /** The wire's `PendingWake`: what the bar renders, not the host's bookkeeping. */
@@ -211,6 +211,11 @@ export class StateEventBuilder {
       ...(s.declaredStatus?.items ? { statusItems: s.declaredStatus.items } : {}),
       // The closing text of the turn that ended (spec/09 § What the message says).
       turnSummary: s.turnSummary,
+      // The user heard the settled turn in a call, so the doorbell stays quiet (spec/09 §
+      // Said in a call). Only on a settled frame: a running one belongs to the next turn.
+      ...(s.activity !== 'running' && this.host.opts.turnSpokenInCall?.(chatId) === true
+        ? { turnSpokenInCall: true }
+        : {}),
       snoozedUntil: s.snoozedUntil,
       snoozeRecords: s.snoozeRecords,
       snoozeShown: s.snoozedUntil !== null && this.needsUser(chatId),

@@ -2040,6 +2040,18 @@ export const ChatStateEvent = z
      */
     turnSummary: z.string().nullable().optional(),
     /**
+     * The turn this state belongs to was said to the user in a call
+     * (`09-notifications.md` § Said in a call): a direct call open on the chat
+     * read its reply, or the host pushed its reply, hand-off answer or failure
+     * into a voice agent call on it. The chat-completion doorbell stays quiet
+     * for it, because the user already heard it. Set by the host as the turn
+     * ends and cleared as the next goes `running`, like `turnSummary`.
+     *
+     * Optional; absent means not said in a call, so a host predating the field
+     * keeps ringing as it always did.
+     */
+    turnSpokenInCall: z.boolean().optional(),
+    /**
      * What this chat is to the user: blocked on them (`question`), worth their
      * attention though not blocking (`report`), or finished with nothing
      * outstanding (`complete`). Drives whether the row appears at all and how it

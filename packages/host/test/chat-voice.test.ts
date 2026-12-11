@@ -29,7 +29,12 @@ import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
-function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> } = {}) {
+function setup(
+  extra: {
+    lookupRealCharge?: (id: string) => Promise<RealCharge>;
+    isDirectCall?: (chatId: string) => boolean;
+  } = {},
+) {
   const home = mkdtempSync(join(tmpdir(), 'patch-chatvoice-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-chatvoice-folder-')));
   const events: WireEvent[] = [];
@@ -44,6 +49,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
   // `emit` routes every wire event through the glue, as main() does.
   let observe: (e: WireEvent) => void = () => undefined;
   let drawnStarted: (chatId: string, localId: string) => void = () => undefined;
+  let spokenInCall: (chatId: string) => boolean = () => false;
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
@@ -76,6 +82,8 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
     now: () => Date.UTC(2026, 9, 4, 12),
     generateChatId: () => `chat-${++id}`,
     onDrawnTurnStarted: (chatId, localId) => drawnStarted(chatId, localId),
+    // As daemonHost wires it: the settling state reads the glue's account of the turn.
+    turnSpokenInCall: (chatId) => spokenInCall(chatId),
     sessionProbe: createClaudeSessionProbe({
       sessionStoreRoot: mkdtempSync(join(tmpdir(), 'patch-chatvoice-claude-')),
     }),
@@ -114,6 +122,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
     relayInstructions: () => relay,
     daemon,
     sessionsOnChat: (chatId) => open.filter((s) => s.getCurrentChatId() === chatId),
+    isDirectCall: () => false,
     sessionById: (sessionId) => byId.get(sessionId),
     startMessages,
     lookup: createChatLookup({
@@ -134,6 +143,7 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
   });
   observe = (e) => glue.observe(e);
   drawnStarted = (chatId, localId) => glue.handoffStarted({ chatId, handoffId: localId });
+  spokenInCall = (chatId) => glue.turnSpokenInCall(chatId);
   return {
     daemon,
     events,
@@ -155,14 +165,20 @@ function setup(extra: { lookupRealCharge?: (id: string) => Promise<RealCharge> }
   };
 }
 
-function fakeSession(chatId: string) {
-  const pushed: Array<{ text: string; settled: boolean }> = [];
+function fakeSession(chatId: string, says = true) {
+  const pushed: Array<{ text: string; settled: boolean; afterHangup?: string }> = [];
   let current = chatId;
   const session = {
     getCurrentChatId: () => current,
     setFocus: (id: string) => (current = id),
-    pushMessage: (text: string, opts?: { handoffSettled?: boolean }) =>
-      pushed.push({ text, settled: opts?.handoffSettled === true }),
+    pushMessage: (text: string, opts?: { handoffSettled?: boolean; afterHangup?: string }) => {
+      pushed.push({
+        text,
+        settled: opts?.handoffSettled === true,
+        ...(opts?.afterHangup !== undefined ? { afterHangup: opts.afterHangup } : {}),
+      });
+      return says;
+    },
   } as unknown as VoiceSessionLike;
   return { session, pushed };
 }
@@ -312,6 +328,79 @@ describe('chat voice glue', () => {
     expect(pushed[0]!.settled).toBe(false);
     expect(pushed.some((p) => p.text.includes('working on it'))).toBe(false);
     expect(pushed.some((p) => p.text.includes('typed with progress'))).toBe(false);
+  });
+
+  describe('said in a call (spec/09 § Said in a call)', () => {
+    /** The last `chat.state` for the chat: the settling frame the server's doorbell reads. */
+    const settled = (events: WireEvent[], chatId: string) =>
+      events
+        .filter(
+          (e): e is Extract<WireEvent, { type: 'chat.state' }> =>
+            e.type === 'chat.state' && e.chatId === chatId,
+        )
+        .at(-1)!;
+
+    it('a typed turn whose reply the call takes settles marked as said in the call', async () => {
+      const { daemon, events, folder, open } = setup();
+      const chatId = await daemon.spawner.spawn({ folder });
+      const { session, pushed } = fakeSession(chatId);
+      open.push(session);
+      await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+      expect(pushed).toHaveLength(1);
+      // Its notification is held back, so a call that ends first still reaches the user with it.
+      expect(pushed[0]!.afterHangup).toBe('agent says hi');
+      expect(settled(events, chatId).turnSpokenInCall).toBe(true);
+    });
+
+    it('a hand-off answered into the call settles marked, and carries its words for after hang-up', async () => {
+      const { daemon, events, folder, glue, byId, open, holdTurns, releaseTurns } = setup();
+      const chatId = await daemon.spawner.spawn({ folder });
+      const { session, pushed } = fakeSession(chatId);
+      byId.set('sess-1', session);
+      open.push(session);
+      holdTurns();
+      glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
+      releaseTurns();
+      await vi.waitFor(() => expect(pushed).toHaveLength(1));
+      expect(pushed[0]!.afterHangup).toBe('agent says hi');
+      await vi.waitFor(() => expect(settled(events, chatId).turnSpokenInCall).toBe(true));
+    });
+
+    it('a direct call open on the chat reads the reply, so the turn is marked', async () => {
+      const { daemon, events, folder } = setup({ isDirectCall: () => true });
+      const chatId = await daemon.spawner.spawn({ folder });
+      await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+      expect(settled(events, chatId).turnSpokenInCall).toBe(true);
+    });
+
+    it('with no call on the chat, a call on another chat, or a session that says nothing, the turn is not marked', async () => {
+      const { daemon, events, folder, open } = setup();
+      const chatId = await daemon.spawner.spawn({ folder });
+      const other = await daemon.spawner.spawn({ folder });
+      open.push(fakeSession(other).session);
+      await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+      expect(settled(events, chatId).turnSpokenInCall).toBeUndefined();
+      // A dictation or local session takes no push: nothing was said.
+      open.push(fakeSession(chatId, false).session);
+      await daemon.pump.sendInput({ chatId, message: 'again', localId: randomUUID() });
+      expect(settled(events, chatId).turnSpokenInCall).toBeUndefined();
+    });
+
+    it('the mark belongs to one turn: the next turn starts unmarked', async () => {
+      const { daemon, events, folder, open, holdTurns, releaseTurns } = setup();
+      const chatId = await daemon.spawner.spawn({ folder });
+      const { session } = fakeSession(chatId);
+      open.push(session);
+      await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+      expect(settled(events, chatId).turnSpokenInCall).toBe(true);
+      open.length = 0;
+      holdTurns();
+      const next = daemon.pump.sendInput({ chatId, message: 'again', localId: randomUUID() });
+      await vi.waitFor(() => expect(settled(events, chatId).turnSpokenInCall).toBeUndefined());
+      releaseTurns();
+      await next;
+      expect(settled(events, chatId).turnSpokenInCall).toBeUndefined();
+    });
   });
 
   it("pass to agent: a long answer is pushed whole, with no cap of Patch's", async () => {
