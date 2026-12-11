@@ -52,6 +52,27 @@ describe('Settings → Bug reports', () => {
     );
   });
 
+  it('shows the latest 10 filed issues and folds the rest under Older', async () => {
+    const issues = Array.from({ length: 15 }, (_, i) => ({
+      number: 100 - i,
+      url: `https://github.com/o/r/issues/${100 - i}`,
+      title: `Issue ${100 - i}`,
+      count: 1,
+      at: 1000 - i,
+    }));
+    vi.stubGlobal(
+      'fetch',
+      fetchWith(() => respond({ ...STATUS, filed: 15, issues })),
+    );
+    renderSettings('/settings/bugs');
+    expect(await screen.findByTestId('issue-reporting-issue-100')).toBeInTheDocument();
+    expect(screen.getByTestId('issue-reporting-issue-91')).toBeInTheDocument();
+    expect(screen.queryByTestId('issue-reporting-issue-90')).toBeNull();
+    expect(screen.getByTestId('issue-reporting-older-summary')).toHaveTextContent('5');
+    fireEvent.click(screen.getByTestId('issue-reporting-older-toggle'));
+    expect(await screen.findByTestId('issue-reporting-issue-86')).toBeInTheDocument();
+  });
+
   it('shows automatic filing off by default and turns it on', async () => {
     let enabled = false;
     const f = fetchWith((u, init) => {
