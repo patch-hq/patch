@@ -1,177 +1,175 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
-// "patch looking at a job page should show the queue for that job".
-//
-// spec/08 § Concurrency: a job with a limit holds fires behind it. The counts
-// were already on the row; the job's own page shows the fires themselves —
-// what it is running now, and what is waiting.
+// The job's runs tab: what it is running now (and waiting on), the history
+// behind it, held fires out of the way, and ↑/↓ through the runs.
 
-const FOLDER = '/home/tom/projects/portfolio';
 const JOB_ID = 'j_01KZSAG4ZNEZCNVA5AA3T4QHCA';
+const FOLDER = '/home/tom/projects/portfolio';
+const RUNS_URL = `/app/dev-harness.html?route=/jobs/${JOB_ID}/runs`;
+const NOW = Date.parse('2026-09-07T09:00:00Z');
 
-const LIMITED_JOB = {
+const JOB = {
   id: JOB_ID,
   name: 'App Updates',
   enabled: true,
-  trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+  trigger: { type: 'cron', expression: '0 7 * * 1', timezone: 'Europe/London' },
   filter: null,
   action: { type: 'spawn', hostId: 'd1', folder: FOLDER, skill: 'app-update' },
   concurrency: 1,
+  nextFireAt: Date.parse('2026-12-14T07:00:00Z'),
   createdAt: 1,
   updatedAt: 1,
 };
 
-const QUEUE = {
-  concurrency: 1,
-  inFlight: [
-    {
-      chatId: 'chat-running',
-      localId: 'l1',
-      startedAt: Date.parse('2026-09-07T09:00:00Z'),
-      trigger: 'webhook',
-      actionType: 'spawn',
-      hostId: 'd1',
-      folder: FOLDER,
-    },
-  ],
-  queued: [
-    {
-      fireId: 'f2',
-      queuedAt: Date.parse('2026-09-07T09:01:00Z'),
-      chatId: 'chat-waiting-1',
-      trigger: 'webhook',
-      actionType: 'spawn',
-      hostId: 'd1',
-      folder: FOLDER,
-    },
-    {
-      fireId: 'f3',
-      queuedAt: Date.parse('2026-09-07T09:02:00Z'),
-      chatId: 'chat-waiting-2',
-      trigger: 'webhook',
-      actionType: 'spawn',
-      hostId: 'd1',
-      folder: FOLDER,
-    },
-  ],
-};
+const run = (i: number, over: Record<string, unknown> = {}) => ({
+  ts: NOW - i * 60_000,
+  jobId: JOB_ID,
+  status: 'ok',
+  trigger: 'cron',
+  action: { type: 'spawn', chatId: `chat-${i}` },
+  ...over,
+});
 
-const EDIT_JOB = `/app/dev-harness.html?route=/jobs/${JOB_ID}`;
+const json = (body: unknown) => ({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify(body),
+});
 
 async function stub(
-  page: import('@playwright/test').Page,
-  job: Record<string, unknown>,
-  queue: unknown,
+  page: Page,
+  opts: { runs?: unknown[]; inFlight?: unknown[]; queued?: unknown[] },
 ): Promise<void> {
-  await page.route('**/api/folders**', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ hosts: [{ hostId: 'd1', roots: [FOLDER], recent: [] }] }),
-    }),
-  );
-  await page.route('**/api/skills**', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ skills: ['app-update'], paths: {} }),
-    }),
-  );
-  await page.route('**/api/models**', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ models: [] }),
-    }),
-  );
-  // Registered broadest-FIRST: playwright checks handlers in reverse
-  // registration order, so the list route added last would swallow the
-  // per-job routes below it.
-  await page.route('**/api/jobs**', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ jobs: [job] }),
-    }),
-  );
-  await page.route(`**/api/jobs/${JOB_ID}`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(job),
-    }),
-  );
-  await page.route(`**/api/jobs/${JOB_ID}/runs**`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ runs: [] }),
-    }),
-  );
-  await page.route(`**/api/jobs/${JOB_ID}/queue**`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(queue),
-    }),
+  const runs = opts.runs ?? [];
+  // Registered broadest-first: playwright tries handlers in reverse order.
+  await page.route('**/api/jobs**', (r) => r.fulfill(json({ jobs: [JOB] })));
+  await page.route(`**/api/jobs/${JOB_ID}/runs**`, (r) => {
+    const limit = Number(new URL(r.request().url()).searchParams.get('limit') ?? 50);
+    return r.fulfill(json({ runs: runs.slice(0, limit) }));
+  });
+  await page.route(`**/api/jobs/${JOB_ID}/queue**`, (r) =>
+    r.fulfill(json({ concurrency: 1, inFlight: opts.inFlight ?? [], queued: opts.queued ?? [] })),
   );
 }
 
-test.describe('job page — queue', () => {
-  test('shows what the job is running and what is waiting behind its limit', async ({ page }) => {
-    await stub(page, LIMITED_JOB, QUEUE);
-    await page.goto(EDIT_JOB);
-    // The editor mounts a heavy stack behind this route; give the first
-    // assertion room on a loaded box.
-    await expect(page.getByTestId('job-name')).toHaveValue(LIMITED_JOB.name, { timeout: 15_000 });
+const rows = (page: Page) => page.locator('[data-testid="runs-card"] li');
 
-    const panel = page.getByTestId('job-queue');
-    await expect(panel).toBeVisible();
-    await expect(panel.getByRole('heading', { name: 'Queue' })).toBeVisible();
-    await expect(page.getByTestId('job-queue-limit')).toHaveText('1 at a time');
+test.describe('job runs tab', () => {
+  test('shows the facts, the running fire first, then history', async ({ page }) => {
+    await stub(page, {
+      runs: [
+        run(1),
+        run(2, { status: 'dispatch-error', error: 'Host offline', action: undefined }),
+      ],
+      inFlight: [
+        {
+          chatId: 'chat-live',
+          localId: 'l1',
+          startedAt: NOW,
+          trigger: 'cron',
+          actionType: 'spawn',
+          hostId: 'd1',
+        },
+      ],
+      queued: [
+        {
+          fireId: 'f2',
+          queuedAt: NOW + 1,
+          chatId: 'chat-wait',
+          trigger: 'cron',
+          actionType: 'spawn',
+          hostId: 'd1',
+        },
+      ],
+    });
+    await page.goto(RUNS_URL);
+    await expect(page.getByRole('heading', { name: 'App Updates' })).toBeVisible({
+      timeout: 15_000,
+    });
 
-    // One fire running, two waiting — and the running one is drawn above the
-    // waiting ones, because that is the order they will finish in.
-    await expect(page.getByTestId('job-queue-running')).toHaveCount(1);
-    await expect(page.getByTestId('job-queue-waiting')).toHaveCount(2);
-    const rows = panel.locator('li');
-    await expect(rows.first()).toHaveAttribute('data-testid', 'job-queue-running');
+    const facts = page.getByTestId('job-facts');
+    await expect(facts.locator('dt')).toHaveText(['Schedule', 'Next run', 'Skill', 'Folder']);
+    await expect(facts).toContainText('Mon 07:00');
+    await expect(facts).toContainText('14 Dec 07:00');
+    await expect(facts).toContainText('app-update');
+    await expect(facts).toContainText('portfolio');
 
-    // The running fire has a chat to open; a waiting one has not been sent, so
-    // it must not offer a link to a chat that does not exist yet.
-    await expect(page.getByTestId('job-queue-running').locator('.run-chat-link')).toHaveAttribute(
-      'href',
-      '/app/chats/chat-running',
+    await expect(rows(page)).toHaveCount(4);
+    await expect(page.getByTestId('run-live')).toHaveCount(2);
+    await expect(rows(page).nth(0)).toHaveAttribute('data-testid', 'run-live');
+    await expect(rows(page).nth(0).locator('a')).toHaveAttribute('href', '/app/chats/chat-live');
+    // A queued fire has not been sent: nothing to open yet.
+    await expect(rows(page).nth(1).locator('a')).toHaveCount(0);
+    await expect(rows(page).nth(3)).toContainText('Host offline');
+    await expect(rows(page).nth(3).locator('.dot')).toHaveClass(/failed/);
+  });
+
+  test('held fires sit behind a counted button', async ({ page }) => {
+    await stub(page, {
+      runs: [
+        run(1),
+        run(2, { status: 'gate-held', action: undefined }),
+        run(3, { status: 'gate-held', action: undefined }),
+      ],
+    });
+    await page.goto(RUNS_URL);
+    const toggle = page.getByTestId('runs-held-toggle');
+    await expect(toggle).toHaveText('Show 2 held', { timeout: 15_000 });
+    await expect(rows(page)).toHaveCount(1);
+    await toggle.click();
+    await expect(toggle).toHaveText('Hide held');
+    await expect(rows(page)).toHaveCount(3);
+  });
+
+  test('a 500-run history pages 25 at a time to the server ceiling', async ({ page }) => {
+    await stub(page, { runs: Array.from({ length: 500 }, (_, i) => run(i)) });
+    await page.goto(RUNS_URL);
+    await expect(rows(page)).toHaveCount(25, { timeout: 15_000 });
+    for (let n = 50; n <= 200; n += 25) {
+      await page.getByTestId('runs-more').click();
+      await expect(rows(page)).toHaveCount(n);
+    }
+    await expect(page.getByTestId('runs-more')).toHaveCount(0);
+  });
+
+  test('↑/↓ steps through runs that have a chat, moving focus', async ({ page }) => {
+    await stub(page, {
+      runs: [run(1), run(2, { status: 'dispatch-error', action: undefined }), run(3)],
+    });
+    await page.goto(RUNS_URL);
+    const links = page.locator('a.run-line');
+    await expect(links).toHaveCount(2, { timeout: 15_000 });
+    // The first click splits the layout (which remounts this tab); stepping starts after it.
+    await links.nth(0).click();
+    await expect(page.locator('a.run-line')).toHaveCount(2);
+    await links.nth(0).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(links.nth(1)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(links.nth(0)).toBeFocused();
+  });
+
+  test('a ?run= link marks that run', async ({ page }) => {
+    const runs = [run(1), run(2), run(3)];
+    await stub(page, { runs });
+    await page.goto(`${RUNS_URL}?run=${runs[1]!.ts}`);
+    await expect(page.locator('[data-marked="true"]')).toHaveCount(1, { timeout: 15_000 });
+    await expect(rows(page).nth(1)).toHaveAttribute('data-marked', 'true');
+  });
+
+  test('on a phone nothing overflows sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 850 });
+    await stub(page, {
+      runs: [
+        run(1, { error: 'x'.repeat(200), status: 'dispatch-error', action: undefined }),
+        run(2),
+      ],
+    });
+    await page.goto(RUNS_URL);
+    await expect(rows(page)).toHaveCount(2, { timeout: 15_000 });
+    const over = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
     );
-    await expect(
-      page.getByTestId('job-queue-waiting').first().locator('.run-chat-link'),
-    ).toHaveCount(0);
-
-    // It sits above the history panel: the queue is what is about to happen.
-    const queueTop = await panel.evaluate((el) => el.getBoundingClientRect().top);
-    const runsTop = await page
-      .getByTestId('recent-runs')
-      .evaluate((el) => el.getBoundingClientRect().top);
-    expect(queueTop).toBeLessThan(runsTop);
-  });
-
-  test('a limited job with an empty queue says so rather than showing nothing', async ({
-    page,
-  }) => {
-    await stub(page, LIMITED_JOB, { concurrency: 1, inFlight: [], queued: [] });
-    await page.goto(EDIT_JOB);
-    await expect(page.getByTestId('job-name')).toHaveValue(LIMITED_JOB.name, { timeout: 15_000 });
-    await expect(page.getByTestId('job-queue')).toContainText('Nothing running or queued.');
-  });
-
-  test('a job with no concurrency limit has no queue panel', async ({ page }) => {
-    const unlimited: Record<string, unknown> = { ...LIMITED_JOB };
-    delete unlimited.concurrency;
-    await stub(page, unlimited, { concurrency: null, inFlight: [], queued: [] });
-    await page.goto(EDIT_JOB);
-    await expect(page.getByTestId('job-name')).toHaveValue(LIMITED_JOB.name, { timeout: 15_000 });
-    // The runs panel below it renders, so the page has settled.
-    await expect(page.getByTestId('recent-runs')).toBeVisible();
-    await expect(page.getByTestId('job-queue')).toHaveCount(0);
+    expect(over).toBeLessThanOrEqual(0);
   });
 });

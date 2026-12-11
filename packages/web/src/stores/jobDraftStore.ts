@@ -1,46 +1,35 @@
-// Job drafts — a job form's unsaved edits, kept when the user moves off the job
-// tab (spec/14 § Jobs view — Unsaved changes).
+// A job form's unsaved edits, kept when the user moves off the job tab and
+// shared by the editor and the prompt tab (spec/14 § Jobs view — Unsaved changes).
 //
-// They used to live only in JobEditorRoute's component state, so leaving the
-// tab (or a reload) dropped them, and the only protection was a discard prompt.
-// LOCAL ONLY, keyed by job id (`new` for the unsaved new-job form): it is one
-// surface's unsent work, like a half-typed task.
+// LOCAL ONLY, keyed by job id (`new` for the unsaved new-job form). Only the
+// edits are stored: the loaded job (`base`) is read again from the jobs query
+// cache, so a stored draft can never hold a stale copy of the job it edits.
 //
-// NO FALLBACK: corrupt or absent storage yields no draft; a failed save is
+// NO FALLBACK: corrupt or absent storage yields no draft; a failed write is
 // surfaced as an error toast rather than swallowed.
 
 import { create } from 'zustand';
-import { useUiStore } from './uiStore.js';
 import { errorCopy } from '@patch/wire';
+import type { JobDraft } from '../routes/jobs/model/draft.js';
+import { useUiStore } from './uiStore.js';
 
-const STORAGE_KEY = 'patch.job-drafts.v1';
+const STORAGE_KEY = 'patch.job-drafts.v2';
 
-/** A form snapshot: primitives and primitive arrays only, as `isDirty` requires. */
-export type JobDraftForm = Record<string, string | number | boolean | null | string[]>;
+export type JobEdits = Omit<JobDraft, 'base'>;
 
-function loadCache(): Record<string, JobDraftForm> {
-  let raw: string | null;
+function loadCache(): Record<string, JobEdits> {
   try {
-    raw = window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return {};
-  }
-  if (!raw) return {};
-  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-    const out: Record<string, JobDraftForm> = {};
-    for (const [jobId, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
-      out[jobId] = value as JobDraftForm;
-    }
-    return out;
+    return parsed as Record<string, JobEdits>;
   } catch {
     return {};
   }
 }
 
-function persist(drafts: Record<string, JobDraftForm>): void {
+function persist(drafts: Record<string, JobEdits>): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drafts));
   } catch (err) {
@@ -51,8 +40,9 @@ function persist(drafts: Record<string, JobDraftForm>): void {
 }
 
 interface JobDraftStore {
-  drafts: Record<string, JobDraftForm>;
-  set(jobId: string, form: JobDraftForm): void;
+  drafts: Record<string, JobEdits>;
+  /** Keep a draft; its `base` is not stored. */
+  set(jobId: string, draft: JobDraft): void;
   clear(jobId: string): void;
   /** Test seam — the store loads once at module init and outlives a render. */
   _reset(): void;
@@ -61,16 +51,16 @@ interface JobDraftStore {
 export const useJobDraftStore = create<JobDraftStore>((set, get) => ({
   drafts: loadCache(),
 
-  set(jobId, form) {
-    const drafts = { ...get().drafts, [jobId]: form };
+  set(jobId, draft) {
+    const { base: _base, ...edits } = draft;
+    const drafts = { ...get().drafts, [jobId]: edits };
     persist(drafts);
     set({ drafts });
   },
 
   clear(jobId) {
     if (!(jobId in get().drafts)) return;
-    const drafts = { ...get().drafts };
-    delete drafts[jobId];
+    const { [jobId]: _gone, ...drafts } = get().drafts;
     persist(drafts);
     set({ drafts });
   },

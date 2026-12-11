@@ -3,6 +3,7 @@
    .chip            a choice among a few (the new-chat project, model and host
                     chips), a picker's trigger (the folder and model pills), or
                     a short action inside a banner (Unarchive, Undo)
+   .chip-lg         page-level chips; takes its text size from the surrounding copy
    .chip.selected   the pressed choice: the accent fill is the only thing saying
                     which one is on, so it carries no caret or tick
 
@@ -27,6 +28,10 @@
   border-color: var(--accent);
   background: var(--accent-tint);
   color: var(--ink);
+}
+.chip-lg {
+  padding: 6px 14px;
+  font-size: inherit;
 }
 .chip.selected {
   background: var(--accent);

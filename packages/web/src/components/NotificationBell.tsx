@@ -20,7 +20,7 @@ import type { NotificationEntry } from '../api/rest.js';
 function notificationRef(n: NotificationEntry): Ref {
   if (n.jobId !== undefined) {
     return {
-      kind: 'job',
+      kind: 'jobRuns',
       jobId: n.jobId,
       ...(n.runTs !== undefined ? { run: String(n.runTs) } : {}),
     };
@@ -196,7 +196,7 @@ export function NotificationBell(): JSX.Element {
                         <span className="notif-links">
                           {n.runTs !== undefined ? (
                             <OpenableLink
-                              opens={{ kind: 'job', jobId: n.jobId, run: String(n.runTs) }}
+                              opens={{ kind: 'jobRuns', jobId: n.jobId, run: String(n.runTs) }}
                               data-testid={`notif-run-${n.id}`}
                               onOpen={() => {
                                 void markRead({ ids: [n.id] });
@@ -207,7 +207,7 @@ export function NotificationBell(): JSX.Element {
                             </OpenableLink>
                           ) : null}
                           <OpenableLink
-                            opens={{ kind: 'job', jobId: n.jobId }}
+                            opens={{ kind: 'jobRuns', jobId: n.jobId }}
                             data-testid={`notif-job-${n.id}`}
                             onOpen={() => {
                               void markRead({ ids: [n.id] });

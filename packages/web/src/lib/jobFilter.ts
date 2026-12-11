@@ -6,7 +6,7 @@
 // function, the way jobGroups.ts holds the grouping rule.
 
 export type JobStatusFilter = 'all' | 'enabled' | 'disabled';
-export type JobTriggerFilter = 'all' | 'cron' | 'recurrence' | 'follows' | 'webhook';
+export type JobTriggerFilter = 'all' | 'schedule' | 'follows' | 'webhook';
 
 /**
  * 'all', a model id, or `UNSET_MODEL` — the jobs whose action stores no model
@@ -25,18 +25,17 @@ export interface JobFilter {
 
 /** The status control's options, in the order it offers them. */
 export const JOB_STATUS_FILTERS: ReadonlyArray<{ value: JobStatusFilter; label: string }> = [
-  { value: 'all', label: 'Any status' },
+  { value: 'all', label: 'All' },
   { value: 'enabled', label: 'Enabled' },
   { value: 'disabled', label: 'Disabled' },
 ];
 
 /** The trigger-type control's options, in the order it offers them. */
 export const JOB_TRIGGER_FILTERS: ReadonlyArray<{ value: JobTriggerFilter; label: string }> = [
-  { value: 'all', label: 'Any trigger' },
-  { value: 'cron', label: 'Cron' },
-  { value: 'recurrence', label: 'Recurrence' },
-  { value: 'follows', label: 'Follows' },
-  { value: 'webhook', label: 'Incoming request' },
+  { value: 'all', label: 'All' },
+  { value: 'schedule', label: 'Schedule' },
+  { value: 'follows', label: 'Step' },
+  { value: 'webhook', label: 'Webhook' },
 ];
 
 /** Narrows nothing. */
@@ -66,11 +65,6 @@ export function hasUnsetModelJob(jobs: readonly FilterableJob[]): boolean {
   return jobs.some((j) => carriesModel(j) && !j.action?.model);
 }
 
-/** True when the filter is narrowing on at least one axis. */
-export function isJobFilterActive(filter: JobFilter): boolean {
-  return filter.status !== 'all' || filter.trigger !== 'all' || filter.model !== ALL_MODELS;
-}
-
 /** Keep the jobs that satisfy every axis of the filter. */
 export function filterJobs<T extends FilterableJob>(jobs: readonly T[], filter: JobFilter): T[] {
   return jobs.filter(
@@ -88,6 +82,8 @@ function matchesStatus(job: FilterableJob, status: JobStatusFilter): boolean {
 
 function matchesTrigger(job: FilterableJob, trigger: JobTriggerFilter): boolean {
   if (trigger === 'all') return true;
+  if (trigger === 'schedule')
+    return job.trigger.type === 'cron' || job.trigger.type === 'recurrence';
   return job.trigger.type === trigger;
 }
 

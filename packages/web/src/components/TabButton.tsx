@@ -55,12 +55,17 @@ function ChatTitle({ tabRef }: { tabRef: Ref & { kind: 'chat' } }): JSX.Element 
   return <Label text={label} hover={where === '' ? label : `${label}\n${where}`} />;
 }
 
-function JobTitle({ tabRef }: { tabRef: Ref & { kind: 'job' } }): JSX.Element {
+type JobRef = Ref & { kind: 'job' | 'jobRuns' | 'jobPrompt' | 'jobSequence' };
+
+/** The job a job-kind tab is about; a sequence is named for its first job. */
+const jobIdOf = (r: JobRef): string => (r.kind === 'jobSequence' ? r.head : r.jobId);
+
+function JobTitle({ tabRef }: { tabRef: JobRef }): JSX.Element {
   const { data } = useQuery({
     queryKey: ['jobs'],
     queryFn: () => api.listJobs() as Promise<{ jobs: { id: string; name: string }[] }>,
   });
-  const name = data?.jobs.find((j) => j.id === tabRef.jobId)?.name;
+  const name = data?.jobs.find((j) => j.id === jobIdOf(tabRef))?.name;
   return <Label text={behaviour(tabRef).title(tabRef, { name: () => name })} />;
 }
 
@@ -74,7 +79,14 @@ function PadTitle({ tabRef }: { tabRef: Ref & { kind: 'pad' } }): JSX.Element {
 
 function Title({ tabRef }: { tabRef: Ref }): JSX.Element {
   if (tabRef.kind === 'chat') return <ChatTitle tabRef={tabRef} />;
-  if (tabRef.kind === 'job') return <JobTitle tabRef={tabRef} />;
+  if (
+    tabRef.kind === 'job' ||
+    tabRef.kind === 'jobRuns' ||
+    tabRef.kind === 'jobPrompt' ||
+    tabRef.kind === 'jobSequence'
+  ) {
+    return <JobTitle tabRef={tabRef} />;
+  }
   if (tabRef.kind === 'pad') return <PadTitle tabRef={tabRef} />;
   return <StoreTitle tabRef={tabRef} />;
 }

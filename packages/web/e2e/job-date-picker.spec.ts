@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// Starts / stops use the app's own date picker, not the browser's native
+// Start and end dates (More options → Limits) use the app's own date picker, not the browser's native
 // datetime-local popup. The popover must also fit inside the viewport on a
 // phone — computed layout only a real browser proves.
 
@@ -23,6 +23,7 @@ for (const [name, viewport] of [
 
     test('opens a custom calendar inside the viewport and picks a date', async ({ page }) => {
       await page.goto(NEW_JOB);
+      await page.getByTestId('job-more-toggle').click();
       await expect(page.locator('input[type="datetime-local"]')).toHaveCount(0);
       await page.getByTestId('job-date-start-open').click();
       const pop = page.getByTestId('job-date-start-popover');

@@ -550,7 +550,7 @@
 }
 
 /* /lifecycle/:kind — the main-window view of a cold-storage section (App
-   Updates: "can also open in main window"), same shell as `.jobs-route`. */
+   Updates: "can also open in main window"), same shell as `.pads-route`. */
 .lifecycle-route {
   flex: 1;
   max-width: none;

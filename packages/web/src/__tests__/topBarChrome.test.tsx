@@ -141,14 +141,11 @@ describe('the top row stylesheet', () => {
     expect(css).toMatch(/\.annotator-toolbar\s*\{[^}]*-webkit-app-region:\s*no-drag;/);
   });
 
-  it('makes the Jobs / Settings / editor page head drag the window, with its controls punched out', () => {
+  it('makes the Jobs / Settings page head drag the window, with its controls punched out', () => {
     // A window opened onto one of these pages (Todoist: "patch cant move a
     // new window, cant drag it") has no title bar, and `.route-head` is its top
     // row — without a drag region there is nothing to grab.
-    const drag =
-      /\.overlay-titlebar \.route-head,\s*\.overlay-titlebar \.job-editor \.route-head\s*\{([^}]*)\}/.exec(
-        css,
-      );
+    const drag = /\.overlay-titlebar \.route-head\s*\{([^}]*)\}/.exec(css);
     expect(drag).not.toBeNull();
     expect(drag![1]).toMatch(/-webkit-app-region:\s*drag;/);
     // And it clears the traffic lights, which otherwise sit on the nav arrows.
@@ -161,7 +158,7 @@ describe('the top row stylesheet', () => {
 
   it('steps the page head past the expand chevron in a sidebar-hidden window', () => {
     expect(css).toMatch(
-      /\.overlay-titlebar \.three-col\.sidebar-collapsed \.route-head,[^{]*\{[^}]*padding-left:\s*calc\(var\(--overlay-titlebar-inset\) \+ 36px\);/,
+      /\.overlay-titlebar \.three-col\.sidebar-collapsed \.route-head\s*\{[^}]*padding-left:\s*calc\(var\(--overlay-titlebar-inset\) \+ 36px\);/,
     );
   });
 });
