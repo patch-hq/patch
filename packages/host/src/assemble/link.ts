@@ -241,16 +241,7 @@ export function assembleLink(d: LinkDeps) {
         }
         sender(describeHost());
       },
-      ...rows(
-        [
-          'patch.list_chats.response',
-          'patch.search_chats.response',
-          'patch.activity.response',
-          'timers.response',
-          'screens.response',
-        ],
-        (event) => serverAsk.accept(event),
-      ),
+      ...serverAsk.frames,
       ...remote.frames,
       ...rows(['host.online', 'host.offline'], (event) => {
         // A cross-chat call to a down host must fail inside the turn, so down hosts are tracked.
