@@ -5,13 +5,11 @@ import type { PatchWs } from '../api/ws.js';
 import type { Node } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { MIN_GROUP_WIDTH_PX } from '../lib/responsiveShell.js';
 import { GroupView } from './GroupView.js';
 import { PaneDivider } from './PaneDivider.js';
 import { TabHosts } from './TabHost.js';
 import { NavButtons } from './NavButtons.js';
-
-/** A group narrower than this is not squeezed further: its row scrolls sideways. */
-export const MIN_GROUP_WIDTH_PX = 360;
 
 const NodeView = memo(function NodeView({ node }: { node: Node }): JSX.Element {
   const resize = useLayoutStore((s) => s.resize);

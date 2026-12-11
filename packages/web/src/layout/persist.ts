@@ -87,21 +87,12 @@ export function decodeLayout(v: unknown): Layout {
   return broken === undefined ? layout : corrupt('$', layout, broken);
 }
 
-const storedTab = ({ id, ref, pendingSeq }: Tab): Tab => ({
-  id,
-  ref,
-  ...(pendingSeq !== undefined ? { pendingSeq } : {}),
-});
-
 export function encodeLayout(layout: Layout): string {
   return JSON.stringify({
     v: 4,
     root: layout.root,
     focusedGroupId: layout.focusedGroupId,
-    workspaces: Object.values(layout.workspaces).map((w) => ({
-      ...w,
-      tabs: w.tabs.map(storedTab),
-    })),
+    workspaces: Object.values(layout.workspaces),
     history: layout.history,
   });
 }

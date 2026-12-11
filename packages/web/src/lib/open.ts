@@ -7,8 +7,7 @@ import { refKey } from '../model/tab.js';
 import type { Ref } from '../model/types.js';
 import { homeOf } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { MIN_GROUP_WIDTH_PX } from '../components/PaneTree.js';
-import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from './responsiveShell.js';
+import { MIN_GROUP_WIDTH_PX, SIDEBAR_AUTO_COLLAPSE_WIDTH } from './responsiveShell.js';
 import { openRefInNewWindow } from './newWindow.js';
 
 /** Beside needs room for two groups; without it the ref takes over as a sidebar click would. */
