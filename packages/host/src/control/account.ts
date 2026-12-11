@@ -39,10 +39,8 @@ const AccountsStrategyBody = z
 const ScreenRequestBody = ScreensRequestEvent.omit({ type: true, requestId: true });
 
 export function registerAccount(app: FastifyInstance, _kit: RouteKit, deps: AccountDeps): void {
-  // ---- shared accounts (over the server link) ----------------------------
-  // `/accounts*` is the host's own CLI (local key); `/internal/accounts` is
-  // the MCP child (`patch_list_accounts`). All go to the server, which owns the
-  // order and strategy, so none needs a separate login.
+  // `/accounts*` is the host's own CLI, `/internal/accounts` the MCP child. Both go to the server,
+  // which owns the order and strategy.
   const accountsCall = async (req: Parameters<AccountsRpc>[0]): Promise<unknown> => {
     try {
       return await deps.accountsRpc(req);
@@ -50,8 +48,7 @@ export function registerAccount(app: FastifyInstance, _kit: RouteKit, deps: Acco
       throw linkFailure(err, 400);
     }
   };
-  // The CLI's way to the server from this host: relayed over the link, so
-  // it needs no credential of its own. The server decides what is relayable.
+  // Relayed over the link, so the CLI needs no credential of its own; the server decides what is relayable.
   app.post('/server-api', async (req, reply) => {
     const body = parse(ServerApiBody, req.body);
     try {
@@ -61,7 +58,6 @@ export function registerAccount(app: FastifyInstance, _kit: RouteKit, deps: Acco
       throw linkFailure(err, 500);
     }
   });
-  // `patch logs` on this host: the account's events, relayed over the link.
   app.get('/server-events', async (req, reply) => {
     const raw = reply.raw;
     let stop: (() => void) | null = null;
@@ -106,7 +102,6 @@ export function registerAccount(app: FastifyInstance, _kit: RouteKit, deps: Acco
     return accountsCall({ op: 'strategy', backendId, strategy });
   });
 
-  // patch_list_screens / patch_show_on_screen / patch_update_screen / patch_remove_from_screen.
   app.post('/internal/screens', async (req) => {
     const body = parse(ScreenRequestBody, req.body);
     try {
