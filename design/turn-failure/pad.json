@@ -1,0 +1,6 @@
+{ "screens": [
+  { "id": "failed", "name": "Failed — waiting for you", "path": "index.html" },
+  { "id": "expanded", "name": "Details opened", "path": "expanded.html" },
+  { "id": "retrying", "name": "Retrying on its own", "path": "retrying.html" },
+  { "id": "later", "name": "After it recovered", "path": "later.html" }
+] }
