@@ -1,7 +1,7 @@
 // A user Stop ends the turn running; a message the user queued behind it still runs.
 // (Dropping another agent's queued messages on a stop is the server's, tested there.)
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,17 +48,22 @@ function setup() {
 
 describe('user stop with turns queued behind it', () => {
   it('keeps a message the user queued themselves', async () => {
-    const { daemon, folder, prompts } = setup();
+    const { daemon, folder, prompts, events } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await tick();
     const running = daemon.pump.sendInput({ chatId, message: 'first', localId: 'u1' });
-    await tick();
+    await vi.waitFor(() => expect(prompts).toHaveLength(1), { timeout: 10_000 });
     void daemon.pump.sendInput({ chatId, message: 'second', localId: 'u2' });
-    await tick();
+    // The busy host hands 'second' back to the server's queue; stop only once it is there.
+    await vi.waitFor(
+      () =>
+        expect(events.some((e) => e.type === 'host.queue_input' && e.event.localId === 'u2')).toBe(
+          true,
+        ),
+      { timeout: 10_000 },
+    );
     await daemon.sideTurns.stopAll(chatId, 'user');
-    await tick();
     // The user's own queued turn went on to run after the first was stopped.
-    expect(prompts).toHaveLength(2);
+    await vi.waitFor(() => expect(prompts).toHaveLength(2), { timeout: 10_000 });
     await daemon.sideTurns.stopAll(chatId, 'user');
     await running;
   });

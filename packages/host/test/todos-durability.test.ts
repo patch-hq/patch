@@ -4,7 +4,7 @@
 // Each test reads the list back from the meta file on disk through a FRESH
 // meta store (what a restarted host sees), not from in-memory chat state.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +17,10 @@ import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Waits for the list on disk to reach `want`: the auto-advance turn that writes it goes through the server's queue, so it lands some hops after `sendInput` returns. */
+const todosOnDisk = (read: () => TodoItem[] | undefined, want: unknown): Promise<void> =>
+  vi.waitFor(() => expect(read()).toEqual(want), { timeout: 10_000 });
 
 type Env = { type: string; [k: string]: unknown };
 
@@ -83,12 +87,12 @@ describe('task list durability', () => {
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
-    await tick();
     // 'b' was fired and came back unfinished → promoted, and the promotion persisted
     const onDisk = [
       { text: 'a', status: 'completed' },
       { text: 'b', status: 'in_progress' },
     ];
+    await todosOnDisk(() => reloaded(chatId)?.todos, onDisk);
     expect(reloaded(chatId)?.todos).toEqual(onDisk);
     expect(chatStateFromMeta(reloaded(chatId)!).todos).toEqual(onDisk);
   });
@@ -108,14 +112,13 @@ describe('task list durability', () => {
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
-    const want = [
-      { text: 'a', status: 'completed' },
-      { text: 'b', status: 'completed' },
-    ];
-    // The second turn is auto-advanced; poll rather than race a fixed sleep on a loaded runner.
-    const settled = () => JSON.stringify(reloaded(chatId)?.todos) === JSON.stringify(want);
-    for (let i = 0; i < 100 && !settled(); i++) await tick(50);
-    expect(reloaded(chatId)?.todos).toEqual(want);
+    await todosOnDisk(
+      () => reloaded(chatId)?.todos,
+      [
+        { text: 'a', status: 'completed' },
+        { text: 'b', status: 'completed' },
+      ],
+    );
   });
 
   it('persists a list the agent clears', async () => {
@@ -177,8 +180,10 @@ describe('task list durability', () => {
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
-    await tick(120);
-    expect(reloaded(chatId)?.todos).toEqual([{ text: 'hard thing', status: 'in_progress' }]);
+    await todosOnDisk(
+      () => reloaded(chatId)?.todos,
+      [{ text: 'hard thing', status: 'in_progress' }],
+    );
   });
 
   it('does not touch a chat’s stored list when auto-advance is off', async () => {
