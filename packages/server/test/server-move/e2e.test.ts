@@ -119,7 +119,11 @@ describe('moving the server', () => {
         (await world.api('/api/server-move/cancel', { method: 'POST', body: {} })).status,
       ).toBe(200);
       hold.open();
-      await until(async () => (await record())?.state === 'cancelled', 20_000, 'cancelled');
+      await until(
+        async () => (await record().catch(() => null)())?.state === 'cancelled',
+        20_000,
+        'cancelled',
+      );
       await upAndUnfrozen();
       expect(world.fresh.current).toBeNull();
       expect(existsSync(join(world.old.config.dataDir, 'server-move.json'))).toBe(false);
@@ -141,7 +145,11 @@ describe('moving the server', () => {
         (await world.api('/api/server-move/cancel', { method: 'POST', body: {} })).status,
       ).toBe(200);
       hold.open();
-      await until(async () => (await record())?.state === 'cancelled', 30_000, 'cancelled');
+      await until(
+        async () => (await record().catch(() => null)())?.state === 'cancelled',
+        30_000,
+        'cancelled',
+      );
       await upAndUnfrozen();
       expect(world.fresh.current).toBeNull();
       expect(existsSync(join(world.old.config.dataDir, 'server-move.json'))).toBe(false);
@@ -165,7 +173,11 @@ describe('moving the server', () => {
         },
       });
       expect((await start()).status).toBe(200);
-      await until(async () => (await record())?.state === 'failed', 20_000, 'failed');
+      await until(
+        async () => (await record().catch(() => null)())?.state === 'failed',
+        20_000,
+        'failed',
+      );
       expect((await record()).reason).toContain('disk full');
       await upAndUnfrozen();
       expect(world.fresh.current).toBeNull();
