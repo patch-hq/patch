@@ -732,6 +732,7 @@ export class CodexAccounts {
   async turnClient(id: string, durable?: DurableCodexProcess): Promise<CodexClient> {
     const account = this.accounts.find((a) => a.id === id);
     if (!account) throw new Error('OpenAI account was disconnected');
+    await durable?.awaitPreviousRunnerGone();
     const client = new CodexClient({
       executable: this.opts.executable ?? (await this.runtime.ensure()),
       home: account.home,
@@ -758,6 +759,7 @@ export class CodexAccounts {
     env: Record<string, string>,
     durable?: DurableCodexProcess,
   ): Promise<CodexClient> {
+    await durable?.awaitPreviousRunnerGone();
     const client = new CodexClient({
       executable: this.opts.executable ?? (await this.runtime.ensure()),
       home: this.endpointHome,

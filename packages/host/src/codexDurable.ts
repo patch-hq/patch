@@ -204,6 +204,11 @@ export class DurableCodexProcess implements LiveTurn {
     );
   }
 
+  /** Wait for an ended turn's runner to go before starting over its directory (see `RunnerLink`). */
+  awaitPreviousRunnerGone(timeoutMs?: number): Promise<void> {
+    return this.link.awaitPreviousRunnerGone(timeoutMs);
+  }
+
   /** Start a runner for a new turn and connect to it. */
   start(spec: DurableCodexSpec, handlers: DurableCodexHandlers): void {
     this.handlers = handlers;
