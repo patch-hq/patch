@@ -10,7 +10,10 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.bridge.WritableMap
+import com.facebook.react.jstasks.HeadlessJsTaskConfig
+import com.facebook.react.jstasks.HeadlessJsTaskContext
 import com.facebook.react.modules.core.DeviceEventManagerModule
 
 /**
@@ -48,7 +51,37 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
    * call. Either way a service still up is a call notification over nothing.
    */
   private fun stopService() {
+    releaseJsAwake()
     ctx.stopService(Intent(ctx, VoiceAudioService::class.java))
+  }
+
+  /**
+   * The headless task that keeps JS timers running for the call's life. React
+   * Native fires no JS timer while the app is in the background unless a
+   * headless task is active, and a call's JS (the socket that brings the reply,
+   * its reconnect and heartbeat, a direct call's engines) runs on timers: with
+   * the phone locked, a reply sat unread for 8 to 80 seconds. Null when none.
+   */
+  private var jsAwakeTask: Int? = null
+
+  private fun holdJsAwake() {
+    UiThreadUtil.runOnUiThread {
+      if (jsAwakeTask != null) return@runOnUiThread
+      val task =
+        HeadlessJsTaskContext.getInstance(ctx)
+          .startTask(HeadlessJsTaskConfig(CALL_AWAKE_TASK, Arguments.createMap(), 0, true))
+      jsAwakeTask = task
+      Log.i(TAG, "call: JS kept awake (headless task $task)")
+    }
+  }
+
+  private fun releaseJsAwake() {
+    UiThreadUtil.runOnUiThread {
+      val task = jsAwakeTask ?: return@runOnUiThread
+      jsAwakeTask = null
+      HeadlessJsTaskContext.getInstance(ctx).finishTask(task)
+      Log.i(TAG, "call: JS no longer kept awake (headless task $task)")
+    }
   }
 
   override fun initialize() {
@@ -213,6 +246,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   fun start(state: ReadableMap, promise: Promise) {
     try {
       send(VoiceAudioService.ACTION_START, state, true)
+      holdJsAwake()
       promise.resolve(null)
     } catch (e: Throwable) {
       promise.reject("voice_fg_start_failed", e.message, e)
@@ -266,5 +300,11 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     } catch (e: Throwable) {
       promise.reject("voice_fg_stop_failed", e.message, e)
     }
+  }
+
+  companion object {
+    private const val TAG = "PatchVoiceAudio"
+    /** Registered in index.ts; its promise never settles, so only [releaseJsAwake] ends it. */
+    const val CALL_AWAKE_TASK = "PatchCallAwake"
   }
 }
