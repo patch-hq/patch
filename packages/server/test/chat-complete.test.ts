@@ -61,8 +61,6 @@ describe('ChatCompletionNotifier', () => {
   let warnings: unknown[];
   /** spec/14 § Batch mode — chatIds the running batch currently holds. */
   let batchMembers: Set<string>;
-  /** chatIds a call's line is up on, whose replies it reads aloud. */
-  let callsLive: Set<string>;
 
   beforeEach(() => {
     chats = new ChatRegistry({ logger });
@@ -72,7 +70,6 @@ describe('ChatCompletionNotifier', () => {
     jobs = new Map();
     warnings = [];
     batchMembers = new Set();
-    callsLive = new Set();
     const router = {
       route: async (event: NotifyEvent, opts: RouteOptions = {}) => {
         routed.push({ event, opts });
@@ -93,7 +90,6 @@ describe('ChatCompletionNotifier', () => {
         job: (jobId) => jobs.get(jobId) ?? null,
       },
       batch: { isSuppressedMember: (chatId) => batchMembers.has(chatId) },
-      callLiveOnChat: (chatId) => callsLive.has(chatId),
     });
   });
 
@@ -717,30 +713,48 @@ describe('ChatCompletionNotifier', () => {
   // spec/09 § Chat completion — a running batch's member is skipped for both
   // completion and failure (spec/14 § Batch mode): that suppression is the
   // whole feature, and the batch's own check-in notification stands in.
-  describe('a chat with a call live on it (spec/07 § A call is a record)', () => {
-    test('a finished turn is silent: the call read the reply aloud', () => {
-      callsLive.add('c1');
+  describe('a turn the user heard in a call (spec/09 § Said in a call)', () => {
+    const err = (message: string) => ({ code: 'sdk_error', message, at: 0 });
+
+    test('a finished turn the host says was said in a call is silent', () => {
       seedRunning('c1');
-      feed(state('c1', { activity: 'idle' }));
+      feed(state('c1', { activity: 'idle', turnSpokenInCall: true }));
       expect(routed).toEqual([]);
     });
 
-    test('a failed turn still rings: nothing was read aloud', () => {
-      callsLive.add('c1');
+    test('a failure the call said is silent too', () => {
       seedRunning('c1');
-      feed(state('c1', { activity: 'errored', lastError: { message: 'boom' } }));
+      feed(state('c1', { activity: 'errored', turnSpokenInCall: true, lastError: err('boom') }));
+      expect(routed).toEqual([]);
+    });
+
+    test('the next turn, not said in a call, rings: the mark is per turn', () => {
+      seedRunning('c1');
+      feed(state('c1', { activity: 'idle', turnSpokenInCall: true }));
+      feed(state('c1', { activity: 'running' }));
+      feed(state('c1', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
     });
 
-    test('another chat, or the same chat once the call is over, notifies', () => {
-      callsLive.add('c1');
-      seedRunning('c2');
-      feed(state('c2', { activity: 'idle' }));
-      expect(routed).toHaveLength(1);
-      callsLive.delete('c1');
+    test('a failure the call did not say still rings', () => {
       seedRunning('c1');
-      feed(state('c1', { activity: 'idle' }));
-      expect(routed).toHaveLength(2);
+      feed(state('c1', { activity: 'errored', lastError: err('boom') }));
+      expect(routed).toHaveLength(1);
+    });
+
+    test('a chat still owed its ring is silent when the turn that finishes it was said in a call', () => {
+      seedRunning('c1');
+      feed(state('c1', { activity: 'idle', backgroundTasks: 1 }));
+      feed(state('c1', { activity: 'running', turnOrigin: 'machine' }));
+      feed(
+        state('c1', {
+          activity: 'idle',
+          turnOrigin: 'machine',
+          backgroundTasks: 0,
+          turnSpokenInCall: true,
+        }),
+      );
+      expect(routed).toEqual([]);
     });
   });
 

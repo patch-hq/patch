@@ -177,8 +177,12 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     this.call.setLine(up);
   }
 
-  pushMessage(text: string, opts: { handoffSettled?: boolean } = {}): void {
+  pushMessage(
+    text: string,
+    opts: { handoffSettled?: boolean; afterHangup?: string } = {},
+  ): boolean {
     this.call.push(text, opts);
+    return true;
   }
 
   private reportError(message: string): void {

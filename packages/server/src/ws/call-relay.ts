@@ -52,11 +52,6 @@ export class CallRelay {
     return [...this.sets.values()].flatMap((set) => Object.values(set.calls));
   }
 
-  /** Whether a call's line is up on the chat, so its replies are being read aloud. */
-  liveOnChat(chatId: string): boolean {
-    return this.records().some((r) => r.chatId === chatId && r.state === 'live');
-  }
-
   /** Every call on the account, for a surface that has just connected or whose view of it changed. */
   snapshot(): WireEvent[] {
     const records = this.records();

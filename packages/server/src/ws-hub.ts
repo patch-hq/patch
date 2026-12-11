@@ -236,11 +236,6 @@ export class WsHub {
     return this.sendToAll({ type: 'host.removed', hostId });
   }
 
-  /** Whether a call's line is up on the chat. */
-  callLiveOnChat(chatId: string): boolean {
-    return this.parts.calls.liveOnChat(chatId);
-  }
-
   /** Re-publish every host's self-description after the Manager host moved without anyone choosing it. */
   republishAllHosts(): void {
     this.parts.reports.republishAll();

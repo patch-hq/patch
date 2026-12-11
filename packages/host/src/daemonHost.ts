@@ -58,7 +58,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   aiJobs: ReturnType<typeof createAiJobs>;
   queuePull: Pick<QueuePullClient, 'pull'>;
   voiceReplies: Pick<ReturnType<typeof createVoiceReplyBridge>, 'turnStarted'>;
-  chatVoice: Pick<ChatVoice, 'handoffStarted'>;
+  chatVoice: Pick<ChatVoice, 'handoffStarted' | 'turnSpokenInCall'>;
   voiceLookup: Pick<ReturnType<typeof createChatLookup>, 'openChatsRoster'>;
   isDirectCall: (chatId: string) => boolean;
   peekFromServer: DaemonOptions['peekRemoteChat'];
@@ -167,6 +167,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     managerContextWindow: settings.managerContextWindow,
     directCallNote: (chatId) =>
       d.isDirectCall(chatId) ? settings.voiceDirectCallReply : undefined,
+    turnSpokenInCall: (chatId) => d.chatVoice.turnSpokenInCall(chatId),
     openChatsRoster: () => d.voiceLookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: (chatId, scope, window) => {
       const accountId = daemon.accountRunningOn(chatId);

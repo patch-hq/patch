@@ -57,8 +57,6 @@ export interface ChatCompletionNotifierDeps {
   logger: Pick<Logger, 'info' | 'warn'>;
   jobs?: ChatCompletionJobGate;
   batch?: ChatCompletionBatchGate;
-  /** A call's line is up on the chat: it reads the replies aloud, so a finished turn is not news. */
-  callLiveOnChat?: (chatId: string) => boolean;
 }
 
 export class ChatCompletionNotifier {
@@ -196,9 +194,6 @@ export class ChatCompletionNotifier {
     const status = event.status ?? chat?.status ?? 'active';
     if (status !== 'active') return this.skip(chatId, `chat is ${status}`);
     if (this.quietReason(event)) return;
-    if (this.deps.callLiveOnChat?.(chatId) === true) {
-      return this.skip(chatId, 'a call is live on the chat');
-    }
 
     const name = chat?.name ?? chat?.preview ?? 'unnamed chat';
     // spec/09 § What the message says. The trailing text is taken from the best
@@ -283,17 +278,22 @@ export class ChatCompletionNotifier {
    *   only the server holds both the chatId → jobId link and the job.
    * - A member of the running batch (spec/14 § Batch mode) is covered by the
    *   batch's own check-in.
+   * - A turn the user heard in a call (spec/09 § Said in a call): the host says
+   *   so on the settling frame, since only it knows what its calls said. Read
+   *   off the frame, like `turnSummary`, because it describes this turn alone.
    */
   private quietReason(event: Extract<WireEvent, { type: 'chat.state' }>): string | undefined {
     const chatId = event.chatId;
     const reason =
       (event.hidden ?? this.deps.chats.get(chatId)?.hidden ?? false)
         ? 'chat is hidden'
-        : this.suppressedByJob(chatId)
-          ? 'its job has notifyOnComplete off'
-          : this.deps.batch?.isSuppressedMember(chatId)
-            ? 'chat is in the running batch'
-            : undefined;
+        : event.turnSpokenInCall === true
+          ? 'the user heard this turn in a call'
+          : this.suppressedByJob(chatId)
+            ? 'its job has notifyOnComplete off'
+            : this.deps.batch?.isSuppressedMember(chatId)
+              ? 'chat is in the running batch'
+              : undefined;
     if (reason) this.skip(chatId, reason);
     return reason;
   }

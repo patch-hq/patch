@@ -943,16 +943,20 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
     this.call.setLine(up);
   }
 
-  pushMessage(text: string, opts: { handoffSettled?: boolean } = {}): void {
+  pushMessage(
+    text: string,
+    opts: { handoffSettled?: boolean; afterHangup?: string } = {},
+  ): boolean {
     // The chat's activity is its history: not for someone who may not hear it.
     if (!this.historyAllowed() && opts.handoffSettled !== true) {
       this.deps.logger.info(
         { sessionId: this.init.sessionId },
         'openai-realtime: a chat reply was not pushed: this speaker may not hear the chat',
       );
-      return;
+      return false;
     }
     this.call.push(text, opts);
+    return true;
   }
 
   /** The words so far of a spoken item, into the chat once they are for Patch. */

@@ -222,7 +222,9 @@ export class ElevenLabsDictationSession implements VoiceSessionLike {
       stt: { requests: 1, audioSeconds: seconds, billedSeconds: seconds },
     };
   }
-  pushMessage(): void {}
+  pushMessage(): boolean {
+    return false;
+  }
 
   /** A session with no voice agent holds nothing for the line (only app calls are held). */
   setLine(): void {}

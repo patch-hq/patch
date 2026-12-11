@@ -961,8 +961,12 @@ export class GeminiLiveSession implements VoiceSessionLike, VideoSession {
     return { backend: 'gemini', model: this.getEngineModel(), tokens, stt: null };
   }
 
-  pushMessage(text: string, opts: { handoffSettled?: boolean } = {}): void {
+  pushMessage(
+    text: string,
+    opts: { handoffSettled?: boolean; afterHangup?: string } = {},
+  ): boolean {
     this.call.push(text, opts);
+    return true;
   }
 
   setLine(up: boolean): void {

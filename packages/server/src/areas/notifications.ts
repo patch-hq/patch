@@ -36,7 +36,6 @@ export function buildNotificationsArea(
   settings: SharedSettingsService,
   devices: DevicesArea,
   jobs: JobsInterface,
-  callLiveOnChat: (chatId: string) => boolean,
 ): NotificationsArea {
   const {
     log,
@@ -122,8 +121,6 @@ export function buildNotificationsArea(
     },
     // A running batch's member is silent; the batch's own check-in stands in.
     batch: { isSuppressedMember: (chatId) => batchStore.isSuppressedMember(chatId) },
-    // A call reads its chat's replies aloud, so the doorbell stays quiet.
-    callLiveOnChat,
   });
   hostLink.onEvent((event) => chatCompletionNotifier.observe(event));
 

@@ -144,5 +144,21 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
       },
     },
   };
-  return { frames, onDirectCall: (chatId: string): boolean => directCallChats.has(chatId) };
+  /**
+   * A direct call is open on the chat, so its device reads the chat's replies:
+   * one its record holds (kept across a host restart, a line marked lost
+   * included: the device carries on reading), or one an older build reported
+   * with no record.
+   */
+  const onDirectCall = (chatId: string): boolean =>
+    directCallChats.has(chatId) ||
+    d.calls
+      .snapshot()
+      .some(
+        (r) =>
+          r.kind === 'direct' &&
+          r.chatId === chatId &&
+          (r.state === 'connecting' || r.state === 'live' || r.state === 'lost'),
+      );
+  return { frames, onDirectCall };
 }
