@@ -31,11 +31,11 @@ import {
   ErrorLine,
   Field,
   Muted,
-  Row,
   RowValue,
   SettingsButton,
   WithSettings,
 } from './ui';
+import { Row } from '../ui/Row';
 import { count } from '@patch/wire';
 
 const ACCESS: readonly VoiceProfileAccess[] = ['owner', 'household', 'guest'];

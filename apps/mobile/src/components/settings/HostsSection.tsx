@@ -16,7 +16,8 @@ import { AddHost } from './AddHost';
 import { HostDetails } from './HostDetails';
 import { NoticeRow, hostName, sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { Dot, Row, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
+import { Dot, SettingsButton } from './ui';
 
 export function HostsPage(): React.ReactElement {
   const [adding, setAdding] = React.useState(false);

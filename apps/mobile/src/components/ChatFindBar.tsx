@@ -1,11 +1,9 @@
-// Find in this chat (spec/15 § Find in chat): the bar under the chat header.
-// Presentational — the screen owns the query and the position.
-
 import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { ChevronDown, ChevronUp, X } from 'lucide-react-native';
-import { space, typography, useTheme } from '../lib/theme';
+import { radii, space, typography, useTheme } from '../lib/theme';
 
+/** The bar under the chat header; the screen owns the query and the position. */
 export function ChatFindBar({
   query,
   onQuery,
@@ -26,7 +24,15 @@ export function ChatFindBar({
   return (
     <View
       testID="chat-find-bar"
-      style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginHorizontal: space.md,
+        marginBottom: space.sm,
+        paddingLeft: space.md,
+        backgroundColor: colors.paperRaised,
+        borderRadius: radii.lg,
+      }}
     >
       <TextInput
         testID="chat-find-input"

@@ -23,8 +23,10 @@ import { SnoozeCustomStep } from './SnoozeCustomStep';
 import { SnoozeGoalStep } from './SnoozeGoalStep';
 import { SnoozeList } from './SnoozeList';
 
+type Step = 'list' | 'custom' | 'goal';
+
 type SnoozeSheetTarget =
-  | { kind: 'chat'; chatId: string }
+  | { kind: 'chat'; chatId: string; step?: Step }
   | { kind: 'project'; folder: string; name: string };
 
 interface SheetState {
@@ -43,8 +45,6 @@ export function showSnoozeSheet(target: SnoozeSheetTarget): void {
   useSnoozeSheetStore.getState().open(target);
 }
 
-type Step = 'list' | 'custom' | 'goal';
-
 const TITLES: Record<Step, string> = {
   list: 'Snooze',
   custom: 'Pick a time',
@@ -61,7 +61,9 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const close = useSnoozeSheetStore((s) => s.close);
-  const [step, setStep] = React.useState<Step>('list');
+  const [step, setStep] = React.useState<Step>(
+    target.kind === 'chat' ? (target.step ?? 'list') : 'list',
+  );
   const toList = React.useCallback(() => setStep('list'), []);
 
   const chats = useChatStore.getState().chats;
@@ -150,7 +152,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
                 onCustom={() => setStep('custom')}
               />
             ) : step === 'custom' ? (
-              <SnoozeCustomStep onSnooze={apply} />
+              <SnoozeCustomStep onPick={apply} />
             ) : single ? (
               <SnoozeGoalStep row={single} name={name} onBack={toList} onDone={close} />
             ) : null}

@@ -72,12 +72,12 @@ import {
   Disclosure,
   Field,
   Muted,
-  Row,
   RowValue,
   SettingsButton,
   ToggleRow,
   WithSettings,
 } from './ui';
+import { Row } from '../ui/Row';
 import { count } from '@patch/wire';
 
 /** Write a preferences patch; a failure is reported, never swallowed. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { modelSpentReason } from '../lib/credit.js';
-import type { AccountUsageRow } from '../components/UsagePopover.js';
+import type { AccountUsageRow } from '@patch/wire';
 
 const NOW = Date.UTC(2026, 10, 21, 12, 0);
 const row = (usage: AccountUsageRow['usage']): AccountUsageRow => ({

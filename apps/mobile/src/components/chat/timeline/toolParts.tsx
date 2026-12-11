@@ -4,6 +4,7 @@ import { Linking, Pressable, Text, View } from 'react-native';
 import { formatRunElapsed } from '@patch/wire';
 import { getWs } from '../../../api/ws';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
+import { useNow } from '../../../lib/useNow';
 
 /** Calls the user asked to cancel; the chip shows only once the call comes back as an error. */
 export const cancelRequested = new Set<string>();
@@ -57,11 +58,7 @@ export function ToolElapsed({
   turnSince?: number | undefined;
 }): React.ReactElement {
   const colors = useTheme();
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+  const now = useNow();
   return (
     <Text
       testID="tool-running-elapsed"

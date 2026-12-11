@@ -22,20 +22,14 @@ import { SettingsSection } from '../SettingsSection';
 import { agoLabel } from './hostSend';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import {
-  Disclosure,
-  Dot,
-  ErrorLine,
-  Field,
-  Muted,
-  Row,
-  SettingsButton,
-  StateChip,
-  WithSettings,
-} from './ui';
+import { Disclosure, Dot, ErrorLine, Field, Muted, SettingsButton, WithSettings } from './ui';
+import { Row } from '../ui/Row';
+import { StateChip } from '../ui/StateChip';
 import { useRouter } from 'expo-router';
 import { setScreenToken } from '../../lib/screenMode';
 import { tvSetupCommands } from '@patch/wire/device-control';
+
+const STATE_TONE = { on: 'ok', wait: 'plain', off: 'quiet' } as const;
 
 export function DevicesPage(): React.ReactElement {
   const [linking, setLinking] = React.useState(false);
@@ -405,7 +399,10 @@ export function VoiceDevicesRows(): React.ReactElement {
                   title={d.label}
                   right={
                     <>
-                      <StateChip state={st.state} testID={`voice-device-${d.surfaceId}-state`}>
+                      <StateChip
+                        tone={STATE_TONE[st.state]}
+                        testID={`voice-device-${d.surfaceId}-state`}
+                      >
                         {st.text}
                       </StateChip>
                       <SettingsButton

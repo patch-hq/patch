@@ -20,7 +20,8 @@ import { usePresenceStore } from '../../stores/presenceStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { patchShared } from './sharedWrite';
-import { ButtonRow, Field, Muted, Row, SettingsButton, ToggleRow } from './ui';
+import { ButtonRow, Field, Muted, SettingsButton, ToggleRow } from './ui';
+import { Row } from '../ui/Row';
 
 export function ProviderOwnSettings(): React.ReactElement {
   const acpAgents = useSettingsStore((s) => s.data?.preferences.acpAgents);

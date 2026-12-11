@@ -32,7 +32,8 @@ import { SettingsSection } from '../SettingsSection';
 import { NoticeRow, hostName, sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
 import { patchShared } from './sharedWrite';
-import { ButtonRow, ErrorLine, Field, FieldLabel, Row, RowValue, SettingsButton } from './ui';
+import { ButtonRow, ErrorLine, Field, FieldLabel, RowValue, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 /** What the account's hosts read from each server, and the hosts that could not run one. */
 function useHostTools() {

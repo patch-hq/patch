@@ -1,7 +1,7 @@
 import { createContext } from 'react';
 import { useChatStore } from '../../stores/chatStore.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
-import { ASK_USER_QUESTION } from '../../lib/askUserQuestion.js';
+import { ASK_USER_QUESTION } from '@patch/wire';
 import { toolLabel } from '../../lib/toolsCatalog.js';
 
 // How many unresolved, sweepable permission requests this chat has right now.

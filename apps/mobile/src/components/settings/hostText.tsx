@@ -3,7 +3,7 @@
 import React from 'react';
 import { useTheme } from '../../lib/theme';
 import { type HostPresence, hostNameOf } from '../../stores/presenceStore';
-import { Row } from './ui';
+import { Row } from '../ui/Row';
 
 /** The name a host goes by: its reported name, else its id. */
 export function hostName(h: HostPresence): string {

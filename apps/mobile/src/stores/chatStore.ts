@@ -803,6 +803,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 : (row.backgroundTasks ?? null),
             runningAgents:
               event.runningAgents !== undefined ? event.runningAgents : (row.runningAgents ?? null),
+            // An explicit `null` is the host awake again and must land; omitted is unchanged.
+            waitingForWakeSince:
+              event.waitingForWakeSince !== undefined
+                ? event.waitingForWakeSince
+                : (row.waitingForWakeSince ?? null),
             ...((event.chatStatus ?? row.chatStatus)
               ? { chatStatus: event.chatStatus ?? row.chatStatus }
               : {}),

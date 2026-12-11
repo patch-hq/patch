@@ -1,4 +1,5 @@
-import type { EntryRow, Placed, Row } from '@patch/wire/rows';
+import type { TrackNav } from '@patch/wire';
+import type { AttemptPager, EntryRow, Placed, Row } from '@patch/wire/rows';
 import type { ChatEventEntry } from '../stores/chatStore';
 
 export type PlacedEntry = Placed<ChatEventEntry>;
@@ -6,9 +7,9 @@ export type PlacedEntry = Placed<ChatEventEntry>;
 /** spec/04 § Forking — whether an edit or a side thread at an entry would fork. */
 export type BranchPoint = { edit: boolean; side: boolean };
 
-/** What the transcript list draws: wire's rows, with the fork points this surface knows on message rows. */
+/** What the transcript list draws: wire's rows, with the fork points, track switcher and attempt pager this surface knows on message rows. */
 export type TimelineRow =
-  | (EntryRow<PlacedEntry> & { branchPoint?: BranchPoint })
+  | (EntryRow<PlacedEntry> & { branchPoint?: BranchPoint; pager?: AttemptPager; tracks?: TrackNav })
   | Exclude<Row<PlacedEntry>, { kind: 'entry' }>;
 
 /** The first message seq a row stands for, or `null` for a row that is not a message. */

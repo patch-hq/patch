@@ -28,16 +28,8 @@ import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
 import { patchShared, problemText } from './sharedWrite';
-import {
-  ButtonRow,
-  Chips,
-  ErrorLine,
-  Field,
-  GroupLabel,
-  Row,
-  SettingsButton,
-  ToggleRow,
-} from './ui';
+import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, SettingsButton, ToggleRow } from './ui';
+import { Row } from '../ui/Row';
 
 const ALL_PROJECTS = '';
 

@@ -1,19 +1,16 @@
-// Pure derivation of the chat-detail ⋯ menu (spec/15 § Chat detail), in
-// parity with desktop's header actions (packages/web/src/components/
-// ChatHeader.tsx): New chat, Call, Tools, Show (a hidden chat), Pin, Snooze,
-// Archive, Disable, and Delete last. Each item appears only where it applies:
-//
-// - Manager occupy fixed slots, so they cannot be pinned,
-//   snoozed, archived or deleted — but they CAN be turned off (Disable, spec/06
-//   § Disabled) or have their session rotated (Clear context, spec/06 §
-//   Session rotation), and still start a new chat.
-// - The read-only mirror (Speakers) has no call and nothing a tool
-//   switch could gate, so it drops Call and Tools too.
-//
-// The raw wire event log is NOT reachable from the chat view — it is a
-// developer surface available via the CLI (`patch history` / `patch doctor`).
+// The chat-detail ⋯ menu (spec/15 § Chat detail): the mobile-only items (New
+// chat, read aloud, Call, Documents) around the shared chat menu from
+// @patch/wire, which decides what applies to a given chat.
 
-import { SPECIAL_THREAD_IDS, isReservedSpecialThread } from '@patch/wire';
+import type { Href } from 'expo-router';
+import {
+  chatMenuItems,
+  errorCopy,
+  isReservedSpecialThread,
+  type ChatMenuItemId,
+} from '@patch/wire';
+import type { ChatRow } from '../stores/types';
+import { useUiStore } from '../stores/uiStore';
 
 interface ChatMenuState {
   pinned: boolean;
@@ -33,34 +30,92 @@ interface ChatMenuState {
   disabled: boolean;
   /** The chat has no task list, so there is no task bar and "Add tasks" starts one. */
   noTasks?: boolean;
+  /** The chat has side threads to open. */
+  hasThreads?: boolean;
   /** Read-everything mode is on for this device. */
   readAll?: boolean;
   /** Read-aloud speed; when given, the menu offers a control to change it. */
   readRate?: number;
 }
 
-/** Label prefix of the read-aloud speed item; the speed follows it. */
-export const READ_SPEED_PREFIX = 'Reading speed ';
+/** The shared menu items the mobile header can carry out; the rest wait on their handlers. */
+const HANDLED: ReadonlySet<ChatMenuItemId> = new Set([
+  'tools',
+  'goal',
+  'wake',
+  'tasks',
+  'threads',
+  'copy-id',
+  'disable',
+  'clear-context',
+  'pin',
+  'snooze',
+  'snooze-until-done',
+  'hide',
+  'show',
+  'archive',
+  'move',
+  'delete',
+]);
 
-export function chatKebabItems(chatId: string, state: ChatMenuState): string[] {
-  const items = ['New chat', state.readAll ? 'Stop reading everything' : 'Read everything aloud'];
-  if (state.readRate !== undefined) items.push(`${READ_SPEED_PREFIX}${state.readRate}×`);
-  items.push('Call', 'Tools', 'Documents');
-  if (state.noTasks) items.push('Add tasks');
-  items.push('Loop or wake…');
-  if (isReservedSpecialThread(chatId)) {
-    // The Manager's on/off is the Auto manager toggle at the top of its chat.
-    if (chatId !== SPECIAL_THREAD_IDS.manager) items.push(state.disabled ? 'Enable' : 'Disable');
-    items.push('Clear context');
-    return items;
+export interface KebabItem {
+  id: string;
+  label: string;
+}
+
+/** The speed item's label; its id is `read-speed`. */
+const readSpeed = (rate: number): string => `Reading speed ${rate}×`;
+
+export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[] {
+  const items: KebabItem[] = [
+    { id: 'new-chat', label: 'New chat' },
+    {
+      id: 'read-all',
+      label: state.readAll ? 'Stop reading everything' : 'Read everything aloud',
+    },
+  ];
+  if (state.readRate !== undefined) {
+    items.push({ id: 'read-speed', label: readSpeed(state.readRate) });
   }
-  if (state.hidden) items.push('Show chat');
-  items.push(
-    state.pinned ? 'Unpin chat' : 'Pin chat',
-    state.snoozed ? 'Unsnooze chat' : 'Snooze chat',
-    state.archived ? 'Unarchive chat' : 'Archive chat',
-    'Move to…',
-    'Delete chat',
-  );
+  items.push({ id: 'call', label: 'Call' });
+  for (const item of chatMenuItems(chatId, {
+    pinned: state.pinned,
+    snoozed: state.snoozed,
+    hidden: state.hidden,
+    archived: state.archived,
+    active: !state.archived,
+    disabled: state.disabled,
+    noTasks: state.noTasks ?? false,
+    hasThreads: state.hasThreads ?? false,
+  })) {
+    if (!HANDLED.has(item.id)) continue;
+    items.push(item);
+    if (item.id === 'tools') items.push({ id: 'documents', label: 'Documents' });
+  }
   return items;
+}
+
+/**
+ * Open the new-chat screen set to this chat's folder on its host — "another
+ * one here", optionally on `model`. Nothing is created until the first send.
+ * A special thread's folder is its own working dir, so it opens on the default.
+ */
+export function openNewChatHere(
+  router: { push(href: Href): void },
+  chatId: string,
+  row: ChatRow | undefined,
+  model?: string,
+): void {
+  if (isReservedSpecialThread(chatId)) {
+    router.push('/new-chat');
+    return;
+  }
+  if (!row || row.hostId === '' || row.folder === '') {
+    useUiStore.getState().pushError(errorCopy.title('hostNotFound'));
+    return;
+  }
+  router.push({
+    pathname: '/new-chat',
+    params: { hostId: row.hostId, folder: row.folder, ...(model ? { model } : {}) },
+  });
 }

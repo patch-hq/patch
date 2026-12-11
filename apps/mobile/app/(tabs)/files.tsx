@@ -14,7 +14,8 @@ import { usePresenceStore } from '../../src/stores/presenceStore';
 import { hostName, NoticeRow, sortedHosts } from '../../src/components/settings/hostText';
 import { hostSubtitle } from '../../src/lib/hostLabels';
 import { SettingsSection } from '../../src/components/SettingsSection';
-import { Chevron, Dot, Row } from '../../src/components/settings/ui';
+import { Chevron, Dot } from '../../src/components/settings/ui';
+import { Row } from '../../src/components/ui/Row';
 
 export default function FilesTab(): React.ReactElement {
   const colors = useTheme();

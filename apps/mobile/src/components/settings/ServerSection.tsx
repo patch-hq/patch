@@ -7,7 +7,8 @@ import { ApiError, api } from '../../api/rest';
 import { loadCachedServerInfo, saveCachedServerInfo } from '../../lib/serverInfoCache';
 import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
-import { ErrorLine, Row, SettingsButton, ValueRow } from './ui';
+import { Row } from '../ui/Row';
+import { ErrorLine, SettingsButton, ValueRow } from './ui';
 
 export function ServerPage(): React.ReactElement {
   const [info, setInfo] = React.useState<ServerInfo | undefined>(loadCachedServerInfo);

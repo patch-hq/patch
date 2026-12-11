@@ -1,7 +1,7 @@
 // Drives the real outbox in a test with a healthy host: every `chat.input` that
 // reaches the socket is recorded and acked at once. The record keeps the shape
 // the old delivery tracker's `submit` had — (chatId, text, localId, attachments,
-// undefined, disabledTools, retryOfSeq) — so a test reads the turn it was sent.
+// undefined, disabledTools, retryOfSeq, afterTurn) — so a test reads the turn it was sent.
 
 import { vi } from 'vitest';
 import { outbox } from '../../src/lib/outbox';
@@ -18,6 +18,7 @@ export function captureSends(options: { ack?: boolean } = {}) {
         send: undefined,
         disabledTools: string[] | undefined,
         retryOfSeq: number | undefined,
+        afterTurn: boolean | undefined,
       ) => void
     >();
   const ws = getWs();
@@ -32,6 +33,7 @@ export function captureSends(options: { ack?: boolean } = {}) {
       undefined,
       event.disabledTools,
       event.retryOfSeq,
+      event.afterTurn,
     );
     if (options.ack !== false) queueMicrotask(() => outbox.ack(event.chatId, event.localId));
     return undefined;

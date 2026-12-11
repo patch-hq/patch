@@ -212,6 +212,9 @@ export * from './meeting.js';
 export * from './chatLog.js';
 export * from './branch-track.js';
 export * from './branch-points.js';
+export * from './ask-user-question.js';
+export * from './chat-menu.js';
+export * from './limit-controls.js';
 // Provider keys a host holds, set from Settings → Hosts (spec/02 § Provider keys).
 export * from './provider-keys.js';
 export * from './providerLimit.js';

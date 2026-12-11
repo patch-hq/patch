@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AccountUsageRow } from '../components/UsagePopover.js';
+import type { AccountUsageRow } from '@patch/wire';
 import {
   creditDefaultAccountId,
   firstInCreditAccountId,

@@ -14,7 +14,8 @@ import { useUiStore } from '../../stores/uiStore';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
-import { Field, Row, SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
+import { Field, SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
+import { Row } from '../ui/Row';
 import { patchShared } from './sharedWrite';
 import { pushesToday, readLog, readTaskError } from '../../lib/handover';
 

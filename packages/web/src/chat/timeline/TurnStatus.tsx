@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
+import { wakeHoldText } from '@patch/wire';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { getActiveWs } from '../../api/ws.js';
 import { useHistoryView } from '../useHistoryView.js';
@@ -21,7 +22,7 @@ export function WakeHoldBubble({
       <SystemLine
         line={{
           type: 'notice',
-          text: `Waiting for ${host} to wake. This turn runs as soon as it does.`,
+          text: wakeHoldText(host),
         }}
         chatId={row.chatId}
       />

@@ -27,7 +27,14 @@ export {
   type Applied,
   type RowsState,
 } from './state.js';
-export { pageAttempts } from './attempts.js';
+export { limitTailKeys } from './limit-tail.js';
+export {
+  attemptPager,
+  liveAttemptSelection,
+  pageAttempts,
+  type AttemptPager,
+  type AttemptSelection,
+} from './attempts.js';
 export {
   editTimeline,
   entriesOf,

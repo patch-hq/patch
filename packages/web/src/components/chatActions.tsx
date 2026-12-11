@@ -1,7 +1,7 @@
 // What can be done to a chat from its bar or its tab: the ⋯ menu's items and the
 // dialogs some of them open. One owner, so the bar and the tab menu cannot drift.
 import { useState, type JSX } from 'react';
-import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, chatMenuItems, errorCopy, type ChatMenuItemId } from '@patch/wire';
 import {
   ArrowRightLeft,
   Clock,
@@ -85,16 +85,9 @@ export function useChatMenu(row: ChatRow): {
   const graph = useChatStore((s) => s.branchGraphs[row.chatId]);
   const branches = (graph?.branches ?? []).filter((b) => b.sideThread);
   const activeThread = useSideThreadsStore((s) => s.activeTabByChatId[row.chatId]);
-  const special = isSpecialThread(row.chatId);
   const { chatId } = row;
+  const snoozed = isSnoozed(row);
   const ui = useUiStore.getState();
-  const item = (
-    id: string,
-    label: string,
-    icon: JSX.Element,
-    run: () => void,
-    danger?: boolean,
-  ): ContextMenuItem => ({ id, label, icon, run, ...(danger ? { danger } : {}) });
 
   const saveGoal = (d: GoalDraft): void => {
     const previous = row.goal ?? null;
@@ -117,98 +110,78 @@ export function useChatMenu(row: ChatRow): {
     useSideThreadsStore.getState().openThread(chatId, target);
   };
 
-  const items: ContextMenuItem[] = [
-    ...(special
-      ? []
-      : [
-          item(
-            'rename',
-            'Rename',
-            <Pencil size={ICON} aria-hidden />,
-            () => void renameChat(chatId),
-          ),
-        ]),
-    item('tools', 'Tools', <Wrench size={ICON} aria-hidden />, () =>
-      ui.setToolsPanelChatId(chatId),
-    ),
-    item('goal', 'Set goal…', <Target size={ICON} aria-hidden />, () => setDialog('goal')),
-    item('wake', 'Loop or wake…', <Clock size={ICON} aria-hidden />, () => setDialog('wake')),
-    ...(row.todos.length === 0
-      ? [
-          item('tasks', 'Add tasks', <ListPlus size={ICON} aria-hidden />, () =>
-            ui.setTaskAddChatId(chatId),
-          ),
-        ]
-      : []),
-    ...(branches.length > 0
-      ? [item('threads', 'Threads', <GitFork size={ICON} aria-hidden />, openThread)]
-      : []),
-    item('zen', 'Zen mode', <YinYangIcon size={ICON} />, () => ui.setZenMode(true)),
-    item('copy-id', 'Copy chat ID', <Copy size={ICON} aria-hidden />, () => {
-      navigator.clipboard.writeText(chatId).catch((err: unknown) => fail('copy', err));
-    }),
-  ];
-
-  if (special) {
-    if (chatId !== SPECIAL_THREAD_IDS.manager) {
-      items.push(
-        item(
-          'disable',
-          row.disabled ? 'Enable' : 'Disable',
-          <Power size={ICON} aria-hidden />,
-          () => {
-            const next = !row.disabled;
-            void change(row, 'update', { disabled: next }, { disabled: !next }, () =>
-              api.disableChat(chatId, next),
-            );
-          },
-        ),
-      );
-    }
-    items.push(
-      item('clear-context', 'Clear context', <Eraser size={ICON} aria-hidden />, () => {
+  const doing: Partial<Record<ChatMenuItemId, Omit<ContextMenuItem, 'id' | 'label'>>> = {
+    rename: { icon: <Pencil size={ICON} aria-hidden />, run: () => void renameChat(chatId) },
+    tools: { icon: <Wrench size={ICON} aria-hidden />, run: () => ui.setToolsPanelChatId(chatId) },
+    goal: { icon: <Target size={ICON} aria-hidden />, run: () => setDialog('goal') },
+    wake: { icon: <Clock size={ICON} aria-hidden />, run: () => setDialog('wake') },
+    tasks: { icon: <ListPlus size={ICON} aria-hidden />, run: () => ui.setTaskAddChatId(chatId) },
+    threads: { icon: <GitFork size={ICON} aria-hidden />, run: openThread },
+    zen: { icon: <YinYangIcon size={ICON} />, run: () => ui.setZenMode(true) },
+    'copy-id': {
+      icon: <Copy size={ICON} aria-hidden />,
+      run: () => {
+        navigator.clipboard.writeText(chatId).catch((err: unknown) => fail('copy', err));
+      },
+    },
+    disable: {
+      icon: <Power size={ICON} aria-hidden />,
+      run: () => {
+        const next = !row.disabled;
+        void change(row, 'update', { disabled: next }, { disabled: !next }, () =>
+          api.disableChat(chatId, next),
+        );
+      },
+    },
+    'clear-context': {
+      icon: <Eraser size={ICON} aria-hidden />,
+      run: () => {
         void api.rotateChat(chatId).catch((err: unknown) => fail('clear context', err));
-      }),
-    );
-    return { items, dialogs: dialogs() };
-  }
-
-  items.push(
-    isSnoozed(row)
-      ? item('snooze', 'Unsnooze', <Clock size={ICON} aria-hidden />, () => {
-          void change(
-            row,
-            'unsnooze',
-            { snoozedUntil: null },
-            { snoozedUntil: row.snoozedUntil },
-            () => api.snoozeChat(chatId, null),
-          );
-        })
-      : item('snooze', 'Snooze…', <Clock size={ICON} aria-hidden />, () =>
-          ui.openSnoozeSheet({ kind: 'chat', chatId }),
-        ),
-  );
-  if (!isSnoozed(row)) {
-    items.push(
-      item('snooze-until-done', 'Snooze until done', <Clock size={ICON} aria-hidden />, () =>
-        snoozeUntilDone(row),
-      ),
-    );
-  }
-  if (row.status === 'active' && !isHidden(row)) {
-    items.push(
-      item('hide', 'Hide', <EyeOff size={ICON} aria-hidden />, () => {
+      },
+    },
+    snooze: {
+      icon: <Clock size={ICON} aria-hidden />,
+      run: snoozed
+        ? () => {
+            void change(
+              row,
+              'unsnooze',
+              { snoozedUntil: null },
+              { snoozedUntil: row.snoozedUntil },
+              () => api.snoozeChat(chatId, null),
+            );
+          }
+        : () => ui.openSnoozeSheet({ kind: 'chat', chatId }),
+    },
+    'snooze-until-done': {
+      icon: <Clock size={ICON} aria-hidden />,
+      run: () => snoozeUntilDone(row),
+    },
+    hide: {
+      icon: <EyeOff size={ICON} aria-hidden />,
+      run: () => {
         leaveChats([chatId]);
         void change(row, 'hide', { hidden: true }, { hidden: false }, () =>
           api.hideChat(chatId, true),
         );
-      }),
-    );
-  }
-  items.push(
-    item('move', 'Move to…', <ArrowRightLeft size={ICON} aria-hidden />, () => setDialog('move')),
-    item('delete', 'Delete', <DeleteIcon size={ICON} />, () => void deleteChat(row), true),
-  );
+      },
+    },
+    move: { icon: <ArrowRightLeft size={ICON} aria-hidden />, run: () => setDialog('move') },
+    delete: { icon: <DeleteIcon size={ICON} />, run: () => void deleteChat(row), danger: true },
+  };
+  const items = chatMenuItems(chatId, {
+    pinned: row.pinned,
+    snoozed,
+    hidden: isHidden(row),
+    archived: row.status === 'archived',
+    active: row.status === 'active',
+    disabled: row.disabled ?? false,
+    noTasks: row.todos.length === 0,
+    hasThreads: branches.length > 0,
+  }).flatMap(({ id, label }) => {
+    const action = doing[id];
+    return action ? [{ id, label, ...action }] : [];
+  });
   return { items, dialogs: dialogs() };
 
   function dialogs(): JSX.Element | null {

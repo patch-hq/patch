@@ -1,14 +1,19 @@
 import type { JSX } from 'react';
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
-import { isTransientChatError, isTurnFailureCode, parseChatSend } from '@patch/wire';
+import {
+  isTransientChatError,
+  isTurnFailureCode,
+  parseChatSend,
+  ASK_USER_QUESTION,
+  type TrackNav,
+} from '@patch/wire';
 import { jobSpawnLine } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
 import { TurnFailure } from './TurnFailure.js';
 import type { ChatEventEntry, VoiceHandoffView } from '../../stores/chatStore.js';
 import { VoiceHandoffRow } from '../../components/VoiceHandoffRow.js';
-import { ASK_USER_QUESTION } from '../../lib/askUserQuestion.js';
 import { QuestionCard } from '../../components/QuestionCard.js';
 import { ArtifactCard } from './MessageAttachments.js';
 import { MessageEntry } from './MessageEntry.js';
@@ -17,7 +22,6 @@ import { PermissionCard } from './PermissionCard.js';
 import { SystemLines } from './SystemLine.js';
 import { ToolCall } from './tools/ToolCall.js';
 import { ToolResult } from './tools/toolResult.js';
-import { TrackNav } from './trackNav.js';
 
 // One transcript entry is one memoised render unit: the store keeps the identity of untouched entries.
 export const TimelineEntry = memo(function TimelineEntry({
@@ -47,7 +51,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   editAnchor,
   onSwitchTrack,
   tracks,
-  attemptPageable,
   attemptAt,
   onAttemptAt,
 }: {
@@ -97,8 +100,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   onSwitchTrack?(branchId: string): void;
   /** Set when this turn is a fork point with more than one track. */
   tracks?: TrackNav;
-  /** An attempt of this re-sent turn has replies or a failure to page to. */
-  attemptPageable?: boolean;
   /** The attempt the pager is parked on; absent = the last. */
   attemptAt?: number;
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
@@ -154,7 +155,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         {...(editAnchor ? { editAnchor } : {})}
         {...(onSwitchTrack ? { onSwitchTrack } : {})}
         {...(tracks ? { tracks } : {})}
-        {...(attemptPageable ? { attemptPageable } : {})}
         {...(attemptAt !== undefined ? { attemptAt } : {})}
         {...(onAttemptAt ? { onAttemptAt } : {})}
       />

@@ -9,7 +9,9 @@ import {
 import { getWs } from '../../../api/ws';
 import { retrySource, retryTurn } from '../../../lib/turnForks';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
-import { radii, space, textMin, typography, useTheme } from '../../../lib/theme';
+import { space, typography, useTheme } from '../../../lib/theme';
+import { Group } from '../../ui/Group';
+import { Row } from '../../ui/Row';
 
 /** The user message a failure row is about, when the failure is still that turn's current one and the chat is idle: the one failure that offers Continue and Retry. */
 function useLiveTurn(
@@ -52,66 +54,61 @@ export function TurnFailure({
   const [open, setOpen] = React.useState(false);
   const { headline, note, details } = turnFailureView(failure, agent);
   const canRetry = turn !== undefined && retrySource(chatId, turn) !== null;
-  const link = { color: colors.red, textDecorationLine: 'underline' } as const;
+  const link = { ...typography.meta, color: colors.red } as const;
   return (
-    <View
-      testID="turn-failure"
-      style={{
-        backgroundColor: live ? colors.diffDel : undefined,
-        padding: live ? space.md : 0,
-        borderRadius: radii.lg,
-        marginBottom: space.sm,
-        borderWidth: live ? 1 : 0,
-        borderColor: colors.red,
-      }}
-    >
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md }}>
-        <Text testID="turn-failure-head" style={{ color: colors.red, flexShrink: 1 }}>
-          {headline}
-        </Text>
-        {live ? (
+    <Group testID="turn-failure" style={{ marginBottom: space.sm }}>
+      <View>
+        <Row
+          title={headline}
+          titleTestID="turn-failure-head"
+          titleColor={colors.red}
+          subtitle={note !== undefined && live ? note : undefined}
+          right={
+            <>
+              {live ? (
+                <Pressable
+                  accessibilityRole="button"
+                  testID="turn-failure-continue"
+                  onPress={() =>
+                    getWs().send({ type: 'chat.continue_request', chatId } satisfies WireEvent)
+                  }
+                >
+                  <Text style={link}>Continue</Text>
+                </Pressable>
+              ) : null}
+              {canRetry ? (
+                <Pressable
+                  accessibilityRole="button"
+                  testID="turn-failure-retry"
+                  onPress={() => retryTurn(chatId, turn!)}
+                >
+                  <Text style={link}>Retry</Text>
+                </Pressable>
+              ) : null}
+            </>
+          }
+        />
+        {details !== undefined ? (
           <Pressable
             accessibilityRole="button"
-            testID="turn-failure-continue"
-            onPress={() =>
-              getWs().send({ type: 'chat.continue_request', chatId } satisfies WireEvent)
-            }
+            testID="turn-failure-details"
+            onPress={() => setOpen((o) => !o)}
+            style={{ paddingHorizontal: space.md + 2, paddingBottom: space.sm }}
           >
-            <Text style={link}>Continue</Text>
-          </Pressable>
-        ) : null}
-        {canRetry ? (
-          <Pressable
-            accessibilityRole="button"
-            testID="turn-failure-retry"
-            onPress={() => retryTurn(chatId, turn!)}
-          >
-            <Text style={link}>Retry</Text>
+            <Text style={{ ...typography.meta, color: colors.ink3 }}>
+              {open ? 'Hide details' : 'Details'}
+            </Text>
+            {open ? (
+              <Text
+                selectable
+                style={{ ...typography.meta, color: colors.ink3, marginTop: space.xs }}
+              >
+                {details}
+              </Text>
+            ) : null}
           </Pressable>
         ) : null}
       </View>
-      {note !== undefined && live ? (
-        <Text style={{ ...typography.meta, color: colors.ink3, marginTop: space.xs }}>{note}</Text>
-      ) : null}
-      {details !== undefined ? (
-        <Pressable
-          accessibilityRole="button"
-          testID="turn-failure-details"
-          onPress={() => setOpen((o) => !o)}
-        >
-          <Text style={{ fontSize: textMin, color: colors.ink3, marginTop: space.xs }}>
-            {open ? 'Hide details' : 'Details'}
-          </Text>
-          {open ? (
-            <Text
-              selectable
-              style={{ ...typography.meta, color: colors.ink3, marginTop: space.xs }}
-            >
-              {details}
-            </Text>
-          ) : null}
-        </Pressable>
-      ) : null}
-    </View>
+    </Group>
   );
 }

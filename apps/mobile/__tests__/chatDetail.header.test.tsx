@@ -28,6 +28,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { __pressBack } from './stubs/react-native';
 import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
+import { __lastCopied } from './stubs/expo-clipboard';
 import { toastText } from './helpers/errorTitle';
 
 const apiMocks = vi.hoisted(() => ({
@@ -36,6 +37,7 @@ const apiMocks = vi.hoisted(() => ({
   pinChat: vi.fn(async () => undefined),
   snoozeChat: vi.fn(async () => undefined),
   archiveChat: vi.fn(async () => undefined),
+  hideChat: vi.fn(async () => undefined),
   disableChat: vi.fn(async () => undefined),
   rotateChat: vi.fn(async () => ({ ok: true as const })),
   createChat: vi.fn(async () => ({
@@ -217,15 +219,13 @@ describe('chat-detail header', () => {
     }
   });
 
-  // The root layout's SafeAreaView already clears the status bar; the header
-  // adds only a small normal gap on top of that, never a second inset's worth.
-  it('the header adds only a small top padding (the inset is counted once, at the root)', () => {
+  it('the header is a fixed-height bar with no top padding of its own (the inset is counted once, at the root)', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     const header = findHost(r.root, byTestId('chat-header'));
     const style = header.props.style as { paddingTop?: number };
-    expect(style.paddingTop).toBeLessThanOrEqual(8);
+    expect(style.paddingTop ?? 0).toBe(0);
   });
 
   it('a brand-new chat (ensureChat, pre-chat.spawned) renders its real folder + title, not the row-less fallback', () => {
@@ -426,6 +426,75 @@ describe('chat-detail — Tools (a page from the ⋯ menu, not a header wrench)'
   });
 });
 
+describe('chat-detail — ⋯ menu items that act on the chat itself', () => {
+  function pressItem(r: ReturnType<typeof renderRN>, label: string): void {
+    actSync(() => findHost(r.root, byLabel('More')).props.onPress());
+    actSync(() =>
+      findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem')
+        .find((i) => hasText(i, label))!
+        .props.onPress(),
+    );
+  }
+
+  it('Set goal… opens the status sheet on the goal row', () => {
+    seedChat('c1');
+    __setLocalSearchParams({ chatId: 'c1' });
+    const r = renderRN(<ChatDetailScreen />);
+    pressItem(r, 'Set goal…');
+    expect(findHost(r.root, byTestId('status-sheet'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('goal-bar-text'))).toBeTruthy();
+  });
+
+  it('Copy chat ID puts the id on the clipboard', async () => {
+    seedChat('c1');
+    __setLocalSearchParams({ chatId: 'c1' });
+    const r = renderRN(<ChatDetailScreen />);
+    pressItem(r, 'Copy chat ID');
+    await vi.waitFor(() => expect(__lastCopied()).toBe('c1'));
+  });
+
+  it('Hide asks the host to hide the chat', () => {
+    seedChat('c1');
+    __setLocalSearchParams({ chatId: 'c1' });
+    const r = renderRN(<ChatDetailScreen />);
+    pressItem(r, 'Hide');
+    expect(apiMocks.hideChat).toHaveBeenCalledWith('c1', true);
+    expect(useChatStore.getState().chats.c1!.hidden).toBe(true);
+  });
+
+  it('Threads shows only for a chat with side threads, and opens its threads page', () => {
+    seedChat('c1');
+    __setLocalSearchParams({ chatId: 'c1' });
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byLabel('More')).props.onPress());
+    const labels = (): string[] =>
+      findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').map((i) => textOf(i));
+    expect(labels().some((l) => l.includes('Threads'))).toBe(false);
+    actSync(() =>
+      useChatStore.setState({
+        branchGraphs: {
+          c1: {
+            activeBranchId: 'b0',
+            branches: [
+              {
+                branchId: 'b1',
+                parentBranchId: 'b0',
+                forkFromSeq: 1,
+                label: 't',
+                createdAt: 1,
+                sideThread: true,
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(labels().some((l) => l.includes('Threads'))).toBe(true);
+    pressItem(r, 'Threads');
+    expect(routerMock.push).toHaveBeenCalledWith('/chats/c1/threads');
+  });
+});
+
 describe('chat-detail — title tap opens the full name in a modal', () => {
   // The RN Modal stub mirrors the real component: it renders NOTHING while
   // `visible` is false, so "closed" is asserted by absence, not by a
@@ -519,13 +588,17 @@ describe('chat-detail — kebab menu', () => {
       'Reading speed 1×',
       'Tools',
       'Documents',
-      'Add tasks',
+      'Set goal…',
       'Loop or wake…',
+      'Add tasks',
+      'Copy chat ID',
       'Pin chat',
-      'Snooze chat',
+      'Snooze…',
+      'Snooze until done',
+      'Hide',
       'Archive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
   });
 
@@ -646,13 +719,16 @@ describe('chat-detail — kebab menu', () => {
       'Reading speed 1×',
       'Tools',
       'Documents',
-      'Add tasks',
+      'Set goal…',
       'Loop or wake…',
+      'Add tasks',
+      'Copy chat ID',
       'Pin chat',
-      'Snooze chat',
+      'Snooze…',
+      'Snooze until done',
       'Unarchive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
     tapItem(r.root, 'Unarchive chat');
     await Promise.resolve();
@@ -679,8 +755,10 @@ describe('chat-detail — kebab menu', () => {
       'Reading speed 1×',
       'Tools',
       'Documents',
-      'Add tasks',
+      'Set goal…',
       'Loop or wake…',
+      'Add tasks',
+      'Copy chat ID',
       'Clear context',
     ]);
   });
@@ -716,15 +794,15 @@ describe('chat-detail — kebab menu', () => {
     expect(routerMock.push).toHaveBeenCalledWith('/new-chat');
   });
 
-  it('opens on tap and Delete chat removes the chat + navigates back', async () => {
+  it('opens on tap and Delete removes the chat + navigates back', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     // AnchoredMenu should now render its items.
-    expect(hasText(r.root, 'Delete chat')).toBe(true);
+    expect(hasText(r.root, 'Delete')).toBe(true);
     const del = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
-      hasText(i, 'Delete chat'),
+      hasText(i, 'Delete'),
     )!;
     del.props.onPress();
     await Promise.resolve();
@@ -773,13 +851,13 @@ describe('chat-detail — kebab menu', () => {
   // Snooze from the chat detail (spec/15 ## Chat detail; spec/04 § Snooze).
   // The kebab hands off to the SAME preset sheet the Chats-tab row tools open,
   // so there is one preset ladder on the phone, not two.
-  it('Snooze chat opens the Snooze sheet without committing anything', async () => {
+  it('Snooze opens the Snooze sheet without committing anything', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     const snooze = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
-      hasText(i, 'Snooze chat'),
+      hasText(i, 'Snooze…'),
     )!;
     snooze.props.onPress();
     expect(apiMocks.snoozeChat).not.toHaveBeenCalled();
@@ -792,14 +870,14 @@ describe('chat-detail — kebab menu', () => {
     useSnoozeSheetStore.getState().close();
   });
 
-  it('a snoozed chat offers Unsnooze chat, clearing it in one tap', async () => {
+  it('a snoozed chat offers Unsnooze, clearing it in one tap', async () => {
     seedChat('c1', { snoozedUntil: Date.now() + 60 * 60_000 });
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
-    expect(hasText(r.root, 'Snooze chat')).toBe(false);
+    expect(hasText(r.root, 'Snooze…')).toBe(false);
     const unsnooze = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find(
-      (i) => hasText(i, 'Unsnooze chat'),
+      (i) => hasText(i, 'Unsnooze'),
     )!;
     unsnooze.props.onPress();
     await Promise.resolve();

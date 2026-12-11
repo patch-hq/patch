@@ -1,8 +1,10 @@
 import React from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { Hand } from 'lucide-react-native';
-import { Linking, Text, View } from 'react-native';
-import { radii, space, typography, useTheme } from '../../../lib/theme';
+import { Linking, Text } from 'react-native';
+import { space, typography, useTheme } from '../../../lib/theme';
+import { Group } from '../../ui/Group';
+import { Row } from '../../ui/Row';
 import { splitActionText } from '@patch/wire';
 
 function ActionText({ text }: { text: string }): React.ReactElement {
@@ -43,6 +45,7 @@ function ActionText({ text }: { text: string }): React.ReactElement {
   );
 }
 
+/** What the agent needs the person to do, and why. */
 export function AskHumanCard({
   task,
   why,
@@ -52,25 +55,12 @@ export function AskHumanCard({
 }): React.ReactElement {
   const colors = useTheme();
   return (
-    <View
-      testID="ask-human-card"
-      style={{
-        backgroundColor: colors.paperRaised,
-        borderColor: colors.lineSoft,
-        borderWidth: 1,
-        borderRadius: radii.lg,
-        paddingHorizontal: space.md,
-        paddingVertical: space.sm,
-        marginBottom: space.sm,
-        flexDirection: 'row',
-        gap: space.sm,
-      }}
-    >
-      <Hand size={14} color={colors.leaf} style={{ marginTop: 4 }} />
-      <View style={{ flex: 1, gap: space.xs }}>
-        <ActionText text={task} />
-        {why ? <ActionText text={why} /> : null}
-      </View>
-    </View>
+    <Group testID="ask-human-card" style={{ marginBottom: space.sm }}>
+      <Row
+        leading={<Hand size={16} color={colors.leaf} />}
+        title={<ActionText text={task} />}
+        subtitle={why ? <ActionText text={why} /> : undefined}
+      />
+    </Group>
   );
 }

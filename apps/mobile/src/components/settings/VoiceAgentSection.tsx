@@ -70,11 +70,11 @@ import {
   Field,
   Muted,
   PickerLine,
-  Row,
   SettingsButton,
   ToggleRow,
   WithSettings,
 } from './ui';
+import { Row } from '../ui/Row';
 import { plural } from '@patch/wire';
 
 /** The lists Settings shows for a provider, from whichever host read them. */

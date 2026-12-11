@@ -13,7 +13,8 @@ import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
 import { problemText } from './sharedWrite';
-import { ErrorLine, Field, Row, SettingsButton } from './ui';
+import { ErrorLine, Field, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 export function ClaudeSettingsRow(): React.ReactElement {
   const router = useRouter();

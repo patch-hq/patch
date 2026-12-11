@@ -18,76 +18,12 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  ACCOUNT_PROVIDERS,
-  type ChatContextUsage,
-  type ClaudeBedrock,
-  type ProviderId,
-} from '@patch/wire';
-import { usePresenceStore, type HostAccount } from '../stores/presenceStore.js';
+import { accountRows, type ChatContextUsage } from '@patch/wire';
+import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { UsageBars } from '../routes/settings/UsageBars.js';
 import { bedrockSpendText } from '../routes/settings/bedrockAccounts.js';
 import { formatReadAt, summariseContext } from '../lib/usage.js';
-
-export interface AccountUsageRow {
-  key: string;
-  /** The provider the account belongs to (`claude`, `codex`). */
-  providerId: ProviderId;
-  /** The shared account's id. */
-  accountId: string;
-  /** The account's own label, without the backend prefix. */
-  label: string;
-  /** The backend's name in words — `Claude`, `Codex`. */
-  backend: string;
-  /** The account's email, when the sign-in reported one. */
-  email?: string;
-  title: string;
-  usage: HostAccount['usage'];
-  /** A Claude on Amazon Bedrock account: its spend against its cap is its usage. */
-  bedrock?: ClaudeBedrock;
-  /** In the order (spec/10 § Choosing an account); absent reads as on. */
-  auto?: boolean;
-}
-
-/** Each shared subscription account once; hosts only supply its usage readings. */
-export function accountRows(
-  hosts: ReturnType<typeof usePresenceStore.getState>['hosts'],
-  shared: ReturnType<typeof usePreferencesStore.getState>['shared'],
-): AccountUsageRow[] {
-  if (shared === null) return [];
-  const rows: AccountUsageRow[] = [];
-  for (const p of ACCOUNT_PROVIDERS) {
-    const { backendId, id: providerId, label: backend } = p;
-    const accounts = shared.secrets[p.accountsKey];
-    for (const account of accounts) {
-      if (!account.connected || ('kind' in account && account.kind === 'apiKey')) continue;
-      let usage: HostAccount['usage'];
-      let readAt = -1;
-      for (const host of Object.values(hosts)) {
-        const summary = host.accounts[backendId]?.accounts?.find((a) => a.id === account.id);
-        const at = summary?.usage?.at ?? 0;
-        if (summary?.usage && at > readAt) {
-          usage = summary.usage;
-          readAt = at;
-        }
-      }
-      rows.push({
-        key: `${backendId}:${account.id}`,
-        providerId,
-        accountId: account.id,
-        label: account.label,
-        backend,
-        ...(account.email ? { email: account.email } : {}),
-        title: account.label,
-        usage,
-        ...('bedrock' in account && account.bedrock ? { bedrock: account.bedrock } : {}),
-        ...('auto' in account && account.auto !== undefined ? { auto: account.auto } : {}),
-      });
-    }
-  }
-  return rows;
-}
 
 export function UsagePopover({
   anchorRef,

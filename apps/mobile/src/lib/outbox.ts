@@ -68,7 +68,13 @@ export const outbox = new Outbox({
       throw err;
     }
   },
-  send: (event) => getWs().send(event),
+  send: (event, entry) => {
+    const ws = getWs();
+    ws.send(event);
+    if (entry.interrupt) {
+      ws.send({ type: 'chat.promote_request', chatId: entry.chatId, localId: entry.localId });
+    }
+  },
 });
 
 /** The transcript row an entry is drawn as, from what the outbox holds. */

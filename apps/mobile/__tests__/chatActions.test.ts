@@ -3,9 +3,15 @@
 // only where it applies. The raw wire event log is NOT reachable from the
 // chat view.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { chatKebabItems } from '../src/lib/chatActions';
+import { chatKebabItems as kebabItems, openNewChatHere } from '../src/lib/chatActions';
+import { useUiStore } from '../src/stores/uiStore';
+import type { ChatRow } from '../src/stores/types';
+
+type KebabState = Parameters<typeof kebabItems>[1];
+const chatKebabItems = (chatId: string, state: KebabState): string[] =>
+  kebabItems(chatId, state).map((i) => i.label);
 
 const PLAIN = { pinned: false, snoozed: false, archived: false, hidden: false, disabled: false };
 
@@ -23,12 +29,16 @@ describe('chatKebabItems', () => {
       'Call',
       'Tools',
       'Documents',
+      'Set goal…',
       'Loop or wake…',
+      'Copy chat ID',
       'Pin chat',
-      'Snooze chat',
+      'Snooze…',
+      'Snooze until done',
+      'Hide',
       'Archive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
     expect(items).not.toContain('Disable');
   });
@@ -47,12 +57,14 @@ describe('chatKebabItems', () => {
       'Call',
       'Tools',
       'Documents',
+      'Set goal…',
       'Loop or wake…',
+      'Copy chat ID',
       'Unpin chat',
-      'Unsnooze chat',
+      'Unsnooze',
       'Unarchive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
   });
 
@@ -63,14 +75,31 @@ describe('chatKebabItems', () => {
       'Call',
       'Tools',
       'Documents',
+      'Set goal…',
       'Loop or wake…',
+      'Copy chat ID',
       'Show chat',
       'Pin chat',
-      'Snooze chat',
+      'Snooze…',
+      'Snooze until done',
       'Archive chat',
       'Move to…',
-      'Delete chat',
+      'Delete',
     ]);
+  });
+
+  it('offers Threads only while the chat has side threads', () => {
+    expect(chatKebabItems('01HXREGULARCHATID', { ...PLAIN, hasThreads: true })).toContain(
+      'Threads',
+    );
+    expect(chatKebabItems('01HXREGULARCHATID', PLAIN)).not.toContain('Threads');
+  });
+
+  it('a snoozed chat offers no Snooze until done, an archived one no Hide', () => {
+    const snoozed = chatKebabItems('01HXREGULARCHATID', { ...PLAIN, snoozed: true });
+    expect(snoozed).not.toContain('Snooze until done');
+    const archived = chatKebabItems('01HXREGULARCHATID', { ...PLAIN, archived: true });
+    expect(archived).not.toContain('Hide');
   });
 
   it('Manager: New chat, Call, Tools, Documents, Clear context — never Pin/Snooze/Archive/Delete', () => {
@@ -80,7 +109,9 @@ describe('chatKebabItems', () => {
       'Call',
       'Tools',
       'Documents',
+      'Set goal…',
       'Loop or wake…',
+      'Copy chat ID',
       'Clear context',
     ]);
   });
@@ -101,5 +132,36 @@ describe('chatKebabItems', () => {
     for (const id of ['01HXREGULARCHATID', SPECIAL_THREAD_IDS.manager]) {
       expect(chatKebabItems(id, PLAIN)).not.toContain('View event log');
     }
+  });
+});
+
+describe('openNewChatHere', () => {
+  const row = { hostId: 'h1', folder: '/p/one' } as ChatRow;
+
+  it("opens the new-chat screen on the chat's host and folder, with the model when given", () => {
+    const router = { push: vi.fn() };
+    openNewChatHere(router, 'c1', row);
+    openNewChatHere(router, 'c1', row, 'openai/gpt-5');
+    expect(router.push).toHaveBeenNthCalledWith(1, {
+      pathname: '/new-chat',
+      params: { hostId: 'h1', folder: '/p/one' },
+    });
+    expect(router.push).toHaveBeenNthCalledWith(2, {
+      pathname: '/new-chat',
+      params: { hostId: 'h1', folder: '/p/one', model: 'openai/gpt-5' },
+    });
+  });
+
+  it('a special thread opens the screen on its usual default', () => {
+    const router = { push: vi.fn() };
+    openNewChatHere(router, SPECIAL_THREAD_IDS.manager, row);
+    expect(router.push).toHaveBeenCalledWith('/new-chat');
+  });
+
+  it('a chat with no host yet says so instead of guessing one', () => {
+    const router = { push: vi.fn() };
+    openNewChatHere(router, 'c1', { hostId: '', folder: '/p/one' } as ChatRow);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(useUiStore.getState().errors).toHaveLength(1);
   });
 });

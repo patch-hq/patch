@@ -106,6 +106,8 @@ export interface ChatRow {
   backgroundTasks: number | null;
   /** The running sub-agent share of `backgroundTasks`; `null` is unknown. */
   runningAgents: number | null;
+  /** Since when the turn is held for its host to wake from a dark wake (lid shut); null when nothing is held. */
+  waitingForWakeSince?: number | null;
   /**
    * The chat's status as the server derived it (spec/05 § Chat status). When
    * present it decides the badge; absent only from an older server.

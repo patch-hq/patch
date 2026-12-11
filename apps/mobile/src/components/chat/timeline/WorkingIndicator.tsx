@@ -2,7 +2,7 @@ import React from 'react';
 import { Animated, Easing, View } from 'react-native';
 import { radii, space, useTheme } from '../../../lib/theme';
 
-// spec/15 § Pending-response indicator: three dots blinking on one beat (no stagger, no hop) while the agent composes a reply.
+/** One of three dots that blink together while the agent composes a reply. */
 function TypingDot(): React.ReactElement {
   const colors = useTheme();
   const anim = React.useRef(new Animated.Value(0)).current;
@@ -49,7 +49,7 @@ export function WorkingIndicator(): React.ReactElement {
           backgroundColor: colors.paperRaised,
           paddingHorizontal: space.md,
           paddingVertical: space.md,
-          borderRadius: radii.md,
+          borderRadius: radii.lg,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 5,

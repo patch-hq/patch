@@ -6,6 +6,8 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { harnessForModel, isReservedSpecialThread, lockableAccounts, errorCopy } from '@patch/wire';
 import { Cpu, UserRound } from 'lucide-react';
+import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
+import { usePendingConfirm } from '../lib/usePendingConfirm.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -20,17 +22,6 @@ import { getActiveWs } from '../api/ws.js';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import { isRunning } from '../stores/types.js';
 import { openPath } from '../lib/open.js';
-
-/**
- * How long the control waits for the host to confirm a model change before it
- * says the switch did not happen (spec/14 § Model selector). The confirmation
- * is a `chat.state` the host emits the moment it applies the change, so this is
- * a network round trip, not a turn — but a machine running a host too old to
- * know `chat.model_request` will never answer at all, and leaving the pill
- * reading a model the chat is not on is exactly the silent failure the app
- * forbids.
- */
-const MODEL_CONFIRM_TIMEOUT_MS = 8000;
 
 export function ChatModelControl({ chatId }: { chatId: string }): JSX.Element | null {
   const row = useChatStore((s) => s.chats[chatId]);
@@ -70,20 +61,12 @@ export function AccountControl({
   // A Bedrock account runs only on its own host, so it is offered only there.
   const accounts = lockableAccounts(shared, row.model, row.hostId);
   const choices = accounts.filter((a) => a.connected);
-  // `undefined` is "no change pending"; null is a pending "by strategy".
-  const [pending, setPending] = useState<string | null | undefined>(undefined);
   const settled = row.preferredAccountId ?? null;
-  useEffect(() => {
-    if (pending !== undefined && settled === pending) setPending(undefined);
-  }, [pending, settled]);
-  useEffect(() => {
-    if (pending === undefined) return;
-    const t = setTimeout(() => {
-      setPending(undefined);
-      pushError(errorCopy.title('accountNotSwitched'), { detail: hostLabel });
-    }, MODEL_CONFIRM_TIMEOUT_MS);
-    return () => clearTimeout(t);
-  }, [pending, hostLabel, pushError]);
+  const pending = usePendingConfirm<string | null>({
+    settled: (value) => settled === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => pushError(errorCopy.title('accountNotSwitched'), { detail: hostLabel }),
+  });
 
   if (choices.length < 2) {
     if (changeLabel !== undefined) return null;
@@ -100,7 +83,7 @@ export function AccountControl({
       </span>
     ) : null;
   }
-  const shown = pending !== undefined ? pending : settled;
+  const shown = pending.shown(settled);
   // The trigger names the account the chat is on: the one it is locked to, or
   // under Switch automatically the one its latest turn ran on.
   const locked = shown !== null ? choices.find((a) => a.id === shown) : undefined;
@@ -113,12 +96,12 @@ export function AccountControl({
       {...(changeLabel === undefined ? { triggerLabel: onNow ?? 'Automatic' } : {})}
       // No native tooltip: one already showing when the list opens draws over it,
       // and the Automatic option already names the account in use.
-      pending={pending !== undefined}
+      pending={pending.pending}
       value={changeLabel !== undefined ? '__change' : (shown ?? '')}
       onChange={(v) => {
         const next = v === '' ? null : v;
         if (next === settled) return;
-        setPending(next);
+        pending.request(next);
         getActiveWs()?.send({
           type: 'chat.account_request',
           chatId: row.chatId,
@@ -167,7 +150,14 @@ export function ModelControl({
   // one. NO FALLBACK: a host that never answers is reported, not waited on
   // forever.
   const [modelOpen, setModelOpen] = useState(false);
-  const [pendingModel, setPendingModel] = useState<string | null>(null);
+  const pendingModel = usePendingConfirm<string | null>({
+    settled: (value) => row.model === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => {
+      useModelSwitchStore.getState().clear(row.chatId);
+      pushError(errorCopy.title('modelNotSwitched'), { detail: hostLabel });
+    },
+  });
   const modelAnchorRef = useRef<HTMLDivElement | null>(null);
   // The pop-up is PORTALLED to the body (the `crumb` variant), so it is not
   // inside the anchor and has to be a
@@ -194,20 +184,6 @@ export function ModelControl({
     if (!wantsCatalogue) return;
     void loadModels(row.hostId === '' ? null : row.hostId);
   }, [row.hostId, wantsCatalogue]);
-  // The host's answer IS the new `row.model`; landing on it settles the pill.
-  useEffect(() => {
-    if (pendingModel !== null && row.model === pendingModel) setPendingModel(null);
-  }, [pendingModel, row.model]);
-  useEffect(() => {
-    if (pendingModel === null) return;
-    const t = setTimeout(() => {
-      setPendingModel(null);
-      useModelSwitchStore.getState().clear(row.chatId);
-      pushError(errorCopy.title('modelNotSwitched'), { detail: hostLabel });
-    }, MODEL_CONFIRM_TIMEOUT_MS);
-    return () => clearTimeout(t);
-  }, [pendingModel, hostLabel, row.model, row.chatId, pushError]);
-
   // spec/04 § Provider switches — a chat keeps one provider for its life.
   // Choosing another provider's model starts a new chat linked to this one: the
   // server drafts it and it opens on the new-chat screen, its first message
@@ -229,7 +205,7 @@ export function ModelControl({
   }
 
   function sendModelChange(modelId: string): void {
-    setPendingModel(modelId);
+    pendingModel.request(modelId);
     const userCount = (useChatStore.getState().timelines[row.chatId] ?? []).filter(
       (e) => e.kind === 'message' && e.role === 'user',
     ).length;
@@ -254,9 +230,9 @@ export function ModelControl({
   return (
     <>
       <ModelPicker
-        selected={pendingModel ?? shownModel}
+        selected={pendingModel.shown(shownModel)}
         lockedAccountId={row.preferredAccountId ?? null}
-        pending={pendingModel !== null}
+        pending={pendingModel.pending}
         onSelect={chooseModel}
         open={modelOpen}
         onToggle={() => setModelOpen((v) => !v)}

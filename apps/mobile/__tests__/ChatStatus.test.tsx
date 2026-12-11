@@ -470,8 +470,31 @@ describe('Signed out (chat waiting for sign-in)', () => {
   });
 });
 
+describe('Retired local-model chat', () => {
+  it('says it cannot continue, and New chat opens the new-chat screen on its folder, host and successor model', () => {
+    accounts([true]);
+    seed({ model: 'local/qwen3:8b' });
+    const r = renderRN(<Harness />);
+    expect(hasText(findHost(r.root, byTestId('status-retired-model')), 'cannot continue')).toBe(
+      true,
+    );
+    findHost(r.root, byTestId('status-retired-model-action')).props.onPress();
+    expect(routerMock.push).toHaveBeenCalledWith({
+      pathname: '/new-chat',
+      params: { hostId: 'd1', folder: '/home/tom/p', model: expect.stringContaining('qwen3:8b') },
+    });
+  });
+
+  it('is absent on a chat on a current model', () => {
+    accounts([true]);
+    seed({ model: 'claude-sonnet-5' });
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('status-retired-model'))).toBeNull();
+  });
+});
+
 describe('Usage limit', () => {
-  it('is a waiting line; Continue re-sends the owed turn only where the user has to act', () => {
+  it("is the rate-limit card's to say, so the status line carries no second line for it", () => {
     seed({
       chatStatus: {
         state: 'paused',
@@ -480,25 +503,7 @@ describe('Usage limit', () => {
       },
     });
     const r = renderRN(<Harness />);
-    expect(hasText(findHost(r.root, byTestId('status-limit')), 'Out of credit')).toBe(true);
-    actSync(() => findHost(r.root, byTestId('status-limit-action')).props.onPress());
-    expect(wsSend).toHaveBeenCalledWith({ type: 'chat.resume_now_request', chatId: 'c1' });
-  });
-
-  it('a chat that resumes by itself shows no button, and an ordinary chat no line', () => {
-    seed({
-      chatStatus: {
-        state: 'paused',
-        since: 0,
-        limit: { scope: 'session', message: '', next: 'resume_at_reset' },
-      },
-    });
-    const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-limit'))).not.toBeNull();
-    expect(queryHost(r.root, byTestId('status-limit-action'))).toBeNull();
-    seed();
-    const plain = renderRN(<Harness />);
-    expect(queryHost(plain.root, byTestId('status-limit'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-limit'))).toBeNull();
   });
 });
 

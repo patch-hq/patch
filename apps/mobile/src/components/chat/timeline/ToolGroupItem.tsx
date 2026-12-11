@@ -1,17 +1,23 @@
 import React from 'react';
 import { useChatStore } from '../../../stores/chatStore';
-import { CircleAlert } from 'lucide-react-native';
-import { ToolBox, type ToolBoxState, boxTime } from '../../ToolBox';
+import { ChevronDown, ChevronRight, CircleAlert } from 'lucide-react-native';
+import { InToolGroup, StateGlyph, type ToolBoxState, boxTime } from '../../ToolBox';
+import { Group } from '../../ui/Group';
+import { Row } from '../../ui/Row';
+import { StateChip } from '../../ui/StateChip';
 import { ToolCallItem } from './ToolCallItem';
 import { View } from 'react-native';
 import { labelForRun, toolSource } from '@patch/wire';
 import { toolRunNarrative, type ToolCall } from '@patch/wire/rows';
 import type { PlacedEntry } from '../../../lib/transcriptRows';
 import { isTurnOpen } from '../../../stores/types';
-import { useTheme } from '../../../lib/theme';
+import { space, useTheme } from '../../../lib/theme';
 
-// spec/15 § Chat detail — a run of more than one tool call is ONE row narrating the batch; a tap
-// mounts the rows it stands in for. Memoised: `calls` is the row's own array, so reference equality is the test.
+/**
+ * A run of more than one tool call is ONE group: a narrating header row, and a row per call once it
+ * is opened (the calls are only mounted then). Memoised: `calls` is the row's own array, so reference
+ * equality is the test.
+ */
 export const ToolGroupItem = React.memo(function ToolGroupItem({
   calls: runCalls,
   chatId,
@@ -33,7 +39,6 @@ export const ToolGroupItem = React.memo(function ToolGroupItem({
   );
   const aiError = matched?.error;
   const summary = matched?.summary ?? toolRunNarrative(calls);
-  const sources = [...new Set(calls.map((c) => toolSource(c.tool)))].join(', ');
   const failedCall = runCalls.some((c) => c.result?.toolIsError === true);
   const turnOpen = useChatStore((s) => isTurnOpen(s.chats[chatId]));
   // A call still waiting for its result is in progress while the turn is open, not done.
@@ -44,29 +49,45 @@ export const ToolGroupItem = React.memo(function ToolGroupItem({
       : aiError !== undefined || failedCall
         ? 'failed'
         : 'done';
+  const [open, setOpen] = React.useState(false);
+  const Chevron = open ? ChevronDown : ChevronRight;
+  const sources = [...new Set(calls.map((c) => toolSource(c.tool)))].join(', ');
   return (
-    <ToolBox
-      testID="tool-group"
-      state={state}
-      summary={summary}
-      source={sources}
-      time={boxTime(calls[0]?.startedAt)}
-      {...(aiError !== undefined
-        ? {
-            right: (
-              <View
-                testID="tool-group-summary-failed"
-                accessibilityLabel={`Summary failed: ${aiError}`}
-              >
-                <CircleAlert size={16} color={colors.red} />
-              </View>
-            ),
+    <InToolGroup.Provider value>
+      <Group testID="tool-group" style={{ marginBottom: space.sm }}>
+        <Row
+          dense
+          testID="tool-group-summary"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${summary} — tap to ${open ? 'collapse' : 'expand'}`}
+          onPress={() => setOpen((v) => !v)}
+          title={summary}
+          subtitle={sources}
+          subtitleTestID="tool-source"
+          leading={<StateGlyph state={state} />}
+          right={
+            <>
+              {aiError !== undefined ? (
+                <View
+                  testID="tool-group-summary-failed"
+                  accessibilityLabel={`Summary failed: ${aiError}`}
+                >
+                  <CircleAlert size={16} color={colors.red} />
+                </View>
+              ) : null}
+              <StateChip tone="quiet" testID="tool-time">
+                {boxTime(calls[0]?.startedAt) ?? ''}
+              </StateChip>
+              <Chevron size={16} color={colors.ink3} />
+            </>
           }
-        : {})}
-    >
-      {runCalls.map(({ call, result }) => (
-        <ToolCallItem key={call.key} chatId={chatId} entry={call} result={result} />
-      ))}
-    </ToolBox>
+        />
+        {open
+          ? runCalls.map(({ call, result }) => (
+              <ToolCallItem key={call.key} chatId={chatId} entry={call} result={result} />
+            ))
+          : null}
+      </Group>
+    </InToolGroup.Provider>
   );
 });

@@ -1,4 +1,3 @@
-import { useRaisedStatusBar } from '../../lib/statusBarTone';
 import React from 'react';
 import type { ChatRow } from '../../stores/types';
 import { ChatActionsMenu } from '../ChatActionsMenu';
@@ -23,8 +22,6 @@ export function ChatHeader({
   onToggleFind: () => void;
 }): React.ReactElement {
   const colors = useTheme();
-  // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
-  useRaisedStatusBar();
   const router = useRouter();
   const [titleModalOpen, setTitleModalOpen] = React.useState(false);
   const hostLabel = usePresenceStore((s) =>
@@ -37,13 +34,9 @@ export function ChatHeader({
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          // The root SafeAreaView already clears the status bar (spec/15 § Safe area); more padding counts the inset twice.
-          paddingTop: space.sm,
+          height: 56,
           paddingHorizontal: space.md,
-          paddingBottom: space.sm,
-          backgroundColor: colors.paperRaised,
-          borderBottomWidth: 1,
-          borderColor: colors.lineSoft,
+          backgroundColor: colors.paper,
         }}
       >
         <Pressable
@@ -60,26 +53,21 @@ export function ChatHeader({
           accessibilityRole="button"
           accessibilityLabel="Chat name — tap to view in full"
         >
-          {/* The folder NAME on ONE line (spec/15 § Chat detail): a long path wrapped in this flex box crushes the
-              title to a letter. A tap opens the full text in a modal. A special thread has no crumb: its fixed label IS the title. */}
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {isReservedSpecialThread(chatId) ? null : (
-              <Text
-                testID="chat-folder"
-                style={{ ...typography.meta, color: colors.ink3, flexShrink: 1 }}
-                numberOfLines={1}
-              >
-                {[row?.folder ? folderName(row.folder) : null, hostLabel !== '' ? hostLabel : null]
-                  .filter((p): p is string => p !== null)
-                  .join(' · ') || '—'}
-              </Text>
-            )}
-          </View>
+          {isReservedSpecialThread(chatId) ? null : (
+            <Text
+              testID="chat-folder"
+              style={{ ...typography.meta, color: colors.ink3 }}
+              numberOfLines={1}
+            >
+              {[row?.folder ? folderName(row.folder) : null, hostLabel !== '' ? hostLabel : null]
+                .filter((p): p is string => p !== null)
+                .join(' · ') || '—'}
+            </Text>
+          )}
           <Text style={{ ...typography.title, color: colors.ink }} numberOfLines={1}>
             {title}
           </Text>
         </Pressable>
-        {/* Find in this chat (spec/15 § Find in chat). */}
         <Pressable
           testID="chat-find-toggle"
           onPress={onToggleFind}
@@ -89,8 +77,6 @@ export function ChatHeader({
         >
           <Search size={20} color={colors.ink} />
         </Pressable>
-        {/* ⋯ — Previous / Next, Call, New chat, Tools, Pin, Snooze, Archive, Disable, Delete:
-            whichever apply to this chat (spec/15 § Chat detail). */}
         <ChatActionsMenu chatId={chatId} row={row} />
       </View>
       <Modal
@@ -111,8 +97,6 @@ export function ChatHeader({
             padding: space.xl,
           }}
         >
-          {/* Stop the tap from bubbling to the backdrop — the card itself
-              should not dismiss the modal. */}
           <Pressable
             onPress={(e) => e.stopPropagation()}
             style={{

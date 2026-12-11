@@ -9,6 +9,8 @@ import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'rea
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
 import type { SettingsResponse } from '../../api/rest';
+import { Separator, separated } from '../ui/Group';
+import { Row } from '../ui/Row';
 
 /**
  * `primary` is the filled accent (one per page, the page's main action);
@@ -128,119 +130,6 @@ export function PickerLine({ children }: { children: React.ReactNode }): React.R
   );
 }
 
-/**
- * One row of a card: title and optional subtitle on the left, `right` (the
- * control) on the right. `stack` puts the control under the title instead, for
- * one too wide to sit beside it (chips, a field). `children` render full width
- * below — an inline form a row's button opened. Pressable when `onPress` is
- * given (a row that opens a page).
- */
-export function Row({
-  title,
-  subtitle,
-  right,
-  leading,
-  onPress,
-  testID,
-  titleTestID,
-  subtitleTestID,
-  accessibilityLabel,
-  stack = false,
-  children,
-  titleColor,
-}: {
-  title: React.ReactNode;
-  subtitle?: React.ReactNode;
-  right?: React.ReactNode;
-  leading?: React.ReactNode;
-  onPress?: () => void;
-  testID?: string;
-  titleTestID?: string;
-  subtitleTestID?: string;
-  accessibilityLabel?: string;
-  stack?: boolean;
-  children?: React.ReactNode;
-  titleColor?: string;
-}): React.ReactElement {
-  const colors = useTheme();
-  const body = (
-    <>
-      <View
-        style={{
-          flexDirection: stack ? 'column' : 'row',
-          alignItems: stack ? 'stretch' : 'center',
-          gap: stack ? space.sm : space.md,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}>
-          {leading}
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text
-              testID={titleTestID}
-              style={{
-                fontFamily: fonts.bodyMedium,
-                fontSize: 15,
-                lineHeight: 21,
-                color: titleColor ?? colors.ink,
-              }}
-            >
-              {title}
-            </Text>
-            {subtitle !== undefined && subtitle !== null && subtitle !== '' ? (
-              <Text testID={subtitleTestID} style={{ ...typography.meta, color: colors.ink3 }}>
-                {subtitle}
-              </Text>
-            ) : null}
-          </View>
-        </View>
-        {right !== undefined && right !== null ? (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: space.sm,
-              ...(stack ? {} : { flexShrink: 0, maxWidth: '62%', justifyContent: 'flex-end' }),
-            }}
-          >
-            {right}
-          </View>
-        ) : null}
-      </View>
-      {children}
-    </>
-  );
-  const style = {
-    paddingVertical: space.md,
-    paddingHorizontal: space.md + 2,
-    minHeight: 52,
-    justifyContent: 'center' as const,
-    borderTopWidth: 1,
-    borderColor: colors.lineSoft,
-  };
-  if (onPress) {
-    return (
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
-        onPress={onPress}
-        style={({ pressed }) => ({
-          ...style,
-          backgroundColor: pressed ? colors.bgSoft : colors.paperRaised,
-        })}
-      >
-        {body}
-      </Pressable>
-    );
-  }
-  return (
-    <View testID={testID} style={{ ...style, backgroundColor: colors.paperRaised }}>
-      {body}
-    </View>
-  );
-}
-
 /** The › at the end of a row that opens a page. */
 export function Chevron(): React.ReactElement {
   const colors = useTheme();
@@ -283,37 +172,13 @@ export function Disclosure({
           </>
         }
       />
-      {open ? <View testID={`${testID}-kids`}>{children}</View> : null}
+      {open ? (
+        <View testID={`${testID}-kids`}>
+          <Separator />
+          {separated(children)}
+        </View>
+      ) : null}
     </>
-  );
-}
-
-/** A state in a word: Online, Offline, Waiting for device. */
-export function StateChip({
-  state,
-  children,
-  testID,
-}: {
-  state: 'on' | 'wait' | 'off';
-  children: React.ReactNode;
-  testID?: string;
-}): React.ReactElement {
-  const colors = useTheme();
-  const colour = state === 'on' ? colors.leaf : state === 'wait' ? colors.ink : colors.ink3;
-  return (
-    <View
-      style={{
-        paddingHorizontal: space.sm,
-        paddingVertical: 1,
-        borderRadius: radii.pill,
-        borderWidth: 1,
-        borderColor: state === 'on' ? colors.leaf : colors.divider,
-      }}
-    >
-      <Text testID={testID} style={{ ...typography.meta, color: colour }}>
-        {children}
-      </Text>
-    </View>
   );
 }
 

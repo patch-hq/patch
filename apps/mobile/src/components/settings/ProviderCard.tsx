@@ -14,7 +14,8 @@ import { ActionMenu, moveAccount } from './accountRows';
 import { NoticeRow } from './hostText';
 import type { AddChoice } from './addChoices';
 import type { ProviderEntry, SharedRow } from './providers';
-import { Chips, Muted, Row, SettingsButton } from './ui';
+import { Chips, Muted, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 const STRATEGIES: readonly AccountStrategy[] = [
   'priority',

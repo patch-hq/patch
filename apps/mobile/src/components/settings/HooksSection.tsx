@@ -29,10 +29,10 @@ import {
   Field,
   FieldLabel,
   Muted,
-  Row,
   SettingsButton,
   ToggleRow,
 } from './ui';
+import { Row } from '../ui/Row';
 
 const KINDS: readonly HookKind[] = ['script', 'prompt'];
 

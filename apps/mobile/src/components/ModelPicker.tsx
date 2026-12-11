@@ -23,7 +23,7 @@
 import React from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, ChevronDown } from 'lucide-react-native';
+import { Check, ChevronDown, Cpu } from 'lucide-react-native';
 import { useModelCatalog } from '../lib/models';
 import { compactModelLabel } from '../lib/modelLabel';
 import { recentModelPicks } from '../lib/newChatSetup';
@@ -110,17 +110,22 @@ export function ModelPicker({
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
-          gap: compact ? 2 : space.xs,
+          gap: compact ? 6 : space.xs,
           paddingHorizontal: compact ? space.sm : space.md,
           paddingVertical: space.xs,
           borderRadius: radii.pill,
-          borderWidth: 1,
-          borderColor: highlighted ? colors.leaf : colors.divider,
+          ...(compact
+            ? {}
+            : { borderWidth: 1, borderColor: highlighted ? colors.leaf : colors.divider }),
           backgroundColor: highlighted
             ? colors.leaf
             : pressed
-              ? colors.accentTint
-              : colors.paperRaised,
+              ? compact
+                ? colors.divider
+                : colors.accentTint
+              : compact
+                ? 'transparent'
+                : colors.paperRaised,
           // The full pill is capped so a long model id can't squeeze the
           // screen title it sits beside. The compact pill carries the short
           // name ("Opus 5.5") and never shrinks or truncates it.
@@ -129,6 +134,7 @@ export function ModelPicker({
           opacity: pending ? 0.6 : 1,
         })}
       >
+        {compact ? <Cpu size={20} strokeWidth={1.75} color={colors.ink3} /> : null}
         <Text
           numberOfLines={compact ? undefined : 1}
           style={{
@@ -140,7 +146,9 @@ export function ModelPicker({
         >
           {label}
         </Text>
-        <ChevronDown size={14} color={highlighted ? colors.onAccent : colors.ink3} />
+        {compact ? null : (
+          <ChevronDown size={14} color={highlighted ? colors.onAccent : colors.ink3} />
+        )}
       </Pressable>
 
       {recents ? (

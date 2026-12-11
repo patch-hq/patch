@@ -24,7 +24,9 @@ import { useEffect, useState, type JSX } from 'react';
 import { OpenableLink } from './OpenableLink.js';
 import {
   backendIdForModel,
+  accountRows,
   harnessForModel,
+  limitControls,
   accountServesModel,
   providerLabelForModel,
   errorCopy,
@@ -33,8 +35,6 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { getModelCatalog, loadModels } from '../lib/models.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { limitControls } from '../lib/limitControls.js';
-import { accountRows } from './UsagePopover.js';
 import { LimitMenu } from './LimitMenu.js';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import {
@@ -75,6 +75,7 @@ export function OutOfUsageBanner({
     currentProviderId: model === undefined ? '' : harnessForModel(model),
     rows: accountRows(hosts, shared),
     overageBlocked: false,
+    formatAt: (at) => formatReset(at, now),
   }).provider;
   const wantsCatalogue = outage !== null && providerControl.enabled && chatId !== undefined;
   useEffect(() => {

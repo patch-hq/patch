@@ -17,7 +17,8 @@ import { ClaudeSettingsRow } from './ClaudeSettingsSection';
 import { NoticeRow } from './hostText';
 import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { SettingsPage } from './SettingsPage';
-import { Row, SettingsButton } from './ui';
+import { SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 
 export function ProviderSettingsPage(): React.ReactElement {
   const loaded = useSettingsStore((s) => s.data !== null);

@@ -14,7 +14,8 @@ import { filesRoute, formatSize, terminalRoute } from '../../lib/hostFiles';
 import { useTheme } from '../../lib/theme';
 import { hostName } from './hostText';
 import { sendHostSettings, sendToHost } from './hostSend';
-import { Chevron, Field, Row, SettingsButton, ToggleRow } from './ui';
+import { Row } from '../ui/Row';
+import { Chevron, Field, SettingsButton, ToggleRow } from './ui';
 
 export function HostDetails({ host }: { host: HostPresence }): React.ReactElement | null {
   const report = host.host;

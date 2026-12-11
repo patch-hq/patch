@@ -2,9 +2,8 @@
 // this supplies the store, the request, the toast and the move off the open chat.
 
 import {
-  SNOOZE_UNTIL_COMPLETE,
-  needsGoal,
   runSnooze,
+  snoozeUntilDone as snoozeUntilDoneWith,
   type SnoozeGoalDeps,
   type SnoozeRequest,
 } from '@patch/wire';
@@ -45,14 +44,7 @@ export function snooze(req: SnoozeRequest): void {
 
 /** "Snooze until done" from a menu: at once, or on the sheet's goal step for a chat with nothing to wait on. */
 export function snoozeUntilDone(row: ChatRow): void {
-  if (needsGoal(row)) {
-    useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId, step: 'goal' });
-    return;
-  }
-  snooze({
-    targets: [row],
-    until: SNOOZE_UNTIL_COMPLETE,
-    name: chatName(row),
-    scope: 'chat',
-  });
+  snoozeUntilDoneWith(snoozeDeps(), row, chatName(row), () =>
+    useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId, step: 'goal' }),
+  );
 }

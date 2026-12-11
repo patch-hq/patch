@@ -47,7 +47,7 @@ function setPresence(connection: ConnectionState, daemon: DaemonPresence): void 
   usePresenceStore.setState({ connection, daemon, accountId: null, surfaceId: null });
 }
 
-let submitSpy: ReturnType<typeof vi.spyOn>;
+let submitSpy: ReturnType<typeof captureSends>;
 
 beforeEach(() => {
   seedSettings();
@@ -102,9 +102,9 @@ describe('Composer — two-row layout', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const inputRow = findHost(r.root, byTestId('composer-input-row'));
     const actionsRow = findHost(r.root, byTestId('composer-actions-row'));
-    let box: ReactTestInstance = inputRow.parent!;
-    while (box.props['style']?.paddingTop === undefined) box = box.parent!;
-    const outer = box.props['style'] as Record<string, number>;
+    let root = inputRow.parent!;
+    while (root.props['style']?.['paddingTop'] === undefined) root = root.parent!;
+    const outer = root.props['style'] as Record<string, number>;
     expect(outer['paddingLeft'] ?? outer['paddingHorizontal'] ?? outer['padding']).toBe(10);
     expect(outer['paddingRight'] ?? outer['paddingHorizontal'] ?? outer['padding']).toBe(10);
     expect(outer['paddingTop'] ?? outer['padding']).toBe(8);

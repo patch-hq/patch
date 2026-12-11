@@ -8,13 +8,13 @@ import { compactTime } from './compactTime';
 /** Parses a typed local `YYYY-MM-DD HH:mm`; throws on malformed or past input (no fallback). */
 export function parseCustomSnooze(text: string, now: number = Date.now()): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})$/.exec(text.trim());
-  if (!m) throw new Error('snooze: enter a date and time as YYYY-MM-DD HH:mm');
+  if (!m) throw new Error('enter a date and time as YYYY-MM-DD HH:mm');
   const [y, mo, d, h, mi] = m.slice(1).map(Number) as [number, number, number, number, number];
   const at = new Date(y, mo - 1, d, h, mi, 0, 0);
   if (at.getMonth() !== mo - 1 || at.getDate() !== d || h > 23 || mi > 59) {
-    throw new Error('snooze: that date or time does not exist');
+    throw new Error('that date or time does not exist');
   }
-  if (at.getTime() <= now) throw new Error('snooze: pick a time in the future');
+  if (at.getTime() <= now) throw new Error('pick a time in the future');
   return at.getTime();
 }
 

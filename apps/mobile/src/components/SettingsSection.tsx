@@ -1,5 +1,5 @@
 // One group on a Settings page (design/settings-redesign): a small uppercase
-// label over a rounded, bordered card of rows (settings/ui.tsx `Row`). The
+// label over a rounded, bordered card of rows (ui/Row.tsx). The
 // label is optional — a lone card (Resume automatically…, Last checked) has
 // none. `footer` sits under the card, e.g. the right-aligned Add account. With
 // `onClose` the label is a button that closes a section opened from a collapsed
@@ -7,8 +7,9 @@
 
 import React from 'react';
 import { Pressable, View } from 'react-native';
-import { radii, space, useTheme } from '../lib/theme';
+import { space, useTheme } from '../lib/theme';
 import { GroupLabel } from './settings/ui';
+import { Group } from './ui/Group';
 
 export function SettingsSection({
   title,
@@ -39,19 +40,7 @@ export function SettingsSection({
       ) : title ? (
         <GroupLabel>{title}</GroupLabel>
       ) : null}
-      <View
-        style={{
-          backgroundColor: colors.paperRaised,
-          borderRadius: radii.lg,
-          borderWidth: 1,
-          borderColor: colors.lineSoft,
-          overflow: 'hidden',
-        }}
-      >
-        {/* Every row draws its own top rule; pulling the first one up under the
-            card's border hides it, so rules only ever sit BETWEEN rows. */}
-        <View style={{ marginTop: -1 }}>{children}</View>
-      </View>
+      <Group style={{ borderWidth: 1, borderColor: colors.lineSoft }}>{children}</Group>
       {footer ? <View style={{ marginTop: space.sm }}>{footer}</View> : null}
     </View>
   );

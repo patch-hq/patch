@@ -131,7 +131,6 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
             {...(t.turnEdit?.seq === entry.seq && !entry.queued ? { editAnchor: true } : {})}
             onSwitchTrack={t.handleSwitchTrack}
             tracks={t.trackNav.get(entry.seq)}
-            {...(entry.pageable ? { attemptPageable: true } : {})}
             {...(model.attemptSel.has(entry.seq)
               ? { attemptAt: model.attemptSel.get(entry.seq)! }
               : {})}

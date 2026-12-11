@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { limitOf, noUsageText } from '../lib/accountLimits.js';
 import { connectDoneText, isGuideItemDone } from '../lib/guide.js';
-import type { AccountUsageRow } from '../components/UsagePopover.js';
+import type { AccountUsageRow } from '@patch/wire';
 
 const NOW = Date.parse('2026-11-17T10:00:00Z');
 const RESET = NOW + 3 * 86_400_000;

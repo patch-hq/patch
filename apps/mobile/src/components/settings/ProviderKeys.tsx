@@ -17,7 +17,8 @@ import { SettingsSection } from '../SettingsSection';
 import { OptionPicker } from '../OptionPicker';
 import { NoticeRow } from './hostText';
 import { writeShared } from './sharedWrite';
-import { ButtonRow, ErrorLine, Field, Row, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
+import { ButtonRow, ErrorLine, Field, SettingsButton } from './ui';
 
 /**
  * The account's provider keys (spec/02 § Provider keys) — Gemini, OpenAI
