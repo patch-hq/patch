@@ -7,7 +7,7 @@ import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
 import { splitActionText } from '@patch/wire';
 
-function ActionText({ text }: { text: string }): React.ReactElement {
+export function ActionText({ text }: { text: string }): React.ReactElement {
   const colors = useTheme();
   return (
     <Text style={{ ...typography.body, color: colors.ink }} selectable>

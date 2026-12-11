@@ -8,6 +8,7 @@
 // OfflineBanner/HostOfflineBanner mount, and the composer
 // gate for Manager / a regular chat.
 
+import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
@@ -30,6 +31,7 @@ import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { __lastCopied } from './stubs/expo-clipboard';
 import { toastText } from './helpers/errorTitle';
+import { goalSetFixture } from './testUtils/goalSet';
 
 const apiMocks = vi.hoisted(() => ({
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
@@ -436,13 +438,17 @@ describe('chat-detail — ⋯ menu items that act on the chat itself', () => {
     );
   }
 
-  it('Set goal… opens the status sheet on the goal row', () => {
+  it('Set goal… opens the goal editor', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
-    const r = renderRN(<ChatDetailScreen />);
+    const r = renderRN(
+      <>
+        <ChatDetailScreen />
+        <GoalEditorSheet />
+      </>,
+    );
     pressItem(r, 'Set goal…');
-    expect(findHost(r.root, byTestId('status-sheet'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('goal-bar-text'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('goal-editor-sheet'))).toBeTruthy();
   });
 
   it('Copy chat ID puts the id on the clipboard', async () => {
@@ -906,14 +912,14 @@ describe('chat-detail — kebab menu', () => {
         pinned: false,
         pinnedAt: null,
         lastUpdated: 1,
-        goal: 'Ship the bars',
+        goalSet: goalSetFixture(),
         todos: [{ text: 'Port TaskBar', status: 'in_progress' }],
       },
     ]);
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
     openSheet(r);
-    expect(hasText(findHost(r.root, byTestId('status-goal')), 'Ship the bars')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-goal')), 'Ship it')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('status-tasks')), 'Port TaskBar')).toBe(true);
     expect(findHost(r.root, byTestId('status-archived'))).toBeTruthy();
   });

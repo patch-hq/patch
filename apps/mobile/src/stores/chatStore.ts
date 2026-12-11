@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import type {
   AttachmentRef,
   ChatBranch,
+  GoalSetView,
   ReminderEvery,
   TodoItem,
   StoppedBy,
@@ -36,7 +37,6 @@ import {
   type ChatListRow,
   type ChatRow,
   type DisplayBadge,
-  type GoalPlan,
   type PendingPermission,
   type ProviderContextEntry,
 } from './types';
@@ -196,9 +196,9 @@ interface ChatState {
   setName(chatId: string, name: string | null): void;
   /** Local optimistic update for hide / Show (spec/04 § Hidden). */
   setHidden(chatId: string, hidden: boolean): void;
-  /** Optimistic goal write (goal bar); reverted by the caller on failure. */
-  setGoal(chatId: string, goal: string | null, plan?: GoalPlan): void;
   /** Optimistic reminder write (reminder bar). */
+  /** Show the chat's goals (or none) at once; the caller reverts a refusal. */
+  setGoalSet(chatId: string, goalSet: GoalSetView | null): void;
   setReminder(chatId: string, reminder: string | null, every?: ReminderEvery | null): void;
   /** Optimistic task-list write (task bar) — always the WHOLE list. */
   setTodos(chatId: string, todos: TodoItem[]): void;
@@ -342,10 +342,7 @@ function emptyRow(chatId: string, folder: string): ChatRow {
     statusSummary: null,
     statusKind: null,
     statusDeclared: null,
-    goal: null,
-    goalQueue: [],
-    goalReminderEvery: null,
-    goalCheckInEvery: null,
+    goalSet: null,
     reminder: null,
     reminderEvery: null,
     todos: [],
@@ -379,11 +376,12 @@ export function mergeListRow(prior: ChatRow | undefined, rosterRow: ChatListRow)
     statusSummary: r.statusSummary !== undefined ? r.statusSummary : base.statusSummary,
     statusKind: r.statusKind !== undefined ? r.statusKind : base.statusKind,
     statusDeclared: r.statusDeclared !== undefined ? r.statusDeclared : base.statusDeclared,
-    goal: r.goal !== undefined ? r.goal : base.goal,
-    goalQueue: r.goalQueue !== undefined ? r.goalQueue : base.goalQueue,
-    goalReminderEvery:
-      r.goalReminderEvery !== undefined ? r.goalReminderEvery : base.goalReminderEvery,
-    goalCheckInEvery: r.goalCheckInEvery !== undefined ? r.goalCheckInEvery : base.goalCheckInEvery,
+    ...(r.statusItems !== undefined
+      ? { statusItems: r.statusItems }
+      : base.statusItems
+        ? { statusItems: base.statusItems }
+        : {}),
+    goalSet: r.goalSet !== undefined ? r.goalSet : base.goalSet,
     reminder: r.reminder !== undefined ? r.reminder : base.reminder,
     reminderEvery: r.reminderEvery !== undefined ? r.reminderEvery : base.reminderEvery,
     todos: r.todos !== undefined ? r.todos : base.todos,
@@ -449,10 +447,7 @@ function rowsToRecord(
             statusSummary: prior.statusSummary,
             statusKind: prior.statusKind,
             statusDeclared: prior.statusDeclared,
-            goal: prior.goal,
-            goalQueue: prior.goalQueue,
-            goalReminderEvery: prior.goalReminderEvery,
-            goalCheckInEvery: prior.goalCheckInEvery,
+            goalSet: prior.goalSet,
             reminder: prior.reminder,
             reminderEvery: prior.reminderEvery,
             todos: prior.todos,
@@ -516,10 +511,7 @@ function toListRow(row: ChatRow): ChatListRow {
     statusSummary: row.statusSummary,
     statusKind: row.statusKind,
     statusDeclared: row.statusDeclared,
-    goal: row.goal,
-    goalQueue: row.goalQueue,
-    goalReminderEvery: row.goalReminderEvery,
-    goalCheckInEvery: row.goalCheckInEvery,
+    goalSet: row.goalSet,
     reminder: row.reminder,
     reminderEvery: row.reminderEvery,
     todos: row.todos,
@@ -826,17 +818,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
             statusKind: event.statusKind !== undefined ? event.statusKind : row.statusKind,
             statusDeclared:
               event.statusDeclared !== undefined ? event.statusDeclared : row.statusDeclared,
+            ...(event.statusItems !== undefined
+              ? { statusItems: event.statusItems }
+              : row.statusItems
+                ? { statusItems: row.statusItems }
+                : {}),
             // Goal / reminder / task list / disabled: same "omitted is
             // unchanged" rule — an explicit `null` (or `[]`) clears, an absent
             // field is a `chat.state` about something else. Mirrors web.
-            goal: event.goal !== undefined ? event.goal : row.goal,
-            goalQueue: event.goalQueue !== undefined ? event.goalQueue : row.goalQueue,
-            goalReminderEvery:
-              event.goalReminderEvery !== undefined
-                ? event.goalReminderEvery
-                : row.goalReminderEvery,
-            goalCheckInEvery:
-              event.goalCheckInEvery !== undefined ? event.goalCheckInEvery : row.goalCheckInEvery,
+            goalSet: event.goalSet !== undefined ? event.goalSet : row.goalSet,
             reminder: event.reminder !== undefined ? event.reminder : row.reminder,
             reminderEvery:
               event.reminderEvery !== undefined ? event.reminderEvery : row.reminderEvery,
@@ -1214,19 +1204,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     updateRow(chatId, (row) => ({ ...row, name }));
   },
 
+  setGoalSet(chatId, goalSet) {
+    updateRow(chatId, (row) => ({ ...row, goalSet }));
+  },
+
   setHidden(chatId, hidden) {
     updateRow(chatId, (row) => ({ ...row, hidden, lastUpdated: row.lastUpdated + 1 }));
     saveCachedChatList(Object.values(get().chats).map(toListRow));
-  },
-
-  setGoal(chatId, goal, plan = {}) {
-    updateRow(chatId, (row) => ({
-      ...row,
-      goal,
-      goalQueue: goal === null ? [] : (plan.then ?? []),
-      goalReminderEvery: goal === null ? null : (plan.remindEvery ?? null),
-      goalCheckInEvery: goal === null ? null : (plan.checkInEvery ?? null),
-    }));
   },
 
   setReminder(chatId, reminder, every = null) {

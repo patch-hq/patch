@@ -1,5 +1,5 @@
-// Settings → Goals (spec/14 § `/settings` details — Goals): the judge model, how
-// many refusals in a row end a goal's pushing, and the judge prompt, edited in the
+// Settings → Goals (spec/14 § `/settings` details — Goals): the judge model, the
+// default judge for new goals, and the judge prompt, edited in the
 // same full-screen editor as the other prompts. Account-wide shared settings.
 
 import React from 'react';
@@ -85,29 +85,9 @@ describe('Settings → Goals', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ goalModel: 'claude-opus-5' });
   });
 
-  it('writes the refusal limit on blur, and puts back a value that is not a positive whole number', async () => {
+  it('shows the default judge and writes the level tapped', async () => {
     const r = mount(<GoalsPage />);
-    expect(get(r, 'goal-refusal-limit').props.value).toBe('3');
-    await actAsync(() => get(r, 'goal-refusal-limit').props.onChangeText('0'));
-    await actAsync(() => get(r, 'goal-refusal-limit').props.onBlur());
-    expect(api.setPreferences).not.toHaveBeenCalled();
-    expect(get(r, 'goal-refusal-limit').props.value).toBe('3');
-
-    await actAsync(() => get(r, 'goal-refusal-limit').props.onChangeText('2.5'));
-    await actAsync(() => get(r, 'goal-refusal-limit').props.onBlur());
-    expect(api.setPreferences).not.toHaveBeenCalled();
-
-    await actAsync(() => get(r, 'goal-refusal-limit').props.onChangeText('5'));
-    await actAsync(async () => {
-      get(r, 'goal-refusal-limit').props.onBlur();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ goalRefusalLimit: 5 });
-  });
-
-  it('shows the stringency and writes the level tapped', async () => {
-    const r = mount(<GoalsPage />);
-    expect(get(r, 'goal-stringency-summary').props.children).toBe('Reads the recent chat');
+    expect(get(r, 'goal-stringency-summary').props.children).toBe('Review');
     await actAsync(async () => {
       get(r, 'goal-stringency-3').props.onPress();
       await flush();

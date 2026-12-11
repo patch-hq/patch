@@ -22,6 +22,9 @@ import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
 import { toastText } from './helpers/errorTitle';
+import { goalSetFixture, goalView } from './testUtils/goalSet';
+import { seedSettings } from './testUtils/settingsFixtures';
+import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 
 const wsSend = vi.hoisted(() => vi.fn());
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend, safeSend: vi.fn() }) }));
@@ -97,7 +100,7 @@ describe('ChatStatus — an ordinary chat', () => {
 
 describe('ChatStatus — tiers', () => {
   it('compresses about-items into one icon line, in a fixed order, and lists them in the sheet', () => {
-    seed({ goal: 'Ship it', todos: TODOS, reminder: 'Careful', status: 'archived' });
+    seed({ goalSet: goalSetFixture(), todos: TODOS, reminder: 'Careful', status: 'archived' });
     const r = renderRN(<Harness />);
     const ids = findAllHost(r.root, (i) =>
       String(i.props.testID ?? '').startsWith('status-icon-'),
@@ -129,7 +132,7 @@ describe('ChatStatus — tiers', () => {
   it('aware lines sit above the icon line, most urgent first', () => {
     seed({
       chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
-      goal: 'g',
+      goalSet: goalSetFixture(),
     });
     usePresenceStore.getState().setConnection('offline');
     const r = renderRN(<Harness />);
@@ -142,48 +145,75 @@ describe('ChatStatus — tiers', () => {
 });
 
 describe('Goal', () => {
-  it('reads the goal on one line, and opens to the full editable text', () => {
-    seed({ goal: 'Get the bus tracker working' });
+  it('reads the goal on one line, and opens to its checklist and Edit goal', () => {
+    seed({
+      goalSet: goalSetFixture({
+        goals: [
+          goalView({
+            title: 'Get the bus tracker working',
+            items: [
+              { id: 'i1', text: 'Map renders', source: 'judge', mark: 'done', note: '' },
+              { id: 'i2', text: 'Tests pass', source: 'judge', mark: 'open', note: '' },
+            ],
+          }),
+        ],
+        checks: 2,
+      }),
+    });
     const r = renderRN(<Harness />);
     openSheet(r);
     const row = findHost(r.root, byTestId('status-goal-open'));
     expect(hasText(row, 'Get the bus tracker working')).toBe(true);
-    expect(queryHost(r.root, byTestId('goal-bar-text'))).toBeNull();
+    expect(hasText(row, 'Working')).toBe(true);
+    expect(queryHost(r.root, byTestId('goal-detail'))).toBeNull();
     actSync(() => row.props.onPress());
-    expect(queryHost(r.root, byTestId('goal-bar-text'))).not.toBeNull();
+    expect(hasText(findHost(r.root, byTestId('goal-item-done')), '✓ Map renders')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('goal-item-open')), '○ Tests pass')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('goal-detail')), '2 checks · Review')).toBe(true);
   });
 
-  it('editing commits through the same route as web and lands on the row', async () => {
-    seed({ goal: 'old goal' });
+  it('a set of several goals says which one it is on, and a needs-you item is flagged', () => {
+    seed({
+      goalSet: goalSetFixture({
+        goals: [goalView({ id: 'a', text: 'First' }), goalView({ id: 'b', text: 'Second' })],
+        current: 1,
+        phase: 'needs_you',
+      }),
+    });
     const r = renderRN(<Harness />);
-    openRow(r, 'status-goal');
-    actSync(() => findHost(r.root, byTestId('goal-bar-text')).props.onPress());
-    actSync(() => findHost(r.root, byTestId('goal-bar-text-input')).props.onChangeText('new goal'));
-    actSync(() => findHost(r.root, byTestId('goal-bar-text-input')).props.onSubmitEditing());
-    await flush();
-    expect(apiMocks.setGoal).toHaveBeenCalledWith('c1', 'new goal');
-    expect(useChatStore.getState().chats['c1']!.goal).toBe('new goal');
+    openSheet(r);
+    const row = findHost(r.root, byTestId('status-goal-open'));
+    expect(hasText(row, 'Second')).toBe(true);
+    expect(hasText(row, 'Needs you · 2 of 2')).toBe(true);
   });
 
-  it('an unchanged edit writes nothing', async () => {
-    seed({ goal: 'same' });
-    const r = renderRN(<Harness />);
+  it('Edit goal opens the editor on the chat’s goals', () => {
+    seed({ goalSet: goalSetFixture() });
+    seedSettings();
+    const r = renderRN(
+      <>
+        <Harness />
+        <GoalEditorSheet />
+      </>,
+    );
     openRow(r, 'status-goal');
-    actSync(() => findHost(r.root, byTestId('goal-bar-text')).props.onPress());
-    actSync(() => findHost(r.root, byTestId('goal-bar-text-input')).props.onBlur());
-    await flush();
-    expect(apiMocks.setGoal).not.toHaveBeenCalled();
+    actSync(() => findHost(r.root, byTestId('goal-edit-link')).props.onPress());
+    expect(findHost(r.root, byTestId('goal-text')).props.value).toBe('Ship it');
+    expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Save');
+    useSettingsStore.getState()._reset();
   });
 
   it('Clear goal clears it; a refused clear puts it back and says so', async () => {
-    seed({ goal: 'keep me' });
+    const set = goalSetFixture();
+    seed({ goalSet: set });
     apiMocks.setGoal.mockRejectedValueOnce(new Error('host offline'));
     const r = renderRN(<Harness />);
     openRow(r, 'status-goal');
     actSync(() => findHost(r.root, byTestId('status-goal-clear')).props.onPress());
+    expect(useChatStore.getState().chats['c1']!.goalSet).toBeNull();
     await flush();
     expect(apiMocks.setGoal).toHaveBeenCalledWith('c1', null);
-    expect(useChatStore.getState().chats['c1']!.goal).toBe('keep me');
+    expect(useChatStore.getState().chats['c1']!.goalSet).toEqual(set);
     expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Clear goal failed: host offline');
   });
 });

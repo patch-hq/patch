@@ -15,3 +15,5 @@ export function getRandomValues<T extends ArrayBufferView>(typedArray: T): T {
   new Uint8Array(typedArray.buffer, typedArray.byteOffset, typedArray.byteLength).set(bytes);
   return typedArray;
 }
+
+export { randomUUID } from 'node:crypto';

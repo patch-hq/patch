@@ -20,15 +20,7 @@ export function snoozeDeps(): SnoozeGoalDeps {
     toast: (title, undo) => useUiStore.getState().pushSnoozeToast(title, undo),
     error: (title, detail) => useUiStore.getState().pushError(title, { detail }),
     leave: (chatIds) => navigateAfterSnooze(chatIds),
-    setGoal: async (chatId, goal) => {
-      useChatStore.getState().setGoal(chatId, goal);
-      try {
-        await api.setGoal(chatId, goal);
-      } catch (e) {
-        useChatStore.getState().setGoal(chatId, null);
-        throw e;
-      }
-    },
+    setGoal: (chatId, goals) => api.setGoal(chatId, goals),
   };
 }
 

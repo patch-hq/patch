@@ -19,7 +19,10 @@ import {
   creditPauseText,
   describeReminderEvery,
   formatWakeAt,
-  goalPausedByStop,
+  GOAL_PHASE_LABEL,
+  goalPosition,
+  goalTitle,
+  shortSpan,
 } from '@patch/wire';
 import {
   isHidden,
@@ -28,12 +31,12 @@ import {
   type ProviderContextEntry,
 } from '../../../stores/types';
 import type { ArtifactRow } from '../../../lib/artifacts';
-import { cancelWake, planOf, todoSummary, writeGoal, writeReminder } from '../../../lib/chatMeta';
+import { cancelWake, todoSummary, writeGoal, writeReminder } from '../../../lib/chatMeta';
 import { formatWakeCountdown } from '../../../lib/snooze';
 import { showHiddenChat, toggleArchive, unsnoozeChat } from '../../ChatLongPressSheet';
 import { ContextDisclosure } from '../../ContextDisclosure';
+import { GoalRow } from '../../goal/GoalRow';
 import { ArtifactsDetail } from './details/ArtifactsDetail';
-import { GoalDetail } from './details/GoalDetail';
 import { TasksDetail } from './details/TasksDetail';
 import { TextDetail } from './details/TextDetail';
 import { WakeDetail } from './details/WakeDetail';
@@ -46,8 +49,6 @@ export interface AboutContext {
   queuedTasks: number;
   hasTaskDraft: boolean;
   tasksSummoned: boolean;
-  /** "Set goal…" has summoned the goal row, shown empty when there is no goal. */
-  goalSummoned: boolean;
   artifacts: ArtifactRow[];
   openArtifact: (a: ArtifactRow) => void;
   parentName: string | null;
@@ -59,28 +60,27 @@ export interface AboutContext {
 
 type Builder = (ctx: AboutContext) => StatusItem | null;
 
-const goal: Builder = ({ row, goalSummoned }) => {
-  const text = row.goal?.trim() ?? '';
-  if (text === '' && !goalSummoned) return null;
-  const follow = planOf(row).then.length;
+const goal: Builder = ({ row }) => {
+  const set = row.goalSet;
+  if (!set) return null;
+  const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
   return {
     id: 'goal',
     tier: 'about',
     icon: Target,
-    summary: text === '' ? 'Set goal…' : follow > 0 ? `${text} · ${follow} to follow` : text,
-    ...(goalPausedByStop(row.chatStatus) ? { warn: true } : {}),
-    detail: React.createElement(GoalDetail, { row, goal: text }),
-    actions:
-      text === ''
-        ? []
-        : [
-            {
-              id: 'clear',
-              label: 'Clear goal',
-              danger: true,
-              onPress: () => void writeGoal(row.chatId, null),
-            },
-          ],
+    summary: goalTitle(shown),
+    kind: [GOAL_PHASE_LABEL[set.phase], goalPosition(set)].filter((x) => x !== null).join(' · '),
+    clock: (now) => shortSpan((set.endedAt ?? now) - set.startedAt),
+    ...(set.phase === 'needs_you' || set.phase === 'paused' ? { warn: true } : {}),
+    detail: React.createElement(GoalRow, { chatId: row.chatId, set }),
+    actions: [
+      {
+        id: 'clear',
+        label: 'Clear goal',
+        danger: true,
+        onPress: () => void writeGoal(row.chatId, null),
+      },
+    ],
     testID: 'status-goal',
   };
 };

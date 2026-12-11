@@ -10,6 +10,7 @@ import { useChatStore } from '../src/stores/chatStore';
 import { toChatListRow } from '../src/lib/chatListRow';
 import type { ChatListEntry } from '../src/api/rest';
 
+import { goalSetFixture } from './testUtils/goalSet';
 const ENTRY: ChatListEntry = {
   chatId: 'c1',
   name: 'Chat',
@@ -38,6 +39,8 @@ function state(extra: Record<string, unknown>): WireEvent {
 
 const chat = () => useChatStore.getState().chats['c1']!;
 
+const GOALS = goalSetFixture();
+
 beforeEach(() => {
   useChatStore.getState()._reset();
 });
@@ -45,7 +48,7 @@ beforeEach(() => {
 describe('chatStore — goal / reminder / todos / disabled', () => {
   it('a row with none of them known starts empty, not undefined', () => {
     useChatStore.getState().hydrate([toChatListRow(ENTRY)]);
-    expect(chat().goal).toBeNull();
+    expect(chat().goalSet).toBeNull();
     expect(chat().reminder).toBeNull();
     expect(chat().todos).toEqual([]);
     expect(chat().disabled).toBe(false);
@@ -55,22 +58,22 @@ describe('chatStore — goal / reminder / todos / disabled', () => {
     useChatStore.getState().hydrate([
       toChatListRow({
         ...ENTRY,
-        goal: 'g',
+        goalSet: GOALS,
         reminder: 'r',
         todos: [{ text: 't', status: 'pending' }],
         disabled: true,
       }),
     ]);
-    expect(chat().goal).toBe('g');
+    expect(chat().goalSet).toEqual(GOALS);
     expect(chat().reminder).toBe('r');
     expect(chat().todos).toEqual([{ text: 't', status: 'pending' }]);
     expect(chat().disabled).toBe(true);
   });
 
   it('a roster row that omits them keeps what the store already knew', () => {
-    useChatStore.getState().hydrate([toChatListRow({ ...ENTRY, goal: 'g', disabled: true })]);
+    useChatStore.getState().hydrate([toChatListRow({ ...ENTRY, goalSet: GOALS, disabled: true })]);
     useChatStore.getState().hydrate([toChatListRow(ENTRY)]);
-    expect(chat().goal).toBe('g');
+    expect(chat().goalSet).toEqual(GOALS);
     expect(chat().disabled).toBe(true);
   });
 
@@ -78,15 +81,17 @@ describe('chatStore — goal / reminder / todos / disabled', () => {
     useChatStore.getState().hydrate([toChatListRow(ENTRY)]);
     useChatStore
       .getState()
-      .applyEvent(state({ goal: 'g', reminder: 'r', todos: [{ text: 't', status: 'pending' }] }));
-    expect(chat().goal).toBe('g');
+      .applyEvent(
+        state({ goalSet: GOALS, reminder: 'r', todos: [{ text: 't', status: 'pending' }] }),
+      );
+    expect(chat().goalSet).toEqual(GOALS);
     useChatStore.getState().applyEvent(state({}));
-    expect(chat().goal).toBe('g');
+    expect(chat().goalSet).toEqual(GOALS);
     expect(chat().todos).toHaveLength(1);
     useChatStore
       .getState()
-      .applyEvent(state({ goal: null, reminder: null, todos: [], disabled: true }));
-    expect(chat().goal).toBeNull();
+      .applyEvent(state({ goalSet: null, reminder: null, todos: [], disabled: true }));
+    expect(chat().goalSet).toBeNull();
     expect(chat().reminder).toBeNull();
     expect(chat().todos).toEqual([]);
     expect(chat().disabled).toBe(true);
@@ -95,12 +100,12 @@ describe('chatStore — goal / reminder / todos / disabled', () => {
   it('the optimistic setters write the row', () => {
     useChatStore.getState().hydrate([toChatListRow(ENTRY)]);
     const s = useChatStore.getState();
-    s.setGoal('c1', 'x');
+    s.setGoalSet('c1', GOALS);
     s.setReminder('c1', 'y');
     s.setTodos('c1', [{ text: 'z', status: 'completed' }]);
     s.setDisabled('c1', true);
     expect(chat()).toMatchObject({
-      goal: 'x',
+      goalSet: GOALS,
       reminder: 'y',
       todos: [{ text: 'z', status: 'completed' }],
       disabled: true,

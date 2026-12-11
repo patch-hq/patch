@@ -5,6 +5,7 @@ vi.mock('../src/api/rest', () => ({ api: {} }));
 const { buildAboutItems, ABOUT_BUILDERS } =
   await import('../src/components/chat/status/aboutBuilders');
 import type { AboutContext } from '../src/components/chat/status/aboutBuilders';
+import { goalSetFixture } from './testUtils/goalSet';
 import type { ChatRow } from '../src/stores/types';
 
 function ctx(row: Partial<ChatRow>, over: Partial<AboutContext> = {}): AboutContext {
@@ -38,10 +39,13 @@ describe('about builders', () => {
     expect(buildAboutItems(ctx({}))).toHaveLength(ABOUT_BUILDERS.length);
   });
 
-  it('shows the goal with how many follow it', () => {
-    const [goal] = buildAboutItems(ctx({ goal: 'Ship it' }));
+  it('shows the goal, its phase and position', () => {
+    const [goal] = buildAboutItems(ctx({ goalSet: goalSetFixture() }));
     expect(goal?.id).toBe('goal');
     expect(goal?.summary).toBe('Ship it');
+    expect(goal?.warn).toBeUndefined();
+    const [stuck] = buildAboutItems(ctx({ goalSet: goalSetFixture({ phase: 'needs_you' }) }));
+    expect(stuck?.warn).toBe(true);
   });
 
   it('ignores a blank reminder', () => {

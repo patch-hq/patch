@@ -7,6 +7,7 @@
 // that auto-sends as a new turn. Send and mic are daemon-dependent: when the
 // link is down they render disabled with a reason that names the cause.
 
+import { isAskOutstanding } from '../lib/askDone';
 import React from 'react';
 import { View, type TextInputInstance } from 'react-native';
 import { HookBlockSheet } from './HookBlockSheet';
@@ -211,7 +212,13 @@ export function Composer({
         editing={editing}
         autoFocus={autoFocus ?? isNewChatDraft}
         resolving={send.resolving}
-        placeholder={link.linkDown ? (link.linkReason ?? 'Disconnected…') : 'Message'}
+        placeholder={
+          link.linkDown
+            ? (link.linkReason ?? 'Disconnected…')
+            : isAskOutstanding(row)
+              ? 'Answer, or say what to change'
+              : 'Message'
+        }
         hostDisabled={link.hostDisabled}
         hostDisabledReason={link.hostReason}
         dictationOn={dictationOn}

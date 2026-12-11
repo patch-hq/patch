@@ -27,10 +27,8 @@ export function ChatStatus({
   const { aware, running, about } = useChatStatus(chatId, row, onReviewPending);
   const [open, setOpen] = React.useState(false);
   const browserOpen = useBrowserHandoffStore((s) => s.views[chatId] === 'open');
-  // "Add tasks" and "Set goal…" in the ⋯ menu open the sheet on that row.
-  const summoned = useUiStore((s) =>
-    s.taskAddChatId === chatId ? 'tasks' : s.goalEditChatId === chatId ? 'goal' : null,
-  );
+  // "Add tasks" in the ⋯ menu opens the sheet on that row.
+  const summoned = useUiStore((s) => (s.taskAddChatId === chatId ? 'tasks' : null));
   React.useEffect(() => {
     if (summoned !== null) setOpen(true);
   }, [summoned]);
@@ -43,7 +41,6 @@ export function ChatStatus({
   const close = (): void => {
     setOpen(false);
     useUiStore.getState().setTaskAddChatId(null);
-    useUiStore.getState().setGoalEditChatId(null);
   };
 
   return (
