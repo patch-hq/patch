@@ -5,7 +5,6 @@ import { api } from '../../../api/rest.js';
 import { JobFacts } from './JobFacts.js';
 import { RunsCard } from './RunsCard.js';
 import { RunsHeader } from './RunsHeader.js';
-import './runs.css';
 
 export function RunsTab({ jobId, run }: { jobId: string; run?: string | undefined }): JSX.Element {
   const { data, error } = useQuery({

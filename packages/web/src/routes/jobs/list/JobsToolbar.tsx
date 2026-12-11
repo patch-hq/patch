@@ -27,7 +27,7 @@ export function JobsToolbar({
       <FilterMenu {...filter} />
       <OpenableLink
         opens={{ kind: 'job', jobId: 'new' }}
-        className="primary-btn jl-new"
+        className="btn btn-primary btn-lg jl-new"
         data-testid="jobs-new"
       >
         <Plus size={16} aria-hidden />

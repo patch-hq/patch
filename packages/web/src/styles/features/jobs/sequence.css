@@ -8,7 +8,7 @@
 }
 .seq-title {
   margin: 0 0 18px;
-  font-family: 'Fraunces Variable', Georgia, serif;
+  font-family: var(--font-display);
   font-size: 24px;
   font-weight: 500;
 }
@@ -24,7 +24,7 @@
   margin: 6px 0 6px 46px;
   padding: 6px 10px;
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
@@ -45,7 +45,7 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  font-size: 15px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
   background: var(--bg-soft);
   border-radius: 50%;
@@ -81,16 +81,6 @@
 .seq-btn:disabled {
   opacity: 0.3;
   cursor: default;
-}
-.seq-add {
-  padding: 8px 14px;
-  font: inherit;
-  font-size: 15px;
-  color: var(--ink);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
 }
 .seq-bar {
   margin-top: 20px;

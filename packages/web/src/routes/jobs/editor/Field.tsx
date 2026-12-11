@@ -86,6 +86,7 @@ export function Segmented<T extends string>({
         <button
           key={id}
           type="button"
+          className={value === id ? 'chip selected' : 'chip'}
           aria-pressed={value === id}
           data-testid={`${testid}-${id}`}
           onClick={() => onChange(id)}

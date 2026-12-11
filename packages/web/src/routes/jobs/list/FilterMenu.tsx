@@ -98,7 +98,7 @@ export function FilterMenu({
       <button
         ref={button}
         type="button"
-        className="jl-btn"
+        className="btn btn-lg"
         aria-haspopup="dialog"
         aria-expanded={at !== null}
         data-testid="jobs-filter"
@@ -112,7 +112,7 @@ export function FilterMenu({
         ? createPortal(
             <div
               ref={menu}
-              className="jf-menu"
+              className="menu jf-menu"
               role="dialog"
               aria-label="Filter jobs"
               data-testid="jobs-filter-menu"

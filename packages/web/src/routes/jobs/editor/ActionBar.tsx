@@ -19,7 +19,7 @@ export function ActionBar({ isNew, saving, testing, onTest, onDelete }: Props): 
           second press before the POST returns would create the job twice. */}
       <button
         type="submit"
-        className="primary-btn"
+        className="btn btn-primary btn-lg"
         data-testid="job-save"
         disabled={saving}
         title={shortcutLabel('⌘↵')}
@@ -29,7 +29,7 @@ export function ActionBar({ isNew, saving, testing, onTest, onDelete }: Props): 
       {!isNew ? (
         <button
           type="button"
-          className="secondary-btn"
+          className="btn btn-lg"
           data-testid="job-run-now"
           disabled={testing}
           onClick={onTest}
@@ -41,7 +41,7 @@ export function ActionBar({ isNew, saving, testing, onTest, onDelete }: Props): 
       {!isNew ? (
         <button
           type="button"
-          className="danger-btn"
+          className="btn btn-danger btn-lg"
           data-testid="job-delete"
           onClick={() => {
             void confirm({

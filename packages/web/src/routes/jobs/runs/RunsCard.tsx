@@ -48,7 +48,7 @@ export function RunsCard({
         {view && view.heldCount > 0 ? (
           <button
             type="button"
-            className="runs-held"
+            className={showHeld ? 'chip selected runs-held' : 'chip runs-held'}
             data-testid="runs-held-toggle"
             aria-pressed={showHeld}
             onClick={() => setShowHeld(!showHeld)}
@@ -81,7 +81,12 @@ export function RunsCard({
         </ul>
       )}
       {view?.hasMore ? (
-        <button type="button" className="runs-more" data-testid="runs-more" onClick={showMore}>
+        <button
+          type="button"
+          className="btn btn-ghost runs-more"
+          data-testid="runs-more"
+          onClick={showMore}
+        >
           Show more
         </button>
       ) : null}

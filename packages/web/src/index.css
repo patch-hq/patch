@@ -79,6 +79,7 @@
 @import './styles/features/jobs/list.css';
 @import './styles/features/jobs/editor.css';
 @import './styles/features/jobs/runs.css';
+@import './styles/features/jobs/sequence.css';
 
 @import './styles/features/settings/settings.css';
 @import './styles/features/settings/providers.css';

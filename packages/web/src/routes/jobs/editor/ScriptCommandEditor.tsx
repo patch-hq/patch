@@ -56,7 +56,7 @@ export function ScriptCommandEditor({
         <span title={title}>{heading}</span>
         <button
           type="button"
-          className="job-script-expand"
+          className="btn"
           data-testid={`job-${name}-expand`}
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}

@@ -14,7 +14,6 @@ import { buildView, sequencesOf } from './jobsView.js';
 import { SequencesSection } from './SequencesSection.js';
 import { useJobsQuery } from './useJobsQuery.js';
 import { useRowActions } from './useRowActions.js';
-import './jobs-list.css';
 
 export function JobsList(): JSX.Element {
   const sort = useUiStore((s) => s.jobsSort);
@@ -51,7 +50,7 @@ export function JobsList(): JSX.Element {
     return (
       <div className="route-error" data-testid="jobs-error">
         Failed to load jobs: {(error as Error).message}
-        <button type="button" className="secondary-btn" onClick={() => refetch()}>
+        <button type="button" className="btn btn-lg" onClick={() => refetch()}>
           Retry
         </button>
       </div>

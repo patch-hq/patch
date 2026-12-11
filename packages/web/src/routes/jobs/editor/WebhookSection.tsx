@@ -123,7 +123,7 @@ export function WebhookSection({
             <input readOnly value={url} data-testid="job-webhook-url" />
             <button
               type="button"
-              className="secondary-btn"
+              className="btn"
               onClick={() => {
                 void navigator.clipboard.writeText(url).then(() => {
                   setCopied(true);

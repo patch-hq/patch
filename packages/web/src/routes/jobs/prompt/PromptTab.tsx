@@ -8,7 +8,6 @@ import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { withAction } from '../editor/actionEdit.js';
 import { PromptToolbar } from '../editor/PromptToolbar.js';
 import { useJobDraft } from '../editor/useJobDraft.js';
-import '../editor/editor.css';
 
 export function PromptTab({ jobId }: { jobId: string }): JSX.Element {
   return (
@@ -33,7 +32,12 @@ function Prompt({ jobId }: { jobId: string }): JSX.Element {
     <>
       <header className="je-prompt-head">
         <h1>{draft.name || 'New job'} prompt</h1>
-        <button type="button" className="primary-btn" data-testid="job-prompt-done" onClick={done}>
+        <button
+          type="button"
+          className="btn btn-primary btn-lg"
+          data-testid="job-prompt-done"
+          onClick={done}
+        >
           Done
         </button>
       </header>

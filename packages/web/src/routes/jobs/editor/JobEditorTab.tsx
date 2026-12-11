@@ -16,7 +16,6 @@ import { WhatSection } from './WhatSection.js';
 import { WhenSection } from './WhenSection.js';
 import { useJobDraft } from './useJobDraft.js';
 import { useSaveJob } from './useSaveJob.js';
-import './editor.css';
 
 export function JobEditorTab({ jobId, tabId }: { jobId: string; tabId: string }): JSX.Element {
   const state = useJobDraft(jobId);
@@ -32,7 +31,7 @@ function Missing({ jobId, onDiscard }: { jobId: string; onDiscard(): void }): JS
     <div className="je-note" data-testid="job-missing">
       <p>This job no longer exists.</p>
       {hasDraft ? (
-        <button type="button" className="secondary-btn" onClick={onDiscard}>
+        <button type="button" className="btn btn-lg" onClick={onDiscard}>
           Discard unsaved changes
         </button>
       ) : null}

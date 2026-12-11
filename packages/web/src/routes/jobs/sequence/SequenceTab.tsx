@@ -21,7 +21,6 @@ import {
 import { useTabDirty } from '../useTabDirty.js';
 import { StepRow } from './StepRow.js';
 import { useSequenceSave } from './useSequenceSave.js';
-import './sequence.css';
 
 export function SequenceTab({ head, tabId }: { head: string; tabId: string }): JSX.Element {
   const { data, isLoading } = useJobsQuery();
@@ -71,7 +70,7 @@ export function SequenceTab({ head, tabId }: { head: string; tabId: string }): J
       </ol>
       <button
         type="button"
-        className="seq-add"
+        className="btn btn-lg"
         data-testid="sequence-add-step"
         onClick={() => openNewJob(followsDraft(last?.job ?? headJob))}
       >
@@ -80,7 +79,7 @@ export function SequenceTab({ head, tabId }: { head: string; tabId: string }): J
       <footer className="seq-bar">
         <button
           type="button"
-          className="primary-btn"
+          className="btn btn-primary btn-lg"
           data-testid="sequence-save"
           disabled={!dirty || saving}
           onClick={() => void save(plan)}

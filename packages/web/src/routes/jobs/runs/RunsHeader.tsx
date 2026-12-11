@@ -36,7 +36,7 @@ export function RunsHeader({ job }: { job: JobListEntry }): JSX.Element {
       />
       <button
         type="button"
-        className="runs-btn"
+        className="btn btn-lg"
         data-testid="runs-run-now"
         disabled={run.isPending}
         onClick={() => run.mutate()}
@@ -45,7 +45,7 @@ export function RunsHeader({ job }: { job: JobListEntry }): JSX.Element {
       </button>
       <OpenableButton
         opens={{ kind: 'job', jobId: job.id }}
-        className="runs-btn"
+        className="btn btn-lg"
         data-testid="runs-edit"
       >
         Edit

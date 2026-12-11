@@ -52,6 +52,7 @@ function ActiveHours({ draft, update, problems }: SectionProps): JSX.Element {
                   <button
                     key={day}
                     type="button"
+                    className={on ? 'chip selected' : 'chip'}
                     aria-pressed={on}
                     data-testid={`job-window-day-${day}`}
                     onClick={() => {
