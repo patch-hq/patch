@@ -52,4 +52,4 @@ export {
   type LineTone,
   type LineView,
 } from './describeLine.js';
-export { lineOf, jobSpawnLine } from './lineOf.js';
+export { lineOf, jobSpawnLine, isQuietLine } from './lineOf.js';

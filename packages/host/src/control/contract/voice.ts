@@ -23,6 +23,7 @@ const AskHumanBody = z
     task: z.string().min(1),
     why: z.string().min(1).optional(),
     resumeAt: z.number().int().positive().optional(),
+    items: z.array(z.string().min(1)).max(20).optional(),
     ...caller,
   })
   .strict();

@@ -224,10 +224,15 @@ export class ChatLifecycle {
    * `report` when it wants to be seen. It records the status, brings the chat out of Archived, and
    * shows it through Hidden or Snoozed while it stands. It sends no notification.
    */
-  async declareStatus(chatId: string, kind: 'question' | 'report', text: string): Promise<void> {
+  async declareStatus(
+    chatId: string,
+    kind: 'question' | 'report',
+    text: string,
+    items: string[] = [],
+  ): Promise<void> {
     const state = this.host.chatState.require(chatId);
     const at = this.host.now();
-    const declared = { kind, text, at };
+    const declared = { kind, text, at, ...(items.length > 0 ? { items } : {}) };
     state.declaredStatus = declared;
     state.statusKind = kind;
     state.statusSummary = text;
@@ -241,7 +246,7 @@ export class ChatLifecycle {
   }
 
   /**
-   * The action a `patch_ask_human` asked for has happened. The ask and the goal hold clear.
+   * The action a `patch_ask_human` asked for has happened. The ask clears.
    * `user` sends the agent a short turn;
    * `agent` saw it itself and is already running. Throws when nothing is outstanding.
    */
@@ -251,7 +256,6 @@ export class ChatLifecycle {
       throw new Error(`resolveAsk: ${chatId} is not waiting on an action`);
     }
     const task = state.declaredStatus.text;
-    this.host.goals.releaseUserHold(chatId);
     this.clearDeclared(chatId, state, true);
     this.host.emitState(chatId);
     if (by === 'user') {

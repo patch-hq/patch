@@ -1,0 +1,108 @@
+// AI goal evaluator (spec/04 § Goals).
+//
+// When a chat with an open goal has stopped, a one-shot query rules on the goal's checklist and
+// ANSWERS BY CALLING A TOOL, `give_verdict` (goalVerdictTool.ts). How much it may investigate
+// follows the goal set's strictness: "trust" gives it no tools and no questions, "review" and "full"
+// let it read the chat's history file and folder and put a question to the agent.
+//
+// One model judges every chat, whichever provider the chat itself runs on: the judge reads a
+// record, so it has nothing to do with the chat's model, and it is chosen in Settings → Goals.
+//
+// NO FALLBACK: any failure — no credential, SDK error, timeout, no verdict given — resolves to
+// null and the host reports it; the next stop tries again.
+
+import { DEFAULT_GOAL_MODEL, isEndpointModel } from '@patch/wire';
+import type { Logger } from 'pino';
+import type { OAuthCheckResult } from './hostOptions.js';
+import type { GoalEvalInput, GoalEvalResult } from './goalEvalTypes.js';
+import { buildPrompt } from './goalPrompt.js';
+import { parseRuling, verdictTool } from './goalVerdictTool.js';
+import { sdkCredential, type SdkBackend } from './sdkBackend.js';
+
+/** Abort a hung evaluator call so it never leaks a warm SDK query. The judge reads files over several steps, so it gets minutes. */
+const GOAL_EVAL_TIMEOUT_MS = 180_000;
+
+export interface GoalJudgeSettings {
+  /** Optional extra guidance (Settings → Goals), added on top of the fixed instructions. Empty adds nothing. */
+  guidance: string;
+  /** The model that judges every chat, whichever provider the chat runs on. */
+  model: string;
+}
+
+export interface MakeGoalEvaluatorOptions {
+  /** Read per evaluation, so an edit in Settings applies to the next one. Absent means the defaults. */
+  settings?: () => GoalJudgeSettings;
+  sdkBackend: SdkBackend;
+  /** The host's own model-aware OAuth gate (mirrors chatRunner's `resolveOAuth`). */
+  resolveOAuth: (model?: string) => OAuthCheckResult | Promise<OAuthCheckResult>;
+  logger?: Logger;
+}
+
+/**
+ * Build the host's `evaluateGoal` dependency from the SDK backend + OAuth gate. The returned function
+ * wraps the whole one-shot in try/catch, aborts after `GOAL_EVAL_TIMEOUT_MS`, and always resolves to a
+ * parsed ruling or null (never throws, never hangs).
+ */
+export function makeGoalEvaluator(
+  opts: MakeGoalEvaluatorOptions,
+): (input: GoalEvalInput) => Promise<GoalEvalResult | null> {
+  return async function evaluateGoal(input: GoalEvalInput): Promise<GoalEvalResult | null> {
+    const judge = opts.settings?.() ?? { guidance: '', model: DEFAULT_GOAL_MODEL };
+    const model = isEndpointModel(input.chatModel) ? input.chatModel! : judge.model;
+    const auth = await opts.resolveOAuth(model);
+    if (!auth.ok) {
+      opts.logger?.warn(
+        { chatId: input.chatId, reason: auth.reason },
+        'goal eval: no credential available',
+      );
+      return null;
+    }
+    const abortController = new AbortController();
+    const timer = setTimeout(() => abortController.abort(), GOAL_EVAL_TIMEOUT_MS);
+    const tool = verdictTool({
+      mayAsk: input.mayAsk,
+      ...(input.checkIn && !input.appeal ? { checkIn: true } : {}),
+    });
+    const toolName = `mcp__${tool.server}__${tool.name}`;
+    try {
+      let given: GoalEvalResult | null = null;
+      let gaveOne = false;
+      for await (const env of opts.sdkBackend.run({
+        prompt: buildPrompt(input, judge.guidance),
+        inferenceProfile: input.strictness === 'trust' ? 'classifier' : 'investigator',
+        answerTool: tool,
+        cwd: input.folder,
+        resumeSessionId: undefined,
+        abortController,
+        ...sdkCredential(auth),
+        model,
+        permissionMode: 'bypassPermissions',
+      })) {
+        if (env.type === 'tool_use' && env.tool?.name === toolName && !gaveOne) {
+          gaveOne = true;
+          given = parseRuling(env.tool?.args);
+        } else if (env.type === 'error') {
+          throw new Error(env.errorMessage ?? 'goal eval: SDK error envelope');
+        }
+      }
+      if (!gaveOne) {
+        opts.logger?.warn({ chatId: input.chatId }, 'goal eval: the judge ended without a verdict');
+      } else if (given === null) {
+        opts.logger?.warn({ chatId: input.chatId }, 'goal eval: the verdict call was not usable');
+      }
+      return given;
+    } catch (err) {
+      if (abortController.signal.aborted) {
+        opts.logger?.warn(
+          { chatId: input.chatId },
+          `goal eval: no answer within ${GOAL_EVAL_TIMEOUT_MS}ms`,
+        );
+        return null;
+      }
+      opts.logger?.warn({ chatId: input.chatId, err: (err as Error).message }, 'goal eval failed');
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}

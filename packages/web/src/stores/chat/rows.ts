@@ -3,12 +3,7 @@ import type { ChatRow } from '../types.js';
 /** Fields a snapshot row may omit; omitted means "keep what is known". */
 type Omittable =
   | 'preview'
-  | 'goal'
-  | 'goalProgress'
-  | 'lastGoal'
-  | 'goalQueue'
-  | 'goalReminderEvery'
-  | 'goalCheckInEvery'
+  | 'goalSet'
   | 'reminder'
   | 'reminderEvery'
   | 'pendingWake'
@@ -43,12 +38,7 @@ export function emptyRow(chatId: string, folder: string): ChatRow {
     lastUpdated: 0,
     lastUserActivity: 0,
     preview: null,
-    goal: null,
-    goalProgress: null,
-    lastGoal: null,
-    goalQueue: [],
-    goalReminderEvery: null,
-    goalCheckInEvery: null,
+    goalSet: null,
     reminder: null,
     reminderEvery: null,
     pendingWake: null,
@@ -156,12 +146,7 @@ export function mergeSnapshotRow(existing: ChatRow | undefined, r: RowInput): Ch
 const STATE_PASSTHROUGH = [
   'permissionMode',
   'lastUpdated',
-  'goal',
-  'goalProgress',
-  'lastGoal',
-  'goalQueue',
-  'goalReminderEvery',
-  'goalCheckInEvery',
+  'goalSet',
   'reminder',
   'reminderEvery',
   'pendingWake',
@@ -172,6 +157,7 @@ const STATE_PASSTHROUGH = [
   'runningSince',
   'hidden',
   'statusSummary',
+  'statusItems',
   'statusKind',
   'statusDeclared',
   'waitingForWakeSince',

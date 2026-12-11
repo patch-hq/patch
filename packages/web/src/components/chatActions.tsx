@@ -25,10 +25,10 @@ import { useChatStore } from '../stores/chatStore.js';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { isHidden, isSnoozed, type ChatRow, type GoalPlan } from '../stores/types.js';
+import { isHidden, isSnoozed, type ChatRow } from '../stores/types.js';
 import type { ContextMenuItem } from './ContextMenu.js';
 import { DeleteIcon, YinYangIcon } from './icons.js';
-import { GoalEditor, planOf } from './GoalEditor.js';
+import { archiveLosesGoal, confirmArchive } from '../lib/confirmArchive.js';
 import { MoveChatModal } from './MoveChatModal.js';
 import { WakeEditModal } from './WakeEditModal.js';
 
@@ -79,36 +79,20 @@ async function change(
   }
 }
 
-/** Sets or clears the chat's goal at once, putting the old one back if the host refuses. */
-export function writeGoal(row: ChatRow, goal: string | null, plan: GoalPlan = {}): void {
-  const previous = row.goal ?? null;
-  const previousPlan = planOf(row);
-  useChatStore.getState().setGoal(row.chatId, goal, plan);
-  const send =
-    Object.keys(plan).length === 0
-      ? api.setGoal(row.chatId, goal)
-      : api.setGoal(row.chatId, goal, plan);
-  void send.catch((err) => {
-    useChatStore.getState().setGoal(row.chatId, previous, previousPlan);
-    fail(goal === null ? 'clear goal' : 'set goal', err);
-  });
-}
-
 export function useChatMenu(row: ChatRow): {
   items: ContextMenuItem[];
   dialogs: JSX.Element | null;
   editGoal: () => void;
 } {
-  const [dialog, setDialog] = useState<'goal' | 'wake' | 'move' | null>(null);
+  const [dialog, setDialog] = useState<'wake' | 'move' | null>(null);
   const graph = useChatStore((s) => s.branchGraphs[row.chatId]);
   const branches = (graph?.branches ?? []).filter((b) => b.sideThread);
   const activeThread = useSideThreadsStore((s) => s.activeTabByChatId[row.chatId]);
   const { chatId } = row;
   const snoozed = isSnoozed(row);
   const ui = useUiStore.getState();
+  const editGoal = (): void => ui.openGoalEditor({ chatId });
   const readAll = useReadAloud((s) => s.readAll);
-
-  const editGoal = (): void => setDialog('goal');
 
   const openThread = (): void => {
     const target = branches.some((b) => b.branchId === activeThread)
@@ -200,15 +184,7 @@ export function useChatMenu(row: ChatRow): {
     const close = (): void => setDialog(null);
     if (dialog === 'move') return <MoveChatModal row={row} onClose={close} />;
     if (dialog === 'wake') return <WakeEditModal chatId={chatId} onClose={close} />;
-    if (dialog !== 'goal') return null;
-    return (
-      <GoalEditor
-        goal={row.goal ?? null}
-        plan={planOf(row)}
-        onSave={(d) => writeGoal(row, d.goal, d.plan)}
-        onClose={close}
-      />
-    );
+    return null;
   }
 }
 
@@ -231,6 +207,7 @@ export async function deleteChat(row: ChatRow): Promise<void> {
 /** Archive or unarchive; archiving closes the chat's tabs. */
 export async function toggleArchive(row: ChatRow): Promise<void> {
   const archive = row.status !== 'archived';
+  if (archive && archiveLosesGoal([row]) && !(await confirmArchive([row]))) return;
   if (archive) leaveChats([row.chatId]);
   await change(
     row,

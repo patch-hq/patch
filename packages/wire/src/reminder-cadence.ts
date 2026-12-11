@@ -1,7 +1,7 @@
 // spec/04 § Reminders — `/remind [every <n> <unit>] <text>`. One parser for every
 // surface so web and phone read the same words the same way.
 
-import type { ReminderEvery } from './events.js';
+import type { ReminderEvery } from './goals.js';
 import { count } from './plural.js';
 
 export interface ParsedReminderArg {

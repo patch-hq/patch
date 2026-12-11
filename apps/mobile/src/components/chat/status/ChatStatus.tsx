@@ -32,10 +32,8 @@ export function ChatStatus({
   // The kind of the chip that opened the sheet; null while it is closed.
   const [focus, setFocus] = React.useState<string | null>(null);
   const browserOpen = useBrowserHandoffStore((s) => s.views[chatId] === 'open');
-  // "Add tasks" and "Set goal…" in the ⋯ menu open the sheet on that row.
-  const summoned = useUiStore((s) =>
-    s.taskAddChatId === chatId ? 'tasks' : s.goalEditChatId === chatId ? 'goal' : null,
-  );
+  // "Add tasks" in the ⋯ menu opens the sheet on that row.
+  const summoned = useUiStore((s) => (s.taskAddChatId === chatId ? 'tasks' : null));
   React.useEffect(() => {
     if (summoned !== null) setFocus(summoned);
   }, [summoned]);
@@ -47,7 +45,6 @@ export function ChatStatus({
   const close = (): void => {
     setFocus(null);
     useUiStore.getState().setTaskAddChatId(null);
-    useUiStore.getState().setGoalEditChatId(null);
   };
 
   return (

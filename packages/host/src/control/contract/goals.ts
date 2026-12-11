@@ -1,32 +1,34 @@
 import { z } from 'zod';
-import { ReminderEvery } from '@patch/wire';
+import { GoalMark, GoalStrictness, ReminderEvery } from '@patch/wire';
 import { route } from './route.js';
 
-/** The MCP child bakes `chatId` from PATCH_CHAT_ID, so a tool call only ever acts on its OWN chat. `goal: null` clears the goal, as a bare `/goal` does. */
+/** The MCP child bakes `chatId` from PATCH_CHAT_ID, so a tool call only ever acts on its OWN chat. A goal is prose, or a checklist when it has `items`; the host gives every goal and item its id. */
 const GoalSetBody = z
   .object({
     chatId: z.string().min(1),
-    goal: z.string().min(1).nullable(),
-    then: z.array(z.string().min(1)).max(50).optional(),
+    goals: z
+      .array(
+        z
+          .object({
+            text: z.string().min(1),
+            items: z.array(z.string().min(1)).max(200).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(50),
+    strictness: GoalStrictness.optional(),
     remindEvery: ReminderEvery.nullable().optional(),
     checkInEvery: ReminderEvery.nullable().optional(),
   })
   .strict();
 
-// The agent's claim for the goal judge to test, never a bare clear.
-const GoalFinishBody = z
-  .object({
-    chatId: z.string().min(1),
-    verdict: z.enum(['met', 'impossible']),
-    reason: z.string().min(1),
-  })
-  .strict();
-
-// The agent disputes the latest goal ruling; the judge checks the evidence and answers.
+// The agent disputes the mark on one item; the judge checks the evidence and answers.
 const GoalAppealBody = z
   .object({
     chatId: z.string().min(1),
-    verdict: z.enum(['met', 'blocked', 'waiting', 'impossible']),
+    itemId: z.string().min(1),
+    mark: GoalMark,
     argument: z.string().min(1),
     evidence: z
       .array(
@@ -77,13 +79,6 @@ export const goalSet = route({
   method: 'POST',
   path: '/internal/goal',
   body: GoalSetBody,
-  result: z.object({ ok: z.boolean(), goal: z.string().nullable() }),
-});
-
-export const goalFinish = route({
-  method: 'POST',
-  path: '/internal/goal/finish',
-  body: GoalFinishBody,
   result: answer,
 });
 

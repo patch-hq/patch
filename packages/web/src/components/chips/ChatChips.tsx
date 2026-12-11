@@ -46,11 +46,9 @@ function ArtifactChip({
 export function ChatChips({
   row,
   onEditGoal,
-  onGoalDone,
 }: {
   row: ChatRow;
   onEditGoal: () => void;
-  onGoalDone: (() => void) | undefined;
 }): JSX.Element {
   const { entries, artifacts, archiveArtifact } = useChatStatus(row);
   const [open, setOpen] = useState<{ kind: PopoverKind; anchor: HTMLElement } | null>(null);
@@ -89,7 +87,7 @@ export function ChatChips({
           type="button"
           className="chat-chip chip-goal"
           data-testid="goal-chip"
-          title={row.goal ?? undefined}
+          title={e.text}
           aria-expanded={open?.kind === 'goal'}
           onClick={toggle('goal')}
         >
@@ -100,6 +98,7 @@ export function ChatChips({
           )}
           <b>{word}</b>
           <span className="chip-text">{e.text}</span>
+          {e.count ? <span className="chip-count">{e.count}</span> : null}
         </button>
       );
     }
@@ -138,17 +137,11 @@ export function ChatChips({
           {open.kind === 'goal' ? (
             <GoalControls
               row={row}
+              set={row.goalSet!}
               onEdit={() => {
                 close();
                 onEditGoal();
               }}
-              onDone={
-                onGoalDone &&
-                (() => {
-                  close();
-                  onGoalDone();
-                })
-              }
             />
           ) : open.kind === 'agents' ? (
             <AgentsPopover chatId={row.chatId} />

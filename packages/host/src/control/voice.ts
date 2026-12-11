@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { WireEvent } from '@patch/wire';
 import type { Daemon } from '../chatRunner.js';
+import { goalOpen } from '../chat/goalSet.js';
 import {
   askHuman,
   askHumanDone,
@@ -103,11 +104,18 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   // Blocked until a person does something in the physical world. Recorded as a `question` status so
   // the chat stays visible after the notification has gone; the task is worded as an instruction
   // the user can follow without opening the chat.
-  kit.route(app, askHuman, async ({ body: { task, why, resumeAt, callerChatId } }) => {
+  kit.route(app, askHuman, async ({ body: { task, why, resumeAt, items, callerChatId } }) => {
     limit(`ask_human:${callerChatId}`);
     const state = chatOrRefuse(callerChatId);
-    await daemon.lifecycle.declareStatus(callerChatId, 'question', task);
-    daemon.goals.holdForUser(callerChatId, resumeAt);
+    await daemon.lifecycle.declareStatus(callerChatId, 'question', task, items);
+    // An open goal waits for the time the blocker clears by itself, rather than being judged meanwhile.
+    if (resumeAt !== undefined && goalOpen(state.goalSet)) {
+      daemon.wakes.schedule(callerChatId, {
+        message: 'The time you were waiting for has passed. Carry on.',
+        at: new Date(resumeAt).toISOString(),
+        ownedByGoal: true,
+      });
+    }
     emitWire({
       type: 'notify',
       chatId: callerChatId,

@@ -45,6 +45,6 @@ describe('the host inbox', () => {
   it('is spoken by hosts and servers at the same minimum', () => {
     expect(WIRE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(MIN_HOST_PROTOCOL);
     expect(WIRE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(MIN_SERVER_PROTOCOL);
-    expect(MIN_HOST_PROTOCOL).toBe(10);
+    expect(MIN_HOST_PROTOCOL).toBe(11);
   });
 });

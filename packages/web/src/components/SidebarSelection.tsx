@@ -14,6 +14,7 @@ import type { ChatRow } from '../stores/types.js';
 import { chatsInProject } from '../lib/chatGroups.js';
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { leaveChats } from '../lib/leaveChats.js';
+import { confirmArchive } from '../lib/confirmArchive.js';
 import type { ContextMenuItem } from './ContextMenu.js';
 
 /**
@@ -180,21 +181,22 @@ function markArchived(chatIds: readonly string[]): void {
   for (const chatId of chatIds) store.patchRow(chatId, { status: 'archived' });
 }
 
-/** Archive `chatIds` once the user has confirmed a move of that many chats. */
-function confirmArchive(
+/** Archive `chatIds` once the user has confirmed a move of that many chats (and the loss of any open goal). */
+function archiveAfterConfirm(
   chatIds: readonly string[],
   ask: { title: string; message: string; confirmLabel: string },
   afterwards?: () => void,
 ): void {
   if (chatIds.length === 0) return;
-  void useUiStore
-    .getState()
-    .confirm(ask)
-    .then((ok) => {
-      if (!ok) return;
-      archiveChats(chatIds);
-      afterwards?.();
-    });
+  const chats = useChatStore.getState().chats;
+  void confirmArchive(
+    chatIds.map((id) => chats[id]),
+    ask,
+  ).then((ok) => {
+    if (!ok) return;
+    archiveChats(chatIds);
+    afterwards?.();
+  });
 }
 
 const restoreHint = (n: number): string =>
@@ -203,7 +205,7 @@ const restoreHint = (n: number): string =>
 /** Archive every selected chat, after ONE confirm naming the count (the app's own modal). */
 function archiveSelected(chatIds: string[]): void {
   const n = chatIds.length;
-  confirmArchive(
+  archiveAfterConfirm(
     chatIds,
     {
       title: 'Archive chats',
@@ -254,7 +256,7 @@ function deleteSelected(chatIds: string[]): void {
  */
 export function archiveProject(name: string, rows: ChatRow[]): void {
   const n = rows.length;
-  confirmArchive(
+  archiveAfterConfirm(
     rows.map((c) => c.chatId),
     {
       title: 'Archive project',
@@ -286,7 +288,8 @@ export function archiveAllInProject(name: string, folder: string, hostId: string
   void (async () => {
     let total = (await api.queryChats({ query, limit: 0 })).total;
     while (total > 0) {
-      const ok = await ui.confirm({
+      const loaded = chatsInProject(Object.values(useChatStore.getState().chats), folder, hostId);
+      const ok = await confirmArchive(loaded, {
         title: 'Archive all in project',
         message: `Archive ALL ${count(total, 'chat')} in "${name}", including any pinned, snoozed and hidden ones? ${plural(total, 'It moves', 'They move')} to Archived ${restoreHint(total)}.`,
         confirmLabel: 'Archive all',
@@ -302,8 +305,11 @@ export function archiveAllInProject(name: string, folder: string, hostId: string
         throw err;
       }
       // The chats this window holds leave their tabs and flip now; the rest were never on screen.
-      const loaded = chatsInProject(Object.values(useChatStore.getState().chats), folder, hostId);
-      markArchived(loaded.map((c) => c.chatId));
+      markArchived(
+        chatsInProject(Object.values(useChatStore.getState().chats), folder, hostId).map(
+          (c) => c.chatId,
+        ),
+      );
       return;
     }
   })().catch((err: unknown) =>

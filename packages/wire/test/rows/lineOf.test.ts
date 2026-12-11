@@ -75,7 +75,20 @@ const CASES: [name: string, event: ChatMessageEvent, line: SystemLine | null][] 
   [
     'goal met',
     system('[goal: met]\nall green'),
-    { type: 'goal_outcome', outcome: 'met', reason: 'all green' },
+    { type: 'goal', kind: 'met', index: 0, title: '', done: 0, total: 0, reason: 'all green' },
+  ],
+  [
+    'goal impossible',
+    system('[goal: impossible]\nno access'),
+    {
+      type: 'goal',
+      kind: 'impossible',
+      index: 0,
+      title: '',
+      done: 0,
+      total: 0,
+      reason: 'no access',
+    },
   ],
   [
     'goal appeal',
@@ -101,6 +114,26 @@ const CASES: [name: string, event: ChatMessageEvent, line: SystemLine | null][] 
     'goal resubmit',
     machine('keep going', { goalTrigger: { reason: 'tests fail' } }),
     { type: 'trigger', source: 'goal', detail: 'tests fail', body: 'keep going' },
+  ],
+  [
+    'goal nudge with its step',
+    machine('keep going', { goalTrigger: { kind: 'continue', reason: 'tests fail' } }),
+    { type: 'trigger', source: 'goal', detail: 'tests fail', step: 'continue', body: 'keep going' },
+  ],
+  [
+    'goal line',
+    system('Do it', {
+      line: {
+        type: 'goal',
+        kind: 'started',
+        index: 0,
+        title: 'Ship it',
+        done: 0,
+        total: 1,
+        told: 'Do it',
+      },
+    }),
+    { type: 'goal', kind: 'started', index: 0, title: 'Ship it', done: 0, total: 1, told: 'Do it' },
   ],
   [
     'wake',

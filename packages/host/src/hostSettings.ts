@@ -23,7 +23,6 @@ const DEFAULTED = [
   'goalStringency',
   'goalGuidance',
   'goalModel',
-  'goalRefusalLimit',
   'watchCheckInPrompt',
   'watchCheckInMinutes',
   'autoResumeRateLimit',

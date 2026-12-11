@@ -203,7 +203,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const activity = buildActivityArea(app, core);
   buildMemoriesArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
-  const jobs = openJobStore(app, opts, core);
+  const jobs = openJobStore(app, opts, core, settings);
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs, (chatId) =>
     hub.callLiveOnChat(chatId),
   );

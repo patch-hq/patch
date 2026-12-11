@@ -6,7 +6,6 @@ import { rowsStateOf } from '@patch/wire/rows';
 import type { ChatBranch, ReminderEvery, WireEvent } from '@patch/wire';
 import {
   type ChatRow,
-  type GoalPlan,
   type FolderRosterEntry,
   type PendingPermission,
   type SectionCounts,
@@ -75,8 +74,6 @@ interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
   /** Optimistic local update of a row; the caller POSTs and reverts on failure. */
   patchRow(chatId: string, patch: Partial<ChatRow>): void;
   setPinned(chatId: string, pinned: boolean): void;
-  /** A new goal starts its progress fresh; `null` clears it. */
-  setGoal(chatId: string, goal: string | null, plan?: GoalPlan): void;
   /** Clearing the reminder clears its cadence too. */
   setReminder(chatId: string, reminder: string | null, every?: ReminderEvery | null): void;
   /** Drop a chat row and its timeline (post-DELETE). */
@@ -206,37 +203,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   setPinned(chatId, pinned) {
     get().patchRow(chatId, { pinned, pinnedAt: pinned ? Date.now() : null });
-  },
-
-  setGoal(chatId, goal, plan = {}) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    // Optimistic reset of the live counters too (mirrors the host's own
-    // `setGoal`): a NEW goal starts the bar fresh rather than showing the
-    // previous goal's turns/tokens until the server's chat.state confirms it.
-    const goalProgress: ChatRow['goalProgress'] =
-      goal === null
-        ? null
-        : {
-            startedAt: Date.now(),
-            turnsEvaluated: 0,
-            tokensSpent: 0,
-            lastVerdict: null,
-            lastReason: null,
-          };
-    set({
-      chats: {
-        ...get().chats,
-        [chatId]: {
-          ...row,
-          goal,
-          goalProgress,
-          goalQueue: goal === null ? [] : (plan.then ?? []),
-          goalReminderEvery: goal === null ? null : (plan.remindEvery ?? null),
-          goalCheckInEvery: goal === null ? null : (plan.checkInEvery ?? null),
-        },
-      },
-    });
   },
 
   setReminder(chatId, reminder, every = null) {

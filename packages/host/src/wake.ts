@@ -66,6 +66,8 @@ export const WakeRecord = z
      * held until the running turn ends, then delivered once.
      */
     waiting: z.boolean().optional(),
+    /** Whether the wake is part of the chat's goal, so the goal is not judged while it is pending. Absent on records from before the flag: they read as owned. */
+    ownedByGoal: z.boolean().optional(),
   })
   .strict();
 export type WakeRecord = z.infer<typeof WakeRecord>;
@@ -393,6 +395,8 @@ export interface WakeRequest {
   every?: string | number;
   message: string;
   notAfter?: string;
+  /** Whether the wake is part of the chat's goal. Absent reads as owned, as records from before the flag do. */
+  ownedByGoal?: boolean;
 }
 
 /**
@@ -446,7 +450,8 @@ export function planWake(
     !hasAt &&
     prior.every === every &&
     prior.message === message &&
-    prior.notAfter === notAfter
+    prior.notAfter === notAfter &&
+    (prior.ownedByGoal !== false) === (req.ownedByGoal !== false)
   ) {
     return { unchanged: prior };
   }
@@ -456,6 +461,7 @@ export function planWake(
       message,
       fireAt,
       createdAt: now,
+      ...(req.ownedByGoal !== undefined ? { ownedByGoal: req.ownedByGoal } : {}),
       ...(notAfter !== undefined ? { notAfter } : {}),
       ...(every !== undefined ? { every } : {}),
     },

@@ -4983,7 +4983,7 @@ describe('ChatRoute regression', () => {
         chatId,
         name: 'archived one',
         preview: null,
-        goal: null,
+        goalSet: null,
         reminder: null,
         pendingWake: null,
         todos: [],

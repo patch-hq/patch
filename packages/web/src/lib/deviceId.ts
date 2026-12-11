@@ -16,7 +16,7 @@ export function browserDeviceId(
 
 // crypto.randomUUID only exists in secure contexts; the desktop shell loads the
 // app over plain http, where it is missing. getRandomValues works everywhere.
-function uuidV4(): string {
+export function uuidV4(): string {
   const b = crypto.getRandomValues(new Uint8Array(16));
   b[6] = (b[6]! & 0x0f) | 0x40;
   b[8] = (b[8]! & 0x3f) | 0x80;

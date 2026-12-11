@@ -17,7 +17,6 @@ import { ArchivedBanner } from '../components/ArchivedBanner.js';
 import { SnoozedBanner } from '../components/SnoozedBanner.js';
 import { HiddenBanner } from '../components/HiddenBanner.js';
 import { ParentChatBar } from '../components/ParentChatBar.js';
-import { FinishedGoalBanner } from '../components/FinishedGoalBanner.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
 import { TaskBar } from '../components/TaskBar.js';
 import { ReminderBanner } from '../components/ReminderBanner.js';
@@ -45,6 +44,7 @@ import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
+import { isAskOutstanding } from '../lib/askDone.js';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
@@ -176,12 +176,7 @@ export function ChatRoute({
           {chatDrop.dropBlocked ? 'Can’t attach right now' : 'Drop to attach'}
         </div>
       ) : null}
-      <ChatBar
-        row={row}
-        onGoalDone={() =>
-          void handleSend('I have done what the goal was waiting on. Carry on with the goal.')
-        }
-      />
+      <ChatBar row={row} />
       {/* Under the header, not across the top of the window: up there it sat
           on the desktop's traffic lights and the header's buttons. Only the
           focused pane draws it, so a split view shows it once. */}
@@ -203,10 +198,6 @@ export function ChatRoute({
           spawnedName={row.parentChatName}
         />
       ) : null}
-      <FinishedGoalBanner
-        row={row}
-        onReset={(condition) => void handleSend(`/goal ${condition}`)}
-      />
       <RunningProblemsBanner chatId={chatId} />
       {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
       <ReminderBanner row={row} />
@@ -318,7 +309,11 @@ export function ChatRoute({
               autoFocus
               onSend={handleSend}
               checking={hookChecking}
-              {...(meetingShown ? { placeholder: 'Ask about the meeting…' } : {})}
+              {...(meetingShown
+                ? { placeholder: 'Ask about the meeting…' }
+                : isAskOutstanding(row)
+                  ? { placeholder: 'Answer, or say what to change' }
+                  : {})}
               {...(modelHasCapability(row.model, 'interrupt') ? { onStop: handleStop } : {})}
             />
           </>

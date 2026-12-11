@@ -22,6 +22,9 @@ import {
   creditPauseText,
   describeChatStatus,
   describeReminderEvery,
+  GOAL_PHASE_LABEL,
+  goalPosition,
+  shortSpan,
   STATUS_ORDER,
   type ArtifactRef,
   type LiveItem,
@@ -32,7 +35,7 @@ import { cancelWake, writeGoal, writeReminder } from '../../../lib/chatMeta';
 import { formatWakeCountdown } from '../../../lib/snooze';
 import { showHiddenChat, toggleArchive, unsnoozeChat } from '../../ChatLongPressSheet';
 import { ContextDisclosure } from '../../ContextDisclosure';
-import { GoalDetail } from './details/GoalDetail';
+import { GoalRow } from '../../goal/GoalRow';
 import { TasksDetail } from './details/TasksDetail';
 import { TextDetail } from './details/TextDetail';
 import { WakeDetail } from './details/WakeDetail';
@@ -45,8 +48,6 @@ export interface AboutContext {
   queuedTasks: number | undefined;
   /** "Add tasks" has summoned the list. */
   tasksSummoned: boolean;
-  /** "Set goal…" has summoned the goal row, shown empty when there is no goal. */
-  goalSummoned: boolean;
   parentName: string | null | undefined;
   jobName: string | null;
   providerContext: Record<string, ProviderContextEntry> | undefined;
@@ -77,11 +78,11 @@ export function aboutEntries(
   running: LiveItem[],
   now: number,
 ): AboutEntry[] {
-  const { row, queuedTasks, tasksSummoned, goalSummoned, providerContext, contextVerbosity } = ctx;
+  const { row, queuedTasks, tasksSummoned, providerContext, contextVerbosity } = ctx;
   const wire: AboutEntry[] = describeChatStatus(
     {
       ...row,
-      goal: row.goal ?? null,
+      goalSet: row.goalSet ?? null,
       reminder: row.reminder ?? null,
       jobId: row.jobId ?? null,
       parentName: ctx.parentName ?? row.parentChatName,
@@ -96,7 +97,6 @@ export function aboutEntries(
   const entries: AboutEntry[] = wire.map((e) =>
     e.kind === 'tasks' ? { ...e, text: e.text + queued } : e,
   );
-  if (!has('goal') && goalSummoned) entries.push(own('goal', 'Set goal…'));
   if (!has('tasks') && (tasksSummoned || queuedTasks !== undefined)) {
     entries.push(own('tasks', `Add tasks${queued}`));
   }
@@ -107,7 +107,7 @@ export function aboutEntries(
 }
 
 type Dress = Pick<StatusItem, 'icon'> &
-  Partial<Pick<StatusItem, 'detail' | 'actions' | 'onPress' | 'clock' | 'testID'>>;
+  Partial<Pick<StatusItem, 'detail' | 'actions' | 'onPress' | 'clock' | 'kind' | 'testID'>>;
 
 const dress = (icon: LucideIcon, testID: string, rest: Partial<Dress> = {}): Dress => ({
   icon,
@@ -118,20 +118,20 @@ const dress = (icon: LucideIcon, testID: string, rest: Partial<Dress> = {}): Dre
 /** Keyed by the entry id each dresses. */
 const DRESS: Record<string, (ctx: AboutContext) => Dress> = {
   goal: ({ row }) => {
-    const goal = row.goal?.trim() ?? '';
+    const set = row.goalSet;
+    if (!set) throw new Error('the goal entry needs the chat to have a goal set');
     return dress(Target, 'status-goal', {
-      detail: React.createElement(GoalDetail, { row, goal }),
-      actions:
-        goal === ''
-          ? []
-          : [
-              {
-                id: 'clear',
-                label: 'Clear goal',
-                danger: true,
-                onPress: () => void writeGoal(row.chatId, null),
-              },
-            ],
+      kind: [GOAL_PHASE_LABEL[set.phase], goalPosition(set)].filter((x) => x !== null).join(' · '),
+      clock: (now) => shortSpan((set.endedAt ?? now) - set.startedAt),
+      detail: React.createElement(GoalRow, { chatId: row.chatId, set }),
+      actions: [
+        {
+          id: 'clear',
+          label: 'Clear goal',
+          danger: true,
+          onPress: () => void writeGoal(row.chatId, null),
+        },
+      ],
     });
   },
   tasks: ({ row }) =>

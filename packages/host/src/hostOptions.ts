@@ -5,14 +5,14 @@ import type { DarkWake } from './darkWake.js';
 import { SharedMcpPool } from './sharedMcp.js';
 import type { Logger } from 'pino';
 import { ChatErrorCode } from '@patch/wire';
-import type { WireEvent, RateLimitWindow, McpServerConfig } from '@patch/wire';
+import type { GoalStrictness, WireEvent, RateLimitWindow, McpServerConfig } from '@patch/wire';
 import { type MetaStore } from './meta.js';
 import { type BedrockRun, type SdkBackend } from './sdkBackend.js';
 import { type SessionProbe } from './history.js';
 import { type SdkPermissionMode } from './chatState.js';
 import type { WebBotAuthConfig } from './webBotAuth.js';
 import { BrowserManager, type AppBrowserLink } from './browser.js';
-import { type GoalEvalInput, type GoalEvalResult } from './goalEval.js';
+import { type GoalEvalInput, type GoalEvalResult } from './goalEvalTypes.js';
 import { type ToolGroup } from '@patch/wire';
 import type { ChatInputEvent } from '@patch/wire';
 import type { AccountService } from './providerAdapters.js';
@@ -255,21 +255,15 @@ export interface HostOptions {
     live?: boolean;
   }) => Promise<string>;
   /**
-   * Optional goal evaluator (spec/04 § Goals; `goalEval.ts`). When set, the
-   * host fires it after EACH turn settles on a chat with an active goal —
-   * asynchronously and non-blocking — to judge the condition against the
-   * transcript so far. On `not_met` the host resubmits with the reason as
-   * guidance; on `met`/`impossible` it clears the goal (§ `settleGoal`). On
-   * null (failure) nothing changes — the next settle tries again. Optional so
-   * existing host tests never touch the SDK for a goal.
+   * Optional goal evaluator (spec/04 § Goals; `goalEvaluator.ts`). When set, the
+   * host fires it once a chat with an open goal has stopped, asynchronously, to
+   * rule on the goal's checklist. On null (failure) the host says so and the
+   * next stop tries again. Optional so existing host tests never touch the SDK
+   * for a goal.
    */
   evaluateGoal?: (input: GoalEvalInput) => Promise<GoalEvalResult | null>;
-  /**
-   * How long to wait before re-checking a goal deferred on running
-   * `patch_watch` tasks (`GOAL_WATCH_POLL_MS`'s default). Overridable so tests
-   * don't wait out the real interval; production never sets it.
-   */
-  goalWatchPollMs?: number;
+  /** The strictness a goal set made by the host (`/goal <text>`, a job, the agent) starts with: Settings → Goals, read per goal. */
+  goalStrictness?: () => GoalStrictness;
   /**
    * Writes the goal offered to a chat snoozed "until done" that has none
    * (`goalDraft.ts`). Null when it cannot, and the request then fails. Optional

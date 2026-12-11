@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { isValidTimeZone } from './cron-tz.js';
 import { PermissionMode } from './events.js';
+import { GoalSetInput } from './goals.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from './job-autonomy-prompt.js';
 
 /**
@@ -203,9 +204,8 @@ const jobActionAccountField = { preferredAccountId: z.string().min(1).optional()
 const jobActionStartHiddenField = { startHidden: z.boolean().optional() };
 
 /**
- * Set the chat's goal (spec/04 § Goals) the moment this fire creates it — the
- * same condition text `/goal <condition>` would set, so the chat's evaluator
- * starts judging it from the first turn. Optional and additive, same
+ * Set the chat's goals (spec/04 § Goals) the moment this fire creates it, so
+ * the chat's judge starts from the first turn. Optional and additive, same
  * back-compat shape as `startHidden`/`notifyOnComplete`: an untouched job
  * never writes this key.
  *
@@ -214,7 +214,7 @@ const jobActionStartHiddenField = { startHidden: z.boolean().optional() };
  * already does that, and the two need not be the same text (a job can brief
  * the agent one way and hold it to a differently-worded stopping condition).
  */
-const jobActionGoalField = { goal: z.string().min(1).optional() };
+const jobActionGoalField = { goals: GoalSetInput.optional() };
 
 /**
  * Arm a recurring loop on the chat the moment this fire creates it (spec/02 §

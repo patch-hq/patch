@@ -153,7 +153,7 @@ export class ChatSpawner {
   async spawnWithGoal(req: SpawnChatOptions, goal?: string): Promise<string> {
     const chatId = await this.spawn(req);
     if (goal !== undefined) {
-      await this.host.goals.setGoal(chatId, goal).catch((err: unknown) => {
+      await this.host.goals.setProse(chatId, goal).catch((err: unknown) => {
         throw new SpawnGoalError(chatId, err);
       });
     }

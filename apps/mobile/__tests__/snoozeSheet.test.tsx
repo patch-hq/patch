@@ -9,6 +9,7 @@ import {
   renderRN,
   findHost,
   findAllHost,
+  queryHost,
   byTestId,
   hasText,
   textOf,
@@ -27,6 +28,7 @@ import ChatsScreen from '../app/(tabs)/chats';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedSettings } from './testUtils/settingsFixtures';
+import { goalSetFixture } from './testUtils/goalSet';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { toastText } from './helpers/errorTitle';
 
@@ -178,7 +180,7 @@ describe('the Snooze sheet', () => {
 
   it('Until done on a chat with a goal snoozes at once with the sentinel', () => {
     seedThree();
-    useChatStore.getState().hydrate([row('a', { name: 'Billing', goal: 'ship it' })]);
+    useChatStore.getState().hydrate([row('a', { name: 'Billing', goalSet: goalSetFixture() })]);
     const r = open({ kind: 'chat', chatId: 'a' });
     press(r, 'snooze-sheet-preset-until-done');
     expect(snoozeChatSpy).toHaveBeenCalledWith(
@@ -204,44 +206,50 @@ describe('the Snooze sheet', () => {
   });
 
   it('Until done on an idle chat with no goal opens the goal step: drafting, edit, goal set, then snoozed', async () => {
+    seedSettings();
     let finish!: (v: { goal: string }) => void;
     draftGoalSpy.mockReturnValue(new Promise((res) => (finish = res)));
     seedThree();
     const r = open({ kind: 'chat', chatId: 'c' });
     press(r, 'snooze-sheet-preset-until-done');
     expect(textOf(findHost(r.root, byTestId('snooze-sheet-title')))).toBe('Set goal to snooze');
-    expect(findHost(r.root, byTestId('snooze-sheet-goal')).props['placeholder']).toBe(
-      'writing a goal…',
-    );
-    expect(findHost(r.root, byTestId('snooze-sheet-goal-submit')).props['disabled']).toBe(true);
+    expect(hasText(r.root, 'writing a goal…')).toBe(true);
+    expect(queryHost(r.root, byTestId('goal-confirm'))).toBeNull();
     expect(draftGoalSpy).toHaveBeenCalledWith('c');
     await actAsync(async () => finish({ goal: 'Finish the billing migration' }));
-    expect(findHost(r.root, byTestId('snooze-sheet-goal')).props['value']).toBe(
+    expect(findHost(r.root, byTestId('goal-text')).props['value']).toBe(
       'Finish the billing migration',
     );
-    type(r, 'snooze-sheet-goal', 'Ship it');
-    press(r, 'snooze-sheet-goal-submit');
+    expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Set goal and snooze');
+    type(r, 'goal-text', 'Ship it');
+    press(r, 'goal-confirm');
     await actAsync(flushMicrotasks);
     expect(snoozeChatSpy).toHaveBeenCalled();
-    expect(setGoalSpy).toHaveBeenCalledWith('c', 'Ship it');
+    expect(setGoalSpy).toHaveBeenCalledWith(
+      'c',
+      expect.objectContaining({
+        goals: [expect.objectContaining({ kind: 'prose', text: 'Ship it' })],
+      }),
+    );
     expect(setGoalSpy.mock.invocationCallOrder[0]!).toBeLessThan(
       snoozeChatSpy.mock.invocationCallOrder[0]!,
     );
   });
 
   it('does not snooze when the goal is refused', async () => {
+    seedSettings();
     draftGoalSpy.mockResolvedValue({ goal: 'g' });
     setGoalSpy.mockRejectedValueOnce(new Error('no'));
     seedThree();
     const r = open({ kind: 'chat', chatId: 'c' });
     press(r, 'snooze-sheet-preset-until-done');
     await actAsync(flushMicrotasks);
-    expect(findHost(r.root, byTestId('snooze-sheet-goal')).props['value']).toBe('g');
-    press(r, 'snooze-sheet-goal-submit');
+    expect(findHost(r.root, byTestId('goal-text')).props['value']).toBe('g');
+    press(r, 'goal-confirm');
     await actAsync(flushMicrotasks);
     expect(useUiStore.getState().errors.some((e) => toastText(e).includes('no'))).toBe(true);
     expect(snoozeChatSpy).not.toHaveBeenCalled();
-    expect(useChatStore.getState().chats['c']?.goal ?? null).toBeNull();
+    expect(useChatStore.getState().chats['c']?.goalSet ?? null).toBeNull();
   });
 
   it("wakes at the account's snooze morning hour", () => {

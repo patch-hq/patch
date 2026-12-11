@@ -51,6 +51,15 @@ describe('isDirty', () => {
   // which would report a form nobody has touched as dirty on every
   // re-render. It must fail loudly. A primitive ARRAY is the one deliberate
   // exception — see the next block.
+  it('compares a field named as nested by its JSON, and still throws on any other', () => {
+    const a = { ...FORM, goals: { items: [{ id: 'x', text: 'one' }] } };
+    const same = { ...FORM, goals: { items: [{ id: 'x', text: 'one' }] } };
+    const edited = { ...FORM, goals: { items: [{ id: 'x', text: 'two' }] } };
+    expect(isDirty(a, same, ['goals'])).toBe(false);
+    expect(isDirty(a, edited, ['goals'])).toBe(true);
+    expect(() => isDirty(a, same)).toThrow(/not a primitive/);
+  });
+
   it('throws on a non-primitive, non-array field rather than silently comparing identity', () => {
     const nested = { ...FORM, gate: { command: 'true' } };
     expect(() => isDirty(nested, { ...nested })).toThrow(/not a primitive/);

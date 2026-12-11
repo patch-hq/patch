@@ -29,7 +29,6 @@ vi.mock('../api/rest.js', () => ({
     getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
     getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
     skills: vi.fn(async () => ({ skills: [] })),
-    setGoal: vi.fn(async () => undefined),
     setTodos: vi.fn(async () => undefined),
   },
 }));
@@ -40,7 +39,7 @@ const LIST: TodoItem[] = [
   { text: 'schedule it nightly', status: 'pending' },
 ];
 
-function seed(todos: TodoItem[], goal: string | null = null): void {
+function seed(todos: TodoItem[]): void {
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -54,7 +53,7 @@ function seed(todos: TodoItem[], goal: string | null = null): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
-      goal,
+      goalSet: null,
       todos,
     },
   ]);
@@ -88,9 +87,6 @@ describe('ChatRoute — task bar (spec/02 § Task list)', () => {
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
     vi.mocked(api.setTodos)
-      .mockReset()
-      .mockResolvedValue(undefined as never);
-    vi.mocked(api.setGoal)
       .mockReset()
       .mockResolvedValue(undefined as never);
   });
@@ -277,50 +273,5 @@ describe('ChatRoute — task bar (spec/02 § Task list)', () => {
       expect(useChatStore.getState().chats['c1']?.todos).toEqual(LIST);
     });
     expect(useUiStore.getState().errors[0]?.message).toContain('tasks');
-  });
-});
-
-describe('ChatRoute — goal chip edits in place (spec/14 § Goal bar)', () => {
-  beforeEach(() => {
-    useChatStore.getState()._reset();
-    useUiStore.getState().clearToasts();
-    useUiStore.getState().setTaskAddChatId(null);
-    usePresenceStore.getState().setConnection('connected');
-    usePresenceStore.getState().setHostOnline('d1', true);
-    setActiveWs(null);
-    vi.mocked(api.setGoal)
-      .mockReset()
-      .mockResolvedValue(undefined as never);
-  });
-  afterEach(() => {
-    cleanup();
-    resetOutbox();
-    setActiveWs(null);
-  });
-
-  it('reverts the edited goal + surfaces a toast when the write fails', async () => {
-    vi.mocked(api.setGoal).mockRejectedValueOnce(new Error('network down'));
-    seed([], 'Ship the release by Friday');
-    renderChat();
-    fireEvent.click(screen.getByTestId('goal-chip'));
-    fireEvent.click(screen.getByTestId('goal-edit-link'));
-    const input = screen.getByTestId('goal-edit-input');
-    fireEvent.change(input, { target: { value: 'Ship it whenever' } });
-    fireEvent.click(screen.getByTestId('goal-edit-save'));
-
-    await waitFor(() => {
-      expect(useChatStore.getState().chats['c1']?.goal).toBe('Ship the release by Friday');
-    });
-    expect(useUiStore.getState().errors[0]?.message).toContain('goal');
-  });
-
-  it('still clears the goal from the chip’s controls', async () => {
-    seed([], 'Ship the release by Friday');
-    renderChat();
-    fireEvent.click(screen.getByTestId('goal-chip'));
-    fireEvent.click(screen.getByTestId('goal-clear-btn'));
-
-    await waitFor(() => expect(api.setGoal).toHaveBeenCalledWith('c1', null));
-    expect(screen.queryByTestId('goal-chip')).not.toBeInTheDocument();
   });
 });

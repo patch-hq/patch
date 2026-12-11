@@ -2,13 +2,14 @@
 // one is drafted from the conversation to accept or edit, then set and snoozed.
 
 import React from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Text } from 'react-native';
 import { errorCopy, snoozeWithGoal } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 import { api } from '../api/rest';
 import { useUiStore } from '../stores/uiStore';
 import { snoozeDeps } from '../lib/snoozeApply';
-import { radii, space, typography, useTheme } from '../lib/theme';
+import { textMin, useTheme } from '../lib/theme';
+import { GoalEditorForm } from './goal/GoalEditorForm';
 
 export function SnoozeGoalStep({
   row,
@@ -39,53 +40,22 @@ export function SnoozeGoalStep({
     };
   }, [row.chatId, onBack]);
 
-  const goal = (text ?? '').trim();
-  const submit = (): void => {
-    onDone();
-    void snoozeWithGoal(snoozeDeps(), row, goal, name);
-  };
-
+  if (text === null)
+    return (
+      <Text testID="snooze-sheet-goal-drafting" style={{ color: colors.ink3, fontSize: textMin }}>
+        writing a goal…
+      </Text>
+    );
   return (
-    <View style={{ gap: space.md }}>
-      <TextInput
-        testID="snooze-sheet-goal"
-        accessibilityLabel="Goal"
-        placeholder="writing a goal…"
-        placeholderTextColor={colors.ink3}
-        editable={text !== null}
-        value={text ?? ''}
-        onChangeText={setText}
-        multiline
-        style={{
-          ...typography.body,
-          color: colors.ink,
-          minHeight: 110,
-          textAlignVertical: 'top',
-          paddingVertical: space.sm,
-          paddingHorizontal: space.md,
-          borderRadius: radii.sm,
-          borderWidth: 1,
-          borderColor: colors.divider,
-        }}
-      />
-      <View style={{ alignItems: 'flex-end' }}>
-        <Pressable
-          testID="snooze-sheet-goal-submit"
-          accessibilityRole="button"
-          accessibilityState={{ disabled: goal === '' }}
-          disabled={goal === ''}
-          onPress={submit}
-          style={{
-            paddingHorizontal: space.lg,
-            paddingVertical: space.md,
-            borderRadius: radii.md,
-            backgroundColor: colors.ink,
-            opacity: goal === '' ? 0.4 : 1,
-          }}
-        >
-          <Text style={{ ...typography.label, color: colors.paperRaised }}>Snooze</Text>
-        </Pressable>
-      </View>
-    </View>
+    <GoalEditorForm
+      source={null}
+      text={text}
+      confirmLabel="Set goal and snooze"
+      onCancel={onBack}
+      onConfirm={(goals) => {
+        onDone();
+        void snoozeWithGoal(snoozeDeps(), row, goals, name);
+      }}
+    />
   );
 }

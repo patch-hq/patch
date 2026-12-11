@@ -3,7 +3,8 @@
 // ChatRoute `handleSend` + packages/web/src/lib/{goal,reminder,loop,model,clear}Command.ts
 // so a command typed on the phone does what it does on web instead of being sent
 // to the agent as a chat turn. Each runs INSTEAD of sending a turn, except
-// `/goal <text>`, which sets the goal and then sends the text as the turn.
+// `/goal <text>`, which opens the goal editor on the text; confirming sets the
+// goal and sends the text as the turn.
 
 import { parseReminderArg, type ReminderEvery, errorCopy, type ErrorTitle } from '@patch/wire';
 import type { ModelOption } from './models';
@@ -51,16 +52,15 @@ export function matchModel(query: string, models: readonly ModelOption[]): Model
 export interface SlashDeps {
   chatId: string;
   hostId: string | null;
-  goal: string | null;
   reminder: string | null;
   reminderEvery: ReminderEvery | null;
-  setGoal(goal: string | null): void;
+  clearGoal(): void;
+  editGoal(text: string): void;
   setReminder(reminder: string | null, every?: ReminderEvery | null): void;
   clearTimeline(): void;
   chooseModel(modelId: string): void;
   pushError(title: ErrorTitle, opts?: PushErrorOptions): void;
   api: {
-    setGoal(chatId: string, goal: string | null): Promise<unknown>;
     setReminder(
       chatId: string,
       reminder: string | null,
@@ -81,13 +81,9 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
 
   const goal = argOf('goal', text);
   if (goal !== undefined) {
-    const prev = d.goal;
-    d.setGoal(goal);
-    void d.api.setGoal(d.chatId, goal).catch((e: Error) => {
-      d.setGoal(prev);
-      d.pushError(errorCopy.failed('set goal'), { detail: e.message });
-    });
-    return goal === null ? { handled: true } : { handled: false, text: goal };
+    if (goal === null) d.clearGoal();
+    else d.editGoal(goal);
+    return { handled: true };
   }
 
   const reminderArg = argOf('remind', text);

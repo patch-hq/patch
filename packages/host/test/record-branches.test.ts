@@ -3,7 +3,6 @@
 // branch's entries go to the record only, never out as live events, and a
 // server that does not keep branches is sent neither.
 
-import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +10,7 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import WS, { type WebSocket } from 'ws';
-import type { WireEvent } from '@patch/wire';
+import { WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';

@@ -27,6 +27,7 @@ export type FieldKey =
   | 'timeout'
   | 'queueing'
   | 'loop'
+  | 'goals'
   | 'wakeHost'
   | 'form';
 
@@ -67,6 +68,7 @@ const FIELD_BY_PATH: ReadonlyArray<readonly [prefix: string, key: FieldKey]> = [
   ['action.timeoutMs', 'command'],
   ['action.model', 'model'],
   ['action.loop', 'loop'],
+  ['action.goals', 'goals'],
 ];
 
 function fieldOf(issue: Issue, draft: JobDraft): FieldKey {

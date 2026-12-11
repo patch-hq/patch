@@ -39,7 +39,6 @@ export function useAboutContext(
   const router = useRouter();
   const queuedTasks = useTaskDraftStore((s) => s.drafts[chatId]?.queued.length);
   const tasksSummoned = useUiStore((s) => s.taskAddChatId === chatId);
-  const goalSummoned = useUiStore((s) => s.goalEditChatId === chatId);
   const providerContext = useChatStore((s) => s.providerContext[chatId]);
   const parentId = row?.parentChatId;
   const parentName = useChatStore((s) =>
@@ -52,7 +51,6 @@ export function useAboutContext(
     row,
     queuedTasks,
     tasksSummoned,
-    goalSummoned,
     parentName,
     jobName,
     providerContext,

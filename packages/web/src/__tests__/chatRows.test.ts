@@ -1,3 +1,4 @@
+import { goalSetOf } from './goalFixtures.js';
 import { describe, it, expect } from 'vitest';
 import { emptyRow, mergeRow, mergeSnapshotRow } from '../stores/chat/rows.js';
 import type { RowInput } from '../stores/chat/rows.js';
@@ -22,12 +23,12 @@ describe('mergeRow', () => {
   it('keeps the known value for an omitted field and replaces it for null, [] and false', () => {
     const base = {
       ...emptyRow('c1', '/p'),
-      goal: 'ship',
+      goalSet: goalSetOf('ship'),
       todos: [{ text: 'a', status: 'pending' as const }],
       hidden: true,
     };
-    const merged = mergeRow(base, { goal: null, todos: [], hidden: false, reminder: undefined });
-    expect(merged.goal).toBeNull();
+    const merged = mergeRow(base, { goalSet: null, todos: [], hidden: false, reminder: undefined });
+    expect(merged.goalSet).toBeNull();
     expect(merged.todos).toEqual([]);
     expect(merged.hidden).toBe(false);
     expect(merged.reminder).toBeNull();

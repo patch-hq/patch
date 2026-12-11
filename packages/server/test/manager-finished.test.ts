@@ -16,6 +16,7 @@ import {
   type ManagerFinishedDeps,
 } from '../src/manager-finished.js';
 import { DEFAULT_SETTINGS, type AccountSettings } from '../src/settings.js';
+import { goalSet } from './support/goal-set.js';
 import { withStatus } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
@@ -239,7 +240,7 @@ describe('ManagerFinishedCollector', () => {
 
   test('left out: stopped, goal running, snoozed, hidden, archived, special threads', () => {
     finish('stopped', { stoppedBy: 'user' });
-    finish('goal', { goal: 'Ship it' });
+    finish('goal', { goalSet: goalSet() });
     finish('snoozed', { snoozedUntil: nowMs + 60_000 });
     finish('hidden', { hidden: true });
     finish('archived', { status: 'archived' });
@@ -254,19 +255,25 @@ describe('ManagerFinishedCollector', () => {
     expect(collector.tick()).toBe(false);
   });
 
-  test('an idle chat whose goal is met or given up counts as finished', () => {
-    emit(spawned('g1'));
-    emit(state('g1', { activity: 'running', goal: 'Ship it' }));
-    emit(state('g1', { activity: 'idle', goal: 'Ship it' }));
-    expect(collector.pendingChats()).toEqual([]);
-    // The host clears the goal in a later frame, the chat already idle.
-    emit(state('g1', { activity: 'idle', goal: null }));
-    expect(collector.pendingChats()).toEqual(['g1']);
-    // A goal cleared while it is still running is not finished.
-    emit(spawned('g2'));
-    emit(state('g2', { activity: 'running', goal: 'More' }));
-    emit(state('g2', { activity: 'running', goal: null }));
-    expect(collector.pendingChats()).toEqual(['g1']);
+  test('an idle chat whose goals are met, given up or cleared counts as finished', () => {
+    for (const [id, ended] of [
+      ['g1', goalSet('met')],
+      ['g2', goalSet('impossible')],
+      ['g3', null],
+    ] as const) {
+      emit(spawned(id));
+      emit(state(id, { activity: 'running', goalSet: goalSet() }));
+      emit(state(id, { activity: 'idle', goalSet: goalSet() }));
+      expect(collector.pendingChats()).not.toContain(id);
+      // The host ends the goals in a later frame, the chat already idle.
+      emit(state(id, { activity: 'idle', goalSet: ended }));
+      expect(collector.pendingChats()).toContain(id);
+    }
+    // Goals cleared while the chat is still running do not finish it.
+    emit(spawned('g4'));
+    emit(state('g4', { activity: 'running', goalSet: goalSet() }));
+    emit(state('g4', { activity: 'running', goalSet: null }));
+    expect(collector.pendingChats()).not.toContain('g4');
   });
 
   test('at delivery every check is run again: snoozed, hidden, archived, deleted, running, goal', () => {
@@ -278,7 +285,7 @@ describe('ManagerFinishedCollector', () => {
     emit(state('archived', { status: 'archived' }));
     emit(state('deleted', { status: 'deleted' }));
     emit(state('running', { activity: 'running' }));
-    emit(state('goal', { goal: 'Keep going' }));
+    emit(state('goal', { goalSet: goalSet() }));
     nowMs += 31 * 60_000;
     collector.tick();
     expect(ids(0)).toEqual(['ok']);
@@ -326,7 +333,7 @@ describe('ManagerFinishedCollector', () => {
   test('a chat given a goal after it finished is dropped at delivery', () => {
     finish('c1');
     finish('c2');
-    emit(state('c1', { activity: 'idle', goal: 'Keep going' }));
+    emit(state('c1', { activity: 'idle', goalSet: goalSet() }));
     nowMs += 31 * 60_000;
     collector.tick();
     expect(ids(0)).toEqual(['c2']);

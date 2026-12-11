@@ -101,9 +101,6 @@ interface UiState {
    */
   taskAddChatId: string | null;
   setTaskAddChatId(chatId: string | null): void;
-  /** The chat whose goal the ⋯ menu's "Set goal…" asked to edit, or null. */
-  goalEditChatId: string | null;
-  setGoalEditChatId(chatId: string | null): void;
   /** An error toast: a title and an optional detail line. Stays until dismissed. */
   pushError(title: ErrorTitle, opts?: PushErrorOptions): void;
   /** A neutral, auto-dismissing toast. */
@@ -133,10 +130,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   taskAddChatId: null,
   setTaskAddChatId(chatId) {
     set({ taskAddChatId: chatId });
-  },
-  goalEditChatId: null,
-  setGoalEditChatId(chatId) {
-    set({ goalEditChatId: chatId });
   },
   attentionOnly: loadAttentionOnly(),
   stateFilter: loadStateFilter(),

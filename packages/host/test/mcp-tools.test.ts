@@ -12,7 +12,6 @@ import pino from 'pino';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
-import { DEFAULT_GOAL_CHECK_IN } from '../src/chat/goalRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
@@ -167,7 +166,6 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_doc_export',
         'patch_doc_reply',
         'patch_doc_suggest',
-        'patch_goal_clear',
         'patch_goal_get',
         'patch_goal_appeal',
         'patch_goal_set',
@@ -220,7 +218,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     });
     const set = (await client.callTool({
       name: 'patch_wake_me',
-      arguments: { message: 'go to bed', in: '1h' },
+      arguments: { message: 'go to bed', in: '1h', belongsToGoal: false },
     })) as { content: { text: string }[] };
     const setRes = JSON.parse(set.content[0]!.text) as { ok: boolean; fireAt: number };
     expect(setRes.ok).toBe(true);
@@ -247,7 +245,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     });
     const set = (await client.callTool({
       name: 'patch_loop',
-      arguments: { message: 'check on the build', every: '5m' },
+      arguments: { message: 'check on the build', every: '5m', belongsToGoal: false },
     })) as { content: { text: string }[] };
     const setRes = JSON.parse(set.content[0]!.text) as { ok: boolean; fireAt: number };
     expect(setRes.ok).toBe(true);
@@ -279,69 +277,27 @@ describe('patch-tools MCP server — full client round-trip', () => {
         ((await client.callTool({ name, arguments: args })) as { content: { text: string }[] })
           .content[0]!.text,
       ) as Record<string, unknown>;
-    const first = await call('patch_loop', { message: 'poll', every: '5m' });
+    const first = await call('patch_loop', { message: 'poll', every: '5m', belongsToGoal: false });
     expect(first['replaced']).toBeUndefined();
-    const again = await call('patch_loop', { message: 'poll', every: '5m' });
+    const again = await call('patch_loop', { message: 'poll', every: '5m', belongsToGoal: false });
     expect(again['unchanged']).toBe(true);
     expect(again['fireAt']).toBe(first['fireAt']);
     const status = await call('patch_wake_status', {});
     expect((status['pending'] as { fireAt: number }).fireAt).toBe(first['fireAt']);
-    const changed = await call('patch_loop', { message: 'poll', every: '10m' });
+    const changed = await call('patch_loop', {
+      message: 'poll',
+      every: '10m',
+      belongsToGoal: false,
+    });
     expect(changed['unchanged']).toBeUndefined();
     expect(String(changed['note'])).toContain('Replaced a pending loop');
     await call('patch_cancel_wake', {});
     expect((await call('patch_wake_status', {}))['pending']).toBeNull();
   });
 
-  // patch_goal_set/get/clear need a REAL chatId in `daemon.chatState` (unlike
-  // the wake tools above, `setGoal` refuses an unknown chat) — same reason
-  // patch_notify/patch_call below build a freshly spawned chat + its own
-  // MCP server rather than reusing the shared, never-spawned `caller-1`.
-  it('patch_goal_set → patch_goal_get → patch_goal_clear round-trips through the UDS endpoint', async () => {
-    const goalCallerId = await daemon.spawner.spawn({ folder });
-    const serverG = buildPatchToolsServer({
-      hostSocketPath: socketPath,
-      chatId: goalCallerId,
-      localKey: LOCAL_KEY,
-    });
-    const [ctG, stG] = InMemoryTransport.createLinkedPair();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const cG: any = new Client({ name: 'testG', version: '0.0.0' });
-    await Promise.all([serverG.connect(stG), cG.connect(ctG)]);
-    try {
-      const set = (await cG.callTool({
-        name: 'patch_goal_set',
-        arguments: { condition: 'Ship the release by Friday' },
-      })) as { content: { text: string }[] };
-      const setRes = JSON.parse(set.content[0]!.text) as { ok: boolean; goal: string };
-      expect(setRes).toEqual({ ok: true, goal: 'Ship the release by Friday' });
-      expect(daemon.chatState.get(goalCallerId)?.goal).toBe('Ship the release by Friday');
-
-      const get = (await cG.callTool({ name: 'patch_goal_get', arguments: {} })) as {
-        content: { text: string }[];
-      };
-      const getRes = JSON.parse(get.content[0]!.text) as {
-        ok: boolean;
-        goal: string | null;
-        goalProgress: { turnsEvaluated: number } | null;
-      };
-      expect(getRes.goal).toBe('Ship the release by Friday');
-      expect(getRes.goalProgress?.turnsEvaluated).toBe(0);
-
-      // An agent cannot drop its own goal: with no judge it is refused and the goal stays.
-      const clear = (await cG.callTool({
-        name: 'patch_goal_clear',
-        arguments: { outcome: 'met', reason: 'shipped' },
-      })) as { content: { text: string }[] };
-      const clearRes = JSON.parse(clear.content[0]!.text) as { ok: boolean; accepted: boolean };
-      expect(clearRes.accepted).toBe(false);
-      expect(daemon.chatState.get(goalCallerId)?.goal).toBe('Ship the release by Friday');
-    } finally {
-      await cG.close();
-    }
-  });
-
-  it('patch_goal_set carries the goals to follow and both cadences, and patch_goal_get reads them back', async () => {
+  // patch_goal_set/get need a REAL chatId in `daemon.chatState`, so each builds a freshly
+  // spawned chat and its own MCP server rather than reusing the never-spawned `caller-1`.
+  it('patch_goal_set carries goals, items and both cadences, and patch_goal_get reads them back', async () => {
     const id = await daemon.spawner.spawn({ folder });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
@@ -356,30 +312,44 @@ describe('patch-tools MCP server — full client round-trip', () => {
       await c.callTool({
         name: 'patch_goal_set',
         arguments: {
-          condition: 'Ship it',
-          then: ['Write notes'],
+          goals: [{ text: 'Ship it', items: ['Tests pass'] }, { text: 'Write notes' }],
+          strictness: 'full',
           remindEvery: { unit: 'turns', n: 3 },
           checkInEvery: { unit: 'minutes', n: 15 },
         },
       });
-      const state = daemon.chatState.get(id);
-      expect(state?.goalQueue).toEqual(['Write notes']);
-      expect(state?.goalReminderEvery).toEqual({ unit: 'turns', n: 3 });
-      expect(state?.goalCheckInEvery).toEqual({ unit: 'minutes', n: 15 });
+      const set = daemon.chatState.get(id)?.goalSet;
+      expect(set?.goals.map((g) => g.text)).toEqual(['Ship it', 'Write notes']);
+      expect(set?.goals[0]?.items.map((i) => i.text)).toEqual(['Tests pass']);
+      expect(set).toMatchObject({
+        strictness: 'full',
+        remindEvery: { unit: 'turns', n: 3 },
+        checkInEvery: { unit: 'minutes', n: 15 },
+      });
       const get = (await c.callTool({ name: 'patch_goal_get', arguments: {} })) as {
         content: { text: string }[];
       };
-      expect(JSON.parse(get.content[0]!.text)).toMatchObject({
-        goalQueue: ['Write notes'],
-        goalReminderEvery: { unit: 'turns', n: 3 },
-        goalCheckInEvery: { unit: 'minutes', n: 15 },
+      expect(JSON.parse(get.content[0]!.text).goalSet).toMatchObject({
+        phase: 'working',
+        current: 0,
+        checkInEvery: { unit: 'minutes', n: 15 },
       });
-      // A plain call replaces the plan, like a new /goal does; the check-in falls back to the default.
-      await c.callTool({ name: 'patch_goal_set', arguments: { condition: 'Different' } });
-      expect(daemon.chatState.get(id)?.goalQueue).toEqual([]);
-      expect(daemon.chatState.get(id)?.goalCheckInEvery).toEqual(DEFAULT_GOAL_CHECK_IN);
+      await c.callTool({ name: 'patch_goal_set', arguments: { goals: [{ text: 'Different' }] } });
+      expect(daemon.chatState.get(id)?.goalSet?.goals.map((g) => g.text)).toEqual(['Different']);
+      expect(daemon.chatState.get(id)?.goalSet?.checkInEvery).toBeNull();
     } finally {
       await c.close();
+    }
+  });
+
+  it('the tools that start background work say whether the goal waits on it', async () => {
+    for (const name of ['patch_wake_me', 'patch_loop', 'patch_watch']) {
+      const res = (await client.callTool({
+        name,
+        arguments: { message: 'x', in: '1h', every: '5m', command: 'true', description: 'x' },
+      })) as { isError?: boolean; content: { text: string }[] };
+      expect(res.isError, name).toBe(true);
+      expect(res.content[0]!.text, name).toContain('belongsToGoal');
     }
   });
 
@@ -442,7 +412,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
       arguments: { folder, goal: 'spawned goal' },
     })) as { content: { text: string }[] };
     const { chatId } = JSON.parse(spawn.content[0]!.text) as { chatId: string };
-    const read = (): string | null => daemon.chatState.get(chatId)?.goal ?? null;
+    const read = (): string | null => daemon.chatState.get(chatId)?.goalSet?.goals[0]?.text ?? null;
     expect(read()).toBe('spawned goal');
 
     await client.callTool({
@@ -523,7 +493,12 @@ describe('patch-tools MCP server — full client round-trip', () => {
     const wellPast = new Date(Date.now() - 3_600_000).toISOString();
     const wakeSet = (await client.callTool({
       name: 'patch_wake_me',
-      arguments: { message: 'wake at a fixed time', at: farFuture, notAfter: wellPast },
+      arguments: {
+        message: 'wake at a fixed time',
+        at: farFuture,
+        notAfter: wellPast,
+        belongsToGoal: false,
+      },
     })) as { content: { text: string }[]; isError?: boolean };
     // `notAfter` in the past voids the wake — the host-side response shape
     // isn't the point here, only that mcp.ts forwarded both optional fields.

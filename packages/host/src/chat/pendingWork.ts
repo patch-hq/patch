@@ -1,7 +1,8 @@
 import type { ChatPart } from './context.js';
+import { goalOpen } from './goalSet.js';
 
 export type PendingWorkHost = ChatPart<
-  'watch' | 'wake' | 'delegates' | 'recovery' | 'turnControl' | 'stateEvent'
+  'watch' | 'wake' | 'delegates' | 'recovery' | 'turnControl' | 'stateEvent' | 'permissions'
 >;
 
 /** Every question about what a chat is still waiting on is answered here, from the facts their owners keep. */
@@ -30,43 +31,44 @@ export class PendingWork {
     }
   }
 
-  private goalOpen(chatId: string): boolean {
-    return (this.host.chatState.get(chatId)?.goal ?? null) !== null;
-  }
-
-  describe(chatId: string): { watches: number; delegates: boolean; oneShotWake: boolean } {
-    const wake = this.host.wake.peek(chatId);
-    return {
-      watches: this.host.watch.count(chatId),
-      delegates: this.host.delegates.running(chatId).length > 0,
-      oneShotWake: wake !== null && wake.every === undefined,
-    };
-  }
-
-  /**
-   * What an until-done snooze waits for: a turn running, about to start, or owed;
-   * work the server queue holds; an open goal; a running agent; a one-shot wake. Looping wakes and
-   * background tasks do not hold it, and a watch holds it only through the goal, which defers its
-   * judgement while the watch runs.
-   */
-  holds(chatId: string): boolean {
+  /** A delegate, or a watch or wake the agent said belongs to the goal, is still out: the goal waits for it instead of being judged. */
+  awaitingOutside(chatId: string): boolean {
     const { host } = this;
-    const { delegates, oneShotWake } = this.describe(chatId);
+    const wake = host.wake.peek(chatId);
     return (
-      host.stateEvent.aggregateActivity(chatId) === 'running' ||
-      host.turnControl.isRunning(chatId) ||
-      host.recovery.isOwed(chatId) ||
-      this.queueHeld.has(chatId) ||
-      this.goalOpen(chatId) ||
-      delegates ||
-      oneShotWake
+      host.delegates.running(chatId).length > 0 ||
+      host.watch.countOwned(chatId) > 0 ||
+      (wake !== null && wake.ownedByGoal !== false)
     );
   }
 
-  /** A running watch, a running delegate or a one-shot wake: what the goal runner waits on instead of judging. */
-  awaitingOutside(chatId: string): boolean {
-    const { watches, delegates, oneShotWake } = this.describe(chatId);
-    return watches > 0 || delegates || oneShotWake;
+  /**
+   * The chat is at rest: no turn running, about to start or owed, no permission waiting, nothing the
+   * server's queue holds for it, and nothing the goal waits on. What the goal judge waits for.
+   */
+  stopped(chatId: string): boolean {
+    const { host } = this;
+    return !(
+      host.stateEvent.aggregateActivity(chatId) === 'running' ||
+      host.turnControl.isRunning(chatId) ||
+      host.recovery.isOwed(chatId) ||
+      host.permissions.hasPending(chatId) ||
+      this.queueHeld.has(chatId) ||
+      this.awaitingOutside(chatId)
+    );
+  }
+
+  /**
+   * What an until-done snooze waits for: anything that stops the chat being at rest, an open goal, or
+   * a one-shot wake. Unowned watches and looping wakes do not hold it.
+   */
+  holds(chatId: string): boolean {
+    const wake = this.host.wake.peek(chatId);
+    return (
+      !this.stopped(chatId) ||
+      goalOpen(this.host.chatState.get(chatId)?.goalSet) ||
+      (wake !== null && wake.every === undefined)
+    );
   }
 
   /** A watch or any wake, looping included: something that will run another turn by itself. */

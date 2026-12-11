@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunningItem } from '../src/events.js';
+import type { GoalPhase, GoalSetView } from '../src/goals.js';
 import {
   ARTIFACT_CHIP_LIMIT,
   STATUS_ORDER,
@@ -12,10 +13,31 @@ import {
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
 
+const goalSet = (
+  titles: string[],
+  over: { phase?: GoalPhase; current?: number } = {},
+): GoalSetView => ({
+  goals: titles.map((text, i) => ({
+    id: `g${i}`,
+    kind: 'prose',
+    text,
+    title: null,
+    items: [],
+    outcome: null,
+  })),
+  strictness: 'review',
+  checkInEvery: null,
+  remindEvery: null,
+  current: over.current ?? 0,
+  phase: over.phase ?? 'working',
+  checks: 0,
+  startedAt: NOW,
+});
+
 const base: ChatStatusInput = {
   status: 'active',
   snoozedUntil: null,
-  goal: null,
+  goalSet: null,
   todos: [],
   reminder: null,
   pendingWake: null,
@@ -63,8 +85,8 @@ describe('describeChatStatus', () => {
   });
 
   it('describes each fact on its own', () => {
-    expect(describe_({ goal: 'Ship it', goalQueue: ['Then this', 'And this'] })).toEqual([
-      { id: 'goal', kind: 'goal', text: 'Ship it · 2 to follow', warn: false, chip: true },
+    expect(describe_({ goalSet: goalSet(['Ship it', 'Then this', 'And this']) })).toEqual([
+      { id: 'goal', kind: 'goal', text: 'Ship it', count: '1 of 3', warn: false, chip: true },
     ]);
     expect(
       describe_({
@@ -101,9 +123,10 @@ describe('describeChatStatus', () => {
     expect(e[0]!.warn).toBe(true);
   });
 
-  it('warns on a goal the person stopped', () => {
-    const stopped = { state: 'idle', lastEnd: { cause: 'stopped' } } as never;
-    expect(describe_({ goal: 'g', chatStatus: stopped })[0]!.warn).toBe(true);
+  it('warns on a goal that is paused or needs the person', () => {
+    expect(describe_({ goalSet: goalSet(['g'], { phase: 'paused' }) })[0]!.warn).toBe(true);
+    expect(describe_({ goalSet: goalSet(['g'], { phase: 'needs_you' }) })[0]!.warn).toBe(true);
+    expect(describe_({ goalSet: goalSet(['g'], { phase: 'waiting' }) })[0]!.warn).toBe(false);
   });
 
   it('shows archived, hidden and snoozed states, hidden only while active', () => {
@@ -120,7 +143,7 @@ describe('describeChatStatus', () => {
       status: 'archived',
       hidden: true,
       snoozedUntil: NOW + 1,
-      goal: 'g',
+      goalSet: goalSet(['g']),
       todos: [{ text: 't', status: 'pending' }],
       reminder: 'r',
       pendingWake: { message: 'w' },
@@ -209,30 +232,25 @@ describe('artifact entries', () => {
 });
 
 describe('goalStateWord', () => {
-  const word = (over: Partial<Parameters<typeof goalStateWord>[0]>) =>
-    goalStateWord({ status: 'active', ...over });
-  const stopped = { state: 'idle', lastEnd: { cause: 'stopped' } } as never;
+  const word = (phase: GoalPhase, status: 'active' | 'archived' = 'active') =>
+    goalStateWord({ status, goalSet: goalSet(['g'], { phase }) });
 
-  it('is Working by default', () => {
-    expect(word({})).toBe('Working');
-    expect(word({ goalProgress: {} })).toBe('Working');
+  it('is the set phase', () => {
+    expect(word('working')).toBe('Working');
+    expect(word('needs_you')).toBe('Needs you');
+    expect(word('waiting')).toBe('Waiting');
+    expect(word('paused')).toBe('Paused');
+    expect(word('met')).toBe('Met');
+    expect(word('impossible')).toBe('Impossible');
   });
-  it('is Needs you when blocked on the person', () => {
-    expect(word({ goalProgress: { waitingOnUser: true } })).toBe('Needs you');
+  it('is Paused when archived while the goal is open', () => {
+    expect(word('needs_you', 'archived')).toBe('Paused');
+    expect(word('waiting', 'archived')).toBe('Paused');
   });
-  it('is Waiting when waiting on others', () => {
-    expect(word({ goalProgress: { waitingOnOthers: true } })).toBe('Waiting');
+  it('keeps a finished goal’s outcome when archived', () => {
+    expect(word('met', 'archived')).toBe('Met');
   });
-  it('is Paused when stopped, including by a legacy host flag', () => {
-    expect(word({ chatStatus: stopped })).toBe('Paused');
-    expect(word({ goalProgress: { pausedByStop: true } })).toBe('Paused');
-  });
-  it('is Paused when archived, whatever the evaluator said', () => {
-    expect(word({ status: 'archived', goalProgress: { waitingOnUser: true } })).toBe('Paused');
-    expect(word({ status: 'archived', goalProgress: { waitingOnOthers: true } })).toBe('Paused');
-  });
-  it('prefers Paused over Waiting for a stopped chat, but Needs you over Paused', () => {
-    expect(word({ chatStatus: stopped, goalProgress: { waitingOnOthers: true } })).toBe('Paused');
-    expect(word({ chatStatus: stopped, goalProgress: { waitingOnUser: true } })).toBe('Needs you');
+  it('refuses a chat with no goal', () => {
+    expect(() => goalStateWord({ status: 'active', goalSet: null })).toThrow();
   });
 });

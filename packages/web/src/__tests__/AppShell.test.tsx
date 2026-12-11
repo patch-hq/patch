@@ -177,9 +177,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     lastUserActivity: Date.now(),
     readSeq: -1,
     preview: null,
-    goal: null,
-    goalProgress: null,
-    lastGoal: null,
+    goalSet: null,
     reminder: null,
     statusSummary: null,
     statusKind: null,
@@ -1182,7 +1180,9 @@ describe('AppShell', () => {
     await renderShell('/chats/c-archive', [row]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-archive'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
-    expect(useChatStore.getState().chats['c-archive']?.status).toBe('archived');
+    await waitFor(() =>
+      expect(useChatStore.getState().chats['c-archive']?.status).toBe('archived'),
+    );
     await waitFor(() => {
       expect(useUiStore.getState().errors.some((e) => /archive failed/i.test(e.message))).toBe(
         false,
@@ -1310,10 +1310,14 @@ describe('AppShell', () => {
     await renderShell('/chats/c-archive-fail', [row], fetchMock);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-archive-fail'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
-    expect(useChatStore.getState().chats['c-archive-fail']?.status).toBe('archived');
     await waitFor(() => {
-      expect(useChatStore.getState().chats['c-archive-fail']?.status).toBe('active');
+      expect(
+        useUiStore
+          .getState()
+          .errors.some((e) => /archive failed nope/i.test(`${e.message} ${e.detail}`)),
+      ).toBe(true);
     });
+    expect(useChatStore.getState().chats['c-archive-fail']?.status).toBe('active');
     expect(
       useUiStore
         .getState()

@@ -26,9 +26,10 @@ import type {
   ServerInfo,
   ServerMovePreflight,
   ServerMoveRecord,
+  GoalSetInput,
+  GoalSetView,
 } from '@patch/wire';
 import type { MemoryDetail, MemoryList } from '@patch/wire';
-import type { GoalPlan } from '../stores/types.js';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
 export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
@@ -71,7 +72,7 @@ export interface ChatSummaryRow {
   chatId: string;
   name: string | null;
   preview: string | null;
-  goal: string | null;
+  goalSet?: GoalSetView | null;
   reminder: string | null;
   pendingWake: { message: string; fireAt: number; notAfter?: number; every?: number } | null;
   /** The chat's task list (spec/02 § Task list); empty until the agent writes one. */
@@ -867,11 +868,11 @@ export const api = {
       method: 'POST',
       body: { name },
     }),
-  // patch/todo.md — `/goal`: set (or clear, with null) the chat's goal.
-  setGoal: (chatId: string, goal: string | null, plan: GoalPlan = {}) =>
+  // spec/04 § Goals: set (or clear, with null) the chat's goals.
+  setGoal: (chatId: string, goals: GoalSetInput | null) =>
     request<unknown>(`/api/chats/${chatId}/goal`, {
       method: 'POST',
-      body: { goal, ...plan },
+      body: { goals },
     }),
   // spec/04 § Snooze — the goal "Snooze until complete" offers a chat with none. Sets nothing.
   draftGoal: (chatId: string) =>

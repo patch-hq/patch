@@ -1,12 +1,12 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Daemon } from '../chatRunner.js';
+import { goalSetOf } from '../chat/goalSet.js';
 import {
   delegateList,
   delegateSend,
   delegateStart,
   delegateStop,
   goalAppeal,
-  goalFinish,
   goalGet,
   goalSet,
 } from './contract/index.js';
@@ -23,31 +23,26 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
   const { daemon } = deps;
   const { limit } = kit;
 
-  kit.route(app, goalSet, async ({ body: { chatId, goal, then, remindEvery, checkInEvery } }) => {
+  kit.route(app, goalSet, async ({ body }) => {
     await viaChat(() =>
-      daemon.goals.setGoal(chatId, goal, {
-        ...(then !== undefined ? { then } : {}),
-        ...(remindEvery !== undefined ? { remindEvery } : {}),
-        ...(checkInEvery !== undefined ? { checkInEvery } : {}),
-      }),
+      daemon.goals.set(
+        body.chatId,
+        goalSetOf(body.goals, {
+          strictness: body.strictness ?? daemon.goals.defaultStrictness(),
+          remindEvery: body.remindEvery,
+          checkInEvery: body.checkInEvery,
+        }),
+      ),
     );
-    return { ok: true, goal };
+    return { ok: true };
   });
 
-  // The agent asks to end its goal as met/impossible; the goal judge must agree. A bare clear is not available here.
-  kit.route(app, goalFinish, async ({ body: { chatId, verdict, reason } }) => {
-    const out = await viaChat(() => daemon.goals.claimOutcome(chatId, verdict, reason));
+  kit.route(app, goalAppeal, async ({ body: { chatId, ...appeal } }) => {
+    const out = await viaChat(() => daemon.goalAppeals.appeal(chatId, appeal));
     return { ok: out.accepted, ...out };
   });
 
-  kit.route(app, goalAppeal, async ({ body: { chatId, verdict, argument, evidence } }) => {
-    const out = await viaChat(() =>
-      daemon.goals.appealRuling(chatId, { verdict, argument, evidence }),
-    );
-    return { ok: out.accepted, ...out };
-  });
-
-  // This chat's goal and live progress, or its most recently finished one.
+  // This chat's goals and the judge's marks.
   kit.route(app, goalGet, async ({ query }) => {
     const chatId = query.chatId;
     if (chatId === undefined || chatId.length === 0) {
@@ -55,15 +50,7 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
     }
     const state = daemon.chatState.get(chatId);
     if (!state) throw refuse(404, 'chat_not_found', `no chat ${chatId}`);
-    return {
-      ok: true,
-      goal: state.goal,
-      goalQueue: state.goalQueue,
-      goalReminderEvery: state.goalReminderEvery,
-      goalCheckInEvery: state.goalCheckInEvery,
-      goalProgress: state.goalProgress,
-      lastGoal: state.lastGoal,
-    };
+    return { ok: true, goalSet: daemon.stateEvent.build(chatId)?.goalSet ?? null };
   });
 
   // A `wait: true` caller whose connection dies before the result arrives (the host or its

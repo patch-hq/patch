@@ -19,6 +19,8 @@ import { useChatStore } from '../../stores/chatStore';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { isRunning, type ChatRow } from '../../stores/types';
 import { useUiStore } from '../../stores/uiStore';
+import { writeGoal } from '../../lib/chatMeta';
+import { showGoalEditor } from '../goal/GoalEditorSheet';
 import type { HostLink } from './useHostLink';
 import type { MicState } from './useDictation';
 import { toOutboxFile, type Attachments } from './useAttachments';
@@ -207,10 +209,16 @@ export function useSendPipeline({
     const command = runSlashCommand(text, {
       chatId,
       hostId: row?.hostId ?? null,
-      goal: row?.goal ?? null,
       reminder: row?.reminder ?? null,
       reminderEvery: row?.reminderEvery ?? null,
-      setGoal: (g) => useChatStore.getState().setGoal(chatId, g),
+      clearGoal: () => void writeGoal(chatId, null),
+      // The editor confirms the goals, then the text goes as the turn.
+      editGoal: (goal) =>
+        showGoalEditor({
+          chatId,
+          text: goal,
+          onConfirmed: () => void sendTurn(chatId, goal, pending, draftAtSend, flags, true),
+        }),
       setReminder: (r, every) => useChatStore.getState().setReminder(chatId, r, every),
       clearTimeline: () => useChatStore.getState().clearTimeline(chatId),
       chooseModel,
@@ -221,8 +229,7 @@ export function useSendPipeline({
       d.updateDraft('');
       return;
     }
-    // `/goal <text>` sets the goal and sends the text as the turn.
-    void sendTurn(chatId, command.text, pending, draftAtSend, flags, true);
+    void sendTurn(chatId, text, pending, draftAtSend, flags, true);
   }
 
   // Send while dictating ends the dictation and sends it with anything typed.

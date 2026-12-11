@@ -1,6 +1,7 @@
 import { sendToCall } from '../chat-send.js';
 import { isGroupableToolCall, toolOwnsRow } from '../tool-runs.js';
 import type { Entry } from './entry.js';
+import { isQuietLine } from './lineOf.js';
 import type { EntryRow, LinesRow, Row, RowKey, ToolCall, VoiceHandoffView } from './types.js';
 
 /** What a row's layout reads besides the entries themselves. */
@@ -193,6 +194,8 @@ export function layout<E extends Entry>(
       });
     } else if (e.kind === 'line') {
       rows.push(linesRow(members, previous));
+    } else if (e.line !== undefined && isQuietLine(e.line)) {
+      // A goal turn: the `goal` line beside it is the row.
     } else if (!(e.role === 'assistant' && env.answers.has(e.seq))) {
       rows.push(entryRow(e, env));
     }

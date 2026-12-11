@@ -4,8 +4,7 @@
 // store flips at once, and a refused request puts the previous value back AND
 // says so in an error toast. Never a silent revert, never a silent success.
 
-import type { TodoItem } from '@patch/wire';
-import type { ChatRow, GoalPlan } from '../stores/types';
+import type { GoalSetInput, TodoItem } from '@patch/wire';
 import { api } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
@@ -26,36 +25,26 @@ function stillOurs<T>(current: T, next: T): boolean {
   return current === next;
 }
 
-/** The plan a row carries today, in the shape the store and REST take. */
-export function planOf(r: ChatRow): Required<GoalPlan> {
-  return {
-    then: r.goalQueue ?? [],
-    remindEvery: r.goalReminderEvery ?? null,
-    checkInEvery: r.goalCheckInEvery ?? null,
-  };
-}
-
 function fail(what: FailedVerb, e: unknown): void {
   useUiStore.getState().pushError(errorCopy.failed(what), { detail: (e as Error).message });
 }
 
-/** Set (text) or clear (`null`) the chat's goal. */
-export async function writeGoal(
-  chatId: string,
-  next: string | null,
-  plan: GoalPlan = {},
-): Promise<void> {
-  const before = row(chatId);
-  const prev = before.goal;
-  const prevPlan = planOf(before);
-  useChatStore.getState().setGoal(chatId, next, plan);
+/**
+ * Set the chat's goals, or clear them with `null`. A clear shows at once and
+ * reverts if the host refuses; a set waits for the host's `chat.state`, which
+ * carries the judge's view of it. Resolves true once the host has accepted.
+ */
+export async function writeGoal(chatId: string, goals: GoalSetInput | null): Promise<boolean> {
+  const prev = row(chatId).goalSet;
+  if (goals === null) useChatStore.getState().setGoalSet(chatId, null);
   try {
-    if (Object.keys(plan).length === 0) await api.setGoal(chatId, next);
-    else await api.setGoal(chatId, next, plan);
+    await api.setGoal(chatId, goals);
+    return true;
   } catch (e) {
-    if (stillOurs(useChatStore.getState().chats[chatId]?.goal, next))
-      useChatStore.getState().setGoal(chatId, prev, prevPlan);
-    fail(next === null ? 'clear goal' : 'set goal', e);
+    if (goals === null && stillOurs(useChatStore.getState().chats[chatId]?.goalSet, null))
+      useChatStore.getState().setGoalSet(chatId, prev);
+    fail(goals === null ? 'clear goal' : 'set goal', e);
+    return false;
   }
 }
 

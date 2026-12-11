@@ -54,14 +54,7 @@ function ToolButton({
   );
 }
 
-export function ChatBar({
-  row,
-  onGoalDone,
-}: {
-  row: ChatRow;
-  /** The person says they have done what the goal was waiting on. Absent: no button. */
-  onGoalDone?: () => void;
-}): JSX.Element {
+export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
   const { chatId } = row;
   const special = isSpecialThread(chatId);
   const filesOn = useExperimental('experimentalFiles');
@@ -74,7 +67,7 @@ export function ChatBar({
   const { items, dialogs, editGoal } = useChatMenu(row);
   return (
     <header className="chat-bar" data-testid="chat-head">
-      <ChatChips row={row} onEditGoal={editGoal} onGoalDone={onGoalDone} />
+      <ChatChips row={row} onEditGoal={editGoal} />
       {pill ? (
         <span className="waiting-pill" data-testid="waiting-on-you" aria-label={pill.text}>
           <CircleAlert size={14} aria-hidden />

@@ -7,7 +7,9 @@
 // This is the canonical owner of job state for the server; cron scheduler,
 // webhook ingress, and REST routes all consume the same store.
 
+import type { GoalStrictness } from '@patch/wire';
 import { parsePersisted } from '../persisted-json.js';
+import { migrateJobGoal } from './migrate.js';
 import {
   closeSync,
   existsSync,
@@ -50,6 +52,8 @@ export interface JobStoreOptions {
   idGenerator?: () => string;
   /** Disable filesystem watcher (tests). */
   watch?: boolean;
+  /** The account's goal strictness, used to read a job stored with a legacy goal string. */
+  goalStrictness?: () => GoalStrictness;
 }
 
 export class JobStore implements JobsInterface {
@@ -57,6 +61,7 @@ export class JobStore implements JobsInterface {
   private readonly logger: Logger;
   private readonly nowMs: () => number;
   private readonly idGenerator: () => string;
+  private readonly goalStrictness: (() => GoalStrictness) | undefined;
   private readonly cache = new Map<string, Job>();
   private readonly handlers = new Set<(e: JobsChangeEvent) => void>();
   private watcher: FSWatcher | null = null;
@@ -77,6 +82,7 @@ export class JobStore implements JobsInterface {
   constructor(opts: JobStoreOptions) {
     this.jobsDir = join(opts.dataDir, 'jobs');
     this.logger = opts.logger;
+    this.goalStrictness = opts.goalStrictness;
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
     this.idGenerator = opts.idGenerator ?? ((): string => ulid());
     if (!existsSync(this.jobsDir)) mkdirSync(this.jobsDir, { recursive: true });
@@ -99,7 +105,7 @@ export class JobStore implements JobsInterface {
       const raw = readFileSync(path, 'utf8');
       let parsed: unknown;
       try {
-        parsed = parsePersisted(raw);
+        parsed = migrateJobGoal(parsePersisted(raw), this.goalStrictness);
       } catch (err) {
         this.logger.error({ path, err: (err as Error).message }, 'job: malformed JSON, skipping');
         continue;
@@ -179,7 +185,7 @@ export class JobStore implements JobsInterface {
     }
     let parsed: unknown;
     try {
-      parsed = parsePersisted(raw);
+      parsed = migrateJobGoal(parsePersisted(raw), this.goalStrictness);
     } catch (err) {
       this.logger.error(
         { path, err: (err as Error).message },

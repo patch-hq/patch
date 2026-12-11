@@ -38,6 +38,7 @@ import { CardRule, cardGap, cardSlice } from './chats/Card';
 import { chatStatusLabel, deriveBadge, rowBack, snoozeStateLine } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { useChatRow, useChatStore } from '../stores/chatStore';
+import { confirmArchive } from '../lib/confirmArchive';
 import {
   unsnoozeChat,
   showChatLongPressSheet,
@@ -191,7 +192,7 @@ const RowTrays = React.memo(function RowTrays({
         label={archived ? 'Unarchive chat' : 'Archive chat'}
         onPress={() => {
           closeTray();
-          toggleArchive(getRow());
+          confirmArchive(getRow(), () => toggleArchive(getRow()));
         }}
       />
     </>

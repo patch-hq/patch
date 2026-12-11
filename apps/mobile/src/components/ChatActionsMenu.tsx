@@ -41,6 +41,8 @@ import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
 import { space, useTheme } from '../lib/theme';
 import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
+import { confirmArchive } from '../lib/confirmArchive';
+import { showGoalEditor } from './goal/GoalEditorSheet';
 
 /** Items whose test handles predate the grouped menu. */
 const TEST_IDS: Readonly<Record<string, string>> = {
@@ -154,7 +156,7 @@ export function ChatActionsMenu({
         useUiStore.getState().setTaskAddChatId(chatId);
         return;
       case 'goal':
-        useUiStore.getState().setGoalEditChatId(chatId);
+        showGoalEditor({ chatId });
         return;
       case 'threads':
         router.push(`/chats/${chatId}/threads`);
@@ -180,12 +182,12 @@ export function ChatActionsMenu({
         // Archiving takes the chat off the active list, so go back to it, as
         // Delete does; unarchiving keeps the user in the chat just restored.
         if (!row) return;
-        {
+        confirmArchive(row, () => {
           const archiving = row.status !== 'archived';
           if (archiving) markLeavingForArchive(chatId);
           toggleArchive(row);
           if (archiving) router.back();
-        }
+        });
         return;
       case 'snooze':
         if (!row) return;

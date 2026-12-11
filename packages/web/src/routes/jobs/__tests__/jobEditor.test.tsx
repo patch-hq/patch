@@ -395,6 +395,33 @@ describe('More options', () => {
     });
   });
 
+  it('writes goals typed in the goal editor as action.goals; an untouched editor writes none', async () => {
+    const calls = serve([nightly]);
+    mount('j1');
+    fireEvent.click(await screen.findByTestId('job-more-toggle'));
+    expect(screen.getByTestId('goal-editor')).toBeInTheDocument();
+    expect(screen.queryByTestId('job-editor-unsaved')).toBeNull();
+    type(screen.getByTestId('goal-text'), 'tests pass');
+    expect(screen.getByTestId('job-more-toggle')).toHaveTextContent('Goal');
+    fireEvent.click(screen.getByTestId('job-save'));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toBeDefined());
+    const action = (sent(calls, 'PATCH')?.body as { action: { goals: { goals: unknown[] } } })
+      .action;
+    expect(action.goals.goals).toEqual([
+      expect.objectContaining({ kind: 'prose', text: 'tests pass' }),
+    ]);
+  });
+
+  it('refuses a goal set whose goal has no text, and says why', async () => {
+    const calls = serve([nightly]);
+    mount('j1');
+    fireEvent.click(await screen.findByTestId('job-more-toggle'));
+    fireEvent.click(screen.getByTestId('goal-add'));
+    type(screen.getAllByTestId('goal-text')[0]!, 'first');
+    fireEvent.click(screen.getByTestId('job-save'));
+    expect(sent(calls, 'PATCH')).toBeUndefined();
+  });
+
   it('opens by itself to show a problem inside it', async () => {
     serve([nightly]);
     mount('j1');

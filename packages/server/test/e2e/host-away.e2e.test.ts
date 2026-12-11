@@ -42,16 +42,16 @@ describe('e2e: a host going away and coming back', () => {
     client.send({ type: 'chat.focus_change', chatId });
     client.sendInput({ chatId, message: 'hello', localId: 'L1' });
     await expectReply(client, chatId, 'first turn');
-    const states = record(client, ['chat.state']);
-    const last = (): string | undefined => statuses(states, chatId).at(-1);
     await until(
       () => h!.built.chatRegistry.get(chatId)?.chatStatus?.state === 'idle',
       3000,
       'idle',
     );
     // Let the server acknowledge the turn's frames, so the host has nothing of
-    // it to resend when it redials.
+    // it to resend when it redials, and its queue release settle.
     await new Promise((r) => setTimeout(r, 400));
+    const states = record(client, ['chat.state']);
+    const last = (): string | undefined => statuses(states, chatId).at(-1);
 
     expect(h.dropHostLink()).toBe(true);
     await until(() => last() === 'host_offline', 3000, 'idle chat reads host offline');

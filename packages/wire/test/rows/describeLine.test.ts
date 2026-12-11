@@ -28,12 +28,52 @@ const COPY: [
     { icon: 'unplug', label: 'mac was offline', detail: 't1–t2' },
   ],
   [
-    { type: 'goal_outcome', outcome: 'met', reason: 'ok' },
+    { type: 'goal', kind: 'started', index: 0, title: 'Ship it', done: 0, total: 3, told: 'Do it' },
+    { icon: 'target', label: 'Goal started', detail: 'Ship it', body: true },
+  ],
+  [
+    { type: 'goal', kind: 'checked', index: 0, title: 'Ship it', done: 1, total: 3 },
+    { icon: 'target', label: 'Goal checked', detail: '1 of 3 done' },
+  ],
+  [
+    { type: 'goal', kind: 'checked', index: 0, title: 'Ship it', done: 0, total: 0 },
+    { icon: 'target', label: 'Goal checked' },
+  ],
+  [
+    {
+      type: 'goal',
+      kind: 'checked',
+      index: 0,
+      title: 'Ship it',
+      done: 1,
+      total: 3,
+      ask: { question: 'Is it deployed?', answer: null },
+    },
+    { icon: 'target', label: 'Goal checked', detail: '1 of 3 done', body: true },
+  ],
+  [
+    { type: 'goal', kind: 'met', index: 0, title: 'Ship it', done: 3, total: 3 },
+    { icon: 'target', label: 'Goal met', detail: 'Ship it', tone: 'ok' },
+  ],
+  [
+    { type: 'goal', kind: 'met', index: 0, title: '', done: 0, total: 0, reason: 'ok' },
     { icon: 'target', label: 'Goal met', tone: 'ok', body: true },
   ],
   [
-    { type: 'goal_outcome', outcome: 'impossible', reason: '' },
-    { icon: 'target', label: 'Goal impossible', tone: 'bad' },
+    {
+      type: 'goal',
+      kind: 'impossible',
+      index: 1,
+      title: 'Ship it',
+      done: 1,
+      total: 3,
+      reason: 'No access',
+    },
+    { icon: 'target', label: 'Goal impossible', detail: 'Ship it', tone: 'bad', body: true },
+  ],
+  [
+    { type: 'trigger', source: 'goal', step: 'continue', detail: 'why', body: 'b' },
+    { icon: 'target', label: 'Goal not met', detail: 'why', tone: 'warn', body: true },
   ],
   [
     { type: 'goal_appeal', result: 'rejected', reason: 'no' },

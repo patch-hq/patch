@@ -9,7 +9,9 @@ for (const viewport of [
   { width: 1280, height: 800 },
   { width: 390, height: 800 },
 ]) {
-  test(`filter and list options sit side by side inside the controls row at ${viewport.width}px`, async ({ page }) => {
+  test(`filter and list options sit side by side inside the controls row at ${viewport.width}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize(viewport);
     await page.goto(HARNESS);
     if (viewport.width < 768) await page.getByTestId('sidebar-expand').click();

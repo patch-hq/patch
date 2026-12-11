@@ -56,6 +56,10 @@
 .chip-goal {
   max-width: 340px;
 }
+.chip-goal .chip-count {
+  flex: none;
+  color: var(--ink-3);
+}
 .chip-goal b {
   font-weight: 600;
   color: var(--ink);
@@ -81,6 +85,7 @@
 }
 @container chat-bar (max-width: 700px) {
   .chip-goal b,
+  .chip-goal .chip-count,
   .chip-goal .chip-text {
     display: none;
   }
@@ -195,26 +200,9 @@
   overflow-wrap: anywhere;
 }
 .goal-controls-goal {
-  font-weight: 600;
+  min-width: 0;
 }
 .goal-controls-actions {
   display: flex;
   gap: 12px;
-}
-.finished-goal {
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--line-soft);
-  background: var(--bg-elevated);
-}
-.finished-goal-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.finished-goal-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

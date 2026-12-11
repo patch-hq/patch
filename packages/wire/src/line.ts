@@ -9,6 +9,7 @@
 
 import { z } from 'zod';
 import { parseCallReply } from './chat-send.js';
+import { GoalLineFields, GoalTriggerKind } from './goals.js';
 import { PermissionMode } from './permission-mode.js';
 
 const count = z.number().int().nonnegative();
@@ -79,17 +80,15 @@ export const SystemLine = z.discriminatedUnion('type', [
       source: TriggerSource,
       /** Who or what: hook names, the judge's reason, the wake's note. Clipped when drawn. */
       detail: z.string().optional(),
+      /** A goal turn only: which step of the goal started it. Present on every new record; such a turn draws no row of its own, the `goal` line beside it does. */
+      step: GoalTriggerKind.optional(),
       /** What the agent was sent. */
       body: z.string(),
     })
     .strict(),
-  z
-    .object({
-      type: z.literal('goal_outcome'),
-      outcome: z.enum(['met', 'impossible']),
-      reason: z.string(),
-    })
-    .strict(),
+  /** A goal starting, being checked, met or ruled impossible (spec/04 § Goals). */
+  GoalLineFields.extend({ type: z.literal('goal') }).strict(),
+  /** Old records only: nothing writes an appeal row any more. */
   z
     .object({
       type: z.literal('goal_appeal'),

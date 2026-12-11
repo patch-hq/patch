@@ -2,10 +2,7 @@
 // (spec/14 ## Jobs view + design/web-lo-fi-schedules.html).
 
 import { describe, it, expect } from 'vitest';
-import {
-  describeTrigger,
-  describeCron,
-} from '../lib/jobDescribe.js';
+import { describeTrigger, describeCron } from '../lib/jobDescribe.js';
 
 // The list's describeCron is a thin wrapper: @patch/wire does the phrasing
 // (pinned exhaustively in packages/wire/test/cron-describe.test.ts) and this

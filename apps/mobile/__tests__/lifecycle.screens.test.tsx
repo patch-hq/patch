@@ -350,6 +350,7 @@ describe('selecting', () => {
     actSync(() => label(r, 'Open chat Chat h1').props.onPress());
     expect(hasText(findHost(r.root, byTestId('selection-count')), '119 selected')).toBe(true);
     press(r, 'bulk-archive');
+    await settle(); // the archive first looks for open goals among the selection
     expect(__getLastAlert()!.title).toBe('Archive 119 chats?');
     expect(bulkChatsSpy).not.toHaveBeenCalled();
     alertPress('Archive');

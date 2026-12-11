@@ -10,12 +10,14 @@ import { mkdirSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { z } from 'zod';
+import { StoredGoalSet, migrateGoalMeta } from './chat/goalSet.js';
 import {
   ChatActivity,
   ChatContextUsage,
   EffortLevel,
   HarnessId,
   PermissionMode,
+  GoalTriggerKind,
   ReminderEvery,
   SnoozeRecord,
   TodoItem,
@@ -61,6 +63,11 @@ const OwedTurn = z
      * bubble just because the host that remembered why died.
      */
     jobTrigger: z.literal(true).optional(),
+    /** Like `jobTrigger`, for a turn the goal runner started: it comes back from a restart as the same row. */
+    goalTrigger: z
+      .object({ kind: GoalTriggerKind.optional(), reason: z.string() })
+      .strict()
+      .optional(),
     /**
      * Why this turn is still owed after its last attempt ended. Absent
      * means it was genuinely running/queued when the process died.
@@ -104,44 +111,10 @@ export const ChatMeta = z
      */
     preview: z.string().nullable().optional(),
     /**
-     * The chat's goal (patch/todo.md — `/goal`). Persisted so the goal survives
-     * a host restart and shows at the top of the chat on re-open. `null`/absent
-     * when no goal is set. Optional for back-compat with meta files written
-     * before this field existed.
+     * The chat's goals (spec/04 § Goals): the ordered set, the judge's marks and the host's own
+     * bookkeeping. `null`/absent when none is set.
      */
-    goal: z.string().nullable().optional(),
-    /** Goals that start in order once the active one is met (spec/04 § Goals — sequence). */
-    goalQueue: z.array(z.string().min(1)).optional(),
-    /** How often the active goal is restated to the agent (spec/04 § Goals — reminders). */
-    goalReminderEvery: ReminderEvery.nullable().optional(),
-    /** How often the evaluator is asked if the active goal is on track (spec/04 § Goals). */
-    goalCheckInEvery: ReminderEvery.nullable().optional(),
-    /**
-     * When the goal was last restated / last checked in on (or set), ms.
-     * Persisted so a host restart does not restart the time cadences
-     * (spec/04 § Goals). Absent on older files: `chatStateFromMeta` falls back
-     * to the goal's start time.
-     */
-    goalReminderLastAt: z.number().optional(),
-    goalCheckInLastAt: z.number().optional(),
-    /**
-     * The chat's most recently FINISHED goal (spec/04 § Goals — "A finished
-     * goal stays viewable from the chat header"). `null`/absent until a goal
-     * has resolved met/impossible at least once. Optional for back-compat.
-     */
-    lastGoal: z
-      .object({
-        condition: z.string().min(1),
-        startedAt: z.number().int(),
-        endedAt: z.number().int(),
-        turns: z.number().int().nonnegative(),
-        tokens: z.number().int().nonnegative(),
-        outcome: z.enum(['met', 'impossible']),
-        reason: z.string(),
-      })
-      .strict()
-      .nullable()
-      .optional(),
+    goalSet: StoredGoalSet.nullable().optional(),
     /**
      * The chat's reminder (patch/todo.md — Reminders). Persisted so the reminder
      * survives a host restart and shows at the top of the chat on re-open.
@@ -432,6 +405,7 @@ export const ChatMeta = z
       .object({
         kind: z.enum(['question', 'report']),
         text: z.string().min(1),
+        items: z.array(z.string().min(1)).optional(),
         at: z.number().int(),
       })
       .strict()
@@ -661,7 +635,7 @@ export function createMetaStore(patchHome: string): MetaStore {
       const { waitingFor: _retry, ...kept } = owed as Record<string, unknown>;
       rest['pendingTurn'] = kept;
     }
-    return renameLegacyKeys(rest);
+    return renameLegacyKeys(migrateGoalMeta(rest));
   }
 
   /**

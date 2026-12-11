@@ -4,6 +4,7 @@ vi.mock('../src/api/rest', () => ({ api: {} }));
 
 const { aboutEntries, aboutItems } = await import('../src/components/chat/status/aboutBuilders');
 import type { AboutContext } from '../src/components/chat/status/aboutBuilders';
+import { goalSetFixture } from './testUtils/goalSet';
 import type { ChatRow } from '../src/stores/types';
 
 function ctx(row: Partial<ChatRow>, over: Partial<AboutContext> = {}): AboutContext {
@@ -11,7 +12,6 @@ function ctx(row: Partial<ChatRow>, over: Partial<AboutContext> = {}): AboutCont
     row: { chatId: 'c1', todos: [], status: 'active', ...row } as ChatRow,
     queuedTasks: undefined,
     tasksSummoned: false,
-    goalSummoned: false,
     parentName: undefined,
     jobName: null,
     providerContext: undefined,
@@ -29,19 +29,15 @@ describe('about builders', () => {
     expect(ids(ctx({}))).toEqual([]);
   });
 
-  it('shows the goal with how many follow it', () => {
-    const c = ctx({ goal: 'Ship it' });
+  it('shows the goal, its phase and position', () => {
+    const c = ctx({ goalSet: goalSetFixture() });
     const [goal] = aboutItems(entries(c), c);
     expect(goal?.id).toBe('goal');
     expect(goal?.summary).toBe('Ship it');
-  });
-
-  it('shows an empty goal row only when "Set goal…" has summoned it', () => {
-    expect(ids(ctx({}))).toEqual([]);
-    const c = ctx({}, { goalSummoned: true });
-    const [goal] = aboutItems(entries(c), c);
-    expect(goal?.summary).toBe('Set goal…');
-    expect(goal?.actions).toEqual([]);
+    expect(goal?.warn).toBe(false);
+    const s = ctx({ goalSet: goalSetFixture({ phase: 'needs_you' }) });
+    const [stuck] = aboutItems(entries(s), s);
+    expect(stuck?.warn).toBe(true);
   });
 
   it('ignores a blank reminder', () => {

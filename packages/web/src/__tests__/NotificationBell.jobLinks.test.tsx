@@ -35,7 +35,9 @@ describe('NotificationBell job-failure entries', () => {
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByTestId('notif-bell'));
-    expect(screen.getByTestId('notif-run-n1').getAttribute('href')).toBe('/app/jobs/j_1/runs?run=1234');
+    expect(screen.getByTestId('notif-run-n1').getAttribute('href')).toBe(
+      '/app/jobs/j_1/runs?run=1234',
+    );
     expect(screen.getByTestId('notif-job-n1').getAttribute('href')).toBe('/app/jobs/j_1/runs');
   });
 

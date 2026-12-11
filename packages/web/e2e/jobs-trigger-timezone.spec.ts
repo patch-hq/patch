@@ -91,9 +91,7 @@ test.describe('jobs list — cron zone labelling, read from Europe/London', () =
     await expect(page.getByTestId('job-trigger-london')).toHaveText('Daily 09:00');
 
     // A genuinely foreign zone is named in full.
-    await expect(page.getByTestId('job-trigger-ny')).toHaveText(
-      'Weekdays 09:00 America/New_York',
-    );
+    await expect(page.getByTestId('job-trigger-ny')).toHaveText('Weekdays 09:00 America/New_York');
 
     // A non-cron trigger has no schedule and gains nothing.
     await expect(page.getByTestId('job-trigger-hook')).toHaveText('GitHub');

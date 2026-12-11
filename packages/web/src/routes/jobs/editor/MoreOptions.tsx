@@ -17,7 +17,7 @@ export function optionChips(draft: JobDraft): string[] {
   const chips: Array<string | false | null | undefined> = [
     chat?.permissionMode !== undefined && `Permission ${chat.permissionMode}`,
     chat?.preferredAccountId !== undefined && 'Account',
-    chat?.goal !== undefined && 'Goal',
+    chat?.goals !== undefined && 'Goal',
     chat?.loop !== undefined && `Loop ${chat.loop.every}`,
     chat?.notifyOnComplete === false && 'Notify off',
     chat?.startHidden === true && 'Hidden',
@@ -43,6 +43,7 @@ const HIDDEN_FIELDS: ReadonlyArray<keyof Problems> = [
   'wakeHost',
   'gate',
   'loop',
+  'goals',
 ];
 
 export function MoreOptions(props: SectionProps & { reloadKey: string }): JSX.Element {

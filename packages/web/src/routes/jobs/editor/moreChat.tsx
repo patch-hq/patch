@@ -1,11 +1,57 @@
-import type { JSX } from 'react';
-import { permissionModesFor } from '@patch/wire';
+import { useState, type JSX } from 'react';
+import {
+  goalEditorFrom,
+  goalEditorInput,
+  goalEditorIsBlank,
+  goalEditorProblems,
+  goalEditorReduce,
+  permissionModesFor,
+  strictnessFromSetting,
+  type GoalEditorAction,
+  type GoalSetInput,
+} from '@patch/wire';
+import { GoalEditor } from '../../../components/goal/GoalEditor.js';
+import { uuidV4 } from '../../../lib/deviceId.js';
+import { usePreferencesStore } from '../../../stores/preferencesStore.js';
 import { Toggle } from '../../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../../lib/approvalModes.js';
 import { permissionModeLabel } from '../../../lib/permissionModeLabel.js';
 import { withAction } from './actionEdit.js';
 import { Field, type SectionProps } from './Field.js';
 import { AccountField } from './ModelFields.js';
+
+/**
+ * The goals a fire sets on its new chat. The editor's own state lives here; the draft holds what
+ * it says. An editor that does not yet make a valid set is handed to the draft as it stands, so the
+ * draft's own check refuses the save and says why.
+ */
+function GoalsField({
+  goals,
+  set,
+  error,
+}: {
+  goals: GoalSetInput | undefined;
+  set: (fields: Record<string, unknown>) => void;
+  error: string | undefined;
+}): JSX.Element {
+  const stringency = usePreferencesStore((s) => s.preferences.goalStringency);
+  const [state, setState] = useState(() =>
+    goalEditorFrom(goals ?? null, { id: uuidV4(), strictness: strictnessFromSetting(stringency) }),
+  );
+  const dispatch = (action: GoalEditorAction): void => {
+    const next = goalEditorReduce(state, action);
+    setState(next);
+    if (goalEditorIsBlank(next)) set({ goals: undefined });
+    else set({ goals: goalEditorProblems(next).length === 0 ? goalEditorInput(next) : next });
+  };
+  return (
+    <Field label="Goals" group error={error}>
+      <div data-testid="job-spawn-goal">
+        <GoalEditor state={state} dispatch={dispatch} />
+      </div>
+    </Field>
+  );
+}
 
 /** The chat's own settings: how it runs, who pays, what it is told, and whether it is heard from. */
 export function MoreChat({ draft, update, problems }: SectionProps): JSX.Element | null {
@@ -52,14 +98,7 @@ export function MoreChat({ draft, update, problems }: SectionProps): JSX.Element
         value={action.preferredAccountId ?? ''}
         onChange={(id) => set({ preferredAccountId: id || undefined })}
       />
-      <Field label="Goal">
-        <input
-          value={action.goal ?? ''}
-          placeholder="Optional"
-          data-testid="job-spawn-goal"
-          onChange={(e) => set({ goal: e.target.value || undefined })}
-        />
-      </Field>
+      <GoalsField goals={action.goals} set={set} error={problems.goals} />
       <div className="je-row">
         <Field label="Loop interval" error={problems.loop}>
           <input
