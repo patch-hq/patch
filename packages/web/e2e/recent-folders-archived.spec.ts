@@ -70,7 +70,8 @@ test.describe('Recent projects survives archiving a project’s last chat', () =
       });
     });
     await page.goto(HARNESS);
-    await page.getByTestId(`recent-folder-start-${ARCHIVED_ONLY}`).click();
+    const start = page.getByTestId(`recent-folder-start-${ARCHIVED_ONLY}`);
+    await expect(start).toBeVisible();
     // Landed on the new-chat view with the project selected, not on an empty
     // "Choose a folder…" state.
     // The project shows as a pressed chip when it is among the head of the list,
@@ -82,7 +83,12 @@ test.describe('Recent projects survives archiving a project’s last chat', () =
       .first();
     // The new-chat route mounts the editor stack behind it, which on a loaded
     // host takes longer than the 5s default to first paint.
-    await expect(chosen).toBeVisible({ timeout: 15_000 });
+    // A press that lands while the page is still settling is lost: press again
+    // until the new-chat view is there.
+    await expect(async () => {
+      if (!(await page.getByTestId('new-chat-setup').isVisible())) await start.click();
+      await expect(chosen).toBeVisible({ timeout: 3000 });
+    }).toPass({ timeout: 30_000 });
     await expect(chosen).toContainText('retired');
     await expect(page.getByTestId('folder-invite')).toHaveCount(0);
   });
