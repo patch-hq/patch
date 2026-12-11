@@ -1,11 +1,12 @@
 // `bootstrap()` opens the socket BEFORE it awaits the roster, so live frames
 // can land first. The roster answer then arrives via `hydrate` and must not
-// wipe what only the live stream knows (types.ts: preview, lastReadSeq,
+// wipe what only the live stream knows (types.ts: preview, readSeq,
 // pendingPermissions and lastSeq are "deliberately not part
 // of" the roster row) nor roll a newer `chat.state` back to an older snapshot.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useChatStore, deriveBadge } from '../src/stores/chatStore';
+import { deriveBadge } from '@patch/wire';
+import { useChatStore } from '../src/stores/chatStore';
 import { toChatListRow } from '../src/lib/chatListRow';
 import type { ChatListEntry } from '../src/api/rest';
 
@@ -32,10 +33,9 @@ beforeEach(() => {
 });
 
 describe('hydrate after live frames', () => {
-  it('keeps the replay cursor, preview, visit time and pending permission', () => {
+  it('keeps the replay cursor, preview and pending permission, and takes the roster read mark', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.message', chatId: 'c1', seq: 9, role: 'assistant', content: 'hi' });
-    s.markRead('c1');
     s.applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -44,14 +44,12 @@ describe('hydrate after live frames', () => {
       request: { tool: 'Bash', description: 'ls', args: { command: 'ls' } },
     });
     s.appendLocalUserMessage('c1', 'typed while loading', 'L1');
-    const visited = chat().lastReadSeq;
-    expect(visited).toBeGreaterThan(0);
 
-    s.hydrate([toChatListRow(ENTRY)]);
+    s.hydrate([toChatListRow({ ...ENTRY, readSeq: 2 })]);
 
     expect(chat().lastSeq).toBe(10);
     expect(chat().preview).toBe('typed while loading');
-    expect(chat().lastReadSeq).toBe(visited);
+    expect(chat().readSeq).toBe(2);
     expect(chat().pendingPermissions).toHaveLength(1);
   });
 

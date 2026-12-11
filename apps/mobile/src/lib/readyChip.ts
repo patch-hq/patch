@@ -2,8 +2,8 @@
 // the user — the same set as the Chats tab's Unread view (`needsAttention`:
 // finished and unread, waiting on them, failed, or reported) — one ongoing
 // notification asks Android 16 to show "N ready" as a chip by the clock. None
-// ready, no notification. Read state is this phone's own (`lastReadSeq`), so
-// the chip agrees with this phone's list, not the web's.
+// ready, no notification. Read state is the server's, so the chip agrees
+// with every surface's list.
 //
 // Two ways it stays current: with the app running, a store subscription; with
 // the app put away, a chat push wakes the background task (lib/handover.ts),
@@ -17,7 +17,7 @@ import { refreshRoster } from './rosterRefresh';
 import { useChatStore } from '../stores/chatStore';
 import { roster, subscribe } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
-import { deriveBadge } from '../stores/types';
+import { deriveBadge } from '@patch/wire';
 import type { ChatRow } from '../stores/types';
 
 interface ReadyChipContent {

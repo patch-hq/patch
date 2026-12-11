@@ -255,10 +255,11 @@ describe('the row actions sheet', () => {
       pinned: false,
       pinnedAt: null,
       lastUpdated: 0,
-      lastReadSeq: 0,
+      readSeq: 0,
       preview: null,
       pendingPermissions: [],
       lastSeq: 0,
+      lastMessageSeq: 0,
       snoozedUntil: null,
     }) as unknown as ChatRow;
 

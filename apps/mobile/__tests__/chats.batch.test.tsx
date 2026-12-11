@@ -94,6 +94,8 @@ function row(overrides: Partial<HydrateRow> & { chatId: string }): HydrateRow {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 0,
+    lastMessageSeq: 1,
+    readSeq: 0,
     ...overrides,
   };
 }
@@ -264,12 +266,8 @@ describe('Unread option (spec/15 § Needs attention)', () => {
       .getState()
       .hydrate([
         row({ chatId: 'done-row', folder: 'work', lastUpdated: 100 }),
-        row({ chatId: 'read-row', folder: 'work', lastUpdated: 1 }),
+        row({ chatId: 'read-row', folder: 'work', lastUpdated: 1, readSeq: 1 }),
       ]);
-    // Mark "read-row" as read (visited) and leave
-    // "done-row" unread (unvisited, so its seq is ahead of the read mark).
-    useChatStore.getState().setActiveChat('read-row');
-    useChatStore.getState().setActiveChat(null);
     const r = renderRN(<ChatsScreen />);
     selectUnread(r);
     expect(hasText(r.root, 'done-row')).toBe(true);
@@ -285,9 +283,9 @@ describe('Unread option (spec/15 § Needs attention)', () => {
   });
 
   it('shows the attention-empty state when nothing needs attention', () => {
-    useChatStore.getState().hydrate([row({ chatId: 'read-row', folder: 'work', lastUpdated: 1 })]);
-    useChatStore.getState().setActiveChat('read-row');
-    useChatStore.getState().setActiveChat(null);
+    useChatStore
+      .getState()
+      .hydrate([row({ chatId: 'read-row', folder: 'work', lastUpdated: 1, readSeq: 1 })]);
     const r = renderRN(<ChatsScreen />);
     selectUnread(r);
     expect(hasText(r.root, 'Nothing needs attention')).toBe(true);
@@ -328,8 +326,17 @@ describe('Unread option (spec/15 § Needs attention)', () => {
     expect(hasText(r.root, 'Alpha chat')).toBe(true);
     expect(hasText(r.root, 'Beta chat')).toBe(true);
 
-    // Opening Alpha marks it read — held in place rather than vanishing.
-    actSync(() => useChatStore.getState().setActiveChat('alpha-chat'));
+    // Opening Alpha and the server marking it read — held in place rather than vanishing.
+    actSync(() => {
+      useChatStore.getState().setActiveChat('alpha-chat');
+      useChatStore.getState().applyEvent({
+        type: 'chat.state',
+        chatId: 'alpha-chat',
+        folder: 'work',
+        lastUpdated: 100,
+        readSeq: 1,
+      } as never);
+    });
     update(r, <ChatsScreen />);
     expect(hasText(r.root, 'Alpha chat')).toBe(true);
     expect(hasText(r.root, 'Beta chat')).toBe(true);

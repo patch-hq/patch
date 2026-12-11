@@ -1,7 +1,6 @@
 // Mobile chatStore — same model as the web one (chats keyed by id, per-chat
 // timeline). Ported with React Native idioms (no document/visibility).
 
-import { AppState } from 'react-native';
 import React from 'react';
 import { create } from 'zustand';
 import type {
@@ -32,10 +31,8 @@ import {
   type VoiceHandoffView,
 } from '@patch/wire/rows';
 import {
-  deriveBadge,
   type ChatListRow,
   type ChatRow,
-  type DisplayBadge,
   type GoalPlan,
   type PendingPermission,
   type ProviderContextEntry,
@@ -46,7 +43,6 @@ import { refreshArtifactViewer } from '../components/ArtifactViewer';
 import { pruneTranscripts, saveResolution } from '../lib/transcriptCache';
 import { CHAT_WINDOW_SLACK, chatWindowOf, resetChatWindows } from '../lib/chatWindow';
 import { loadCachedChatList, saveCachedChatList, scheduleChatListSave } from '../lib/chatListCache';
-import { loadVisited, saveVisited } from '../lib/visitedChats';
 import { followRows, patch, useRosterVersion } from './rosterIndex';
 
 /** A closed tool run's AI summary (spec/14 § Tool runs), or why there is none. */
@@ -79,7 +75,6 @@ interface ChatSnapshot {
   running: ChatState['running'][string] | undefined;
   branchGraph: ChatState['branchGraphs'][string] | undefined;
   sideThreadPermissions: Record<string, PendingPermission[]>;
-  visitedAt: number | undefined;
 }
 
 export type { VoiceHandoffView };
@@ -178,7 +173,6 @@ interface ChatState {
    * once answered (local removal only; mirrors web's action of the same name). */
   resolveSideThreadPermission(chatId: string, branchId: string, requestId: string): void;
   setActiveChat(chatId: string | null): void;
-  markRead(chatId: string): void;
   /**
    * A background fetch brought this chat's transcript onto the phone without
    * showing it (spec/12 § Offline reading), so the live stream never told the
@@ -307,9 +301,6 @@ function rowWithPermissionResolved(row: ChatRow, requestId: string): ChatRow {
 /** Where the last `applyEvents` spent its time: building the next state, then `set` (every subscriber runs inside it). */
 export let lastCommitTiming = { foldMs: 0, setMs: 0 };
 
-/** When each chat was last opened on this phone; persisted (lib/visitedChats.ts). */
-const visited: Record<string, number> = loadVisited();
-
 function emptyRow(chatId: string, folder: string): ChatRow {
   return {
     chatId,
@@ -325,7 +316,6 @@ function emptyRow(chatId: string, folder: string): ChatRow {
     pinnedAt: null,
     lastUpdated: 0,
     lastUserActivity: 0,
-    lastReadSeq: visited[chatId] ?? -1,
     preview: null,
     pendingPermissions: [],
     lastSeq: 0,
@@ -459,7 +449,6 @@ function rowsToRecord(
             disabled: prior.disabled,
             backgroundTasks: prior.backgroundTasks,
             preview: prior.preview,
-            lastReadSeq: Math.max(fresh.lastReadSeq, prior.lastReadSeq),
             // A newer roster that no longer says awaiting-permission means the
             // request was answered (maybe elsewhere): holding the old flag
             // leaves "waiting on you" up on a running turn.
@@ -509,6 +498,8 @@ function toListRow(row: ChatRow): ChatListRow {
     hidden: row.hidden,
     backgroundTasks: row.backgroundTasks,
     runningAgents: row.runningAgents,
+    ...(row.lastMessageSeq !== undefined ? { lastMessageSeq: row.lastMessageSeq } : {}),
+    ...(row.readSeq !== undefined ? { readSeq: row.readSeq } : {}),
     ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
     context: row.context,
     model: row.model,
@@ -759,6 +750,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // carries no seq, and a chat not open gets no replay. Without it
             // `lastSeq` stays 0 and a visited chat reads as grey instead of `done`.
             lastSeq: Math.max(row.lastSeq, event.lastSeq ?? 0),
+            // Server-owned read state; absent is unchanged, and a present mark is taken as sent.
+            lastMessageSeq: event.lastMessageSeq ?? row.lastMessageSeq,
+            readSeq: event.readSeq ?? row.readSeq,
             // What was said last. Only when this frame reaches at least as far
             // as the row already does: a live message that landed first is newer.
             preview:
@@ -1071,17 +1065,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       timelines.set(chatId, entriesOf(cut?.state ?? applied.state));
     }
     if (!changed) return NO_CUTS;
-    // The chat on screen is read: anything landing while it is open has been seen.
-    // Only while the app is foregrounded — a backgrounded phone has not seen it.
-    const activeId = state.activeChatId;
-    const arow = activeId ? rowOf(activeId) : undefined;
-    if (activeId && arow && AppState.currentState === 'active') {
-      if (arow.lastReadSeq < arow.lastSeq) {
-        chats[activeId] = { ...arow, lastReadSeq: arow.lastSeq };
-        visited[activeId] = arow.lastSeq;
-        saveVisited(visited);
-      }
-    }
     const setStart = Date.now();
     commitRows(chats, {
       timelines: timelines.value,
@@ -1141,12 +1124,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   setActiveChat(chatId) {
     set({ activeChatId: chatId });
-    if (chatId !== null) get().markRead(chatId);
   },
 
   noteTranscriptHead(chatId, events) {
     const row = get().chats[chatId];
-    if (!row || row.lastReadSeq < 0) return;
+    if (!row) return;
     let lastSeq = row.lastSeq;
     let preview = row.preview;
     let previewSeq = -1;
@@ -1177,18 +1159,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     if (lastSeq === row.lastSeq && preview === row.preview) return;
     commitRows({ [chatId]: { ...row, lastSeq, preview } });
-  },
-
-  markRead(chatId) {
-    const row = get().chats[chatId];
-    if (!row) return;
-    // Advance the watermark to the highest seq seen; new activity re-marks the
-    // chat unread, a replay of older seqs does not. Never lowered.
-    const nextRead = Math.max(row.lastReadSeq, row.lastSeq);
-    if (nextRead === row.lastReadSeq) return;
-    visited[chatId] = nextRead;
-    saveVisited(visited);
-    commitRows({ [chatId]: { ...row, lastReadSeq: nextRead } });
   },
 
   setArchived(chatId, archived) {
@@ -1270,7 +1240,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
               k.startsWith(`${chatId}::`),
             ),
           ),
-          visitedAt: visited[chatId],
         }
       : null;
     const timelines = { ...get().timelines };
@@ -1279,8 +1248,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const running = { ...get().running };
     const branchGraphs = { ...get().branchGraphs };
     const sideThreadPermissions = { ...get().sideThreadPermissions };
-    delete visited[chatId];
-    saveVisited(visited);
     delete timelines[chatId];
     delete providerContext[chatId];
     delete toolRunSummaries[chatId];
@@ -1310,10 +1277,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const s = get();
     const put = <T>(held: Record<string, T>, value: T | undefined): Record<string, T> =>
       value === undefined ? held : { ...held, [chatId]: value };
-    if (snap.visitedAt !== undefined) {
-      visited[chatId] = snap.visitedAt;
-      saveVisited(visited);
-    }
     commitRows(snap.row === undefined ? {} : { [chatId]: snap.row }, {
       timelines: put(s.timelines, snap.timeline),
       providerContext: put(s.providerContext, snap.providerContext),
@@ -1434,8 +1397,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
   _reset() {
     rosterLanded = false;
     rosteredChatIds.clear();
-    for (const id of Object.keys(visited)) delete visited[id];
-    saveVisited(visited);
     saveCachedChatList([]);
     resetChatWindows();
     set({
@@ -1466,5 +1427,4 @@ export function useRosterRows(): Record<string, ChatRow> {
   return React.useMemo(() => ({ ...useChatStore.getState().chats }), [version]);
 }
 
-export type { ChatRow, DisplayBadge };
-export { deriveBadge };
+export type { ChatRow };

@@ -47,10 +47,11 @@ function makeRow(state: string, reason?: string): ChatRowT {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 100,
-    lastReadSeq: 1,
+    readSeq: 1,
     preview: 'hello',
     pendingPermissions: [],
     lastSeq: 9,
+    lastMessageSeq: 9,
   } as ChatRowT;
 }
 

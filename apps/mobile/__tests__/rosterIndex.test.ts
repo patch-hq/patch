@@ -23,10 +23,11 @@ function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
     pinnedAt: null,
     lastUpdated: 0,
     lastUserActivity: 0,
-    lastReadSeq: 5,
+    readSeq: 5,
     preview: null,
     pendingPermissions: [],
     lastSeq: 5,
+    lastMessageSeq: 5,
     pendingWake: null,
     snoozedUntil: null,
     hidden: false,
@@ -103,10 +104,18 @@ describe('streaming', () => {
     seed([row('a'), row('b')]);
     const heard = vi.fn();
     const off = all.map((c) => subscribe(c, heard));
-    put(row('a', { lastSeq: 6, lastReadSeq: 5 }));
+    put(row('a', { lastSeq: 6, lastMessageSeq: 6, readSeq: 5 }));
     heard.mockClear();
-    put(row('a', { lastSeq: 7, lastReadSeq: 5, preview: 'more', lastUpdated: 3 }));
-    put(row('a', { lastSeq: 8, lastReadSeq: 5, preview: 'more words', lastUpdated: 4 }));
+    put(row('a', { lastSeq: 7, lastMessageSeq: 7, readSeq: 5, preview: 'more', lastUpdated: 3 }));
+    put(
+      row('a', {
+        lastSeq: 8,
+        lastMessageSeq: 8,
+        readSeq: 5,
+        preview: 'more words',
+        lastUpdated: 4,
+      }),
+    );
     expect(heard).not.toHaveBeenCalled();
     off.forEach((f) => f());
   });
@@ -115,18 +124,18 @@ describe('streaming', () => {
     seed([row('a')]);
     const heard = Object.fromEntries(all.map((c) => [c, vi.fn()]));
     const off = all.map((c) => subscribe(c, heard[c]!));
-    put(row('a', { lastSeq: 6 }));
+    put(row('a', { lastSeq: 6, lastMessageSeq: 6 }));
     expect(roster.attention().has('a')).toBe(true);
     expect(heard['status']).toHaveBeenCalledTimes(1);
     expect(heard['ready']).toHaveBeenCalledTimes(1);
     expect(heard['structure']).not.toHaveBeenCalled();
-    put(row('a', { lastSeq: 6, pinned: true, pinnedAt: 1 }));
+    put(row('a', { lastSeq: 6, lastMessageSeq: 6, pinned: true, pinnedAt: 1 }));
     expect(roster.pinned()).toEqual(['a']);
     expect(heard['structure']).toHaveBeenCalledTimes(1);
-    put(row('a', { lastSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed' }));
+    put(row('a', { lastSeq: 6, lastMessageSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed' }));
     expect(heard['titles']).toHaveBeenCalledTimes(1);
     expect(heard['structure']).toHaveBeenCalledTimes(1);
-    put(row('a', { lastSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed', hidden: true }));
+    put(row('a', { lastSeq: 6, lastMessageSeq: 6, pinned: true, pinnedAt: 1, name: 'renamed', hidden: true }));
     expect(heard['structure']).toHaveBeenCalledTimes(2);
     expect(roster.pinned()).toEqual([]);
     off.forEach((f) => f());
@@ -250,7 +259,8 @@ describe('the index agrees with working it out from scratch', () => {
         pinnedAt: rand(50),
         lastUserActivity: rand(50),
         lastUpdated: rand(1000),
-        lastSeq: 5 + rand(2),
+        lastSeq: 5,
+        lastMessageSeq: 5 + rand(2),
         status: (['active', 'active', 'active', 'archived', 'deleted'] as const)[rand(5)]!,
         hidden: rand(6) === 0,
         snoozedUntil: rand(5) === 0 ? Date.now() + 60_000 + rand(50) : null,

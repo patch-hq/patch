@@ -3,7 +3,7 @@
 // it assume one.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useChatStore } from '../src/stores/chatStore';
-import { deriveBadge } from '../src/stores/types';
+import { deriveBadge } from '@patch/wire';
 
 const badge = () => deriveBadge(useChatStore.getState().chats['c1']!);
 const state = (s: string, lastUpdated: number) =>

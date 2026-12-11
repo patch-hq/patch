@@ -2,7 +2,8 @@
 // `groupByStatus` and `SIDEBAR_GROUPINGS` so the phone and the desktop sidebar
 // bucket and order chats identically (spec/15 § Chats tab → Grouping).
 
-import { deriveBadge, type ChatRow } from '../stores/types';
+import { deriveBadge } from '@patch/wire';
+import type { ChatRow } from '../stores/types';
 import { matchesStateFilter } from './stateFilter';
 
 export type SidebarGrouping = 'project' | 'status' | 'tasks';

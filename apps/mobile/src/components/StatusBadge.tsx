@@ -13,8 +13,7 @@ import {
   TriangleAlert,
   Unplug,
 } from 'lucide-react-native';
-import type { ChatStatusLabelKind } from '@patch/wire';
-import type { DisplayBadge } from '../stores/types';
+import type { ChatStatusLabelKind, DisplayBadge } from '@patch/wire';
 import { badgeColor } from '../lib/badge';
 import { useTheme } from '../lib/theme';
 
