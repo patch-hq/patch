@@ -7,7 +7,7 @@
 # What it does, and nothing you have to answer:
 #   1. Makes a `patch` user and installs the server release into
 #      /var/lib/patch-server as a systemd service (spec/11 § Server installation).
-#   2. Provisions Node 22 into that home if the box has no Node 20+.
+#   2. Provisions Node 22 into that home if the box has no Node 22.13+.
 #   3. Puts Caddy in front of it for HTTPS — a certificate from Let's Encrypt for
 #      --domain, or, with no domain, for <your-ip>.sslip.io, a name that
 #      resolves to your IP so there is nothing to register or point.
@@ -160,7 +160,8 @@ fi
 
 # --- Node ---------------------------------------------------------------------------
 
-node_ok() { command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; }
+# node:sqlite, which the search index uses, is unflagged from Node 22.13.
+node_ok() { [ -x "$1" ] && [ "$("$1" -p 'const [a, b] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && b >= 13)')" = true ]; }
 
 provision_node() {
   say "Installing Node 22 into ${HOME_DIR}/node"
@@ -179,9 +180,7 @@ provision_node() {
   rm -rf "${TMP}"
 }
 
-if [ -x "${HOME_DIR}/node/bin/node" ]; then
-  :
-elif node_ok; then
+if node_ok "${HOME_DIR}/node/bin/node" || node_ok "$(command -v node || true)"; then
   :
 else
   mkdir -p "${HOME_DIR}"

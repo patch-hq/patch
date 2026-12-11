@@ -4,6 +4,9 @@
   "private": true,
   "description": "Patch server — Fastify relay, registry, presence, WebSocket hub.",
   "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
   "main": "./dist/index.js",
   "scripts": {
     "build": "tsc -b && node scripts/copy-pad-assets.mjs",

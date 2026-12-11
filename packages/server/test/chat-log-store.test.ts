@@ -579,6 +579,15 @@ describe('ChatLogStore', () => {
       await expect(store.makeDurable()).rejects.toThrow();
     });
 
+    test('commits and says so when the search index cannot take a message in', () => {
+      const { logger: l, seen } = warnings();
+      const store = new ChatLogStore({ dataDir: dir, logger: l });
+      store.search.close();
+      expect(store.commit(message('c1', 1))).toBe('new');
+      expect(store.read('c1', -1)).toHaveLength(1);
+      expect(seen.join(' ')).toContain('could not index the chat log');
+    });
+
     test("says so, and starts empty, when a chat's log file cannot be read", () => {
       const { logger: l, seen } = warnings();
       mkdirSync(join(dir, 'chat-logs', 'c1.jsonl'), { recursive: true });

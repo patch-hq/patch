@@ -38,7 +38,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const { query, limit, cursor } = parsed.data;
-      const page = pageOf(await resolveQuery(deps, query), query, {
+      const page = pageOf(resolveQuery(deps, query), query, {
         limit,
         ...(cursor !== undefined ? { cursor } : {}),
       });
@@ -76,7 +76,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
       const params = parseListParams(new URL(req.url, 'http://_').searchParams);
       if ('error' in params) return reply.code(400).send(params);
       const { query, limit, cursor, offset } = params;
-      const page = pageOf(await resolveQuery(deps, query), query, {
+      const page = pageOf(resolveQuery(deps, query), query, {
         limit,
         ...(cursor !== undefined ? { cursor } : {}),
         ...(offset !== undefined ? { offset } : {}),

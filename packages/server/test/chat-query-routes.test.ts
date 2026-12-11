@@ -267,7 +267,7 @@ describe('bulk actions as the server runs them', () => {
       composerDrafts: { clear: () => undefined },
       composerAttachments: { get: () => [], set: () => undefined },
       attachmentsDir: '/nonexistent',
-      chatLogStore: { searchMessages: () => null },
+      chatLogStore: {},
     } as unknown as BulkDeps;
     return { deps, sent, moved, chatRegistry };
   }

@@ -148,6 +148,15 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
   // First, so every later observer reads the state this event just wrote.
   hostLink.onEvent((event) => chatRegistry.observe(event));
   attachRecordImport(hostLink, chatLogStore, chatRegistry, log);
+  app.addHook('onClose', async () => chatLogStore.search.close());
+  void chatLogStore.search
+    .catchUp(
+      chatRegistry
+        .list({ section: ['all', 'deleted'] })
+        .sort((a, b) => b.lastUpdated - a.lastUpdated)
+        .map((c) => c.chatId),
+    )
+    .catch((err) => log.error({ err }, 'search index: catch-up failed'));
   void backfillMessageCounts(chatRegistry, chatLogStore, log).catch((err) =>
     log.error({ err }, 'message count: backfill failed'),
   );

@@ -1,9 +1,9 @@
 // Answering a chat query (spec/04 § Chat query): the structured section and
 // filters pick the candidates from the in-memory index, the query's text is
-// read against the record for those alone, and a page is cut from the ordered
-// result by a position cursor. Nothing is cached between calls: each is a
-// filter and a sort over the index.
-import { parseText, matchChatText, relevanceOf } from './chat-text-match.js';
+// matched against the search index for those alone, and a page is cut from the
+// ordered result by a position cursor. Nothing is cached between calls: each is
+// a filter and a sort over the index.
+import { parseText, matchText } from './chat-text-match.js';
 import type { ChatQuery } from '@patch/wire';
 import type { ChatLogStore } from './chat-log-store.js';
 import type { ChatRegistry, ChatSummary } from './chat-registry.js';
@@ -12,32 +12,23 @@ import { decodeCursor, encodeCursor } from './chat-query-cursor.js';
 
 export interface QueryDeps {
   chatRegistry: ChatRegistry;
-  chatLogStore: Pick<ChatLogStore, 'searchMessages'>;
+  chatLogStore: Pick<ChatLogStore, 'search'>;
 }
-
-/** Chats between two turns of the event loop while a record is read. */
-const TEXT_BATCH = 50;
 
 export interface Resolved {
   rows: ChatSummary[];
   relevance: Relevance;
 }
 
-/** Every chat the query selects, unordered. Reading the record is the only slow part, and it yields. */
-export async function resolveQuery(deps: QueryDeps, query: ChatQuery): Promise<Resolved> {
+/** Every chat the query selects, unordered. A chat whose name matches outranks one matched by a message. */
+export function resolveQuery(deps: QueryDeps, query: ChatQuery): Resolved {
   const candidates = deps.chatRegistry.list(query);
   if (query.text === undefined) return { rows: candidates, relevance: () => 0 };
-  const text = parseText(query.text);
-  const scores = new Map<string, number>();
-  const rows: ChatSummary[] = [];
-  for (const [i, chat] of candidates.entries()) {
-    if (i % TEXT_BATCH === 0) await new Promise<void>((resolve) => setImmediate(resolve));
-    const m = matchChatText(chat, text, deps.chatLogStore);
-    if (!m.any) continue;
-    rows.push(chat);
-    scores.set(chat.chatId, relevanceOf(chat, m, text));
-  }
-  return { rows, relevance: (chatId) => scores.get(chatId) ?? 0 };
+  const found = matchText(candidates, parseText(query.text), deps.chatLogStore.search);
+  return {
+    rows: candidates.filter((c) => found.has(c.chatId)),
+    relevance: (chatId) => (found.get(chatId)?.name ? 1 : 0),
+  };
 }
 
 export interface Page {

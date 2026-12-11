@@ -57,7 +57,7 @@ Android app. The macOS host and desktop app are not published yet.
 
 The server is built as a self-contained release and installed into its own home,
 never run out of a git checkout. Needs Linux with systemd (or `--no-service`) and
-Node 20+:
+Node 22.13+:
 
 ```bash
 pnpm install
@@ -102,7 +102,7 @@ Caddyfile                  Reverse proxy config for the TEST STACK ONLY. Prod
 
 ## Prerequisites
 
-- Node ≥ 20 (LTS pinned in `.nvmrc` to 22).
+- Node ≥ 22.13 (pinned in `.nvmrc` to 22).
 - pnpm 10.29.3 (auto-managed by Corepack via `packageManager` in
   `package.json`).
 - Docker + buildx for the compose stacks and image builds.

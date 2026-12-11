@@ -1,6 +1,6 @@
 import { lstat, open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { SKIP_AT_TOP } from '@patch/wire/server-move-files';
+import { DERIVED_FILE, SKIP_AT_TOP } from '@patch/wire/server-move-files';
 
 /** The size of a folder, for the screen that asks before a large copy. A cheap walk: no hashing. */
 export async function folderSize(dataDir: string): Promise<{ files: number; bytes: number }> {
@@ -8,7 +8,7 @@ export async function folderSize(dataDir: string): Promise<{ files: number; byte
   let bytes = 0;
   const walk = async (dir: string, top: boolean): Promise<void> => {
     for (const d of await readdir(dir, { withFileTypes: true })) {
-      if (top && SKIP_AT_TOP.has(d.name)) continue;
+      if ((top && SKIP_AT_TOP.has(d.name)) || DERIVED_FILE.test(d.name)) continue;
       const abs = join(dir, d.name);
       if (d.isDirectory()) await walk(abs, false);
       else if (d.isFile()) {
