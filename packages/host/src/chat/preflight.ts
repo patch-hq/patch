@@ -124,8 +124,9 @@ export class Preflight {
       });
     }
 
-    if (policy.settlesChat && host.opts.darkWake?.isFullyAwake() === false) {
-      await host.pump.holdUntilFullyAwake(chatId, host.opts.darkWake, run.abort.signal);
+    const { darkWake } = host.opts;
+    if (policy.settlesChat && darkWake !== undefined && !(await darkWake.isFullyAwake())) {
+      await host.pump.holdUntilFullyAwake(chatId, darkWake, run.abort.signal);
     }
 
     // OAuth gate (spec/10-auth.md): none is a refusal, never an API-key fallback, and the chat stays idle, not errored.

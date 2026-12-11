@@ -15,15 +15,8 @@
 // reseed, strip or annotate a session. What Claude Code wrote is what Claude
 // Code resumes.
 
-import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-} from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { copyFile, cp, mkdir, readFile, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import type { Logger } from 'pino';
@@ -104,7 +97,7 @@ export function createClaudeSessionStore(opts: ClaudeSessionStoreOptions): Claud
     chatTranscriptPath(opts.chatDir, opts.folder, sessionId);
 
   /** Copy a not-yet-migrated session into the chat's own dir. Once. */
-  function migrate(sessionId: string): void {
+  async function migrate(sessionId: string): Promise<void> {
     const target = own(sessionId);
     if (nonEmpty(target)) return;
     const found = findTranscript({
@@ -114,14 +107,14 @@ export function createClaudeSessionStore(opts: ClaudeSessionStoreOptions): Claud
       claudeProjectsRoot: opts.claudeProjectsRoot,
     });
     if (found === null || found.source === 'chat') return;
-    mkdirSync(dirname(target), { recursive: true });
+    await mkdir(dirname(target), { recursive: true });
     const tmp = `${target}.tmp-${process.pid}`;
-    copyFileSync(found.path, tmp);
-    renameSync(tmp, target);
+    await copyFile(found.path, tmp);
+    await rename(tmp, target);
     // Sub-agent transcripts and tool results live in `<sessionId>/` beside it.
     const sibling = join(dirname(found.path), sessionId);
     if (found.source === 'shared' && existsSync(sibling)) {
-      cpSync(sibling, join(dirname(target), sessionId), { recursive: true });
+      await cp(sibling, join(dirname(target), sessionId), { recursive: true });
     }
     opts.logger.info(
       { chatId: opts.chatId, sessionId, from: found.source, path: found.path },
@@ -138,14 +131,14 @@ export function createClaudeSessionStore(opts: ClaudeSessionStoreOptions): Claud
         claudeProjectsRoot: opts.claudeProjectsRoot,
       });
       if (found === null) return null;
-      const entries = parseJsonl(readFileSync(found.path, 'utf8'));
+      const entries = parseJsonl(await readFile(found.path, 'utf8'));
       if (entries.length === 0) return null;
       return entries;
     },
 
     async prepare(sessionId) {
-      mkdirSync(join(chatClaudeDir(opts.chatDir), 'projects'), { recursive: true });
-      migrate(sessionId);
+      await mkdir(join(chatClaudeDir(opts.chatDir), 'projects'), { recursive: true });
+      await migrate(sessionId);
     },
   };
 }

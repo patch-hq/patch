@@ -119,7 +119,7 @@ async function interruptedChat(
   } else {
     second.daemon.startup.hydrate();
   }
-  await tick(60);
+  await tick(300);
   return { seen, dir, chatId, cfg, secondEvents };
 }
 

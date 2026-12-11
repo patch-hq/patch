@@ -7,7 +7,7 @@
 // So the pump mirrors what the chat still owes the agent into meta.json
 // (`pendingTurns`), and `hydrate` puts it back.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   mkdtempSync,
   mkdirSync,
@@ -327,10 +327,12 @@ describe('resuming turns a host restart interrupted', () => {
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
     second.daemon.startup.hydrate();
-    await tick();
-
-    const queued = second.events.filter((e) => e.type === 'host.queue_input');
-    expect(queued).toHaveLength(1);
+    const queuedInput = () => second.events.filter((e) => e.type === 'host.queue_input');
+    await vi.waitFor(() => {
+      expect(queuedInput()).toHaveLength(1);
+      expect(g2.prompts).toEqual(['owed']);
+    });
+    const queued = queuedInput();
     expect(queued[0]).toMatchObject({ event: { chatId, message: 'extra', localId: 'L3' } });
     expect(g2.prompts).toEqual(['owed']);
     expect(second.metaStore.read(chatId)?.strayTurns).toBeUndefined();

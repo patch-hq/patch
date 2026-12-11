@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import {
   cutoffMs,
@@ -17,10 +17,10 @@ export type ChatCleanupHost = ChatPart<
 export class ChatCleanup {
   constructor(private readonly host: ChatCleanupHost) {}
 
-  private remove(chatId: string): void {
+  private async remove(chatId: string): Promise<void> {
     const { host } = this;
     host.chatLog.close(chatId);
-    rmSync(chatDirOf(host.metaStore, chatId), { recursive: true, force: true });
+    await rm(chatDirOf(host.metaStore, chatId), { recursive: true, force: true });
     host.turnControl.forget(chatId);
     host.chatState.delete(chatId);
     host.startup.hydratedFromDisk.delete(chatId);
@@ -32,7 +32,7 @@ export class ChatCleanup {
    * resume. A chat is removed only when that is positively established, never on a probe error.
    * Returns the removed chatIds.
    */
-  cleanStaleChats(): { removed: string[] } {
+  async cleanStaleChats(): Promise<{ removed: string[] }> {
     const { host } = this;
     const removed: string[] = [];
     for (const state of host.listAll()) {
@@ -43,7 +43,7 @@ export class ChatCleanup {
         chatDir: chatDirOf(host.metaStore, state.chatId),
       });
       if (found) continue;
-      this.remove(state.chatId);
+      await this.remove(state.chatId);
       removed.push(state.chatId);
       host.logger.info(
         { chatId: state.chatId, folder: state.folder, sessionId: state.sessionId },
@@ -70,7 +70,7 @@ export class ChatCleanup {
     for (const state of all) {
       if (special.has(state.chatId) || state.pinned) continue;
       if (inUse(state.chatId) || state.lastUpdated > cutoff) continue;
-      this.remove(state.chatId);
+      await this.remove(state.chatId);
       chats.push(state.chatId);
     }
     if (chats.length > 0) host.logger.info({ count: chats.length }, 'cleanup: removed old chats');

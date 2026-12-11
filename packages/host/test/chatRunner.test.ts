@@ -2327,7 +2327,7 @@ describe('Host ChatRunner', () => {
       });
       daemon.startup.hydrate();
 
-      const { removed } = daemon.cleanup.cleanStaleChats();
+      const { removed } = await daemon.cleanup.cleanStaleChats();
       expect(removed).toEqual(['lost-clean']);
       expect(daemon.chatState.has(freshChat)).toBe(true);
       expect(daemon.chatState.has('resumable-clean')).toBe(true);
@@ -2364,7 +2364,7 @@ describe('Host ChatRunner', () => {
       const p = daemon.pump.sendInput({ chatId: 'running-lost', message: 'go', localId: 'L1' });
       await new Promise((r) => setTimeout(r, 20));
       expect(daemon.chatState.get('running-lost')?.activity).toBe('running');
-      const { removed } = daemon.cleanup.cleanStaleChats();
+      const { removed } = await daemon.cleanup.cleanStaleChats();
       expect(removed).toEqual([]);
       await p;
     });
