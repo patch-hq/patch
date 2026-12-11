@@ -32,6 +32,14 @@ export {
 } from './daemon-key.js';
 
 export {
+  renewSurfaceCredential,
+  RENEWAL_PROOF_WINDOW_SECONDS,
+  type RenewalRefusal,
+  type RenewalResult,
+  type RenewSurfaceCredentialOptions,
+} from './renewal.js';
+
+export {
   createPairingNonce,
   completePairing,
   InMemoryPairingNonceStore,

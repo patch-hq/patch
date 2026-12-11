@@ -26,17 +26,19 @@ describe('the pairing screen after a refusal', () => {
     usePresenceStore.getState().setAuthRejected('invalid credential');
     const Pair = (await import('../app/pair')).default;
     const tree = renderRN(<Pair />);
-    expect(hasText(tree.root, 'signed out')).toBe(true);
+    expect(hasText(tree.root, 'Signed out')).toBe(true);
     // The server's own code is turned into words, never printed.
-    expect(hasText(tree.root, 'sign-in is no longer valid')).toBe(true);
+    expect(hasText(tree.root, 'no longer recognises it')).toBe(true);
     expect(hasText(tree.root, 'invalid credential')).toBe(false);
   }, 30_000);
 
   it.each([
     ['surface revoked', 'removed from your linked devices'],
-    ['credential expired', 'sign-in ran out'],
-    ['no account', 'has been reset'],
-    ['something new', 'sign-in was refused'],
+    ['revoked', 'removed from your linked devices'],
+    ['surface merged into the same device', 'linked again'],
+    ['session expired', 'ran out and could not be renewed'],
+    ['no account', 'reset on your computer'],
+    ['something new', 'Patch refused its sign-in.'],
   ])('puts %s in words', async (reason, words) => {
     usePresenceStore.getState().setAuthRejected(reason);
     const Pair = (await import('../app/pair')).default;
@@ -52,12 +54,19 @@ describe('the pairing screen after a refusal', () => {
     actSync(() => {
       findHost(tree.root, byTestId('pair-scan')).props.onPress();
     });
-    expect(hasText(tree.root, 'signed out')).toBe(true);
+    expect(hasText(tree.root, 'Signed out')).toBe(true);
+  });
+
+  it('says nothing when the phone was never linked', async () => {
+    usePresenceStore.getState().setAuthRejected('this device is not linked yet');
+    const Pair = (await import('../app/pair')).default;
+    const tree = renderRN(<Pair />);
+    expect(hasText(tree.root, 'Signed out')).toBe(false);
   });
 
   it('says nothing of the sort on an ordinary first-time pairing', async () => {
     const Pair = (await import('../app/pair')).default;
     const tree = renderRN(<Pair />);
-    expect(hasText(tree.root, 'signed out')).toBe(false);
+    expect(hasText(tree.root, 'Signed out')).toBe(false);
   });
 });

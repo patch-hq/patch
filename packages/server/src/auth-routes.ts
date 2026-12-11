@@ -10,6 +10,7 @@ import {
   generateUserKeypair,
   mintSurfaceCredential,
   mintDaemonKey,
+  renewSurfaceCredential,
   InMemoryPairingNonceStore,
   CredentialBindingError,
   isDeviceSurfaceKind,
@@ -675,6 +676,48 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/auth/pair/complete',
     { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
     (req, reply) => finishPairing(reply, req.body),
+  );
+
+  // ---- POST /api/auth/renew ----
+  // A fresh credential for one that expired or is about to (spec/10 § Renewal).
+  // NO bearer: an expired credential cannot pass `authed`. The capability is the
+  // signature by the device key the credential is bound to. Refused for good
+  // (403) when the credential is forged, unbound, revoked or its surface gone;
+  // the surface then pairs again.
+  const RenewBody = z.object({
+    credential: z.string().min(1),
+    at: z.number().int(),
+    signature: z.string().min(1),
+  });
+  app.post(
+    '/api/auth/renew',
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const parsed = RenewBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const account = deps.registry.getAccount();
+      const accountPrivateKey = deps.registry.getAccountPrivateKey();
+      if (!account || !accountPrivateKey) {
+        return reply.code(403).send({ error: 'no account' });
+      }
+      const result = await renewSurfaceCredential({
+        ...parsed.data,
+        userPublicKey: account.userPublicKey,
+        userPrivateKey: accountPrivateKey,
+        // A surface the registry no longer holds was removed: as final as a revocation.
+        isRevoked: (id) =>
+          deps.registry.getSurface(id) === undefined || deps.registry.isRevoked(id),
+        now: Math.floor(now() / 1000),
+      });
+      if (!result.ok) {
+        deps.logger.warn({ reason: result.reason }, 'credential renewal refused');
+        return reply.code(403).send({ error: result.reason });
+      }
+      deps.logger.info({ surfaceId: result.surfaceId }, 'surface credential renewed');
+      return reply.code(200).send({ credential: result.credential });
+    },
   );
 
   // ---- POST /api/auth/pair/code ----

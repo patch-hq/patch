@@ -225,6 +225,14 @@ Adding a host includes provisioning its agent backends (`02-host.md` § Provider
 adapters). It signs in to nothing: the shared accounts reach it with its first
 settings snapshot (§ Backend credentials).
 
+## Renewal
+
+A surface credential lasts 90 days. When a phone's has run out the server closes its `hello` with 4401 `credential expired`, after an `auth.expired` frame, and the phone keeps its pairing: it renews the credential with `POST /api/auth/renew` and connects with the new one. The request carries the credential, the time in unix seconds and the device key's signature over both (`renewalProofMessage` in `@patch/wire`); no bearer is needed, since the credential has run out. The server checks its own signature on the credential (its expiry aside), that the device signature is by the key the credential is bound to (`surface_pubkey`, set by QR pairing), that the time is within five minutes of its own, and that the surface is still on the account and not revoked. It answers a fresh credential for the same surface, bound to the same key. A copied credential alone renews nothing.
+
+A refusal (403: no device key in the credential, a bad proof, a revoked or removed surface) is final and the phone is signed out with `Its sign-in ran out and could not be renewed.` A server from before renewal answers 404, read the same way. No answer, or a server failure, keeps the pairing and is tried again on the reconnect backoff. A credential link carries no device key, so a phone paired by one pairs again when it runs out.
+
+Of the 4401 closes, two reasons do not mean the credential is dead (`AUTH_CLOSE_REASONS`): `credential expired`, renewed as above, and `auth error`, the server failing while it checked the hello, which the phone dials again like any dropped link. Every other reason is a refusal and signs the phone out.
+
 ## Revocation
 
 Any linked surface can be revoked from the app (Settings → Devices). Server invalidates the JWT and terminates the WebSocket.

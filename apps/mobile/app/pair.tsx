@@ -33,28 +33,12 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
 import { pointUpdatesAtServer } from '../src/lib/updateSource';
 import { deviceIdentity } from '../src/lib/deviceIdentity';
+import { signedOutReason } from '../src/lib/signedOutReason';
 
 const SITE_URL = 'https://patchhq.dev';
 
 /** After a scan fails, the camera is deaf for this long: it reports the same code on every frame. */
 const SCAN_COOLDOWN_MS = 2500;
-
-/** Why the server refused this device's credential, in words (the server sends a short code). */
-function signedOutReason(reason: string): string {
-  switch (reason) {
-    case 'surface revoked':
-      return 'It was removed from your linked devices.';
-    case 'credential expired':
-      return 'Its sign-in ran out.';
-    case 'no account':
-      return 'That Patch has been reset.';
-    case 'invalid credential':
-    case 'missing auth':
-      return 'Its sign-in is no longer valid.';
-    default:
-      return 'Its sign-in was refused.';
-  }
-}
 
 export default function Pair(): React.ReactElement {
   const [perm, requestPerm] = useCameraPermissions();
@@ -101,12 +85,13 @@ export default function Pair(): React.ReactElement {
   // Arriving at pairing with no explanation reads as the app losing its place;
   // saying what happened makes "link this device again" an instruction rather
   // than a guess.
-  const signedOut = authRejected ? (
+  const why = authRejected ? signedOutReason(authRejected) : null;
+  const signedOut = why ? (
     <Text
       testID="pair-signed-out"
       style={{ color: colors.amber, fontFamily: fonts.bodyBold, marginBottom: space.sm }}
     >
-      This phone was signed out. {signedOutReason(authRejected)} Scan a new code to link it again.
+      Signed out. {why} Scan a new code to link it again.
     </Text>
   ) : null;
 

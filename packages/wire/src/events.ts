@@ -138,6 +138,28 @@ import {
 export const CLOSE_MALFORMED_FRAME = 4400;
 export const CLOSE_AUTH_FAILED = 4401;
 /**
+ * The CLOSE_AUTH_FAILED reasons that do not mean the credential is dead. Every
+ * other reason does (`revoked`, `invalid credential`, a revocation's own
+ * reason). A surface reads these by exact match: `expired` is a credential that
+ * aged out and can be renewed (`POST /api/auth/renew`, keeping the pairing);
+ * `error` is the server failing while it checked the hello, so the surface
+ * dials again. Older phones treat both as refusals.
+ */
+export const AUTH_CLOSE_REASONS = {
+  expired: 'credential expired',
+  error: 'auth error',
+} as const;
+
+/**
+ * What a surface signs with the device key it paired with to renew its
+ * credential (`POST /api/auth/renew`, spec/10 § Renewal): the credential it
+ * holds, and the time in unix seconds, which the server allows a few minutes
+ * either way of its own.
+ */
+export function renewalProofMessage(credential: string, at: number): string {
+  return `patch-renew\n${credential}\n${at}`;
+}
+/**
  * The hello this surface sent does not meet the current protocol: it is too old
  * (a bundle or app that predates a required field). Every hello schema refusal
  * closes with this code and CLIENT_TOO_OLD_REASON; the client updates itself

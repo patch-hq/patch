@@ -91,3 +91,14 @@ export function getOrCreateDeviceKeypair(): DeviceKeypair {
   store().set(DEVICE_PRIVATE_KEY, privateKey);
   return { publicKey, privateKey };
 }
+
+/**
+ * Sign `message` with this device's private key, base64url. Throws when the
+ * device has no key: there is nothing it could prove.
+ */
+export function signWithDeviceKey(message: string): string {
+  const existing = store().getString(DEVICE_PRIVATE_KEY);
+  if (!existing) throw new Error('This phone has no device key.');
+  const sig = ed.sign(new TextEncoder().encode(message), base64UrlToBytes(existing));
+  return bytesToBase64Url(sig);
+}
