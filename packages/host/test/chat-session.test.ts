@@ -1,0 +1,379 @@
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProviderSession, SessionEvent, SessionMessage } from '../src/providers/session.js';
+import {
+  ChatSession,
+  IDLE_CLOSE_MS,
+  MAX_OUTPUT_BYTES,
+  TOKEN_EXPIRY_MARGIN_MS,
+  type SessionObserver,
+} from '../src/session/ChatSession.js';
+import { KEPT_FINISHED, Ledger, messageUuid } from '../src/session/ledger.js';
+import { SessionRegistry } from '../src/session/registry.js';
+import { specHash, type SessionSpec } from '../src/session/spec.js';
+
+class FakeProvider implements ProviderSession {
+  handler: (e: SessionEvent) => void = () => undefined;
+  sent: SessionMessage[] = [];
+  cancelled: string[] = [];
+  closed = false;
+  bytes = 0;
+  cancellable = true;
+  onEvent(h: (e: SessionEvent) => void): void {
+    this.handler = h;
+  }
+  send(m: SessionMessage): void {
+    this.sent.push(m);
+  }
+  cancel(uuid: string): Promise<boolean> {
+    if (this.cancellable) this.cancelled.push(uuid);
+    return Promise.resolve(this.cancellable);
+  }
+  stop(): Promise<void> {
+    this.stopped = true;
+    return Promise.resolve();
+  }
+  stopped = false;
+  settings(): Promise<void> {
+    return Promise.resolve();
+  }
+  outputBytes(): number {
+    return this.bytes;
+  }
+  close(): void {
+    this.closed = true;
+    queueMicrotask(() => this.emit({ type: 'exited', code: 0, signal: null }));
+  }
+  emit(e: SessionEvent): void {
+    this.handler(e);
+  }
+  crash(): void {
+    this.emit({ type: 'exited', code: 1, signal: null });
+  }
+}
+
+let dir: string;
+let now: number;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'chat-session-'));
+  now = 1_000_000;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+let harnesses = 0;
+function harness(over: { expiresAt?: number; idleCloseMs?: number } = {}) {
+  const ledger = new Ledger(join(dir, `session-${harnesses++}.json`), () => now);
+  const procs: FakeProvider[] = [];
+  const calls = { settle: 0, cutOff: [] as string[][], started: [] as string[] };
+  const observer: SessionObserver = {
+    started: (e) => calls.started.push(e.localId),
+    output: () => undefined,
+    settle: () => calls.settle++,
+    cutOff: (es) => calls.cutOff.push(es.map((e) => e.localId)),
+    failed: () => undefined,
+    requiresAction: () => undefined,
+  };
+  const session = new ChatSession({
+    chatId: 'c1',
+    ledger,
+    start: () => {
+      const provider = new FakeProvider();
+      procs.push(provider);
+      return Promise.resolve({ provider, credentialExpiresAt: over.expiresAt });
+    },
+    inLog: () => false,
+    observer,
+    now: () => now,
+    ...(over.idleCloseMs !== undefined ? { idleCloseMs: over.idleCloseMs } : {}),
+  });
+  return { ledger, procs, calls, session };
+}
+
+const uuidOf = messageUuid;
+
+/** What the agent says as it works through a message start to finish. */
+function work(p: FakeProvider, ...ids: string[]): void {
+  for (const id of ids) {
+    p.emit({ type: 'started', uuid: uuidOf(id) });
+    p.emit({ type: 'completed', uuid: uuidOf(id) });
+  }
+}
+
+describe('ledger', () => {
+  it('names a message by a stable version-5 uuid of its localId', () => {
+    expect(messageUuid('a')).toBe(messageUuid('a'));
+    expect(messageUuid('a')).not.toBe(messageUuid('b'));
+    expect(messageUuid('a')).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+
+  it('moves entries forward only, so a replayed event changes nothing', () => {
+    const l = new Ledger(join(dir, 'session.json'), () => now);
+    l.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: 'hi' });
+    expect(l.advance(uuidOf('a'), 'started')?.state).toBe('started');
+    expect(l.advance(uuidOf('a'), 'handed')).toBeUndefined();
+    expect(l.advance(uuidOf('a'), 'started')).toBeUndefined();
+    expect(l.advance(uuidOf('a'), 'completed')?.state).toBe('completed');
+    expect(l.advance(uuidOf('a'), 'cancelled')).toBeUndefined();
+  });
+
+  it('is on disk before accept returns, and a duplicate is not written twice', () => {
+    const path = join(dir, 'session.json');
+    const l = new Ledger(path, () => now);
+    expect(l.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: 'hi' })).toBe(
+      'new',
+    );
+    expect(l.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: 'again' })).toBe(
+      'duplicate',
+    );
+    const onDisk = JSON.parse(readFileSync(path, 'utf8')) as { entries: { content: string }[] };
+    expect(onDisk.entries.map((e) => e.content)).toEqual(['hi']);
+    expect(new Ledger(path, () => now).has('a')).toBe(true);
+  });
+
+  it('keeps only the newest finished entries', () => {
+    const l = new Ledger(join(dir, 'session.json'), () => now);
+    for (let i = 0; i < KEPT_FINISHED + 5; i++) {
+      l.accept({ localId: `m${i}`, uuid: uuidOf(`m${i}`), mode: 'normal', content: 'x' });
+      l.advance(uuidOf(`m${i}`), 'completed');
+    }
+    expect(l.has('m0')).toBe(false);
+    expect(l.has(`m${KEPT_FINISHED + 4}`)).toBe(true);
+  });
+
+  it('migrates what an older host recorded, once', () => {
+    const path = join(dir, 'session.json');
+    const migrate = vi.fn(() => [
+      { localId: 'old', uuid: uuidOf('old'), mode: 'normal' as const, content: 'owed' },
+    ]);
+    expect(new Ledger(path, () => now, migrate).in('accepted').map((e) => e.localId)).toEqual([
+      'old',
+    ]);
+    new Ledger(path, () => now, migrate);
+    expect(migrate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('spec hash', () => {
+  const base: SessionSpec = {
+    cwd: '/w',
+    accountId: 'a',
+    disabledTools: ['x', 'y'],
+    systemPrompt: 'p',
+    resumeSessionId: 's',
+    fork: undefined,
+    settingSources: ['user'],
+  };
+  it('is the same for the same spec whatever the order of its lists', () => {
+    expect(specHash({ ...base, disabledTools: ['y', 'x'] })).toBe(specHash(base));
+  });
+  it.each([
+    ['cwd', { cwd: '/other' }],
+    ['account', { accountId: 'b' }],
+    ['disabled tools', { disabledTools: ['x'] }],
+    ['system prompt', { systemPrompt: 'q' }],
+    ['resumed session', { resumeSessionId: 't' }],
+    ['fork', { fork: { throughNativeId: 'n' } }],
+    ['setting sources', { settingSources: ['project'] }],
+  ])('changes with the %s', (_n, change) => {
+    expect(specHash({ ...base, ...change })).not.toBe(specHash(base));
+  });
+});
+
+describe('ChatSession', () => {
+  it('starts one process for messages sent together and hands each over in order', async () => {
+    const { session, procs, ledger } = harness();
+    await Promise.all([
+      session.send({ localId: 'a', content: '1' }),
+      session.send({ localId: 'b', content: '2' }),
+      session.send({ localId: 'c', content: '3' }),
+    ]);
+    expect(procs).toHaveLength(1);
+    expect(procs[0]!.sent.map((m) => m.localId)).toEqual(['a', 'b', 'c']);
+    expect(ledger.in('handed')).toHaveLength(3);
+    expect(session.state).toBe('busy');
+  });
+
+  it('re-acks a localId it already holds without running it again', async () => {
+    const { session, procs } = harness();
+    expect(await session.send({ localId: 'a', content: '1' })).toBe('accepted');
+    expect(await session.send({ localId: 'a', content: '1' })).toBe('duplicate');
+    expect(procs[0]!.sent).toHaveLength(1);
+  });
+
+  it('settles only at idle with nothing still handed over', async () => {
+    const { session, procs, calls } = harness();
+    await session.send({ localId: 'a', content: '1' });
+    const p = procs[0]!;
+    await session.send({ localId: 'b', content: '2' });
+    p.emit({ type: 'started', uuid: uuidOf('a') });
+    p.emit({ type: 'idle' });
+    expect(calls.settle).toBe(0);
+    expect(session.state).toBe('busy');
+    p.emit({ type: 'started', uuid: uuidOf('b') });
+    p.emit({ type: 'completed', uuid: uuidOf('a') });
+    p.emit({ type: 'completed', uuid: uuidOf('b') });
+    p.emit({ type: 'idle' });
+    expect(calls.settle).toBe(1);
+    expect(session.state).toBe('idle');
+  });
+
+  it('closes an hour after going idle, and going busy again resets the deadline', async () => {
+    vi.useFakeTimers();
+    const { session, procs } = harness();
+    await session.send({ localId: 'a', content: '1' });
+    const p = procs[0]!;
+    work(p, 'a');
+    p.emit({ type: 'idle' });
+    await vi.advanceTimersByTimeAsync(IDLE_CLOSE_MS - 1000);
+    expect(p.closed).toBe(false);
+    await session.send({ localId: 'b', content: '2' });
+    await vi.advanceTimersByTimeAsync(IDLE_CLOSE_MS + 1000);
+    expect(p.closed).toBe(false);
+    work(p, 'b');
+    p.emit({ type: 'idle' });
+    await vi.advanceTimersByTimeAsync(IDLE_CLOSE_MS - 1000);
+    expect(p.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(p.closed).toBe(true);
+    expect(session.state).toBe('closed');
+  });
+
+  it('starts a new process only after the old one has exited', async () => {
+    const { session, procs } = harness();
+    await session.send({ localId: 'a', content: '1' });
+    const first = procs[0]!;
+    first.close = () => {
+      first.closed = true;
+    };
+    const closing = session.close('settings');
+    const next = session.send({ localId: 'b', content: '2' });
+    await Promise.resolve();
+    expect(procs).toHaveLength(1);
+    first.emit({ type: 'exited', code: 0, signal: null });
+    await closing;
+    await next;
+    expect(procs).toHaveLength(2);
+    expect(procs[1]!.sent.map((m) => m.localId)).toEqual(['a', 'b']);
+  });
+
+  it('closes at settle when the credential is within the margin, and not otherwise', async () => {
+    const near = harness({ expiresAt: now + TOKEN_EXPIRY_MARGIN_MS - 1 });
+    await near.session.send({ localId: 'a', content: '1' });
+    work(near.procs[0]!, 'a');
+    near.procs[0]!.emit({ type: 'idle' });
+    await Promise.resolve();
+    expect(near.procs[0]!.closed).toBe(true);
+
+    const far = harness({ expiresAt: now + TOKEN_EXPIRY_MARGIN_MS * 4 });
+    await far.session.send({ localId: 'a', content: '1' });
+    work(far.procs[0]!, 'a');
+    far.procs[0]!.emit({ type: 'idle' });
+    expect(far.procs[0]!.closed).toBe(false);
+
+    const none = harness();
+    await none.session.send({ localId: 'a', content: '1' });
+    work(none.procs[0]!, 'a');
+    none.procs[0]!.emit({ type: 'idle' });
+    expect(none.procs[0]!.closed).toBe(false);
+  });
+
+  it('closes at settle when the output log has grown too large', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.bytes = MAX_OUTPUT_BYTES + 1;
+    work(h.procs[0]!, 'a');
+    h.procs[0]!.emit({ type: 'idle' });
+    expect(h.procs[0]!.closed).toBe(true);
+  });
+
+  it('defers a restart-only close to the next settle', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    await h.session.closeWhenIdle('settings');
+    expect(h.procs[0]!.closed).toBe(false);
+    work(h.procs[0]!, 'a');
+    h.procs[0]!.emit({ type: 'idle' });
+    expect(h.procs[0]!.closed).toBe(true);
+  });
+
+  it('stop withdraws handed messages the agent has not started, then interrupts', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    await h.session.send({ localId: 'b', content: '2' });
+    h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
+    await h.session.stop();
+    expect(h.procs[0]!.cancelled).toEqual([uuidOf('b')]);
+    expect(h.procs[0]!.stopped).toBe(true);
+    expect(h.ledger.in('cancelled').map((e) => e.localId)).toEqual(['b']);
+    expect(h.ledger.in('started').map((e) => e.localId)).toEqual(['a']);
+  });
+
+  it('cancel refuses a message the agent already started', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.cancellable = false;
+    expect(await h.session.cancel('a')).toBe(false);
+    expect(h.ledger.in('handed')).toHaveLength(1);
+  });
+
+  it('after a crash re-sends what was not started under the same uuid and reports what was cut off', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    await h.session.send({ localId: 'b', content: '2' });
+    h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
+    h.procs[0]!.crash();
+    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
+    expect(h.calls.cutOff).toEqual([['a']]);
+    expect(h.procs[1]!.sent.map((m) => [m.localId, m.uuid])).toEqual([['b', uuidOf('b')]]);
+  });
+
+  it('gives up restarting a process that keeps dying before it starts anything', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.crash();
+    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
+    h.procs[1]!.crash();
+    await Promise.resolve();
+    expect(h.procs).toHaveLength(2);
+    expect(h.ledger.in('accepted')).toHaveLength(1);
+  });
+
+  it('adopts a surviving process as busy while the ledger holds started work, idle otherwise', () => {
+    const busy = harness();
+    busy.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });
+    busy.ledger.advance(uuidOf('a'), 'started');
+    busy.session.adopt({ provider: new FakeProvider() });
+    expect(busy.session.state).toBe('busy');
+    const idle = harness();
+    idle.session.adopt({ provider: new FakeProvider() });
+    expect(idle.session.state).toBe('idle');
+  });
+});
+
+describe('SessionRegistry', () => {
+  it('closes the session that has been idle longest first under memory pressure', async () => {
+    const made: Record<string, ReturnType<typeof harness>> = {};
+    const registry = new SessionRegistry((id) => {
+      made[id] = harness();
+      return made[id]!.session;
+    });
+    for (const id of ['a', 'b', 'c']) {
+      await registry.open(id).send({ localId: `${id}1`, content: 'x' });
+    }
+    work(made['b']!.procs[0]!, 'b1');
+    made['b']!.procs[0]!.emit({ type: 'idle' });
+    work(made['a']!.procs[0]!, 'a1');
+    made['a']!.procs[0]!.emit({ type: 'idle' });
+    expect(await registry.releaseMemory()).toBe('b');
+    expect(await registry.releaseMemory()).toBe('a');
+    expect(await registry.releaseMemory()).toBeUndefined();
+    expect(made['c']!.procs[0]!.closed).toBe(false);
+  });
+});

@@ -1,0 +1,300 @@
+// The sole owner of one chat's long-lived agent process.
+//
+//   closed → starting → busy ⇄ idle → closed
+//
+// A message is written to the ledger, then to the process; the process says
+// when it starts it and when everything queued has been worked through. This
+// class starts a process only when none is running, and only after the last
+// one's `exited`, so two never overlap. It owns the one idle deadline: an hour
+// after going idle the session closes, and the next message starts it again.
+
+import type {
+  ProviderSession,
+  SendMode,
+  SessionEvent,
+  SessionFailure,
+  SessionMessage,
+} from '../providers/session.js';
+import type { Ledger, LedgerEntry } from './ledger.js';
+import { messageUuid } from './ledger.js';
+
+export type SessionState = 'closed' | 'starting' | 'busy' | 'idle';
+
+export type CloseReason =
+  | 'idle'
+  | 'archive'
+  | 'snooze'
+  | 'delete'
+  | 'settings'
+  | 'memory'
+  | 'update'
+  | 'token'
+  | 'account'
+  | 'log'
+  | 'shutdown';
+
+/** After this long idle the process is closed. */
+export const IDLE_CLOSE_MS = 60 * 60 * 1000;
+/** A credential this close to expiring is not carried into another stretch of work. */
+export const TOKEN_EXPIRY_MARGIN_MS = 15 * 60 * 1000;
+/** Output kept on disk for one process; past this a settled session closes so the next starts a fresh log. */
+export const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
+/** Unexpected exits in a row with no message started in between, before the owner is told instead. */
+const MAX_FUTILE_RESTARTS = 2;
+
+export interface StartedProcess {
+  provider: ProviderSession;
+  /** When the credential the process was started with stops working. */
+  credentialExpiresAt?: number | undefined;
+}
+
+/** What the session tells its owner. */
+export interface SessionObserver {
+  /** The agent began this message. */
+  started(entry: LedgerEntry): void;
+  /** What the agent said. */
+  output(output: unknown): void;
+  /** Everything handed over has been worked through; the one place the chat is settled. */
+  settle(): void;
+  /** The process went before finishing these started messages. */
+  cutOff(entries: LedgerEntry[]): void;
+  /** The provider reported a failure; the owner decides what it means. */
+  failed(failure: SessionFailure): void;
+  requiresAction(): void;
+}
+
+export interface ChatSessionDeps {
+  chatId: string;
+  ledger: Ledger;
+  /** Start the process. Called only with no process running. */
+  start(): Promise<StartedProcess>;
+  /** Whether the chat's log already holds this localId. */
+  inLog(localId: string): boolean;
+  observer: SessionObserver;
+  now(): number;
+  idleCloseMs?: number;
+}
+
+export class ChatSession {
+  private current: StartedProcess | undefined;
+  private status: SessionState = 'closed';
+  private idleTimer: NodeJS.Timeout | undefined;
+  private exitWaiters: (() => void)[] = [];
+  private closing: CloseReason | undefined;
+  private pendingClose: CloseReason | undefined;
+  private futileExits = 0;
+  private startedSinceLaunch = false;
+  private launching: Promise<void> | undefined;
+  private readonly stateListeners: ((state: SessionState) => void)[] = [];
+
+  constructor(private readonly deps: ChatSessionDeps) {}
+
+  get state(): SessionState {
+    return this.status;
+  }
+
+  onStateChange(listener: (state: SessionState) => void): void {
+    this.stateListeners.push(listener);
+  }
+
+  /** Take a message: written down first, then given to the agent. A localId already held is not run again. */
+  async send(
+    input: { localId: string; content: string; images?: SessionMessage['images'] },
+    mode: SendMode = 'normal',
+  ): Promise<'accepted' | 'duplicate'> {
+    const { ledger } = this.deps;
+    if (this.deps.inLog(input.localId) || ledger.has(input.localId)) return 'duplicate';
+    const message: SessionMessage = { ...input, uuid: messageUuid(input.localId), mode };
+    ledger.accept(message);
+    await this.deliverOwed();
+    return 'accepted';
+  }
+
+  /** Withdraw a message the agent has not started. */
+  async cancel(localId: string): Promise<boolean> {
+    const entry = this.deps.ledger.in('accepted', 'handed').find((e) => e.localId === localId);
+    if (entry === undefined) return false;
+    if (entry.state === 'handed') {
+      if (this.current === undefined || !(await this.current.provider.cancel(entry.uuid)))
+        return false;
+    }
+    this.deps.ledger.advance(entry.uuid, 'cancelled');
+    return true;
+  }
+
+  /** Stop everything: messages not yet started are withdrawn, and the running turn is interrupted. */
+  async stop(): Promise<void> {
+    for (const entry of this.deps.ledger.in('accepted', 'handed')) await this.cancel(entry.localId);
+    await this.current?.provider.stop();
+  }
+
+  async close(reason: CloseReason): Promise<void> {
+    this.clearIdleTimer();
+    if (this.launching !== undefined) await this.launching;
+    if (this.current === undefined) return;
+    this.closing = reason;
+    const gone = this.untilExited();
+    this.current.provider.close();
+    await gone;
+  }
+
+  /** Close once the agent next settles; at once if it already has. */
+  async closeWhenIdle(reason: CloseReason): Promise<void> {
+    if (this.status === 'busy' || this.status === 'starting') this.pendingClose = reason;
+    else await this.close(reason);
+  }
+
+  /** Take over a process a previous host left running. */
+  adopt(started: StartedProcess): void {
+    this.attach(started);
+    const busy = this.deps.ledger.in('handed', 'started').length > 0;
+    this.setState(busy ? 'busy' : 'idle');
+  }
+
+  /** Give the agent every message written down for it that it does not yet have. */
+  async deliverOwed(): Promise<void> {
+    if (this.closing !== undefined) await this.untilExited();
+    if (this.current === undefined) {
+      this.launching ??= this.launch().finally(() => {
+        this.launching = undefined;
+      });
+      await this.launching;
+      return;
+    }
+    this.flush();
+  }
+
+  private async launch(): Promise<void> {
+    this.setState('starting');
+    this.startedSinceLaunch = false;
+    let started: StartedProcess;
+    try {
+      started = await this.deps.start();
+    } catch (err) {
+      this.setState('closed');
+      throw err;
+    }
+    this.attach(started);
+    this.flush();
+  }
+
+  private attach(started: StartedProcess): void {
+    this.current = started;
+    started.provider.onEvent((event) => this.onEvent(started, event));
+  }
+
+  private flush(): void {
+    const { provider } = this.current!;
+    const owed = this.deps.ledger.in('accepted');
+    for (const entry of owed) {
+      provider.send(entry);
+      this.deps.ledger.advance(entry.uuid, 'handed');
+    }
+    if (owed.length > 0) this.setState('busy');
+  }
+
+  private onEvent(from: StartedProcess, event: SessionEvent): void {
+    if (from !== this.current) return;
+    const { ledger, observer } = this.deps;
+    switch (event.type) {
+      case 'busy':
+        this.setState('busy');
+        break;
+      case 'started': {
+        const entry = ledger.advance(event.uuid, 'started');
+        this.startedSinceLaunch = true;
+        this.futileExits = 0;
+        if (entry !== undefined) observer.started(entry);
+        break;
+      }
+      case 'completed':
+        ledger.advance(event.uuid, 'completed');
+        break;
+      case 'cancelled':
+        ledger.advance(event.uuid, 'cancelled');
+        break;
+      case 'output':
+        observer.output(event.output);
+        break;
+      case 'requiresAction':
+        observer.requiresAction();
+        break;
+      case 'failed':
+        observer.failed(event.failure);
+        break;
+      case 'idle':
+        // A message handed over as the agent finished is still to be run: the idle that follows it is the real one.
+        if (!ledger.unsettled) this.settle(from);
+        break;
+      case 'exited':
+        this.onExit();
+        break;
+    }
+  }
+
+  private settle(from: StartedProcess): void {
+    this.setState('idle');
+    this.deps.observer.settle();
+    const reason = this.closeReasonAtSettle(from);
+    if (reason !== undefined) void this.close(reason);
+    else this.armIdleTimer();
+  }
+
+  private closeReasonAtSettle(from: StartedProcess): CloseReason | undefined {
+    if (this.pendingClose !== undefined) return this.pendingClose;
+    if (
+      from.credentialExpiresAt !== undefined &&
+      from.credentialExpiresAt - this.deps.now() < TOKEN_EXPIRY_MARGIN_MS
+    )
+      return 'token';
+    if (from.provider.outputBytes() > MAX_OUTPUT_BYTES) return 'log';
+    return undefined;
+  }
+
+  private onExit(): void {
+    const { ledger, observer } = this.deps;
+    const requested = this.closing !== undefined;
+    this.current = undefined;
+    this.closing = undefined;
+    this.pendingClose = undefined;
+    this.clearIdleTimer();
+    const cutOff = ledger.in('started');
+    ledger.requeueHanded();
+    this.setState('closed');
+    for (const w of this.exitWaiters.splice(0)) w();
+    if (requested) return;
+    if (cutOff.length > 0) {
+      for (const e of cutOff) ledger.advance(e.uuid, 'cancelled');
+      observer.cutOff(cutOff);
+    }
+    if (!this.startedSinceLaunch) this.futileExits++;
+    if (ledger.in('accepted').length > 0 && this.futileExits < MAX_FUTILE_RESTARTS) {
+      void this.deliverOwed();
+    }
+  }
+
+  private untilExited(): Promise<void> {
+    return new Promise((resolve) => this.exitWaiters.push(resolve));
+  }
+
+  private setState(next: SessionState): void {
+    if (this.status === next) return;
+    this.status = next;
+    if (next !== 'idle') this.clearIdleTimer();
+    for (const l of this.stateListeners) l(next);
+  }
+
+  private armIdleTimer(): void {
+    this.clearIdleTimer();
+    this.idleTimer = setTimeout(
+      () => void this.close('idle'),
+      this.deps.idleCloseMs ?? IDLE_CLOSE_MS,
+    );
+    this.idleTimer.unref();
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== undefined) clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+  }
+}

@@ -1,0 +1,57 @@
+// What a provider's long-lived agent process looks like to a `ChatSession`.
+// One of these is one process, from its first message to its exit.
+
+/** How a message joins the agent: with the running turn, at once, or only after it. */
+export type SendMode = 'normal' | 'now' | 'afterTurn';
+
+/** One message as the agent is given it. The uuid is the provider's own name for it, derived from the localId. */
+export interface SessionMessage {
+  localId: string;
+  uuid: string;
+  mode: SendMode;
+  content: string;
+  images?: { mediaType: string; data: string }[];
+}
+
+/** A provider failure the chat layer decides how to handle (a limit, a refused credential). */
+export interface SessionFailure {
+  error: Error;
+  /** The messages the failed run had started, so the owner can re-send them elsewhere. */
+  startedUuids: string[];
+}
+
+export type SessionEvent =
+  | { type: 'busy' }
+  /** The agent began working on this message. */
+  | { type: 'started'; uuid: string }
+  | { type: 'completed'; uuid: string }
+  | { type: 'cancelled'; uuid: string }
+  /** What the agent said; `toolBoundary` is the host's translation of one raw message. */
+  | { type: 'output'; output: unknown }
+  /** Every queued message has been worked through. */
+  | { type: 'idle' }
+  | { type: 'requiresAction' }
+  | { type: 'failed'; failure: SessionFailure }
+  /** The process is gone, however it ended. */
+  | { type: 'exited'; code: number | null; signal: string | null };
+
+export interface ProviderSession {
+  /** Subscribe once, before the first `send`. */
+  onEvent(handler: (event: SessionEvent) => void): void;
+  send(message: SessionMessage): void;
+  /** Whether the message was withdrawn before the agent started it. */
+  cancel(uuid: string): Promise<boolean>;
+  /** Interrupt the running turn and resolve once the agent is idle. */
+  stop(): Promise<void>;
+  /** Apply a setting that does not need a new process. */
+  settings(live: LiveSettings): Promise<void>;
+  /** Bytes of agent output kept on disk for this process. */
+  outputBytes(): number;
+  /** End the process; `exited` follows. */
+  close(): void;
+}
+
+export interface LiveSettings {
+  model?: string;
+  permissionMode?: string;
+}

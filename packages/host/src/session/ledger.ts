@@ -1,0 +1,123 @@
+// The chat's own list of what it has accepted for the agent, in `<chatDir>/session.json`.
+//
+// A message is written here before it is acknowledged, so a restart finds out
+// what the agent owes by reading this file and nothing else. States only move
+// forward; an event seen twice (a reattached host replays the agent's output)
+// is a no-op the second time.
+
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileAtomicSync } from '../atomicWrite.js';
+import type { SessionMessage } from '../providers/session.js';
+
+export type EntryState = 'accepted' | 'handed' | 'started' | 'completed' | 'cancelled';
+
+const RANK: Record<EntryState, number> = {
+  accepted: 0,
+  handed: 1,
+  started: 2,
+  completed: 3,
+  cancelled: 3,
+};
+
+export interface LedgerEntry extends SessionMessage {
+  state: EntryState;
+  acceptedAt: number;
+}
+
+/** How many finished entries are kept for dedupe; older ones are still in the chat's log. */
+export const KEPT_FINISHED = 100;
+
+/** A name no two chats' messages can clash over, stable across hosts. */
+const UUID_NAMESPACE = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
+
+/** RFC 4122 version 5: the same localId always names the same message to the provider. */
+export function messageUuid(localId: string): string {
+  const hash = createHash('sha1')
+    .update(Buffer.from(UUID_NAMESPACE.replaceAll('-', ''), 'hex'))
+    .update(localId)
+    .digest();
+  hash[6] = ((hash[6] ?? 0) & 0x0f) | 0x50;
+  hash[8] = ((hash[8] ?? 0) & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export class Ledger {
+  private entries: LedgerEntry[];
+
+  /** `migrate` supplies what an older host recorded elsewhere; called only when there is no file yet. */
+  constructor(
+    private readonly path: string,
+    private readonly now: () => number,
+    migrate?: () => SessionMessage[],
+  ) {
+    if (existsSync(path)) {
+      this.entries = (JSON.parse(readFileSync(path, 'utf8')) as { entries: LedgerEntry[] }).entries;
+    } else {
+      const at = now();
+      this.entries = (migrate?.() ?? []).map((m) => ({ ...m, state: 'accepted', acceptedAt: at }));
+      if (this.entries.length > 0) this.save();
+    }
+  }
+
+  has(localId: string): boolean {
+    return this.entries.some((e) => e.localId === localId);
+  }
+
+  /** Write the message down. A localId already held is a redelivery and changes nothing. */
+  accept(message: SessionMessage): 'new' | 'duplicate' {
+    if (this.has(message.localId)) return 'duplicate';
+    this.entries.push({ ...message, state: 'accepted', acceptedAt: this.now() });
+    this.save();
+    return 'new';
+  }
+
+  /** Move an entry forward. Returns it when it moved, undefined when it was already that far or unknown. */
+  advance(uuid: string, to: EntryState): LedgerEntry | undefined {
+    const entry = this.entries.find((e) => e.uuid === uuid);
+    if (entry === undefined || RANK[to] <= RANK[entry.state]) return undefined;
+    entry.state = to;
+    if (RANK[to] === RANK.completed) this.prune();
+    this.save();
+    return entry;
+  }
+
+  /** The agent is gone: what it had been handed but not started goes back to be written to the next one. */
+  requeueHanded(): LedgerEntry[] {
+    const handed = this.in('handed');
+    for (const e of handed) e.state = 'accepted';
+    if (handed.length > 0) this.save();
+    return handed;
+  }
+
+  /** Put messages the agent had started back in line, for a different process to run again. */
+  requeueStarted(): LedgerEntry[] {
+    const started = this.in('started');
+    for (const e of started) e.state = 'accepted';
+    if (started.length > 0) this.save();
+    return started;
+  }
+
+  in(...states: EntryState[]): LedgerEntry[] {
+    return this.entries.filter((e) => states.includes(e.state));
+  }
+
+  /** Nothing is on its way to the agent that it has not yet begun. */
+  get unsettled(): boolean {
+    return this.entries.some((e) => e.state === 'handed');
+  }
+
+  private prune(): void {
+    const finished = this.entries.filter((e) => RANK[e.state] === RANK.completed);
+    const drop = new Set(finished.slice(0, Math.max(0, finished.length - KEPT_FINISHED)));
+    if (drop.size > 0) this.entries = this.entries.filter((e) => !drop.has(e));
+    for (const e of finished) {
+      delete e.images;
+    }
+  }
+
+  private save(): void {
+    writeFileAtomicSync(this.path, `${JSON.stringify({ entries: this.entries })}\n`, 0o600);
+  }
+}
