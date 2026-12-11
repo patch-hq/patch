@@ -4,13 +4,14 @@ import pino from 'pino';
 // that comes up after a restart.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CodexBackend } from '../src/codexBackend.js';
 import { CodexClient } from '../src/codexClient.js';
+import { DurableCodexProcess as CodexProcess } from '../src/codexDurable.js';
 import { CodexSessions } from '../src/codexSessions.js';
 import type { DurableCodexProcess } from '../src/codexDurable.js';
 import {
@@ -132,4 +133,18 @@ describe('a durable Codex turn', () => {
     await sleep(300);
     expect(existsSync(join(config.turnsDir, 'c1'))).toBe(false);
   }, 30000);
+
+  it("waits for a previous turn's runner to go before a new codex turn starts over its directory", async () => {
+    const { config } = setup();
+    const dir = join(config.turnsDir, 'cw');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'turn.json'), JSON.stringify({ chatId: 'cw', localId: 'old' }));
+    writeFileSync(join(dir, 'runner.json'), JSON.stringify({ pid: process.pid, protocol: 1 }));
+    writeFileSync(join(dir, 's'), '');
+    expect(inspectTurn(config, 'cw')?.state).toBe('live');
+    setTimeout(() => writeFileSync(join(dir, 'exit.json'), '{}'), 300);
+    const next = new CodexProcess({ config, chatId: 'cw', localId: 'new', log });
+    await next.awaitPreviousRunnerGone();
+    expect(inspectTurn(config, 'cw')?.state).toBe('exited');
+  });
 });
