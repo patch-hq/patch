@@ -1,11 +1,64 @@
-{"screens":[
-{"id":"desk","name":"Desktop: chat","path":"index.html"},
-{"id":"desk-agents","name":"Desktop: agents opened","path":"d-agents.html"},
-{"id":"desk-arts","name":"Desktop: all artifacts","path":"d-artifacts.html"},
-{"id":"desk-art-open","name":"Desktop: artifact open beside chat","path":"d-artifact-open.html"},
-{"id":"desk-search","name":"Sidebar: search open","path":"d-search.html"},
-{"id":"desk-sort","name":"Sidebar: group and sort menu","path":"d-sort.html"},
-{"id":"phone","name":"Phone: chat","path":"p-chat.html"},
-{"id":"phone-sheet","name":"Phone: everything about the chat","path":"p-sheet.html"},
-{"id":"phone-art","name":"Phone: artifact open","path":"p-artifact.html"},
-{"id":"before","name":"Before (today)","path":"before.html"}]}
+{
+ "screens": [
+  {
+   "id": "desk",
+   "name": "Desktop: chat",
+   "path": "index.html"
+  },
+  {
+   "id": "desk-agents",
+   "name": "Desktop: agents opened",
+   "path": "d-agents.html"
+  },
+  {
+   "id": "desk-arts",
+   "name": "Desktop: all artifacts",
+   "path": "d-artifacts.html"
+  },
+  {
+   "id": "desk-art-open",
+   "name": "Desktop: artifact open beside chat",
+   "path": "d-artifact-open.html"
+  },
+  {
+   "id": "desk-search",
+   "name": "Sidebar: search open",
+   "path": "d-search.html"
+  },
+  {
+   "id": "desk-sort",
+   "name": "Sidebar: group and sort menu",
+   "path": "d-sort.html"
+  },
+  {
+   "id": "desk-bottom-before",
+   "name": "Sidebar bottom: before",
+   "path": "before-bottom.html"
+  },
+  {
+   "id": "desk-views",
+   "name": "Sidebar: chats menu with put-away views",
+   "path": "d-views.html"
+  },
+  {
+   "id": "phone",
+   "name": "Phone: chat",
+   "path": "p-chat.html"
+  },
+  {
+   "id": "phone-sheet",
+   "name": "Phone: everything about the chat",
+   "path": "p-sheet.html"
+  },
+  {
+   "id": "phone-art",
+   "name": "Phone: artifact open",
+   "path": "p-artifact.html"
+  },
+  {
+   "id": "before",
+   "name": "Before (today)",
+   "path": "before.html"
+  }
+ ]
+}
