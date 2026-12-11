@@ -229,6 +229,9 @@ describe('the steps after the update has taken', () => {
     expect(steps).toEqual([]);
     expect(current()).toBe('1.0.0');
     expect(existsSync(join(home, '.claude', 'skills', 'patch-cli', 'SKILL.md'))).toBe(true);
+    expect(readFileSync(join(home, '.local', 'bin', 'patch'), 'utf8')).toContain(
+      join(patchHome, 'runtime', 'patch-host'),
+    );
   });
 
   it('--post-only with no installed runtime fails and writes no launcher', async () => {
