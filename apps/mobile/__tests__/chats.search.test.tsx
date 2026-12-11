@@ -227,7 +227,7 @@ describe('one character — the instant local filter', () => {
 });
 
 describe('server search — request', () => {
-  it('debounces typing into ONE request for the settled, trimmed query, asking for every group', async () => {
+  it('debounces typing into ONE request for the settled, trimmed query, leaving hidden chats out', async () => {
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
     type(r, 'pa');
@@ -238,7 +238,7 @@ describe('server search — request', () => {
     await settle(1);
     expect(searchSpy).toHaveBeenCalledTimes(1);
     expect(searchSpy.mock.calls[0]![0]).toBe('pancake');
-    expect(searchSpy.mock.calls[0]![1]).toMatchObject({ exclude: [] });
+    expect(searchSpy.mock.calls[0]![1]).toMatchObject({ exclude: ['hidden'] });
   });
 
   it('shows "Searching…" until the first answer, with no local stand-in', async () => {
@@ -318,29 +318,28 @@ describe('server search — chips', () => {
       'Active 5Snoozed 2Archived 7Hidden 1',
     );
     press(r, 'chat-search-chip-archived');
-    press(r, 'chat-search-chip-hidden');
     await settle(0);
-    expect(searchSpy.mock.calls.at(-1)![1]).toMatchObject({ exclude: ['archived', 'hidden'] });
+    expect(searchSpy.mock.calls.at(-1)![1]).toMatchObject({ exclude: ['hidden', 'archived'] });
     // Counts are the server's, counted before exclude.
     expect(textOf(findHost(r.root, byTestId('chat-search-chip-archived')))).toBe('Archived 7');
-    press(r, 'chat-search-chip-archived');
+    press(r, 'chat-search-chip-hidden');
     await settle(0);
-    expect(searchSpy.mock.calls.at(-1)![1]).toMatchObject({ exclude: ['hidden'] });
+    expect(searchSpy.mock.calls.at(-1)![1]).toMatchObject({ exclude: ['archived'] });
   });
 
-  it('closing the search resets the excluded groups', async () => {
+  it('closing the search puts the groups back to the default', async () => {
     searchSpy.mockResolvedValue(answer([]));
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
     type(r, 'one');
     await settle();
-    press(r, 'chat-search-chip-snoozed');
+    press(r, 'chat-search-chip-hidden');
     await settle(0);
     actSync(() => findHost(r.root, byLabel('Close search')).props.onPress());
     openSearch(r);
     type(r, 'one');
     await settle();
-    expect(searchSpy.mock.calls.at(-1)![1]).toMatchObject({ exclude: [] });
+    expect(searchSpy.mock.calls.at(-1)![1]).toMatchObject({ exclude: ['hidden'] });
   });
 
   it('hides the view row while results show', async () => {
