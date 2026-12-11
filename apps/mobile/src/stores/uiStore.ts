@@ -46,6 +46,11 @@ export interface PushErrorOptions {
   detail?: string | undefined;
   /** A named next step (e.g. Settings). */
   action?: { label: string; run: () => void } | undefined;
+  /**
+   * The ongoing condition this error reports (e.g. `serverTooOld`). Raised once while it lasts, even if
+   * dismissed, and taken down by `endCondition` when it stops being true, so the toast never outlives it.
+   */
+  condition?: string | undefined;
 }
 
 export interface UiError {
@@ -62,6 +67,8 @@ export interface UiError {
   detail?: string;
   /** A single named action: Undo after a snooze, the fix for a missing setup. */
   action?: { label: string; run: () => void };
+  /** The condition this toast reports; `endCondition` removes it. */
+  condition?: string;
 }
 
 /** How long an info or ok toast stays up. Errors stay until dismissed. */
@@ -71,6 +78,8 @@ export const TOAST_STACK_MAX = 3;
 
 interface UiState {
   errors: UiError[];
+  /** Conditions raised through `pushError` and not yet ended. */
+  conditions: string[];
   /**
    * Connection diagnostics screen opened on demand from a banner's Diagnose
    * action (spec/12 § Connection diagnostics screen). The BLOCKING variant is
@@ -112,6 +121,8 @@ interface UiState {
   /** The toast after a snooze: a title and Undo. */
   pushSnoozeToast(title: string, undo: () => void): void;
   dismissError(id: number): void;
+  /** The condition is over: forget it and take its toast down. */
+  endCondition(condition: string): void;
   setDiagnosticsOpen(v: boolean): void;
   closeDiagnosticsBlocking(): void;
   setAttentionOnly(v: boolean): void;
@@ -125,6 +136,7 @@ let _id = 0;
 
 export const useUiStore = create<UiState>((set, get) => ({
   errors: [],
+  conditions: [],
   diagnosticsOpen: false,
   diagnosticsBlockingClosed: false,
   taskAddChatId: null,
@@ -149,6 +161,11 @@ export const useUiStore = create<UiState>((set, get) => ({
   pushError(errorTitle, opts) {
     const msg = errorTitle.text;
     const detail = errorDetailLine(opts?.detail);
+    const condition = opts?.condition;
+    if (condition !== undefined) {
+      if (get().conditions.includes(condition)) return;
+      set({ conditions: [...get().conditions, condition] });
+    }
     // The same error again (a flapping reconnect) is one toast, not a stack of them.
     if (
       get().errors.some(
@@ -167,6 +184,7 @@ export const useUiStore = create<UiState>((set, get) => ({
           level: 'error',
           ...(detail ? { detail } : {}),
           ...(opts?.action ? { action: opts.action } : {}),
+          ...(condition !== undefined ? { condition } : {}),
         },
       ],
     });
@@ -219,6 +237,13 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   dismissError(id) {
     set({ errors: get().errors.filter((e) => e.id !== id) });
+  },
+  endCondition(condition) {
+    if (!get().conditions.includes(condition)) return;
+    set({
+      conditions: get().conditions.filter((c) => c !== condition),
+      errors: get().errors.filter((e) => e.condition !== condition),
+    });
   },
   setDiagnosticsOpen(v) {
     set({ diagnosticsOpen: v });

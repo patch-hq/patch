@@ -140,13 +140,13 @@ export function olderServerProtocol(data: string): number | null {
   return protocol < MIN_SERVER_PROTOCOL ? protocol : null;
 }
 
-let serverTooOldSaid = false;
+/** The toast condition for a server below `MIN_SERVER_PROTOCOL`; ended by a current server's greeting or `close()`. */
+const SERVER_TOO_OLD = 'serverTooOld';
 function sayServerTooOld(protocol: number): void {
   console.error(`[ws] server speaks protocol ${protocol}; this app needs ${MIN_SERVER_PROTOCOL}`);
-  if (serverTooOldSaid) return;
-  serverTooOldSaid = true;
   useUiStore.getState().pushError(errorCopy.title('serverTooOld'), {
     detail: `This server is older than this app supports (protocol ${protocol}, needs ${MIN_SERVER_PROTOCOL}). Update the Patch server; the app reconnects once it has.`,
+    condition: SERVER_TOO_OLD,
   });
 }
 
@@ -274,6 +274,8 @@ export class PatchWs {
 
   close(): void {
     this.closed = true;
+    // Whatever this link found wrong with its server is no longer this app's to report.
+    useUiStore.getState().endCondition(SERVER_TOO_OLD);
     this.clearConnectTimer();
     this.storeUnsub?.();
     this.storeUnsub = null;
@@ -864,6 +866,8 @@ export class PatchWs {
       if (event.chatId === 'pending-spawn') useTasksStore.getState().serverRefused();
     }
     if (event.type === 'auth.ok') {
+      // A greeting that got this far is from a current server.
+      useUiStore.getState().endCondition(SERVER_TOO_OLD);
       this.positionSnapshotDue = true;
       this.backoff = INITIAL_BACKOFF_MS;
       this.restartingUntil = 0;

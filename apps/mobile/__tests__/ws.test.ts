@@ -44,7 +44,7 @@ beforeEach(() => {
   useChatStore.getState()._reset();
   useFolderStore.setState({ folders: [] });
   useVoiceStore.setState({ incomingCall: null });
-  useUiStore.setState({ errors: [] });
+  useUiStore.setState({ errors: [], conditions: [] });
   // 'connecting' is the store's own natural default (spec/12 § No offline
   // flash on load) — reset to it explicitly rather than to 'offline', which
   // would spuriously suppress the connecting-state assertion below.
@@ -1091,6 +1091,51 @@ describe('reconnect with backoff', () => {
     expect(FakeWebSocket.instances.length).toBe(1);
     vi.advanceTimersByTime(1000);
     expect(FakeWebSocket.instances.length).toBe(2);
+  });
+
+  const oldGreeting = JSON.stringify({
+    type: 'auth.ok',
+    protocol: 8,
+    hosts: [],
+    accountId: 'a',
+    surfaceId: 's',
+  });
+
+  it('the Server out of date toast clears itself once a current server greets', () => {
+    connectAndOpen();
+    FakeWebSocket.last().emitMessage(oldGreeting);
+    FakeWebSocket.last().emitClose(1000, '');
+    expect(useUiStore.getState().errors).toHaveLength(1);
+    vi.advanceTimersByTime(TOO_OLD_RETRY_MS);
+    FakeWebSocket.last().emitOpen();
+    FakeWebSocket.last().emitMessage(
+      JSON.stringify({
+        type: 'auth.ok',
+        protocol: WIRE_PROTOCOL_VERSION,
+        hosts: [],
+        accountId: 'a',
+        surfaceId: 's',
+      }),
+    );
+    expect(useUiStore.getState().errors).toEqual([]);
+  });
+
+  it('a dismissed Server out of date toast is not raised again by each redial to the same old server', () => {
+    connectAndOpen();
+    FakeWebSocket.last().emitMessage(oldGreeting);
+    FakeWebSocket.last().emitClose(1000, '');
+    useUiStore.getState().dismissError(useUiStore.getState().errors[0]!.id);
+    vi.advanceTimersByTime(TOO_OLD_RETRY_MS);
+    FakeWebSocket.last().emitOpen();
+    FakeWebSocket.last().emitMessage(oldGreeting);
+    expect(useUiStore.getState().errors).toEqual([]);
+  });
+
+  it('re-pairing (closing the link) takes the Server out of date toast down', () => {
+    connectAndOpen();
+    FakeWebSocket.last().emitMessage(oldGreeting);
+    resetWs();
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('an unplanned drop is not a restart and keeps the normal backoff', () => {

@@ -4,7 +4,7 @@
 // ordinary tab to its right, drawn like Chats/Jobs/Settings.
 
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, Text, View, type ColorValue } from 'react-native';
 import { Redirect, Tabs, useRouter } from 'expo-router';
 import {
   Clock,
@@ -78,6 +78,25 @@ const NewChatTabButton = (props: {
   );
 };
 
+/** Every tab's label: one line, shrunk to fit its cell at large font scales, never cut short. */
+function TabLabel({
+  color,
+  children,
+}: {
+  color: ColorValue;
+  children: string;
+}): React.ReactElement {
+  return (
+    <Text
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      style={{ color, fontFamily: fonts.bodyMedium, fontSize: textMin, textAlign: 'center' }}
+    >
+      {children}
+    </Text>
+  );
+}
+
 export default function TabLayout(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
@@ -97,7 +116,7 @@ export default function TabLayout(): React.ReactElement {
             borderTopColor: colors.lineSoft,
             height: TAB_BAR_HEIGHT,
           },
-          tabBarLabelStyle: { fontFamily: fonts.bodyMedium, fontSize: textMin },
+          tabBarLabel: TabLabel,
         }}
       >
         <Tabs.Screen
