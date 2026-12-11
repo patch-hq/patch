@@ -382,7 +382,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     category: 'patch',
     description:
       'Schedules the agent to be woken later with a message — the durable, self-wake timer.',
-    params: 'message: string, in?: string, at?: string, notAfter?: string',
+    params: 'message: string, belongsToGoal: boolean, in?: string, at?: string, notAfter?: string',
   },
   {
     name: patchToolId('patch_loop'),
@@ -390,7 +390,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     category: 'patch',
     description: 'Wakes the agent again with a message every fixed interval until cancelled.',
     params:
-      'message: string, every: string | number, notAfter?: string, startAt?: string, startIn?: string | number',
+      'message: string, every: string | number, belongsToGoal: boolean, notAfter?: string, startAt?: string, startIn?: string | number',
   },
   {
     name: patchToolId('patch_doc_suggest'),
@@ -446,8 +446,9 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     label: 'patch_goal_set',
     category: 'patch',
     description:
-      "Sets this chat's goal — the same mechanism as the composer's /goal — so Patch's evaluator judges it after every turn, optionally with goals to follow and a cadence to restate it and check progress.",
-    params: 'condition: string, then?: string[], remindEvery?: object, checkInEvery?: object',
+      "Sets this chat's goals in order, each prose or a checklist; Patch's judge marks the current one when the chat stops.",
+    params:
+      "goals: object[], strictness?: 'trust' | 'review' | 'full', remindEvery?: object, checkInEvery?: object",
   },
   {
     name: patchToolId('patch_goal_get'),
@@ -458,20 +459,12 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: '(no params)',
   },
   {
-    name: patchToolId('patch_goal_clear'),
-    label: 'patch_goal_clear',
-    category: 'patch',
-    description:
-      "Asks to clear this chat's goal by claiming it is met or impossible; the goal judge tests the claim and the goal clears only if it agrees.",
-    params: 'outcome: met | impossible, reason: string',
-  },
-  {
     name: patchToolId('patch_goal_appeal'),
     label: 'patch_goal_appeal',
     category: 'patch',
     description:
-      "Disputes the goal judge's latest ruling by naming the verdict that is right, the argument and evidence the judge checks itself, and gets its accept-or-reject reply.",
-    params: 'verdict: met | blocked | waiting | impossible, argument: string, evidence: object[]',
+      "Disputes the goal judge's mark on one checklist item, with an argument and evidence the judge checks itself.",
+    params: 'itemId: string, mark: open | done | needs_you, argument: string, evidence: object[]',
   },
   {
     name: patchToolId('patch_watch'),
@@ -480,7 +473,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     description:
       'Runs a shell command as a durable background task the host itself owns, holds a real pid for, and can kill.',
     params:
-      'command: string, description: string, cwd?: string, checkInMinutes?: number, timeoutSec?: number, wakeOnMatch?: string, rerunOnReboot?: boolean',
+      'command: string, description: string, belongsToGoal: boolean, cwd?: string, checkInMinutes?: number, timeoutSec?: number, wakeOnMatch?: string, rerunOnReboot?: boolean',
   },
   {
     name: patchToolId('patch_watch_list'),
@@ -599,7 +592,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     category: 'patch',
     description:
       'Says the agent is blocked until the user does something themselves, in the world.',
-    params: 'task: string, why?: string, until?: string, done?: boolean',
+    params: 'task: string, items?: string[], why?: string, until?: string, done?: boolean',
   },
   {
     name: patchToolId('patch_surface'),

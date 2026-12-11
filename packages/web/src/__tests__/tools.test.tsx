@@ -131,7 +131,6 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_doc_export',
   'patch_goal_set',
   'patch_goal_get',
-  'patch_goal_clear',
   'patch_goal_appeal',
   'patch_watch',
   'patch_watch_list',
