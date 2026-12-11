@@ -109,11 +109,10 @@
      as content padding instead — indenting the box would put its highlight
      back off the shared line.
 
-     The right inset is a separate token because `.sb-scroll` and
-     `.sb-lifecycle` scroll and the other bands don't: a visible scrollbar eats
-     10px off the scrolling bands' content box and nothing off the fixed ones,
-     which is where two of the four ragged edges came from. Those two bands
-     reserve the gutter (`scrollbar-gutter: stable`) while `.sb-scrolling` is set
+     The right inset is a separate token because `.sb-scroll` scrolls and the
+     other bands don't: a visible scrollbar eats 10px off its content box and
+     nothing off the fixed ones, which is where ragged edges came from. That
+     band reserves the gutter (`scrollbar-gutter: stable`) while `.sb-scrolling` is set
      on the sidebar, i.e. only when a band really shows a scrollbar, and reset
      the token back to the plain inset for their own children; everywhere else
      the rows pay the gutter themselves. Both then land on the same line
@@ -132,13 +131,13 @@
 
      So separation between the fixed rows lives on the TOP margin of the row
      below, and their bottom margins are 0 — the idiom the rest of the sidebar
-     already uses (`.sb-folder`, `.sb-recent-folders`, `.sb-pinned` and
-     `.sb-lifecycle` all separate themselves from what precedes them). The one
+     already uses (`.sb-folder`, `.sb-recent-folders` and
+     `.sb-pinned` all separate themselves from what precedes them). The one
      bottom margin left in the stack. */
   display: flex;
   flex-direction: column;
   /* The aside itself NEVER scrolls (spec/14 § Sidebar → Scroll regions) — its
-     chrome (brand, Archived/Deleted, nav, + New chat) is fixed and the inner
+     chrome (brand, nav, + New chat) is fixed and the inner
      `.sb-scroll` band carries the overflow. */
   overflow: hidden;
   flex-shrink: 0;
@@ -397,120 +396,25 @@
   border-top: 1px solid var(--line-soft);
 }
 
-/* Hidden / Archived / Snoozed / Deleted / Automations — one row of icon-only
-   buttons (App Updates: "show as single icon buttons on bottom row"), evenly
-   spread across the sidebar's width so five square hit targets read as one
-   toolbar rather than a loose row of icons. Each button's label + count is a
-   tooltip (`title`, set in Sidebar.tsx's `lifecycleTitle`), not drawn text —
-   spec/14 § Copy's rule for any icon-only control. */
-.sb-lifecycle-icons {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 var(--sb-inset-right) 4px var(--sb-inset);
-  /* The gap under the divider lives on the bar, not on `.sb-lifecycle`: a
-     sticky element pins inside its scroller's padding, so scroller padding
-     leaves a strip above the bar that scrolled rows show through. */
-  padding-top: 8px;
-  /* Pinned to the top of the scrolling `.sb-lifecycle` band: an open section
-     scrolls beneath it, so the icons never scroll out of reach. */
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--bg-panel);
-}
-.arch-toggle {
-  flex: 1 1 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 34px;
-  padding: 0;
-  color: var(--ink-2);
-  border-radius: var(--radius);
-  background: transparent;
-  border: 1px solid transparent;
-  cursor: pointer;
-}
-.arch-toggle:hover,
-.arch-toggle:focus-visible {
-  background: var(--bg-soft);
-}
-/* The one icon whose section is currently open (App Updates: "show which
-   icon is selected as open") — same tint/border/icon-colour treatment as
-   `.attention-toggle.active`, so "selected" reads the same way everywhere
-   in the sidebar. A 1px transparent border above (rather than 0) is what
-   lets this add a real border colour without shifting the row's height on
-   select. */
-.arch-toggle.active {
-  background: var(--accent-tint);
-  border-color: var(--accent);
-}
-.arch-icon {
-  width: 18px;
-  height: 18px;
-  stroke: var(--ink-3);
-  stroke-width: 2;
-  fill: none;
-}
-.arch-toggle.active .arch-icon {
-  stroke: var(--accent-strong);
-}
-
-
 /* The sidebar's scrolling middle band (spec/14 § Sidebar → Scroll regions):
    pinned chats, Drafts, Folders, Recent folders, Channels. It absorbs the free
-   vertical space (so the lifecycle group + nav stay pinned to the bottom when
-   the list is short) and takes the overflow itself (so they stay put when the
-   list is long). `min-height: 0` is what lets it actually shrink inside the
-   column flex container instead of pushing the nav off-screen.
-
-   The outsized `flex-shrink` is load-bearing. Flexbox spreads negative free
-   space across ALL shrinkable items weighted by their base size, so a long
-   chat list used to drag the lifecycle group down with it — compressing
-   Archived + Deleted to a few pixels and clipping both toggles out of view.
-   Weighting this band ~1000× makes the shrink ORDERED: the chat list gives up
-   its height first, and the lifecycle group only starts yielding once the list
-   has collapsed to nothing (a window too short to hold the chrome at all),
-   where its own internal scroll takes over. */
+   vertical space (so the nav stays pinned to the bottom when the list is short)
+   and takes the overflow itself (so the nav stays put when the list is long).
+   `min-height: 0` is what lets it shrink inside the column flex container
+   instead of pushing the nav off-screen; the outsized `flex-shrink` makes it
+   give up its height before any fixed row does. */
 .sb-scroll {
   flex: 1 1000 auto;
   min-height: 0;
   overflow-y: auto;
   --sb-inset-right: var(--sb-inset);
-  /* The list runs right to the lifecycle divider, so rows clip and the
-     scrollbar ends at that line, not a margin above it. The breathing room
-     is end padding, which scrolls away with the content. */
+  /* The list runs right to the nav's divider, so rows clip and the scrollbar
+     ends at that line, not a margin above it. The breathing room is end
+     padding, which scrolls away with the content. */
   padding-bottom: 12px;
 }
 
-/* Archived + Deleted group — sits directly above the bottom nav (todo:
-   "Archived and deleted should be at the bottom."). An EXPANDED lifecycle list
-   scrolls inside this group rather than shoving the nav and + New chat button
-   out of view.
-
-   This cap and `.sb-scroll`'s shrink weight are two halves of ONE rule, and
-   neither works alone. The weight orders the shrink so a LONG CHAT LIST cannot
-   compress this group and clip the four toggles out of view; the cap bounds the
-   result so an EXPANDED LIFECYCLE LIST cannot compress the chat list out of
-   view. The weight is not "backwards" — remove it and a long list clips the
-   toggles again. The cap used to be `50%`, which was too loose to be the other
-   half: at an 860px sidebar it let this group take 430px and left the chat list
-   13px, i.e. no rows at all. `min(30%, 300px)` keeps the list several rows at
-   every height (spec/14 § Sidebar → Scroll regions). */
-.sb-lifecycle {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: min(30%, 300px);
-  overflow-y: auto;
-  --sb-inset-right: var(--sb-inset);
-  /* Sets the group apart from the chat list with a CLEAR divider (App Updates:
-     "clear divider between open list and the main chats"). No margin above it:
-     the chat list runs right down to this line. */
-  border-top: 1px solid var(--line);
-}
-
-/* The two scrolling sidebar bands must SHOW that they are scrolling (spec/14 §
+/* The scrolling sidebar band must SHOW that it is scrolling (spec/14 §
    Sidebar → Scroll regions). They were clipping silently: two drafts and one
    chat already overflow the chat-list band in an 800px window, and expanding
    Channels drew its rows below an invisible fold.
@@ -532,13 +436,11 @@
 .sb.sb-scrolling {
   --sb-inset-right: calc(var(--sb-inset) + var(--scrollbar-w));
 }
-.sb.sb-scrolling .sb-scroll,
-.sb.sb-scrolling .sb-lifecycle {
+.sb.sb-scrolling .sb-scroll {
   scrollbar-gutter: stable;
   --sb-inset-right: var(--sb-inset);
 }
-.sb-scroll,
-.sb-lifecycle {
+.sb-scroll {
   scrollbar-width: auto;
   scrollbar-color: auto;
 }
@@ -602,24 +504,6 @@
   50% {
     opacity: 0.34;
   }
-}
-.arch-toggle {
-  position: relative;
-}
-.arch-pip {
-  position: absolute;
-  top: 2px;
-  right: calc(50% - 20px);
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--radius-md);
-  background: var(--ink);
-  color: var(--bg-elevated);
-  font-size: var(--text-min);
-  font-weight: 700;
-  line-height: 16px;
-  text-align: center;
 }
 
 /* The sidebar with no chats in it. */

@@ -48,13 +48,13 @@ describe('global scrollbar styling', () => {
   // Blink drops every `::-webkit-scrollbar*` rule for an element whose STANDARD
   // scrollbar properties are set, and the `*` rule above sets both on every
   // element — so the styling above reached nothing, and the platform scrollbar
-  // it fell back to is an auto-hiding overlay on macOS. The sidebar's two
-  // scrolling bands reset both back to `auto` so their overflow is always
+  // it fell back to is an auto-hiding overlay on macOS. The sidebar's
+  // scrolling band resets both back to `auto` so their overflow is always
   // visibly a scrollbar (spec/14 § Sidebar → Scroll regions). BOTH have to be
   // reset: either one left set keeps the pseudo-elements ignored.
-  it('the sidebar’s scrolling bands opt back in to the app’s own scrollbar', () => {
+  it('the sidebar’s scrolling band opts back in to the app’s own scrollbar', () => {
     expect(css).toMatch(
-      /\.sb-scroll,\s*\n\.sb-lifecycle\s*\{\s*\n\s*scrollbar-width:\s*auto;\s*\n\s*scrollbar-color:\s*auto;\s*\n\}/,
+      /\.sb-scroll\s*\{\s*\n\s*scrollbar-width:\s*auto;\s*\n\s*scrollbar-color:\s*auto;\s*\n\}/,
     );
   });
 });

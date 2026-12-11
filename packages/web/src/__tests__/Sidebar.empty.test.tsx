@@ -22,6 +22,9 @@ describe('Sidebar with no chats', () => {
     localStorage.clear();
     useChatStore.getState()._reset();
     useChatStore.setState({ hydrated: true });
+    useChatStore
+      .getState()
+      .setSectionCounts({ hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 });
     usePresenceStore.getState().setConnection('connected');
     useUiStore.getState().setAttentionOnly(false);
   });

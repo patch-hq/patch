@@ -127,6 +127,18 @@ function selectUnreadView(): void {
   fireEvent.click(screen.getByTestId('sidebar-view-option-unread'));
 }
 
+/** Renders the sidebar with one chat (the view menu is drawn once there is a chat) and opens the menu. */
+function renderWithViewMenuOpen(): void {
+  useChatStore.getState().hydrate([rowFixture({ chatId: 'menu-chat' })]);
+  renderInRouter();
+  fireEvent.click(screen.getByTestId('sidebar-view-trigger'));
+}
+
+/** The put-away entry for `kind` in the open view menu, or null when it is not listed. */
+function putAway(kind: string): HTMLElement | null {
+  return screen.queryByTestId(`put-away-${kind}`);
+}
+
 /** What opening a chat does: it is the focused tab, and the chat claims itself as read. */
 function attend(chatId: string | null): void {
   if (chatId === null) useLayoutStore.getState()._reset();
@@ -181,14 +193,12 @@ describe('Sidebar', () => {
   // for the keyboard reading it (jsdom's navigator is not a Mac).
   it('the sidebar controls with chords name them in their tooltips', () => {
     useUiStore.setState({ sidebarCollapsed: false });
-    renderInRouter();
+    renderWithViewMenuOpen();
     expect(screen.getByTestId('sidebar-collapse').getAttribute('title')).toBe(
       'Collapse sidebar (Ctrl+/)',
     );
     expect(screen.getByTestId('new-chat-fab').getAttribute('title')).toBe('Ctrl+N');
-    expect(screen.getByTestId('archived-toggle').getAttribute('title')).toBe(
-      'Archived (Ctrl+Shift+A)',
-    );
+    expect(putAway('archived')?.getAttribute('title')).toBe('Archived (Ctrl+Shift+A)');
   });
 
   it('New chat names its chord in the tooltip only, with no tag on the button', () => {
@@ -1495,84 +1505,76 @@ describe('Sidebar', () => {
     expect(name).toContain('link');
   });
 
-  // spec/14 §6: an empty lifecycle section costs the sidebar nothing — the count
-  // in its icon's tooltip IS the empty state, and opening it grows no "open in
-  // main window" head (LifecyclePanel withholds that for a `0` count).
-  it('an empty section draws no icon, and one with something in it does', () => {
+  // spec/14 §6: an empty lifecycle section costs the menu nothing — it is not listed.
+  it('an empty section is not listed, and one with something in it is', () => {
+    seedCounts({ archived: 3 });
+    renderWithViewMenuOpen();
+    expect(putAway('archived')).toHaveTextContent('Archived3');
+    for (const kind of ['hidden', 'deleted', 'automations']) {
+      expect(putAway(kind)).toBeNull();
+    }
+  });
+
+  it('Snoozed is always listed, even with every section empty', () => {
+    seedCounts();
+    renderWithViewMenuOpen();
+    expect(putAway('snoozed')).toBeInTheDocument();
+    for (const kind of ['hidden', 'archived', 'deleted', 'automations']) {
+      expect(putAway(kind)).toBeNull();
+    }
+  });
+
+  it('before the counts load every section is listed, so a full one is never hidden', () => {
+    renderWithViewMenuOpen();
+    for (const kind of ['hidden', 'archived', 'snoozed', 'deleted', 'automations']) {
+      expect(putAway(kind)).toBeInTheDocument();
+    }
+  });
+
+  // The count is what tells the user whether opening a section is worth it, so it
+  // is there before the click. The numbers are deliberately unequal, and none is
+  // derivable from the store — nothing is hydrated here — which is the point: a
+  // count measured from the loaded rows would read 0 on all five.
+  it('every put-away entry carries its count from the server', () => {
+    seedCounts({ hidden: 5, archived: 12, snoozed: 3, deleted: 1, automations: 7 });
+    renderWithViewMenuOpen();
+    expect(putAway('hidden')).toHaveTextContent('Hidden5');
+    expect(putAway('archived')).toHaveTextContent('Archived12');
+    expect(putAway('snoozed')).toHaveTextContent('Snoozed3');
+    expect(putAway('deleted')).toHaveTextContent('Deleted1');
+    expect(putAway('automations')).toHaveTextContent('Automations7');
+  });
+
+  // NO FALLBACK: counts that haven't loaded (or failed to) draw no number at all.
+  // A placeholder `0` would be indistinguishable from a genuinely empty section.
+  it('an entry carries no number until the counts have loaded', () => {
+    renderWithViewMenuOpen();
+    expect(putAway('hidden')).toHaveTextContent(/^Hidden$/);
+    expect(putAway('archived')).toHaveTextContent(/^Archived$/);
+  });
+
+  it('the menu is drawn with no active chats while a put-away section has some, or counts are unknown', () => {
     seedCounts({ archived: 3 });
     renderInRouter();
-    expect(screen.getByTestId('archived-toggle')).toHaveAttribute(
-      'title',
-      'Archived · 3 (Ctrl+Shift+A)',
-    );
-    for (const kind of ['hidden', 'deleted', 'automations']) {
-      expect(screen.queryByTestId(`${kind}-toggle`)).toBeNull();
-    }
+    expect(screen.getByTestId('sidebar-view-trigger')).toBeInTheDocument();
   });
 
-  it('Snoozed is always drawn, even with every section empty', () => {
+  it('the menu is not drawn for a user with nothing anywhere', () => {
     seedCounts();
     renderInRouter();
-    expect(screen.getByTestId('snoozed-toggle')).toBeInTheDocument();
-    for (const kind of ['hidden', 'archived', 'deleted', 'automations']) {
-      expect(screen.queryByTestId(`${kind}-toggle`)).toBeNull();
-    }
+    expect(screen.queryByTestId('sidebar-view-trigger')).toBeNull();
   });
 
-  it('before the counts load every icon is drawn, so a full section is never hidden', () => {
-    renderInRouter();
-    for (const kind of ['hidden', 'archived', 'snoozed', 'deleted', 'automations']) {
-      expect(screen.getByTestId(`${kind}-toggle`)).toBeInTheDocument();
-    }
-  });
-
-  // spec/14 §6: the count is what tells the user whether opening a section is
-  // worth the vertical space it takes, so it has to be there BEFORE the click —
-  // in the icon's tooltip, since the icon row draws no text of its own. The
-  // numbers below are deliberately unequal, and none of them is derivable from
-  // the store — nothing is hydrated here — which is the point: a count
-  // measured from the loaded rows would read 0 on all five.
-  it('every lifecycle row carries its count while COLLAPSED, from the server', () => {
-    seedCounts({ hidden: 5, archived: 12, snoozed: 3, deleted: 1, automations: 7 });
-    renderInRouter();
-    expect(screen.getByTestId('hidden-toggle')).toHaveAttribute('title', 'Hidden · 5');
-    expect(screen.getByTestId('archived-toggle')).toHaveAttribute(
-      'title',
-      'Archived · 12 (Ctrl+Shift+A)',
-    );
-    expect(screen.getByTestId('snoozed-toggle')).toHaveAttribute('title', 'Snoozed · 3');
-    expect(screen.getByTestId('deleted-toggle')).toHaveAttribute('title', 'Deleted · 1');
-    expect(screen.getByTestId('automations-toggle')).toHaveAttribute('title', 'Automations · 7');
-    // No section is open — the tooltips above are not a side effect of expansion.
-    expect(screen.queryByTestId('archived-section')).toBeNull();
-    // The count survives a round trip through expand/collapse rather than being
-    // swapped for a locally-derived one while open.
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    expect(screen.getByTestId('archived-toggle')).toHaveAttribute(
-      'title',
-      'Archived · 12 (Ctrl+Shift+A)',
-    );
-    fireEvent.click(screen.getByTestId('archived-toggle'));
-    expect(screen.getByTestId('archived-toggle')).toHaveAttribute(
-      'title',
-      'Archived · 12 (Ctrl+Shift+A)',
-    );
-  });
-
-  // NO FALLBACK: counts that haven't loaded (or failed to) draw no count
-  // segment in the tooltip at all. A placeholder `0` would be indistinguishable
-  // from a genuinely empty section — and `0` is exactly what stops the user
-  // opening it.
-  it("a row's tooltip carries no count segment until the counts have loaded", () => {
-    renderInRouter();
-    expect(screen.getByTestId('hidden-toggle')).toHaveAttribute('title', 'Hidden');
-    expect(screen.getByTestId('archived-toggle')).toHaveAttribute(
-      'title',
-      'Archived (Ctrl+Shift+A)',
-    );
-    expect(screen.getByTestId('snoozed-toggle')).toHaveAttribute('title', 'Snoozed');
-    expect(screen.getByTestId('deleted-toggle')).toHaveAttribute('title', 'Deleted');
-    expect(screen.getByTestId('automations-toggle')).toHaveAttribute('title', 'Automations');
+  it('choosing a put-away entry opens its view and leaves the filter alone', () => {
+    seedCounts({ archived: 3 });
+    renderWithViewMenuOpen();
+    fireEvent.click(putAway('archived')!);
+    expect(focusedRef(useLayoutStore.getState())).toEqual({
+      kind: 'lifecycle',
+      section: 'archived',
+    });
+    expect(screen.queryByTestId('sidebar-view-popup')).toBeNull();
+    expect(screen.getByTestId('sidebar-view-trigger').textContent).toContain('All chats');
   });
 
   it('marks the active chat row + a read row with is-read (both class branches)', () => {
@@ -1715,7 +1717,8 @@ describe('Sidebar', () => {
   // `permission` (paused, needs yes/no). `working` (still going) and `read`
   // (already seen) are NOT attention.
 
-  it('hides the view and sort controls until there is a chat', () => {
+  it('hides the view and sort controls until there is a chat or a put-away section has some', () => {
+    seedCounts();
     renderInRouter();
     expect(screen.queryByTestId('sidebar-view-trigger')).toBeNull();
     expect(document.querySelector('.sidebar-controls')).toBeNull();
@@ -1963,7 +1966,7 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('attention-empty')).toBeInTheDocument();
   });
 
-  it('needs-attention mode hides the other-chats sections (Recent folders, Archived, Deleted)', () => {
+  it('needs-attention mode hides the Recent folders section', () => {
     useChatStore
       .getState()
       .hydrate([
@@ -1972,13 +1975,9 @@ describe('Sidebar', () => {
       ]);
     renderInRouter();
     // Present with the mode off.
-    expect(screen.getByTestId('archived-toggle')).toBeInTheDocument();
-    expect(screen.getByTestId('deleted-toggle')).toBeInTheDocument();
     expect(screen.getByTestId('recent-folders')).toBeInTheDocument();
 
     selectUnreadView();
-    expect(screen.queryByTestId('archived-toggle')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('deleted-toggle')).not.toBeInTheDocument();
     expect(screen.queryByTestId('recent-folders')).not.toBeInTheDocument();
     // The needs-attention chat still shows.
     expect(screen.getByTestId('chat-row-need')).toBeInTheDocument();
