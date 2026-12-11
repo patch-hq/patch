@@ -34,7 +34,7 @@ test.describe('dropdowns close on click-off', () => {
     await expect(popup).toBeVisible();
 
     // A click INSIDE the pop-up (the ad-hoc path field) must NOT close it.
-    await popup.getByTestId('new-chat-folder').click();
+    await popup.getByTestId('folder-picker-search').click();
     await expect(popup).toBeVisible();
 
     // A click OUTSIDE — on the chat header, which selects nothing — closes it.

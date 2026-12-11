@@ -898,14 +898,14 @@ describe('AppShell', () => {
     } finally {
       raf.mockRestore();
     }
-    expect(document.activeElement).toBe(screen.getByTestId('new-chat-folder'));
+    expect(document.activeElement).toBe(screen.getByTestId('folder-picker-search'));
   });
 
   it('⌘⇧N with no folder input in the DOM (picker closed) is a harmless no-op', async () => {
     await renderShell('/');
     fireEvent.keyDown(window, { key: 'n', metaKey: true, shiftKey: true });
     await waitFor(() => expect(screen.getByTestId('folder-invite-choose')).toBeInTheDocument());
-    expect(screen.queryByTestId('new-chat-folder')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('folder-picker-search')).not.toBeInTheDocument();
   });
 
   it('⌘/ toggles the sidebar', async () => {

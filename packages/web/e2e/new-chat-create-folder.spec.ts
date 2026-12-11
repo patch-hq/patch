@@ -41,7 +41,7 @@ test('typing a missing path offers Create, and creating selects it', async ({ pa
   await page.goto(NEW);
   await page.getByTestId('new-chat-folder-pill').click();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/1-picker.png` });
-  await page.getByTestId('new-chat-folder').fill(TYPED);
+  await page.getByTestId('folder-picker-search').fill(TYPED);
   const create = page.getByTestId('folder-create');
   await expect(create).toContainText(TYPED);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/2-create-offered.png` });
@@ -75,7 +75,7 @@ test('sending to a missing typed path does not send and points at Create', async
   });
   await page.goto(NEW);
   await page.getByTestId('new-chat-folder-pill').click();
-  await page.getByTestId('new-chat-folder').fill(TYPED);
+  await page.getByTestId('folder-picker-search').fill(TYPED);
   await page.keyboard.press('Enter');
   const composer = page.getByTestId('composer-input');
   await composer.fill('hello');

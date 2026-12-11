@@ -34,6 +34,11 @@ export async function stubEditor(page: Page, opts: Options = {}): Promise<Writes
   await page.route('**/api/folders**', (r) =>
     r.fulfill(json({ hosts: opts.hosts ?? [{ hostId: 'd1', roots: [FOLDER], recent: [] }] })),
   );
+  // Newest route first: a folder listing for the picker, an empty directory.
+  await page.route('**/api/folders/browse**', (r) => {
+    const dir = new URL(r.request().url()).searchParams.get('dir');
+    return r.fulfill(json({ hostId: 'd1', dir, parent: null, entries: [] }));
+  });
   await page.route('**/api/skills**', (r) => r.fulfill(json(opts.skills ?? { skills: [] })));
   await page.route('**/api/models**', (r) => {
     const hostId = new URL(r.request().url()).searchParams.get('hostId') ?? '';

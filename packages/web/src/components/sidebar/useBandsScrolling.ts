@@ -1,9 +1,9 @@
 import { useLayoutEffect, useState } from 'react';
 
 /**
- * True while the sidebar's scrolling band (`.sb-scroll`) overflows, i.e. is
- * drawing a scrollbar. Re-measured when the band or its content changes size
- * or children.
+ * True while any of the sidebar's scrolling bands (`.sb-scroll`,
+ * `.sb-lifecycle`) overflows, i.e. is drawing a scrollbar. Re-measured when a
+ * band or its content changes size or children.
  */
 export function useBandsScrolling(asideRef: { current: HTMLElement | null }): boolean {
   const [scrolling, setScrolling] = useState(false);
@@ -11,14 +11,14 @@ export function useBandsScrolling(asideRef: { current: HTMLElement | null }): bo
     const aside = asideRef.current;
     if (!aside) return;
     const measure = (): void => {
-      const bands = aside.querySelectorAll<HTMLElement>('.sb-scroll');
+      const bands = aside.querySelectorAll<HTMLElement>('.sb-scroll, .sb-lifecycle');
       setScrolling(Array.from(bands).some((b) => b.scrollHeight > b.clientHeight));
     };
     measure();
     const ro = new ResizeObserver(measure);
     const mo = new MutationObserver(() => {
       ro.disconnect();
-      aside.querySelectorAll('.sb-scroll').forEach((b) => {
+      aside.querySelectorAll('.sb-scroll, .sb-lifecycle').forEach((b) => {
         ro.observe(b);
         Array.from(b.children).forEach((c) => ro.observe(c));
       });
@@ -26,7 +26,7 @@ export function useBandsScrolling(asideRef: { current: HTMLElement | null }): bo
     });
     mo.observe(aside, { childList: true, subtree: true });
     mo.takeRecords();
-    aside.querySelectorAll('.sb-scroll').forEach((b) => {
+    aside.querySelectorAll('.sb-scroll, .sb-lifecycle').forEach((b) => {
       ro.observe(b);
       Array.from(b.children).forEach((c) => ro.observe(c));
     });

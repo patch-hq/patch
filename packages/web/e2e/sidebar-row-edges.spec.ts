@@ -15,7 +15,12 @@ const HARNESS = '/app/dev-harness.html';
 /** Every sidebar box whose background paints on hover / active / selection.
  *  The view pill (`.sidebar-view-trigger`) is deliberately absent: it is sized
  *  to its own label (spec/14 § One column), so it has no right edge to share.
- */
+ *  `.arch-toggle` is deliberately absent too: the cold-storage row is now a
+ *  strip of square icon-only buttons (spec/14 § Sidebar item 6 / § One
+ *  column), the same "self-contained control" class as the brand row's own
+ *  icons and the sidebar collapse chevron — a toolbar, not a text row, so its
+ *  individual buttons don't carry the column's edges. `sidebar-lifecycle-icons.spec.ts`
+ *  owns its geometry instead. */
 const ROW_SELECTORS = ['.sb-row', '.sb-manager', '.sb-new', '.sb .empty-hint', '.nav-tabs'];
 
 type Edge = { sel: string; left: number; right: number };

@@ -1,5 +1,4 @@
 import { test, expect, type Page } from '@playwright/test';
-import { putAwayEntry } from './sidebarView';
 
 // spec/14 § Lifecycle views, in a real browser at scale: 2,400 archived chats
 // answered through the chat query by the harness's stand-in server
@@ -191,12 +190,15 @@ test.describe('lifecycle views', () => {
   }) => {
     await page.goto(ARCHIVED_VIEW);
     await expect(total(page)).toContainText('2,395');
-    await expect(await putAwayEntry(page, 'archived')).toHaveText('Archived2395');
+    await expect(page.getByTestId('archived-toggle')).toHaveAttribute('title', /Archived · 2395/);
     await page.evaluate(() =>
       (window as never as { __chatsServer: Server }).__chatsServer.unarchive(40),
     );
     await expect(total(page)).toHaveText(`${(ARCHIVED - 40).toLocaleString('en-GB')} chats`);
-    await expect(await putAwayEntry(page, 'archived')).toHaveText(`Archived${ARCHIVED - 40}`);
+    await expect(page.getByTestId('archived-toggle')).toHaveAttribute(
+      'title',
+      new RegExp(`Archived · ${ARCHIVED - 40}`),
+    );
   });
 
   test('Show on a hidden chat takes it out of the Hidden view', async ({ page }) => {
@@ -209,13 +211,15 @@ test.describe('lifecycle views', () => {
     await expect(page.getByTestId('cq-check').first()).toBeVisible();
   });
 
-  test('the sidebar menu opens the views and leaves its filter alone', async ({ page }) => {
+  test('the sidebar icons open the views, and the open one is marked', async ({ page }) => {
     await page.goto(`/app/dev-harness.html?chat=chat_bus&chats=${N}`);
-    await (await putAwayEntry(page, 'hidden')).click();
+    await page.getByTestId('hidden-toggle').click();
     await expect(page.getByTestId('lifecycle-route-hidden')).toBeVisible();
-    await (await putAwayEntry(page, 'archived')).click();
+    await expect(page.getByTestId('hidden-toggle')).toHaveClass(/active/);
+    await expect(page.getByTestId('archived-toggle')).not.toHaveClass(/active/);
+    await page.getByTestId('archived-toggle').click();
     await expect(page.getByTestId('lifecycle-route-archived')).toBeVisible();
-    await expect(page.getByTestId('sidebar-view-trigger')).toHaveText('All chats');
+    await expect(page.getByTestId('archived-toggle')).toHaveClass(/active/);
   });
 
   test('screenshots: the Archived view with a filter, chips and groups', async ({ page }) => {

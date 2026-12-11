@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { GettingStartedCard } from '../GettingStarted.js';
 import { ChatSearchResults, SearchMatchLine } from '../ChatSearch.js';
 import { ChatRowView } from '../SidebarChatRow.js';
-import { useAnyPutAway } from '../SidebarViewMenu.js';
+import { SidebarLifecycleIcons } from '../SidebarLifecycleIcons.js';
 import { SelectionBar } from '../SidebarSelection.js';
 import { SidebarNav } from '../SidebarNav.js';
 import { searchableQuery, searchHitSeq } from '../../lib/chatSearch.js';
@@ -15,21 +15,21 @@ import { useHasChats, useSidebarView } from './useSidebarView.js';
 
 /**
  * The regular (non-batch) sidebar body: a fixed top band, the one scrolling
- * band (the chat list or search results) and the nav.
+ * band (the chat list or search results), the cold-storage icons and the nav.
  * Only the middle band scrolls, so the rest stays in reach however many chats
  * there are (spec/14 § Sidebar → Scroll regions).
  */
 export function RegularSidebar({ standalone }: { standalone: boolean }): JSX.Element {
   const activeSearch = searchableQuery(useUiStore((s) => s.searchQuery));
+  const attentionOnly = useUiStore((s) => s.attentionOnly);
   const hasChats = useHasChats();
-  const anyPutAway = useAnyPutAway();
   const model = useSidebarView(activeSearch !== null);
   return (
     <>
       <SidebarNewRow standalone={standalone} />
       <ManagerRow />
       <GettingStartedCard />
-      {hasChats || anyPutAway ? <SidebarListHeader /> : null}
+      {hasChats ? <SidebarListHeader /> : null}
       <SelectionBar />
       <div
         className="sb-scroll"
@@ -55,6 +55,7 @@ export function RegularSidebar({ standalone }: { standalone: boolean }): JSX.Ele
           <ChatList model={model} />
         )}
       </div>
+      {attentionOnly ? null : <SidebarLifecycleIcons />}
       <SidebarNav />
     </>
   );

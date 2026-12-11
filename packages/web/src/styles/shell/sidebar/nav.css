@@ -45,7 +45,6 @@
 }
 .sidebar-view-option {
   gap: 6px;
-  text-decoration: none;
   padding: 6px 8px;
   font-size: var(--text-min);
   color: var(--ink-2);
@@ -67,56 +66,53 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.sidebar-view-count {
-  color: var(--ink-3);
-}
 .sidebar-view-option-check {
   flex: 0 0 auto;
   color: var(--accent-strong);
 }
 
 .sb-bottom {
+  /* Pinned to the bottom by the growing `.sb-scroll` band above it (not an auto
+     margin here — that would split the free space with the lifecycle group). */
   flex-shrink: 0;
-  padding: 6px 0;
+  padding: 8px 0;
   border-top: 1px solid var(--line-soft);
 }
-/* One row on the sidebar's column (`--sb-inset`): the page links keep their
-   natural width, Settings sits at the far right. A row that overflows gets
-   `.compact` (SidebarNav) and drops its labels. */
+/* The page links in three equal columns, wrapping to a second row, on the sidebar's
+   one column (`--sb-inset`). */
 .nav-tabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
   margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
 }
 .nav-row {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 2px;
-  flex: 0 0 auto;
-  padding: 6px 8px 4px;
+  justify-content: center;
+  gap: 10px;
+  padding: 7px 4px;
+  min-width: 0;
   color: var(--ink-2);
   text-decoration: none;
   font-size: var(--text-min);
   border-radius: var(--radius);
 }
-.nav-row.nav-gear {
-  margin-left: auto;
-  padding: 10px 8px;
+/* The Files row (spec/14 § Sidebar item 7) is a button, not a route Link —
+   it opens a tab rather than navigating — so it needs the Link rows'
+   browser-default resets undone. */
+button.nav-row {
+  background: none;
+  border: none;
+  /* Family only: the `font` shorthand would reset the size to the inherited
+     one and make Files larger than the Link rows beside it. */
+  font-family: inherit;
+  cursor: pointer;
 }
 .nav-row:hover {
   background: var(--bg-soft);
 }
 .nav-row.active {
   background: var(--accent-tint);
-}
-.nav-tabs.compact .nav-row {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 10px 0;
-}
-.nav-tabs.compact .nav-row span {
-  display: none;
+  font-weight: 600;
 }

@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { errorCopy } from '@patch/wire';
-import { ApiError } from '../../api/rest.js';
-import { ErrorDetail } from '../../components/ErrorDetail.js';
+import { ApiError } from '../api/rest.js';
+import { ErrorDetail } from './ErrorDetail.js';
 
 /** The host is still reading the folder: the picker asks again until it answers. */
 export const isStillOpening = (err: unknown): boolean =>

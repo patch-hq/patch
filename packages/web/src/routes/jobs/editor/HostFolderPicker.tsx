@@ -1,15 +1,12 @@
-import { useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { folderName, shortHomePath } from '@patch/wire';
 import { api } from '../../../api/rest.js';
+import { FolderPicker } from '../../../components/FolderPicker.js';
+import { useDismissOnClickOff } from '../../../lib/dismissOnClickOff.js';
 import { useChatStore } from '../../../stores/chatStore.js';
 import { usePresenceStore } from '../../../stores/presenceStore.js';
-import {
-  BROWSE_FOLDER,
-  CUSTOM_FOLDER,
-  buildFolderGroups,
-  folderChoiceValue,
-  parseFolderChoice,
-} from './pickers.js';
+import { buildFolderGroups } from './pickers.js';
 
 interface Props {
   hostId: string;
@@ -21,7 +18,10 @@ interface Props {
   error?: string | undefined;
 }
 
-/** One select over every host's folders, plus browse and custom path for the host chosen. */
+/**
+ * Where a job runs (spec/14 § Jobs view): the host, when there is more than
+ * one, then the folder on it, chosen with the same picker as a new chat.
+ */
 export function HostFolderPicker({
   hostId,
   folder,
@@ -41,133 +41,74 @@ export function HostFolderPicker({
     ),
     includeHostId: hostId,
   });
-  const [mode, setMode] = useState<'browse' | 'custom' | null>(null);
-  const [browseDir, setBrowseDir] = useState<string | null>(null);
-  const listed = groups.find((g) => g.hostId === hostId)?.folders ?? [];
-  const adHoc = mode === 'custom' || (mode === null && folder !== '' && !listed.includes(folder));
-
-  const browse = useQuery({
-    queryKey: ['folders-browse', hostId, 'tree', browseDir],
-    queryFn: () => api.browseFolders(hostId, browseDir ?? undefined),
-    enabled: mode === 'browse' && hostId !== '',
-    retry: false,
-  });
-  const customDir = folder.startsWith('/') ? folder.slice(0, folder.lastIndexOf('/') + 1) : '';
-  const suggestions = useQuery({
-    queryKey: ['folders-browse', hostId, customDir],
-    queryFn: () => api.browseFolders(hostId, customDir),
-    enabled: adHoc && hostId !== '' && customDir !== '',
-    retry: false,
-  });
-
-  const selected =
-    hostId === ''
-      ? ''
-      : folderChoiceValue(
-          hostId,
-          mode === 'browse' ? BROWSE_FOLDER : adHoc ? CUSTOM_FOLDER : folder,
-        );
-
-  const pick = (value: string): void => {
-    const picked = parseFolderChoice(value);
-    if (!picked) return;
-    setBrowseDir(null);
-    if (picked.folder === BROWSE_FOLDER) {
-      setMode('browse');
-      onChange(picked.hostId, picked.hostId === hostId ? folder : '');
-    } else if (picked.folder === CUSTOM_FOLDER) {
-      setMode('custom');
-      onChange(picked.hostId, '');
-    } else {
-      setMode(null);
-      onChange(picked.hostId, picked.folder);
-    }
-  };
+  const projects = groups.find((g) => g.hostId === hostId)?.folders ?? [];
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement | null>(null);
+  useDismissOnClickOff(open, [anchor], () => setOpen(false));
 
   return (
-    <div className="je-field">
-      <label>
-        <span>{label}</span>
-        <select value={selected} onChange={(e) => pick(e.target.value)} data-testid={testid}>
-          {hostId === '' || (folder === '' && mode === null) ? (
-            <option value="" disabled>
-              {groups.length === 0 ? 'No hosts connected' : 'Select a folder…'}
-            </option>
-          ) : null}
-          {groups.map((g) => (
-            <optgroup key={g.hostId} label={g.label}>
-              {g.folders.map((f) => (
-                <option key={f} value={folderChoiceValue(g.hostId, f)}>
-                  {f} · {g.label}
-                </option>
-              ))}
-              <option value={folderChoiceValue(g.hostId, BROWSE_FOLDER)}>Browse…</option>
-              <option value={folderChoiceValue(g.hostId, CUSTOM_FOLDER)}>Custom path…</option>
-            </optgroup>
-          ))}
-        </select>
-      </label>
-      {mode === 'browse' ? (
-        <div className="je-browser" data-testid={`${testid}-browser`}>
-          <div className="je-browser-dir">
-            {browse.data?.dir ? (
-              <button
-                type="button"
-                className="link-btn"
-                data-testid={`${testid}-up`}
-                onClick={() => {
-                  const parent = browse.data.parent;
-                  setBrowseDir(parent);
-                  if (parent) onChange(hostId, parent);
-                }}
-              >
-                Up
-              </button>
+    <div className="je-field" ref={anchor}>
+      <span>{label}</span>
+      <div className="je-folder-row">
+        {groups.length > 1 ? (
+          <select
+            aria-label="Host"
+            value={hostId}
+            data-testid={`${testid}-host`}
+            onChange={(e) => {
+              // The folder belongs to the old host's disk, so the choice starts again there.
+              onChange(e.target.value, '');
+              setOpen(true);
+            }}
+          >
+            {hostId === '' ? (
+              <option value="" disabled>
+                Select a host…
+              </option>
             ) : null}
-            <span className="mono">{folder}</span>
-          </div>
-          {browse.isLoading ? (
-            <p>Loading…</p>
-          ) : browse.error ? (
-            <p className="error" data-testid={`${testid}-browser-error`}>
-              {(browse.error as Error).message}
-            </p>
-          ) : (
-            <ul data-testid={`${testid}-list`}>
-              {(browse.data?.entries ?? []).map((entry) => (
-                <li key={entry.path}>
-                  <button
-                    type="button"
-                    data-testid={`${testid}-entry`}
-                    onClick={() => {
-                      setBrowseDir(entry.path);
-                      onChange(hostId, entry.path);
-                    }}
-                  >
-                    {entry.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
-      {adHoc ? (
-        <>
-          <input
-            value={folder}
-            onChange={(e) => onChange(hostId, e.target.value)}
-            data-testid={`${testid}-custom`}
-            placeholder="/path/to/folder"
-            aria-label="Custom folder path"
-            list={`${testid}-suggestions`}
-          />
-          <datalist id={`${testid}-suggestions`}>
-            {(suggestions.data?.entries ?? []).map((e) => (
-              <option key={e.path} value={e.path} />
+            {groups.map((g) => (
+              <option key={g.hostId} value={g.hostId}>
+                {g.label}
+              </option>
             ))}
-          </datalist>
-        </>
+          </select>
+        ) : null}
+        <button
+          type="button"
+          className="je-folder-pill"
+          data-testid={testid}
+          data-host-id={hostId}
+          data-folder={folder}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          disabled={hostId === ''}
+          title={folder || undefined}
+          onClick={() => setOpen(!open)}
+        >
+          {folder ? (
+            <>
+              <span className="je-folder-name">{folderName(folder)}</span>
+              <span className="je-folder-path">{shortHomePath(folder)}</span>
+            </>
+          ) : (
+            <span className="je-folder-name">
+              {groups.length === 0 ? 'No hosts connected' : 'Choose a folder…'}
+            </span>
+          )}
+        </button>
+      </div>
+      {open && hostId !== '' ? (
+        <FolderPicker
+          key={hostId}
+          hostId={hostId}
+          projects={projects}
+          selected={folder}
+          onChoose={(path) => {
+            onChange(hostId, path);
+            setOpen(false);
+          }}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
       {error ? <p className="je-error">{error}</p> : null}
     </div>
