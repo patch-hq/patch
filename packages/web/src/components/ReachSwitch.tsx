@@ -13,8 +13,8 @@ import { ensureVoiceReady } from '../lib/voiceReadiness.js';
 import { errorCopy } from '@patch/wire';
 
 // Notify and Auto-notify are terms of art, so each carries one line saying what the mode does (spec/14 § Copy).
-const NOTIFY_TIP = 'Patch notifies you and rings; it never speaks unprompted';
-const AUTO_TIP = 'Patch may also speak interrupts aloud without being accepted';
+const NOTIFY_TIP = 'Alerts and rings only';
+const AUTO_TIP = 'Speaks interrupts aloud';
 
 export function ReachSwitch(): JSX.Element {
   const reach = usePreferencesStore((s) => s.preferences.reach);

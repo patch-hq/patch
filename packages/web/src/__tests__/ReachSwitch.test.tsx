@@ -7,8 +7,8 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 
 describe('ReachSwitch tooltip', () => {
   it.each([
-    ['notify', 'Patch notifies you and rings; it never speaks unprompted'],
-    ['auto-notify', 'Patch may also speak interrupts aloud without being accepted'],
+    ['notify', 'Alerts and rings only'],
+    ['auto-notify', 'Speaks interrupts aloud'],
   ] as const)('explains %s on hover', (reach, tip) => {
     usePreferencesStore.setState({
       loaded: true,
