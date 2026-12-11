@@ -14,7 +14,8 @@ import {
 import { api, type SharedState } from '../../api/rest';
 import { space } from '../../lib/theme';
 import { writeShared } from './sharedWrite';
-import { ButtonRow, Field, Row, SettingsButton } from './ui';
+import { ButtonRow, Field, SettingsButton } from './ui';
+import { Row } from '../ui/Row';
 import { WorkspaceForm } from './WorkspaceForm';
 
 type Entry = Omit<SharedSecretsSummary['providerKeys'][number], 'id'> & { id: ProviderKeyId };
