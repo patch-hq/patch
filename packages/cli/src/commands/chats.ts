@@ -318,18 +318,20 @@ export function registerChatsCommands(program: Command): void {
     .command('archive <id>')
     .description('Archive a chat (or unarchive with --archived false)')
     .option('--archived <bool>', 'true|false', 'true')
+    .option('--force', 'Archive although the chat has pending wakes, watches or an open goal')
     .option('--json', 'JSON output')
-    .action(async (rawId: string, opts: CommonOpts & { archived: string }) => {
+    .action(async (rawId: string, opts: CommonOpts & { archived: string; force?: boolean }) => {
       await run(opts, async () => {
         const t = getTransport(opts);
         const id = await resolveChatId(t, rawId);
         const archived = parseBoolFlag('archived', opts.archived);
         // One backend (spec/17): archive is a host resource op. Local CLI
         // hits the host UDS route; remote goes through the server REST API.
+        const body = { archived, ...(opts.force ? { force: true } : {}) };
         const res =
           t.kind === 'uds'
-            ? await t.call(chatArchive, { params: { id }, body: { archived } })
-            : await t.post<{ ok: true }>(`/api/chats/${id}/archive`, { archived });
+            ? await t.call(chatArchive, { params: { id }, body })
+            : await t.post<{ ok: true }>(`/api/chats/${id}/archive`, body);
         if (opts.json) emitJson(res);
         else emitText(archived ? 'archived' : 'unarchived');
       });

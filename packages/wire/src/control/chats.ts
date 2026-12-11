@@ -44,7 +44,7 @@ export const chatContinueTurn = route({
   result: z.object({ ok: z.boolean(), continued: z.boolean() }),
 });
 
-/** Body `{archived?: boolean}`, default true; the host does not validate it. A chat on another machine is answered as the server answers. */
+/** Body `{archived?: boolean, force?: boolean}`, default archive; the host does not validate it. Every archive is answered as the server answers, which refuses a chat with pending work unless forced. */
 export const chatArchive = route({
   method: 'POST',
   path: '/chats/:id/archive',
