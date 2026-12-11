@@ -14,13 +14,10 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { ZodType } from 'zod';
 import {
-  HostClaudeMemoryDeleteEvent,
-  HostClaudeSettingsSetEvent,
   HostComponentInstallEvent,
   HostComponentRemoveEvent,
   HostFolderAddEvent,
   HostFolderRemoveEvent,
-  type ClaudeSettingsListEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { Registry } from './registry.js';
@@ -47,24 +44,12 @@ const HOST_CONTROLS: HostControl[] = [
   },
   { path: '/api/folders/add', type: 'host.folder_add', schema: HostFolderAddEvent },
   { path: '/api/folders/remove', type: 'host.folder_remove', schema: HostFolderRemoveEvent },
-  {
-    path: '/api/hosts/claude-settings',
-    type: 'host.claude_settings_set',
-    schema: HostClaudeSettingsSetEvent,
-  },
-  {
-    path: '/api/hosts/claude-settings/memory/delete',
-    type: 'host.claude_memory_delete',
-    schema: HostClaudeMemoryDeleteEvent,
-  },
 ];
 
 export interface HostControlRoutesDeps {
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
-  /** The last Claude Code settings snapshot a host published, if it has. */
-  claudeSettings: (hostId: string) => ClaudeSettingsListEvent | undefined;
   /** Component ids the host last reported it offers; undefined if it has not reported. */
   offeredComponents: (hostId: string) => string[] | undefined;
 }
@@ -114,30 +99,4 @@ export function registerHostControlRoutes(app: FastifyInstance, deps: HostContro
       }),
     );
   }
-
-  // What the host last published of its Claude Code settings and memory: the
-  // server's copy, which every surface reads, not a question put to the host.
-  app.get(
-    '/api/hosts/claude-settings',
-    authed<{ Querystring: { hostId?: string } }>(deps.registry, async (req, reply) => {
-      const hostId = req.query.hostId;
-      if (typeof hostId !== 'string' || hostId.length === 0) {
-        return reply
-          .code(400)
-          .send({ error: 'hostId_required', message: 'name the host this applies to' });
-      }
-      const unknownHost = checkRegisteredHost(deps.registry, hostId);
-      if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
-      const snapshot = deps.claudeSettings(hostId);
-      if (!snapshot) {
-        return reply.code(404).send({
-          error: 'no_snapshot',
-          message: `${hostId} has not published its Claude Code settings yet`,
-          hostId,
-        });
-      }
-      const { type: _type, ...state } = snapshot;
-      return state;
-    }),
-  );
 }

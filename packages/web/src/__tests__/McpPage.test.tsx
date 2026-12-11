@@ -1,15 +1,15 @@
-// Settings → MCP: the MCP servers one host wires into every chat it runs,
-// beside Patch's own tools server, which is always on.
+// Settings → Tools: the MCP servers every host wires into every chat, beside
+// Patch's own tools server.
 //
-// Every edit sends the WHOLE list (`host.settings` with `harnessMcpServers`),
-// checked against the wire's own `McpServerList` first, so a bad name or a
-// duplicate is refused here — with nothing sent — rather than by the host.
-// Nothing is patched locally: the list settles on the host's next report.
+// The list is the account's (shared settings): every edit sends the WHOLE list
+// to the server, checked against the wire's own `McpServerList` first, so a bad
+// name or a duplicate is refused here — with nothing sent. Nothing is patched
+// locally: the list settles on the server's answer. Hosts only report what they
+// read from each server, and a page about hosts is drawn only when one has a problem.
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import type { McpServerConfig } from '@patch/wire';
-import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
@@ -19,12 +19,10 @@ import {
   parseEnvLines,
   splitCommandLine,
 } from '../routes/settings/McpPage.js';
+import * as write from '../routes/settings/sharedWrite.js';
 import { reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
-import { fakeWs, makeFetch, renderSettings, resetSettingsState } from './settingsHarness.js';
-import { toastText } from './helpers/errorTitle.js';
-
-const errors = (): string[] => useUiStore.getState().errors.map(toastText);
+import { makeFetch, renderSettings, resetSettingsState } from './settingsHarness.js';
 
 const PLAYWRIGHT: McpServerConfig = {
   name: 'playwright',
@@ -45,12 +43,13 @@ const DEVTOOLS: McpServerConfig = {
   voiceOff: [],
 };
 
-function reportServers(servers: McpServerConfig[] | undefined): void {
-  reportHost('d1', {
-    hostName: 'mac',
-    ...(servers === undefined ? {} : { harnessMcpServers: servers }),
-  });
+function shared(
+  patch: Partial<ReturnType<typeof usePreferencesStore.getState>['preferences']>,
+): void {
+  const prefs = usePreferencesStore.getState().preferences;
+  usePreferencesStore.setState({ loaded: true, preferences: { ...prefs, ...patch } });
 }
+const reportServers = (servers: McpServerConfig[]): void => shared({ harnessMcpServers: servers });
 
 async function openPage(): Promise<void> {
   renderSettings('/settings/mcp');
@@ -61,10 +60,12 @@ const fill = (testid: string, value: string): void => {
   fireEvent.change(screen.getByTestId(testid), { target: { value } });
 };
 
+let patch: MockInstance<typeof write.patchShared>;
 beforeEach(() => {
   resetSettingsState();
   usePresenceStore.getState().setHostOnline('d1', true);
   vi.stubGlobal('fetch', makeFetch());
+  patch = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -72,8 +73,9 @@ afterEach(() => {
   setActiveWs(null);
 });
 
-describe('Settings → MCP', () => {
-  it('lists Patch, always on, then the host’s servers in its order', async () => {
+describe('Settings → Tools', () => {
+  it('lists Patch, then the account’s servers in their order, with no host in sight', async () => {
+    reportHost('d1', { hostName: 'mac' });
     reportServers([PLAYWRIGHT, DEVTOOLS]);
     await openPage();
     const list = screen.getByTestId('mcp-servers');
@@ -81,15 +83,13 @@ describe('Settings → MCP', () => {
       .map((el) => el.getAttribute('data-testid'))
       .filter((id) => !/-(enabled|voice|summary)$/.test(id!));
     expect(rows).toEqual(['mcp-server-playwright', 'mcp-server-chrome-devtools']);
-    expect(screen.getByTestId('mcp-server-patch')).toHaveTextContent('Always on');
-    // Wording keeps three things apart: the host (host), its MCP servers,
-    // and Patch's built-in tools server — never just "Patch" or "servers".
     expect(screen.getByTestId('mcp-server-patch')).toHaveTextContent('Patch tools');
     expect(screen.getByTestId('mcp-server-patch')).toHaveTextContent('Built-in MCP server');
-    expect(list).toHaveTextContent('MCP servers on mac');
+    expect(list).toHaveTextContent('MCP servers');
+    expect(list).not.toHaveTextContent('mac');
+    expect(screen.queryByTestId('settings-host-switch')).toBeNull();
+    expect(screen.queryByTestId('mcp-problems')).toBeNull();
     expect(screen.getByTestId('mcp-add')).toHaveTextContent('Add MCP server');
-    // Patch's own server has no switch and no editor.
-    expect(screen.queryByTestId('mcp-server-patch-enabled')).toBeNull();
     expect(screen.getByTestId('mcp-server-playwright')).toHaveTextContent(
       'npx @playwright/mcp --headless',
     );
@@ -101,21 +101,13 @@ describe('Settings → MCP', () => {
     ).toBe(false);
   });
 
-  it('a host that reports patchMcpEnabled gets a switch that sends only that flag', async () => {
-    const { sent } = fakeWs();
-    reportHost('d1', { hostName: 'mac', harnessMcpServers: [PLAYWRIGHT], patchMcpEnabled: true });
+  it('Patch’s own server has a switch that sends only that flag, and shows the account’s answer', async () => {
+    reportServers([PLAYWRIGHT]);
     await openPage();
-    expect(screen.getByTestId('mcp-server-patch')).not.toHaveTextContent('Always on');
     expect((screen.getByTestId('mcp-server-patch-enabled') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByTestId('mcp-server-patch-enabled'));
-    expect(sent).toEqual([{ type: 'host.settings', hostId: 'd1', patchMcpEnabled: false }]);
-    act(() =>
-      reportHost('d1', {
-        hostName: 'mac',
-        harnessMcpServers: [PLAYWRIGHT],
-        patchMcpEnabled: false,
-      }),
-    );
+    expect(patch).toHaveBeenCalledWith('tools', { patchMcpEnabled: false });
+    act(() => shared({ patchMcpEnabled: false }));
     await waitFor(() =>
       expect((screen.getByTestId('mcp-server-patch-enabled') as HTMLInputElement).checked).toBe(
         false,
@@ -123,35 +115,13 @@ describe('Settings → MCP', () => {
     );
   });
 
-  it('a host without the setting is told to update, with nothing to edit', async () => {
-    reportServers(undefined);
-    await openPage();
-    expect(screen.getByTestId('mcp-unsupported')).toHaveTextContent(
-      'Update mac to manage its MCP servers',
-    );
-    expect(screen.queryByTestId('mcp-add')).toBeNull();
-    expect(screen.queryByTestId('mcp-servers')).toBeNull();
-  });
-
-  it('a host that has not reported says so, with nothing to edit', async () => {
-    await openPage();
-    expect(screen.getByTestId('settings-host-unreported')).toBeInTheDocument();
-    expect(screen.queryByTestId('mcp-add')).toBeNull();
-  });
-
-  it('toggling a server sends the whole list with just that one flipped', async () => {
-    const { sent } = fakeWs();
+  it('toggling a server sends the whole list with just that one flipped, and settles on the answer', async () => {
     reportServers([PLAYWRIGHT, DEVTOOLS]);
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-server-chrome-devtools-enabled'));
-    expect(sent).toEqual([
-      {
-        type: 'host.settings',
-        hostId: 'd1',
-        harnessMcpServers: [PLAYWRIGHT, { ...DEVTOOLS, enabled: true }],
-      },
-    ]);
-    // Not patched locally: the switch shows what the host holds until it says otherwise.
+    expect(patch).toHaveBeenCalledWith('tools', {
+      harnessMcpServers: [PLAYWRIGHT, { ...DEVTOOLS, enabled: true }],
+    });
     expect(
       (screen.getByTestId('mcp-server-chrome-devtools-enabled') as HTMLInputElement).checked,
     ).toBe(false);
@@ -164,49 +134,41 @@ describe('Settings → MCP', () => {
   });
 
   it('adds a server, splitting the command line and parsing the environment', async () => {
-    const { sent } = fakeWs();
     reportServers([PLAYWRIGHT]);
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-add'));
     expect(screen.getByTestId('mcp-add')).toBeDisabled();
-    // A new server has nothing to remove.
     expect(screen.queryByTestId('mcp-editor-remove')).toBeNull();
     fill('mcp-editor-name', ' todoist ');
     fill('mcp-editor-command', 'node "/opt/my tools/todoist.js" --port 3');
     fill('mcp-editor-env', 'TOKEN=abc=def\n\n  REGION = eu');
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
-    expect(sent).toEqual([
-      {
-        type: 'host.settings',
-        hostId: 'd1',
-        harnessMcpServers: [
-          PLAYWRIGHT,
-          {
-            name: 'todoist',
-            command: 'node',
-            args: ['/opt/my tools/todoist.js', '--port', '3'],
-            env: { TOKEN: 'abc=def', REGION: ' eu' },
-            enabled: true,
-            voice: true,
-            voiceOff: [],
-          },
-        ],
-      },
-    ]);
-    // Sent, so the editor closes; the new row appears on the host's report.
+    expect(patch).toHaveBeenCalledWith('tools', {
+      harnessMcpServers: [
+        PLAYWRIGHT,
+        {
+          name: 'todoist',
+          command: 'node',
+          args: ['/opt/my tools/todoist.js', '--port', '3'],
+          env: { TOKEN: 'abc=def', REGION: ' eu' },
+          enabled: true,
+          voice: true,
+          voiceOff: [],
+        },
+      ],
+    });
     expect(screen.queryByTestId('mcp-editor')).toBeNull();
     expect(screen.getByTestId('mcp-add')).not.toBeDisabled();
   });
 
   it('Cancel on a new server closes it and sends nothing', async () => {
-    const { sent } = fakeWs();
     reportServers([]);
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-add'));
     fill('mcp-editor-name', 'x');
     fireEvent.click(screen.getByTestId('mcp-editor-cancel'));
     expect(screen.queryByTestId('mcp-editor')).toBeNull();
-    expect(sent).toEqual([]);
+    expect(patch).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -214,7 +176,6 @@ describe('Settings → MCP', () => {
     ['a duplicate name', 'playwright', 'MCP server names must be unique'],
     ['the reserved name', 'patch', '"patch" is reserved for Patch\'s own tools'],
   ])('refuses %s with the wire’s own words, and sends nothing', async (_what, name, message) => {
-    const { sent } = fakeWs();
     reportServers([PLAYWRIGHT]);
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-add'));
@@ -222,13 +183,11 @@ describe('Settings → MCP', () => {
     fill('mcp-editor-command', 'npx thing');
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
     expect(screen.getByTestId('mcp-editor-error')).toHaveTextContent(message);
-    expect(sent).toEqual([]);
-    // The editor stays open with what was typed.
+    expect(patch).not.toHaveBeenCalled();
     expect(screen.getByTestId('mcp-editor-name')).toHaveValue(name);
   });
 
   it('refuses a server with no command, and a malformed environment line', async () => {
-    const { sent } = fakeWs();
     reportServers([]);
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-add'));
@@ -241,11 +200,10 @@ describe('Settings → MCP', () => {
     expect(screen.getByTestId('mcp-editor-error')).toHaveTextContent(
       'Environment line "JUSTAKEY" is not KEY=VALUE',
     );
-    expect(sent).toEqual([]);
+    expect(patch).not.toHaveBeenCalled();
   });
 
   it('clicking a server opens it for editing, and Save sends the edited list', async () => {
-    const { sent } = fakeWs();
     reportServers([PLAYWRIGHT, DEVTOOLS]);
     await openPage();
     fireEvent.click(
@@ -258,22 +216,13 @@ describe('Settings → MCP', () => {
     expect(screen.getByTestId('mcp-editor-env')).toHaveValue('DEBUG=1');
     fill('mcp-editor-command', 'npx chrome-devtools-mcp --isolated');
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
-    expect(sent).toEqual([
-      {
-        type: 'host.settings',
-        hostId: 'd1',
-        // Same place in the list, same on/off.
-        harnessMcpServers: [
-          PLAYWRIGHT,
-          { ...DEVTOOLS, args: ['chrome-devtools-mcp', '--isolated'] },
-        ],
-      },
-    ]);
+    expect(patch).toHaveBeenCalledWith('tools', {
+      harnessMcpServers: [PLAYWRIGHT, { ...DEVTOOLS, args: ['chrome-devtools-mcp', '--isolated'] }],
+    });
     expect(screen.queryByTestId('mcp-editor')).toBeNull();
   });
 
   it('renaming one server onto another’s name is refused', async () => {
-    const { sent } = fakeWs();
     reportServers([PLAYWRIGHT, DEVTOOLS]);
     await openPage();
     fireEvent.click(
@@ -286,11 +235,10 @@ describe('Settings → MCP', () => {
     expect(screen.getByTestId('mcp-editor-error')).toHaveTextContent(
       'MCP server names must be unique',
     );
-    expect(sent).toEqual([]);
+    expect(patch).not.toHaveBeenCalled();
   });
 
   it('Remove asks first; cancelling keeps it, confirming sends the list without it', async () => {
-    const { sent } = fakeWs();
     reportServers([PLAYWRIGHT, DEVTOOLS]);
     await openPage();
     fireEvent.click(
@@ -300,39 +248,18 @@ describe('Settings → MCP', () => {
     );
     fireEvent.click(screen.getByTestId('mcp-editor-remove'));
     expect(await screen.findByTestId('confirm-modal')).toHaveTextContent(
-      'Remove the playwright MCP server from mac?',
+      'Remove the playwright MCP server?',
     );
     fireEvent.click(screen.getByTestId('confirm-cancel'));
     await act(async () => {});
-    expect(sent).toEqual([]);
+    expect(patch).not.toHaveBeenCalled();
     expect(screen.getByTestId('mcp-editor')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('mcp-editor-remove'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     await waitFor(() =>
-      expect(sent).toEqual([
-        { type: 'host.settings', hostId: 'd1', harnessMcpServers: [DEVTOOLS] },
-      ]),
+      expect(patch).toHaveBeenCalledWith('tools', { harnessMcpServers: [DEVTOOLS] }),
     );
     await waitFor(() => expect(screen.queryByTestId('mcp-editor')).toBeNull());
-  });
-
-  it('an edit aimed at an offline host is refused, naming it, and the editor stays open', async () => {
-    const { sent } = fakeWs();
-    reportServers([PLAYWRIGHT]);
-    usePresenceStore.getState().setHostOnline('d1', false);
-    await openPage();
-    fireEvent.click(screen.getByTestId('mcp-server-playwright-enabled'));
-    fireEvent.click(screen.getByTestId('mcp-add'));
-    fill('mcp-editor-name', 'thing');
-    fill('mcp-editor-command', 'npx thing');
-    fireEvent.click(screen.getByTestId('mcp-editor-save'));
-    expect(sent).toEqual([]);
-    expect(screen.getByTestId('mcp-editor')).toBeInTheDocument();
-    // The refusal is the toast; the form does not repeat it as its own error.
-    expect(screen.queryByTestId('mcp-editor-error')).toBeNull();
-    await waitFor(() =>
-      expect(errors().filter((e) => /host offline: mac/i.test(e)).length).toBeGreaterThanOrEqual(1),
-    );
   });
 });
 
@@ -382,7 +309,7 @@ describe('MCP helpers', () => {
   });
 });
 
-describe('Settings → MCP: tools for the voice', () => {
+describe('Settings → Tools: tools for the voice', () => {
   const HOME: McpServerConfig = {
     name: 'home',
     url: 'http://ha.local:8123/api/mcp',
@@ -391,12 +318,14 @@ describe('Settings → MCP: tools for the voice', () => {
     voice: true,
     voiceOff: ['TurnOff'],
   };
-  const reportHome = (): void =>
-    reportHost('d1', {
-      hostName: 'mac',
+  const reportHome = (): void => {
+    shared({
       harnessMcpServers: [HOME],
       voiceToolGroupsOff: ['timers'],
       agentToolGroupsOff: ['timers'],
+    });
+    reportHost('d1', {
+      hostName: 'mac',
       mcpTools: {
         home: {
           tools: [
@@ -407,6 +336,7 @@ describe('Settings → MCP: tools for the voice', () => {
         },
       },
     });
+  };
 
   it('says how many tools a server has and how many are turned off, and counts the total', async () => {
     reportHome();
@@ -419,19 +349,17 @@ describe('Settings → MCP: tools for the voice', () => {
   });
 
   it("a server's Voice and Agent switches change only their own flag", async () => {
-    const { sent } = fakeWs();
     reportHome();
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-server-home-voice'));
     fireEvent.click(screen.getByTestId('mcp-server-home-enabled'));
-    expect(sent).toEqual([
-      { type: 'host.settings', hostId: 'd1', harnessMcpServers: [{ ...HOME, voice: false }] },
-      { type: 'host.settings', hostId: 'd1', harnessMcpServers: [{ ...HOME, enabled: false }] },
+    expect(patch.mock.calls).toEqual([
+      ['tools', { harnessMcpServers: [{ ...HOME, voice: false }] }],
+      ['tools', { harnessMcpServers: [{ ...HOME, enabled: false }] }],
     ]);
   });
 
   it('turning a tool off stores only its name; turning it back on removes it', async () => {
-    const { sent } = fakeWs();
     reportHome();
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-server-home').querySelector('button')!);
@@ -441,17 +369,12 @@ describe('Settings → MCP: tools for the voice', () => {
     );
     fireEvent.click(screen.getByTestId('mcp-tool-GetState-voice'));
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
-    expect(sent).toEqual([
-      {
-        type: 'host.settings',
-        hostId: 'd1',
-        harnessMcpServers: [{ ...HOME, voiceOff: ['TurnOff', 'GetState'] }],
-      },
-    ]);
+    expect(patch).toHaveBeenCalledWith('tools', {
+      harnessMcpServers: [{ ...HOME, voiceOff: ['TurnOff', 'GetState'] }],
+    });
   });
 
   it('adds a remote server by address, with the name of the secret holding its token', async () => {
-    const { sent } = fakeWs();
     reportHome();
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-add'));
@@ -460,50 +383,69 @@ describe('Settings → MCP: tools for the voice', () => {
     fill('mcp-editor-url', 'http://t.local/mcp');
     fill('mcp-editor-token-secret', 'TODOIST_TOKEN');
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
-    expect(sent).toEqual([
-      {
-        type: 'host.settings',
-        hostId: 'd1',
-        harnessMcpServers: [
-          HOME,
-          {
-            name: 'todoist',
-            url: 'http://t.local/mcp',
-            tokenSecret: 'TODOIST_TOKEN',
-            enabled: true,
-            voice: true,
-            voiceOff: [],
-          },
-        ],
-      },
-    ]);
+    expect(patch).toHaveBeenCalledWith('tools', {
+      harnessMcpServers: [
+        HOME,
+        {
+          name: 'todoist',
+          url: 'http://t.local/mcp',
+          tokenSecret: 'TODOIST_TOKEN',
+          enabled: true,
+          voice: true,
+          voiceOff: [],
+        },
+      ],
+    });
   });
 
   it('a built-in group has a Voice switch that sends the whole off list', async () => {
-    const { sent } = fakeWs();
     reportHome();
     await openPage();
     expect((screen.getByTestId('mcp-group-timers-voice') as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByTestId('mcp-group-chats-voice'));
-    expect(sent).toEqual([
-      { type: 'host.settings', hostId: 'd1', voiceToolGroupsOff: ['timers', 'chats'] },
-    ]);
+    expect(patch).toHaveBeenCalledWith('tools', { voiceToolGroupsOff: ['timers', 'chats'] });
   });
 
   it('a built-in group has an Agent switch that sends the whole off list', async () => {
-    const { sent } = fakeWs();
     reportHome();
     await openPage();
     expect((screen.getByTestId('mcp-group-timers-agent') as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByTestId('mcp-group-chats-agent'));
-    expect(sent).toEqual([
-      { type: 'host.settings', hostId: 'd1', agentToolGroupsOff: ['timers', 'chats'] },
-    ]);
+    expect(patch).toHaveBeenCalledWith('tools', { agentToolGroupsOff: ['timers', 'chats'] });
     expect(screen.queryByTestId('mcp-group-tasks-voice')).toBeNull();
   });
 });
 
-describe('Settings → MCP: Claude config and OAuth sign-in', () => {
+describe('Settings → Tools: a host with a problem', () => {
+  it('names a host that could not run a server, and only then', async () => {
+    reportServers([{ ...PLAYWRIGHT, voice: true }]);
+    reportHost('d1', {
+      hostName: 'mac',
+      mcpTools: { playwright: { tools: [{ name: 'click', description: 'Click' }] } },
+    });
+    reportHost('d2', {
+      hostName: 'hetzner',
+      mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
+    });
+    await openPage();
+    expect(screen.getByTestId('mcp-problem-playwright')).toHaveTextContent(
+      "Can't start: npx isn't installed",
+    );
+    expect(screen.getByTestId('mcp-server-playwright-summary')).toHaveTextContent('1 tool');
+  });
+
+  it('shows no host line while every host runs everything', async () => {
+    reportServers([PLAYWRIGHT]);
+    reportHost('d1', {
+      hostName: 'mac',
+      mcpTools: { playwright: { tools: [{ name: 'click', description: 'Click' }] } },
+    });
+    await openPage();
+    expect(screen.queryByTestId('mcp-problems')).toBeNull();
+  });
+});
+
+describe('Settings → Tools: Claude config and OAuth sign-in', () => {
   const REMOTE: McpServerConfig = {
     name: 'granola',
     url: 'https://mcp.example.com/mcp',
@@ -520,26 +462,23 @@ describe('Settings → MCP: Claude config and OAuth sign-in', () => {
     });
   };
 
-  it('lists the entries in Claude’s config the host could not load, with why', async () => {
+  it('lists the entries in Claude’s config a host could not load, naming the host and why', async () => {
+    reportServers([PLAYWRIGHT]);
     reportHost('d1', {
       hostName: 'mac',
-      harnessMcpServers: [PLAYWRIGHT],
       unsupportedMcpEntries: [{ name: 'legacy', reason: 'SSE transport is not supported' }],
     });
     await openPage();
-    const group = screen.getByTestId('mcp-claude-skipped');
-    expect(group).toHaveTextContent('legacy');
-    expect(group).toHaveTextContent('SSE transport is not supported');
+    const row = screen.getByTestId('mcp-claude-skipped-legacy');
+    expect(row).toHaveTextContent('mac');
+    expect(row).toHaveTextContent('SSE transport is not supported');
   });
 
   it('shows no such list when nothing was skipped', async () => {
-    reportHost('d1', {
-      hostName: 'mac',
-      harnessMcpServers: [PLAYWRIGHT],
-      unsupportedMcpEntries: [],
-    });
+    reportServers([PLAYWRIGHT]);
+    reportHost('d1', { hostName: 'mac', unsupportedMcpEntries: [] });
     await openPage();
-    expect(screen.queryByTestId('mcp-claude-skipped')).toBeNull();
+    expect(screen.queryByTestId('mcp-problems')).toBeNull();
   });
 
   it('offers sign-in for a remote server without a token secret, and opens the browser page', async () => {

@@ -10,7 +10,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ServicesPage } from '../routes/settings/ServicesPage.js';
-import { useSettingsHostStore } from '../routes/settings/hostScope.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { setActiveWs } from '../api/ws.js';
@@ -85,7 +84,6 @@ function renderPage(): void {
 
 beforeEach(() => {
   clearHosts();
-  useSettingsHostStore.setState({ selected: null });
   useUiStore.getState().clearToasts();
   useUiStore.getState().resolveConfirm(false);
 });

@@ -8,7 +8,6 @@
 import {
   CLAUDE_BACKEND_ID,
   type ClaudeBedrock,
-  type ClaudeMemoryEntry,
   type HostAccountEvent,
   type HostAccountSummary,
   type HostInfoEvent,
@@ -124,15 +123,6 @@ export function reportHost(
       ? {}
       : { questionExpiry, questionExpirySeconds }),
   });
-}
-
-/** Report one host's Claude Code settings + memory snapshot (`claude_settings.list`). */
-export function reportClaudeSettings(
-  hostId: string,
-  memories: ClaudeMemoryEntry[] = [],
-  settingsJson = '',
-): void {
-  usePresenceStore.getState().setClaudeSettings(hostId, settingsJson, memories);
 }
 
 /** Report one host's folder registry (`folders.list` / `folders.updated`). */

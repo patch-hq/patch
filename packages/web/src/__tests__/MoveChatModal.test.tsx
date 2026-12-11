@@ -35,7 +35,6 @@ function host(hostId: string, hostName: string, online: boolean, recent: string[
     lastSeenAt: null,
     host: { hostName } as HostPresence['host'],
     accounts: {},
-    claudeSettings: null,
     folders: { roots: [], recent },
   };
 }

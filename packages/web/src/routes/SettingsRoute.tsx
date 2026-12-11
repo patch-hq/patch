@@ -29,6 +29,7 @@ import { ChatsPage } from './settings/ChatsPage.js';
 import { AgentPage } from './settings/AgentPage.js';
 import { McpPage } from './settings/McpPage.js';
 import { MemoriesPage } from './settings/MemoriesPage.js';
+import { ProviderSettingsPage } from './settings/ProviderSettingsPage.js';
 import { ManagerPage } from './settings/ManagerPage.js';
 import { ExperimentalPage } from './settings/ExperimentalPage.js';
 import { GoalsPage } from './settings/GoalsPage.js';
@@ -41,7 +42,6 @@ import { ComputerUsePage } from './settings/ComputerUsePage.js';
 import { HostsPage } from './settings/HostsPage.js';
 import { ServerPage } from './settings/ServerPage.js';
 import { AgentIdentityPage } from './settings/AgentIdentityPage.js';
-import { ActivityPage } from './settings/ActivityPage.js';
 import { ProvidersPage } from './settings/ProvidersPage.js';
 import { ServicesPage } from './settings/ServicesPage.js';
 import { DevicesPage } from './settings/DevicesPage.js';
@@ -54,6 +54,7 @@ const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
   chats: ChatsPage,
   agent: AgentPage,
   mcp: McpPage,
+  'provider-settings': ProviderSettingsPage,
   memories: MemoriesPage,
   manager: ManagerPage,
   goals: GoalsPage,
@@ -63,7 +64,6 @@ const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
   shortcuts: ShortcutsPage,
   hooks: HooksPage,
   computer: ComputerUsePage,
-  activity: ActivityPage,
   server: ServerPage,
   hosts: HostsPage,
   identity: AgentIdentityPage,

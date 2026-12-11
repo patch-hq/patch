@@ -50,9 +50,6 @@ export function hostFrames(deps: HostFrameDeps): FrameTable {
         'host.backend_add_account',
         'host.backend_usage_refresh',
         'host.voice_catalog_refresh',
-        'host.claude_settings_set',
-        'host.claude_memory_delete',
-        'host.claude_memory_set',
       ],
       (event, conn) => {
         deps.hostLink.sendTo(event.hostId, conn.surfaceId, event);

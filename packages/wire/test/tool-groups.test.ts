@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   McpServerConfig,
   mcpServerSummary,
+  mcpToolsAcrossHosts,
   voiceToolCount,
   toolGroupOf,
   TOOL_GROUPS,
@@ -73,7 +74,7 @@ describe('voice tool switches', () => {
   });
   it('says why a server has no tools', () => {
     expect(mcpServerSummary({ ...server, voice: false }, read)).toBe('Voice off');
-    expect(mcpServerSummary(server, { error: 'refused' })).toBe('Not reachable: refused');
+    expect(mcpServerSummary(server, { error: 'refused' })).toBe('');
   });
   it('counts what the voice has', () => {
     const base = voiceToolCount([], [], {});
@@ -145,5 +146,27 @@ describe('the Screens group', () => {
       'mcp__patch__patch_show_on_screen',
       'mcp__patch__patch_update_screen',
     ]);
+  });
+});
+
+describe('mcpToolsAcrossHosts', () => {
+  const ok = { tools: [{ name: 'click', description: 'Click' }] };
+  it('takes the first reading that got the tools, and names each host that could not run a server', () => {
+    const { read, problems } = mcpToolsAcrossHosts([
+      { label: 'a', mcpTools: { x: { error: 'no npx' } } },
+      { label: 'b', mcpTools: { x: ok } },
+      { label: 'c' },
+    ]);
+    expect(read['x']).toEqual(ok);
+    expect(problems).toEqual([{ host: 'a', name: 'x', error: 'no npx' }]);
+  });
+
+  it('keeps the error when no host got the tools, and has no problems when all did', () => {
+    expect(
+      mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: { error: 'e' } } }]).read['x'],
+    ).toEqual({
+      error: 'e',
+    });
+    expect(mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: ok } }]).problems).toEqual([]);
   });
 });

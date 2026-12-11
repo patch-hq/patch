@@ -95,25 +95,21 @@ type ReadDeps = Pick<
  * view: a partial answer would read as the truth.
  */
 export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps: ReadDeps): void {
-  const { logged } = kit;
-
   // patch_peek: the chat's entry and status, the latest slice of its record, and whether older entries exist.
   app.get<{ Params: { id: string }; Querystring: { limit?: string; callerChatId?: string } }>(
     '/internal/peek/:id',
     async (req) => {
       const limit = peekLimit(req.query.limit);
       const { callerChatId } = req.query;
-      return logged({ tool: 'patch_peek', callerChatId, targetChatId: req.params.id }, async () =>
-        spoken(
-          await asked(
-            () =>
-              deps.peekFromServer({
-                sourceChatId: callerChatId ?? 'cli',
-                targetChatId: req.params.id,
-                limit,
-              }),
-            relayFailure,
-          ),
+      return spoken(
+        await asked(
+          () =>
+            deps.peekFromServer({
+              sourceChatId: callerChatId ?? 'cli',
+              targetChatId: req.params.id,
+              limit,
+            }),
+          relayFailure,
         ),
       );
     },
@@ -123,77 +119,67 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   app.get<{ Params: { id: string } }>('/internal/history/:id', async (req) => {
     const { id } = parse(IdParams, req.params);
     const q = parse(HistoryQuery, req.query);
-    return logged(
-      { tool: 'patch_history', callerChatId: q.callerChatId, targetChatId: id },
-      async () =>
-        spoken(
-          await asked(
-            () =>
-              deps.historyFromServer({
-                sourceChatId: q.callerChatId ?? 'cli',
-                targetChatId: id,
-                ...(q.fromSeq !== undefined ? { fromSeq: q.fromSeq } : {}),
-                ...(q.limit !== undefined ? { limit: Math.min(PAGE_CAP, q.limit) } : {}),
-              }),
-            relayFailure,
-          ),
-        ),
+    return spoken(
+      await asked(
+        () =>
+          deps.historyFromServer({
+            sourceChatId: q.callerChatId ?? 'cli',
+            targetChatId: id,
+            ...(q.fromSeq !== undefined ? { fromSeq: q.fromSeq } : {}),
+            ...(q.limit !== undefined ? { limit: Math.min(PAGE_CAP, q.limit) } : {}),
+          }),
+        relayFailure,
+      ),
     );
   });
 
   // patch_list_chats: every host's chats, each carrying the server's status.
   app.get('/internal/chats', async (req) => {
     const q = parse(ListChatsQuery, req.query);
-    return logged({ tool: 'patch_list_chats', callerChatId: q.callerChatId }, async () => {
-      const chats = await asked(
-        () => deps.listAccountChats(q.callerChatId ?? 'cli', q.scope),
-        unavailable('server_unreachable'),
-      );
-      if (q.scope !== 'open') return spoken({ chats });
-      const wanted = (v: 'true' | 'false' | undefined): boolean | undefined =>
-        v === undefined ? undefined : v === 'true';
-      const narrowed = filterOpen(chats, { hidden: wanted(q.hidden), jobs: wanted(q.jobs) });
-      return spoken(pageOpenChats(narrowed, q.offset ?? 0, q.limit ?? OPEN_CHATS_PAGE));
-    });
+    const chats = await asked(
+      () => deps.listAccountChats(q.callerChatId ?? 'cli', q.scope),
+      unavailable('server_unreachable'),
+    );
+    if (q.scope !== 'open') return spoken({ chats });
+    const wanted = (v: 'true' | 'false' | undefined): boolean | undefined =>
+      v === undefined ? undefined : v === 'true';
+    const narrowed = filterOpen(chats, { hidden: wanted(q.hidden), jobs: wanted(q.jobs) });
+    return spoken(pageOpenChats(narrowed, q.offset ?? 0, q.limit ?? OPEN_CHATS_PAGE));
   });
 
   // patch_search_chats: the whole account, from the server's chat index.
   app.get('/internal/search-chats', async (req) => {
     const q = parse(SearchChatsQuery, req.query);
-    return logged({ tool: 'patch_search_chats', callerChatId: q.callerChatId }, async () => {
-      const answer = await asked(
-        () => deps.searchAccountChats(q.callerChatId, q.query, q.limit),
-        unavailable('search_unavailable'),
-      );
-      // The agent reads a found chat by chatId, and peek/history route to its owner themselves;
-      // naming the machine would only invite it to reason about hosts.
-      return spoken({
-        ...answer,
-        results: (answer.results as Array<Record<string, unknown>>).map(
-          ({ hostId: _hostId, ...rest }) => rest,
-        ),
-      });
+    const answer = await asked(
+      () => deps.searchAccountChats(q.callerChatId, q.query, q.limit),
+      unavailable('search_unavailable'),
+    );
+    // The agent reads a found chat by chatId, and peek/history route to its owner themselves;
+    // naming the machine would only invite it to reason about hosts.
+    return spoken({
+      ...answer,
+      results: (answer.results as Array<Record<string, unknown>>).map(
+        ({ hostId: _hostId, ...rest }) => rest,
+      ),
     });
   });
 
   // patch_activity: the user's own messages, gathered server-side from every host's chat logs.
   app.get('/internal/activity', async (req) => {
     const q = parse(ActivityQuery, req.query);
-    return logged({ tool: 'patch_activity', callerChatId: q.callerChatId }, async () =>
-      spoken(
-        await asked(
-          () =>
-            deps.getActivity(
-              q.callerChatId,
-              q.since,
-              q.until,
-              q.messagesCursor,
-              q.limit,
-              q.includeSessions,
-              q.sessionsCursor,
-            ),
-          unavailable('activity_unavailable'),
-        ),
+    return spoken(
+      await asked(
+        () =>
+          deps.getActivity(
+            q.callerChatId,
+            q.since,
+            q.until,
+            q.messagesCursor,
+            q.limit,
+            q.includeSessions,
+            q.sessionsCursor,
+          ),
+        unavailable('activity_unavailable'),
       ),
     );
   });

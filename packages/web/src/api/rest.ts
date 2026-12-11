@@ -22,10 +22,10 @@ import type {
   SharedSettings,
   BedrockRegionPrefix,
   TodoItem,
-  ToolLogEntry,
   ManagerFinishedStatus,
   ServerInfo,
 } from '@patch/wire';
+import type { MemoryDetail, MemoryList } from '@patch/wire';
 import type { GoalPlan } from '../stores/types.js';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
@@ -665,19 +665,6 @@ export const api = {
     request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/stop`, {
       method: 'POST',
     }),
-  /** Settings → Activity — "things agents did" (spec/06 § Cross-chat toolset). */
-  toolLog: (params: { since: number; until: number; cursor?: number; limit?: number }) => {
-    const qs = new URLSearchParams();
-    qs.set('since', String(params.since));
-    qs.set('until', String(params.until));
-    if (params.cursor !== undefined) qs.set('cursor', String(params.cursor));
-    if (params.limit !== undefined) qs.set('limit', String(params.limit));
-    return request<{
-      entries: (ToolLogEntry & { hostId: string })[];
-      truncated: boolean;
-      nextCursor?: number;
-    }>(`/api/tool-log?${qs.toString()}`);
-  },
   /** Settings → Providers: the `limit` chats that used the most tokens this calendar month. */
   listHooks: () => request<{ hooks: Hook[] }>('/api/hooks'),
   getHook: (id: string) => request<Hook>(`/api/hooks/${id}`),
@@ -1284,6 +1271,20 @@ export const api = {
     ),
   mcpOAuthSignOut: (url: string) =>
     request<SharedState>(`/api/mcp-oauth?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
+  memories: (query: { scope?: string; type?: string; q?: string; offset?: number }) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query))
+      if (v !== undefined && v !== '') params.set(k, String(v));
+    return request<MemoryList>(`/api/memories?${params}`);
+  },
+  memory: (id: string) => request<MemoryDetail>(`/api/memories/${encodeURIComponent(id)}`),
+  editMemory: (id: string, body: string) =>
+    request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { body },
+    }),
+  deleteMemory: (id: string) =>
+    request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   chatgptSignInCancel: (signInId: string) =>
     request<{ ok: true }>(`/api/accounts/codex/signin/${encodeURIComponent(signInId)}`, {
       method: 'DELETE',

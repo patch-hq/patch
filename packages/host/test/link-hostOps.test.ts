@@ -28,9 +28,6 @@ function setup() {
     hostId: 'h1',
     folderRegistry: folderRegistry as never,
     hostStateStore: { update },
-    claudeHome: dir,
-    claudeProjectsRoot: join(dir, 'projects'),
-    claudeSettingsSnapshot: () => ({ settingsJson: '{}', memories: [] }),
     logger: { info: () => undefined },
   });
   const sent: WireEvent[] = [];
@@ -68,13 +65,5 @@ describe('hostOps folders', () => {
     const { ops, announce, sent } = setup();
     expect(ops.folders.remove('/nope', announce, LINK_FOLDER_POLICY)).toBe(false);
     expect(sent).toEqual([]);
-  });
-});
-
-describe('hostOps claude settings', () => {
-  it('announces the new snapshot to whoever asked', () => {
-    const { ops, announce, sent } = setup();
-    ops.claude.setSettings('{"a":1}', announce);
-    expect(sent[0]).toMatchObject({ type: 'claude_settings.updated', hostId: 'h1' });
   });
 });

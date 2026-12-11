@@ -315,3 +315,26 @@ describe('a server changing its tools during a call', () => {
     expect(reloaded).toBe(0);
   });
 });
+
+describe('mcpFailureText', () => {
+  it('says in plain words why a server could not be read', async () => {
+    const { mcpFailureText } = await import('../src/audio/voiceTools.js');
+    const cmd = {
+      name: 'p',
+      command: 'npx',
+      args: [],
+      env: {},
+      enabled: true,
+      voice: true,
+      voiceOff: [],
+    };
+    const enoent = Object.assign(new Error('spawn npx ENOENT'), { code: 'ENOENT' });
+    expect(mcpFailureText(cmd, enoent)).toBe("Can't start: npx isn't installed");
+    expect(
+      mcpFailureText(
+        { name: 'r', url: 'http://x', enabled: true, voice: true, voiceOff: [] } as McpServerConfig,
+        new Error('boom'),
+      ),
+    ).toBe("Can't connect to it");
+  });
+});

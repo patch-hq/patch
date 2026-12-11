@@ -59,6 +59,7 @@ vi.mock('../src/api/rest', () => ({
     listSecrets: vi.fn(),
     surfacePairStart: vi.fn(),
     managerHome: vi.fn(() => Promise.resolve({ hostId: null })),
+    memory: vi.fn(() => new Promise(() => {})),
     managerFinished: vi.fn(() => Promise.resolve({ waiting: 0, sending: 0, lastSent: null })),
     getChatSession: vi.fn(() => Promise.resolve({ session: null })),
   },
@@ -146,6 +147,7 @@ describe('Settings tab — the list', () => {
       'Meetings',
       'Tools (MCP)',
       'Hooks',
+      'Provider settings',
       'Agent identity',
       'Updates',
       'Experimental features',
@@ -165,7 +167,12 @@ describe('Settings tab — the list', () => {
     ]);
     expect(inGroup('Agents')).toEqual(['Agent', 'Chats', 'Goals', 'Memories']);
     expect(inGroup('Voice')).toEqual(['Dictation', 'Meetings']);
-    expect(inGroup('Advanced')).toEqual(['Tools (MCP)', 'Hooks', 'Agent identity']);
+    expect(inGroup('Advanced')).toEqual([
+      'Tools (MCP)',
+      'Hooks',
+      'Provider settings',
+      'Agent identity',
+    ]);
     expect(inGroup('App')).toEqual(['Updates', 'Experimental features', 'Account']);
     // Every row says what its page is for.
     expect(textOf(findHost(r.root, byTestId('settings-intro-agent')))).toMatch(/new chat/);
@@ -411,38 +418,26 @@ describe('/settings/[page]', () => {
     __setSafeAreaInsets({ bottom: 10 });
   });
 
-  it('the host switcher appears on per-host pages once two hosts have reported', async () => {
-    // Memories is per host (its entries live on each host).
-    __setLocalSearchParams({ page: 'memories' });
-    let r = render(<SettingsPageScreen />);
-    await flush();
-    expect(queryHost(r.root, byTestId('host-switcher'))).toBeNull();
+  it('draws no host switcher on any page, however many hosts have reported', async () => {
     reportHost('d2', { hostName: 'mac' });
-    r = render(<SettingsPageScreen />);
-    await flush();
-    expect(findHost(r.root, byTestId('host-switcher'))).toBeTruthy();
-    // …and never on a page of shared settings (spec/01 § Settings).
-    __setLocalSearchParams({ page: 'agent' });
-    r = render(<SettingsPageScreen />);
-    await flush();
-    expect(queryHost(r.root, byTestId('host-switcher'))).toBeNull();
-    __setLocalSearchParams({ page: 'manager' });
-    r = render(<SettingsPageScreen />);
-    await flush();
-    expect(queryHost(r.root, byTestId('host-switcher'))).toBeNull();
+    for (const page of ['memories', 'agent', 'mcp', 'manager', 'provider-settings']) {
+      __setLocalSearchParams({ page });
+      const r = render(<SettingsPageScreen />);
+      await flush();
+      expect(queryHost(r.root, byTestId('host-switcher'))).toBeNull();
+    }
   });
 });
 
 describe('the pages’ own routes', () => {
   it('layer, memory and mcp-server render their screens from params', async () => {
-    reportHost('d1', { hostName: 'laptop', runsManager: true, harnessMcpServers: [] });
     __setLocalSearchParams({ layer: 'system' });
     let r = render(<LayerEditorScreen />);
     expect(findHost(r.root, byTestId('settings-layer-editor'))).toBeTruthy();
-    __setLocalSearchParams({ hostId: 'd1', project: 'p', file: 'f.md' });
+    __setLocalSearchParams({ id: 'm1' });
     r = render(<MemoryScreen />);
     expect(findHost(r.root, byTestId('settings-memory-detail'))).toBeTruthy();
-    __setLocalSearchParams({ hostId: 'd1' });
+    __setLocalSearchParams({});
     r = render(<McpServerScreen />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Add server');
   });
@@ -460,10 +455,8 @@ describe('the pages’ own routes', () => {
     try {
       __setLocalSearchParams({ layer: 'bogus' });
       expect(() => renderRN(<LayerEditorScreen />)).toThrow(/unknown layer/);
-      __setLocalSearchParams({ hostId: 'd1' });
-      expect(() => renderRN(<MemoryScreen />)).toThrow(/without a hostId, project and file/);
       __setLocalSearchParams({});
-      expect(() => renderRN(<McpServerScreen />)).toThrow(/without a hostId/);
+      expect(() => renderRN(<MemoryScreen />)).toThrow(/without an id/);
     } finally {
       quiet.mockRestore();
     }

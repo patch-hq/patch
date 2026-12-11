@@ -8,11 +8,9 @@ import {
   type SharedSettings,
   type VoiceRelayInstructions,
 } from '@patch/wire';
-import type { Logger } from 'pino';
 import type { CostLimits } from './audio/call-cost-guard.js';
 import type { HostStateFile, HostStateStore } from './hostState.js';
 import type { MeetingPrompts } from './meeting.js';
-import { seedMcpServers } from './mcpServers.js';
 
 /** Persisted, and given a value when host.json has none. */
 const DEFAULTED = [
@@ -109,11 +107,7 @@ const OWN_DEFAULTS = [
   'hostName',
   'runsManager',
   'ttsBackend',
-  'harnessMcpServers',
-  'patchMcpEnabled',
   'keepAwakeOnAc',
-  'voiceToolGroupsOff',
-  'agentToolGroupsOff',
 ] as const satisfies readonly Defaulted[];
 
 const FROM_DEFAULTS = [
@@ -146,11 +140,7 @@ export const derivedFrom = (n: SharedSettings) => ({
   },
 });
 
-export function createHostSettings(
-  store: HostStateStore,
-  hostName: string,
-  logger: Logger,
-): HostSettings {
+export function createHostSettings(store: HostStateStore, hostName: string): HostSettings {
   const p = store.get();
   // A host that has not heard from the account yet runs on the account's own defaults.
   const settings: HostSettings = {
@@ -161,12 +151,7 @@ export function createHostSettings(
     ttsBackend: 'kokoro',
     managerContextWindow: 200,
     webBotAuthEnabled: false,
-    // A host that predates the MCP list is seeded once from the retired Browser tools toggle.
-    harnessMcpServers: seedMcpServers(p.harnessBrowserToolsEnabled ?? false),
-    patchMcpEnabled: true,
     keepAwakeOnAc: true,
-    voiceToolGroupsOff: [],
-    agentToolGroupsOff: [],
     ...Object.fromEntries(Object.entries(p).filter(([k]) => PERSISTED_KEYS.has(k))),
     set(patch) {
       Object.assign(settings, patch);
@@ -174,18 +159,6 @@ export function createHostSettings(
       if (kept.length > 0) store.update(Object.fromEntries(kept));
     },
   };
-  if (p.harnessMcpServers === undefined) {
-    store.update({ harnessMcpServers: settings.harnessMcpServers });
-    logger.info(
-      {
-        harnessMcpServers: settings.harnessMcpServers.map((s) => ({
-          name: s.name,
-          enabled: s.enabled,
-        })),
-      },
-      'MCP server list seeded from the Browser tools toggle',
-    );
-  }
   // A host state written before the setting reads as what autoResumeRateLimit meant.
   if (p.limitBehaviour === undefined)
     settings.limitBehaviour = limitBehaviourFromAutoResume(settings.autoResumeRateLimit);

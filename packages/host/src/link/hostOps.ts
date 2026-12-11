@@ -5,7 +5,6 @@ import type { AcpRegistry } from '../acpRegistry.js';
 import { ACP_BACKEND_ID } from '../acpRegistry.js';
 import { CODEX_BACKEND_ID, type CodexAccounts } from '../codexAccounts.js';
 import { CLAUDE_BACKEND_ID } from '../host.js';
-import { deleteClaudeMemory, setClaudeMemory, writeClaudeSettingsJson } from '../claudeSettings.js';
 import { expandHome } from '../expandHome.js';
 import type { FolderRegistry } from '../folders.js';
 import type { HostStateStore } from '../hostState.js';
@@ -49,9 +48,6 @@ export interface HostOpsDeps {
   hostId: string;
   folderRegistry: FolderRegistry;
   hostStateStore: Pick<HostStateStore, 'update'>;
-  claudeHome: string;
-  claudeProjectsRoot: string;
-  claudeSettingsSnapshot: () => { settingsJson: string; memories: unknown[] };
   logger: { info: (obj: object, msg: string) => void };
 }
 
@@ -94,11 +90,9 @@ export async function collectModels({ catalog, codex, endpoints, acp }: ModelSou
 
 /** The `host.*` operations shared by the link and control; refusals throw. */
 export function createHostOps(deps: HostOpsDeps) {
-  const { hostId, folderRegistry, claudeHome, claudeProjectsRoot, claudeSettingsSnapshot } = deps;
+  const { hostId, folderRegistry } = deps;
   const announceFolders = (announce: Announce): void =>
     announce({ type: 'folders.updated', hostId, ...folderRegistry.snapshot() });
-  const announceClaude = (announce: Announce): void =>
-    announce({ type: 'claude_settings.updated', hostId, ...claudeSettingsSnapshot() } as WireEvent);
 
   return {
     folders: {
@@ -131,23 +125,6 @@ export function createHostOps(deps: HostOpsDeps) {
         if (policy.persist) deps.hostStateStore.update({ folderRoots: folderRegistry.roots() });
         announceFolders(announce);
         return true;
-      },
-    },
-    claude: {
-      setSettings(text: string, announce: Announce): void {
-        writeClaudeSettingsJson(claudeHome, text);
-        deps.logger.info({}, 'Claude Code settings.json edited');
-        announceClaude(announce);
-      },
-      setMemory(project: string, file: string, body: string, announce: Announce): void {
-        setClaudeMemory(claudeProjectsRoot, project, file, body);
-        deps.logger.info({ project, file }, 'Claude Code memory entry edited');
-        announceClaude(announce);
-      },
-      deleteMemory(project: string, file: string, announce: Announce): void {
-        deleteClaudeMemory(claudeProjectsRoot, project, file);
-        deps.logger.info({ project, file }, 'Claude Code memory entry deleted');
-        announceClaude(announce);
       },
     },
   };

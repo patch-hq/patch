@@ -6,13 +6,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import {
-  clearHosts,
-  reportAccount,
-  reportClaudeSettings,
-  reportFolders,
-  reportHost,
-} from './presenceHelpers.js';
+import { clearHosts, reportAccount, reportFolders, reportHost } from './presenceHelpers.js';
 
 describe('presenceStore.removeHost', () => {
   beforeEach(() => {
@@ -22,7 +16,6 @@ describe('presenceStore.removeHost', () => {
   it('drops the host and every report it made, leaving the others alone', () => {
     reportHost('host-a', { hostName: 'laptop' });
     reportAccount('host-a', true, 'tom@example.com');
-    reportClaudeSettings('host-a');
     reportFolders('host-a', ['/srv/patch']);
     reportHost('host-b', { hostName: 'beta', runsManager: false });
     const before = usePresenceStore.getState().hosts['host-b'];
@@ -38,12 +31,10 @@ describe('presenceStore.removeHost', () => {
 
   it('a host re-appearing after removal starts blank, not with its old reports', () => {
     reportHost('host-a', { hostName: 'laptop' });
-    reportClaudeSettings('host-a');
     usePresenceStore.getState().removeHost('host-a');
     usePresenceStore.getState().setHostOnline('host-a', true);
     const h = usePresenceStore.getState().hosts['host-a'];
     expect(h?.host).toBeNull();
-    expect(h?.claudeSettings).toBeNull();
     expect(h?.accounts).toEqual({});
   });
 
@@ -79,7 +70,6 @@ describe('presenceStore.removeHost', () => {
 
   it('a host missing from a fresh auth.ok roster is dropped with its reports', () => {
     reportHost('host-a', { hostName: 'laptop' });
-    reportClaudeSettings('host-a');
     reportHost('host-b', { hostName: 'beta', runsManager: false });
 
     // The server removed host-a while this surface was disconnected: the

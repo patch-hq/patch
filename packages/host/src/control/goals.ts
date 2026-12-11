@@ -81,39 +81,33 @@ const DelegateStopBody = z.object({ chatId: z.string().min(1), id: z.string().mi
 
 export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDeps): void {
   const { daemon } = deps;
-  const { logged, limit } = kit;
+  const { limit } = kit;
 
   app.post('/internal/goal', async (req) => {
     const { chatId, goal, then, remindEvery, checkInEvery } = parse(GoalSetBody, req.body);
-    return logged({ tool: 'patch_goal_set', callerChatId: chatId }, async () => {
-      await viaChat(() =>
-        daemon.goals.setGoal(chatId, goal, {
-          ...(then !== undefined ? { then } : {}),
-          ...(remindEvery !== undefined ? { remindEvery } : {}),
-          ...(checkInEvery !== undefined ? { checkInEvery } : {}),
-        }),
-      );
-      return { ok: true, goal };
-    });
+    await viaChat(() =>
+      daemon.goals.setGoal(chatId, goal, {
+        ...(then !== undefined ? { then } : {}),
+        ...(remindEvery !== undefined ? { remindEvery } : {}),
+        ...(checkInEvery !== undefined ? { checkInEvery } : {}),
+      }),
+    );
+    return { ok: true, goal };
   });
 
   // The agent asks to end its goal as met/impossible; the goal judge must agree. A bare clear is not available here.
   app.post('/internal/goal/finish', async (req) => {
     const { chatId, verdict, reason } = parse(GoalFinishBody, req.body);
-    return logged({ tool: 'patch_goal_clear', callerChatId: chatId }, async () => {
-      const out = await viaChat(() => daemon.goals.claimOutcome(chatId, verdict, reason));
-      return { ok: out.accepted, ...out };
-    });
+    const out = await viaChat(() => daemon.goals.claimOutcome(chatId, verdict, reason));
+    return { ok: out.accepted, ...out };
   });
 
   app.post('/internal/goal/appeal', async (req) => {
     const { chatId, verdict, argument, evidence } = parse(GoalAppealBody, req.body);
-    return logged({ tool: 'patch_goal_appeal', callerChatId: chatId }, async () => {
-      const out = await viaChat(() =>
-        daemon.goals.appealRuling(chatId, { verdict, argument, evidence }),
-      );
-      return { ok: out.accepted, ...out };
-    });
+    const out = await viaChat(() =>
+      daemon.goals.appealRuling(chatId, { verdict, argument, evidence }),
+    );
+    return { ok: out.accepted, ...out };
   });
 
   // This chat's goal and live progress, or its most recently finished one.
@@ -157,27 +151,20 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
         'An agent cannot start agents or chats; only a chat the user is in can.',
       );
     }
-    const { id, label, result } = await logged(
-      { tool: 'patch_delegate', callerChatId: chatId },
-      async (entry) => {
-        limit(`delegate:${chatId}`);
-        const preferredAccountId = spawnAccount(deps.heldAccounts, { account, model });
-        const created = await viaChat(() =>
-          daemon.delegates.create({
-            parentChatId: chatId,
-            prompt,
-            ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
-            ...(title !== undefined ? { title } : {}),
-            ...(model !== undefined ? { model } : {}),
-            ...(folder !== undefined ? { folder } : {}),
-            ...(disallowedTools !== undefined ? { disallowedTools } : {}),
-            ...(wait ? { wait } : {}),
-            ...(callId !== undefined ? { callId } : {}),
-          }),
-        );
-        entry.targetChatId = created.id;
-        return created;
-      },
+    limit(`delegate:${chatId}`);
+    const preferredAccountId = spawnAccount(deps.heldAccounts, { account, model });
+    const { id, label, result } = await viaChat(() =>
+      daemon.delegates.create({
+        parentChatId: chatId,
+        prompt,
+        ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
+        ...(title !== undefined ? { title } : {}),
+        ...(model !== undefined ? { model } : {}),
+        ...(folder !== undefined ? { folder } : {}),
+        ...(disallowedTools !== undefined ? { disallowedTools } : {}),
+        ...(wait ? { wait } : {}),
+        ...(callId !== undefined ? { callId } : {}),
+      }),
     );
     if (!result) return { id, label };
     abandonDelegateWaitOnClose(reply, id);

@@ -14,6 +14,7 @@ import { ServicesPage } from './ServicesPage';
 import { ProvidersPage } from './ProvidersPage';
 import { McpPage } from './McpSection';
 import { MemoriesPage } from './MemoriesSection';
+import { ProviderSettingsPage } from './ProviderSettingsSection';
 import { GoalsPage } from './GoalsSection';
 import { ChatsPage } from './ChatsSection';
 import { ComputerUsePage } from './ComputerUseSection';
@@ -115,7 +116,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     title: 'Memories',
     group: 'Agents',
     Page: MemoriesPage,
-    intro: 'What Claude Code remembers between chats on each host.',
+    intro: 'What Claude Code remembers between chats, on every host.',
   },
   {
     id: 'manager',
@@ -151,7 +152,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     title: 'Tools (MCP)',
     group: 'Advanced',
     Page: McpPage,
-    intro: "Outside tools a host gives every chat it runs, beside Patch's own.",
+    intro: "Outside tools every chat gets on any host, beside Patch's own.",
   },
   {
     id: 'hooks',
@@ -159,6 +160,13 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     group: 'Advanced',
     Page: HooksPage,
     intro: 'Scripts that run when things happen in a chat.',
+  },
+  {
+    id: 'provider-settings',
+    title: 'Provider settings',
+    group: 'Advanced',
+    Page: ProviderSettingsPage,
+    intro: "What each provider's own tooling is told, the same on every host.",
   },
   {
     id: 'computer',

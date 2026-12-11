@@ -1,33 +1,34 @@
-// Settings → MCP: the MCP servers one host wires into every chat it runs,
+// Settings → Tools: the MCP servers every host wires into every chat it runs,
 // beside Patch's own tools server, which is on unless switched off here.
 //
-// The host holds the list (`harnessMcpServers` in `host.host`) and every
-// edit sends the WHOLE list back (`host.settings`), checked against the wire's
-// own `McpServerList` first so a bad name or a duplicate is refused here, in
-// the wire's words, rather than by the host after the fact. Nothing is
-// patched locally: the list settles on the host's next report.
+// The list is the account's (`harnessMcpServers` in the shared settings, spec/01
+// § Settings): every edit sends the WHOLE list to the server, checked against
+// the wire's own `McpServerList` first so a bad name or a duplicate is refused
+// here, in the wire's words. Hosts report what they read from each server; a
+// host that cannot run one is named, as a problem, and is never a place to edit.
 
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/rest.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { problemText, writeShared } from './sharedWrite.js';
+import { usePreferencesStore, useExperimental } from '../../stores/preferencesStore.js';
+import { patchShared, problemText, writeShared } from './sharedWrite.js';
 import {
   McpServerList,
   TOOL_GROUPS,
   mcpServerSummary,
+  mcpToolsAcrossHosts,
   voiceToolCount,
   voiceToolCountNote,
   withVoiceToolSwitch,
   type McpServerConfig,
+  type McpServerTools,
   errorCopy,
 } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
-import type { HostPresence } from '../../stores/presenceStore.js';
-import { hostLabel } from './hostScope.js';
-import { sendHostSettings } from './hostWrite.js';
-import { Group, Note, Row, SettingsPage, useHostGate } from './ui.js';
+import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
+import { hostLabel, sortHosts } from './hostScope.js';
+import { Group, Note, Row, SettingsPage } from './ui.js';
 
 /**
  * `npx -y @playwright/mcp --headless` → command + args. Quotes group words and
@@ -111,18 +112,15 @@ export function mcpListProblem(list: McpServerConfig[]): string | null {
 }
 
 export function McpPage(): JSX.Element {
-  const { host, gate } = useHostGate();
   const [adding, setAdding] = useState(false);
-  const servers = host?.host?.harnessMcpServers;
-  const canEdit = gate === null && servers !== undefined;
+  const loaded = usePreferencesStore((s) => s.loaded);
   return (
     <SettingsPage
-      intro="Outside tools a host gives every chat it runs, beside Patch's own."
+      intro="Outside tools every chat gets on any host, beside Patch's own."
       title="Tools (MCP)"
       testid="settings-mcp"
-      hostSwitch
       actions={
-        canEdit ? (
+        loaded ? (
           <button
             type="button"
             className="btn btn-primary"
@@ -135,34 +133,48 @@ export function McpPage(): JSX.Element {
         ) : null
       }
     >
-      {gate ??
-        (host && servers === undefined ? (
-          <Group>
-            <Note testid="mcp-unsupported">Update {hostLabel(host)} to manage its MCP servers</Note>
-          </Group>
-        ) : host && servers ? (
-          <>
-            <ServerList
-              host={host}
-              servers={servers}
-              adding={adding}
-              onAddDone={() => setAdding(false)}
-            />
-            {(host.host?.unsupportedMcpEntries ?? []).length > 0 ? (
-              <Group label="In Claude's config, not loaded" testid="mcp-claude-skipped">
-                {(host.host?.unsupportedMcpEntries ?? []).map((u) => (
-                  <Row
-                    key={u.name}
-                    title={u.name}
-                    sub={u.reason}
-                    testid={`mcp-claude-skipped-${u.name}`}
-                  />
-                ))}
-              </Group>
-            ) : null}
-          </>
-        ) : null)}
+      <ServerList adding={adding} onAddDone={() => setAdding(false)} />
+      <HostProblems />
     </SettingsPage>
+  );
+}
+
+/** Built-in groups that belong to the Screens and TV experiment. */
+const SCREEN_GROUPS: readonly string[] = ['screens', 'tv'];
+
+const labelled = (hosts: HostPresence[]) =>
+  sortHosts(hosts).map((h) => ({ label: hostLabel(h), mcpTools: h.host?.mcpTools }));
+
+/** Only when something is wrong: a host that could not run a server, or skipped one of Claude's own. */
+function HostProblems(): JSX.Element | null {
+  const hosts = usePresenceStore((s) => s.hosts);
+  const all = Object.values(hosts);
+  const { problems } = mcpToolsAcrossHosts(labelled(all));
+  const skipped = sortHosts(all).flatMap((h) =>
+    (h.host?.unsupportedMcpEntries ?? []).map((u) => ({ host: hostLabel(h), ...u })),
+  );
+  if (problems.length === 0 && skipped.length === 0) return null;
+  return (
+    <Group label="Needs attention" testid="mcp-problems">
+      {problems
+        .filter((p, i) => problems.findIndex((q) => q.name === p.name && q.error === p.error) === i)
+        .map((p) => (
+          <Row
+            key={`${p.host}/${p.name}`}
+            title={p.name}
+            sub={p.error}
+            testid={`mcp-problem-${p.name}`}
+          />
+        ))}
+      {skipped.map((u) => (
+        <Row
+          key={`${u.host}/${u.name}`}
+          title={u.name}
+          sub={`In Claude's config on ${u.host}, not loaded: ${u.reason}`}
+          testid={`mcp-claude-skipped-${u.name}`}
+        />
+      ))}
+    </Group>
   );
 }
 
@@ -205,78 +217,71 @@ function Switches({
 }
 
 function ServerList({
-  host,
-  servers,
   adding,
   onAddDone,
 }: {
-  host: HostPresence;
-  servers: McpServerConfig[];
   adding: boolean;
   onAddDone: () => void;
 }): JSX.Element {
   const [editing, setEditing] = useState<string | null>(null);
   const pushError = useUiStore((s) => s.pushError);
-  const groupsOff = host.host?.voiceToolGroupsOff;
-  const agentGroupsOff = host.host?.agentToolGroupsOff;
-  const read = host.host?.mcpTools ?? {};
+  const preferences = usePreferencesStore((s) => s.preferences);
+  const hosts = usePresenceStore((s) => s.hosts);
+  const servers = preferences.harnessMcpServers;
+  const groupsOff = preferences.voiceToolGroupsOff;
+  const agentGroupsOff = preferences.agentToolGroupsOff;
+  const { read } = mcpToolsAcrossHosts(labelled(Object.values(hosts)));
+  const screensOn = useExperimental('experimentalScreens');
 
-  /** Validate and send the whole list. Returns whether it went. */
+  /** Validate and send the whole list; returns why it was not sent, or null. */
   function save(next: McpServerConfig[]): string | null {
     const problem = mcpListProblem(next);
     if (problem) return problem;
-    if (!sendHostSettings(host, { harnessMcpServers: next })) return 'Not sent';
+    void patchShared('tools', { harnessMcpServers: next });
     return null;
   }
   const saveQuiet = (next: McpServerConfig[]): void => {
     const problem = save(next);
-    if (problem !== null && problem !== 'Not sent')
-      pushError(errorCopy.failed('save'), { detail: problem });
+    if (problem !== null) pushError(errorCopy.failed('save'), { detail: problem });
   };
 
   return (
     <>
       <Group label="Built in" testid="mcp-builtin">
         <Row title="Patch tools" sub="Built-in MCP server" testid="mcp-server-patch">
-          {host.host?.patchMcpEnabled === undefined ? (
-            <span className="set-val">Always on</span>
-          ) : (
-            <Switches
-              agent={host.host.patchMcpEnabled}
-              voiceTestid="mcp-server-patch-voice"
-              agentTestid="mcp-server-patch-enabled"
-              onAgent={(next) => void sendHostSettings(host, { patchMcpEnabled: next })}
-            />
-          )}
+          <Switches
+            agent={preferences.patchMcpEnabled}
+            voiceTestid="mcp-server-patch-voice"
+            agentTestid="mcp-server-patch-enabled"
+            onAgent={(next) => void patchShared('tools', { patchMcpEnabled: next })}
+          />
         </Row>
-        {groupsOff === undefined || agentGroupsOff === undefined
-          ? null
-          : TOOL_GROUPS.map((g) => (
-              <Row key={g.id} title={g.label} sub={g.description} testid={`mcp-group-${g.id}`}>
-                <Switches
-                  voice={!groupsOff.includes(g.id)}
-                  agent={!agentGroupsOff.includes(g.id)}
-                  voiceTestid={`mcp-group-${g.id}-voice`}
-                  agentTestid={`mcp-group-${g.id}-agent`}
-                  onVoice={(on) =>
-                    void sendHostSettings(host, {
-                      voiceToolGroupsOff: on
-                        ? groupsOff.filter((x) => x !== g.id)
-                        : [...groupsOff, g.id],
-                    })
-                  }
-                  onAgent={(on) =>
-                    void sendHostSettings(host, {
-                      agentToolGroupsOff: on
-                        ? agentGroupsOff.filter((x) => x !== g.id)
-                        : [...agentGroupsOff, g.id],
-                    })
-                  }
-                />
-              </Row>
-            ))}
+        {TOOL_GROUPS.filter((g) => screensOn || !SCREEN_GROUPS.includes(g.id)).map((g) => (
+          <Row key={g.id} title={g.label} sub={g.description} testid={`mcp-group-${g.id}`}>
+            <Switches
+              voice={!groupsOff.includes(g.id)}
+              agent={!agentGroupsOff.includes(g.id)}
+              voiceTestid={`mcp-group-${g.id}-voice`}
+              agentTestid={`mcp-group-${g.id}-agent`}
+              onVoice={(on) =>
+                void patchShared('tools', {
+                  voiceToolGroupsOff: on
+                    ? groupsOff.filter((x) => x !== g.id)
+                    : [...groupsOff, g.id],
+                })
+              }
+              onAgent={(on) =>
+                void patchShared('tools', {
+                  agentToolGroupsOff: on
+                    ? agentGroupsOff.filter((x) => x !== g.id)
+                    : [...agentGroupsOff, g.id],
+                })
+              }
+            />
+          </Row>
+        ))}
       </Group>
-      <Group label={`MCP servers on ${hostLabel(host)}`} testid="mcp-servers">
+      <Group label="MCP servers" testid="mcp-servers">
         {servers.map((s, i) =>
           editing === s.name ? (
             <ServerEditor
@@ -292,15 +297,14 @@ function ServerList({
               onRemove={async () => {
                 const ok = await useUiStore.getState().confirm({
                   title: `Remove ${s.name}`,
-                  message: `Remove the ${s.name} MCP server from ${hostLabel(host)}? New chats and calls there stop getting its tools.`,
+                  message: `Remove the ${s.name} MCP server? New chats and calls on every host stop getting its tools.`,
                   confirmLabel: 'Remove',
                   danger: true,
                 });
                 if (!ok) return;
                 const problem = save(servers.filter((_, j) => j !== i));
                 if (problem === null) setEditing(null);
-                else if (problem !== 'Not sent')
-                  pushError(errorCopy.failed('save'), { detail: problem });
+                else pushError(errorCopy.failed('save'), { detail: problem });
               }}
             />
           ) : (
@@ -309,10 +313,14 @@ function ServerList({
               title={s.name}
               sub={
                 <>
-                  <span data-testid={`mcp-server-${s.name}-summary`}>
-                    {mcpServerSummary(s, read[s.name])}
-                  </span>
-                  {' · '}
+                  {mcpServerSummary(s, read[s.name]) !== '' ? (
+                    <>
+                      <span data-testid={`mcp-server-${s.name}-summary`}>
+                        {mcpServerSummary(s, read[s.name])}
+                      </span>
+                      {' · '}
+                    </>
+                  ) : null}
                   <span className="mono">{serverTarget(s)}</span>
                 </>
               }
@@ -355,11 +363,9 @@ function ServerList({
             }}
           />
         ) : null}
-        {groupsOff === undefined ? null : (
-          <Note testid="mcp-voice-count">
-            {voiceToolCountNote(voiceToolCount(servers, groupsOff, read))}
-          </Note>
-        )}
+        <Note testid="mcp-voice-count">
+          {voiceToolCountNote(voiceToolCount(servers, groupsOff, read))}
+        </Note>
       </Group>
     </>
   );
@@ -475,8 +481,8 @@ function ServerEditor({
   onRemove,
 }: {
   initial: McpServerConfig;
-  /** What the host last read from this server. */
-  tools: import('@patch/wire').McpServerTools | undefined;
+  /** What a host last read from this server. */
+  tools: McpServerTools | undefined;
   /** Returns the reason it was not saved, or null. */
   onSave: (next: McpServerConfig) => string | null;
   onCancel: () => void;
@@ -521,7 +527,7 @@ function ServerEditor({
       next = { ...base, command, args, env: env.env };
     }
     const result = onSave(next);
-    setProblem(result === 'Not sent' ? null : result);
+    setProblem(result);
   }
 
   return (
@@ -551,7 +557,7 @@ function ServerEditor({
           onChange={(e) => setTransport(e.target.value as Transport)}
         >
           <option value="url">Address (remote server)</option>
-          <option value="command">Command (runs on this host)</option>
+          <option value="command">Command (runs on each host)</option>
         </select>
       </label>
       {transport === 'url' ? (

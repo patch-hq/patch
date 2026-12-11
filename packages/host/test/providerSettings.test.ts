@@ -66,7 +66,7 @@ describe('Codex: [history] in each CODEX_HOME’s config.toml', () => {
 
   it('declares its prompt history, which is what Codex’s own config offers, and still says sessions are kept', () => {
     expect(codex.settings.map((s) => s.key)).toEqual(['history.persistence', 'history.max_bytes']);
-    expect(codex.settingsNote).toMatch(/no setting to delete old sessions/);
+    expect(codex.settingsNote).toBeUndefined();
     expect(codex.ownConfigFormat).toBe('toml');
   });
 

@@ -30,9 +30,7 @@ import type {
   HostInfoEvent,
   HostBackend,
   HostComponent,
-  McpServerConfig,
   McpServerTools,
-  ToolGroup,
 } from '@patch/wire';
 import type { SdkPermissionMode } from './chatState.js';
 
@@ -146,23 +144,10 @@ export interface HostDescriptionInput {
   harnessSkills?: string[] | 'all' | undefined;
   /** Whether Claude Code's own persistent memory is enabled on this host. */
   harnessMemoryEnabled: boolean;
-  /**
-   * LEGACY reading for surfaces that predate `harnessMcpServers`: true iff the
-   * list has both `playwright` and `chrome-devtools`, both enabled.
-   */
-  harnessBrowserToolsEnabled: boolean;
-  /** The MCP servers this host adds to every chat, in order (Settings → MCP). */
-  harnessMcpServers: McpServerConfig[];
   /** Entries in Claude's own config this host cannot load, with why (Settings → MCP). */
   unsupportedMcpEntries: { name: string; reason: string }[];
-  /** Whether Patch's own tools server is wired into chats (Settings → MCP). Absent = host predates it. */
-  patchMcpEnabled?: boolean | undefined;
   /** Whether the host holds system sleep off on AC power (Settings → Hosts). */
   keepAwakeOnAc?: boolean | undefined;
-  /** Patch's own voice tool groups switched off for the voice (Settings → MCP). */
-  voiceToolGroupsOff: ToolGroup[];
-  /** Patch's own tool groups switched off for every chat's agent (Settings → Tools). */
-  agentToolGroupsOff: ToolGroup[];
   /** The tools each MCP server offered when last read, by server name. */
   mcpTools: Record<string, McpServerTools>;
   /** Always true now: the shipped Manager CLAUDE.md always loads. */
@@ -264,13 +249,8 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     // surface reads the ABSENCE of these as "this host predates the
     // setting", so a real `false` must never be omitted.
     harnessMemoryEnabled: input.harnessMemoryEnabled,
-    harnessBrowserToolsEnabled: input.harnessBrowserToolsEnabled,
-    harnessMcpServers: input.harnessMcpServers,
     unsupportedMcpEntries: input.unsupportedMcpEntries,
-    ...(input.patchMcpEnabled !== undefined ? { patchMcpEnabled: input.patchMcpEnabled } : {}),
     ...(input.keepAwakeOnAc !== undefined ? { keepAwakeOnAc: input.keepAwakeOnAc } : {}),
-    voiceToolGroupsOff: input.voiceToolGroupsOff,
-    agentToolGroupsOff: input.agentToolGroupsOff,
     mcpTools: input.mcpTools,
     harnessClaudeMdEnabled: input.harnessClaudeMdEnabled,
     // Present, even empty, says this host runs Claude on Amazon Bedrock accounts.

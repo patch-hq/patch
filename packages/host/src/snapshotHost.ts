@@ -32,12 +32,16 @@ import { ModelCatalog } from './modelCatalog.js';
 import { HostStateStore } from './hostState.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { ProviderKeyStore } from './providerKeys.js';
+import { handOffToAccount } from './handoff.js';
+import { overlayClaudeSettings } from './claudeSettingsOverlay.js';
 
 // Applying the account's settings snapshot (the table is sharedSettingsTable.ts).
 
 export interface SnapshotHostDeps {
   hostId: string;
   logger: Logger;
+  /** `~/.claude`, where Claude Code's settings.json lives. */
+  claudeHome: string;
   settings: HostSettings;
   hostStateStore: HostStateStore;
   providerKeys: ProviderKeyStore;
@@ -51,7 +55,7 @@ export interface SnapshotHostDeps {
   webBotAuth: Parameters<typeof createSharedSettingsApplier>[0]['webBotAuth'];
   setDefaultModel: (model: string) => void;
   specialThreads: Pick<SpecialThreadsHost, 'applyModel' | 'applyManagerSettings'>;
-  harness: Pick<Harness, 'apply'>;
+  harness: Pick<Harness, 'apply' | 'refreshMcpTools'>;
   voice: Pick<VoiceHost, 'speech' | 'logGaps'>;
   daemon: () => Daemon;
   onAcpChange: () => void;
@@ -141,6 +145,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     applySpecialThreadModel: () => specialThreads.applyModel(),
     applyManagerSettings: () => specialThreads.applyManagerSettings(),
     applyHarnessConfig: () => harness.apply(),
+    refreshMcpTools: () => void harness.refreshMcpTools(),
     applySpeechEngine: () => voice.speech()?.stt.repick(),
     logVoiceGaps: voice.logGaps,
   });
@@ -174,6 +179,12 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
   };
   const applySnapshot = async (snapshot: SettingsSnapshotEvent): Promise<string | undefined> => {
     const errors: string[] = [];
+    handOffToAccount({
+      hostId: d.hostId,
+      claudeHome: d.claudeHome,
+      store: hostStateStore,
+      send: d.send,
+    });
     const part = async (name: string, run: () => void | Promise<void>): Promise<void> => {
       try {
         await run();
@@ -211,6 +222,17 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     for (const provider of ACCOUNT_PROVIDERS) {
       await part(`${provider.label} accounts`, () => applyAccounts(provider.accountsKey));
     }
+    await part('Claude Code settings', () => {
+      const before = hostStateStore.get().claudeSettingsManagedKeys ?? [];
+      const managed = overlayClaudeSettings(
+        d.claudeHome,
+        snapshot.settings.claudeSettingsJson,
+        before,
+      );
+      if (managed.join('\0') !== before.join('\0')) {
+        hostStateStore.update({ claudeSettingsManagedKeys: managed });
+      }
+    });
     await part('provider settings', () => applyProviderOwnSettings(snapshot.settings));
     d.send(claudeAccounts.buildReport());
     d.publish();

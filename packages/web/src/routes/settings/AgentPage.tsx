@@ -22,7 +22,6 @@ import {
   errorCopy,
 } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../lib/approvalModes.js';
@@ -45,7 +44,6 @@ export function AgentPage(): JSX.Element {
       <BackgroundTasksGroup />
       <JobsGroup />
       <LinkSummaryGroup />
-      <LayersGroup />
     </SettingsPage>
   );
 }
@@ -338,47 +336,6 @@ function ChatsGroup(): JSX.Element {
           onChange={(next) => write({ providerContextVerbosity: next })}
         />
       </Row>
-    </Group>
-  );
-}
-
-/**
- * The layers Patch adds on top of bare Claude Code (spec/14 § Agent behavior),
- * each opened in an editor from its row.
- */
-function LayersGroup(): JSX.Element {
-  const preferences = usePreferencesStore((s) => s.preferences);
-  // The built-in tools guidance is the host's own text; any host that has
-  // reported can show it. A default nobody can read is a hidden directive
-  // (`principles.md § No system-prompt injection`), so the row shows it.
-  const toolsDefault = usePresenceStore(
-    (s) =>
-      Object.values(s.hosts).find((h) => h.host?.harnessToolsPromptDefault !== undefined)?.host
-        ?.harnessToolsPromptDefault ?? '',
-  );
-  return (
-    <Group label="Added to Claude Code" testid="harness-config">
-      <PromptRow
-        id="tools"
-        title="Patch tools guidance"
-        sub="How agents are told to use Patch's own tools. Empty turns it off."
-        defaultText={toolsDefault}
-        current={preferences.harnessToolsPrompt ?? toolsDefault}
-        onSave={(text) => patchShared('tools prompt', { harnessToolsPrompt: text })}
-        onDefault={() => patchShared('tools prompt', { harnessToolsPrompt: null })}
-        allowEmpty
-        emptyLabel="Off: agents get no guidance on Patch's tools."
-      />
-      <PromptRow
-        id="system"
-        title="System prompt"
-        sub="Replaces Claude Code's own system prompt in every chat. Default leaves it alone."
-        defaultText=""
-        current={preferences.harnessSystemPrompt}
-        onSave={(text) => patchShared('system prompt', { harnessSystemPrompt: text })}
-        onDefault={() => patchShared('system prompt', { harnessSystemPrompt: '' })}
-        emptyLabel="Claude Code's own system prompt."
-      />
     </Group>
   );
 }

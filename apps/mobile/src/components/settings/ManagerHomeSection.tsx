@@ -12,7 +12,7 @@ import { usePresenceStore } from '../../stores/presenceStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';
-import { hostName, sortedHosts } from './HostSwitcher';
+import { hostName, sortedHosts } from './hostText';
 import { ButtonRow, ErrorLine, Field, Row, SettingsButton } from './ui';
 
 interface Pending {

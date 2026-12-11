@@ -73,10 +73,12 @@ import {
   bedrockMonth,
   BEDROCK_SPEND_IDS_KEPT,
   type McpOAuthCredential,
+  isJsonObjectText,
 } from '@patch/wire';
 import { generateWebBotAuthKey, parseWebBotAuthKey } from '@patch/wire/web-bot-auth';
 import { AccountStateTracker } from './account-states.js';
 import { checkProviderKey, type FetchLike } from './provider-key-check.js';
+import { mergeClaudeSettings, mergeMcpServers } from './handoff.js';
 import { validateClaudeOAuthToken, type ClaudeTokenValidation } from '@patch/auth';
 
 /**
@@ -441,8 +443,7 @@ export class SharedSettingsService {
     // default rather than failing the whole read. A key that is present but
     // wrong is a corrupt file, and that stops the server.
     const raw = JSON.parse(readFileSync(this.settingsPath, 'utf8')) as Record<string, unknown>;
-    // `claudeSettings` was a shared setting once; settings.json is now each
-    // host's own file (spec/02 § Claude Code settings), so the retired key is
+    // `claudeSettings` was an earlier shape of `claudeSettingsJson`; it is
     // dropped on read and gone from the file at the next write.
     delete raw['claudeSettings'];
     // The goal judge's prompt was a saved full copy of the default. Its
@@ -1081,6 +1082,9 @@ export class SharedSettingsService {
       case 'host.account_spend':
         this.addBedrockSpend(event);
         return;
+      case 'host.handoff':
+        this.takeHandoff(event);
+        return;
       case 'settings.secret_update':
         this.secretUpdate(event.hostId, event.update);
         return;
@@ -1090,6 +1094,32 @@ export class SharedSettingsService {
       default:
         return;
     }
+  }
+
+  /**
+   * What a host kept to itself before the account shared it: its MCP servers
+   * and the text of its Claude Code settings. The account's own win; the rest
+   * is added, so whichever host hands off first sets the shared value.
+   */
+  private takeHandoff(event: Extract<WireEvent, { type: 'host.handoff' }>): void {
+    const mcp = mergeMcpServers(
+      this.settings.harnessMcpServers,
+      event.harnessMcpServers ?? [],
+      this.opts.hostName(event.hostId),
+    );
+    const claude = mergeClaudeSettings(
+      this.settings.claudeSettingsJson,
+      event.claudeSettingsJson ?? '',
+    );
+    if (
+      mcp.length === this.settings.harnessMcpServers.length &&
+      claude === this.settings.claudeSettingsJson
+    ) {
+      return;
+    }
+    this.settings = { ...this.settings, harnessMcpServers: mcp, claudeSettingsJson: claude };
+    this.opts.logger?.info({ hostId: event.hostId }, 'shared settings: taken from a host');
+    this.commit({ secrets: false });
   }
 
   /**
@@ -1362,6 +1392,16 @@ export class SharedSettingsService {
 
   /** Takes the patch's input shape: it is parsed here, which fills in a field's default. */
   update(patch: z.input<typeof SharedSettingsPatch>): SharedSettings {
+    if (
+      typeof patch.claudeSettingsJson === 'string' &&
+      !isJsonObjectText(patch.claudeSettingsJson)
+    ) {
+      throw new SettingsError(
+        400,
+        'invalid_input',
+        'The Claude Code settings must be a JSON object',
+      );
+    }
     const parsed = SharedSettingsPatch.safeParse(patch);
     if (!parsed.success) throw new SettingsError(400, 'invalid_input', parsed.error.message);
     // spec/10 § Provider settings: only a setting a provider (or ACP agent)
