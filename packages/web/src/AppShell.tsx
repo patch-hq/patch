@@ -648,25 +648,6 @@ export function AppShell(): JSX.Element {
         if (focusedChat) toggleRef({ kind: 'files', chatId: focusedChat });
         else openRef({ kind: 'hostFiles' });
       },
-      onSearchInFiles: () => {
-        if (!experimentalOn('experimentalFiles')) return;
-        // ⌘⇧F — search in files (spec/14 § File browser). The chat's own tree
-        // has no search UI (an arbitrary host directory can be huge in a way a
-        // chat's folder isn't, so that UI is host-browser only) — from a chat
-        // this opens the host browser rooted at the chat's OWN folder first.
-        const row = focusedChat ? useChatStore.getState().chats[focusedChat] : null;
-        if (row) {
-          useUiStore.getState().setHostBrowse({
-            hostId: row.hostId,
-            path: row.folder,
-            openFile: null,
-            draft: null,
-            version: null,
-          });
-        }
-        openRef({ kind: 'hostFiles' });
-        useUiStore.getState().setSearchInFilesOpen(true);
-      },
       onCloseTab: () => {
         const tab = focusedTab(useLayoutStore.getState());
         // Nothing left to close: the chord is already claimed from the OS, so

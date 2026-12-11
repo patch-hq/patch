@@ -30,7 +30,6 @@ function makeHandlers(): ShortcutHandlers {
     onFilePicker: vi.fn(),
     onDiffViewer: vi.fn(),
     onFileBrowser: vi.fn(),
-    onSearchInFiles: vi.fn(),
     onVoiceHoldStart: vi.fn(),
     onVoiceHoldEnd: vi.fn(),
     onGlobalVoiceStart: vi.fn(),
@@ -131,9 +130,8 @@ describe('useShortcuts — ⌘F focuses the page search field', () => {
     expect(ev.defaultPrevented).toBe(false);
   });
 
-  it('a bare F, and ⌘⇧F, are left alone', () => {
+  it('a bare F is left alone', () => {
     pressEvent({ key: 'f' });
-    pressEvent({ key: 'F', metaKey: true, shiftKey: true });
     expect(handlers.onSearch).not.toHaveBeenCalled();
   });
 
@@ -482,10 +480,10 @@ describe('useShortcuts — quote / voice / editor chords', () => {
     expect(handlers.onFileBrowser).toHaveBeenCalledTimes(1);
   });
 
-  it('⌘⇧F opens search in files, distinct from the bare ⌘F page-search chord', () => {
+  it('⌘⇧F focuses the global chat search, distinct from the bare ⌘F page-search chord', () => {
     press({ key: 'f', metaKey: true, shiftKey: true });
-    expect(handlers.onSearchInFiles).toHaveBeenCalledTimes(1);
-    expect(handlers.onSearch).not.toHaveBeenCalled();
+    expect(handlers.onSearch).toHaveBeenCalledTimes(1);
+    expect(handlers.onSearch).toHaveBeenCalledWith('chats');
   });
 
   it('⌘⇧D (hold) starts dictation; releasing D ends it', () => {

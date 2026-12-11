@@ -16,8 +16,9 @@ export const SEARCH_INPUT_SELECTOR = `input[${SEARCH_INPUT_ATTR}]`;
  *  a field that is always there would take that chord from every chat. */
 export const SEARCH_GLOBAL_ATTR = 'data-search-global';
 
-/** Which chord is asking: ⌘K takes any marked field, ⌘F skips the global one. */
-export type SearchChord = 'k' | 'f';
+/** Which chord is asking: ⌘K takes any marked field, ⌘F skips the global one,
+ *  ⌘⇧F ('chats') takes only the global one. */
+export type SearchChord = 'k' | 'f' | 'chats';
 
 /** Hidden by its own or an ancestor's `hidden` / `display:none` /
  *  `visibility:hidden`. Layout is deliberately NOT consulted: a zero-size
@@ -50,7 +51,7 @@ function rank(el: HTMLElement): number {
  *  page has none on screen. */
 export function findPageSearchInput(chord: SearchChord = 'k'): HTMLInputElement | null {
   const visible = Array.from(document.querySelectorAll<HTMLInputElement>(SEARCH_INPUT_SELECTOR))
-    .filter((el) => chord === 'k' || !el.hasAttribute(SEARCH_GLOBAL_ATTR))
+    .filter((el) => chord === 'k' || el.hasAttribute(SEARCH_GLOBAL_ATTR) === (chord === 'chats'))
     .filter(isVisible);
   visible.sort((a, b) => rank(a) - rank(b));
   return visible[0] ?? null;
