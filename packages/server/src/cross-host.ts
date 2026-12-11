@@ -69,6 +69,8 @@ export interface CrossHostBridgeDeps {
   screens?: ScreenService;
   /** The TV's tools (`tv_*` actions of a screens request). */
   tv?: TvService;
+  /** Whether Settings → Experimental features → Screens and TV is on. */
+  experimentalScreens?: () => boolean;
 }
 
 /**
@@ -79,8 +81,18 @@ export interface CrossHostBridgeDeps {
 const RELAY_ROUTE_TTL_MS = 60_000;
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
-  const { logger, hostLink, chatRegistry, registry, activity, chatLogStore, timers, screens, tv } =
-    deps;
+  const {
+    logger,
+    hostLink,
+    chatRegistry,
+    registry,
+    activity,
+    chatLogStore,
+    timers,
+    screens,
+    tv,
+    experimentalScreens,
+  } = deps;
 
   /**
    * requestId → the host that raised a relayed `patch.spawn`, so its
@@ -381,7 +393,13 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
           ...outcome,
         });
       };
-      if (event.action.startsWith('tv_')) {
+      if (!experimentalScreens?.()) {
+        reply({
+          ok: false,
+          message:
+            'Screens and TV are experimental: turn on Settings → Experimental features → Screens and TV first',
+        });
+      } else if (event.action.startsWith('tv_')) {
         // The TV answers over the network, so this reply comes later.
         void (
           tv
