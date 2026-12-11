@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { callActivity, callBarView, callDetailRows, costWarningText } from '../src/call-bar.js';
+import {
+  callActivity,
+  callBarView,
+  callDetailRows,
+  callStatusWord,
+  costWarningText,
+} from '../src/call-bar.js';
 
 const live = {
   connecting: false,
@@ -91,5 +97,24 @@ describe('costWarningText', () => {
     expect(costWarningText({ usd: 1.9, endsAtUsd: 2 })).toBe(
       'This call has cost $1.90. The call ends by itself at $2.00.',
     );
+  });
+});
+
+describe('callStatusWord', () => {
+  it('says what the line is doing, whichever chat is on screen', () => {
+    expect(callStatusWord(live)).toBe('Listening');
+    expect(callStatusWord({ ...live, activity: 'working' })).toBe('Thinking…');
+    expect(callStatusWord({ ...live, activity: 'working', onCallChat: true })).toBe('Thinking…');
+    expect(callStatusWord({ ...live, activity: 'speaking' })).toBe('Speaking');
+    expect(callStatusWord({ ...live, muted: true })).toBe('Muted');
+    expect(callStatusWord({ ...live, connecting: true })).toBe('Connecting…');
+  });
+
+  it('a line that is not up outranks what it was doing', () => {
+    expect(callStatusWord({ ...live, paused: true, muted: true })).toBe('Paused');
+    expect(callStatusWord({ ...live, reconnecting: true, activity: 'speaking' })).toBe(
+      'Reconnecting…',
+    );
+    expect(callStatusWord({ ...live, failed: true, reconnecting: true })).toBe('Connection lost');
   });
 });

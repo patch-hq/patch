@@ -48,6 +48,30 @@ export function callBarView(i: CallBarInput): CallBarView {
   return { statusIcon: liveIcon(i), tint: 'live', word: null };
 }
 
+/**
+ * The one short word the desktop bar's status slot says beside the icon. It is
+ * what the line is doing, so it does not depend on which chat is on screen.
+ */
+export type CallStatusWord =
+  | 'Listening'
+  | 'Thinking…'
+  | 'Speaking'
+  | 'Paused'
+  | 'Reconnecting…'
+  | 'Connection lost'
+  | 'Muted'
+  | 'Connecting…';
+
+export function callStatusWord(i: CallBarInput): CallStatusWord {
+  if (i.failed === true) return 'Connection lost';
+  if (i.paused) return 'Paused';
+  if (i.reconnecting) return 'Reconnecting…';
+  if (i.connecting) return 'Connecting…';
+  if (i.activity === 'speaking') return 'Speaking';
+  if (i.activity === 'working') return 'Thinking…';
+  return i.muted ? 'Muted' : 'Listening';
+}
+
 function liveIcon(i: CallBarInput): CallStatusIcon {
   if (i.activity === 'speaking') return 'speaking';
   if (i.activity === 'working') return i.onCallChat ? 'idle' : 'working';

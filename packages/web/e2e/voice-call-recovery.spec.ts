@@ -109,7 +109,7 @@ test('a call whose socket drops says Lost contact, resumes, and sends the log on
 
   // The heartbeats stop and the socket closes: the line is lost.
   await expect(bar).toHaveAttribute('data-state', 'reconnecting', { timeout: 6_000 });
-  await expect(page.getByTestId('voice-bar-word')).toContainText('Reconnecting…');
+  await expect(page.getByTestId('voice-bar-status')).toContainText('Reconnecting…');
   // …and the resume brings it back.
   await expect(bar).toHaveAttribute('data-state', 'live', { timeout: 6_000 });
 

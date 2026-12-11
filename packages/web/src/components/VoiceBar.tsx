@@ -1,16 +1,19 @@
 // The call bar: the title-bar row of a sustained voice session, call or
-// hands-free (spec/07 § Session modes). It says what the line is doing with an
-// icon, names the call's chat, counts the time, and keeps the controls; the
-// engines and the cost are on the card shown over the timer.
+// hands-free (spec/07 § Session modes). A full-width strip of fixed slots, left
+// to right: mode, status (icon and word), timer, cost, the call's chat, the
+// level meter taking all that is left, then the controls. The slots never move
+// between states (design/voice-bar-fullwidth); the engines and the cost detail
+// are on the card shown over the timer.
 
 import type { JSX } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bot, Mic, MicOff, Pause, PhoneOff, Play, Volume2, WifiOff } from 'lucide-react';
-import { callElapsedMs } from '@patch/wire/audio';
+import { callElapsedMs, formatCallCost, type AudioSessionMode } from '@patch/wire/audio';
 import {
   callActivity,
   callBarView,
   callDetailRows,
+  callStatusWord,
   costWarningText,
   type CallStatusIcon,
 } from '@patch/wire/call-bar';
@@ -29,7 +32,9 @@ import { callChatName } from '../lib/chatTitle.js';
 import { formatStopwatch } from '../lib/elapsed.js';
 import { CallVideoButtons, CallVideoPreview } from './CallVideoControls.js';
 
-const STATUS_ICONS: Record<Exclude<CallStatusIcon, 'listening' | 'idle'>, JSX.Element> = {
+const STATUS_ICONS: Record<CallStatusIcon, JSX.Element> = {
+  listening: <Mic size={18} aria-hidden />,
+  idle: <Mic size={18} aria-hidden />,
   working: <Bot size={18} aria-hidden />,
   speaking: <Volume2 size={18} aria-hidden />,
   paused: <Pause size={18} aria-hidden />,
@@ -37,32 +42,58 @@ const STATUS_ICONS: Record<Exclude<CallStatusIcon, 'listening' | 'idle'>, JSX.El
   lost: <WifiOff size={18} aria-hidden />,
 };
 
-const STATUS_LABELS: Record<CallStatusIcon, string> = {
-  listening: 'Listening',
-  idle: 'Listening',
-  working: 'Agent working',
-  speaking: 'Speaking',
-  paused: 'Paused',
-  reconnecting: 'Reconnecting',
-  lost: 'Connection lost',
+const MODE_HEAD: Record<AudioSessionMode, string> = {
+  call: 'On call',
+  'hands-free': 'Hands-free',
 };
 
-function StatusIcon({ icon }: { icon: CallStatusIcon }): JSX.Element {
-  const label = STATUS_LABELS[icon];
-  if (icon === 'listening' || icon === 'idle') {
+function StatusIcon({ icon, muted }: { icon: CallStatusIcon; muted: boolean }): JSX.Element {
+  if (muted && (icon === 'listening' || icon === 'idle')) {
     return (
-      <span className={`cb-wave${icon === 'idle' ? ' idle' : ''}`} role="img" aria-label={label}>
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
+      <span className="cb-ico idle" aria-hidden>
+        <MicOff size={18} aria-hidden />
       </span>
     );
   }
   return (
-    <span className={`cb-ico ${icon}`} role="img" aria-label={label}>
+    <span className={`cb-ico ${icon}`} aria-hidden>
       {STATUS_ICONS[icon]}
+    </span>
+  );
+}
+
+/** Bars kept in the window; the newest level enters on the right and scrolls left. */
+const METER_BARS = 160;
+const METER_TICK_MS = 80;
+
+/**
+ * The level meter: thin vertical bars filling the slot, a rolling window of the
+ * smoothed mic level sampled on a timer (the level itself updates per audio
+ * frame, far too often to render each one). `flat` draws the still, dotted
+ * line of a state with nothing to show (thinking, muted, paused).
+ */
+function Meter({ level, flat }: { level: number; flat: boolean }): JSX.Element {
+  const [bars, setBars] = useState<number[]>(() => new Array<number>(METER_BARS).fill(0));
+  const levelRef = useRef(level);
+  levelRef.current = flat ? 0 : level;
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setBars((prev) => [...prev.slice(1), levelRef.current]);
+    }, METER_TICK_MS);
+    return () => window.clearInterval(id);
+  }, []);
+  return (
+    <span className="cb-line" data-testid="voice-bar-line" data-flat={flat ? '' : undefined}>
+      <span className="cb-meter" data-testid="voice-bar-meter" aria-hidden>
+        {flat
+          ? null
+          : bars.map((v, i) => (
+              <i
+                key={i}
+                style={{ height: `${Math.round(8 + Math.min(1, Math.max(0, v)) * 92)}%` }}
+              />
+            ))}
+      </span>
     </span>
   );
 }
@@ -89,7 +120,7 @@ export function VoiceBar(): JSX.Element | null {
 
   if (!call) return null;
 
-  const view = callBarView({
+  const input = {
     connecting: call.phase === 'connecting',
     reconnecting: call.reconnecting,
     paused: call.paused !== null,
@@ -100,9 +131,17 @@ export function VoiceBar(): JSX.Element | null {
     }),
     muted: call.muted,
     onCallChat,
-  });
+  } as const;
+  const view = callBarView(input);
+  const word = callStatusWord(input);
   const title = callChatName(call.chatId, chatName);
   const warning = call.costWarning === null ? null : costWarningText(call.costWarning);
+  // The meter is live while the line is up and either side is talking; every other state draws it flat.
+  const flat =
+    view.tint !== 'live' ||
+    call.muted ||
+    call.phase === 'connecting' ||
+    (input.activity !== 'listening' && input.activity !== 'speaking');
 
   return (
     <div
@@ -112,24 +151,19 @@ export function VoiceBar(): JSX.Element | null {
       data-mode={call.mode}
       role="status"
     >
-      <span className="cb-lead">
-        <StatusIcon icon={view.statusIcon} />
+      <span className="cb-mode" data-testid="voice-bar-head">
+        {MODE_HEAD[call.mode]}
       </span>
-      {onCallChat ? (
-        <span className="cb-chat here" data-testid="voice-bar-chat" title="You are in this chat">
-          {title}
-        </span>
-      ) : (
-        <button
-          type="button"
-          className="cb-chat"
-          data-testid="voice-bar-chat"
-          title={`Go to ${title}`}
-          onClick={() => openRef({ kind: 'chat', chatId: call.chatId })}
-        >
-          {title}
-        </button>
-      )}
+      <span
+        className="cb-status"
+        data-testid="voice-bar-status"
+        data-status={word}
+        role="img"
+        aria-label={word}
+      >
+        <StatusIcon icon={view.statusIcon} muted={call.muted} />
+        <span className="cb-status-word">{word}</span>
+      </span>
       <span className="cb-time" data-testid="voice-bar-timer" tabIndex={0}>
         {formatStopwatch(
           callElapsedMs({
@@ -152,18 +186,36 @@ export function VoiceBar(): JSX.Element | null {
           ))}
         </div>
       </span>
-      {view.word === null ? null : (
-        <span className={`cb-note ${view.tint}`} data-testid="voice-bar-word">
-          {view.word}
+      <span className="cb-cost" data-testid="voice-bar-cost">
+        {call.cost === null ? null : call.cost.usd === null ? '—' : formatCallCost(call.cost)}
+      </span>
+      {onCallChat ? (
+        <span className="cb-chat here" data-testid="voice-bar-chat" title="You are in this chat">
+          {title}
         </span>
+      ) : (
+        <button
+          type="button"
+          className="cb-chat"
+          data-testid="voice-bar-chat"
+          title={`Go to ${title}`}
+          onClick={() => openRef({ kind: 'chat', chatId: call.chatId })}
+        >
+          {title}
+        </button>
       )}
+      <Meter level={call.level} flat={flat} />
       {call.direct?.status.failure ? (
-        <span className="cb-note lost" data-testid="voice-bar-failure">
+        <span
+          className="cb-note lost"
+          data-testid="voice-bar-failure"
+          title={call.direct.status.failure}
+        >
           {call.direct.status.failure}
         </span>
       ) : null}
       {warning === null ? null : (
-        <span className="cb-note warn" data-testid="voice-bar-cost-warning">
+        <span className="cb-note warn" data-testid="voice-bar-cost-warning" title={warning}>
           {warning}
         </span>
       )}
@@ -177,7 +229,7 @@ export function VoiceBar(): JSX.Element | null {
             title="Resume"
             onClick={() => void resumeVoiceCall()}
           >
-            <Play size={16} aria-hidden />
+            <Play size={18} aria-hidden />
           </button>
         ) : view.tint === 'live' ? (
           <>
@@ -190,7 +242,7 @@ export function VoiceBar(): JSX.Element | null {
               title={call.muted ? 'Unmute' : 'Mute'}
               onClick={toggleCallMute}
             >
-              {call.muted ? <MicOff size={16} aria-hidden /> : <Mic size={16} aria-hidden />}
+              {call.muted ? <MicOff size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
             </button>
             <CallVideoButtons />
             <button
@@ -201,7 +253,7 @@ export function VoiceBar(): JSX.Element | null {
               title="Pause"
               onClick={() => pauseVoiceCall()}
             >
-              <Pause size={16} aria-hidden />
+              <Pause size={18} aria-hidden />
             </button>
           </>
         ) : null}
@@ -213,7 +265,7 @@ export function VoiceBar(): JSX.Element | null {
           title="End call"
           onClick={() => endVoiceCall()}
         >
-          <PhoneOff size={16} aria-hidden />
+          <PhoneOff size={18} aria-hidden />
         </button>
       </span>
       <CallVideoPreview />
