@@ -27,9 +27,6 @@ vi.mock('../src/api/rest', () => ({
     healthz: vi.fn(async () => ({ ok: true, version: '1', gitSha: 'abc' })),
     version: vi.fn(() => new Promise(() => {})),
     models: vi.fn(async () => ({ models: [] })),
-    listSecrets: vi.fn(),
-    setSecret: vi.fn(),
-    deleteSecret: vi.fn(),
     listJobs: vi.fn(),
     enableJob: vi.fn(),
     disableJob: vi.fn(),
@@ -50,7 +47,6 @@ beforeEach(() => {
   vi.mocked(api.me)
     .mockReset()
     .mockReturnValue(new Promise(() => {}));
-  vi.mocked(api.listSecrets).mockReset().mockResolvedValue({ secrets: [] });
   vi.mocked(api.listJobs).mockReset().mockResolvedValue({ jobs: [] });
   vi.mocked(api.enableJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.disableJob).mockReset().mockResolvedValue(undefined);

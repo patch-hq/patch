@@ -19,7 +19,6 @@ import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/rest', () => ({
   api: {
-    listSecrets: vi.fn(async () => ({ secrets: [] })),
     setPreferences: vi.fn(),
   },
 }));

@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Daemon } from './chatRunner.js';
 import type { FolderRegistry } from './folders.js';
-import type { SecretsStore } from './secrets.js';
 import type { SdkBackend } from './sdkBackend.js';
 import type { ClaudeTokenValidator } from './registration.js';
 
@@ -13,7 +12,6 @@ export interface MainTestHooks {
     shutdown: () => Promise<void>;
     daemon: Daemon;
     folderRegistry: FolderRegistry;
-    secretsStore: SecretsStore;
     /** The control-IPC Fastify app — lets a test `app.inject(...)` directly. */
     app: FastifyInstance;
     /** The SDK backend in use (a `MockSdkBackend` under SDK_BACKEND=mock). */

@@ -59,7 +59,6 @@ export interface LinkDeps {
   describeHost: Opt<Requests, 'describeHost'>;
   aiJobs: Opt<Requests, 'aiJobs'>;
   mcpApps: Opt<Requests, 'mcpApps'>;
-  secretsStore: Opt<Requests, 'secretsStore'>;
   specialThreads: ReturnType<typeof createSpecialThreadsHost>;
   harness: Opt<Admin, 'harness'>;
   sleepGuard: Opt<Admin, 'sleepGuard'>;
@@ -95,7 +94,7 @@ export function assembleLink(d: LinkDeps) {
     claudeAccounts,
   } = d;
   const { oauth, recordImports, remote, serverAsk, sessions, meetings } = d;
-  const { audioRelayBridge, queuePull, serverApiClient, hostStateStore, secretsStore } = d;
+  const { audioRelayBridge, queuePull, serverApiClient, hostStateStore } = d;
   const { applySnapshot, warmModelCatalog } = d.snapshot;
   const audioServer = d.audioServerNow;
   const { sleepGuard, claude, components, hostOps, selfUpdate, providerKeys } = d;
@@ -149,7 +148,6 @@ export function assembleLink(d: LinkDeps) {
     hostStateStore,
     calls: () => d.calls.snapshot(),
     warmModelCatalog,
-    secretsStore,
     recordImports,
     memories,
     failPending: () => {
@@ -202,7 +200,6 @@ export function assembleLink(d: LinkDeps) {
     aiJobs,
     folderRegistry,
     mcpApps,
-    secretsStore,
     routedBackend,
     describeHost,
   });

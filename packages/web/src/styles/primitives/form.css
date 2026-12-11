@@ -57,6 +57,12 @@
   gap: 14px;
   width: 100%;
 }
+/* A row with several controls drops them below its text on a narrow screen
+   rather than squeezing the text to nothing. */
+.set-row-head.wrap {
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
 /* The label claims ~10em before the control drops below it, at every width:
    the settings pane can be narrow beside the sidebar on a wide window. */
 .set-row-text {

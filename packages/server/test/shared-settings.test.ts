@@ -618,6 +618,65 @@ describe('SharedSettingsService', () => {
     expect(() => service.revokeMcpOAuth(url)).toThrow(/Not signed in/);
   });
 
+  it('holds an MCP server’s token for every host and shows a surface only that it is set', () => {
+    const url = 'https://ha.example.com/api/mcp';
+    online = ['d1'];
+    service.setMcpToken(url, ' ha-token-123 ');
+    expect(service.secretsSummary().mcpTokens).toEqual([url]);
+    expect(JSON.stringify(service.secretsSummary())).not.toContain('ha-token-123');
+    expect(snapshots('d1').at(-1)!.event.secrets.mcpTokens).toEqual({ [url]: 'ha-token-123' });
+    expect(() => service.setMcpToken(url, 'has space')).toThrow(/whitespace/);
+
+    service.revokeMcpToken(url);
+    expect(service.secretsSummary().mcpTokens).toBeUndefined();
+    expect(snapshots('d1').at(-1)!.event.secrets.mcpTokens).toBeUndefined();
+    expect(() => service.revokeMcpToken(url)).toThrow(/no token/);
+  });
+
+  it('takes the tokens a host held, an account’s own token for the address winning', () => {
+    const [ha, other] = ['https://ha.example.com/api/mcp', 'https://other.example.com/mcp'];
+    online = ['d1'];
+    service.setMcpToken(ha!, 'account-token');
+    service.handleHostEvent({
+      type: 'host.handoff',
+      hostId: 'd1',
+      mcpTokens: { [ha!]: 'host-token', [other!]: 'other-token' },
+    } as WireEvent);
+    expect(snapshots('d1').at(-1)!.event.secrets.mcpTokens).toEqual({
+      [ha!]: 'account-token',
+      [other!]: 'other-token',
+    });
+    // A restart keeps them: they are in the encrypted secrets, not in memory.
+    expect(make().secretsSummary().mcpTokens).toEqual([ha, other]);
+  });
+
+  it('reads a settings file whose MCP server still names a Secrets entry', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        harnessMcpServers: [
+          {
+            name: 'home-assistant',
+            url: 'http://homeassistant.local:8123/api/mcp',
+            tokenSecret: 'HOME_ASSISTANT_TOKEN',
+            enabled: true,
+            voice: true,
+            voiceOff: [],
+          },
+        ],
+      }),
+    );
+    expect(make().current().harnessMcpServers).toEqual([
+      {
+        name: 'home-assistant',
+        url: 'http://homeassistant.local:8123/api/mcp',
+        enabled: true,
+        voice: true,
+        voiceOff: [],
+      },
+    ]);
+  });
+
   it('turns the retired local model URL into the endpoint its chats continue on', () => {
     writeFileSync(
       join(dir, 'settings.json'),
@@ -1030,7 +1089,7 @@ describe('shared settings routes', () => {
         id: 'groq',
         set: true,
         last4: '1234',
-        check: expect.objectContaining({ status: 'rejected', features: [] }),
+        check: expect.objectContaining({ status: 'rejected' }),
       });
       const bad = await built.app.inject({
         method: 'PUT',
@@ -1047,6 +1106,31 @@ describe('shared settings routes', () => {
         payload: { value: GROQ },
       });
       expect(unknown.statusCode).toBe(404);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('saves and clears an MCP server’s token by address, never showing it back', async () => {
+    const { built, auth } = await boot();
+    const url = 'https://ha.example.com/api/mcp';
+    try {
+      const put = await built.app.inject({
+        method: 'PUT',
+        url: '/api/mcp-token',
+        headers: auth,
+        payload: { url, value: 'ha-token-123' },
+      });
+      expect(put.statusCode).toBe(200);
+      expect(put.body).not.toContain('ha-token-123');
+      expect(put.json().secrets.mcpTokens).toEqual([url]);
+      const del = await built.app.inject({
+        method: 'DELETE',
+        url: `/api/mcp-token?url=${encodeURIComponent(url)}`,
+        headers: auth,
+      });
+      expect(del.statusCode).toBe(200);
+      expect(del.json().secrets.mcpTokens).toBeUndefined();
     } finally {
       await built.app.close();
     }

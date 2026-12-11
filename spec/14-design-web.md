@@ -1325,9 +1325,11 @@ Models for small jobs is a text field holding the shared `smallJobModels` as a c
 - Each provider's own settings, session retention and auto-delete among them, as the provider names them, set per provider (`10-auth.md`).
 - Connected services — the provider keys (`02-host.md` § Provider keys): Gemini,
   OpenAI Realtime, ElevenLabs, Groq, Deepgram, DeepInfra, Cartesia, Google Cloud Speech, AssemblyAI and Anthropic, one row
-  each, stating _Set_ with its last four characters or _Not set_. Add / Replace
-  opens a write-only password field with Save and Cancel; Revoke asks first.
-  The value is never shown back. Below them, Claude Code settings.json
+  each, with one status line (_Not set_, _Checking…_, _Working_, or what to do
+  about a key that is limited, refused, unreachable or needs a workspace). Add /
+  Replace opens a write-only password field with Save and Cancel; Revoke asks
+  first. An Anthropic key that needs a workspace has Set workspace, a plain field
+  for its ID. The value is never shown back. Below them, Claude Code settings.json
   (`02-host.md` § Claude Code settings): the host chosen in the page's host
   switch, shown by name with whether it has a file, and an Edit control that
   opens that host's `settings.json` text in a multi-line monospace box with

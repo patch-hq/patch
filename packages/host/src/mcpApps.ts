@@ -19,7 +19,7 @@
 // never an empty frame.
 
 import type { Logger } from 'pino';
-import { connectMcpClient, mcpConnectionKey, type SecretLookup } from './mcpClient.js';
+import { connectMcpClient, mcpConnectionKey } from './mcpClient.js';
 import type { McpServerConfig, PatchMcpAppRequestEvent, WireEvent } from '@patch/wire';
 
 export const MCP_APP_MIME = 'text/html;profile=mcp-app';
@@ -69,10 +69,10 @@ function uiMetaOf(meta: unknown): Record<string, unknown> {
   return ui;
 }
 
-export function mcpAppConnector(logger: Logger, secrets: SecretLookup): McpAppConnector {
+export function mcpAppConnector(logger: Logger): McpAppConnector {
   return async (spec) => {
     logger.info({ server: spec.name }, 'mcp apps: connecting');
-    return (await connectMcpClient(spec, secrets, {
+    return (await connectMcpClient(spec, {
       timeoutMs: CONNECT_TIMEOUT_MS,
     })) as unknown as McpAppClient;
   };

@@ -24,7 +24,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => ({
   ApiError: class extends Error {},
-  api: { listSecrets: vi.fn(), setEndpointKey: vi.fn() },
+  api: { setEndpointKey: vi.fn() },
 }));
 
 const URL_ = 'http://127.0.0.1:11434/v1';
@@ -43,7 +43,6 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   resetHosts();
-  vi.mocked(api.listSecrets).mockResolvedValue({ secrets: [] });
 });
 
 describe('mobile Settings → Providers → Your own models', () => {

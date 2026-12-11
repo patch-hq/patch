@@ -62,7 +62,6 @@ import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
 import { ProviderKeyStore } from './providerKeys.js';
-import { createSecretsStore, type SecretsStore } from './secrets.js';
 import { claudeHomeFromProjectsRoot } from './claudeSettings.js';
 import { fileURLToPath } from 'node:url';
 import type { AudioServerHandle } from './audio/server.js';
@@ -201,11 +200,9 @@ async function startHost(
     local: voiceLocal,
   } = voice;
 
-  const secretsStore: SecretsStore = createSecretsStore(config.patchHome);
   const harness = createHarness({
     logger,
     settings,
-    secrets: secretsStore,
     daemon: () => daemon,
     announce: () => emit(describeHost()),
   });
@@ -217,7 +214,7 @@ async function startHost(
     serversFor: (folder) =>
       mcpAppServers(discoverClaudeMcpServers(folder), settings.harnessMcpServers),
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
-    connect: mcpAppConnector(logger, (key) => secretsStore.get(key)),
+    connect: mcpAppConnector(logger),
   });
   const selfUpdate = new UpdateService({
     serverUrl: config.serverUrl,
@@ -466,7 +463,6 @@ async function startHost(
     darkWake,
     userEnv: hostEnv,
     routedBackend,
-    secretsStore,
     codexSessions,
     modelCatalog,
     codexAccounts,
@@ -588,6 +584,7 @@ async function startHost(
   const snapshot = createSnapshotHost({
     hostId: selfHostId,
     logger,
+    patchHome: config.patchHome,
     claudeHome,
     settings,
     hostStateStore,
@@ -644,7 +641,6 @@ async function startHost(
     describeHost,
     aiJobs,
     mcpApps,
-    secretsStore,
     specialThreads,
     harness,
     sleepGuard,
@@ -754,7 +750,6 @@ async function startHost(
     shutdown,
     daemon,
     folderRegistry,
-    secretsStore,
     app,
     // The unwrapped backend: a test enqueues scripted runs on the mock.
     sdkBackend: rawSdkBackend,

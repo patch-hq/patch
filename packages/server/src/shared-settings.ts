@@ -571,6 +571,14 @@ export class SharedSettingsService {
           .map((a) => [a.id, shared]),
       );
     }
+    // A remote MCP server named an entry of its host's Secrets for its token.
+    // Secrets are gone and a token belongs to the account (`mcpTokens`); the
+    // host hands its value over by URL, so the name is dropped.
+    if (Array.isArray(raw['harnessMcpServers'])) {
+      for (const server of raw['harnessMcpServers'] as Record<string, unknown>[]) {
+        delete server['tokenSecret'];
+      }
+    }
     const parsed = SharedSettings.partial().strict().safeParse(raw);
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);
@@ -674,6 +682,7 @@ export class SharedSettingsService {
             }),
           }
         : {}),
+      ...(this.secrets.mcpTokens ? { mcpTokens: Object.keys(this.secrets.mcpTokens) } : {}),
       ...(this.secrets.endpointKeys
         ? {
             endpointKeys: Object.entries(this.secrets.endpointKeys).map(([id, value]) => ({
@@ -833,6 +842,28 @@ export class SharedSettingsService {
   private renewalTimer: ReturnType<typeof setInterval> | undefined;
   private readonly renewalErrors = new Map<string, string>();
 
+  /** Save the bearer token of the MCP server at `url`, replacing one. */
+  setMcpToken(url: string, token: string): void {
+    this.requireSecrets();
+    const trimmed = token.trim();
+    if (trimmed === '' || /\s/.test(trimmed)) {
+      throw new SettingsError(400, 'invalid_value', 'A token has no whitespace and is not empty');
+    }
+    this.secrets.mcpTokens = { ...this.secrets.mcpTokens, [url]: trimmed };
+    this.commit({ secrets: true });
+  }
+
+  revokeMcpToken(url: string): void {
+    this.requireSecrets();
+    if (this.secrets.mcpTokens?.[url] === undefined) {
+      throw new SettingsError(404, 'not_set', 'That server has no token saved');
+    }
+    const { [url]: _gone, ...rest } = this.secrets.mcpTokens;
+    if (Object.keys(rest).length === 0) delete this.secrets.mcpTokens;
+    else this.secrets.mcpTokens = rest;
+    this.commit({ secrets: true });
+  }
+
   /** Latest live check of each saved key, in memory: rerun at start and hourly. */
   private readonly keyChecks = new Map<ProviderKeyId, ProviderKeyCheck>();
   private keyCheckTimer: ReturnType<typeof setInterval> | undefined;
@@ -881,10 +912,11 @@ export class SharedSettingsService {
       return before;
     }
     this.keyChecks.set(id, check);
-    if (before?.status !== check.status || before?.message !== check.message) {
-      if (check.status === 'rejected' || check.status === 'limited') {
-        this.opts.logger?.warn({ id, status: check.status }, 'Provider key check failed');
-      }
+    if (
+      before?.status !== check.status &&
+      (check.status === 'rejected' || check.status === 'limited')
+    ) {
+      this.opts.logger?.warn({ id, status: check.status }, 'Provider key check failed');
     }
     this.broadcastChanged();
     return check;
@@ -1111,15 +1143,23 @@ export class SharedSettingsService {
       this.settings.claudeSettingsJson,
       event.claudeSettingsJson ?? '',
     );
+    // A token the account already holds for a URL wins, as everything does.
+    const tokens = Object.entries(event.mcpTokens ?? {}).filter(
+      ([url]) => this.secrets.mcpTokens?.[url] === undefined,
+    );
+    if (tokens.length > 0) {
+      this.secrets.mcpTokens = { ...this.secrets.mcpTokens, ...Object.fromEntries(tokens) };
+    }
     if (
       mcp.length === this.settings.harnessMcpServers.length &&
       claude === this.settings.claudeSettingsJson
     ) {
+      if (tokens.length > 0) this.commit({ secrets: true });
       return;
     }
     this.settings = { ...this.settings, harnessMcpServers: mcp, claudeSettingsJson: claude };
     this.opts.logger?.info({ hostId: event.hostId }, 'shared settings: taken from a host');
-    this.commit({ secrets: false });
+    this.commit({ secrets: tokens.length > 0 });
   }
 
   /**
@@ -1820,13 +1860,13 @@ export class SharedSettingsService {
       }
       const check = await checkProviderKey(agent.apiKeyCheck, key, this.opts.keyCheckFetch);
       if (check.status === 'rejected') {
-        throw new SettingsError(400, 'credential_rejected', check.message ?? 'The key was refused');
+        throw new SettingsError(400, 'credential_rejected', 'The provider refused this key');
       }
       if (check.status === 'unreachable') {
         throw new SettingsError(
           502,
           'credential_unreachable',
-          check.message ?? 'Could not reach the provider to check the key',
+          'Could not reach the provider to check the key',
         );
       }
     }

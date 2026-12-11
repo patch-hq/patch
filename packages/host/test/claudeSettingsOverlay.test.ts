@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import { overlayClaudeSettings } from '../src/claudeSettingsOverlay.js';
+import pino from 'pino';
 import { handOffToAccount } from '../src/handoff.js';
+
+const logger = pino({ level: 'silent' });
 
 let home: string;
 const file = (): Record<string, unknown> =>
@@ -60,8 +63,22 @@ describe('a host from before the account shared these', () => {
   it('offers its tools and settings.json once', () => {
     writeFileSync(join(home, 'settings.json'), '{"model":"opus"}');
     const t = setup({ harnessMcpServers: [] });
-    handOffToAccount({ hostId: 'h1', claudeHome: home, store: t.store, send: t.send });
-    handOffToAccount({ hostId: 'h1', claudeHome: home, store: t.store, send: t.send });
+    handOffToAccount({
+      hostId: 'h1',
+      patchHome: home,
+      claudeHome: home,
+      logger,
+      store: t.store,
+      send: t.send,
+    });
+    handOffToAccount({
+      hostId: 'h1',
+      patchHome: home,
+      claudeHome: home,
+      logger,
+      store: t.store,
+      send: t.send,
+    });
     expect(t.sent).toEqual([
       {
         type: 'host.handoff',
@@ -74,7 +91,14 @@ describe('a host from before the account shared these', () => {
 
   it('has nothing to offer when it never held a list, and is marked done', () => {
     const t = setup({});
-    handOffToAccount({ hostId: 'h1', claudeHome: home, store: t.store, send: t.send });
+    handOffToAccount({
+      hostId: 'h1',
+      patchHome: home,
+      claudeHome: home,
+      logger,
+      store: t.store,
+      send: t.send,
+    });
     expect(t.sent).toEqual([]);
     expect(t.state()).toMatchObject({ handedOff: true });
   });

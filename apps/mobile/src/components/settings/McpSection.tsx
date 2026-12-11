@@ -31,6 +31,7 @@ import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow, hostName, sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
+import { McpToken } from './McpToken';
 import { patchShared } from './sharedWrite';
 import { ButtonRow, ErrorLine, Field, FieldLabel, RowValue, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
@@ -285,9 +286,6 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
   );
   const [env, setEnv] = React.useState(existing && 'env' in existing ? envText(existing.env) : '');
   const [url, setUrl] = React.useState(existing && 'url' in existing ? existing.url : '');
-  const [tokenSecret, setTokenSecret] = React.useState(
-    existing && 'url' in existing ? (existing.tokenSecret ?? '') : '',
-  );
   const [voiceOff, setVoiceOff] = React.useState<string[]>(existing?.voiceOff ?? []);
   const read = name === null ? undefined : readByName[name];
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -317,7 +315,6 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
       commandLine: line,
       envText: env,
       url,
-      tokenSecret,
       voiceOff,
     });
     if (!result.ok) {
@@ -385,14 +382,7 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
                 onChangeText={setUrl}
                 placeholder="http://homeassistant.local:8123/api/mcp"
               />
-              <FieldLabel>Token secret</FieldLabel>
-              <Field
-                testID="mcp-editor-token-secret"
-                accessibilityLabel="Token secret"
-                value={tokenSecret}
-                onChangeText={setTokenSecret}
-                placeholder="HOME_ASSISTANT_TOKEN"
-              />
+              <McpToken url={url.trim()} />
             </>
           ) : (
             <>

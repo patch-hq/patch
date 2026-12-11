@@ -12,7 +12,7 @@
 // this test can (a) obtain the real `shutdown()` closure to tear the host
 // down cleanly instead of going through the `process.exit`-calling
 // control-IPC `/stop` path, and (b) inspect the live daemon/folderRegistry/
-// secretsStore/app graph `main()` builds.
+// app graph `main()` builds.
 
 import { VERSION } from '../src/version.js';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
@@ -51,7 +51,6 @@ import { handleSkillsRequest, handleFoldersBrowseRequest } from '../src/link/sur
 import {
   handleAttachmentStore,
   handleAttachmentDelete,
-  handleSecretsMutation,
   handleFilesRequest,
 } from '../src/link/files.js';
 import { handleVoiceNoteTranscribe } from '../src/link/voiceRequests.js';
@@ -61,7 +60,6 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { FolderRegistry } from '../src/folders.js';
-import { createSecretsStore } from '../src/secrets.js';
 import { UnsupportedClipFormatError, type WhisperBackend } from '../src/audio/whisper.js';
 import { mintVoiceToken } from '../src/audio/token-verifier.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
@@ -870,7 +868,7 @@ describe('src/index.ts main() — full host boot', () => {
 
       boot.fakeServer.authNow();
       // onAuthed publishes daemon.host, daemon.account, folders.list,
-      // secrets.list, AND (the loop this test cares about) chat.spawned +
+      // AND (the loop this test cares about) chat.spawned +
       // chat.state for every chat the host already knows about.
       //
       // Every one of these names the host it is about — a host that could
@@ -881,7 +879,6 @@ describe('src/index.ts main() — full host boot', () => {
         (e) => e.type === 'host.account' && e.hostId === 'd1' && e.backendId === 'claude-code',
       );
       await boot.fakeServer.waitForFrame((e) => e.type === 'folders.list' && e.hostId === 'd1');
-      await boot.fakeServer.waitForFrame((e) => e.type === 'secrets.list');
       await boot.fakeServer.waitForFrame(
         (e) => e.type === 'chat.spawned' && e.chatId === preExistingChatId,
       );
@@ -1077,23 +1074,6 @@ describe('src/index.ts main() — full host boot', () => {
         dataBase64: Buffer.from('hello attachment').toString('base64'),
       });
       await boot.fakeServer.waitForFrame((e) => e.type === 'patch.attachment.store_response');
-
-      // --- patch.secrets.set_request / delete_request (dispatch line) ---
-      boot.fakeServer.send({
-        type: 'patch.secrets.set_request',
-        requestId: 'screq-1',
-        key: 'MY_SECRET',
-        value: 'shh',
-      });
-      await boot.fakeServer.waitForFrame((e) => e.type === 'secrets.updated');
-      boot.fakeServer.send({
-        type: 'patch.secrets.delete_request',
-        requestId: 'screq-2',
-        key: 'MY_SECRET',
-      });
-      await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'patch.secrets.response' && e.requestId === 'screq-2',
-      );
 
       // --- chat.permission_response (handleServerEvent switch; no pending
       //     request for this id — exercises the host-side no-op path) ---
@@ -4658,80 +4638,6 @@ describe('handleVoiceNoteTranscribe', () => {
       },
     });
     expect(local).not.toHaveBeenCalled();
-  });
-});
-
-describe('handleSecretsMutation', () => {
-  function makeStore(): ReturnType<typeof createSecretsStore> {
-    const home = mkdtempSync(join(tmpdir(), 'patch-secrets-handler-'));
-    return createSecretsStore(home);
-  }
-
-  it('set success -> ok + secrets.updated', () => {
-    const store = makeStore();
-    const { sender, sent } = captureSender();
-    handleSecretsMutation(
-      { type: 'patch.secrets.set_request', requestId: 's1', key: 'FOO', value: 'bar' },
-      store,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ type: 'patch.secrets.response', ok: true });
-    expect(sent[1]).toMatchObject({ type: 'secrets.updated' });
-  });
-
-  it('set with an invalid key -> invalid_key (no secrets.updated)', () => {
-    const store = makeStore();
-    const { sender, sent } = captureSender();
-    handleSecretsMutation(
-      { type: 'patch.secrets.set_request', requestId: 's2', key: '1-bad-key', value: 'x' },
-      store,
-      sender,
-      silent,
-    );
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'invalid_key' } });
-  });
-
-  it('delete success -> ok + secrets.updated', () => {
-    const store = makeStore();
-    store.set('FOO', 'bar');
-    const { sender, sent } = captureSender();
-    handleSecretsMutation(
-      { type: 'patch.secrets.delete_request', requestId: 's3', key: 'FOO' },
-      store,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ type: 'patch.secrets.response', ok: true });
-    expect(sent[1]).toMatchObject({ type: 'secrets.updated' });
-  });
-
-  it('delete of an absent key -> not_found', () => {
-    const store = makeStore();
-    const { sender, sent } = captureSender();
-    handleSecretsMutation(
-      { type: 'patch.secrets.delete_request', requestId: 's4', key: 'NOPE' },
-      store,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'not_found' } });
-  });
-
-  it('an unexpected store failure -> internal', () => {
-    const store = makeStore();
-    vi.spyOn(store, 'set').mockImplementation(() => {
-      throw new Error('disk full');
-    });
-    const { sender, sent } = captureSender();
-    handleSecretsMutation(
-      { type: 'patch.secrets.set_request', requestId: 's5', key: 'FOO', value: 'x' },
-      store,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'internal' } });
   });
 });
 

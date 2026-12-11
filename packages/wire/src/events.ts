@@ -2696,9 +2696,9 @@ export type HostUnauthenticatedEvent = z.infer<typeof HostUnauthenticatedEvent>;
  * One MCP server a host wires into every chat it runs (Settings → MCP), beside
  * Patch's own tools server, which is always on and is not in this list. It is
  * either a stdio process the host starts (`command` with `args`, `env` added to
- * its environment) or a remote Streamable HTTP server (`url`, with a bearer
- * token read from the host's Secrets entry named `tokenSecret`, never stored
- * here). `name` is how the chat's tools are prefixed (`mcp__<name>__…`), so names
+ * its environment) or a remote Streamable HTTP server (`url`; its bearer
+ * token, if it needs one, is the account's, held with its secrets by URL, never
+ * stored here). `name` is how the chat's tools are prefixed (`mcp__<name>__…`), so names
  * are unique per host and `patch` is reserved.
  *
  * `enabled` is the Agent switch (the server's tools reach every chat's agent),
@@ -2740,7 +2740,6 @@ export const McpServerConfig = z.union([
     .object({
       ...McpServerBase,
       url: z.string().url(),
-      tokenSecret: z.string().min(1).optional(),
     })
     .strict(),
 ]);
@@ -3727,6 +3726,8 @@ export const SharedSecrets = z
     acp: z.array(SharedAcpAccount).optional(),
     /** MCP servers signed in to by OAuth, by server URL. Absent when none is. */
     mcpOAuth: z.record(z.string().url(), McpOAuthCredential).optional(),
+    /** The bearer token of an MCP server that takes one, by server URL. Absent when none has. */
+    mcpTokens: z.record(z.string().url(), z.string().min(1)).optional(),
   })
   .strict();
 export type SharedSecrets = z.infer<typeof SharedSecrets>;
@@ -3825,6 +3826,8 @@ export const SharedSecretsSummary = z
           .strict(),
       )
       .optional(),
+    /** The URLs of the MCP servers that have a token saved, never the token. */
+    mcpTokens: z.array(z.string().url()).optional(),
   })
   .strict();
 export type SharedSecretsSummary = z.infer<typeof SharedSecretsSummary>;
@@ -6971,6 +6974,8 @@ export const HostHandoffEvent = z
     harnessMcpServers: McpServerList.optional(),
     /** The text of this host's `~/.claude/settings.json`. */
     claudeSettingsJson: z.string().optional(),
+    /** The bearer tokens this host held for its MCP servers, by server URL. */
+    mcpTokens: z.record(z.string().url(), z.string().min(1)).optional(),
   })
   .strict();
 export type HostHandoffEvent = z.infer<typeof HostHandoffEvent>;
@@ -10955,86 +10960,6 @@ export const PatchEventsEventEvent = z
 export type PatchEventsEventEvent = z.infer<typeof PatchEventsEventEvent>;
 
 // ---------------------------------------------------------------------------
-// Secrets (spec/15 § Settings tab — Secrets)
-//
-// The host owns the key-value secret store (it injects them into chats), the
-// same ownership model as folders: the host publishes the current set to the
-// server, which mirrors it (SecretsRegistry) and relays it to every surface so
-// one consistent, editable list appears everywhere. Values are carried over the
-// authenticated links; surfaces mask them by default and reveal on tap.
-//
-// - `secrets.list`    — full snapshot the host sends on (re)connect.
-// - `secrets.updated` — push the host sends whenever the set changes (after a
-//                       set/delete lands). Both carry the COMPLETE list.
-//
-// Writes are surface-originated RPCs the server round-trips to the host (the
-// owner), correlated by `requestId` exactly like `patch.skills.*`:
-// - `patch.secrets.set_request`    — upsert a key's value.
-// - `patch.secrets.delete_request` — remove a key.
-// - `patch.secrets.response`       — the host's ack for either.
-// After a successful mutation the host also emits `secrets.updated` so every
-// mirror + surface reflects the write immediately.
-
-export const SecretEntry = z
-  .object({
-    key: z.string().min(1),
-    value: z.string(),
-  })
-  .strict();
-export type SecretEntry = z.infer<typeof SecretEntry>;
-
-export const SecretsListEvent = z
-  .object({
-    type: z.literal('secrets.list'),
-    secrets: z.array(SecretEntry),
-  })
-  .strict();
-export type SecretsListEvent = z.infer<typeof SecretsListEvent>;
-
-export const SecretsUpdatedEvent = z
-  .object({
-    type: z.literal('secrets.updated'),
-    secrets: z.array(SecretEntry),
-  })
-  .strict();
-export type SecretsUpdatedEvent = z.infer<typeof SecretsUpdatedEvent>;
-
-export const PatchSecretsSetRequestEvent = z
-  .object({
-    type: z.literal('patch.secrets.set_request'),
-    requestId: z.string().min(1),
-    key: z.string().min(1),
-    value: z.string(),
-  })
-  .strict();
-export type PatchSecretsSetRequestEvent = z.infer<typeof PatchSecretsSetRequestEvent>;
-
-export const PatchSecretsDeleteRequestEvent = z
-  .object({
-    type: z.literal('patch.secrets.delete_request'),
-    requestId: z.string().min(1),
-    key: z.string().min(1),
-  })
-  .strict();
-export type PatchSecretsDeleteRequestEvent = z.infer<typeof PatchSecretsDeleteRequestEvent>;
-
-export const PatchSecretsResponseEvent = z
-  .object({
-    type: z.literal('patch.secrets.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    error: z
-      .object({
-        code: z.enum(['invalid_key', 'not_found', 'internal']),
-        message: z.string(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-export type PatchSecretsResponseEvent = z.infer<typeof PatchSecretsResponseEvent>;
-
-// ---------------------------------------------------------------------------
 // Notifications (host → server → channel router)
 
 /**
@@ -12040,12 +11965,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchEventsSubscribeEvent,
   PatchEventsUnsubscribeEvent,
   PatchEventsEventEvent,
-  // Secrets
-  SecretsListEvent,
-  SecretsUpdatedEvent,
-  PatchSecretsSetRequestEvent,
-  PatchSecretsDeleteRequestEvent,
-  PatchSecretsResponseEvent,
   // Notifications
   NotifyEvent,
   PatchCallEvent,
@@ -12397,11 +12316,6 @@ export const EVENT_SCHEMAS = {
   'patch.events.subscribe': PatchEventsSubscribeEvent,
   'patch.events.unsubscribe': PatchEventsUnsubscribeEvent,
   'patch.events.event': PatchEventsEventEvent,
-  'secrets.list': SecretsListEvent,
-  'secrets.updated': SecretsUpdatedEvent,
-  'patch.secrets.set_request': PatchSecretsSetRequestEvent,
-  'patch.secrets.delete_request': PatchSecretsDeleteRequestEvent,
-  'patch.secrets.response': PatchSecretsResponseEvent,
   notify: NotifyEvent,
   'patch.call': PatchCallEvent,
   'phone.control': PhoneControlEvent,

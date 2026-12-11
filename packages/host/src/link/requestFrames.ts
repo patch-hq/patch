@@ -6,7 +6,6 @@ import { type SdkBackend } from '../sdkBackend.js';
 import { checkAwsProfile } from '../bedrockAccounts.js';
 import { ClaudeAccounts } from '../accounts/claudeAccounts.js';
 import type { AccountService } from '../providerAdapters.js';
-import { rows } from './router.js';
 import { handleHostWake } from '../hostWake.js';
 import { handleHookCheck } from '../hookCheck.js';
 import { FolderRegistry } from '../folders.js';
@@ -22,7 +21,6 @@ import { createAiJobs } from '../aiJobs.js';
 import { handleHostFilesRequest } from '../hostFiles.js';
 import { McpApps } from '../mcpApps.js';
 import { handleBlobRequest } from '../blobFetch.js';
-import { type SecretsStore } from '../secrets.js';
 import {
   handleSkillsRequest,
   handleModelsRequest,
@@ -35,7 +33,6 @@ import {
 import {
   handleAttachmentStore,
   handleAttachmentDelete,
-  handleSecretsMutation,
   handleFilesRequest,
   handleFileOpRequest,
   handleDocRequest,
@@ -49,7 +46,7 @@ import type { HostInfoEvent } from '@patch/wire';
 import type { FrameTables } from './router.js';
 
 // The requests a surface makes of this host that it answers from its own state: files and
-// documents, attachments and secrets, watches and processes, models and skills, folders and
+// documents and attachments, watches and processes, models and skills, folders and
 // chat moves, usage, and the agent browser.
 
 export interface RequestFramesDeps {
@@ -67,7 +64,6 @@ export interface RequestFramesDeps {
   aiJobs: Pick<ReturnType<typeof createAiJobs>, 'translateRecurrenceRule' | 'summariseLink'>;
   folderRegistry: FolderRegistry;
   mcpApps: McpApps;
-  secretsStore: SecretsStore;
   routedBackend: SdkBackend;
   describeHost: () => HostInfoEvent;
 }
@@ -75,7 +71,7 @@ export interface RequestFramesDeps {
 export function createRequestFrames(d: RequestFramesDeps): FrameTables {
   const { logger, daemon, watchDeps, modelCatalog, codexAccounts, modelEndpoints } = d;
   const { acpRegistry, claudeAccounts, accountService, aiJobs, folderRegistry, mcpApps } = d;
-  const { secretsStore, routedBackend, describeHost, patchHome } = d;
+  const { routedBackend, describeHost, patchHome } = d;
   const selfHostId = d.hostId;
   return {
     open: {
@@ -175,9 +171,6 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         handleAttachmentStore(event, daemon, sender, logger),
       'patch.attachment.delete_request': (event, sender) =>
         handleAttachmentDelete(event, daemon, sender, logger),
-      ...rows(['patch.secrets.set_request', 'patch.secrets.delete_request'], (event, sender) =>
-        handleSecretsMutation(event, secretsStore, sender, logger),
-      ),
       'patch.browser_use.request': async (event, sender) => {
         // Reports whether the agent browser is driving this host, or on 'stop' closes it.
         const { requestId, action } = event;

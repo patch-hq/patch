@@ -293,21 +293,19 @@ describe('api.* — every method call shape', () => {
     await api.hostInstallCommand('linux');
     expect(lastCall()[0]).toBe(`${SERVER_URL}/api/daemon/install-command?os=linux`);
   });
-  it('listSecrets()', async () => {
-    await api.listSecrets();
-    expect(lastCall()[0]).toBe(`${SERVER_URL}/api/secrets`);
-  });
-  it('setSecret()', async () => {
-    await api.setSecret('key one', 'val');
+  it('setMcpToken()', async () => {
+    await api.setMcpToken('https://ha.local/mcp', 'val');
     const [url, init] = lastCall();
-    expect(url).toBe(`${SERVER_URL}/api/secrets/${encodeURIComponent('key one')}`);
+    expect(url).toBe(`${SERVER_URL}/api/mcp-token`);
     expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body as string)).toEqual({ value: 'val' });
+    expect(JSON.parse(init.body as string)).toEqual({ url: 'https://ha.local/mcp', value: 'val' });
   });
-  it('deleteSecret()', async () => {
-    await api.deleteSecret('key');
+  it('clearMcpToken()', async () => {
+    await api.clearMcpToken('https://ha.local/mcp');
     const [url, init] = lastCall();
-    expect(url).toBe(`${SERVER_URL}/api/secrets/key`);
+    expect(url).toBe(
+      `${SERVER_URL}/api/mcp-token?url=${encodeURIComponent('https://ha.local/mcp')}`,
+    );
     expect(init.method).toBe('DELETE');
   });
   it('listJobs()', async () => {

@@ -533,42 +533,34 @@ test.describe('Settings — behaviour', () => {
     expect(mem.height).toBeGreaterThan(520);
   });
 
-  test('Providers: adding a secret PUTs it and the list re-reads from the server', async ({
+  test('Tools: a remote server’s token is saved on its own, write-only, by address', async ({
     page,
   }) => {
-    let secrets: Array<{ key: string; value: string }> = [];
-    const puts: Array<{ key: string; body: unknown }> = [];
-    await page.route('**/api/secrets', (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ secrets }),
-      }),
-    );
-    await page.route('**/api/secrets/*', (r) => {
-      expect(r.request().method()).toBe('PUT');
-      const key = decodeURIComponent(new URL(r.request().url()).pathname.split('/').pop()!);
-      const body = r.request().postDataJSON() as { value: string };
-      puts.push({ key, body });
-      secrets = [...secrets, { key, value: body.value }];
-      return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    const url = 'https://ha.example.com/api/mcp';
+    const server = await stubSettingsApi(page, {
+      answer: (w, srv) => {
+        if (w.method === 'PUT' && w.path === '/api/mcp-token') srv.secrets.mcpTokens = [url];
+      },
     });
-    await page.goto(settingsUrl('services'));
-    await expect(page.getByTestId('secrets-empty')).toBeVisible();
+    await page.goto(settingsUrl('mcp'));
+    await page.getByTestId('mcp-add').click();
+    await page.getByTestId('mcp-editor-name').fill('home');
+    await page.getByTestId('mcp-editor-transport').selectOption('url');
+    await expect(page.getByTestId('mcp-token-edit')).toBeDisabled();
+    await page.getByTestId('mcp-editor-url').fill(url);
+    await expect(page.getByTestId('mcp-token-status')).toHaveText('Not set');
 
-    await page.getByTestId('secret-add').click();
-    await page.getByTestId('secret-editor-key').fill('TODOIST_TOKEN');
-    const value = page.getByTestId('secret-editor-value');
-    await expect(value).toHaveAttribute('type', 'password');
-    await value.fill('tok-123');
-    await page.getByTestId('secret-editor-save').click();
+    await page.getByTestId('mcp-token-edit').click();
+    const input = page.getByTestId('mcp-token-input');
+    await expect(input).toHaveAttribute('type', 'password');
+    await input.fill('tok-123');
+    await page.getByTestId('mcp-token-save').click();
 
-    await expect(page.getByTestId('secret-TODOIST_TOKEN')).toBeVisible();
-    expect(puts).toEqual([{ key: 'TODOIST_TOKEN', body: { value: 'tok-123' } }]);
-    await expect(page.getByTestId('secret-editor')).toHaveCount(0);
-    await expect(page.getByTestId('secrets-empty')).toHaveCount(0);
-    // Masked in the list.
-    await expect(page.getByTestId('secret-TODOIST_TOKEN')).not.toContainText('tok-123');
+    await expect(page.getByTestId('mcp-token-status')).toHaveText('Set');
+    expect(server.writes).toEqual([
+      { method: 'PUT', path: '/api/mcp-token', body: { url, value: 'tok-123' } },
+    ]);
+    expect(await page.content()).not.toContain('tok-123');
   });
 
   test('Hosts: removing a host asks, DELETEs it, and drops it from the list', async ({ page }) => {

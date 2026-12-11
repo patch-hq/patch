@@ -6,7 +6,6 @@ import { isInsideGitWorkTree } from '../git-presence.js';
 import { listFilesRecursive } from '../files-recursive.js';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import { InvalidSecretKeyError, type SecretsStore } from '../secrets.js';
 
 /** Transcribes an uploaded voice-note clip; every failure is a typed error. */
 /** Stores an uploaded attachment under the chat's dir; an unknown chat or write failure is a typed error. */
@@ -85,55 +84,6 @@ export function handleAttachmentDelete(
       requestId: event.requestId,
       ok: false,
       error: { code, message: (err as Error).message },
-    });
-  }
-}
-
-/** Applies a surface secret write, acks the peer and publishes `secrets.updated`; bad key is `invalid_key`, absent delete `not_found`, fs error `internal`. */
-export function handleSecretsMutation(
-  event:
-    | import('@patch/wire').PatchSecretsSetRequestEvent
-    | import('@patch/wire').PatchSecretsDeleteRequestEvent,
-  store: SecretsStore,
-  sender: (e: WireEvent) => void,
-  logger: Logger,
-): void {
-  try {
-    if (event.type === 'patch.secrets.set_request') {
-      store.set(event.key, event.value);
-    } else {
-      const removed = store.delete(event.key);
-      if (!removed) {
-        sender({
-          type: 'patch.secrets.response',
-          requestId: event.requestId,
-          ok: false,
-          error: { code: 'not_found', message: `secret not found: ${event.key}` },
-        });
-        return;
-      }
-    }
-    sender({ type: 'patch.secrets.response', requestId: event.requestId, ok: true });
-    sender({ type: 'secrets.updated', secrets: store.list() });
-  } catch (err) {
-    if (err instanceof InvalidSecretKeyError) {
-      sender({
-        type: 'patch.secrets.response',
-        requestId: event.requestId,
-        ok: false,
-        error: { code: 'invalid_key', message: err.message },
-      });
-      return;
-    }
-    logger.warn(
-      { err: (err as Error).message, key: event.key },
-      `${event.type}: secret write failed`,
-    );
-    sender({
-      type: 'patch.secrets.response',
-      requestId: event.requestId,
-      ok: false,
-      error: { code: 'internal', message: (err as Error).message },
     });
   }
 }

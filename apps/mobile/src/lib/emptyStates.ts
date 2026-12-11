@@ -25,10 +25,6 @@ export const EMPTY_STATES = {
     title: 'No other devices',
     body: 'Link another device to see it here.',
   },
-  secrets: {
-    title: 'No secrets yet',
-    body: 'Add one here, or set them from the CLI.',
-  },
   chatSearch: {
     title: 'No matches',
     body: 'Try a different description of the chat you want.',

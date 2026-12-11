@@ -3,18 +3,29 @@
 // It used to leave the chat's abort handle registered, so every later message
 // was refused as "already running" until the host restarted.
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
+import { setMcpOAuthCredentials } from '../src/mcpClient.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
+const REMOTE_URL = 'https://mcp.example.test/mcp';
+const signIn = (expiresAt: number) =>
+  setMcpOAuthCredentials({
+    [REMOTE_URL]: {
+      authorizationServerUrl: 'https://auth.example.test',
+      clientId: 'c',
+      accessToken: 'tok',
+      expiresAt,
+    },
+  });
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
 function setup() {
@@ -22,9 +33,8 @@ function setup() {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-folder-')));
   const events: WireEvent[] = [];
   const sdk = createMockSdkBackend();
-  // A remote MCP server whose token is read from Secrets when a turn starts.
-  // While the secret is missing, starting a turn throws.
-  let secret: string | undefined;
+  // A remote MCP server signed in to by OAuth, read when a turn starts.
+  // While the sign-in has expired, starting a turn throws.
   let id = 0;
   const daemon = new Daemon({
     hostId: 'd1',
@@ -36,21 +46,23 @@ function setup() {
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
     discoverMcpServers: () => [
-      { name: 'remote', url: 'https://mcp.example.test/mcp', tokenSecret: 'REMOTE_TOKEN' },
+      { name: 'remote', url: REMOTE_URL, enabled: true, voice: true, voiceOff: [] },
     ],
-    secrets: (key: string) => (key === 'REMOTE_TOKEN' ? secret : undefined),
   });
-  return { daemon, sdk, events, folder, setSecret: (v: string | undefined) => (secret = v) };
+  return { daemon, sdk, events, folder };
 }
 
 describe('a turn that throws while starting', () => {
+  afterEach(() => setMcpOAuthCredentials({}));
+
   it('fails in the chat and leaves it able to run the next message', async () => {
-    const { daemon, sdk, events, folder, setSecret } = setup();
+    const { daemon, sdk, events, folder } = setup();
+    signIn(Date.now() - 1000);
     const chatId = await daemon.spawner.spawn({ folder });
 
     await expect(
       daemon.pump.sendInput({ chatId, message: 'first', localId: 'L1' }),
-    ).rejects.toThrow(/REMOTE_TOKEN/);
+    ).rejects.toThrow(/sign-in has expired/);
     await tick();
 
     // The failure is said in the chat, not only in the host's log, and the
@@ -59,11 +71,11 @@ describe('a turn that throws while starting', () => {
       error: { code: string; message: string };
     }>;
     expect(errors).toHaveLength(1);
-    expect(errors[0]!.error.message).toMatch(/could not be started.*REMOTE_TOKEN/);
+    expect(errors[0]!.error.message).toMatch(/could not be started.*sign-in has expired/);
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
 
     // The cause is put right; the next message runs.
-    setSecret('tok');
+    signIn(Date.now() + 3_600_000);
     sdk.enqueue([
       { type: 'assistant', content: 'second reply', sessionId: 's1' },
       { type: 'result', sessionId: 's1' },

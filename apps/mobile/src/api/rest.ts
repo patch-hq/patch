@@ -1008,18 +1008,11 @@ export const api = {
     request<{ os: string; version: string; targets: string[]; command: string }>(
       `/api/daemon/install-command?os=${encodeURIComponent(os)}`,
     ),
-  // Editable secrets key-value store (spec/15 § Settings tab — Secrets). The
-  // host owns the store (it injects them into chats); the server serves the
-  // published mirror here and round-trips writes to the host. Editable from
-  // any surface: add/set a value (PUT upsert) or delete (DELETE).
-  listSecrets: () => request<{ secrets: Array<{ key: string; value: string }> }>('/api/secrets'),
-  setSecret: (key: string, value: string) =>
-    request<{ ok: true }>(`/api/secrets/${encodeURIComponent(key)}`, {
-      method: 'PUT',
-      body: { value },
-    }),
-  deleteSecret: (key: string) =>
-    request<{ ok: true }>(`/api/secrets/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+  /** Save the bearer token of a remote MCP server; write-only, shared by every host. */
+  setMcpToken: (url: string, value: string) =>
+    request<SharedState>('/api/mcp-token', { method: 'PUT', body: { url, value } }),
+  clearMcpToken: (url: string) =>
+    request<SharedState>(`/api/mcp-token?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
   listJobs: () => request<{ jobs: unknown[] }>('/api/jobs'),
   getJob: (id: string) => request<unknown>(`/api/jobs/${id}`),
   // The enabled scheduled jobs that re-prompt a chat, with their next fire.
