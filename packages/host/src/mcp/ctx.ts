@@ -1,6 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RouteDef, RouteInput, RouteResult } from '../control/contract/index.js';
 
+export const CHAT_ID_PARAM = "The target chat's id (from patch_list_chats).";
+
 type TextResult = { content: { type: 'text'; text: string }[] };
 
 /** What every tool file is given: the server to register on, who is calling, and the way to reach the host. */

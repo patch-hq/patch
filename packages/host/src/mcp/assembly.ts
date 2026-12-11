@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { toolResult, type ToolCtx } from './ctx.js';
+import { registerCrossChat } from './crossChat.js';
 import { registerLegacy } from './legacy.js';
 import { wrapRegisterTool } from './register.js';
 import { routeRequest, withRetry } from './transport.js';
@@ -84,6 +85,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     run: async (entry, input) => toolResult(await call(entry, input)),
     enableBrowserTools,
   };
+  registerCrossChat(ctx);
   registerLegacy(ctx);
   if (opts.browserTabsOpen) enableBrowserTools();
   return server;
