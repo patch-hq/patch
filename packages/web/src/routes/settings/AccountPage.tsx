@@ -92,7 +92,11 @@ export function AccountPage(): JSX.Element {
         ) : null}
       </Group>
       <Group testid="settings-sync">
-        <Row title="Sync position between surfaces" testid="sync-position">
+        <Row
+          title="Open where I left off on other devices"
+          sub="Switching device opens the chat and place you were last at."
+          testid="sync-position"
+        >
           <Toggle
             checked={syncPosition}
             disabled={!prefsLoaded}

@@ -38,7 +38,12 @@ export function openAtLoginState(host: OpenAtLoginHost): OpenAtLoginState {
 export function setOpenAtLogin(host: OpenAtLoginHost, on: boolean): OpenAtLoginState {
   if (on && host.unavailable !== null) throw new Error(host.unavailable);
   host.set(on);
-  return openAtLoginState(host);
+  const next = openAtLoginState(host);
+  // macOS holds a login item the person has not approved as off: say so rather than leave the switch silently unmoved.
+  if (on && !next.enabled) {
+    throw new Error('The system did not turn on opening at login. Check its login items settings.');
+  }
+  return next;
 }
 
 /**

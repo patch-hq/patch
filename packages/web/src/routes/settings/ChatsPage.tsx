@@ -46,7 +46,7 @@ function SmallJobModelsRow(): JSX.Element {
     });
   }
   return (
-    <Row title="Models" testid="small-job-models">
+    <Row title="Models" testid="small-job-models" className="stack">
       <input
         type="text"
         aria-label="Models"

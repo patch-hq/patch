@@ -14,7 +14,8 @@ import { usePreferencesStore, useExperimental } from '../../stores/preferencesSt
 import { patchShared, problemText, writeShared } from './sharedWrite.js';
 import {
   McpServerList,
-  TOOL_GROUPS,
+  groupsInUse,
+  offeredToolGroups,
   mcpServerSummary,
   mcpToolsAcrossHosts,
   voiceToolCount,
@@ -140,9 +141,6 @@ export function McpPage(): JSX.Element {
   );
 }
 
-/** Built-in groups that belong to the Screens and TV experiment. */
-const SCREEN_GROUPS: readonly string[] = ['screens', 'tv'];
-
 const labelled = (hosts: HostPresence[]) =>
   sortHosts(hosts).map((h) => ({ label: hostLabel(h), mcpTools: h.host?.mcpTools }));
 
@@ -258,7 +256,7 @@ function ServerList({
             onAgent={(next) => void patchShared('tools', { patchMcpEnabled: next })}
           />
         </Row>
-        {TOOL_GROUPS.filter((g) => screensOn || !SCREEN_GROUPS.includes(g.id)).map((g) => (
+        {offeredToolGroups(screensOn).map((g) => (
           <Row key={g.id} title={g.label} sub={g.description} testid={`mcp-group-${g.id}`}>
             <Switches
               voice={!groupsOff.includes(g.id)}
@@ -366,7 +364,7 @@ function ServerList({
           />
         ) : null}
         <Note testid="mcp-voice-count">
-          {voiceToolCountNote(voiceToolCount(servers, groupsOff, read))}
+          {voiceToolCountNote(voiceToolCount(servers, groupsInUse(groupsOff, screensOn), read))}
         </Note>
       </Group>
     </>

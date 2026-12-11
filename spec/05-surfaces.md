@@ -86,7 +86,7 @@ One rule: **a surface only changes screen while the user is not looking at it.**
 
 **Seeing why.** Settings → Account → Handover on the phone lists the last 30 handover decisions — received (push or socket) from which surface, applied, offered as a chip, or dropped, and why — and the number of handover pushes received today. The server log has the matching lines.
 
-**Off switch.** Settings → Account → "Sync position between surfaces" (shared setting `syncPosition`, default on) turns the whole handover off: no surface reports, none adopts, the server sends no pushes. Until a surface has loaded the setting it does neither (no assumed default); turning it on mid-session takes effect without a relaunch.
+**Off switch.** Settings → Account → "Open where I left off on other devices" (shared setting `syncPosition`, default on) turns the whole handover off: no surface reports, none adopts, the server sends no pushes. Until a surface has loaded the setting it does neither (no assumed default); turning it on mid-session takes effect without a relaunch.
 
 The phone reads where it is from the navigation container's own `state`/`ready` events (`useCurrentRoute`), never from expo-router's `usePathname`/`useGlobalSearchParams`/`useRootNavigationState` under the navigator: those re-sync the router store during render, and with the tab group's nested navigator that loops forever (the JS thread at 100% on every tab screen until the app runs out of memory).
 
