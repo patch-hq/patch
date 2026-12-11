@@ -169,7 +169,6 @@ describe('ThreadRotator against the real settings store', () => {
       broadcast: () => {},
       validateClaude: async () => ({ kind: 'valid' }),
       validateOpenAIKey: async () => ({ ok: true }),
-      adoptTimeoutMs: 200,
     });
 
   function rotatorOver(service: SharedSettingsService, rotated: string[]): ThreadRotator {

@@ -23,7 +23,7 @@ import { createMockSdkBackend } from '../../host/src/sdkBackend.js';
 import { createClaudeSessionProbe, encodeFolder } from '../../host/src/history.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import type { HostLink } from '../src/host-link.js';
+import type { HostEventGate, HostEventHandler, HostLink } from '../src/host-link.js';
 // The REAL TUI transport — the exact code ChatView mounts behind.
 import { PatchWsClient } from '../../cli/src/transport/ws.js';
 import { fakeAccountService } from '../../host/src/testingAccountService.js';
@@ -36,21 +36,22 @@ class WiredHostLink implements HostLink {
   hostId(): string | null {
     return 'd1';
   }
-  private readonly handlers = new Set<(e: WireEvent) => void>();
+  private readonly handlers = new Set<HostEventHandler>();
   daemon!: Daemon;
-  private gate: ((e: WireEvent) => WireEvent) | null = null;
-  setEventGate(gate: (e: WireEvent) => WireEvent): void {
+  private gate: HostEventGate | null = null;
+  setEventGate(gate: HostEventGate): void {
     this.gate = gate;
   }
   emit = (event: WireEvent): void => {
-    const gated = this.gate ? this.gate(event) : event;
-    for (const h of this.handlers) h(gated);
+    const gated = this.gate ? this.gate(event, 'd1') : event;
+    for (const h of this.handlers) h(gated, 'd1');
   };
   injectHostEvent(event: WireEvent): void {
-    for (const h of this.handlers) h(event);
+    for (const h of this.handlers) h(event, 'd1');
   }
-  send(_surfaceId: string, event: WireEvent): void {
+  send(_surfaceId: string, event: WireEvent): boolean {
     void this.handle(event);
+    return true;
   }
   private async handle(event: WireEvent): Promise<void> {
     switch (event.type) {
@@ -73,7 +74,7 @@ class WiredHostLink implements HostLink {
       // ignored
     }
   }
-  onEvent(h: (e: WireEvent) => void): () => void {
+  onEvent(h: HostEventHandler): () => void {
     this.handlers.add(h);
     return () => this.handlers.delete(h);
   }
@@ -88,8 +89,9 @@ class WiredHostLink implements HostLink {
   isOnline(hostId: string): boolean {
     return hostId === 'd1';
   }
-  sendTo(_hostId: string, surfaceId: string, event: WireEvent): void {
+  sendTo(_hostId: string, surfaceId: string, event: WireEvent): boolean {
     this.send(surfaceId, event);
+    return true;
   }
   onHostStatus(): () => void {
     return () => undefined;
@@ -102,9 +104,6 @@ class WiredHostLink implements HostLink {
   }
   forget(): boolean {
     return false;
-  }
-  handOverHeld(): number {
-    return 0;
   }
   status(): 'online' | 'offline' {
     return 'online';
