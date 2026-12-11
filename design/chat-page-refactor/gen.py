@@ -3,6 +3,13 @@ import os
 D = os.path.dirname(os.path.abspath(__file__))
 
 I = {
+ 'clock': '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+ 'pads': '<path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/>',
+ 'zap': '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+ 'gear': '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+ 'triage': '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+ 'eyeoff': '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+ 'trash': '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
  'cl': '<path d="m15 18-6-6 6-6"/>', 'cr': '<path d="m9 18 6-6-6-6"/>',
  'cd': '<path d="m6 9 6 6 6-6"/>', 'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
  'plus': '<path d="M5 12h14"/><path d="M12 5v14"/>',
@@ -42,7 +49,7 @@ CHATS = [('furniture demo', 'ok', '3m'), ('provider context demo', 'ok', '12m'),
          ('overnight refactor', 'ok', '1d'), ('bus watch', 'wait', '2d')]
 
 
-def sidebar(search_open=False, sort_open=False):
+def sidebar(search_open=False, sort_open=False, views_open=False):
     rows = ''.join(f'<div class="crow"><span class="dot {s}"></span><span class="cn">{n}</span><span class="ct">{t}</span></div>' for n, s, t in CHATS)
     top = (f'<div class="sb-search">{ic("search",15)}<input placeholder="Search chats" value="kettle" autofocus>{ic("x",15)}</div>'
            if search_open else
@@ -59,9 +66,24 @@ def sidebar(search_open=False, sort_open=False):
 {top}
 <div class="mgr">{ic("compass",16)}<span>Manager</span><span class="grow"></span><button class="ib sm">{ic("mic",15)}</button><button class="ib sm">{ic("phone",15)}</button></div>
 <div class="gs"><span>Getting started</span><span class="grow"></span><span class="muted">2 of 5</span><span class="bar"><i></i></span></div>
-<div class="lh"><button class="filt">All chats {ic("cd",14)}</button><span class="grow"></span><button class="sortbtn">Project · Recent {ic("cd",14)}</button>{menu}</div>
+<div class="lh"><button class="filt">All chats {ic("cd",14)}</button>{viewsmenu(views_open)}<span class="grow"></span><button class="sortbtn">Project · Recent {ic("cd",14)}</button>{menu}</div>
 <div class="list"><div class="grp">{ic("cd",13)} bus</div>{rows}</div>
+{bottom()}
 </aside>'''
+
+
+def viewsmenu(open_):
+    if not open_:
+        return ''
+    f = ''.join(f'<div class="mi{" on" if x=="All chats" else ""}">{ic("check",14) if x=="All chats" else "<i></i>"}{x}</div>' for x in ['All chats', 'Unread', 'Needs you', 'Working', 'Batch'])
+    v = ''.join(f'<div class="mi">{ic(i,14)}<span class="grow">{x}</span><span class="muted">{n}</span></div>' for i, x, n in [('clock','Snoozed','3'),('arc','Archived','128'),('eyeoff','Hidden','4'),('zap','Automations','12'),('trash','Deleted','9')])
+    return f'<div class="menu viewsmenu"><div class="mh">Show</div>{f}<div class="msep"></div><div class="mh">Put away</div>{v}</div>'
+
+
+def bottom():
+    items = [('clock','Waiting','2'),('pads','Pads',''),('zap','Jobs',''),('folder','Files','')]
+    b = ''.join(f'<button class="nb{" on" if l=="Pads" else ""}">{ic(i,18)}<span>{l}</span>{f"<b>{n}</b>" if n else ""}</button>' for i,l,n in items)
+    return f'<nav class="sbb">{b}<span class="grow"></span><button class="nb gear" title="Settings">{ic("gear",18)}</button></nav>'
 
 
 def chatbar(agents_open=False, arts_open=False, split=False):
@@ -113,6 +135,7 @@ screens = {
     'd-artifact-open.html': desktop(sidebar() + chatpane('status-list-fixture', split=True) + artpane()),
     'd-search.html': desktop(sidebar(search_open=True) + chatpane('status-list-fixture')),
     'd-sort.html': desktop(sidebar(sort_open=True) + chatpane('status-list-fixture')),
+    'd-views.html': desktop(sidebar(views_open=True) + chatpane('status-list-fixture')),
 }
 
 # ---------------- phone ----------------
