@@ -6,6 +6,7 @@ import { registerSpawn } from './spawn.js';
 import { registerTimers } from './timers.js';
 import { registerScreens } from './screens.js';
 import { registerWatches } from './watches.js';
+import { registerGoals } from './goals.js';
 import { registerLegacy } from './legacy.js';
 import { wrapRegisterTool } from './register.js';
 import { routeRequest, withRetry } from './transport.js';
@@ -96,6 +97,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   registerTimers(ctx);
   registerScreens(ctx);
   registerWatches(ctx);
+  registerGoals(ctx);
   registerLegacy(ctx);
   if (opts.browserTabsOpen) enableBrowserTools();
   return server;
