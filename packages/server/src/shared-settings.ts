@@ -50,7 +50,6 @@ import {
   SharedSettingsPatch,
   type AccountStrategy,
   type ClaudeCredential,
-  HARNESS_PERMISSION_MODES,
   type HostSettingsState,
   ProviderKeyId,
   type SettingsAdoptKind,
@@ -1590,13 +1589,6 @@ export class SharedSettingsService {
   update(patch: z.input<typeof SharedSettingsPatch>): SharedSettings {
     const parsed = SharedSettingsPatch.safeParse(patch);
     if (!parsed.success) throw new SettingsError(400, 'invalid_input', parsed.error.message);
-    for (const [id, mode] of Object.entries(parsed.data.providerPermissionDefaults ?? {})) {
-      const modes = (HARNESS_PERMISSION_MODES as Record<string, readonly string[]>)[id];
-      if (!modes) throw new SettingsError(400, 'invalid_input', `unknown provider: ${id}`);
-      if (!modes.includes(mode)) {
-        throw new SettingsError(400, 'invalid_input', `${id} cannot run permission mode ${mode}`);
-      }
-    }
     // spec/10 § Provider settings: only a setting a provider (or ACP agent)
     // declares, and only a value it takes.
     const groups = ownSettingsGroups(parsed.data.acpAgents ?? this.settings.acpAgents);
