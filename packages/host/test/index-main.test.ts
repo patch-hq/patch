@@ -5126,7 +5126,7 @@ describe('handleServerEvent', () => {
       sender,
       silent,
     );
-    expect(daemon.chatState.get(chatId)?.goal).toBe('tests pass');
+    expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.text).toBe('tests pass');
   });
 
   it('a chat command for a chat this host does not have answers chat_not_found', async () => {

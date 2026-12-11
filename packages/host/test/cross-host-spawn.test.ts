@@ -302,7 +302,7 @@ describe('/internal/spawn — cross-host', () => {
       expect(host).toBe('host-a');
       expect(daemon.chatState.get(chatId)).toMatchObject({
         name: 'Side job',
-        goal: 'tests pass',
+        goalSet: { goals: [{ text: 'tests pass' }] },
         hidden: true,
         spawnedByChatId: 'mgr',
       });

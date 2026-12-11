@@ -84,7 +84,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
         payload: { chatId, message: 'go', callerChatId: 'manager', goal: 'tests pass' },
       });
       expect(res.statusCode).toBe(200);
-      expect(daemon.chatState.get(chatId)?.goal).toBe('tests pass');
+      expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.text).toBe('tests pass');
     } finally {
       await app.close();
     }
