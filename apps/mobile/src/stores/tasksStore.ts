@@ -28,9 +28,12 @@ interface TasksState {
   /** Task ids ticked and still inside their undo window. */
   ticked: Record<string, true>;
   applyState(event: TasksStateEvent): void;
-  send(op: TaskOp): void;
+  /** False (with an error toast) when the op could not be sent. */
+  send(op: TaskOp): boolean;
   tick(taskId: string): void;
   undo(taskId: string): void;
+  /** The server refused something: a sent tick it did not act on is unticked so the task is not stuck. */
+  serverRefused(): void;
 }
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -59,7 +62,13 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       }
     }
     const ticked: Record<string, true> = {};
-    for (const id of Object.keys(get().ticked)) if (open.has(id)) ticked[id] = true;
+    // With the file unreadable the server refuses every op, so no tick can land.
+    if (event.loadError === undefined) {
+      for (const id of Object.keys(get().ticked)) if (open.has(id)) ticked[id] = true;
+    } else {
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+    }
     set({
       areas: event.areas,
       tasks: event.tasks,
@@ -71,8 +80,10 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   send(op) {
     try {
       getWs().send({ type: 'tasks.op', op });
+      return true;
     } catch (err) {
       useUiStore.getState().pushError(errorCopy.failed('save'), { detail: (err as Error).message });
+      return false;
     }
   },
   tick(taskId) {
@@ -82,7 +93,12 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       taskId,
       setTimeout(() => {
         timers.delete(taskId);
-        get().send({ kind: 'task.complete', id: taskId });
+        // Not sent, so not done: the tick is undone and the error says why.
+        if (!get().send({ kind: 'task.complete', id: taskId })) {
+          const { [taskId]: _gone, ...rest } = get().ticked;
+          void _gone;
+          set({ ticked: rest });
+        }
       }, TICK_UNDO_MS),
     );
   },
@@ -94,6 +110,12 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     const { [taskId]: _gone, ...rest } = get().ticked;
     void _gone;
     set({ ticked: rest });
+  },
+  serverRefused() {
+    // A tick still in its undo window has a timer; one without has been sent.
+    const ticked: Record<string, true> = {};
+    for (const id of Object.keys(get().ticked)) if (timers.has(id)) ticked[id] = true;
+    if (Object.keys(ticked).length !== Object.keys(get().ticked).length) set({ ticked });
   },
 }));
 

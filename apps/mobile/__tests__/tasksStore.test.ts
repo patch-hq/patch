@@ -161,3 +161,34 @@ describe('tick and undo', () => {
     expect(useTasksStore.getState().ticked['t1']).toBe(true);
   });
 });
+
+describe('a tick that does not land', () => {
+  it('is unticked when the complete cannot be sent', () => {
+    useTasksStore.getState().applyState(state());
+    useTasksStore.getState().tick('t1');
+    sendImpl = () => {
+      throw new Error('socket closed');
+    };
+    vi.advanceTimersByTime(TICK_UNDO_MS);
+    expect(useTasksStore.getState().ticked).toEqual({});
+    expect(useUiStore.getState().errors.length).toBe(1);
+  });
+
+  it('a sent tick the server refuses is unticked; one still in its window stays', () => {
+    useTasksStore.getState().applyState(state());
+    useTasksStore.getState().tick('t1');
+    vi.advanceTimersByTime(TICK_UNDO_MS);
+    useTasksStore.getState().tick('t2');
+    useTasksStore.getState().serverRefused();
+    expect(useTasksStore.getState().ticked).toEqual({ t2: true });
+  });
+
+  it('a load error drops every tick and sends nothing', () => {
+    useTasksStore.getState().applyState(state());
+    useTasksStore.getState().tick('t1');
+    useTasksStore.getState().applyState(state({ loadError: 'bad json' }));
+    expect(useTasksStore.getState().ticked).toEqual({});
+    vi.advanceTimersByTime(TICK_UNDO_MS);
+    expect(send).not.toHaveBeenCalled();
+  });
+});

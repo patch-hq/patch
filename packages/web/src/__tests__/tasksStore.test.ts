@@ -107,4 +107,23 @@ describe('tasksStore', () => {
     useTasksStore.getState().setDraftTask('d1', null);
     expect(useTasksStore.getState().draftTask).toEqual({});
   });
+
+  it('a sent tick the server refuses is unticked, so the task is not stuck', () => {
+    useTasksStore.getState().apply(state(['t1', 't2']));
+    useTasksStore.getState().tick('t1');
+    vi.advanceTimersByTime(TASK_UNDO_MS);
+    useTasksStore.getState().tick('t2');
+    useTasksStore.getState().serverRefused();
+    // t1 had gone out and was refused; t2 is still in its undo window and stays.
+    expect(Object.keys(useTasksStore.getState().pending)).toEqual(['t2']);
+  });
+
+  it('a load error drops every tick: the server refuses all ops then', () => {
+    useTasksStore.getState().apply(state(['t1']));
+    useTasksStore.getState().tick('t1');
+    useTasksStore.getState().apply(state(['t1'], 'unreadable'));
+    expect(useTasksStore.getState().pending).toEqual({});
+    vi.advanceTimersByTime(TASK_UNDO_MS);
+    expect(sent).toEqual([]);
+  });
 });

@@ -5,7 +5,15 @@
 // chat under it and never shows the host the field.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  readdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -72,6 +80,28 @@ async function setUp(): Promise<TestCtx> {
   }
 
   return { dir, user, registry, hostLink, built, url, clientFor, restJwt };
+}
+
+function seedChat(
+  ctx: TestCtx,
+  chatId: string,
+  status: 'active' | 'archived' | 'deleted',
+  activity: 'idle' | 'running' = 'idle',
+): void {
+  const reg = ctx.built.chatRegistry;
+  reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
+  reg.observe({
+    type: 'chat.state',
+    permissionMode: 'bypassPermissions',
+    chatId,
+    status,
+    pinned: false,
+    pinnedAt: null,
+    lastUpdated: 1,
+  });
+  if (activity === 'running') {
+    reg.seed([{ ...reg.get(chatId)!, chatStatus: { state: 'running', since: 1 } }]);
+  }
 }
 
 async function cleanUp(ctx: TestCtx): Promise<void> {
@@ -153,8 +183,41 @@ describe('TaskStore', () => {
     expect(() => store.apply({ kind: 'area.create', id: 'a1', name: 'Again' })).toThrow(
       TaskOpError,
     );
-    expect(() => store.apply({ kind: 'task.complete', id: 'nope' })).toThrow(TaskOpError);
     expect(store.state()).toEqual(before);
+  });
+
+  it('completing a task already ticked off elsewhere, or gone, is a quiet no-op', () => {
+    const store = new TaskStore({});
+    store.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
+    store.apply({ kind: 'task.create', id: 't1', areaId: 'a1', name: 'Veg' });
+    store.apply({ kind: 'chat.assign', chatId: 'c1', taskId: 't1' });
+    expect(store.apply({ kind: 'task.complete', id: 't1' }).archive).toEqual(['c1']);
+    expect(store.apply({ kind: 'task.complete', id: 't1' }).archive).toEqual([]);
+    expect(store.apply({ kind: 'task.complete', id: 'nope' }).archive).toEqual([]);
+  });
+
+  it('a write that fails leaves memory as it is on disk, and nothing is broadcast', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-tasks-'));
+    try {
+      const store = new TaskStore({ dataDir: dir });
+      store.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
+      let changes = 0;
+      store.onChange(() => changes++);
+      // A directory where the temp file goes makes the write fail.
+      mkdirSync(join(dir, 'tasks.json.tmp'));
+      expect(() => store.apply({ kind: 'area.rename', id: 'a1', name: 'House' })).toThrow();
+      expect(store.state().areas).toEqual([{ id: 'a1', name: 'Home' }]);
+      expect(changes).toBe(0);
+      rmSync(join(dir, 'tasks.json.tmp'), { recursive: true });
+      store.apply({ kind: 'area.create', id: 'a2', name: 'Work' });
+      const onDisk = JSON.parse(readFileSync(join(dir, 'tasks.json'), 'utf8'));
+      expect(onDisk.areas).toEqual([
+        { id: 'a1', name: 'Home' },
+        { id: 'a2', name: 'Work' },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('an unreadable file is set aside and reported, never read as an empty list', () => {
@@ -264,6 +327,8 @@ describe('tasks — surface → server → every surface', () => {
     try {
       ctx.built.tasks.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
       ctx.built.tasks.apply({ kind: 'task.create', id: 't1', areaId: 'a1', name: 'Veg patch' });
+      seedChat(ctx, 'c1', 'active');
+      seedChat(ctx, 'c2', 'active');
       ctx.built.tasks.apply({ kind: 'chat.assign', chatId: 'c1', taskId: 't1' });
       ctx.built.tasks.apply({ kind: 'chat.assign', chatId: 'c2', taskId: 't1' });
       const a = await ctx.clientFor('srf-a');
@@ -278,6 +343,64 @@ describe('tasks — surface → server → every surface', () => {
           { type: 'chat.archive_request', chatId: 'c1', archived: true },
           { type: 'chat.archive_request', chatId: 'c2', archived: true },
         ]);
+      } finally {
+        await a.close();
+      }
+    } finally {
+      await cleanUp(ctx);
+    }
+  });
+
+  it('ticking off archives only active chats: deleted, archived and unknown ones are left alone, a running one is stopped first', async () => {
+    const ctx = await setUp();
+    try {
+      ctx.built.tasks.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
+      ctx.built.tasks.apply({ kind: 'task.create', id: 't1', areaId: 'a1', name: 'Veg patch' });
+      seedChat(ctx, 'live', 'active');
+      seedChat(ctx, 'busy', 'active', 'running');
+      seedChat(ctx, 'binned', 'deleted');
+      seedChat(ctx, 'old', 'archived');
+      for (const chatId of ['live', 'busy', 'binned', 'old', 'ghost']) {
+        ctx.built.tasks.apply({ kind: 'chat.assign', chatId, taskId: 't1' });
+      }
+      const a = await ctx.clientFor('srf-a');
+      try {
+        const gone = a.waitFor('tasks.state', (e) => e.tasks.length === 0);
+        a.send({ type: 'tasks.op', op: { kind: 'task.complete', id: 't1' } });
+        await gone;
+        const sent = ctx.hostLink.sent
+          .map((s) => s.event)
+          .filter((e) => e.type === 'chat.archive_request' || e.type === 'chat.stop_request');
+        expect(sent).toEqual([
+          { type: 'chat.archive_request', chatId: 'live', archived: true },
+          { type: 'chat.stop_request', chatId: 'busy' },
+          { type: 'chat.archive_request', chatId: 'busy', archived: true },
+        ]);
+      } finally {
+        await a.close();
+      }
+    } finally {
+      await cleanUp(ctx);
+    }
+  });
+
+  it('a spawn naming a task that has gone still starts the chat, Unsorted, and says so', async () => {
+    const ctx = await setUp();
+    try {
+      const a = await ctx.clientFor('srf-a');
+      try {
+        const err = a.waitFor('chat.error', (e) => e.chatId === 'pending-spawn');
+        a.send({
+          type: 'chat.spawn_request',
+          hostId: 'd1',
+          folder: '/home/x/proj',
+          prompt: 'hi',
+          taskId: 'gone',
+        });
+        await err;
+        const spawn = ctx.hostLink.sent.find((s) => s.event.type === 'chat.spawn_request');
+        expect(spawn?.event).toMatchObject({ type: 'chat.spawn_request', prompt: 'hi' });
+        expect(spawn?.event).not.toHaveProperty('taskId');
       } finally {
         await a.close();
       }

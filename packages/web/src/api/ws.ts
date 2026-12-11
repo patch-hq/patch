@@ -1372,6 +1372,7 @@ export class PatchWs {
         'host',
       );
       useUiStore.getState().pushError(refused.title, { detail: refused.detail });
+      useTasksStore.getState().serverRefused();
     }
     // spec/12 § Guaranteed input delivery — retire the pending mark on any
     // outgoing input this event confirms was received (ack / queued / running /

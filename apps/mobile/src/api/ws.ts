@@ -812,6 +812,7 @@ export class PatchWs {
     if (event.type === 'chat.error' && typeof event.chatId === 'string') {
       useChatStore.getState().setReplaying(event.chatId, false);
       if (event.seq < 0) this.history.abandon(event.chatId);
+      if (event.chatId === 'pending-spawn') useTasksStore.getState().serverRefused();
     }
     if (event.type === 'auth.ok') {
       this.positionSnapshotDue = true;
