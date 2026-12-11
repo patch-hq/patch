@@ -1790,6 +1790,12 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     format: 'm4a',
     audioBase64: 'AAECAwQ=',
   },
+  'patch.voice.direct_call_timing': {
+    type: 'patch.voice.direct_call_timing',
+    chatId: 'c1',
+    surfaceKind: 'android',
+    lines: [{ at: 1, line: 'stt 120ms' }],
+  },
   'patch.voice.turn_check_request': {
     type: 'patch.voice.turn_check_request',
     requestId: 'tc-1',
