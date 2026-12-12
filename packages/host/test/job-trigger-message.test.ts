@@ -6,6 +6,7 @@
 // the way index.ts does and reads the persisted `chat.message` back off the
 // wire, the same shape a surface renders from.
 
+import { refused } from './support/refused.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -155,6 +156,8 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
           yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
           yield { type: 'result', sessionId: 'sess' };
         },
+        // This backend has no session to open: every turn fails for good, as the host that is dying would.
+        openChatSession: () => Promise.reject(refused('the host is going down')),
       },
       accountService: fakeAccountService(),
       emit: () => {},
