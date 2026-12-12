@@ -560,7 +560,13 @@ export class SessionTurns {
     if (loop === undefined) return false;
     turns.loop = undefined;
     const { chatId } = loop.run;
-    if (await loop.finish(err)) this.host.opts.onTurnCommitted?.(chatId);
+    if (await loop.finish(err)) {
+      try {
+        this.host.opts.onTurnCommitted?.(chatId);
+      } catch (hookErr) {
+        this.host.opts.logger.error({ err: hookErr, chatId }, 'turn-committed hook failed');
+      }
+    }
     turns.turnOver?.();
     return true;
   }

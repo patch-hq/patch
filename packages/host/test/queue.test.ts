@@ -4,6 +4,7 @@
 // stand-in for that queue (test-setup/serverQueue.ts) and check what a stop and
 // a promote do to the turns behind the one that is running.
 
+import { whileWorkingNote } from '../src/chat/prompt.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -179,7 +180,8 @@ describe('message queueing (spec/04)', () => {
       void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
       void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
       await waitFor(() => g.prompts.length >= 2);
-      expect(g.prompts[1]).toBe('two');
+      // Sent before the stop has finished, the agent is still working, so it is labelled.
+      expect(g.prompts[1]).toBe(awaitStop ? 'two' : `${whileWorkingNote('user')}two`);
       g.releaseNext(); // stale gate of the aborted turn
       g.releaseNext();
       await waitFor(() => g.prompts.length === 3);
@@ -372,7 +374,11 @@ describe('a busy host hands a message straight to the agent', () => {
     await waitFor(() => g.prompts.length === 3);
     g.releaseNext();
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(g.prompts).toEqual(['one', 'two', 'three']);
+    expect(g.prompts).toEqual([
+      'one',
+      `${whileWorkingNote('user')}two`,
+      `${whileWorkingNote('user')}three`,
+    ]);
   });
 
   it('send-now interrupts the running turn so the message runs at once', async () => {
@@ -383,6 +389,6 @@ describe('a busy host hands a message straight to the agent', () => {
     await tick();
     void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2', sendNow: true });
     await waitFor(() => g.prompts.length === 2);
-    expect(g.prompts).toEqual(['one', 'two']);
+    expect(g.prompts).toEqual(['one', `${whileWorkingNote('user')}two`]);
   });
 });

@@ -1,6 +1,7 @@
 // A message handed to a busy agent waits in the host, and the host says so: surfaces show it as
 // waiting until the agent begins it, and a person can cancel it until then (spec/04 § Message queueing).
 
+import { whileWorkingNote } from '../src/chat/prompt.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,7 +61,7 @@ describe('a message waiting behind the agent’s work', () => {
 
     release();
     await tick(60);
-    expect(prompts).toEqual(['one', 'two']);
+    expect(prompts).toEqual(['one', `${whileWorkingNote('user')}two`]);
     expect(of('chat.dequeued', 'L2')).toMatchObject([{ reason: 'running' }]);
     release();
   });

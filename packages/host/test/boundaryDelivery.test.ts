@@ -1,5 +1,6 @@
 // Messages between chats, the Manager's home and the host log, over a backend that holds a turn until released.
 
+import { whileWorkingNote } from '../src/chat/prompt.js';
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -195,7 +196,12 @@ describe('a message from one chat to another (submitInput)', () => {
     expect(b.prompts).toEqual(['work']); // not run before the agent gets to it
 
     b.releaseNext();
-    await vi.waitFor(() => expect(b.prompts).toEqual(['work', 'a word from the other chat']));
+    await vi.waitFor(() =>
+      expect(b.prompts).toEqual([
+        'work',
+        `${whileWorkingNote('machine')}a word from the other chat`,
+      ]),
+    );
   });
 
   it('refuses an unknown chat, as the caller must hear', async () => {

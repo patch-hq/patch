@@ -296,7 +296,14 @@ describe('Host ChatRunner', () => {
     // No Chromium here: every browser call the hand-off makes is a no-op.
     const browser = new Proxy(
       {},
-      { get: (_t, prop) => (prop === 'redactedUrl' ? () => 'https://x.test/' : vi.fn()) },
+      {
+        get: (_t, prop) =>
+          prop === 'redactedUrl'
+            ? () => 'https://x.test/'
+            : prop === 'closeOwnedByChat'
+              ? async () => undefined
+              : vi.fn(),
+      },
     ) as HostOptions['browser'];
     const { daemon, events, folder } = setup({ browser });
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
