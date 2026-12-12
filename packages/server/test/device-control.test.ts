@@ -22,9 +22,13 @@ const HOST_ID = 'daemon-netcup';
 class Log {
   readonly frames: Record<string, unknown>[] = [];
   closeCode: number | null = null;
+  closeReason = '';
   constructor(ws: WebSocket) {
     ws.on('message', (d: Buffer) => this.frames.push(JSON.parse(d.toString('utf8'))));
-    ws.on('close', (code) => (this.closeCode = code));
+    ws.on('close', (code, reason: Buffer) => {
+      this.closeCode = code;
+      this.closeReason = reason.toString('utf8');
+    });
   }
   // A frame arrives over a real socket after the server boots a whole app; on a busy
   // CI runner that can take longer than three seconds. A wait only costs time when it fails.
@@ -338,6 +342,20 @@ describe('voice device control on the server', () => {
     const { log } = connect(await deviceJwt('dev-gone'));
     await log.waitFor(() => log.closeCode !== null);
     expect(log.closeCode).toBe(4401);
+    expect(log.closeReason).toBe('unauthorised');
+  });
+
+  // A screen or TV drops its token only when it is refused. A server that
+  // failed while checking it says so (`auth error`), and the device dials again.
+  it('says auth error, not a refusal, when the server fails checking the token', async () => {
+    await start({ managerChat: true });
+    vi.spyOn(registry, 'isRevoked').mockImplementation(() => {
+      throw new Error('database is locked');
+    });
+    const { log } = connect(await deviceJwt('dev-kitchen'));
+    await log.waitFor(() => log.closeCode !== null);
+    expect(log.closeCode).toBe(4401);
+    expect(log.closeReason).toBe('auth error');
   });
 
   it('closes a hello that names a different device', async () => {

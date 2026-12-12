@@ -19,7 +19,7 @@ export function useZenMode(): boolean {
           useUiStore.getState().setZenMode(false);
           useUiStore
             .getState()
-            .pushError(errorCopy.failed('full screen'), { detail: (err as Error).message });
+            .pushError(errorCopy.failed('full screen'), { detail: err as Error });
         });
       }
     } else if (document.fullscreenElement) {

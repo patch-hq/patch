@@ -18,8 +18,6 @@ export async function openFile(r: BrowseRequest, intent?: Intent): Promise<void>
     openRef({ kind: 'file', chatId: r.chatId, path: mdPath }, intent);
   } catch (err) {
     if (isHostOffline(err)) return;
-    useUiStore
-      .getState()
-      .pushError(errorCopy.failed('convert'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('convert'), { detail: err as Error });
   }
 }

@@ -79,7 +79,7 @@ export async function bulkChats(
         const n = await openGoalChats(t);
         if (n > 0) warning = goalWarning(n);
       } catch (e) {
-        ui.pushError(errorCopy.failed(action), { detail: (e as Error).message });
+        ui.pushError(errorCopy.failed(action), { detail: e as Error });
         return false;
       }
     }
@@ -112,7 +112,7 @@ export async function bulkChats(
         changed = true;
         continue;
       }
-      ui.pushError(errorCopy.failed(action), { detail: (e as Error).message });
+      ui.pushError(errorCopy.failed(action), { detail: e as Error });
       return false;
     }
   }

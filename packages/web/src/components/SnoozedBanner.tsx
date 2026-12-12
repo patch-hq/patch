@@ -28,7 +28,7 @@ export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
       await api.snoozeChat(row.chatId, null);
     } catch (err) {
       patchRow(row.chatId, { snoozedUntil: was });
-      pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('unsnooze'), { detail: err as Error });
     }
   }
 

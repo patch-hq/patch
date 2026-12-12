@@ -10,7 +10,7 @@ import { useUiStore } from '../stores/uiStore';
 
 export function markChatRead(chatId: string): void {
   api.markChatsRead([chatId]).catch((e: Error) => {
-    useUiStore.getState().pushError(errorCopy.failed('update'), { detail: e.message });
+    useUiStore.getState().pushError(errorCopy.failed('update'), { detail: e });
   });
 }
 

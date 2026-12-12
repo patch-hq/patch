@@ -130,7 +130,7 @@ export function ChatRoute({
       await addToTodoList(chatId, message, files);
       return true;
     } catch (err) {
-      pushError(errorCopy.failed('add task'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('add task'), { detail: err as Error });
       return false;
     }
   }
@@ -151,7 +151,7 @@ export function ChatRoute({
     try {
       ws.send({ type: 'chat.stop_request', chatId });
     } catch (err) {
-      pushError(errorCopy.failed('stop'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('stop'), { detail: err as Error });
     }
   }
 

@@ -65,9 +65,7 @@ function persistCache(drafts: Record<string, string>): void {
     // must not be silent either — the send to the server may still be queued
     // (this is only the offline-survival cache), but say so anyway, since a
     // reload before the send lands would lose it.
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 
@@ -214,9 +212,7 @@ function flushPending(chatId: string): void {
     pendingOp.delete(chatId);
   } catch (err) {
     if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 

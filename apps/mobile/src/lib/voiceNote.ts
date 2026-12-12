@@ -121,9 +121,7 @@ export function startVoiceNote(chatId: string, mode: VoiceNoteMode = 'tap'): voi
     if (gen !== _noteGen) return;
     stopNotePreview();
     useVoiceStore.getState().endVoiceNote();
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('recordingFailed'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e as Error });
   });
 }
 
@@ -212,9 +210,7 @@ export async function endVoiceNote(send: boolean): Promise<void> {
     await rec.stop();
     uri = rec.uri;
   } catch (e) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('recordingFailed'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e as Error });
     useVoiceStore.getState().endVoiceNote();
     return;
   }
@@ -262,9 +258,7 @@ export async function endVoiceNote(send: boolean): Promise<void> {
     st.setVoiceNoteTranscript(text);
     st.setVoiceNoteState('done');
   } catch (e) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.failed('voice note'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('voice note'), { detail: e as Error });
     console.log(`[patch-voice] note upload FAILED: ${(e as Error).message}`);
     useVoiceStore.getState().endVoiceNote();
   }

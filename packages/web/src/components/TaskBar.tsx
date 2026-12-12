@@ -67,7 +67,7 @@ export function TaskBar({ row }: { row: ChatRow }): JSX.Element | null {
       await api.setTodos(row.chatId, next);
     } catch (err) {
       patchRow(row.chatId, { todos: prev });
-      pushError(errorCopy.failed('update tasks'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('update tasks'), { detail: err as Error });
     }
   }
 

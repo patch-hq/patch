@@ -32,9 +32,7 @@ export function FeatureSetupModal(): JSX.Element | null {
     void stt.status().then(
       (s) => live && setLocalBytes(s.installed ? null : s.downloadBytes),
       (e: Error) =>
-        useUiStore
-          .getState()
-          .pushError(errorCopy.title('speechModelFailed'), { detail: e.message }),
+        useUiStore.getState().pushError(errorCopy.title('speechModelFailed'), { detail: e }),
     );
     return () => {
       live = false;
@@ -67,7 +65,7 @@ export function FeatureSetupModal(): JSX.Element | null {
       await selected.start(key);
       close();
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('set up'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('set up'), { detail: e as Error });
     } finally {
       setBusy(false);
     }

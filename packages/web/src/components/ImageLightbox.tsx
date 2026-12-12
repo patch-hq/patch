@@ -87,8 +87,7 @@ export function ImageLightbox({
   const copy = (): void => {
     copyImageToClipboard(url).then(
       () => useUiStore.getState().pushOk('Copied'),
-      (err: Error) =>
-        useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: err.message }),
+      (err: Error) => useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: err }),
     );
   };
   const menuItems: ContextMenuItem[] = [

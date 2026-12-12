@@ -76,7 +76,7 @@ export default function PadScreen(): React.ReactElement {
     try {
       setPad(await api.patchPad(padId, { name: trimmed }));
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: e as Error });
     }
   };
 
@@ -90,7 +90,7 @@ export default function PadScreen(): React.ReactElement {
           api
             .deletePad(padId)
             .then(goBack, (e: Error) =>
-              useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e.message }),
+              useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e }),
             );
         },
       },
@@ -216,12 +216,10 @@ export default function PadScreen(): React.ReactElement {
           onOpenWindow={(e) => {
             try {
               void Linking.openURL(padLinkTarget(e.nativeEvent.targetUrl)).catch((err: Error) =>
-                useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err.message }),
+                useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err }),
               );
             } catch (err) {
-              useUiStore
-                .getState()
-                .pushError(errorCopy.failed('share'), { detail: (err as Error).message });
+              useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err as Error });
             }
           }}
           onError={(e) => setFrameError(e.nativeEvent.description)}

@@ -42,7 +42,7 @@ server → device
   { type: "diag", requestId, command, audio?, more? }             § Diagnostics
 ```
 
-A bad or revoked token, or a `hello` naming a different device, closes the socket with code 4401.
+A bad or revoked token, or a `hello` naming a different device, closes the socket with code 4401. A server that failed while checking the token closes it 4401 `auth error` instead, which is not a refusal: the device keeps its token and dials again.
 
 `followupMs` is how long the device stays open for a follow-up after a reply, in milliseconds. Patch decides it (5000); a device that gets none uses its own default.
 

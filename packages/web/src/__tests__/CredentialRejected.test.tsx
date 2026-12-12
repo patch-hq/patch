@@ -19,7 +19,10 @@ describe('a rejected credential', () => {
     vi.restoreAllMocks();
   });
 
-  it('the API announces a 401 so the shell can drop the credential', async () => {
+  // An old server answers an expired credential with a bare `unauthenticated`,
+  // the same as a revoked one. Only the socket can tell them apart, so a REST
+  // 401 signs nothing out: the socket's verdict does.
+  it('does NOT announce a REST 401: the socket decides whether to sign out', async () => {
     const heard: string[] = [];
     window.addEventListener('patch:credential-rejected', (e) =>
       heard.push((e as CustomEvent<string>).detail),
@@ -31,8 +34,8 @@ describe('a rejected credential', () => {
       ),
     );
     const { api } = await import('../api/rest.js');
-    await expect(api.me()).rejects.toThrow();
-    expect(heard).toEqual(['unauthenticated']);
+    await expect(api.me()).rejects.toThrow('unauthenticated');
+    expect(heard).toEqual([]);
   });
 
   // An expired credential is renewed by the socket; a REST call that meets it first must not sign out.
@@ -91,9 +94,15 @@ describe('a rejected credential', () => {
     expect(heard).toEqual([]);
   });
 
-  it('the sign-in screen says the surface was signed out, rather than appearing unexplained', () => {
-    render(<PairingScreen onPaired={() => {}} rejectedReason="unauthenticated" />);
-    expect(screen.getByTestId('pairing-signed-out')).toHaveTextContent('signed out');
+  it.each([
+    ['surface revoked', 'Signed out. This device was removed from your linked devices.'],
+    ['session expired', 'Signed out. Its sign-in ran out and could not be renewed.'],
+    ['no account', 'Signed out. Patch was reset on your computer.'],
+    ['invalid credential', 'Signed out. Patch on your computer no longer recognises it.'],
+    ['unauthenticated', 'Signed out. Patch refused its sign-in.'],
+  ])('the sign-in screen says why it was signed out: %s', (reason, said) => {
+    render(<PairingScreen onPaired={() => {}} rejectedReason={reason} />);
+    expect(screen.getByTestId('pairing-signed-out')).toHaveTextContent(said);
   });
 
   it('a first-ever sign-in shows no signed-out notice', () => {
@@ -102,9 +111,8 @@ describe('a rejected credential', () => {
   });
 });
 
-// The socket half of the same seam. A REST 401 already drops the credential and
-// sends the app to sign-in — but a credential can be refused on the WEBSOCKET
-// (hub close 4401 / `auth.revoked`) with no REST call in flight to notice. The
+// The socket is where a refusal is decided: a credential refused on the
+// WEBSOCKET (hub close 4401 / `auth.revoked`) drops it and shows sign-in. The
 // client saw a closed socket, said "reconnecting", and dialled for ever against
 // a server that had already refused it. Retrying cannot fix a refusal.
 describe('a credential the socket is refused with', () => {

@@ -149,9 +149,7 @@ export async function startVoiceNote(
       startNotePreview(chatId, rec);
     } catch (err) {
       activeRecording = null;
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('voice note'), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('voice note'), { detail: err as Error });
       useVoiceStore.getState().endNote();
     }
   })();
@@ -218,9 +216,7 @@ export async function sendVoiceNote(): Promise<void> {
     // NO orphaned live placeholder: remove the transcribing bubble and surface
     // the failure loudly (NO FALLBACK), never a silent stuck "Transcribing…".
     useChatStore.getState().cancelTranscription(chatId, localId);
-    useUiStore
-      .getState()
-      .pushError(errorCopy.failed('voice note'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('voice note'), { detail: err as Error });
     // The typed text rode along as the note's prefix and the turn never landed,
     // so it is owed back to the composer. Without this, a failed upload silently
     // eats a half-written message — the exact loss this change exists to stop

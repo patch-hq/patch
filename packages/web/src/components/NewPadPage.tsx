@@ -114,7 +114,7 @@ export function NewPadPage({
       void qc.invalidateQueries({ queryKey: ['pad-library'] });
       useLayoutStore.getState().promote(tabId, { kind: 'pad', padId: pad.id });
     } catch (e) {
-      pushError(errorCopy.title('padNotCreated'), { detail: (e as Error).message });
+      pushError(errorCopy.title('padNotCreated'), { detail: e as Error });
     } finally {
       setBusy(null);
     }

@@ -35,7 +35,7 @@ export function ReachSwitch(): JSX.Element {
         // Spoken alerts are checked the moment they are asked for, not when the first one plays.
         if (!auto && !ensureVoiceReady({ feature: 'spoken-alert' })) return;
         void update({ reach: auto ? 'notify' : 'auto-notify' }).catch((e: Error) =>
-          pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
+          pushError(errorCopy.title('settingsNotSaved'), { detail: e }),
         );
       }}
     >

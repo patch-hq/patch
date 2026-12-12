@@ -34,9 +34,7 @@ export function useDictationReady(hostId?: string): DictationReadiness {
     void stt.status().then(
       (st) => live && setLocalModelsInstalled(st.installed),
       (e: Error) =>
-        useUiStore
-          .getState()
-          .pushError(errorCopy.title('speechModelFailed'), { detail: e.message }),
+        useUiStore.getState().pushError(errorCopy.title('speechModelFailed'), { detail: e }),
     );
     return () => {
       live = false;

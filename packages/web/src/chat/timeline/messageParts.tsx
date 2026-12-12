@@ -150,7 +150,7 @@ export function CopyImageButton({
         copyImageToClipboard(url).then(
           () => useUiStore.getState().pushOk('Copied'),
           (err: Error) =>
-            useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: err.message }),
+            useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: err }),
         );
       }}
     >

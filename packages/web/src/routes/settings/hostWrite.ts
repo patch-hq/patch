@@ -58,7 +58,7 @@ export function sendToHost(host: HostPresence, event: WireEvent): boolean {
     ws.send(event);
     return true;
   } catch (e) {
-    pushError(errorCopy.failed('send'), { detail: (e as Error).message });
+    pushError(errorCopy.failed('send'), { detail: e as Error });
     return false;
   }
 }

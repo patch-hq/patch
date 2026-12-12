@@ -18,9 +18,7 @@ import { useUiStore } from '../src/stores/uiStore';
 function startOnNewPairing(): void {
   teardown();
   void bootstrap().catch((e: Error) =>
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('connectionSetupFailed'), { detail: e.message }),
+    useUiStore.getState().pushError(errorCopy.title('connectionSetupFailed'), { detail: e }),
   );
 }
 

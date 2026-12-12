@@ -30,7 +30,7 @@ export function useChatOpen(
   useEffect(() => {
     if (!focused || backSetId === null) return;
     api.clearSnoozeBack(chatId).catch((err: unknown) => {
-      pushError(errorCopy.failed('clear snooze'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('clear snooze'), { detail: err as Error });
     });
   }, [chatId, focused, backSetId, pushError]);
 

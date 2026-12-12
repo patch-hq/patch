@@ -18,7 +18,7 @@ export async function setGoal(chatId: string, goals: GoalSetInput | null): Promi
   } catch (err) {
     if (goals === null) patchRow(chatId, { goalSet: previous });
     useUiStore.getState().pushError(errorCopy.failed(goals === null ? 'clear goal' : 'set goal'), {
-      detail: (err as Error).message,
+      detail: err as Error,
     });
     return false;
   }

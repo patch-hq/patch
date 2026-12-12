@@ -95,7 +95,7 @@ export function AgentIdentityPage(): JSX.Element {
     try {
       await navigator.clipboard.writeText(value);
     } catch (err) {
-      pushError(errorCopy.failed('copy'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('copy'), { detail: err as Error });
     }
   };
 

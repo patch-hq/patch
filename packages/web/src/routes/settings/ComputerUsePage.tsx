@@ -102,7 +102,7 @@ export function ComputerUsePage(): JSX.Element {
         .pushOk('Stopped', r.closed ? `Closed ${windows(r.closed)}` : 'Nothing was left open');
       qc.invalidateQueries({ queryKey: ['computer-use'] });
     },
-    onError: (e) => pushError(errorCopy.failed('stop'), { detail: (e as Error).message }),
+    onError: (e) => pushError(errorCopy.failed('stop'), { detail: e as Error }),
   });
 
   return (

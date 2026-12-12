@@ -217,7 +217,7 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>((set, 
     });
     if (entry?.status === 'uploaded') {
       doDelete(target, key).catch((err: Error) => {
-        useUiStore.getState().pushError(errorCopy.failed('remove'), { detail: err.message });
+        useUiStore.getState().pushError(errorCopy.failed('remove'), { detail: err });
       });
     }
   },
@@ -281,7 +281,7 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>((set, 
     }));
     if (old.status === 'uploaded') {
       doDelete(target, key).catch((err: Error) => {
-        useUiStore.getState().pushError(errorCopy.failed('remove'), { detail: err.message });
+        useUiStore.getState().pushError(errorCopy.failed('remove'), { detail: err });
       });
     }
     trackUpload(draftKey, target, entry.key, file);
@@ -439,7 +439,7 @@ async function runUpload(
       });
       return { byKey: { ...s.byKey, [draftKey]: list } };
     });
-    useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
     // A send may have taken the chip already; the failure still has to reach it.
     return (
       updated ?? {

@@ -151,7 +151,8 @@ const SERVER_TOO_OLD = 'serverTooOld';
 function sayServerTooOld(protocol: number): void {
   console.error(`[ws] server speaks protocol ${protocol}; this app needs ${MIN_SERVER_PROTOCOL}`);
   useUiStore.getState().pushError(errorCopy.title('serverTooOld'), {
-    detail: `This server is older than this app supports (protocol ${protocol}, needs ${MIN_SERVER_PROTOCOL}). Update the Patch server; the app reconnects once it has.`,
+    detail:
+      'This server is older than this app supports. Update the Patch server; the app reconnects once it has.',
     condition: SERVER_TOO_OLD,
   });
 }
@@ -166,7 +167,7 @@ function sayCannotRenew(protocol: number): void {
     `[ws] credential expired; server speaks protocol ${protocol}, renewal needs ${RENEWAL_PROTOCOL}`,
   );
   useUiStore.getState().pushError(errorCopy.title('serverTooOld'), {
-    detail: cannotRenewDetail('This phone', protocol),
+    detail: cannotRenewDetail('phone'),
     condition: SERVER_TOO_OLD,
   });
 }

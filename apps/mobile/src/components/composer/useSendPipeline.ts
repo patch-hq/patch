@@ -182,9 +182,7 @@ export function useSendPipeline({
         onSent?.(target);
       }
     } catch (e) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.title('chatNotCreated'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.title('chatNotCreated'), { detail: e as Error });
     } finally {
       setResolving(false);
     }
@@ -324,7 +322,7 @@ export function useSendPipeline({
       try {
         await api.setLoop(chatId, { message: text, at: new Date(at).toISOString() });
       } catch (e) {
-        useUiStore.getState().pushError(errorCopy.failed('send'), { detail: (e as Error).message });
+        useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e as Error });
         return false;
       }
       d.updateDraft('');
@@ -337,9 +335,7 @@ export function useSendPipeline({
       try {
         await addToTodo(chatId, text, files, att.waitForOwnUpload);
       } catch (e) {
-        useUiStore
-          .getState()
-          .pushError(errorCopy.failed('add task'), { detail: (e as Error).message });
+        useUiStore.getState().pushError(errorCopy.failed('add task'), { detail: e as Error });
         return;
       }
       d.updateDraft('');

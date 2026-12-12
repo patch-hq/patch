@@ -231,9 +231,7 @@ export function useDictation({
         deviceDictation: settings.preferences.deviceDictation,
       });
     } catch (e) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.title('micFailed'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: e as Error });
       return;
     }
     const { engine, tidy } = picked;
@@ -416,9 +414,7 @@ export function useDictation({
       // business now — and must not reset the NEXT dictation's send-after flag.
       if (superseded()) return;
       sendAfterDictationRef.current = false;
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('transcription'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('transcription'), { detail: e as Error });
     } finally {
       if (!superseded()) {
         setMicState('idle');

@@ -106,9 +106,7 @@ function CameraPreview(): React.ReactElement | null {
           });
         } catch (e) {
           if (stopped) return;
-          useUiStore
-            .getState()
-            .pushError(errorCopy.title('cameraFailed'), { detail: (e as Error).message });
+          useUiStore.getState().pushError(errorCopy.title('cameraFailed'), { detail: e as Error });
           stopCallVideo();
           return;
         }

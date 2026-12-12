@@ -1085,7 +1085,7 @@ describe('reconnect with backoff', () => {
     sock.emitClose(1000, '');
     expect(usePresenceStore.getState().connection).toBe('offline');
     expect(useUiStore.getState().errors.map(toastText)).toEqual([
-      'Server out of date: This server is older than this app supports (protocol 8, needs 11). Update the Patch server; the app reconnects once it has.',
+      'Server out of date: This server is older than this app supports. Update the Patch server; the app reconnects once it has.',
     ]);
     vi.advanceTimersByTime(TOO_OLD_RETRY_MS - 1000);
     expect(FakeWebSocket.instances.length).toBe(1);

@@ -42,7 +42,7 @@ function openStartPath(path: string): void {
   } catch (err) {
     console.error(err);
     useUiStore.getState().pushError(errorCopy.title('pageNotFound'), {
-      detail: (err as Error).message,
+      detail: err as Error,
     });
   }
 }

@@ -89,9 +89,7 @@ function persistOne(chatId: string, text: string): void {
     if (hasDraftText(text)) store().set(mmkvKey(chatId), text);
     else store().remove(mmkvKey(chatId));
   } catch (err) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 
@@ -163,9 +161,7 @@ function savePending(): void {
   try {
     store().set(PENDING_KEY, JSON.stringify([...pendingSet]));
   } catch (err) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 
@@ -223,9 +219,7 @@ function flushPending(chatId: string): void {
     pendingOp.delete(chatId);
   } catch (err) {
     if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 

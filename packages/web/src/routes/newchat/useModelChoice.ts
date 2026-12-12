@@ -136,7 +136,7 @@ export function useModelChoice({
   function makeDefaultModel(): void {
     if (effectiveModel === null) return;
     void updatePreferences({ defaultModel: effectiveModel }).catch((err: Error) =>
-      pushError(errorCopy.title('settingsNotSaved'), { detail: err.message }),
+      pushError(errorCopy.title('settingsNotSaved'), { detail: err }),
     );
   }
 

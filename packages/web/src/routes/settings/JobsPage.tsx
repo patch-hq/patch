@@ -64,7 +64,7 @@ function JobDefaultModelRow(): JSX.Element {
         data-testid="job-default-model"
         onChange={(e) => {
           void update({ jobDefaultModel: e.target.value }).catch((err: Error) =>
-            pushError(errorCopy.title('settingsNotSaved'), { detail: err.message }),
+            pushError(errorCopy.title('settingsNotSaved'), { detail: err }),
           );
         }}
       >
@@ -110,7 +110,7 @@ function AgentDefaultModelRow(): JSX.Element {
         data-testid="agent-default-model"
         onChange={(e) => {
           void update({ agentDefaultModel: e.target.value }).catch((err: Error) =>
-            pushError(errorCopy.title('settingsNotSaved'), { detail: err.message }),
+            pushError(errorCopy.title('settingsNotSaved'), { detail: err }),
           );
         }}
       >

@@ -13,7 +13,7 @@ export function RunsHeader({ job }: { job: JobListEntry }): JSX.Element {
   const toggle = useMutation({
     mutationFn: (enabled: boolean) => (enabled ? api.enableJob(job.id) : api.disableJob(job.id)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
-    onError: (e) => pushError(errorCopy.failed('update'), { detail: (e as Error).message }),
+    onError: (e) => pushError(errorCopy.failed('update'), { detail: e as Error }),
   });
   const run = useMutation({
     mutationFn: () => api.runJob(job.id),
@@ -22,7 +22,7 @@ export function RunsHeader({ job }: { job: JobListEntry }): JSX.Element {
         qc.invalidateQueries({ queryKey: ['job-queue', job.id] }),
         qc.invalidateQueries({ queryKey: ['job-runs', job.id] }),
       ]),
-    onError: (e) => pushError(errorCopy.failed('run'), { detail: (e as Error).message }),
+    onError: (e) => pushError(errorCopy.failed('run'), { detail: e as Error }),
   });
   return (
     <header className="runs-head">

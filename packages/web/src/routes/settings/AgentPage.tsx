@@ -88,7 +88,7 @@ function DefaultModelRow(): JSX.Element {
         data-testid="default-model"
         onChange={(e) => {
           void update({ defaultModel: e.target.value }).catch((err: Error) =>
-            pushError(errorCopy.title('settingsNotSaved'), { detail: err.message }),
+            pushError(errorCopy.title('settingsNotSaved'), { detail: err }),
           );
         }}
       >
@@ -300,7 +300,7 @@ function ChatsGroup(): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
   const write = (patch: Parameters<typeof update>[0]): void => {
     void update(patch).catch((e: Error) =>
-      pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
+      pushError(errorCopy.title('settingsNotSaved'), { detail: e }),
     );
   };
   return (

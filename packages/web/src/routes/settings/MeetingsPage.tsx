@@ -71,7 +71,7 @@ function MeetingEngineGroup(): JSX.Element {
           testid="meeting-engine-pills"
           onChange={(meeting) =>
             void update({ voiceConfig: { ...voiceConfig, meeting } }).catch((e: Error) =>
-              pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
+              pushError(errorCopy.title('settingsNotSaved'), { detail: e }),
             )
           }
         />

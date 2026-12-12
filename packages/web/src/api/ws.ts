@@ -268,8 +268,6 @@ export class PatchWs {
   private storeFlushTimer: number | null = null;
   /** What `auth.expired` said on this socket: its close is read by it, whatever reason the close carries. */
   private frameVerdict: CredentialVerdict | null = null;
-  /** "Server out of date" was said for a server too old to renew; said again only after a greeting. */
-  private cannotRenewSaid = false;
 
   constructor(url: string) {
     this.url = url;
@@ -298,6 +296,8 @@ export class PatchWs {
 
   close(): void {
     this.closed = true;
+    // Whatever this link found wrong with its server is no longer this app's to report.
+    useUiStore.getState().endCondition('serverTooOld');
     this.storeUnsub?.();
     this.storeUnsub = null;
     if (this.followTimer !== null) {
@@ -858,10 +858,9 @@ export class PatchWs {
     console.error(
       `[patch] credential expired; server speaks protocol ${protocol}, renewal needs ${RENEWAL_PROTOCOL}`,
     );
-    if (this.cannotRenewSaid) return;
-    this.cannotRenewSaid = true;
     useUiStore.getState().pushError(errorCopy.title('serverTooOld'), {
-      detail: cannotRenewDetail('This device', protocol),
+      detail: cannotRenewDetail('device'),
+      condition: 'serverTooOld',
     });
   }
 
@@ -953,7 +952,7 @@ export class PatchWs {
     }
     // Auth identity from hello.
     if (event.type === 'auth.ok') {
-      this.cannotRenewSaid = false;
+      useUiStore.getState().endCondition('serverTooOld');
       // A credential not bound to this device's key (sign-in by approval, a
       // desktop join, a local credential) binds it now, so it renews when it
       // runs out.

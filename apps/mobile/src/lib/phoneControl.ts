@@ -59,6 +59,6 @@ export function handlePhoneControl(command: PhoneCommand): void {
   runPhoneCommand(command).catch((err: unknown) => {
     useUiStore
       .getState()
-      .pushError(errorCopy.title('phoneControlFailed'), { detail: (err as Error).message });
+      .pushError(errorCopy.title('phoneControlFailed'), { detail: err as Error });
   });
 }

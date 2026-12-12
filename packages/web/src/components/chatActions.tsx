@@ -37,7 +37,7 @@ const SPECIAL_IDS: ReadonlySet<string> = new Set(Object.values(SPECIAL_THREAD_ID
 export const isSpecialThread = (chatId: string): boolean => SPECIAL_IDS.has(chatId);
 
 const fail = (verb: Parameters<typeof errorCopy.failed>[0], err: unknown): void =>
-  useUiStore.getState().pushError(errorCopy.failed(verb), { detail: (err as Error).message });
+  useUiStore.getState().pushError(errorCopy.failed(verb), { detail: err as Error });
 
 /** Ask for a new name and apply it. The stored name seeds the field, not the derived title. */
 export async function renameChat(chatId: string): Promise<void> {

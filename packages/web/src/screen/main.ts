@@ -52,11 +52,10 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { titleFor } from '../lib/featureSetup.js';
 import { startCall, endVoiceCall, toggleCallMute } from '../lib/voiceController.js';
-import { type ErrorTitle, errorCopy } from '@patch/wire';
+import { type ErrorTitle, errorCopy, verdictOfClose } from '@patch/wire';
 
 const TOKEN_KEY = 'patch.screen.token.v1';
 const SUBPROTOCOL = 'patch.device';
-const CLOSE_UNAUTHORISED = 4401;
 const CLOSE_REPLACED = 4409;
 /** The Manager's thread: what "Call Patch" rings. */
 const MANAGER_CHAT = 'thread_manager';
@@ -217,7 +216,7 @@ function go(nav: Nav): void {
 }
 
 function fail(title: ErrorTitle, e: unknown): void {
-  useUiStore.getState().pushError(title, { detail: (e as Error).message });
+  useUiStore.getState().pushError(title, { detail: e as Error });
 }
 
 function call(chatId: string): void {
@@ -684,7 +683,10 @@ function connect(deviceId: string): void {
     applyFrame(DeviceControlOutbound.parse(JSON.parse(m.data)));
   });
   ws.addEventListener('close', (e) => {
-    if (e.code === CLOSE_UNAUTHORISED) {
+    // Only a refusal drops the token (spec/10 § Renewal). A server that failed
+    // while checking it (`auth error`) is dialled again like a dropped link; a
+    // screen's token never expires, so there is nothing to renew.
+    if (verdictOfClose(e.code, e.reason)?.kind === 'refused') {
       localStorage.removeItem(TOKEN_KEY);
       setup('This screen is not set up. Add it in Patch settings.');
       return;

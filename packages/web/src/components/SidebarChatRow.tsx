@@ -186,7 +186,7 @@ export const ChatRowView = memo(function ChatRowView({
   // two affordances can never drift apart into two behaviours.
   function runLifecycle(verb: 'restore' | 'unsnooze' | 'show', run: () => Promise<unknown>): void {
     void run().catch((err) => {
-      useUiStore.getState().pushError(errorCopy.failed(verb), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed(verb), { detail: err as Error });
     });
   }
 
@@ -204,9 +204,7 @@ export const ChatRowView = memo(function ChatRowView({
         return;
       }
       useChatStore.getState().patchRow(row.chatId, { status: next ? 'active' : 'archived' });
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('archive'), { detail: err as Error });
     });
   }
 
@@ -226,7 +224,7 @@ export const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().setPinned(row.chatId, !was);
     void api.pinChat(row.chatId, !was).catch((err) => {
       useChatStore.getState().setPinned(row.chatId, was);
-      useUiStore.getState().pushError(errorCopy.failed('pin'), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('pin'), { detail: err as Error });
     });
   }
 
@@ -279,7 +277,7 @@ export const ChatRowView = memo(function ChatRowView({
     useChatStore.getState().patchRow(row.chatId, { hidden: true });
     void api.hideChat(row.chatId, true).catch((err) => {
       useChatStore.getState().patchRow(row.chatId, { hidden: false });
-      useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: err as Error });
     });
   }
 

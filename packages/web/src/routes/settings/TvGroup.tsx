@@ -130,7 +130,7 @@ export function TvGroup(): JSX.Element {
   const bedtime = useMutation({
     mutationFn: (v: { start: string; end: string | null }) => api.setTvBedtime(v.start, v.end),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tv'] }),
-    onError: (e) => pushError(errorCopy.failed('save'), { detail: (e as Error).message }),
+    onError: (e) => pushError(errorCopy.failed('save'), { detail: e as Error }),
   });
   const pinMut = useMutation({
     mutationFn: (p: string) => api.setTvPin(p),
@@ -139,7 +139,7 @@ export function TvGroup(): JSX.Element {
       pushOk('PIN saved');
       void qc.invalidateQueries({ queryKey: ['tv'] });
     },
-    onError: (e) => pushError(errorCopy.failed('save'), { detail: (e as Error).message }),
+    onError: (e) => pushError(errorCopy.failed('save'), { detail: e as Error }),
   });
 
   return (

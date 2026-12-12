@@ -79,9 +79,7 @@ export const outbox = new Outbox({
       return toRef(ref);
     } catch (err) {
       // An upload raced from the composer has said why it failed already; this one is the outbox's own.
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
       throw err;
     }
   },
@@ -247,7 +245,7 @@ async function store(
       ...extra,
     });
   } catch (err) {
-    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: err as Error });
     return null;
   }
 }

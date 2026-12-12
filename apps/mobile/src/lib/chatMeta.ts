@@ -26,7 +26,7 @@ function stillOurs<T>(current: T, next: T): boolean {
 }
 
 function fail(what: FailedVerb, e: unknown): void {
-  useUiStore.getState().pushError(errorCopy.failed(what), { detail: (e as Error).message });
+  useUiStore.getState().pushError(errorCopy.failed(what), { detail: e as Error });
 }
 
 /**

@@ -343,6 +343,18 @@ test('a refused token clears itself and says the screen is not set up', async ({
   expect(await page.evaluate(() => localStorage.getItem('patch.screen.token.v1'))).toBeNull();
 });
 
+// A server that failed while checking the token is not a refusal (spec/10 §
+// Renewal): the screen keeps its token and dials again.
+test('a server fault checking the token keeps it and reconnects', async ({ page }) => {
+  const s = await open(page);
+  s.ws.close({ code: 4401, reason: 'auth error' });
+  await expect(page.locator('.setup')).toHaveCount(0);
+  await expect
+    .poll(() => s.sent.filter((f) => f.type === 'hello').length, { timeout: 10_000 })
+    .toBe(2);
+  expect(await page.evaluate(() => localStorage.getItem('patch.screen.token.v1'))).toBe(TOKEN);
+});
+
 test('a token in the address is kept and removed from it', async ({ page }) => {
   await page.routeWebSocket('**/device/control', () => undefined);
   await page.goto(`${PAGE}#token=${encodeURIComponent(TOKEN)}`);

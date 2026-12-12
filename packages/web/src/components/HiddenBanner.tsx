@@ -28,7 +28,7 @@ export function HiddenBanner({ row }: { row: ChatRow }): JSX.Element | null {
       await api.hideChat(row.chatId, false);
     } catch (err) {
       patchRow(row.chatId, { hidden: true });
-      pushError(errorCopy.failed('show'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('show'), { detail: err as Error });
     }
   }
 

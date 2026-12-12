@@ -89,7 +89,7 @@ export function useChatQuery(query: ChatQuery): ChatQueryState {
       (e: Error) => {
         if (mine !== epoch.current) return;
         busy.current = false;
-        useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e.message });
+        useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e });
       },
     );
   }, []);
