@@ -647,7 +647,7 @@ async function buildTarget(t, ctx) {
   mkdirSync(outDir, { recursive: true });
 
   // 1. one bundled program file + the MCP child + the installer program
-  await bundle(esb, join(DAEMON, 'src', 'index.ts'), join(outDir, 'host.mjs'));
+  await bundle(esb, join(DAEMON, 'src', 'hostEntry.ts'), join(outDir, 'host.mjs'));
   await bundle(
     esb,
     join(DAEMON, 'src', 'bin', 'patch-tools-server.ts'),

@@ -30,7 +30,9 @@ import {
   type UpdatePhase,
   type UpdateRecord,
 } from './record.js';
-import { onProbation, recordAlive, spawnWatchdog } from './watchdog.js';
+import { recordAlive } from './legacyProbation.js';
+import { onProbation } from './probation.js';
+import { spawnWatchdog } from './watchdog.js';
 import { reconcile, updateWorkRoot } from './reconcile.js';
 import { pruneStaged, stageUpdate, stagedBuild } from './stage.js';
 
@@ -112,7 +114,7 @@ export class UpdateService {
     this.checkNow();
   }
 
-  /** The heartbeat the watchdog reads, kept only while this build is on probation. */
+  /** Exists for the previous build's watchdog, which judges by a connected heartbeat; removed in the next release. */
   private beatWhileOnProbation(): void {
     const { patchHome, version, logger, lifecycle } = this.deps;
     const report = (m: string): void => logger.error(m);

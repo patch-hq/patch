@@ -45,6 +45,7 @@ import {
 import { writeDaemonKey } from '../src/registration.js';
 import { redeemPairingCode } from '../src/installer/pairing.js';
 import { hostIdentityPath, loadOrCreateHostIdentity, readHostIdentity } from '../src/identity.js';
+import { updateRecord } from '../src/update/record.js';
 
 const tmps: string[] = [];
 function mkTmp(prefix: string): string {
@@ -686,24 +687,49 @@ describe('what the install puts on the host', () => {
     expect(readFileSync(join(runtime, 'patch-host'), 'utf8')).toBe('running host binary');
   });
 
-  it('prunes old version folders, keeping the new install and the previous one', async () => {
-    const home = mkTmp('patch-home-');
-    registered(home);
-    const versions = join(home, '.patch', 'versions');
-    for (let i = 1; i <= 5; i++) {
-      const d = join(versions, `0.0.${i}`);
-      mkdirSync(d, { recursive: true });
-      utimesSync(d, i * 1000, i * 1000);
+  describe('pruning old version folders', () => {
+    const install = async (home: string) =>
+      runInstaller(
+        makeCtx({
+          home,
+          serviceOps: recordingOps(),
+          argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+        }),
+      );
+    function withVersions(home: string): string {
+      const versions = join(home, '.patch', 'versions');
+      for (let i = 1; i <= 5; i++) {
+        const d = join(versions, `0.0.${i}`);
+        mkdirSync(d, { recursive: true });
+        utimesSync(d, i * 1000, i * 1000);
+      }
+      symlinkSync(join(versions, '0.0.5'), join(home, '.patch', 'current'));
+      return versions;
     }
-    symlinkSync(join(versions, '0.0.5'), join(home, '.patch', 'current'));
-    await runInstaller(
-      makeCtx({
-        home,
-        serviceOps: recordingOps(),
-        argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
-      }),
-    );
-    expect(readdirSync(versions).sort()).toEqual(['0.0.5', '9.9.9']);
+
+    it('keeps only the new install when no update is on probation', async () => {
+      const home = mkTmp('patch-home-');
+      registered(home);
+      const versions = withVersions(home);
+      await install(home);
+      expect(readdirSync(versions).sort()).toEqual(['9.9.9']);
+    });
+
+    it('keeps the version a probation would roll back to, even when it is not the newest', async () => {
+      const home = mkTmp('patch-home-');
+      registered(home);
+      const versions = withVersions(home);
+      await updateRecord(
+        join(home, '.patch'),
+        () => undefined,
+        (r) => ({
+          ...r,
+          attempt: { id: 'a1', from: '0.0.2', to: '9.9.9', startedAt: 0, phase: 'activate' },
+        }),
+      );
+      await install(home);
+      expect(readdirSync(versions).sort()).toEqual(['0.0.2', '9.9.9']);
+    });
   });
 
   it('rewrites a clobbered skill on the next install', async () => {

@@ -13,7 +13,12 @@ export const MAX_ATTEMPTS = 5;
 /** How often the server is asked for a newer build when nothing else prompts it. */
 export const CHECK_INTERVAL_MS = 10 * 60_000;
 
-const PERMANENT: ReadonlySet<UpdateCode> = new Set(['signature', 'target', 'selfcheck']);
+const PERMANENT: ReadonlySet<UpdateCode> = new Set([
+  'signature',
+  'target',
+  'selfcheck',
+  'probation',
+]);
 
 export interface Failure {
   code: UpdateCode;
@@ -22,11 +27,10 @@ export interface Failure {
   result?: 'failed' | 'rolled-back';
 }
 
-/** Retrying cannot change the answer for a signature, target or self-check failure, nor for a build that already failed probation once. */
+/** Retrying cannot change the answer for a signature, target or self-check failure, nor for a build the watchdog rolled back: that version is rejected, and only a newer one or a person pressing Update tries again. */
 export function kindOf(code: UpdateCode, attempts: number): 'transient' | 'permanent' {
   if (PERMANENT.has(code)) return 'permanent';
   if (code === 'artifact-pending') return 'transient';
-  if (code === 'probation' && attempts >= 2) return 'permanent';
   return attempts >= MAX_ATTEMPTS ? 'permanent' : 'transient';
 }
 
