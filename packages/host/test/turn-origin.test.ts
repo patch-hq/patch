@@ -15,7 +15,6 @@ import type { WireEvent, TurnOrigin } from '@patch/wire';
 import { asServerSees } from './serverView.js';
 import { Daemon } from '../src/chatRunner.js';
 import { chatDirOf, createMetaStore, type MetaStore } from '../src/meta.js';
-import { ledgerPath } from '../src/session/ledger.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
@@ -120,7 +119,7 @@ function settledOrigins(events: WireEvent[], chatId: string): Array<TurnOrigin |
 
 /** The origins of what the chat's ledger still owes the agent. */
 const owedOrigins = (metaStore: MetaStore, chatId: string): string[] => {
-  const path = ledgerPath(chatDirOf(metaStore, chatId));
+  const path = join(chatDirOf(metaStore, chatId), 'session.json');
   if (!existsSync(path)) return [];
   const { entries } = JSON.parse(readFileSync(path, 'utf8')) as {
     entries: Array<{ state: string; turn: { origin?: string } }>;

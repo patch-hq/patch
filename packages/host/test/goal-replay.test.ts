@@ -2,9 +2,9 @@
 // trigger, so nothing about a goal turn is rebuilt by guessing at its text.
 
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { chatDirOf } from '../src/meta.js';
-import { ledgerPath } from '../src/session/ledger.js';
 import type { WireEvent } from '@patch/wire';
 import { goalSetOf } from '../src/chat/goalSet.js';
 import { goalHarness, item, ruling, until } from './support/goalHarness.js';
@@ -30,12 +30,14 @@ describe('a goal turn that is owed', () => {
     });
     const owed = () =>
       (
-        JSON.parse(readFileSync(ledgerPath(chatDirOf(daemon.metaStore, chatId)), 'utf8')) as {
+        JSON.parse(
+          readFileSync(join(chatDirOf(daemon.metaStore, chatId), 'session.json'), 'utf8'),
+        ) as {
           entries: Array<{ localId: string; turn: { goalTrigger?: unknown } }>;
         }
       ).entries.find((e) => e.localId === 'L1');
     await until(
-      () => existsSync(ledgerPath(chatDirOf(daemon.metaStore, chatId))),
+      () => existsSync(join(chatDirOf(daemon.metaStore, chatId), 'session.json')),
       'the turn to be owed',
     );
     expect(owed()?.turn.goalTrigger).toEqual({ kind: 'continue', reason: 'build it' });
