@@ -64,7 +64,8 @@
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
-  padding: 8px;
+  --pane-pad: 8px;
+  padding: var(--pane-pad);
   --bg-recessed: color-mix(in srgb, var(--bg-soft) 80%, var(--line));
   background: var(--bg-recessed);
 }
@@ -136,15 +137,11 @@
    edge to edge (spec/14 § Groups). */
 @media (width < 768px) {
   .pane-area {
-    padding: 0;
+    --pane-pad: 0px;
   }
   .group-view {
     border: 0;
     border-radius: 0;
-  }
-  .nav-fixed {
-    top: 0;
-    left: 0;
   }
 }
 .group-content {
@@ -191,8 +188,8 @@
    group's tab row, which leaves room for them. */
 .nav-fixed {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: var(--pane-pad);
+  left: var(--pane-pad);
   z-index: 6;
   display: flex;
   align-items: center;
