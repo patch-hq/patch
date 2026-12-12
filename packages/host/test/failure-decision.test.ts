@@ -140,3 +140,19 @@ describe('the decision a failed turn gets', () => {
     expect(asked).toBe(1);
   });
 });
+
+describe('a failure nothing names', () => {
+  it('is tagged unclassified, and still fails', async () => {
+    const plan = await decideFailure(err({}, 'something nobody has seen'), facts());
+    expect(plan.action).toMatchObject({ kind: 'fail', unclassified: true });
+  });
+
+  it.each([
+    ['a provider refusal', claude(result(400))],
+    ['a lost session', err({}, 'session not found')],
+    ['a passing cause on a turn that cannot wait', err({ code: 'ECONNRESET' })],
+  ])('is not tagged for %s', async (_name, error) => {
+    const plan = await decideFailure(error, facts({ canWait: false }));
+    expect(plan.action).toMatchObject({ kind: 'fail', unclassified: false });
+  });
+});

@@ -5,6 +5,8 @@ export interface TurnError {
   code: ChatErrorCode;
   message: string;
   provider?: ProviderError;
+  /** Host-only, never recorded: the failure matched no named cause (`decideFailure`), so it is to be found and named. */
+  unclassified?: true;
 }
 
 /** The structured body Claude Code appends to its "API Error: <status> {...}" text. */
