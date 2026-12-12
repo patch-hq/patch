@@ -8,7 +8,7 @@
 // — and name the zone whenever it is not the reader's own, because "9am" on a
 // row for a job that fires at 10:00 local is worse than no label at all.
 
-import { webhookPreset, type JobTrigger } from '@patch/wire/jobs';
+import type { JobTrigger } from '@patch/wire/jobs';
 import {
   cronZoneLabel,
   describeCron as cronPhrase,

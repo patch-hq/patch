@@ -3,7 +3,7 @@
 // falls through to the longer description in lib/jobDescribe.ts rather than
 // guessing.
 
-import { webhookPreset, type JobTrigger } from '@patch/wire/jobs';
+import type { JobTrigger } from '@patch/wire/jobs';
 import { cronZoneLabel, runtimeTimeZone } from '@patch/wire';
 import { describeTrigger } from '../../../lib/jobDescribe.js';
 import { parseNaturalSchedule } from '../../../lib/naturalCron.js';
