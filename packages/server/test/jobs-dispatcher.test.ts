@@ -925,6 +925,7 @@ describe('JobDispatcher', () => {
       hostLink: link,
       logger: silentLogger,
       idGenerator: () => 'fid',
+      timeZone: () => 'UTC',
     });
     const job = makeJob({
       name: 'Delivery updates',
