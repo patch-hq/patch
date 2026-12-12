@@ -104,6 +104,8 @@ export interface ChatSummaryRow {
    * to `lastUpdated`.
    */
   lastUserActivity?: number;
+  /** ms epoch the chat last really did something; the time a row shows. An older server omits it. */
+  lastActivityAt?: number;
   /** The seq of the chat's newest agent message, which the read mark is measured against. */
   lastMessageSeq?: number;
   /** The account's read mark (spec/14 § Mark-as-read); -1 is nothing read. */

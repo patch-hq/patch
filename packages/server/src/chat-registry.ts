@@ -171,6 +171,8 @@ export interface ChatSummary {
    */
   hidden: boolean;
   lastUpdated: number;
+  /** When the chat last really did something, from the host's `chat.state`; `lastUpdated` also moves on hide and snooze. Absent from an older host. */
+  lastActivityAt?: number;
   /**
    * ms epoch of the user's own last activity on this chat, mirrored from the
    * host's `chat.state` (spec/14 § Sidebar ordering). Drives sidebar
@@ -806,6 +808,9 @@ export class ChatRegistry {
           event.runningSince !== undefined ? event.runningSince : (existing?.runningSince ?? null),
         hidden: event.hidden ?? existing?.hidden ?? false,
         lastUpdated: event.lastUpdated,
+        ...((event.lastActivityAt ?? existing?.lastActivityAt) !== undefined
+          ? { lastActivityAt: (event.lastActivityAt ?? existing?.lastActivityAt) as number }
+          : {}),
         // Back-compat: an older host never sends the field, so fall back to
         // the last known value and, failing that, to `lastUpdated` — no worse
         // than the sort behaviour before this field existed. `||`, not `??`:
@@ -1109,6 +1114,7 @@ export class ChatRegistry {
       permissionMode: next.permissionMode,
       status: next.status,
       lastUpdated: next.lastUpdated,
+      ...(next.lastActivityAt !== undefined ? { lastActivityAt: next.lastActivityAt } : {}),
       name: next.name,
       preview: next.preview,
       ...(next.lastMessagePreview !== undefined

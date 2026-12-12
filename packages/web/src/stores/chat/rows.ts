@@ -16,6 +16,7 @@ type Omittable =
   | 'model'
   | 'effort'
   | 'lastUserActivity'
+  | 'lastActivityAt'
   | 'createdAt'
   | 'continuedFrom'
   | 'continuedIn';
@@ -182,6 +183,7 @@ const STATE_NULL_KEEPS = [
   'preview',
   'folder',
   'lastUserActivity',
+  'lastActivityAt',
   'createdAt',
   'continuedFrom',
   'continuedIn',

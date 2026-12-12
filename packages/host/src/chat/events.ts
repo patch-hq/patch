@@ -119,6 +119,7 @@ export class ChatEvents {
     );
     state.nextSeq = seq + 1;
     state.lastUpdated = this.host.now();
+    state.lastActivityAt = state.lastUpdated;
     return seq;
   }
 

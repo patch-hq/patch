@@ -76,4 +76,49 @@ describe('needs the user', () => {
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(T0 + 60_000);
     daemon.shutdown();
   });
+
+  it('a report stands only until the chat is opened, then the snoozed chat drops back', async () => {
+    const { daemon, id } = await chat();
+    await daemon.snooze.set(id, T0 + 60_000);
+    await daemon.lifecycle.declareStatus(id, 'report', 'Found it');
+    expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
+    daemon.lifecycle.reportSeen(id);
+    expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(false);
+    expect(daemon.chatState.get(id)?.declaredStatus).toBeNull();
+    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(T0 + 60_000);
+    daemon.shutdown();
+  });
+
+  it('opening the chat leaves a question standing', async () => {
+    const { daemon, id } = await chat();
+    await daemon.snooze.set(id, T0 + 60_000);
+    await daemon.lifecycle.declareStatus(id, 'question', 'Which one?');
+    daemon.lifecycle.reportSeen(id);
+    expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
+    daemon.shutdown();
+  });
+
+  it('snoozing moves lastUpdated but not the time the row shows', async () => {
+    let now = T0;
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-shown-'))),
+      sdkBackend: createMockSdkBackend(),
+      accountService: fakeAccountService(),
+      emit: () => {},
+      logger: pino({ level: 'silent' }),
+      now: () => now,
+      generateChatId: () => 'chat-1',
+    });
+    const id = await daemon.spawner.spawn({
+      folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-shown-f-'))),
+    });
+    const before = daemon.stateEvent.build(id)!;
+    now = T0 + 3_600_000;
+    await daemon.snooze.set(id, now + 60_000);
+    const after = daemon.stateEvent.build(id)!;
+    expect(after.lastUpdated).toBeGreaterThan(before.lastUpdated);
+    expect(after.lastActivityAt).toBe(before.lastActivityAt);
+    daemon.shutdown();
+  });
 });

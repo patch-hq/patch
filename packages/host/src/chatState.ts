@@ -223,6 +223,12 @@ export interface ChatState {
   turnOrigin: TurnOrigin;
   lastMessages: ChatMessageSnapshot[];
   lastUpdated: number;
+  /**
+   * When the chat last really did something: a message, a turn, an event. `lastUpdated` also moves
+   * when hide or snooze change where a chat is listed (a version, so a stale roster cannot undo
+   * them); this does not, and it is the time a row shows.
+   */
+  lastActivityAt: number;
   sessionId: string | undefined;
   /**
    * SDK `query()` model override (CLI pass-through flag `--model`, spec/13 ##
@@ -390,6 +396,7 @@ export function chatStateFromMeta(meta: ChatMeta, now: number = Date.now()): Cha
     turnOrigin: 'user',
     lastMessages: [],
     lastUpdated: meta.updatedAt,
+    lastActivityAt: meta.updatedAt,
     sessionId: meta.sessionId,
     sessionAccountId: meta.sessionAccountId,
     model: meta.model ?? undefined,
@@ -598,6 +605,7 @@ export class ChatStateMap {
       s.lastMessages.splice(0, s.lastMessages.length - this.maxLastMessages);
     }
     s.lastUpdated = msg.ts;
+    s.lastActivityAt = msg.ts;
   }
 
   setActivity(chatId: string, activity: ChatActivity): void {
@@ -605,6 +613,7 @@ export class ChatStateMap {
     if (!s) throw new Error(`setActivity: unknown chatId ${chatId}`);
     s.activity = activity;
     s.lastUpdated = Date.now();
+    s.lastActivityAt = s.lastUpdated;
     // Clear lastError when leaving the errored state.
     if (activity !== 'errored') s.lastError = null;
   }

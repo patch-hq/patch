@@ -222,6 +222,7 @@ export function assembleLink(d: LinkDeps) {
         if (forSurfaceId !== undefined) {
           daemon.permissions.noteFocus(forSurfaceId, event.chatId);
         }
+        if (event.chatId !== null) daemon.lifecycle.reportSeen(event.chatId);
       },
       'patch.diag.inject_permission': (event) =>
         daemon.permissions.inject(event.chatId, event.tool, event.description),

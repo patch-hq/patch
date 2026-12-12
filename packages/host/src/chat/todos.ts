@@ -92,6 +92,7 @@ export class ChatTodos {
     state.todos = todos;
     this.host.metaStore.update(chatId, (m) => ({ ...m, todos }));
     state.lastUpdated = this.host.now();
+    state.lastActivityAt = state.lastUpdated;
     this.host.emitState(chatId);
   }
 }

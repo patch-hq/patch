@@ -145,6 +145,7 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
         turnOrigin: 'user',
         lastMessages: [],
         lastUpdated: meta.updatedAt,
+        lastActivityAt: meta.updatedAt,
         sessionId: meta.sessionId,
         model: undefined,
         effort: meta.effort,
