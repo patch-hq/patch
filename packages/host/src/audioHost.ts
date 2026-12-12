@@ -1,5 +1,6 @@
 // The host's audio server (voice sessions on :3003/audio/<sessionId>).
 
+import { prompts } from './promptStore.js';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { isReservedSpecialThread, requireKnownTtsBackend, type WireEvent } from '@patch/wire';
@@ -107,7 +108,7 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
       deps.logger,
     ),
     voiceAgentLink: chatVoice.link,
-    getVoiceInstructions: () => settings.voiceInstructions,
+    getVoiceInstructions: () => prompts.text('voice.instructions'),
     getVideoSharpness: () => settings.videoSharpness,
     getCallCostLimits: () => settings.callCostLimits,
     managerVoice: deps.managerVoice,
@@ -115,14 +116,14 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     // A device is heard by whoever is in the room.
     deviceVoice: () => ({
       profiles: () => settings.voiceProfiles,
-      guestPrompt: () => settings.voiceGuestPrompt,
+      guestPrompt: () => prompts.text('voice.guest'),
       threshold: () => settings.voiceMatchThreshold,
       ...(speakerId.available()
         ? { embed: (pcm: Int16Array) => speakerId.embed(pcm), warm: () => speakerId.warm() }
         : {}),
       recent: deps.recentVoices,
     }),
-    people: () => ({ profiles: settings.voiceProfiles, guestPrompt: settings.voiceGuestPrompt }),
+    people: () => ({ profiles: settings.voiceProfiles, guestPrompt: prompts.text('voice.guest') }),
     makeTimeline: (init) => chatVoice.makeTimeline(init),
     onCallStarted: (init) => chatVoice.callStarted(init),
     onProviderSessionSwitched: (info) => chatVoice.providerSessionSwitched(info),

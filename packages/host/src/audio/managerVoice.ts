@@ -13,12 +13,14 @@
 
 import type { Logger } from 'pino';
 import {
-  DEFAULT_MANAGER_VOICE_PROMPT,
+  PROMPT_CATALOGUE,
+  PromptRenderError,
   zonedWallToEpoch,
   type ScreenRequest,
   type TimerRequest,
 } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
+import { prompts, type PromptStore } from '../promptStore.js';
 import {
   CHAT_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
@@ -277,56 +279,19 @@ export function stringArgs(raw: unknown): Record<string, string> {
  * call's voice agent is told only the user's voice instructions; spec/07 §
  * Voice instructions.)
  */
-export const FRAGMENT_RULE =
-  'The user often pauses mid-sentence ("uh", "um", "so basically"). If what you heard is an ' +
-  'unfinished sentence, a fragment, or ends on a filler word or a dangling clause, it is not a ' +
-  'full request yet: say nothing and wait for the rest. Only respond once the request is ' +
-  'complete, and never ask "what do you mean?" about half a sentence.\n\n';
+export const FRAGMENT_RULE = PROMPT_CATALOGUE.get('voice.manager.fragment-rule').default;
 
 /**
  * The brief acknowledgement before a Manager tool that takes a while. Useful
  * when the answer is a while coming, grating when it is the same two words
  * every time or comes in front of an answer that was going to be instant.
  */
-export const ACKNOWLEDGEMENT_RULE =
-  'A brief acknowledgement before a hand-off is optional. Skip it when the answer will be quick — ' +
-  'a short look-up, or a tool that answers at once — and just give the answer. When you do say ' +
-  'one, keep it to a few words and vary it: never the same words twice in a row, and not always ' +
-  '"one sec" (for instance "let me check", "on it", "I\'ll find out", "give me a moment", or just ' +
-  '"okay"). ';
+export const ACKNOWLEDGEMENT_RULE = PROMPT_CATALOGUE.get('voice.manager.ack-rule').default;
 
-export const MANAGER_VOICE_PREAMBLE = `${DEFAULT_MANAGER_VOICE_PROMPT}\n\n`;
-
-export const MANAGER_TOOLS_RULE =
-  `For a timer or alarm call ${SET_TIMER_TOOL_NAME}, ` +
-  `and to hear how the timers are going call ${LIST_TIMERS_TOOL_NAME} — asking about a timer never ` +
-  `sets a new one. To put something on a screen call ${SHOW_ON_SCREEN_TOOL_NAME}, to change it ` +
-  `${UPDATE_SCREEN_TOOL_NAME}, to take it off ${REMOVE_FROM_SCREEN_TOOL_NAME}, and to see the ` +
-  `screens ${LIST_SCREENS_TOOL_NAME}; for a short note on the idle screens call ` +
-  `${SHOW_CARD_TOOL_NAME}, to see them ${LIST_CARDS_TOOL_NAME}, to take one down ${DISMISS_CARD_TOOL_NAME}. To archive a chat call ${ARCHIVE_CHAT_TOOL_NAME} with its name. For the TV: ${TV_STATUS_TOOL_NAME} says what is on, ${TV_OPEN_TOOL_NAME} opens an app or link, ${TV_CONTROL_TOOL_NAME} plays, pauses, seeks, sets the volume, puts it on standby or wakes it, ${TV_SHOW_TOOL_NAME} puts a note on it and ${TV_LIMITS_TOOL_NAME} reads or changes its bedtime. A request for a timer, alarm, screen, note or the TV is one of these ` +
-  `— never go looking for a chat for it. The call started with every open chat listed; to find a chat call ${FIND_CHATS_TOOL_NAME}, and for a fresh or longer list call ${LIST_OPEN_CHATS_TOOL_NAME}; to say how ` +
-  `one is getting on call ${CHAT_STATUS_TOOL_NAME}; to tell or ask an existing chat something call ` +
-  `${SEND_TO_CHAT_TOOL_NAME} with the chat and the message, phrased for that chat. Only when the ` +
-  `user names a chat does it go there. Real work that none of these covers — research, changes, ` +
-  `anything needing more than a lookup — call ${PASS_TO_AGENT_TOOL_NAME}. If a chat name could mean ` +
-  'more than one chat, the tool says so: ask the user which one, naming the choices. Never guess ' +
-  'a chat or invent what one is doing, and never say a timer was set or a chat or ' +
-  'agent told something, unless the tool returned that it was done. If a tool reports it failed ' +
-  'or is not set up, say so plainly. Speech-to-text sometimes mishears: a reply that is not clear ' +
-  'English, or does not fit what you just asked, is not a yes. Before sending anything to a chat, ' +
-  'or starting anything that goes outside this call (a message, a background job, a push to a ' +
-  'repo), the user must have clearly asked for exactly that; if you only inferred it from a short ' +
-  'or odd phrase, say what you heard and ask them to confirm first. Keep every spoken answer to one or two short sentences.\n\n';
+export const MANAGER_TOOLS_RULE = PROMPT_CATALOGUE.get('voice.manager.tools-rule').default;
 
 /** What a Manager call's voice does with a chat's reply, which arrives as a pushed message. */
-export const MANAGER_REPLY_RULE =
-  `${SEND_TO_CHAT_TOOL_NAME} answers as soon as the chat has the message. Say in a few words ` +
-  'that it has gone — vary how you say it — then carry on. When the chat answers, its reply ' +
-  'arrives as a message naming the chat: tell the user the gist in one or two short sentences, ' +
-  'not the whole text, and let them ask for more. If the reply is only a receipt — the chat saying ' +
-  'it has passed the request on or sent it to another chat, with no answer in it — say nothing: ' +
-  'you have already told the user it has gone. Several chats can be working at once. Never say ' +
-  '"still waiting" unless the user asks how one is going.\n\n';
+export const MANAGER_REPLY_RULE = PROMPT_CATALOGUE.get('voice.manager.reply-rule').default;
 
 // ---------------------------------------------------------------------------
 // The host side.
@@ -597,17 +562,24 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
  * The voice's instructions on a call to the Manager (spec/07 § A call to the
  * Manager).
  */
-export function managerHostedInstruction(voicePrompt?: string, managerPrompt?: string): string {
-  const voice = voicePrompt?.trim() ? `${voicePrompt.trim()}\n\n` : MANAGER_VOICE_PREAMBLE;
+export function managerHostedInstruction(
+  voicePrompt: string = prompts.text('voice.manager.prompt'),
+  managerPrompt?: string,
+  store: PromptStore = prompts,
+): string {
+  if (voicePrompt.trim() === '') {
+    throw new PromptRenderError('voice.manager.prompt', null, 'the text is empty');
+  }
+  const voice = `${voicePrompt.trim()}\n\n`;
   // The Manager's own prompt comes first: the voice is the Manager, with the voice prompt on top.
   const manager = managerPrompt?.trim() ? `${managerPrompt.trim()}\n\n` : '';
   return (
     manager +
     voice +
-    FRAGMENT_RULE +
-    MANAGER_TOOLS_RULE +
-    ACKNOWLEDGEMENT_RULE +
+    store.text('voice.manager.fragment-rule') +
+    store.text('voice.manager.tools-rule') +
+    store.text('voice.manager.ack-rule') +
     '\n\n' +
-    MANAGER_REPLY_RULE
+    store.text('voice.manager.reply-rule')
   ).trimEnd();
 }

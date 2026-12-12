@@ -228,7 +228,6 @@
   "voice.manager.fragment-rule": "d7a6170bf87e6a55658503f8468598a50e7a5e4e31f54d9fc1b580ffab696361",
   "voice.manager.instruction.custom": "3e7279529881e29169ccd1a4704c510654c3e084413ddedcba9856b098dbee1f",
   "voice.manager.instruction.default": "11a16bdcf839f3069d671c76cdd870a6707aa9a68f8ced302923eb3018cfa0c2",
-  "voice.manager.preamble": "2f2c9a130b2b20b99a87264b382d945b598865e87a15457634023046a7fba316",
   "voice.manager.prompt": "253b552478773ca5d2174044636a81086050deaaed61d0e70cb057e0f9e17e17",
   "voice.manager.reply-rule": "e94ab33305f594673a2cff6919d2f8af2cc61575f6e739a1afe1699c12f44d29",
   "voice.manager.tools-rule": "8c67e676837b1af10424fc18ae1aa611457fe10aa89ebec0144249a9e1a3634b",

@@ -6,7 +6,13 @@
 // not recognise gets no chat history and no hand-off to the agent, decided
 // here in code.
 
-import { voicePersonPrompt, type RecentVoice, type VoiceProfile } from '@patch/wire';
+import {
+  PROMPT_CATALOGUE,
+  voicePersonPrompt,
+  type RecentVoice,
+  type VoiceProfile,
+} from '@patch/wire';
+import { prompts, type PromptStore } from '../promptStore.js';
 import type { RecentVoices } from './speakerId.js';
 
 export interface DeviceVoiceDeps {
@@ -29,23 +35,19 @@ export function recognisesSpeakers(device: DeviceVoiceDeps | undefined): boolean
   return device !== undefined && device.profiles().some((p) => p.voiceprint !== undefined);
 }
 
-/** What each access level means to the voice: decided by the host, whatever the person's prompt says. */
-const ACCESS_RULE = {
-  owner: "The speaker is the account's owner.",
-  household:
-    "The speaker is a member of the household. Their requests can go to the agent. You have not been given the chat's history; do not offer the account owner's private things.",
-  guest:
-    "The speaker is a guest. Chat with them about anything general, but you cannot reach the agent, the chat's history or anything belonging to the account for them. If they ask for something personal or an action, say kindly that you can only do that for someone you recognise.",
-} as const;
-
 /** The person's own prompt, or the default for their access level; a speaker not recognised is a guest. */
 export function personPrompt(profile: VoiceProfile | null, guestPrompt: string): string {
   return profile === null ? guestPrompt : voicePersonPrompt(profile, guestPrompt);
 }
 
 /** Who the voice is talking to, for its instructions: what their access allows, then their prompt. */
-export function speakerInstruction(profile: VoiceProfile | null, guestPrompt: string): string {
-  return `${ACCESS_RULE[profile?.access ?? 'guest']}\n\n${personPrompt(profile, guestPrompt)}`;
+export function speakerInstruction(
+  profile: VoiceProfile | null,
+  guestPrompt: string,
+  store: PromptStore = prompts,
+): string {
+  // What each access level means to the voice: decided by the host, whatever the person's prompt says.
+  return `${store.text(`voice.speaker.${profile?.access ?? 'guest'}`)}\n\n${personPrompt(profile, guestPrompt)}`;
 }
 
 /** The account's owner for a call on an app, where whoever speaks is signed in as them. */
@@ -73,15 +75,15 @@ export function mayHearHistory(profile: VoiceProfile | null): boolean {
 }
 
 /** What a hand-off's request is prefixed with, so the agent knows who asked. */
-export function handoffSpeakerLine(profile: VoiceProfile): string {
-  const role = profile.access === 'owner' ? "the account's owner" : 'a member of the household';
-  return `[Spoken by ${profile.name}, ${role}.]\n`;
+export function handoffSpeakerLine(profile: VoiceProfile, store: PromptStore = prompts): string {
+  const role = store.text(
+    profile.access === 'owner' ? 'voice.speaker.role-owner' : 'voice.speaker.role-household',
+  );
+  return store.render('voice.speaker.handoff-line', { name: profile.name, role });
 }
 
 /** The answer a hand-off gets when the speaker may not use the agent. Decided here, never asked of the agent. */
-export const HANDOFF_REFUSED =
-  'Refused: this speaker is not recognised as someone who may use the agent. Tell them you can ' +
-  'only do that for someone you recognise.';
+export const HANDOFF_REFUSED = PROMPT_CATALOGUE.get('voice.speaker.handoff-refused').default;
 
 /**
  * The last stretch of a session's microphone, so an utterance the provider's

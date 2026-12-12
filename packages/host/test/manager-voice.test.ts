@@ -323,8 +323,8 @@ describe('prompts', () => {
     expect(text.startsWith(custom)).toBe(true);
     expect(text).not.toContain('You are the Manager');
     expect(text).toContain(SEND_TO_CHAT_TOOL_NAME);
-    // Blank falls back to the built-in text rather than leaving the voice with no identity.
-    expect(managerHostedInstruction('  ')).toContain('You are the Manager');
+    // A blank voice prompt is an error naming the prompt, not a quiet swap for the built-in text.
+    expect(() => managerHostedInstruction('  ')).toThrow(/voice\.manager\.prompt/);
   });
 
   test('the Manager’s own prompt comes first, then the voice prompt, then the tool rules', () => {

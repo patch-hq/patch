@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import { prompts } from './promptStore.js';
 import type { HostConfig } from './config.js';
 import type { HostSettings } from './hostSettings.js';
 import type { AcpRegistry } from './acpRegistry.js';
@@ -164,7 +165,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     // spec/06 § Bounded context — persisted global preference.
     managerContextWindow: settings.managerContextWindow,
     directCallNote: (chatId) =>
-      d.isDirectCall(chatId) ? settings.voiceDirectCallReply : undefined,
+      d.isDirectCall(chatId) ? prompts.text('voice.direct-call-reply') : undefined,
     turnSpokenInCall: (chatId) => d.chatVoice.turnSpokenInCall(chatId),
     openChatsRoster: () => d.voiceLookup.openChatsRoster(MANAGER_CHAT_ID),
     onRateLimit: (chatId, scope, window) => {

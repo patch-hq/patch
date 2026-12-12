@@ -8,14 +8,7 @@
 
 import {
   DEFAULT_GOAL_MODEL,
-  DEFAULT_MANAGER_VOICE_PROMPT,
-  DEFAULT_VOICE_DIRECT_CALL_REPLY,
   DEFAULT_VOICE_GUEST_PROMPT,
-  DEFAULT_VOICE_INSTRUCTIONS,
-  DEFAULT_VOICE_RELAY_CHAT_REPLY,
-  DEFAULT_VOICE_RELAY_FAILURE,
-  DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
-  DEFAULT_VOICE_RELAY_UNPROMPTED,
   CONTINUE_TEXT,
   formatAgentReturn,
   formatChatSend,
@@ -25,31 +18,18 @@ import {
   type VoiceProfile,
 } from '@patch/wire';
 import { attachmentLine, ATTACHMENT_BLOCK_HEADER } from '../../src/chatAttachments.js';
-import {
-  ACKNOWLEDGEMENT_RULE,
-  FRAGMENT_RULE,
-  MANAGER_QUICK_TOOLS,
-  MANAGER_REPLY_RULE,
-  MANAGER_TOOLS_RULE,
-  MANAGER_VOICE_PREAMBLE,
-  managerHostedInstruction,
-} from '../../src/audio/managerVoice.js';
+import { MANAGER_QUICK_TOOLS, managerHostedInstruction } from '../../src/audio/managerVoice.js';
 import {
   callOpening,
   continuedMessage,
   relayPush,
-  SPOKEN_REPLY_RULE,
   startContextText,
   switchedMessage,
   voiceAgentInstructions,
   voiceAgentTools,
 } from '../../src/audio/voiceAgent.js';
-import { REPLY_AS_YOU, conversationPrompt } from '../../src/audio/cascade-claude.js';
-import {
-  HANDOFF_REFUSED,
-  handoffSpeakerLine,
-  speakerInstruction,
-} from '../../src/audio/deviceVoice.js';
+import { conversationPrompt } from '../../src/audio/cascade-claude.js';
+import { handoffSpeakerLine, speakerInstruction } from '../../src/audio/deviceVoice.js';
 import { providerSchema, type VoiceProvider } from '../../src/audio/toolSchemas.js';
 import { voiceHandoffReminder } from '../../src/chat/prompt.js';
 import { joinAppended } from '../../src/chat/appendedPrompt.js';
@@ -478,32 +458,32 @@ export function buildPromptGoldens(): Goldens {
   });
 
   // --- Voice ----------------------------------------------------------------------------------
-  g['voice.instructions'] = DEFAULT_VOICE_INSTRUCTIONS;
-  g['voice.guest'] = DEFAULT_VOICE_GUEST_PROMPT;
-  g['voice.relay.handoff-answer'] = DEFAULT_VOICE_RELAY_HANDOFF_ANSWER;
-  g['voice.relay.chat-reply'] = DEFAULT_VOICE_RELAY_CHAT_REPLY;
-  g['voice.relay.unprompted'] = DEFAULT_VOICE_RELAY_UNPROMPTED;
-  g['voice.relay.failure'] = DEFAULT_VOICE_RELAY_FAILURE;
+  g['voice.instructions'] = promptStore.text('voice.instructions');
+  g['voice.guest'] = promptStore.text('voice.guest');
+  g['voice.relay.handoff-answer'] = promptStore.text('voice.relay.handoff-answer');
+  g['voice.relay.chat-reply'] = promptStore.text('voice.relay.chat-reply');
+  g['voice.relay.unprompted'] = promptStore.text('voice.relay.unprompted');
+  g['voice.relay.failure'] = promptStore.text('voice.relay.failure');
   g['voice.relay.push'] = relayPush(
-    DEFAULT_VOICE_RELAY_CHAT_REPLY,
+    promptStore.text('voice.relay.chat-reply'),
     ['Chat: Release', 'Your message: how is it going'],
     'It is going well.',
   );
-  g['voice.direct-call-reply'] = DEFAULT_VOICE_DIRECT_CALL_REPLY;
-  g['voice.manager.prompt'] = DEFAULT_MANAGER_VOICE_PROMPT;
-  g['voice.manager.preamble'] = MANAGER_VOICE_PREAMBLE;
-  g['voice.manager.fragment-rule'] = FRAGMENT_RULE;
-  g['voice.manager.tools-rule'] = MANAGER_TOOLS_RULE;
-  g['voice.manager.ack-rule'] = ACKNOWLEDGEMENT_RULE;
-  g['voice.manager.reply-rule'] = MANAGER_REPLY_RULE;
+  g['voice.direct-call-reply'] = promptStore.text('voice.direct-call-reply');
+  g['voice.manager.prompt'] = promptStore.text('voice.manager.prompt');
+  g['voice.manager.fragment-rule'] = promptStore.text('voice.manager.fragment-rule');
+  g['voice.manager.tools-rule'] = promptStore.text('voice.manager.tools-rule');
+  g['voice.manager.ack-rule'] = promptStore.text('voice.manager.ack-rule');
+  g['voice.manager.reply-rule'] = promptStore.text('voice.manager.reply-rule');
   g['voice.manager.instruction.default'] = managerHostedInstruction();
   g['voice.manager.instruction.custom'] = managerHostedInstruction(
     'You are the Manager, by voice.',
     'The Manager sees every chat.',
+    promptStore,
   );
-  g['voice.spoken-reply-rule'] = SPOKEN_REPLY_RULE;
+  g['voice.spoken-reply-rule'] = promptStore.text('voice.spoken-reply-rule');
   g['voice.assembled'] = voiceAgentInstructions({
-    instructions: DEFAULT_VOICE_INSTRUCTIONS,
+    instructions: promptStore.text('voice.instructions'),
     extra: ['Speak slowly.'],
     tone: 'Warm and brief.',
     startContext: 'THE CHAT AS IT STANDS',
@@ -517,7 +497,7 @@ export function buildPromptGoldens(): Goldens {
   g['voice.speaker.unrecognised'] = speakerInstruction(null, DEFAULT_VOICE_GUEST_PROMPT);
   g['voice.speaker.handoff-line.owner'] = handoffSpeakerLine(SPEAKER_PROFILES.owner);
   g['voice.speaker.handoff-line.household'] = handoffSpeakerLine(SPEAKER_PROFILES.household);
-  g['voice.speaker.handoff-refused'] = HANDOFF_REFUSED;
+  g['voice.speaker.handoff-refused'] = promptStore.text('voice.speaker.handoff-refused');
   const NOW = Date.UTC(2026, 9, 20, 9, 30);
   g['voice.start-context'] = startContextText(
     {
@@ -538,7 +518,7 @@ export function buildPromptGoldens(): Goldens {
   g['voice.call-opening'] = callOpening('The build finished.');
   g['voice.switched'] = switchedMessage('Release', 'THE CHAT AS IT STANDS');
   g['voice.continued'] = continuedMessage('and that is the gist.');
-  g['voice.cascade.reply-as-you'] = REPLY_AS_YOU;
+  g['voice.cascade.reply-as-you'] = promptStore.text('voice.cascade.reply-as-you');
   g['voice.cascade.conversation'] = JSON.stringify(
     conversationPrompt([
       { role: 'system', content: 'You are the voice.' },
