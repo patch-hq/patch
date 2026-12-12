@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { serverGolden } from './golden/index.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '../src/jobs/types.js';
 import type { GoalSetInput } from '@patch/wire';
@@ -2121,6 +2122,7 @@ describe('JobDispatcher', () => {
       expect(ev.type).toBe('chat.spawn_request');
       // 03:00 UTC on 16 Oct is 05:00 in the account's zone (Paris, CEST), whatever zone the job's cron is in.
       expect(ev.name).toBe('Daily reset — ran late (due 05:00 CEST)');
+      expect(ev.name).toBe(serverGolden('job.ran-late.name', ev.name));
       disp.close();
     });
 
@@ -2151,6 +2153,7 @@ describe('JobDispatcher', () => {
       const ev = link.sent[0]!.event as { type: string; message: string };
       expect(ev.type).toBe('chat.input');
       expect(ev.message.startsWith('[Ran late (due 05:00 CEST)')).toBe(true);
+      expect(ev.message).toBe(serverGolden('job.ran-late.message', ev.message));
       disp.close();
     });
   });
