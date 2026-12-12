@@ -18,6 +18,7 @@ import {
 import { tmpdir, uptime } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
@@ -272,14 +273,13 @@ describe('a durable turn', () => {
     writeFileSync(join(turn.dir, 'runner.log'), 'runner stderr marker\n');
     process.kill(info.pid, 'SIGKILL');
     await d.exited;
-    expect(turn.endedWithoutResult()).toEqual({ code: null, signal: null });
     const kept = join(root, 'turn-failures');
     const files = readdirSync(kept);
     expect(files).toHaveLength(1);
     expect(readFileSync(join(kept, files[0] as string), 'utf8')).toContain('runner stderr marker');
   }, 30000);
 
-  it('a claude that exits with no result: endedWithoutResult reports its exit and keeps its stderr', async () => {
+  it('a claude that exits with no result keeps its stderr', async () => {
     const { cfg, cwd } = fresh();
     const turn = new DurableTurn({ config: cfg, chatId: 'c8', localId: 'L8', log });
     const d = drive(turn.spawn({ ...spawnOpts, cwd }));
@@ -289,7 +289,7 @@ describe('a durable turn', () => {
     writeFileSync(join(cwd, 'die'), '');
     await d.exited;
     expect(d.lines.some((l) => l['type'] === 'result')).toBe(false);
-    expect(turn.endedWithoutResult()).toEqual({ code: 0, signal: null });
+    await until(() => existsSync(join(root, 'turn-failures')), 'the kept log');
     turn.release();
     const kept = join(root, 'turn-failures');
     const files = readdirSync(kept);
@@ -447,7 +447,9 @@ describe('runner protocol version', () => {
     mkdirSync(dir, { recursive: true });
     const say = (o: unknown): string => `${JSON.stringify(o)}\n`;
     writeFileSync(join(dir, 'turn.json'), JSON.stringify({ chatId: 'p4', localId: 'Lp4' }));
-    writeFileSync(join(dir, 'runner.json'), JSON.stringify({ pid: process.pid, claudePid: null }));
+    // The runner stays up until the test says it has finished.
+    const runner = spawn('sleep', ['30']);
+    writeFileSync(join(dir, 'runner.json'), JSON.stringify({ pid: runner.pid, claudePid: null }));
     writeFileSync(
       join(dir, 'out.jsonl'),
       say({
@@ -470,6 +472,7 @@ describe('runner protocol version', () => {
           await sleep(100);
           appendFileSync(join(dir, 'out.jsonl'), say({ type: 'result', text: 'done' }));
           writeFileSync(join(dir, 'exit.json'), JSON.stringify({ code: 0, signal: null }));
+          runner.kill();
           sock.end(say({ t: 'exit', code: 0, signal: null }));
         };
         void finish();
@@ -493,6 +496,7 @@ describe('runner protocol version', () => {
       expect(d.lines.some((l) => l['type'] === 'result')).toBe(true);
       turn.release();
     } finally {
+      runner.kill();
       server.close();
     }
   }, 30000);

@@ -193,6 +193,8 @@ export class ClaudeSession implements ProviderSession {
       for (const w of this.idleWaiters.splice(0)) w();
       const exit = this.durable.exitOf() ?? this.claudeExit;
       this.durable.release();
+      // The chat starts its next process only on this, so the runner and its directory must be gone first.
+      await this.durable.untilGone();
       this.emit({ type: 'exited', code: exit?.code ?? null, signal: exit?.signal ?? null });
     }
   }

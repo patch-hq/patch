@@ -145,6 +145,11 @@ export class DurableTurn {
     this.runner.noteConsumed(offset, persist);
   }
 
+  /** Resolves once claude, its runner and their directory are gone. */
+  untilGone(): Promise<void> {
+    return this.runner.untilGone();
+  }
+
   /** The query is over: end claude and its runner if the SDK let go while they were still going. */
   release(): void {
     if (!isDetachingDurableTurns()) this.runner.close();
@@ -364,7 +369,8 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   }
 
   private send(line: string): void {
-    if (!this.finished) this.turn.runner.write(line);
+    // The runner can be over a moment before this process says so; what the SDK writes then has no one to read it.
+    if (!this.finished && this.turn.runner.runnerUp) this.turn.runner.write(line);
   }
 
   // ---- stdout: what claude says ----

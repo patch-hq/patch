@@ -1,10 +1,6 @@
 import type { AttachmentRef, TurnOrigin } from '@patch/wire';
 import { type SdkPermissionMode } from './chatState.js';
-import {
-  type ForkRun,
-  type GoalTriggerInfo,
-  type HookTriggerInfo,
-} from './chat/turnRequest.js';
+import { type ForkRun, type GoalTriggerInfo, type HookTriggerInfo } from './chat/turnRequest.js';
 import type { ChatInputEvent, ChatInputSource } from '@patch/wire';
 import { voicePrefixForSource } from './specialThreads.js';
 

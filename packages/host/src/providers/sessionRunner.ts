@@ -50,6 +50,9 @@ export class SessionRunner implements LiveTurn {
   private finished = false;
   private asked = false;
   private replayUntil = 0;
+  private started = false;
+  private done = false;
+  private readonly goneWaiters: Array<() => void> = [];
   /** How far into the output the previous host had got: what lies before it was handled already. */
   readonly handledBefore: number;
   /** Where in the output this host starts reading: nothing before it will be said again. */
@@ -88,6 +91,7 @@ export class SessionRunner implements LiveTurn {
   /** Start a runner and the agent under it. */
   start(spec: RunnerSpawnSpec, handlers: SessionRunnerHandlers): void {
     this.handlers = handlers;
+    this.started = true;
     const child = this.link.launch({
       harness: this.name,
       spec,
@@ -115,6 +119,7 @@ export class SessionRunner implements LiveTurn {
   attach(handlers: SessionRunnerHandlers): void {
     const disk = this.link.attachable(`durable ${this.name} session`);
     this.handlers = handlers;
+    this.started = true;
     registerLiveTurn(this);
     this.req.log.info(
       { chatId: this.chatId, state: disk.state, consumed: this.link.consumed },
@@ -187,6 +192,18 @@ export class SessionRunner implements LiveTurn {
   /** Let go without ending anything: the next host reattaches. */
   detach(): void {
     this.link.detach();
+    this.settleGone();
+  }
+
+  /** Resolves once the agent and its runner are gone and their directory with them (at once when none was started, or when let go of). */
+  untilGone(): Promise<void> {
+    if (!this.started || this.done) return Promise.resolve();
+    return new Promise((resolve) => this.goneWaiters.push(resolve));
+  }
+
+  private settleGone(): void {
+    this.done = true;
+    for (const w of this.goneWaiters.splice(0)) w();
   }
 
   /** End the agent and its runner; `gone` follows. */
@@ -203,12 +220,14 @@ export class SessionRunner implements LiveTurn {
     unregisterLiveTurn(this);
     if (this.letGo) {
       this.handlers?.gone(exit, fault);
+      this.settleGone();
       return;
     }
     if (!this.asked) keepRunnerLog(this.dir, fault !== undefined ? 'failed' : 'stopped');
     void this.runnerLeaves().then(() => {
       rmSync(this.dir, { recursive: true, force: true });
       this.handlers?.gone(exit, fault);
+      this.settleGone();
     });
   }
 
