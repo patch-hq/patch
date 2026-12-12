@@ -41,6 +41,9 @@ import type {
   BulkResponse,
   ChatQueryRequest,
   ChatQueryResponse,
+  ChatJudgeRulingEvent,
+  ContextManifest,
+  PromptOverridesPatch,
 } from '@patch/wire';
 import type { Hook, HookCreateBody, HookPatchBody } from '@patch/wire/hooks';
 import { loadCredential } from '../lib/credential';
@@ -296,6 +299,19 @@ export interface ChatListEntry {
  * host, and the same on every surface.
  */
 export type AccountPreferences = SharedSettings;
+
+/** A write to the shared settings: `promptOverrides` is a merge by id, `null` deletes one. */
+export type PreferencesPatch = Omit<Partial<AccountPreferences>, 'promptOverrides'> & {
+  promptOverrides?: PromptOverridesPatch;
+};
+
+/** What a chat's agent was handed: the capture in force, every capture, and the goal judge's rulings. */
+export interface ChatContextAnswer {
+  chatId: string;
+  context: { seq: number; hash: string; manifest: ContextManifest } | null;
+  captures: { seq: number; hash: string; capturedAt: number }[];
+  judgeRulings: Omit<ChatJudgeRulingEvent, 'type'>[];
+}
 
 /** What a shared-settings write answers with: the committed state. */
 export type SharedState = Omit<SettingsChangedEvent, 'type'>;
@@ -554,9 +570,36 @@ export const api = {
   server: () => request<ServerInfo>('/api/server'),
   version: async (): Promise<VersionReport> =>
     assertVersionReport(await request<unknown>('/api/version')),
+  // GET /api/chats/:id/context — what the chat's agent was handed, at `atSeq` or now.
+  chatContext: (chatId: string, atSeq?: number) =>
+    request<ChatContextAnswer>(
+      `/api/chats/${encodeURIComponent(chatId)}/context${atSeq === undefined ? '' : `?atSeq=${atSeq}`}`,
+    ),
+  // The text behind one item of a capture, relayed from the chat's host. A refusal is the server's own sentence.
+  chatContextText: async (chatId: string, sha: string): Promise<string> => {
+    const cred = loadCredential();
+    const headers = new Headers();
+    if (cred) headers.set('authorization', `Bearer ${cred}`);
+    const res = await fetch(
+      apiUrl(`/api/chats/${encodeURIComponent(chatId)}/context/blob/${encodeURIComponent(sha)}`),
+      { headers },
+    );
+    const text = await res.text();
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try {
+        const body = JSON.parse(text) as { message?: unknown };
+        if (typeof body.message === 'string') message = body.message;
+      } catch {
+        /* the status is all there is */
+      }
+      throw new ApiError(res.status, message, text);
+    }
+    return text;
+  },
   // PATCH /api/settings — write account preferences (partial body), the same
   // call web's `setPreferences` makes.
-  setPreferences: (patch: Partial<AccountPreferences>) =>
+  setPreferences: (patch: PreferencesPatch) =>
     request<{ preferences: AccountPreferences }>('/api/settings', { method: 'PATCH', body: patch }),
   // GET /api/chats — `snoozed=include` because the phone DRAWS snoozed chats in
   // their own screen (spec/15 § Lifecycle screens) rather than hiding them. The default
