@@ -134,6 +134,17 @@ export class EnvelopeHandler {
     const { host } = this;
     const { chatId } = run;
     const cur = host.chatState.get(chatId);
+    // The session belongs to the turn's own track. A fork made active while this turn ran on the
+    // track it started on does not get this turn's session, and the chat's mirror stays the fork's.
+    const activeBranchId = host.metaStore.read(chatId)?.activeBranchId;
+    if (
+      run.branchId !== undefined &&
+      activeBranchId !== undefined &&
+      run.branchId !== activeBranchId
+    ) {
+      host.branches.noteSession(chatId, run.branchId, sessionId);
+      return;
+    }
     if (cur && cur.sessionId !== sessionId) {
       const { fork } = run;
       const previous = cur.sessionId;
