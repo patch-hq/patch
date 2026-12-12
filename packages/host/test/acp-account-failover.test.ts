@@ -10,13 +10,16 @@ import { lastOwed } from './serverView.js';
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
 import type { HostAccountEvent, LimitBehaviour, SharedAcpAccount, WireEvent } from '@patch/wire';
 import { AcpBackend, AcpLimitError, AcpSignedOutError } from '../src/acpBackend.js';
 import { AcpAccounts, type AcpRoute } from '../src/acpAccounts.js';
 import { AcpRegistry } from '../src/acpRegistry.js';
 import { Daemon } from '../src/chatRunner.js';
+import { type DurableTurnConfig } from '../src/durableTurn.js';
 import { createMetaStore } from '../src/meta.js';
 import { harnessTraitsForModel } from '../src/harnesses.js';
 import { fakeAgent } from './fixtures/acpFake.js';
@@ -31,6 +34,8 @@ const account = (id: string, apiKey: string, agentId = 'fake'): SharedAcpAccount
   label: id,
   apiKey,
 });
+const here = dirname(fileURLToPath(import.meta.url));
+const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const priority: AcpRoute = { strategy: 'priority' };
 
@@ -191,22 +196,29 @@ function setup(
     signedOut: (id, reason) => accounts.markSignedOut(id, reason),
     worked: (id) => accounts.noteWorked(id),
   });
+  const config: DurableTurnConfig = {
+    turnsDir: join(root, 'turns'),
+    runner: {
+      command: process.execPath,
+      args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
+    },
+  };
   const known = new Set<string>();
   const events: WireEvent[] = [];
   const ranOn: Array<string | undefined> = [];
   const daemon: Daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(join(root, 'patch-home')),
+    durableTurns: config,
     sdkBackend: {
-      run: (o) => {
+      run: () => {
+        throw new Error('an ACP chat runs on its session');
+      },
+      openChatSession: async (o) => {
         ranOn.push(o.accountId);
-        const it = backend.run(o);
-        return (async function* () {
-          for await (const e of it) {
-            if (e.sessionId) known.add(e.sessionId);
-            yield e;
-          }
-        })();
+        const session = await backend.openChatSession(o);
+        known.add(session.sessionId!);
+        return session;
       },
     },
     sessionProbe: { hasSession: (o: { sessionId: string }) => known.has(o.sessionId) },
@@ -259,7 +271,11 @@ function setup(
   const settle = async (done: () => boolean): Promise<void> => {
     for (let i = 0; i < 400 && !done(); i++) await sleep(25);
   };
-  return { daemon, events, accounts, reports, ranOn, spawn, replies, errors, prompts, settle };
+  const end = async (): Promise<void> => {
+    daemon.shutdown();
+    await daemon.sessionTurns.closeAll('shutdown');
+  };
+  return { daemon, events, accounts, reports, ranOn, spawn, replies, errors, prompts, settle, end };
 }
 
 describe('a chat on an ACP agent with two accounts', () => {
@@ -280,7 +296,7 @@ describe('a chat on an ACP agent with two accounts', () => {
     // The next turn starts straight on the second account.
     await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l2' });
     expect(t.ranOn.at(-1)).toBe('second');
-    t.daemon.shutdown();
+    await t.end();
   }, 60_000);
 
   it('a chat locked to an account runs on it, and waits on it when it is refused', async () => {
@@ -299,7 +315,7 @@ describe('a chat on an ACP agent with two accounts', () => {
     const owed = lastOwed(t.events, chatId);
     expect(owed).toMatchObject({ accountId: 'second' });
     expect(owed?.resetsAt).toBeUndefined();
-    t.daemon.shutdown();
+    await t.end();
   }, 60_000);
 
   it('a locked chat continues on another account while its own is refused, under other_account', async () => {
@@ -312,7 +328,7 @@ describe('a chat on an ACP agent with two accounts', () => {
     await t.settle(() => t.replies(chatId).length > 0);
     expect(t.ranOn).toEqual(['second', 'first']);
     expect(t.replies(chatId)).toEqual(['heard:']);
-    t.daemon.shutdown();
+    await t.end();
   }, 60_000);
 
   it('a key the provider rejects is signed out: skipped, and reported as needing a sign-in', async () => {
@@ -327,9 +343,10 @@ describe('a chat on an ACP agent with two accounts', () => {
     expect(bad?.error).toMatch(/refused its API key: API key not valid/);
     // The next turn skips it.
     await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l2' });
+    await t.settle(() => t.replies(chatId).length > 0);
     expect(t.ranOn.at(-1)).toBe('good');
     expect(t.replies(chatId).at(-1)).toMatch(/^heard:/);
-    t.daemon.shutdown();
+    await t.end();
   }, 60_000);
 
   it('names the key refusal as a sign-in error of its own', () => {

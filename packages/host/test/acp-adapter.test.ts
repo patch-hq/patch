@@ -18,12 +18,7 @@ import {
 import { fakeAgent } from './fixtures/acpFake.js';
 import { AcpClosedError, AcpConnection, AcpRpcError } from '../src/acpConnection.js';
 import { AcpTranslator } from '../src/acpTranslate.js';
-import {
-  acpMcpServers,
-  decodeAcpSessionId,
-  encodeAcpSessionId,
-  recoverAcpTurn,
-} from '../src/acpBackend.js';
+import { acpMcpServers, decodeAcpSessionId, encodeAcpSessionId } from '../src/acpBackend.js';
 import {
   AcpRegistry,
   agentCapabilities,
@@ -33,6 +28,7 @@ import {
   sessionModels,
 } from '../src/acpRegistry.js';
 import { HARNESS_TRAITS } from '../src/harnesses.js';
+import { recover, writeRecord } from '../src/providers/acp/record.js';
 
 describe('the acp provider', () => {
   it('owns acp/ models and acp- sessions, and declares only what ACP guarantees', () => {
@@ -324,31 +320,37 @@ describe('ACP session ids', () => {
   });
 });
 
-describe('recoverAcpTurn', () => {
-  it('finds the session, the prompt, the last request id and an answer given meanwhile', () => {
+describe('recover', () => {
+  it('finds the session, the last request id and the prompt the previous host left open', () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-recover-'));
-    const inLines = [
+    const sent = [
       { jsonrpc: '2.0', id: 0, method: 'initialize', params: {} },
       { jsonrpc: '2.0', id: 1, method: 'session/new', params: {} },
-      { jsonrpc: '2.0', id: 2, method: 'session/set_model', params: {} },
-      { jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId: 'S' } },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'session/prompt',
+        params: { _meta: { patchMessage: 'u1' } },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'session/prompt',
+        params: { _meta: { patchMessage: 'u2' } },
+      },
       { jsonrpc: '2.0', id: 'perm-1', result: { outcome: { outcome: 'cancelled' } } },
     ];
-    const outLines = [
-      { jsonrpc: '2.0', id: 0, result: { protocolVersion: 1 } },
-      { jsonrpc: '2.0', id: 1, result: { sessionId: 'S' } },
-      { jsonrpc: '2.0', method: 'session/update', params: {} },
-      { jsonrpc: '2.0', id: 3, result: { stopReason: 'end_turn' } },
-    ];
-    writeFileSync(join(dir, 'in.jsonl'), inLines.map((l) => JSON.stringify(l)).join('\n') + '\n');
-    writeFileSync(join(dir, 'out.jsonl'), outLines.map((l) => JSON.stringify(l)).join('\n') + '\n');
-    const r = recoverAcpTurn(dir);
-    expect(r.sessionId).toBe('S');
-    expect(r.promptId).toBe(3);
+    writeFileSync(join(dir, 'in.jsonl'), sent.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    writeRecord(dir, { sessionId: 'S', session: { sessionId: 'S' }, image: false, doneThrough: 2 });
+    const r = recover(dir);
+    expect(r.record.sessionId).toBe('S');
     expect(r.maxRequestId).toBe(3);
-    const firstTwo = outLines.slice(0, 2).map((l) => JSON.stringify(l).length + 1);
-    expect(r.setupEnd).toBe(firstTwo[0]! + firstTwo[1]!);
-    expect(r.promptAnswer).toEqual({ result: { stopReason: 'end_turn' } });
+    expect(r.openPrompts).toEqual([{ id: 3, uuid: 'u2' }]);
+    expect([...r.answered]).toEqual(['perm-1']);
+  });
+
+  it('says so when the record is missing, rather than starting over', () => {
+    expect(() => recover(mkdtempSync(join(tmpdir(), 'acp-recover-')))).toThrow(/record is missing/);
   });
 });
 
