@@ -10,6 +10,7 @@ import {
 } from '../host-away.js';
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
+import type { CallRelay } from './call-relay.js';
 import type { ChatStateRelay } from './chat-state.js';
 import type { ChatHistory } from './history.js';
 import type { HostReports } from './host-reports.js';
@@ -34,6 +35,7 @@ export interface HostPresenceDeps {
   terminals: Pick<TerminalRoutes, 'armLossTimer' | 'hostReturned' | 'forgetSearchesOn'>;
   history: Pick<ChatHistory, 'forgetRunningOn'>;
   chatState: Pick<ChatStateRelay, 'broadcast'>;
+  calls: Pick<CallRelay, 'hostDown'>;
   /** Timings of a host going away and returning (tests shorten them). */
   hostAway?: Partial<HostAwayTimers>;
   /** Why a host that is down went down (`describeHostOffline`), if known. */
@@ -90,6 +92,7 @@ export class HostPresence {
         deps.reports.noteSeen(hostId);
         deps.terminals.hostReturned(hostId);
       }
+      if (status === 'offline') deps.calls.hostDown(hostId);
       // A new process taking over the same hostId (its predecessor's socket never
       // closed) is a restart, so the old process's turns resolve now.
       this.away.linkChanged(hostId, status, this.replacing.has(hostId));
