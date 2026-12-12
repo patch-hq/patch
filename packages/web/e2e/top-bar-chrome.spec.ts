@@ -18,7 +18,7 @@ const HARNESS = '/app/dev-harness.html?chat=thread_manager';
 // Three 12px lights on a 20px pitch from x=18: they end at x=70, and the strip
 // the app keeps clear of them is 84px.
 const LIGHTS_RIGHT_EDGE = 70;
-const INSET = 84;
+const INSET = 96;
 const LIGHT_DIAMETER = 12;
 
 /** Boot the harness as if it were an Electron window with a hidden title bar. */

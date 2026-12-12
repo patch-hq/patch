@@ -20,7 +20,7 @@
      and cannot import them, so the two are kept in step by hand and asserted by
      that package's window-chrome.test.ts, which reads this file. Change both
      together. */
-  --overlay-titlebar-inset: 84px;
+  --overlay-titlebar-inset: 96px;
   /* The centre-line the window controls are pinned to: the brand row's own, so
      the wordmark sits in line with them rather than a few pixels under them.
      Nothing in the stylesheet reads it — `.sb-brand`'s padding and the

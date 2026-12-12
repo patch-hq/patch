@@ -58,7 +58,7 @@ test.describe('call bar', () => {
     const box = (await bar.boundingBox())!;
     expect(box.height).toBe(74);
     const lead = (await page.getByTestId('voice-bar-head').boundingBox())!;
-    expect(lead.x).toBeGreaterThanOrEqual(84);
+    expect(lead.x).toBeGreaterThanOrEqual(96);
     expect(Math.abs(lead.y + lead.height / 2 - 37)).toBeLessThanOrEqual(1);
     expect(
       await bar.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')),

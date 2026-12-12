@@ -141,10 +141,10 @@ test.describe('Screenshot markup', () => {
     await page.getByTestId('composer-attachment').getByTestId('composer-attachment-markup').click();
     await expect(page.getByTestId('image-annotator')).toBeVisible();
 
-    // Same 84px strip top-bar-chrome.spec.ts checks the brand row against —
+    // Same 96px strip top-bar-chrome.spec.ts checks the brand row against —
     // mirrors TRAFFIC_LIGHT_INSET in packages/desktop/src/window-chrome.ts.
     const boxTool = (await page.getByLabel('Box tool').boundingBox())!;
-    expect(boxTool.x).toBeGreaterThanOrEqual(84);
+    expect(boxTool.x).toBeGreaterThanOrEqual(96);
   });
 
   test('the toolbar sits flush left when NOT running under the desktop shell', async ({ page }) => {
