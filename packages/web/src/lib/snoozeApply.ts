@@ -6,6 +6,7 @@ import {
   snoozeUntilDone as snoozeUntilDoneWith,
   type SnoozeGoalDeps,
   type SnoozeRequest,
+  stripMarkdown,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -13,7 +14,6 @@ import { useUiStore } from '../stores/uiStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { leaveChats } from './leaveChats.js';
 import { deriveChatTitle } from './chatTitle.js';
-import { stripMarkdown } from './stripMarkdown.js';
 
 export function snoozeDeps(): SnoozeGoalDeps {
   return {

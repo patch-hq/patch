@@ -46,6 +46,11 @@ describe('previewLine', () => {
       'hello',
     );
   });
+  it('shows a markdown preview as plain text', () => {
+    expect(
+      previewLine(row({ preview: '**Done** — see [the PR](https://x.y/1) and `pnpm test`' })),
+    ).toBe('Done — see the PR and pnpm test');
+  });
   it('shows "waiting on you" while awaiting permission with no preview', () => {
     expect(
       previewLine(row({ preview: '', chatStatus: { state: 'waiting_for_user', since: 0 } })),

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stripMarkdown } from '../lib/stripMarkdown';
+import { stripMarkdown } from '../src/strip-markdown.js';
 
 describe('stripMarkdown', () => {
   it('flattens emphasis, headings and links', () => {

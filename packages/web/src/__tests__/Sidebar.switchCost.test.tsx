@@ -8,8 +8,8 @@ import { render, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const titleRenders = vi.hoisted(() => ({ count: 0 }));
-vi.mock('../lib/stripMarkdown.js', async (orig) => {
-  const real = await orig<typeof import('../lib/stripMarkdown.js')>();
+vi.mock('@patch/wire', async (orig) => {
+  const real = await orig<typeof import('@patch/wire')>();
   return {
     ...real,
     stripMarkdown: (s: string) => {

@@ -1,8 +1,12 @@
 // What a notification is allowed to do (spec/09 § Reaching the user). Pure
 // functions of the event; the router does the delivering.
 
-import type { NotificationLevel, NotifyActions, NotifyEvent } from '@patch/wire';
-import { stripMarkdown } from './stripMarkdown.js';
+import {
+  stripMarkdown,
+  type NotificationLevel,
+  type NotifyActions,
+  type NotifyEvent,
+} from '@patch/wire';
 
 export interface PushPayload {
   title: string;

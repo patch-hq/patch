@@ -5,10 +5,9 @@
 import { groupChats } from '../lib/chatGroups.js';
 import { matchesStateFilter } from '../lib/chatGroups.js';
 import { relativeTime } from '../lib/relativeTime.js';
-import { stripMarkdown } from '../lib/stripMarkdown.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
-import { count } from '@patch/wire';
+import { count, stripMarkdown } from '@patch/wire';
 
 export interface ScreenChats {
   /** Paused on the user (a question, a permission) or failed: they come first. */
