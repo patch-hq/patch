@@ -27,7 +27,7 @@ const finishing: SdkBackend = withSessions({
 
 const failing: SdkBackend = withSessions({
   run: async function* () {
-    throw new Error('API Error: 500 Internal');
+    throw new Error('API Error: 400 invalid_request_error');
   },
 });
 

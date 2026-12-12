@@ -193,7 +193,7 @@ describe('C1 credential rejected by the API', () => {
 
   it('an ordinary SDK failure is still a generic sdk_error and still errors the chat', async () => {
     const { daemon, events, folder } = setupBackend(async function* () {
-      throw new Error('model overloaded');
+      throw new Error('the model refused the request');
     });
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));
@@ -201,7 +201,7 @@ describe('C1 credential rejected by the API', () => {
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(false);
     expect(errorEntries(events)[0]).toMatchObject({
       code: 'sdk_error',
-      message: 'model overloaded',
+      message: 'the model refused the request',
     });
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
   });

@@ -120,9 +120,9 @@ export class ParkRegistry {
         for (const chatId of chatIds) this.enqueue(chatId, () => this.release(chatId));
       } else stillWaiting = true;
     }
-    this.connectionLookMs = stillWaiting
-      ? Math.min(this.connectionLookMs * 2, CONNECTION_LOOK_MAX_MS)
-      : CONNECTION_LOOK_MS;
+    // A chat released into a provider that is only overloaded parks again, so the wait lengthens either way;
+    // a turn that settles, or the link returning, starts it afresh.
+    this.connectionLookMs = Math.min(this.connectionLookMs * 2, CONNECTION_LOOK_MAX_MS);
     if (stillWaiting) this.awaitConnection();
   }
 
@@ -142,6 +142,7 @@ export class ParkRegistry {
 
   /** A turn settled: the next failure starts from the first account. */
   settled(chatId: string): void {
+    this.connectionLookMs = CONNECTION_LOOK_MS;
     this.host.accounts.endAttempts(chatId);
     this.host.recovery.unpark(chatId);
   }
