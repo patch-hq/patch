@@ -1,3 +1,4 @@
+import { type MaybeAsync } from '../session/maybeAsync.js';
 import { randomUUID } from 'node:crypto';
 import { SPECIAL_THREAD_IDS, type ChatMessageEvent, type ChatStoppedEvent } from '@patch/wire';
 import { parseLeadingGoal } from '../goalCommand.js';
@@ -65,11 +66,13 @@ export class TurnPump {
   constructor(private readonly host: TurnPumpHost) {}
 
   /** What the agent is given for a message sent to a chat that runs over a session. */
-  async sessionMessage(req: SendInputOptions): Promise<string> {
+  sessionMessage(req: SendInputOptions): MaybeAsync<string> {
     const state = this.host.chatState.require(req.chatId);
     const prompt = buildPrompt(this.promptHost(req), state, req);
     const manager = req.chatId === SPECIAL_THREAD_IDS.manager && !req.fork;
-    return manager ? (await this.host.preflight.managerPrefix(req.chatId, state)) + prompt : prompt;
+    return manager
+      ? this.host.preflight.managerPrefix(req.chatId, state).then((prefix) => prefix + prompt)
+      : prompt;
   }
 
   async sendInput(req: SendInputOptions): Promise<void> {
@@ -166,7 +169,9 @@ export class TurnPump {
     }
 
     if (viaSession) {
-      await this.host.sessionTurns.send(req, await this.sessionMessage(req));
+      // A message is taken the moment it is sent: nothing waits before it is written down unless the prompt must be fetched.
+      const built = this.sessionMessage(req);
+      await this.host.sessionTurns.send(req, built instanceof Promise ? await built : built);
       // What the turn was parked on is answered by this message: it runs at once, not after the agent's reply to the refusal.
       if (released !== undefined && released > 0) await this.host.stopChat(req.chatId, 'message');
       return;

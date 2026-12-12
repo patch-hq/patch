@@ -16,7 +16,7 @@ export function sessionOverRun(
   let handler: (event: SessionEvent) => void = () => undefined;
   const waiting: SessionMessage[] = [];
   let running: { uuid: string; abort: AbortController } | undefined;
-  let unfinished: string[] = [];
+  let unfinished: string | undefined;
   let working = false;
   let closed = false;
   let sessionId = opts.resumeSessionId;
@@ -26,12 +26,11 @@ export function sessionOverRun(
 
   const emit = (event: SessionEvent): void => handler(event);
 
-  async function runOne(messages: SessionMessage[]): Promise<void> {
-    const [message] = messages as [SessionMessage, ...SessionMessage[]];
+  async function runOne(message: SessionMessage): Promise<void> {
     const abort = new AbortController();
     running = { uuid: message.uuid, abort };
-    unfinished = messages.map((m) => m.uuid);
-    for (const m of messages) emit({ type: 'started', uuid: m.uuid });
+    unfinished = message.uuid;
+    emit({ type: 'started', uuid: message.uuid });
     const forkedFrom = firstMessage ? opts.fork : undefined;
     firstMessage = false;
     try {
@@ -43,7 +42,7 @@ export function sessionOverRun(
             ...(live.permissionMode !== undefined
               ? { permissionMode: live.permissionMode as SdkRunOptions['permissionMode'] }
               : {}),
-            prompt: messages.map((m) => m.content).join('\n\n'),
+            prompt: message.content,
             ...(message.images !== undefined ? { images: message.images } : {}),
             ...(sessionId !== undefined ? { resumeSessionId: sessionId } : {}),
             fork: forkedFrom,
@@ -57,13 +56,13 @@ export function sessionOverRun(
         if (env.sessionId !== undefined && env.sessionId !== '') sessionId = env.sessionId;
         emit({ type: 'output', output: { envelopes: [env] } satisfies ClaudeOutput });
       }
-      for (const m of messages) emit({ type: 'completed', uuid: m.uuid });
-      unfinished = [];
+      emit({ type: 'completed', uuid: message.uuid });
+      unfinished = undefined;
     } catch (error) {
       // An interrupt ends the message, as the real CLI's does; it is not the provider failing.
       if (!abort.signal.aborted) throw error;
-      for (const m of messages) emit({ type: 'cancelled', uuid: m.uuid });
-      unfinished = [];
+      emit({ type: 'cancelled', uuid: message.uuid });
+      unfinished = undefined;
     } finally {
       running = undefined;
     }
@@ -76,8 +75,10 @@ export function sessionOverRun(
     try {
       // A real process answers over a pipe, never within the write that asked.
       await new Promise<void>((resolve) => setImmediate(resolve));
-      // What waited while the agent was busy is read together when it next looks, as one turn.
-      while (waiting.length > 0 && !closed) await runOne(waiting.splice(0));
+      for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+        if (closed) break;
+        await runOne(next);
+      }
       working = false;
       for (const w of idleWaiters.splice(0)) w();
       if (!closed) emit({ type: 'idle' });
@@ -86,7 +87,7 @@ export function sessionOverRun(
         type: 'failed',
         failure: {
           error: error instanceof Error ? error : new Error(String(error)),
-          startedUuids: unfinished,
+          startedUuids: unfinished === undefined ? [] : [unfinished],
         },
       });
       closed = true;

@@ -219,8 +219,8 @@ describe('spec/04 § Branching — forking while a turn is running', () => {
     // The running turn finished on the ORIGINAL session; the fork then ran on
     // its own — a fork carried through the queue forks when IT runs, never
     // earlier and never on someone else's turn.
+    await vi.waitFor(() => expect(lastBranches(events).branches).toHaveLength(2));
     const graph = lastBranches(events);
-    expect(graph.branches).toHaveLength(2);
     expect(graph.activeBranchId).toBe(graph.branches[1]!.branchId);
     expect(metaStore.read(chatId)!.sessionId).not.toBe(rootSessionId);
     const after = userMessages(replay(daemon, chatId)).map((m) => m.content);

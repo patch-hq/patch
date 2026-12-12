@@ -5094,9 +5094,10 @@ describe('handleFilesRequest', () => {
 
 describe('handleServerEvent', () => {
   // spec/04 ## Message queueing § Promote — the surface→host hop.
-  it('chat.promote_request is routed to daemon.promoteInput', async () => {
+  it('chat.promote_request for a waiting message is routed to daemon.promoteInput', async () => {
     const { daemon } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     const spy = vi.spyOn(daemon, 'promoteInput').mockResolvedValue(undefined);
     const { sender, sent } = captureSender();
     await handleServerEvent(
@@ -5107,6 +5108,22 @@ describe('handleServerEvent', () => {
     );
     expect(spy).toHaveBeenCalledWith(chatId);
     expect(sent).toHaveLength(0);
+  });
+
+  it('chat.promote_request for a message the agent does not hold interrupts nothing', async () => {
+    const { daemon } = makeHost();
+    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    const refused = vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(false);
+    const spy = vi.spyOn(daemon, 'promoteInput').mockResolvedValue(undefined);
+    const { sender } = captureSender();
+    await handleServerEvent(
+      { type: 'chat.promote_request', chatId, localId: 'L9', forSurfaceId: 'srf-1' },
+      daemon,
+      sender,
+      silent,
+    );
+    expect(refused).toHaveBeenCalledWith(chatId, 'L9', 'srf-1');
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('a held message that carries a goal arms it on the chat before the message is delivered', async () => {
@@ -5147,6 +5164,7 @@ describe('handleServerEvent', () => {
   it('a chat command resolves a unique chat id prefix', async () => {
     const { daemon } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     const spy = vi.spyOn(daemon, 'promoteInput').mockResolvedValue(undefined);
     const { sender, sent } = captureSender();
     await handleServerEvent(
@@ -5314,6 +5332,7 @@ describe('handleServerEvent', () => {
   it('a non-Error thrown value falls back to String(err) in the catch mapping', async () => {
     const { daemon } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw 'a raw string, not an Error instance';
     });
@@ -5414,6 +5433,7 @@ describe('handleServerEvent', () => {
   it('any other thrown error -> sdk_error, chatId taken from the event when present', async () => {
     const { daemon } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw new Error('boom');
     });
@@ -5433,6 +5453,7 @@ describe('handleServerEvent', () => {
 
   it('an event with no chatId at all, of a type other than chat.spawn_request, emits no chat.error (it would draw a ghost chat)', async () => {
     const { daemon } = makeHost();
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw new Error('boom');
     });

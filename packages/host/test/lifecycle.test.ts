@@ -2,7 +2,7 @@
 //
 // Tests the host's public action interface end-to-end with the mock SDK.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -400,11 +400,15 @@ describe('Host lifecycle (group 7)', () => {
     events.length = 0;
     throwLost = false;
     await daemon.pump.sendInput({ chatId, message: 'recover', localId: 'L2' });
-    expect(events.some((e) => e.type === 'chat.error')).toBe(false);
-    const assistant = events.find(
-      (e) => e.type === 'chat.message' && (e as { role?: string }).role === 'assistant',
+    // The failed process may still be closing, in which case the message is taken and runs once it has gone.
+    await vi.waitFor(() =>
+      expect(
+        events.some(
+          (e) => e.type === 'chat.message' && (e as { role?: string }).role === 'assistant',
+        ),
+      ).toBe(true),
     );
-    expect(assistant).toBeDefined();
+    expect(events.some((e) => e.type === 'chat.error')).toBe(false);
     expect(metaStoreLocal.read(chatId)?.sessionId).toBe('sess-lost');
   });
 });
