@@ -68,6 +68,20 @@ function JobTitle({ tabRef }: { tabRef: JobRef }): JSX.Element {
   return <Label text={behaviour(tabRef).title(tabRef, { name: () => name })} />;
 }
 
+function WebhookTitle({
+  tabRef,
+}: {
+  tabRef: Ref & { kind: 'webhook' | 'webhookGroup' };
+}): JSX.Element {
+  const address = useQuery({ queryKey: ['addresses'], queryFn: () => api.listAddresses() });
+  const groups = useQuery({ queryKey: ['webhook-groups'], queryFn: () => api.listWebhookGroups() });
+  const name =
+    tabRef.kind === 'webhook'
+      ? address.data?.addresses.find((a) => a.id === tabRef.addressId)?.name
+      : groups.data?.groups.find((g) => g.id === tabRef.groupId)?.name;
+  return <Label text={behaviour(tabRef).title(tabRef, { name: () => name })} />;
+}
+
 function PadTitle({ tabRef }: { tabRef: Ref & { kind: 'pad' } }): JSX.Element {
   const { data } = useQuery({
     queryKey: ['pad', tabRef.padId],
@@ -85,6 +99,9 @@ function Title({ tabRef }: { tabRef: Ref }): JSX.Element {
     tabRef.kind === 'jobSequence'
   ) {
     return <JobTitle tabRef={tabRef} />;
+  }
+  if (tabRef.kind === 'webhook' || tabRef.kind === 'webhookGroup') {
+    return <WebhookTitle tabRef={tabRef} />;
   }
   if (tabRef.kind === 'pad') return <PadTitle tabRef={tabRef} />;
   return <StoreTitle tabRef={tabRef} />;

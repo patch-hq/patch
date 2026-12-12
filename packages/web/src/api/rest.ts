@@ -656,6 +656,77 @@ export const api = {
       { method: 'PATCH', body },
     ),
   deleteJob: (id: string) => request<unknown>(`/api/jobs/${id}`, { method: 'DELETE' }),
+  // Webhooks as their own list (spec/08 § Addresses … § Chat access).
+  createAddress: (body: import('@patch/wire/jobs').WebhookAddressCreate) =>
+    request<{ address: import('@patch/wire/jobs').WebhookAddressView; secret?: string }>(
+      '/api/addresses',
+      { method: 'POST', body },
+    ),
+  deleteAddress: (id: string) =>
+    request<unknown>(`/api/addresses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  rotateSecret: (id: string, keepOldFor: import('@patch/wire/jobs').KeepOldFor) =>
+    request<{ address: import('@patch/wire/jobs').WebhookAddressView; secret: string }>(
+      `/api/addresses/${encodeURIComponent(id)}/rotate-secret`,
+      { method: 'POST', body: { keepOldFor } },
+    ),
+  endPreviousSecret: (id: string) =>
+    request<unknown>(`/api/addresses/${encodeURIComponent(id)}/end-previous-secret`, {
+      method: 'POST',
+    }),
+  listWebhookGroups: () =>
+    request<{ groups: import('@patch/wire/jobs').WebhookGroupView[] }>('/api/webhook-groups'),
+  createWebhookGroup: (name: string, addresses: string[] = []) =>
+    request<unknown>('/api/webhook-groups', { method: 'POST', body: { name, addresses } }),
+  renameWebhookGroup: (id: string, name: string) =>
+    request<unknown>(`/api/webhook-groups/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: { name },
+    }),
+  deleteWebhookGroup: (id: string) =>
+    request<unknown>(`/api/webhook-groups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  addToWebhookGroup: (id: string, addresses: string[]) =>
+    request<unknown>(`/api/webhook-groups/${encodeURIComponent(id)}/addresses`, {
+      method: 'POST',
+      body: { addresses },
+    }),
+  removeFromWebhookGroup: (id: string, addresses: string[]) =>
+    request<unknown>(`/api/webhook-groups/${encodeURIComponent(id)}/addresses/remove`, {
+      method: 'POST',
+      body: { addresses },
+    }),
+  /** The log of one webhook (`address`) or of every webhook in a group (`group`), newest first. */
+  webhookRequests: (
+    of: { address: string } | { group: string },
+    q: { filter?: string; since?: number; limit?: number; cursor?: string } = {},
+  ) => {
+    const base =
+      'address' in of
+        ? `/api/addresses/${encodeURIComponent(of.address)}/requests`
+        : `/api/webhook-groups/${encodeURIComponent(of.group)}/requests`;
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined) params.set(k, String(v));
+    const qs = params.toString();
+    return request<import('@patch/wire/jobs').WebhookRequestPage>(qs ? `${base}?${qs}` : base);
+  },
+  webhookRequest: (id: string) =>
+    request<import('@patch/wire/jobs').WebhookRequest>(
+      `/api/webhook-requests/${encodeURIComponent(id)}`,
+    ),
+  getWebhookAccess: () => request<import('@patch/wire/jobs').WebhookAccess>('/api/webhook-access'),
+  putWebhookAccess: (body: import('@patch/wire/jobs').WebhookAccess) =>
+    request<import('@patch/wire/jobs').WebhookAccess>('/api/webhook-access', {
+      method: 'PUT',
+      body,
+    }),
+  webhookSubscription: (jobId: string) =>
+    request<{ state: 'pending' | 'allowed' | 'gone'; chatId?: string }>(
+      `/api/webhook-subscriptions/${encodeURIComponent(jobId)}`,
+    ),
+  answerWebhookSubscription: (jobId: string, answer: 'allow' | 'deny') =>
+    request<{ state: 'allowed' | 'gone' }>(
+      `/api/webhook-subscriptions/${encodeURIComponent(jobId)}/${answer}`,
+      { method: 'POST' },
+    ),
   /** Settings → Computer use: is an agent driving each host's browser. */
   computerUse: () => request<{ hosts: ComputerUseHost[] }>('/api/browser-use'),
   stopComputerUse: (hostId: string) =>

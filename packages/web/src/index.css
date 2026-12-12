@@ -50,6 +50,7 @@
 @import './styles/features/chat/header.css';
 @import './styles/features/chat/chips.css';
 @import './styles/features/chat/timeline.css';
+@import './styles/features/chat/subscriptions.css';
 @import './styles/features/chat/empty.css';
 @import './styles/features/chat/messages.css';
 @import './styles/features/chat/tools.css';
@@ -82,6 +83,7 @@
 @import './styles/features/jobs/editor.css';
 @import './styles/features/jobs/runs.css';
 @import './styles/features/jobs/sequence.css';
+@import './styles/features/jobs/webhooks.css';
 
 @import './styles/features/settings/settings.css';
 @import './styles/features/settings/providers.css';

@@ -64,4 +64,5 @@ export {
   inboundSummary,
   type Inbound,
   type InboundItem,
+  type WebhookSubscriptionRef,
 } from './inbound.js';

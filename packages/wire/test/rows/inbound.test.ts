@@ -137,3 +137,44 @@ describe('inboundNames', () => {
     expect(inboundNames(items(8))).toBe('C0, C1 and 6 more');
   });
 });
+
+describe('a subscription delivery', () => {
+  const event = {
+    payload: { app: 'Royal Mail', text: 'Out for delivery' },
+    headers: {},
+    webhook: { id: 'a_phone', name: 'Phone' },
+  };
+  const body = (name: string, json: unknown): string =>
+    `Work on your own.\n\n${name}\n\nTrigger event:\n\`\`\`json\n${JSON.stringify(json, null, 2)}\n\`\`\``;
+  const fire = (content: string) => ({
+    line: {
+      type: 'trigger' as const,
+      source: 'job' as const,
+      detail: 'Work on your own.',
+      body: content,
+    },
+  });
+  const subs = [{ name: 'Delivery updates', sender: 'Personal messages' }];
+
+  it('is an Automatic webhook row naming the sender, with the subscription line as its summary', () => {
+    const i = inboundOf(fire(body('Delivery updates', event)), subs);
+    expect(i).toMatchObject({ kind: 'automatic', webhook: true, what: 'Phone webhook' });
+    expect(inboundSummary(i!)).toBe('Delivery updates');
+  });
+
+  it('opens to the request payload and nothing else', () => {
+    const i = inboundOf(fire(body('Delivery updates', event)), subs);
+    expect(i?.kind === 'automatic' && JSON.parse(i.body)).toEqual(event.payload);
+  });
+
+  it('names the subscription target when the request does not say which sender it was', () => {
+    const i = inboundOf(fire(body('Delivery updates', { payload: { a: 1 }, headers: {} })), subs);
+    expect(i).toMatchObject({ what: 'Personal messages webhook' });
+  });
+
+  it('leaves any other job fire as it was', () => {
+    const i = inboundOf(fire(body('Something else', event)), subs);
+    expect(i).toMatchObject({ kind: 'automatic', what: 'Job fired' });
+    expect(i).not.toHaveProperty('webhook');
+  });
+});

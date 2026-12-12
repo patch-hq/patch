@@ -4,7 +4,7 @@
 // it opens to the whole message, and to each note that came with it (a batch of finished chats).
 
 import { useState, type JSX } from 'react';
-import { ChevronRight, CornerDownRight } from 'lucide-react';
+import { ChevronRight, CornerDownRight, Webhook } from 'lucide-react';
 import {
   inboundChip,
   inboundItems,
@@ -55,7 +55,8 @@ export function InboundRow({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const items = inboundItems(notes);
-  const Icon = inbound.kind === 'from' ? CornerDownRight : ICONS[inbound.icon];
+  const webhook = inbound.kind === 'automatic' && inbound.webhook === true;
+  const Icon = inbound.kind === 'from' ? CornerDownRight : webhook ? Webhook : ICONS[inbound.icon];
   const summary = items.length > 0 ? inboundNames(items) : inboundSummary(inbound);
   return (
     <div
@@ -94,9 +95,15 @@ export function InboundRow({
               ))}
             </ul>
           ) : null}
-          <div className="content md">
-            <Markdown content={inbound.kind === 'from' ? inbound.message : inbound.body} />
-          </div>
+          {webhook ? (
+            <pre className="inbound-payload" data-testid="inbound-payload">
+              {inbound.body}
+            </pre>
+          ) : (
+            <div className="content md">
+              <Markdown content={inbound.kind === 'from' ? inbound.message : inbound.body} />
+            </div>
+          )}
           {inbound.kind === 'from' ? (
             <OpenableButton
               opens={{ kind: 'chat', chatId: inbound.chatId }}
