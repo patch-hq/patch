@@ -156,8 +156,11 @@ describe('the decision a failed turn gets', () => {
 });
 
 describe('a failure nothing names', () => {
-  it('is tagged unclassified, and still fails', async () => {
-    const plan = await decideFailure(err({}, 'something nobody has seen'), facts());
+  it('is tagged unclassified when its tries are used up, and then fails', async () => {
+    const plan = await decideFailure(
+      err({}, 'something nobody has seen'),
+      facts({ brokenTries: 2 }),
+    );
     expect(plan.action).toMatchObject({ kind: 'fail', unclassified: true });
   });
 
