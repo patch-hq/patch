@@ -9,6 +9,7 @@
 // exactly as Composer.voice.test.tsx does.
 
 import React from 'react';
+import { useDictationSessionStore } from '../src/stores/dictationSessionStore';
 import { Keyboard, __setWindowDimensions } from 'react-native';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -101,6 +102,9 @@ describe('Composer — the dictation engine follows the account setting', () => 
     await actAsync(() => mic(r)['onPress']!());
     expect(started(dg.factory)).toEqual({ engine: 'stream', tidy: false });
     r.unmount();
+    // The first dictation is still running, and a composer back on c1 would take
+    // it over; this test wants a fresh one.
+    useDictationSessionStore.getState()._reset();
 
     seedDictation('whisper', true);
     const w = makeFactory();

@@ -2,16 +2,18 @@
 // on screen (spec/07 § Dictation into the composer — When the input is off
 // screen; spec/15 § Dictation pill). Modelled on web's dictation pop-up: a dark
 // pill with the live words — settled ones bright, the newest three dimmer —
-// scrolled so the newest are always in sight. It has no buttons: tapping it
-// goes back to the chat or draft the dictation started in, where it is kept or
-// discarded, and it can be dragged anywhere out of the way. It appears only while that input
-// is not showing, and goes the moment it is back.
+// scrolled so the newest are always in sight. Its one button (✕) discards the
+// dictation; tapping anywhere else goes back to the chat or draft the dictation
+// started in, whose input takes it over, and it can be dragged anywhere out of
+// the way. It appears only while that input is not showing, and goes the
+// moment it is back.
 
 import React from 'react';
 import { Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Mic } from 'lucide-react-native';
+import { Mic, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFollowEnd } from '../lib/followEnd';
 import { useDictationSessionStore } from '../stores/dictationSessionStore';
 import { openDictationTarget } from '../lib/dictationTarget';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
@@ -34,6 +36,7 @@ export function DictationPill(): React.ReactElement | null {
   const [offset, setOffset] = React.useState({ x: 0, y: 0 });
   const drag = React.useRef({ startX: 0, startY: 0, baseX: 0, baseY: 0 });
   const scroll = React.useRef<ScrollViewInstance>(null);
+  const follow = useFollowEnd(scroll);
   if (!session || session.targetVisible) return null;
 
   const listening = session.phase === 'listening';
@@ -100,7 +103,8 @@ export function DictationPill(): React.ReactElement | null {
           <ScrollView
             ref={scroll}
             style={{ maxHeight: PILL_TEXT_MAX_HEIGHT }}
-            onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+            onContentSizeChange={follow}
+            onLayout={follow}
             showsVerticalScrollIndicator={false}
           >
             <Text
@@ -129,6 +133,23 @@ export function DictationPill(): React.ReactElement | null {
             Into {session.target.label}
           </Text>
         </View>
+        <Pressable
+          testID="dictation-pill-cancel"
+          accessibilityRole="button"
+          accessibilityLabel="Cancel dictation"
+          hitSlop={8}
+          onPress={() => session.controls.cancel()}
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: fixed.stripButton,
+          }}
+        >
+          <X size={20} color={fixed.onShade} />
+        </Pressable>
       </Pressable>
     </View>
   );

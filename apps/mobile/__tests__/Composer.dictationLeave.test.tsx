@@ -166,6 +166,77 @@ describe('Composer — a dictation outlives the screen it started on', () => {
   });
 });
 
+describe('Composer — coming back to a chat mid-dictation', () => {
+  // The chat was left while dictating and opened again: a new composer mounts.
+  async function leaveAndReturn(outcome: DictationOutcome) {
+    const { factory, fakes } = fakeFactory(outcome);
+    const first = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(first);
+    await actAsync(() => first.unmount());
+    await actAsync(() => {
+      fakes[0]!.onPartial('words said while away');
+    });
+    expect(session()?.targetVisible).toBe(false);
+    const back = renderRN(<Composer chatId="c1" folder="work" />);
+    return { fakes, back };
+  }
+
+  it('the new input takes the dictation over: its live words show there and the pill goes', async () => {
+    const { back } = await leaveAndReturn({ kind: 'text', text: 'words said while away' });
+    expect(session()?.targetVisible).toBe(true);
+    const live = findHost(back.root, (i) => i.props['testID'] === 'dictation-live-words');
+    expect(textOfLive(live)).toBe('words said while away');
+    // The elapsed time counts from when the recording began, not from coming back.
+    const startedAt = session()!.startedAt;
+    const wave = back.root.findAll(
+      (i) => i.props['since'] !== undefined && typeof i.type !== 'string',
+    );
+    expect(wave[0]!.props['since']).toBe(startedAt);
+    await actAsync(() => back.unmount());
+    // Leaving again hands it back to the pill, still running.
+    expect(session()?.targetVisible).toBe(false);
+  });
+
+  it('the mic in the new input ends it, and the words land in that input', async () => {
+    const { back } = await leaveAndReturn({ kind: 'text', text: 'words said while away' });
+    await actAsync(async () => {
+      findHost(back.root, byLabel('Dictate into message')).props['onPress']();
+    });
+    expect(
+      findHost(back.root, (i) => i.props['testID'] === 'composer-input' || i.type === 'TextInput')
+        .props['value'],
+    ).toBe('words said while away');
+    expect(getComposerDraft('c1')).toBe('words said while away');
+    expect(session()).toBeNull();
+  });
+
+  it('Clear in the new input discards it without landing anything', async () => {
+    const { fakes, back } = await leaveAndReturn({ kind: 'text', text: 'ignored' });
+    await actAsync(async () => {
+      findHost(back.root, byLabel('Clear dictation')).props['onPress']();
+    });
+    expect(fakes[0]!.finish).toHaveBeenCalledWith(false);
+    expect(getComposerDraft('c1')).toBe('');
+    expect(session()).toBeNull();
+  });
+
+  it('a dictation into another chat is not taken over', async () => {
+    const { factory } = fakeFactory({ kind: 'text', text: 'for c1' });
+    const first = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(first);
+    await actAsync(() => first.unmount());
+    const other = renderRN(<Composer chatId="c2" folder="work" />);
+    expect(session()?.targetVisible).toBe(false);
+    expect(other.root.findAllByProps({ testID: 'dictation-live-words' })).toHaveLength(0);
+    await actAsync(() => other.unmount());
+  });
+});
+
+function textOfLive(node: { props: Record<string, unknown> }): string {
+  const c = node.props['children'];
+  return Array.isArray(c) ? c.join('') : String(c);
+}
+
 describe('Composer — dictation started on the new-chat screen', () => {
   let draftId = '';
   const seedDraft = () => {

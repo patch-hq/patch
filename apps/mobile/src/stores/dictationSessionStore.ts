@@ -44,6 +44,8 @@ interface DictationSession {
   error: string | null;
   /** The target is on screen, so the words are already being shown there. */
   targetVisible: boolean;
+  /** When the recording began (ms), so an input that takes it over shows its real length. */
+  startedAt: number;
   controls: DictationControls;
 }
 
@@ -86,6 +88,7 @@ export const useDictationSessionStore = create<DictationSessionStore>((set) => (
         partial: '',
         error: null,
         targetVisible: true,
+        startedAt: Date.now(),
         controls,
       },
     });

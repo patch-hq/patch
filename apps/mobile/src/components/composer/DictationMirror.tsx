@@ -6,6 +6,7 @@ import {
   DICTATION_FADE_BAND_HEIGHT,
 } from '../../lib/composerHeight';
 import { space, useTheme } from '../../lib/theme';
+import { useFollowEnd } from '../../lib/followEnd';
 import { FIELD_TEXT } from './metrics';
 
 /**
@@ -33,6 +34,8 @@ export function DictationMirror({
   const scrollRef = React.useRef<ScrollViewInstance>(null);
   const stickRef = React.useRef(true);
   const heightRef = React.useRef(0);
+  const draggingRef = React.useRef(false);
+  const follow = useFollowEnd(scrollRef);
   // Older words fade out at the top once the text outgrows the box.
   const [overflows, setOverflows] = React.useState(false);
   // The interim words are drawn where the final ones will land.
@@ -45,17 +48,33 @@ export function DictationMirror({
         ref={scrollRef}
         style={{ minHeight: COMPOSER_MIN_HEIGHT, maxHeight }}
         nestedScrollEnabled
+        // Only the person's own scroll decides whether to follow: Android also
+        // reports scrolls when the text grows, and those must not stop it.
         onScroll={(e) => {
+          if (!draggingRef.current) return;
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          stickRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
+        }}
+        onScrollBeginDrag={() => {
+          draggingRef.current = true;
+        }}
+        onScrollEndDrag={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          stickRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
+        }}
+        onMomentumScrollEnd={(e) => {
+          draggingRef.current = false;
           const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
           stickRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
         }}
         scrollEventThrottle={32}
         onLayout={(e) => {
           heightRef.current = e.nativeEvent.layout.height;
+          if (stickRef.current) follow();
         }}
         onContentSizeChange={(_w, h) => {
           setOverflows(h > heightRef.current + 1);
-          if (stickRef.current) scrollRef.current?.scrollToEnd({ animated: false });
+          if (stickRef.current) follow();
         }}
       >
         <View style={{ minHeight: COMPOSER_MIN_HEIGHT, justifyContent: 'flex-end' }}>

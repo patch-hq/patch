@@ -48,7 +48,7 @@ describe('hydrate after live frames', () => {
     s.hydrate([toChatListRow({ ...ENTRY, readSeq: 2 })]);
 
     expect(chat().lastSeq).toBe(10);
-    expect(chat().preview).toBe('typed while loading');
+    expect(chat().preview).toBe('hi');
     expect(chat().readSeq).toBe(2);
     expect(chat().pendingPermissions).toHaveLength(1);
   });

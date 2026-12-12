@@ -14,15 +14,19 @@ export function DictationWave({
   busyLabel,
   onClear,
   clearLabel,
+  since,
 }: {
   busy: boolean;
   listening: boolean;
   busyLabel: string;
   onClear: (() => void) | undefined;
   clearLabel: string;
+  /** When the dictation began, if it began before this line was drawn (another composer started it). */
+  since?: number | undefined;
 }): React.ReactElement {
   const colors = useTheme();
-  const [startedAt] = React.useState(() => Date.now());
+  const [drawnAt] = React.useState(() => Date.now());
+  const startedAt = since ?? drawnAt;
   const now = useNow(!busy);
   return (
     <View
