@@ -1052,6 +1052,29 @@ describe('chat voice glue', () => {
       ]);
     });
 
+    it('a call whose session ending ended it: the part comes first, then the record, and the line is written', async () => {
+      const openCalls = new Set(['call-1']);
+      const { daemon, events, folder, glue } = setup({ callOpen: (id) => openCalls.has(id) });
+      const chatId = await daemon.spawner.spawn({ folder });
+      events.length = 0;
+      glue.callEnded({
+        init: init(chatId),
+        callId: 'call-1',
+        chatId,
+        startedAt: at(0),
+        endedAt: at(1),
+        engine: gemini,
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(messages(events)).toEqual([]);
+      openCalls.delete('call-1');
+      const live = record({ chatId, sessionId: init(chatId).sessionId });
+      glue.callRecordChanged(live, { ...live, state: 'ended', rev: 2 });
+      expect(messages(events).map((m) => m.content)).toEqual([
+        '[call] Call ended · 1:00 · Gemini Flash · $0.017 · 5,000 tokens in / 600 out',
+      ]);
+    });
+
     it('a part that arrives after the line is written is not a second line', async () => {
       const { daemon, events, folder, glue, ledger } = setup({ callOpen: () => false });
       const chatId = await daemon.spawner.spawn({ folder });

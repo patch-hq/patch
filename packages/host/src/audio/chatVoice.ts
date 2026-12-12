@@ -1042,9 +1042,12 @@ export function createChatVoice(deps: {
       ) {
         note(next.chatId, `Call moved to ${deviceWord(next.surfaceKind)}`);
       }
-      // An agent call ended while no session held it (paused, or lost): no session will end to write its line.
-      if (next.state === 'ended' && next.kind !== 'direct' && prev?.sessionId == null) {
-        flushCall(next.callId);
+      // An agent call has ended: its line is written once its last session's part is in. That part
+      // comes first when the session's end ended the call, and never when no session held it.
+      if (next.state === 'ended' && next.kind !== 'direct') {
+        const last = prev?.sessionId ?? null;
+        const parts = callParts.get(next.callId)?.parts ?? [];
+        if (last === null || parts.some((p) => p.sessionId === last)) flushCall(next.callId);
       }
     },
 
