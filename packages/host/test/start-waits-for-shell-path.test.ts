@@ -19,19 +19,19 @@ describe('a start while the shell PATH is still being read', () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-pathf-')));
     mkdirSync(folder, { recursive: true });
     const prompts: string[] = [];
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       async *run(opts) {
         prompts.push(opts.prompt);
         yield { type: 'result', sessionId: 'sess' };
       },
-    };
+    });
     let read: () => void = () => undefined;
     const pathRead = new Promise<void>((resolve) => (read = resolve));
     const events: WireEvent[] = [];
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: withSessions(backend),
+      sdkBackend: backend,
       accountService: fakeAccountService(),
       userEnv: { refusal: () => undefined, untilRead: () => pathRead },
       emit: (e) => events.push(e),
