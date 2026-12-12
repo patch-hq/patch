@@ -38,7 +38,9 @@ describe('meetingControl on the new-chat placeholder', () => {
     expect(useMeetingStore.getState().capturingChatId).toBeNull();
     expect(pushError).toHaveBeenCalledWith(
       expect.objectContaining({ text: 'Couldn’t start meeting' }),
-      expect.objectContaining({ detail: expect.stringMatching(/chat/) }),
+      expect.objectContaining({
+        detail: expect.objectContaining({ message: expect.stringMatching(/chat/) }),
+      }),
     );
   });
 
@@ -101,7 +103,11 @@ describe('opt-in raw recording', () => {
     setRecordRaw(false);
     expect(pushError).toHaveBeenCalledWith(
       expect.objectContaining({ text: 'Couldn’t start meeting' }),
-      expect.objectContaining({ detail: expect.stringMatching(/Raw recording needs the desktop/) }),
+      expect.objectContaining({
+        detail: expect.objectContaining({
+          message: expect.stringMatching(/Raw recording needs the desktop/),
+        }),
+      }),
     );
     expect(useMeetingStore.getState().capturingChatId).toBeNull();
   });

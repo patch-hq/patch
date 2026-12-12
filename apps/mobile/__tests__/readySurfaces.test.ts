@@ -272,7 +272,7 @@ describe('failures', () => {
     await syncReadySurfaces();
     expect(pushError).toHaveBeenCalledWith(
       expect.objectContaining({ text: 'Unread widget failed' }),
-      { detail: 'boom' },
+      { detail: new Error('boom') },
     );
     await syncReadySurfaces();
     expect(widgets.setUnread).toHaveBeenCalledTimes(2);
@@ -283,7 +283,7 @@ describe('failures', () => {
     chip.clear.mockRejectedValueOnce(new Error('chip down'));
     await syncReadySurfaces();
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Ready chip failed' }), {
-      detail: 'chip down',
+      detail: new Error('chip down'),
     });
     expect(widgets.setUnread).toHaveBeenCalledTimes(1);
   });

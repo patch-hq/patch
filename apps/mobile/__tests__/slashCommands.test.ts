@@ -83,7 +83,9 @@ describe('slash commands', () => {
     runSlashCommand('/remind again', d);
     await tick();
     expect(d.setReminder).toHaveBeenLastCalledWith('old reminder', null);
-    expect(d.pushError).toHaveBeenCalledWith(title('Set reminder failed'), { detail: 'bad' });
+    expect(d.pushError).toHaveBeenCalledWith(title('Set reminder failed'), {
+      detail: new Error('bad'),
+    });
   });
 
   it('/remind every <n> turns|min sets a cadence, and a cadence without text is refused', () => {
@@ -103,7 +105,9 @@ describe('slash commands', () => {
     expect(d.api.setReminder.mock.calls.length).toBe(calls);
     expect(d.pushError).toHaveBeenCalledWith(
       title('Set reminder failed'),
-      expect.objectContaining({ detail: expect.stringContaining('needs text') }),
+      expect.objectContaining({
+        detail: expect.objectContaining({ message: expect.stringContaining('needs text') }),
+      }),
     );
   });
 
@@ -122,8 +126,10 @@ describe('slash commands', () => {
     runSlashCommand('/loop 1h hi', d);
     runSlashCommand('/loop', d);
     await tick();
-    expect(d.pushError).toHaveBeenCalledWith(title('Start loop failed'), { detail: 'x' });
-    expect(d.pushError).toHaveBeenCalledWith(title('Stop loop failed'), { detail: 'x' });
+    expect(d.pushError).toHaveBeenCalledWith(title('Start loop failed'), {
+      detail: new Error('x'),
+    });
+    expect(d.pushError).toHaveBeenCalledWith(title('Stop loop failed'), { detail: new Error('x') });
   });
 
   it('/model picks from the chat host catalogue by label, id or unique substring', async () => {
@@ -159,7 +165,7 @@ describe('slash commands', () => {
     runSlashCommand('/model opus', broken);
     await tick();
     expect(broken.pushError).toHaveBeenCalledWith(title('Switch model failed'), {
-      detail: 'offline',
+      detail: new Error('offline'),
     });
   });
 
