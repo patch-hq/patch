@@ -300,14 +300,6 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
       requestId: string;
       decision?: string;
     }>;
-  const assistantText = (events: WireEvent[]) =>
-    (
-      events.filter(
-        (e) => e.type === 'chat.message' && e.role === 'assistant',
-      ) as unknown as Array<{
-        content: string;
-      }>
-    ).map((e) => e.content);
 
   it('stops a turn parked on a QUESTION', async () => {
     const { daemon, events, folder } = setupMock();

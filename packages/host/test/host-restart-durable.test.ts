@@ -23,7 +23,6 @@ import { fakeClaudeSessions } from './support/sessionBackend.js';
 import { createMetaStore } from '../src/meta.js';
 import {
   agentPidFor,
-  DurableTurn,
   detachDurableTurns,
   inspectTurn,
   resetDurableTurnsForTest,
