@@ -12,7 +12,7 @@ import { api, ApiError } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { useChatStore } from '../../stores/chatStore.js';
-import { defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';
+import { hostNameOf, defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';
 import { loadModels, useModelCatalog } from '../../lib/models.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';
 
@@ -258,7 +258,7 @@ function HookEditor({
 
   const hostOptions = Object.values(hosts).map((h) => ({
     value: h.hostId,
-    label: h.host?.hostName ?? h.hostId,
+    label: hostNameOf(h, h.hostId),
   }));
   const folderOptions = [
     ...new Set([

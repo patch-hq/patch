@@ -16,7 +16,7 @@ import {
   type TimeRange,
 } from '@patch/wire';
 import { useChatStore } from '../../stores/chatStore.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
 import { CountEditor, ChoiceEditor, DateRangeEditor, type Option } from './FilterEditors.js';
 import { QueryMenu } from './QueryMenu.js';
 
@@ -25,7 +25,7 @@ export function useOptionLabels(): (key: FilterKey, id: string) => string {
   const hosts = usePresenceStore((s) => s.hosts);
   return (key, id) => {
     if (key === 'folders') return folderName(id);
-    if (key === 'hostIds') return hosts[id]?.host?.hostName ?? hosts[id]?.registeredName ?? id;
+    if (key === 'hostIds') return hostNameOf(hosts[id], id);
     return FILTER_OPTIONS[key]?.find((o) => o.id === id)?.label ?? id;
   };
 }
@@ -42,7 +42,7 @@ function useChoiceOptions(key: FilterKey): readonly Option[] {
     if (key === 'hostIds') {
       return Object.values(hosts).map((h) => ({
         id: h.hostId,
-        label: h.host?.hostName ?? h.registeredName ?? h.hostId,
+        label: hostNameOf(h, h.hostId),
       }));
     }
     if (key === 'pinned') {

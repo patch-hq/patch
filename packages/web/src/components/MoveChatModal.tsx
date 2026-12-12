@@ -12,13 +12,13 @@ import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { defaultMoveFolder } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { adoptLinkedDraft, linkedChatError } from '../lib/linkedChat.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { ModalOverlay } from './ModalOverlay.js';
 import { openPath } from '../lib/open.js';
 
 function hostName(h: { hostId: string; host: { hostName: string } | null }): string {
-  return h.host?.hostName ?? h.hostId;
+  return hostNameOf(h, h.hostId);
 }
 
 export function MoveChatModal({

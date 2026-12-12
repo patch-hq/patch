@@ -11,7 +11,7 @@ import type { JSX } from 'react';
 import { OpenableLink } from './OpenableLink.js';
 import { compactModelLabel } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import type { ChatRow } from '../stores/types.js';
 
 /** What changed between two linked chats, e.g. `Opus 5.5 → GPT-5.5` or `laptop → server`. */
@@ -42,7 +42,7 @@ export function ContinuationDivider({
   const other = useChatStore((s) => (otherId !== undefined ? s.chats[otherId] : undefined));
   const hosts = usePresenceStore((s) => s.hosts);
   if (otherId === undefined) return null;
-  const hostName = (hostId: string): string => hosts[hostId]?.host?.hostName ?? hostId;
+  const hostName = (hostId: string): string => hostNameOf(hosts[hostId], hostId);
   const change =
     edge === 'start'
       ? continuationChange(other, row, hostName)

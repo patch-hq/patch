@@ -5,7 +5,7 @@ import { api } from '../../../api/rest.js';
 import { FolderPicker } from '../../../components/FolderPicker.js';
 import { useDismissOnClickOff } from '../../../lib/dismissOnClickOff.js';
 import { useChatStore } from '../../../stores/chatStore.js';
-import { usePresenceStore } from '../../../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../../../stores/presenceStore.js';
 import { buildFolderGroups } from './pickers.js';
 
 interface Props {
@@ -36,9 +36,7 @@ export function HostFolderPicker({
   const groups = buildFolderGroups({
     registry: data?.hosts ?? [],
     chats: chats.map((c) => ({ chatId: c.chatId, folder: c.folder, hostId: c.hostId })),
-    hostNames: Object.fromEntries(
-      Object.entries(hosts).map(([id, h]) => [id, h.host?.hostName ?? id]),
-    ),
+    hostNames: Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, hostNameOf(h, id)])),
     includeHostId: hostId,
   });
   const projects = groups.find((g) => g.hostId === hostId)?.folders ?? [];

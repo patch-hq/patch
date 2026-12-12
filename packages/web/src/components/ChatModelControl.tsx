@@ -9,7 +9,7 @@ import { Cpu, UserRound } from 'lucide-react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { usePendingConfirm } from '../lib/usePendingConfirm.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useModelSwitchStore } from '../stores/modelSwitchStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -54,9 +54,7 @@ export function AccountControl({
 }): JSX.Element | null {
   const row = useChatStore((s) => s.chats[chatId])!;
   const pushError = useUiStore((s) => s.pushError);
-  const hostLabel = usePresenceStore((s) =>
-    (s.hosts[row.hostId]?.host?.hostName ?? row.hostId).trim(),
-  );
+  const hostLabel = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId).trim());
   const shared = usePreferencesStore((s) => s.shared?.secrets);
   // A Bedrock account runs only on its own host, so it is offered only there.
   const accounts = lockableAccounts(shared, row.model, row.hostId);
@@ -140,9 +138,7 @@ export function ModelControl({
 }): JSX.Element {
   const row = useChatStore((s) => s.chats[chatId])!;
   const pushError = useUiStore((s) => s.pushError);
-  const hostLabel = usePresenceStore((s) =>
-    (s.hosts[row.hostId]?.host?.hostName ?? row.hostId).trim(),
-  );
+  const hostLabel = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId).trim());
   // spec/04 § Model — the composer's model readout is also the model control. The chosen
   // model is held here as PENDING until the host confirms it on `chat.state`;
   // the pill reads the pending value so the click has an effect, but marked as

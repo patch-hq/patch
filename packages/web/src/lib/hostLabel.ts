@@ -3,7 +3,7 @@
 
 import { titlesOnSeveralHosts } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { deriveChatTitle } from './chatTitle.js';
 
@@ -25,6 +25,6 @@ function ambiguousTitles(chats: Record<string, ChatRow>): Set<string> {
 /** The row's host name when its title also names a chat on another host, else null. */
 export function useAmbiguousHostLabel(row: ChatRow): string | null {
   const ambiguous = useChatStore((s) => ambiguousTitles(s.chats).has(deriveChatTitle(row.name)));
-  const hostName = usePresenceStore((s) => s.hosts[row.hostId]?.host?.hostName ?? row.hostId);
+  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId));
   return ambiguous ? hostName.trim() : null;
 }
