@@ -9,7 +9,6 @@ const TYPES = [
   'compaction',
   'approval_mode',
   'host_offline',
-  'trigger',
   'goal',
   'call',
   'session_gone',
@@ -32,6 +31,8 @@ test.describe('system lines', () => {
     for (const type of TYPES) {
       await expect(page.locator(`[data-line-type="${type}"]`).first(), type).toBeVisible();
     }
+    // A job's trigger is no system line: it is the collapsed "Automatic" row (spec/14 § Messages not from you).
+    await expect(page.getByTestId('inbound-row').first()).toBeVisible();
     await expect(page.locator('[data-line-type="session_gone"] .sl-action')).toHaveText(
       'Start a linked chat',
     );
