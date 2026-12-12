@@ -130,7 +130,7 @@ describe('WsHub — terminal frames', () => {
       silentLogger,
     );
 
-    pieces.hostPresence.announce('d1', 'offline');
+    pieces.hostPresence.resolveLost('d1');
     await new Promise((r) => setTimeout(r, 120));
 
     const exits = a.sent
@@ -154,7 +154,7 @@ describe('WsHub — terminal frames', () => {
       );
     };
     const goOffline = (pieces: Pieces): void => {
-      pieces.hostPresence.announce('d1', 'offline');
+      pieces.hostPresence.resolveLost('d1');
     };
 
     it('keeps its route and tells the surface nothing while the host is away', () => {

@@ -148,7 +148,7 @@ export class HostPresence {
   }
 
   /** The host's link is gone, announced restart or not: resolve what died with it. */
-  private resolveLost(hostId: string): void {
+  resolveLost(hostId: string): void {
     const { deps } = this;
     deps.history.forgetRunningOn(hostId);
     this.reportUnanswered(hostId);
