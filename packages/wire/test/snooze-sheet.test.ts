@@ -122,9 +122,9 @@ describe('needsGoal', () => {
   it.each([
     ['an idle chat with no goal', row(), true],
     ['a chat with a goal', row({ goalSet: {} }), false],
-    ['a running turn with no goal', row({ chatStatus: { state: 'running' } }), true],
-    ['running agents with no goal', row({ runningAgents: 2 }), true],
-    ['a one-shot self-wake with no goal', row({ pendingWake: {} }), true],
+    ['a running turn with no goal', row({ chatStatus: { state: 'running' } }), false],
+    ['running agents with no goal', row({ runningAgents: 2 }), false],
+    ['a one-shot self-wake with no goal', row({ pendingWake: {} }), false],
     ['a looping self-wake', row({ pendingWake: { every: 60_000 } }), true],
     ['a failed chat', row({ chatStatus: { state: 'failed' } }), true],
   ])('%s', (_n, r, want) => expect(needsGoal(r)).toBe(want));
