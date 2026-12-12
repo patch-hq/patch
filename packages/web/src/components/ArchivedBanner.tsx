@@ -29,7 +29,7 @@ export function ArchivedBanner({ row }: { row: ChatRow }): JSX.Element | null {
       await api.archiveChat(row.chatId, false);
     } catch (err) {
       patchRow(row.chatId, { status: 'archived' });
-      pushError(errorCopy.failed('unarchive'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('unarchive'), { detail: err as Error });
     }
   }
 

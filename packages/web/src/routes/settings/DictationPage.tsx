@@ -151,7 +151,7 @@ function DictateWithGroup(): JSX.Element {
                   ? { ...voiceConfig, dictation: { ...dictation, tidy: false } }
                   : { ...voiceConfig, speechToText: next, dictation: { ...dictation, tidy: true } };
               void update({ voiceConfig: config }).catch((e: Error) =>
-                pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
+                pushError(errorCopy.title('settingsNotSaved'), { detail: e }),
               );
             }}
           />

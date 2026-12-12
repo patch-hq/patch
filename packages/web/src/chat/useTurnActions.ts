@@ -72,7 +72,7 @@ export function useTurnActions(
           refs.push({ id: ref.id, name: ref.name, mimeType: ref.mimeType, kind: ref.kind });
         }
       } catch (err) {
-        pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
+        pushError(errorCopy.failed('upload'), { detail: err as Error });
         return false;
       }
       const disabledTools = useToolsStore.getState().disabledFor(chatId);
@@ -87,14 +87,12 @@ export function useTurnActions(
           ...(disabledTools.length > 0 ? { disabledTools } : {}),
         });
       } catch (err) {
-        pushError(errorCopy.failed('edit'), { detail: (err as Error).message });
+        pushError(errorCopy.failed('edit'), { detail: err as Error });
         return false;
       }
       awaitForkAck(chatId, seq, (branchId) => {
         editedToBranchRef.current = branchId;
-      }).catch((err: unknown) =>
-        pushError(errorCopy.failed('edit'), { detail: (err as Error).message }),
-      );
+      }).catch((err: unknown) => pushError(errorCopy.failed('edit'), { detail: err as Error }));
       return true;
     },
     [ws, chatId, pushError, editedToBranchRef],
@@ -171,7 +169,7 @@ export function useTurnActions(
       try {
         switchTrack(ws, chatId, branchId);
       } catch (err) {
-        pushError(errorCopy.failed('switch track'), { detail: (err as Error).message });
+        pushError(errorCopy.failed('switch track'), { detail: err as Error });
       }
     },
     [ws, chatId, pushError],

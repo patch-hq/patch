@@ -12,7 +12,7 @@ export async function setChatsRead(ids: string[], read: boolean): Promise<boolea
     return true;
   } catch (err) {
     useUiStore.getState().pushError(errorCopy.failed(read ? 'mark read' : 'mark unread'), {
-      detail: (err as Error).message,
+      detail: err as Error,
     });
     return false;
   }

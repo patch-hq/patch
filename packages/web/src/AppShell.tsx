@@ -223,13 +223,13 @@ export function AppShell(): JSX.Element {
   });
   useEffect(() => {
     if (snoozedError) {
-      pushError(errorCopy.title('loadChatsFailed'), { detail: (snoozedError as Error).message });
+      pushError(errorCopy.title('loadChatsFailed'), { detail: snoozedError as Error });
     }
   }, [snoozedError, pushError]);
 
   useEffect(() => {
     if (chatsError) {
-      pushError(errorCopy.title('loadChatsFailed'), { detail: (chatsError as Error).message });
+      pushError(errorCopy.title('loadChatsFailed'), { detail: chatsError as Error });
     }
   }, [chatsError, pushError]);
 
@@ -259,7 +259,7 @@ export function AppShell(): JSX.Element {
     // projects list, so say so rather than quietly rendering the stale one.
     if (folderRosterError) {
       pushError(errorCopy.title('loadProjectsFailed'), {
-        detail: (folderRosterError as Error).message,
+        detail: folderRosterError as Error,
       });
     }
   }, [folderRosterError, pushError]);
@@ -283,7 +283,7 @@ export function AppShell(): JSX.Element {
     void usePreferencesStore
       .getState()
       .load()
-      .catch((e: Error) => pushError(errorCopy.title('loadSettingsFailed'), { detail: e.message }));
+      .catch((e: Error) => pushError(errorCopy.title('loadSettingsFailed'), { detail: e }));
   }, [pushError]);
 
   // Info and ok toasts do not follow the person to another view; an error stays
@@ -303,7 +303,7 @@ export function AppShell(): JSX.Element {
     setActiveWs(ws);
     ws.connect();
     resumeOutbox().catch((e: Error) =>
-      useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e.message }),
+      useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
     );
     return () => {
       ws.close();
@@ -553,9 +553,7 @@ export function AppShell(): JSX.Element {
             }
             pushError(errorCopy.title('noRecentDiff'));
           })
-          .catch((err) =>
-            pushError(errorCopy.title('editorFailed'), { detail: (err as Error).message }),
-          );
+          .catch((err) => pushError(errorCopy.title('editorFailed'), { detail: err as Error }));
       },
       onVoiceHoldStart: (at) => {
         // The dictate chord dictates into the composer on screen, exactly like
@@ -575,7 +573,7 @@ export function AppShell(): JSX.Element {
             })
             .catch((err: unknown) =>
               useUiStore.getState().pushError(errorCopy.title('padDictationFailed'), {
-                detail: (err as Error).message,
+                detail: err as Error,
               }),
             );
           return;
@@ -631,7 +629,7 @@ export function AppShell(): JSX.Element {
         captureScreenForAgents(window.location.pathname)
           .then(() => ui.pushOk('Screen captured'))
           .catch((err: unknown) =>
-            ui.pushError(errorCopy.failed('screenshot'), { detail: (err as Error).message }),
+            ui.pushError(errorCopy.failed('screenshot'), { detail: err as Error }),
           );
       },
       onToggleTerminal: () => {
@@ -799,7 +797,7 @@ export function AppShell(): JSX.Element {
               .getState()
               .resolvePermission(perm.chatId, requestId, approve ? 'approve' : 'deny');
           } catch (e) {
-            pushError(errorCopy.failed('permission'), { detail: (e as Error).message });
+            pushError(errorCopy.failed('permission'), { detail: e as Error });
           }
         }}
       />

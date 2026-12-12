@@ -2,7 +2,13 @@
 // schema errors here so the user sees something rather than a silent skip.
 
 import { create } from 'zustand';
-import { errorDetailLine, type ErrorTitle } from '@patch/wire';
+import {
+  conditionCausing,
+  errorDetailLine,
+  failureStatus,
+  type ErrorTitle,
+  type ToastCondition,
+} from '@patch/wire';
 import { store } from '../lib/credential';
 import type { ChatStateFilter } from '../lib/stateFilter';
 import {
@@ -42,15 +48,20 @@ function loadStateFilter(): ChatStateFilter {
 
 /** What can ride with an error title: the raw message, or a named next step. */
 export interface PushErrorOptions {
-  /** The original code or message, one line; the full text is the hover/long-press title. */
-  detail?: string | undefined;
+  /**
+   * The original code or message, one line; the full text is the hover/long-press title.
+   * Pass the failure itself rather than its message: its HTTP status says whether an
+   * active condition caused it (`conditionCausing`).
+   */
+  detail?: string | Error | undefined;
   /** A named next step (e.g. Settings). */
   action?: { label: string; run: () => void } | undefined;
   /**
    * The ongoing condition this error reports (e.g. `serverTooOld`). Raised once while it lasts, even if
    * dismissed, and taken down by `endCondition` when it stops being true, so the toast never outlives it.
+   * While it lasts, the failures it causes raise no toasts of their own, and those already up go.
    */
-  condition?: string | undefined;
+  condition?: ToastCondition | undefined;
 }
 
 export interface UiError {
@@ -68,7 +79,9 @@ export interface UiError {
   /** A single named action: Undo after a snooze, the fix for a missing setup. */
   action?: { label: string; run: () => void };
   /** The condition this toast reports; `endCondition` removes it. */
-  condition?: string;
+  condition?: ToastCondition;
+  /** The HTTP status of the failure it reports, if any: a condition raised later takes it down. */
+  status?: number;
 }
 
 /** How long an info or ok toast stays up. Errors stay until dismissed. */
@@ -79,7 +92,7 @@ export const TOAST_STACK_MAX = 3;
 interface UiState {
   errors: UiError[];
   /** Conditions raised through `pushError` and not yet ended. */
-  conditions: string[];
+  conditions: ToastCondition[];
   /**
    * Connection diagnostics screen opened on demand from a banner's Diagnose
    * action (spec/12 § Connection diagnostics screen). The BLOCKING variant is
@@ -122,7 +135,7 @@ interface UiState {
   pushSnoozeToast(title: string, undo: () => void): void;
   dismissError(id: number): void;
   /** The condition is over: forget it and take its toast down. */
-  endCondition(condition: string): void;
+  endCondition(condition: ToastCondition): void;
   setDiagnosticsOpen(v: boolean): void;
   closeDiagnosticsBlocking(): void;
   setAttentionOnly(v: boolean): void;
@@ -160,23 +173,35 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   pushError(errorTitle, opts) {
     const msg = errorTitle.text;
-    const detail = errorDetailLine(opts?.detail);
+    const detail = errorDetailLine(
+      opts?.detail instanceof Error ? opts.detail.message : opts?.detail,
+    );
+    const status = failureStatus(opts?.detail);
     const condition = opts?.condition;
+    const cause = conditionCausing(get().conditions, status);
+    if (cause !== null) {
+      // Part of a condition already on screen: its toast says why.
+      console.warn(`[ui] ${msg} (${detail ?? ''}) belongs to ${cause}`);
+      return;
+    }
+    let errors = get().errors;
     if (condition !== undefined) {
       if (get().conditions.includes(condition)) return;
-      set({ conditions: [...get().conditions, condition] });
+      const conditions = [...get().conditions, condition];
+      set({ conditions });
+      // Failures it caused before it was known are its, too.
+      errors = errors.filter((e) => conditionCausing([condition], e.status) === null);
     }
     // The same error again (a flapping reconnect) is one toast, not a stack of them.
     if (
-      get().errors.some(
-        (e) => e.level === 'error' && e.message === msg && (e.detail ?? null) === detail,
-      )
+      errors.some((e) => e.level === 'error' && e.message === msg && (e.detail ?? null) === detail)
     ) {
+      set({ errors });
       return;
     }
     set({
       errors: [
-        ...get().errors,
+        ...errors,
         {
           id: ++_id,
           message: msg,
@@ -185,6 +210,7 @@ export const useUiStore = create<UiState>((set, get) => ({
           ...(detail ? { detail } : {}),
           ...(opts?.action ? { action: opts.action } : {}),
           ...(condition !== undefined ? { condition } : {}),
+          ...(status !== undefined ? { status } : {}),
         },
       ],
     });

@@ -52,7 +52,7 @@ export function toggleCallSpeaker(): void {
   const st = useVoiceStore.getState();
   if (!st.activeSession || (st.callRoute !== 'earpiece' && st.callRoute !== 'speaker')) return;
   setCallSpeaker(st.callRoute === 'earpiece').catch((e: Error) => {
-    useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e.message });
+    useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e });
   });
 }
 

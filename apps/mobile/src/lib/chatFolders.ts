@@ -26,9 +26,7 @@ export function useChatFolders(): ChatFolder[] | null {
       .then((r) => live && setFolders(r.folders))
       .catch((e: Error) => {
         if (live) {
-          useUiStore
-            .getState()
-            .pushError(errorCopy.title('loadProjectsFailed'), { detail: e.message });
+          useUiStore.getState().pushError(errorCopy.title('loadProjectsFailed'), { detail: e });
         }
       });
     return () => {

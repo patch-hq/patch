@@ -68,7 +68,7 @@ function HooksList(): React.ReactElement {
       await load();
       return true;
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('save'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('save'), { detail: e as Error });
       return false;
     }
   };

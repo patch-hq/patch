@@ -11,7 +11,7 @@ function send(what: FailedVerb, event: Parameters<ReturnType<typeof getWs>['send
   try {
     getWs().send(event);
   } catch (err) {
-    useUiStore.getState().pushError(errorCopy.failed(what), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed(what), { detail: err as Error });
   }
 }
 

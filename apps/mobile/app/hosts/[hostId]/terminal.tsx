@@ -227,7 +227,7 @@ function TerminalSession({
     try {
       getWs().send({ type: 'patch.terminal.input', sessionId, data });
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('send'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e as Error });
     }
   };
 
@@ -245,7 +245,7 @@ function TerminalSession({
       msg = parsePageMessage(event.nativeEvent.data);
     } catch (e) {
       useUiStore.getState().pushError(errorCopy.title('terminalFailed'), {
-        detail: (e as Error).message,
+        detail: e as Error,
       });
       return;
     }

@@ -245,7 +245,7 @@ async function openCallSession(
     // is said, and the call goes on as a voice call.
     if (opts.video !== undefined) {
       await startCallVideo(opts.video).catch((e: Error) =>
-        useUiStore.getState().pushError(errorCopy.title('cameraFailed'), { detail: e.message }),
+        useUiStore.getState().pushError(errorCopy.title('cameraFailed'), { detail: e }),
       );
     }
   } catch (err) {

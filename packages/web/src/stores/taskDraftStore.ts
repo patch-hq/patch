@@ -55,9 +55,7 @@ function persist(drafts: Record<string, TaskDraft>): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drafts));
   } catch (err) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 

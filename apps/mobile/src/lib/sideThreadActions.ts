@@ -43,7 +43,7 @@ function send(event: WireEvent): boolean {
     getWs().send(event);
     return true;
   } catch (e) {
-    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e as Error });
     return false;
   }
 }

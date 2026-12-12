@@ -108,7 +108,7 @@ export function FolderPicker({
       await queryClient.invalidateQueries({ queryKey: ['folder-exists'] });
       onChoose(made.dir ?? path);
     } catch (err) {
-      pushError(errorCopy.title('folderNotCreated'), { detail: (err as Error).message });
+      pushError(errorCopy.title('folderNotCreated'), { detail: err as Error });
     } finally {
       setCreating(false);
     }

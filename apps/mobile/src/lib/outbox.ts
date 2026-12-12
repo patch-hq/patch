@@ -62,9 +62,7 @@ export const outbox = new Outbox({
           : local;
       return toRef((await api.uploadAttachment(entry.chatId, up)).ref);
     } catch (err) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
       throw err;
     }
   },
@@ -172,7 +170,7 @@ export async function sendMessage(
       ...extra,
     });
   } catch (err) {
-    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: err as Error });
     return null;
   }
 }

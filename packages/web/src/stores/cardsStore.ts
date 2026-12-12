@@ -21,9 +21,7 @@ export const useCardsStore = create<CardsState>((set) => ({
     try {
       await api.dismissCard(id);
     } catch (e) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('dismiss'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('dismiss'), { detail: e as Error });
     }
   },
 }));

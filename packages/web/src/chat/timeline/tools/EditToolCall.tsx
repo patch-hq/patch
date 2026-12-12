@@ -42,7 +42,7 @@ export function EditToolCall({
                 void openDiffForFile(chatId, filePath).catch((err) => {
                   useUiStore
                     .getState()
-                    .pushError(errorCopy.title('editorFailed'), { detail: (err as Error).message });
+                    .pushError(errorCopy.title('editorFailed'), { detail: err as Error });
                 });
               }}
             >

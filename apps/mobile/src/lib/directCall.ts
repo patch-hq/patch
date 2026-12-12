@@ -389,9 +389,7 @@ async function resolveEngines(d: DirectCallDeps): Promise<ResolvedDirectCall | n
   try {
     report = await currentSpeechEngines(d.mod ?? directCallModule());
   } catch (e) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('callNotStarted'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e as Error });
     return null;
   }
   const resolved = resolveDirectCall(report, prefs.directCall, prefs.voiceTones);

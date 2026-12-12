@@ -46,7 +46,7 @@ export function useRowActions(): RowActions {
   const fail = useCallback(
     (verb: Parameters<typeof errorCopy.failed>[0]) =>
       (e: unknown): void =>
-        pushError(errorCopy.failed(verb), { detail: (e as Error).message }),
+        pushError(errorCopy.failed(verb), { detail: e as Error }),
     [pushError],
   );
 

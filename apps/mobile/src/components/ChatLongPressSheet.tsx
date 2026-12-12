@@ -111,7 +111,7 @@ function renameChatRow(chatId: string, raw: string): void {
   useChatStore.getState().setName(chatId, next);
   void api.renameChat(chatId, next).catch((e: Error) => {
     useChatStore.getState().setName(chatId, previous);
-    useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: e.message });
+    useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: e });
   });
 }
 
@@ -151,7 +151,7 @@ export function toggleArchive(row: ChatRowT): void {
     useUiStore
       .getState()
       .pushError(archived ? errorCopy.failed('archive') : errorCopy.failed('unarchive'), {
-        detail: e.message,
+        detail: e,
       });
   });
 }
@@ -165,7 +165,7 @@ export function togglePin(row: ChatRowT): void {
     // into a fresh pin that jumps to the top of Pinned.
     useChatStore.getState().setPinned(row.chatId, row.pinned, row.pinnedAt);
     useUiStore.getState().pushError(pinned ? errorCopy.failed('pin') : errorCopy.failed('unpin'), {
-      detail: e.message,
+      detail: e,
     });
   });
 }
@@ -179,7 +179,7 @@ export function deleteChatRow(row: ChatRowT): void {
   const held = useChatStore.getState().removeChat(row.chatId);
   void api.deleteChat(row.chatId).catch((e: Error) => {
     if (held) useChatStore.getState().restoreChat(held);
-    useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e.message });
+    useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e });
   });
 }
 
@@ -193,7 +193,7 @@ export function unsnoozeChat(chatId: string): void {
   useChatStore.getState().setSnoozed(chatId, null);
   void api.snoozeChat(chatId, null).catch((e: Error) => {
     useChatStore.getState().setSnoozed(chatId, previous);
-    useUiStore.getState().pushError(errorCopy.failed('unsnooze'), { detail: e.message });
+    useUiStore.getState().pushError(errorCopy.failed('unsnooze'), { detail: e });
   });
 }
 
@@ -207,7 +207,7 @@ export function showHiddenChat(chatId: string): void {
   useChatStore.getState().setHidden(chatId, false);
   void api.hideChat(chatId, false).catch((e: Error) => {
     useChatStore.getState().setHidden(chatId, true);
-    useUiStore.getState().pushError(errorCopy.failed('show'), { detail: e.message });
+    useUiStore.getState().pushError(errorCopy.failed('show'), { detail: e });
   });
 }
 
@@ -220,7 +220,7 @@ export function hideChat(chatId: string): void {
   useChatStore.getState().setHidden(chatId, true);
   void api.hideChat(chatId, true).catch((e: Error) => {
     useChatStore.getState().setHidden(chatId, false);
-    useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: e.message });
+    useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: e });
   });
 }
 

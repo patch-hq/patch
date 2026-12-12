@@ -247,7 +247,7 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
         } catch (err) {
           useUiStore
             .getState()
-            .pushError(errorCopy.title('meetingAudioNotSent'), { detail: (err as Error).message });
+            .pushError(errorCopy.title('meetingAudioNotSent'), { detail: err as Error });
         }
       },
       {
@@ -260,7 +260,7 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
         // A long silence from the far end: the call is over.
         onSilence: () => endMeeting(chatId),
         onMicError: (err) =>
-          useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: err.message }),
+          useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: err }),
         ...rawTap(),
       },
     );
@@ -272,7 +272,7 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
 }
 
 function report(title: ErrorTitle, err: unknown): void {
-  useUiStore.getState().pushError(title, { detail: (err as Error).message });
+  useUiStore.getState().pushError(title, { detail: err as Error });
 }
 
 export async function startMeeting(chatId: string, opts: { names?: boolean } = {}): Promise<void> {

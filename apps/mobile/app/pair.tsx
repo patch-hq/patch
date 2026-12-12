@@ -27,13 +27,12 @@ import { bootstrap, teardown } from '../src/lib/bootstrap';
 import { useUiStore } from '../src/stores/uiStore';
 import { saveCredential } from '../src/lib/credential';
 import { getOrCreateDeviceKeypair } from '../src/lib/deviceKey';
-import { parsePairingUri, errorCopy } from '@patch/wire';
+import { parsePairingUri, errorCopy, signedOutReason } from '@patch/wire';
 import { clearRoute, getRoute, setRoute } from '../src/config';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
 import { pointUpdatesAtServer } from '../src/lib/updateSource';
 import { deviceIdentity } from '../src/lib/deviceIdentity';
-import { signedOutReason } from '../src/lib/signedOutReason';
 
 const SITE_URL = 'https://patchhq.dev';
 
@@ -85,7 +84,7 @@ export default function Pair(): React.ReactElement {
   // Arriving at pairing with no explanation reads as the app losing its place;
   // saying what happened makes "link this device again" an instruction rather
   // than a guess.
-  const why = authRejected ? signedOutReason(authRejected) : null;
+  const why = authRejected ? signedOutReason(authRejected, 'phone') : null;
   const signedOut = why ? (
     <Text
       testID="pair-signed-out"
@@ -150,9 +149,7 @@ export default function Pair(): React.ReactElement {
       useUiStore.getState().setDiagnosticsOpen(false);
       useUiStore.getState().closeDiagnosticsBlocking();
       void bootstrap().catch((e: Error) =>
-        useUiStore
-          .getState()
-          .pushError(errorCopy.title('connectionSetupFailed'), { detail: e.message }),
+        useUiStore.getState().pushError(errorCopy.title('connectionSetupFailed'), { detail: e }),
       );
       router.replace('/(tabs)/chats');
     } catch (e) {

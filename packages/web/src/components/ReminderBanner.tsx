@@ -30,7 +30,7 @@ export function ReminderBanner({ row }: { row: ChatRow }): JSX.Element | null {
       await api.setReminder(row.chatId, null);
     } catch (err) {
       setReminder(row.chatId, prev, prevEvery);
-      pushError(errorCopy.failed('clear reminder'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('clear reminder'), { detail: err as Error });
     }
   }
 

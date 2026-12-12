@@ -80,7 +80,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   const hostAway = useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
   useEffect(() => {
     if (recursiveError && !hostAway)
-      pushError(errorCopy.title('loadFilesFailed'), { detail: (recursiveError as Error).message });
+      pushError(errorCopy.title('loadFilesFailed'), { detail: recursiveError as Error });
   }, [recursiveError, hostAway, pushError]);
 
   // spec/14 § File browser — live updates: a `patch.file_changed` push for
@@ -124,8 +124,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     try {
       converted = await api.convertDocx(chatId, next.path);
     } catch (err) {
-      if (!isHostOffline(err))
-        pushError(errorCopy.failed('convert'), { detail: (err as Error).message });
+      if (!isHostOffline(err)) pushError(errorCopy.failed('convert'), { detail: err as Error });
       return;
     }
     openFile(converted.mdPath);

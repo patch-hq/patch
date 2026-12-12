@@ -50,9 +50,7 @@ export function BulkBar({
         setChangedTo(body.total);
         onChange(withTotal(sel, body.total));
       } else {
-        useUiStore
-          .getState()
-          .pushError(errorCopy.failed(action), { detail: (err as Error).message });
+        useUiStore.getState().pushError(errorCopy.failed(action), { detail: err as Error });
       }
     } finally {
       setBusy(false);

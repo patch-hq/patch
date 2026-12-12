@@ -86,7 +86,7 @@ export function WakeBar({ row }: { row: ChatRow }): JSX.Element | null {
   function dismiss(): void {
     void api.setLoop(row.chatId, null).catch((err) => {
       pushError(errorCopy.failed(isLoop ? 'stop loop' : 'dismiss wake'), {
-        detail: (err as Error).message,
+        detail: err as Error,
       });
     });
   }

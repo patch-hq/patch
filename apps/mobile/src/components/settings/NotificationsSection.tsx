@@ -43,7 +43,7 @@ export function NotificationsPage(): React.ReactElement {
   const readPermission = useCallback(() => {
     Notifications.getPermissionsAsync().then(
       (p) => setGranted(p.granted),
-      (e: Error) => pushError(errorCopy.title('pushFailed'), { detail: e.message }),
+      (e: Error) => pushError(errorCopy.title('pushFailed'), { detail: e }),
     );
   }, [pushError]);
 

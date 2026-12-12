@@ -31,12 +31,7 @@ import type {
   GoalSetView,
 } from '@patch/wire';
 import type { MemoryDetail, MemoryList } from '@patch/wire';
-import {
-  AUTH_CLOSE_REASONS,
-  CHAT_SEARCH_MAX_LIMIT,
-  isExpiredAnswer,
-  SESSION_EXPIRED,
-} from '@patch/wire';
+import { CHAT_SEARCH_MAX_LIMIT, isExpiredAnswer, SESSION_EXPIRED } from '@patch/wire';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
 export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
@@ -243,17 +238,10 @@ async function requestOnce<T>(path: string, init: RequestInit2): Promise<T> {
       parsed && typeof parsed === 'object' && 'error' in parsed
         ? String((parsed as { error: unknown }).error)
         : `HTTP ${res.status}`;
-    // A 401 means the credential this surface holds is not one the server will
-    // accept — revoked, or minted for an account that no longer exists. Holding
-    // on to it traps the app: the boot gate only asks whether a credential is
-    // PRESENT, so a rejected one still renders the full shell, every request
-    // fails, and the error bar blinks forever with no route back to sign-in.
-    // Announce it once so the shell can drop it and show the sign-in screen.
-    // An expired credential is not a refusal: it is renewed (`request`), so it
-    // is not announced and the session stays.
-    if (res.status === 401 && errMsg !== AUTH_CLOSE_REASONS.expired) {
-      window.dispatchEvent(new CustomEvent('patch:credential-rejected', { detail: errMsg }));
-    }
+    // A 401 signs nothing out here. The socket's verdict decides that
+    // (`verdictOfClose`, spec/10 § Renewal): a REST 401 cannot tell a revoked
+    // credential from an expired one on a server too old to name it, and that
+    // server keeps the pairing.
     throw new ApiError(res.status, errMsg, parsed);
   }
   return parsed as T;

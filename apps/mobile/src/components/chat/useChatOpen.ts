@@ -19,7 +19,7 @@ export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
   React.useEffect(() => {
     if (backSetId === null) return;
     api.clearSnoozeBack(chatId).catch((e: Error) => {
-      useUiStore.getState().pushError(errorCopy.failed('clear snooze'), { detail: e.message });
+      useUiStore.getState().pushError(errorCopy.failed('clear snooze'), { detail: e });
     });
   }, [chatId, backSetId]);
 

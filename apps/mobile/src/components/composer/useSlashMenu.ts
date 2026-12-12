@@ -19,7 +19,7 @@ const BUILTIN_COMMAND_NAMES: string[] = SLASH_COMMANDS.map((c) => c.name);
 type Job = { id: string; name: string };
 
 function pushLoadError(title: Parameters<typeof errorCopy.title>[0], e: unknown): void {
-  useUiStore.getState().pushError(errorCopy.title(title), { detail: (e as Error).message });
+  useUiStore.getState().pushError(errorCopy.title(title), { detail: e as Error });
 }
 
 /**

@@ -116,9 +116,7 @@ export function bulkContextItems(chatIds: string[]): ContextMenuItem[] {
         useChatStore.getState().setPinned(chatId, pinTo);
         void api.pinChat(chatId, pinTo).catch((err) => {
           useChatStore.getState().setPinned(chatId, !pinTo);
-          useUiStore
-            .getState()
-            .pushError(errorCopy.failed('pin'), { detail: (err as Error).message });
+          useUiStore.getState().pushError(errorCopy.failed('pin'), { detail: err as Error });
         });
       }),
     },
@@ -136,9 +134,7 @@ export function bulkContextItems(chatIds: string[]): ContextMenuItem[] {
         useChatStore.getState().patchRow(chatId, { hidden: true });
         void api.hideChat(chatId, true).catch((err) => {
           useChatStore.getState().patchRow(chatId, { hidden: false });
-          useUiStore
-            .getState()
-            .pushError(errorCopy.failed('hide'), { detail: (err as Error).message });
+          useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: err as Error });
         });
       }),
     },
@@ -169,7 +165,7 @@ function archiveChats(chatIds: readonly string[]): void {
   for (const chatId of chatIds) {
     void api.archiveChat(chatId, true).catch((err) => {
       store.patchRow(chatId, { status: 'active' });
-      ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message });
+      ui.pushError(errorCopy.failed('archive'), { detail: err as Error });
     });
   }
 }
@@ -243,7 +239,7 @@ function deleteSelected(chatIds: string[]): void {
           .then(() => clearComposerDraft(chatId))
           .catch((err) => {
             useChatStore.getState().patchRow(chatId, { status: 'active' });
-            ui.pushError(errorCopy.failed('delete'), { detail: (err as Error).message });
+            ui.pushError(errorCopy.failed('delete'), { detail: err as Error });
           });
       }
       useSelectionStore.getState().clear();
@@ -312,7 +308,5 @@ export function archiveAllInProject(name: string, folder: string, hostId: string
       );
       return;
     }
-  })().catch((err: unknown) =>
-    ui.pushError(errorCopy.failed('archive'), { detail: (err as Error).message }),
-  );
+  })().catch((err: unknown) => ui.pushError(errorCopy.failed('archive'), { detail: err as Error }));
 }

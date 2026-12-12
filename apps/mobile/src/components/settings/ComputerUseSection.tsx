@@ -54,7 +54,7 @@ function ComputerUseList(): React.ReactElement {
       await api.stopComputerUse(hostId);
       await load();
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: e as Error });
     } finally {
       setStopping(null);
     }

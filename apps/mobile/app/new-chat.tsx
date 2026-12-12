@@ -303,7 +303,7 @@ export default function NewChat(): React.ReactElement {
         // a row for a chat that does not exist — retract it (web does the same).
         const body = e instanceof ApiError ? (e.body as { retractChatId?: string } | null) : null;
         if (body?.retractChatId) useChatStore.getState().removeChat(body.retractChatId);
-        pushError(errorCopy.title('chatNotCreated'), { detail: (e as Error).message });
+        pushError(errorCopy.title('chatNotCreated'), { detail: e as Error });
         throw e;
       });
   };

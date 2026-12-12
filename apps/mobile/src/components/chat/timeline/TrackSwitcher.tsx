@@ -18,9 +18,7 @@ export function TrackSwitcher({
     try {
       switchTrack(getWs(), chatId, target);
     } catch (err) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('switch track'), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('switch track'), { detail: err as Error });
     }
   };
   return (

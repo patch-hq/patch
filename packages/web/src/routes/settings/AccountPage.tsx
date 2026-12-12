@@ -45,7 +45,7 @@ export function AccountPage(): JSX.Element {
       // Self-revoke this surface (server requires the id).
       if (surfaceId) await api.revoke(surfaceId);
     } catch (e) {
-      pushError(errorCopy.failed('revoke'), { detail: (e as Error).message });
+      pushError(errorCopy.failed('revoke'), { detail: e as Error });
     }
     await forgetAccountOnDevice();
     window.location.reload();

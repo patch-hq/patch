@@ -137,9 +137,7 @@ function persist(drafts: Record<string, Draft>, order: string[]): void {
     // NO FALLBACK (portfolio CLAUDE.md): a full/blocked localStorage must not
     // crash the app, but a draft quietly not surviving a reload is exactly the
     // "where did my message go?" bug — say so.
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 
@@ -179,7 +177,7 @@ function flushPending(id: string): void {
     if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
     useUiStore
       .getState()
-      .pushError(errorCopy.title('draftNotSavedToServer'), { detail: (err as Error).message });
+      .pushError(errorCopy.title('draftNotSavedToServer'), { detail: err as Error });
   }
 }
 
