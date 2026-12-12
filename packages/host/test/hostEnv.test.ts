@@ -33,9 +33,18 @@ const cache = (body: string) => {
 };
 
 describe('HostEnv', () => {
-  it('refuses turns until a PATH has been read', () => {
-    const { h } = make(() => new Promise(() => undefined));
-    expect(h.refusal()).toMatch(/still reading/);
+  it('makes a turn wait for the PATH being read rather than refusing it', async () => {
+    let read: (path: string) => void = () => undefined;
+    const { h } = make(() => new Promise((resolve) => (read = resolve)));
+    h.start();
+    expect(h.refusal()).toBeUndefined();
+    let waited = false;
+    const until = h.untilRead().then(() => (waited = true));
+    await Promise.resolve();
+    expect(waited).toBe(false);
+    read('/opt/bin');
+    await until;
+    expect(h.state().state).toBe('resolved');
   });
 
   it('applies the shell PATH to the environment and caches it', async () => {

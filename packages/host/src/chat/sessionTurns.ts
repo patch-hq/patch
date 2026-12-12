@@ -422,8 +422,9 @@ export class SessionTurns {
         ? undefined
         : inspectTurn(config, chatId, this.dirNameOf(chatId, branchId));
     const [carried] = session.startedEntries();
-    // A runner that serves one turn, left by a host from before sessions, has nothing the ledger waits on.
-    if (onDisk !== undefined && onDisk.protocol < RUNNER_PROTOCOL && carried === undefined) {
+    // A runner that serves one turn, left by a host from before sessions, is no process a session can carry on: it
+    // is ended, and what it had begun is continued on a new one, from the ledger the older host's record became.
+    if (onDisk !== undefined && onDisk.protocol < RUNNER_PROTOCOL) {
       retireTurn(onDisk.dir);
     } else if (onDisk !== undefined && onDisk.state !== 'lost' && onDisk.localId !== undefined) {
       return this.takeOver(chatId, branchId, session, onDisk.localId, carried);
@@ -538,7 +539,7 @@ export class SessionTurns {
       this.ledgerPathOf(chatId, branchId),
       branchId,
       () => host.now(),
-      branchId === activeBranchId ? () => this.migrateOwedTurn(chatId) : undefined,
+      branchId === activeBranchId ? () => this.migrateOwedTurn(chatId, branchId) : undefined,
     );
     return new ChatSession({
       chatId,
@@ -582,30 +583,37 @@ export class SessionTurns {
   }
 
   /**
-   * What a host from before sessions recorded as owed on the chat's meta, taken over once: a message it
-   * never drew is owed to the agent still. A turn it had drawn died with its process.
+   * What a host from before sessions left, taken over once. A turn its log holds open was begun by the agent, so it
+   * is the agent's to continue; a message it never began is owed to the agent still.
    */
-  private migrateOwedTurn(chatId: string): Array<SessionMessage & { turn: TurnMeta }> {
+  private migrateOwedTurn(
+    chatId: string,
+    branchId: string,
+  ): Array<SessionMessage & { turn: TurnMeta; state?: 'started' }> {
     const { host } = this;
     const owed = host.metaStore.read(chatId)?.pendingTurn;
-    if (owed === undefined || owed.waitingFor === 'credit') return [];
+    const begun = host.chatLog.leftOpenTurns(chatId).some((t) => t.branchId === branchId);
+    if (owed === undefined && (!begun || host.branches.sessionOf(chatId, undefined) === undefined))
+      return [];
+    if (owed?.waitingFor === 'credit') return [];
     host.metaStore.update(chatId, (m) => {
       const { pendingTurn: _owed, strayTurns: _stray, ...rest } = m;
       return rest;
     });
-    if (owed.retryOfSeq !== undefined) return [];
-    const localId = owed.localId ?? randomUUID();
+    if (owed?.retryOfSeq !== undefined) return [];
+    const localId = owed?.localId ?? randomUUID();
     return [
       {
         localId,
         uuid: messageUuid(localId),
         mode: 'normal',
-        content: owed.message,
+        content: owed?.message ?? '',
+        ...(begun ? { state: 'started' as const } : {}),
         turn: {
-          ...(owed.origin === 'machine' ? { origin: 'machine' as const } : {}),
-          ...(owed.jobTrigger ? { jobTrigger: true } : {}),
-          ...(owed.goalTrigger ? { goalTrigger: owed.goalTrigger } : {}),
-          ...(owed.fork ? { fork: owed.fork } : {}),
+          ...(owed?.origin === 'machine' ? { origin: 'machine' as const } : {}),
+          ...(owed?.jobTrigger ? { jobTrigger: true } : {}),
+          ...(owed?.goalTrigger ? { goalTrigger: owed.goalTrigger } : {}),
+          ...(owed?.fork ? { fork: owed.fork } : {}),
         },
       },
     ];

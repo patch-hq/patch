@@ -1,5 +1,5 @@
 import { makePreviewSnippet } from './prompt.js';
-import { listTurnDirs, retireTurn, turnDirFor } from '../durableTurn.js';
+import { inspectTurnDir, listTurnDirs, retireTurn, turnDirFor } from '../durableTurn.js';
 import { existsSync } from 'node:fs';
 import { chatDirOf, ChatMeta } from '../meta.js';
 import { anyLedgerOwes } from '../session/ledger.js';
@@ -167,15 +167,17 @@ export class Startup {
     }
   }
 
-  /** The chats start-up loads: the live list's, or — with no list yet — a full scan builds it. */
+  /** The chats start-up loads: the live list's, or — with no list yet — a full scan builds it; and every chat whose agent process the last host left running. */
   private metasToLoadAtStart(): ChatMeta[] {
     const listed = this.host.liveChats.load();
+    const holding = this.chatsHoldingProcesses();
     if (listed !== undefined) {
       const metas: ChatMeta[] = [];
-      for (const chatId of listed) {
+      for (const chatId of new Set([...listed, ...holding])) {
         const m = this.readMetaForOpen(chatId);
         if (m) metas.push(m);
       }
+      for (const chatId of holding) this.host.liveChats.add(chatId);
       return metas;
     }
     this.host.logger.warn(
@@ -192,11 +194,41 @@ export class Startup {
     const live = all.filter(
       (m) =>
         metaHasLiveWork(m) ||
+        holding.has(m.chatId) ||
         this.host.pending.hasScheduledWork(m.chatId) ||
         anyLedgerOwes(chatDirOf(this.host.metaStore, m.chatId)),
     );
     this.host.liveChats.reset(live.map((m) => m.chatId));
     return live;
+  }
+
+  /**
+   * The chats whose agent process the last host left on disk. A process is live work however idle it is: its chat is
+   * loaded so its session takes it back, never found later and ended. The directory of a chat that is gone is ended.
+   */
+  private chatsHoldingProcesses(): Set<string> {
+    const config = this.host.opts.durableTurns;
+    const chats = new Set<string>();
+    if (!config) return chats;
+    for (const name of listTurnDirs(config)) {
+      const dir = turnDirFor(config, name);
+      // One unreadable folder must not stop the rest.
+      try {
+        const chatId = inspectTurnDir(dir)?.chatId;
+        if (chatId !== undefined && this.readMetaForOpen(chatId) !== undefined) {
+          chats.add(chatId);
+          continue;
+        }
+        this.host.logger.warn({ dir }, 'resume: a turn directory belongs to no chat; ending it');
+        retireTurn(dir);
+      } catch (err) {
+        this.host.logger.error(
+          { chatId: name, dir, err },
+          'resume: could not read or retire a turn directory; it is left on disk',
+        );
+      }
+    }
+    return chats;
   }
 
   /** A chat's meta for loading, or undefined if it has none; an unreadable one is logged, not thrown. */
@@ -340,7 +372,7 @@ export class Startup {
     // Owed turns first: resending one marks the chat busy, so an overdue wake loaded after it is held. Held chats are released first so the resend is not itself held.
     const held = onDemand ? [] : [...this.awaitingRecovery];
     if (!onDemand) this.awaitingRecovery.clear();
-    this.resumeInterruptedTurns(owned, !onDemand);
+    this.resumeInterruptedTurns(owned);
     // What reached these chats meanwhile went back to the server's queue; telling it
     // the facts again is what hands it on.
     for (const chatId of held) this.host.hostFacts.emit(chatId, true);
@@ -371,11 +403,9 @@ export class Startup {
     }
   }
 
-  /** Restart catch-up: each chat's sessions pick up the runners the previous host left, and a turn directory no session claims is ended. */
-  resumeInterruptedTurns(metas: ChatMeta[], retireLeftovers = true): void {
+  /** Restart catch-up: each chat's sessions pick up the runners the previous host left, and continue what they had begun. */
+  resumeInterruptedTurns(metas: ChatMeta[]): void {
     const { host } = this;
-    if (retireLeftovers)
-      this.retireLeftovers(new Set(metas.flatMap((m) => host.sessionTurns.runnerDirs(m.chatId))));
     for (const { chatId } of metas) {
       host.sessionTurns.resume(chatId).then(
         (carried) => this.closeOpenSessionTurns(chatId, carried),
@@ -385,29 +415,6 @@ export class Startup {
           host.refusals.fail(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
         },
       );
-    }
-  }
-
-  /** A turn directory on disk that no session claims belongs to nothing: it is ended. One unreadable folder must not stop the rest. */
-  private retireLeftovers(claimed: ReadonlySet<string>): void {
-    const { host } = this;
-    const config = host.opts.durableTurns;
-    if (!config) return;
-    for (const chatId of listTurnDirs(config)) {
-      // A session this host has already started on the chat replaced the dead one's directory: what is on disk now is live.
-      if (claimed.has(chatId) || host.pump.pumping.has(chatId) || host.runs.has(chatId)) continue;
-      host.logger.warn(
-        { chatId },
-        'resume: a turn directory on disk belongs to no session; ending it',
-      );
-      try {
-        retireTurn(turnDirFor(config, chatId));
-      } catch (err) {
-        host.logger.error(
-          { chatId, dir: turnDirFor(config, chatId), err },
-          'resume: could not retire a leftover turn directory; it is left on disk',
-        );
-      }
     }
   }
 
@@ -421,6 +428,7 @@ export class Startup {
     this.closeUncarried(chatId, open, carried);
   }
 
+  /** A turn the log holds open that no runner carried on is ended; what the agent had begun is owed again as a continuation, so the chat is not left stopped. */
   private closeUncarried(
     chatId: string,
     open: ReadonlyArray<{ turnId: string; branchId: string }>,
@@ -432,12 +440,9 @@ export class Startup {
     if (
       carried.length === 0 &&
       !this.host.recovery.isOwed(chatId) &&
-      !this.host.sessionTurns.owes(chatId) &&
-      this.host.chatState.get(chatId)?.status !== 'deleted'
-    ) {
-      this.host.refusals.errored(chatId, 'turn_stopped', '');
+      !this.host.sessionTurns.owes(chatId)
+    )
       this.host.delegates.onTurnSettled(chatId);
-    }
   }
 
   /** An owed turn's send that fails to start is said in the chat, not only the log: an idle chat with no word reads as finished. */

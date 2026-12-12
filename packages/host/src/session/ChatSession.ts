@@ -243,7 +243,8 @@ export class ChatSession {
   /**
    * Pick up after a host restart. With the previous host's process still running it is taken over, and
    * anything written down but never handed to it is handed over now. Without one, what it had not
-   * started is sent to a new process and what it had started is reported cut off.
+   * started is sent to a new process, and what it had started is continued on the provider's session; a
+   * provider that never named one holds nothing of it, so it is sent again.
    */
   async resume(survivor: StartedProcess | undefined): Promise<void> {
     if (survivor !== undefined) {
@@ -255,8 +256,10 @@ export class ChatSession {
       return;
     }
     const { handed, started } = this.deps.ledger.takeInherited();
-    await this.cutOff(started);
-    this.deps.ledger.requeueHanded(handed);
+    const held =
+      started.length > 0 && this.deps.wantedSpec(started[0]!).resumeSessionId !== undefined;
+    this.deps.ledger.requeueHanded(held ? handed : [...started, ...handed]);
+    if (held) this.deps.ledger.continueTaken(started);
     if (this.deps.ledger.in('accepted').length > 0) await this.deliverOwed();
   }
 

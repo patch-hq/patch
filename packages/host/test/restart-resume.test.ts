@@ -177,13 +177,8 @@ describe('resuming turns a host restart interrupted', () => {
     });
     const second = hostOver(home, secondBackend, 'account-b');
     second.daemon.startup.hydrate();
-    await tick(50);
-    // Nothing is sent until the user continues the interrupted turn.
-    expect(seenResumeIds).toHaveLength(0);
-    await second.daemon.continueChat(chatId);
-    await tick(50);
-
-    expect(seenResumeIds).toHaveLength(1);
+    // The turn the restart cut off is continued by itself, on the same session.
+    await until(() => expect(seenResumeIds).toHaveLength(1));
     expect(seenResumeIds[0]).toBe('sess');
     expect(second.metaStore.read(chatId)?.sessionAccountId).toBe('account-b');
     expect(second.metaStore.read(chatId)?.sessionId).toBe('account-b-session');
@@ -211,34 +206,6 @@ describe('resuming turns a host restart interrupted', () => {
 
     await g.drain();
     expect(pendingOf(metaStore, chatId)).toEqual([]);
-  });
-
-  // A restart must not reprompt a conversation that had already finished. A turn the
-  // log holds open with nothing owing it is reported stopped.
-  it('a turn nothing owes any more but the log never ended is reported stopped, and is not resent', async () => {
-    const g = gatedBackend();
-    const { home, folder } = setup();
-    const { daemon, metaStore } = hostOver(home, g.backend);
-    const chatId = await chatWithHistory(daemon, folder, g);
-
-    void daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
-    await tick();
-    // The kill lands after the record is cleared and before the turn's end is written.
-    metaStore.update(chatId, (m) => ({ ...m, pendingTurn: undefined }));
-    // The live list a running host keeps already names the chat.
-    writeFileSync(
-      join(dirname(dirname(dirname(metaStore.pathFor('_')))), 'live-chats.json'),
-      JSON.stringify({ chats: [chatId] }),
-    );
-
-    const g2 = gatedBackend();
-    const second = hostOver(home, g2.backend);
-    second.daemon.startup.hydrate();
-    await tick();
-
-    expect(g2.prompts).toEqual([]);
-    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
-    expect(lastFacts(second.events, chatId)).toMatchObject({ turns: [] });
   });
 
   // live (2026-10-15, "Mac Host Offline Issues", stuck 68 minutes): the
@@ -272,7 +239,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(g3.prompts).toEqual([]);
   });
 
-  it('runs again on a new process what the agent was handed and had not begun, and not what it had begun', async () => {
+  it('continues what the agent had begun, never sends it again, then runs what it was handed', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const { daemon, metaStore } = hostOver(home, g.backend);
@@ -285,7 +252,9 @@ describe('resuming turns a host restart interrupted', () => {
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
     second.daemon.startup.hydrate();
-    await vi.waitFor(() => expect(g2.prompts).toEqual(['handed']));
+    await vi.waitFor(() => expect(g2.prompts).toEqual([CONTINUE_TEXT]));
+    await g2.drain();
+    expect(g2.prompts).toEqual([CONTINUE_TEXT, 'handed']);
   });
 
   it('takes over the owed turn an older host kept in the chat’s meta, once', async () => {
@@ -348,9 +317,8 @@ describe('resuming turns a host restart interrupted', () => {
     expect(ends).toEqual([]);
   });
 
-  // The turn a restart cut off is not owed any more: it is reported stopped once, and a
-  // further restart finds nothing to report.
-  it('reports a cut-off turn as stopped once, not owed, across restarts', async () => {
+  // The turn a restart cut off is continued once, and a further restart finds nothing owed.
+  it('continues a cut-off turn once across restarts, with no error and none of it sent again', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
@@ -362,16 +330,16 @@ describe('resuming turns a host restart interrupted', () => {
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
     second.daemon.startup.hydrate();
-    await tick();
-    expect(g2.prompts).toEqual([]);
+    await vi.waitFor(() => expect(g2.prompts).toEqual([CONTINUE_TEXT]));
+    await g2.drain();
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
-    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
-    expect(second.daemon.chatState.get(chatId)?.activity).toBe('errored');
+    expect(second.metaStore.read(chatId)?.lastError).toBeUndefined();
+    expect(second.daemon.chatState.get(chatId)?.activity).not.toBe('errored');
 
     const g3 = gatedBackend();
     const third = hostOver(home, g3.backend);
     third.daemon.startup.hydrate();
-    await tick();
+    await tick(40);
     expect(g3.prompts).toEqual([]);
     const stops = (h: typeof second): number =>
       h.events.filter(
@@ -379,8 +347,7 @@ describe('resuming turns a host restart interrupted', () => {
           e.type === 'chat.error' &&
           (e as { error: { code: string } }).error.code === 'turn_stopped',
       ).length;
-    expect(stops(second)).toBe(1);
-    expect(stops(third)).toBe(0);
+    expect(stops(second) + stops(third)).toBe(0);
   });
 
   // A turn parked for a stated rate limit closes its failed attempt with
@@ -485,7 +452,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
-  it('hydrate does not re-send the cut-off turn, and runs what the agent was handed behind it', async () => {
+  it('hydrate continues the cut-off turn rather than sending it again, and runs what the agent was handed behind it', async () => {
     const g1 = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
@@ -502,16 +469,18 @@ describe('resuming turns a host restart interrupted', () => {
     second.daemon.startup.hydrate();
     await tick();
 
-    // The turn that was mid-flight is NOT sent again, with a hidden reminder or
-    // without one (spec/12 § Continue). The one the agent had been handed behind it
-    // had not begun, so the new process is given it.
-    await vi.waitFor(() => expect(g2.prompts).toEqual(['queued-a']));
+    // The turn that was mid-flight is NOT sent again: its session holds it, so the agent
+    // is asked to carry on. The one the agent had been handed behind it had not begun,
+    // so the new process is given it after.
+    await vi.waitFor(() => expect(g2.prompts).toEqual([CONTINUE_TEXT]));
     await g2.drain();
+    expect(g2.prompts).toHaveLength(2);
+    expect(g2.prompts[1]).toContain('queued-a');
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
-  // spec/12 § Continue — a cut-off turn is reported stopped, and Continue is an ordinary visible message.
-  it('reports a cut-off turn stopped, and Continue sends one visible message', async () => {
+  // A cut-off turn is carried on by itself: one visible Continue on the same session.
+  it('continues a cut-off turn by itself with one visible message', async () => {
     const g1 = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
@@ -522,35 +491,20 @@ describe('resuming turns a host restart interrupted', () => {
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
     second.daemon.startup.hydrate();
-    await tick();
+    await vi.waitFor(() => expect(g2.prompts).toEqual([CONTINUE_TEXT]));
 
-    expect(g2.prompts).toEqual([]);
-    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
-    expect(
-      second.events.filter((e) => e.type === 'chat.message' && e.role === 'user'),
-    ).toHaveLength(0);
-
-    expect(await second.daemon.continueChat(chatId)).toBe(true);
-    await tick();
-    // The same Claude session carries on, with nothing added to the turn unseen.
-    expect(g2.prompts).toEqual([CONTINUE_TEXT]);
-    expect(second.daemon.chatState.get(chatId)?.sessionId).toBe('sess');
+    expect(second.metaStore.read(chatId)?.lastError).toBeUndefined();
     const sent = second.events.filter(
       (e): e is Extract<WireEvent, { type: 'chat.message' }> =>
         e.type === 'chat.message' && e.role === 'user',
     );
     expect(sent).toHaveLength(1);
     expect(sent[0]!.content).toBe(CONTINUE_TEXT);
-    expect(sent[0]!.systemContext).toBeUndefined();
     expect(sent[0]!.retryOfSeq).toBeUndefined();
-    // The Continue started a real turn: the server reads the chat as running.
     expect(asServerSees(second.events).at(-1)).toMatchObject({ activity: 'running' });
-    expect(second.daemon.chatState.get(chatId)?.lastError).toBeNull();
-
-    // A second Continue (another surface pressed it too) does nothing.
-    expect(await second.daemon.continueChat(chatId)).toBe(false);
     await g2.drain();
     expect(g2.prompts).toEqual([CONTINUE_TEXT]);
+    expect(second.daemon.chatState.get(chatId)?.sessionId).toBe('sess');
   });
 
   it('Continue on a chat that was never interrupted does nothing', async () => {
@@ -585,25 +539,21 @@ describe('resuming turns a host restart interrupted', () => {
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
-  it('reports a chat cut off with no owed turn as stopped, not idle', async () => {
+  it('continues a turn the agent had begun even when the chat’s meta records nothing owed', async () => {
     const g1 = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g1);
     void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
-    // The turn is open in the log but nothing records it as owed.
     first.metaStore.update(chatId, (m) => ({ ...m, pendingTurn: undefined }));
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
     second.daemon.startup.hydrate();
-    // Nothing is owed, so start-up leaves the chat alone; opening it finds the cut-off turn.
     second.daemon.chatState.get(chatId);
-    await tick();
-
-    expect(g2.prompts).toEqual([]);
-    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
+    await vi.waitFor(() => expect(g2.prompts).toEqual([CONTINUE_TEXT]));
+    expect(second.metaStore.read(chatId)?.lastError).toBeUndefined();
   });
 
   it('a chat that was idle at the restart is not given a turn it never had', async () => {
@@ -629,7 +579,7 @@ describe('resuming turns a host restart interrupted', () => {
 // common wait (up to the 1h approval timeout, or unbounded for a question with
 // expiry turned off) than a turn merely mid-tool-execution.
 describe('a turn cut off while awaiting a permission/question decision', () => {
-  it('is reported stopped like any other cut-off turn, adds nothing hidden, and clears the persisted record', async () => {
+  it('is continued like any other cut-off turn, adds nothing hidden, and clears the persisted record', async () => {
     const { home, folder } = setup();
     const metaStore = createMetaStore(home);
     const events: WireEvent[] = [];
@@ -659,11 +609,10 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
     second.daemon.startup.hydrate();
     await tick();
 
-    // Nothing is sent, and nothing about the question reaches the agent as
-    // hidden text: the user continues, and the agent is told in a visible
-    // message like any other.
-    expect(g2.prompts).toEqual([]);
-    expect(second.metaStore.read(chatId)?.lastError?.code).toBe('turn_stopped');
+    // Nothing about the question reaches the agent as hidden text. No session was named, so
+    // the provider holds nothing of the message and it is sent again.
+    expect(g2.prompts).toEqual(['[[bash-permission]]']);
+    expect(second.metaStore.read(chatId)?.lastError).toBeUndefined();
     // The answer died with the process; a stale record would only mislead a later restart.
     expect(existsSync(decisionsFile)).toBe(false);
     // The server holds a request open until its host resolves it, so the
@@ -798,20 +747,18 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const r2 = recordingBackend('sess-2');
       const second = hostWith(home, r2.backend);
       second.daemon.startup.hydrate();
-      await tick();
-      await second.daemon.continueChat(chatId);
-      await tick();
+      await vi.waitFor(() => expect(r2.runs).toHaveLength(1));
 
-      expect(r2.runs).toHaveLength(1);
-      expect(r2.runs[0]!.prompt).toBe(CONTINUE_TEXT);
-      // Nothing was answered, so there is no conversation to carry: Claude Code
-      // would refuse an empty transcript ("No conversation found").
+      // No session was ever named, so the provider holds nothing of the message:
+      // it is sent, not continued.
+      expect(r2.runs[0]!.prompt).toBe('Autonomous job. Do not ask questions.');
+      // Claude Code would refuse an empty transcript ("No conversation found").
       expect(r2.runs[0]!.resumeSessionId).toBeUndefined();
       expect(reseededTexts(r2.runs[0]!)).toEqual([]);
       await r2.drain();
     });
 
-    it('repeated reboot: the chat stays stopped, and Continue carries the full history', async () => {
+    it('repeated reboot before the provider names a session: the message is sent each time, until one does', async () => {
       const r1 = recordingBackend(null);
       const { home, folder } = setup();
       const first = hostWith(home, r1.backend);
@@ -819,24 +766,20 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       void first.daemon.pump.sendInput({ chatId, message: 'original ask', localId: 'L1' });
       await tick();
 
-      // Reboot 1 (no id yet): nothing is sent.
+      // Reboot 1 (no id yet): the provider holds nothing, so the message is sent.
       const r2 = recordingBackend(null);
       hostWith(home, r2.backend).daemon.startup.hydrate();
-      await tick();
-      expect(r2.runs).toEqual([]);
+      await vi.waitFor(() => expect(r2.runs).toHaveLength(1));
+      expect(r2.runs[0]!.prompt).toBe('original ask');
 
-      // Reboot 2: still stopped; Continue now.
+      // Reboot 2: the same.
       const r3 = recordingBackend('sess-3');
       const third = hostWith(home, r3.backend);
       third.daemon.startup.hydrate();
-      await tick();
-      expect(r3.runs).toEqual([]);
-      await third.daemon.continueChat(chatId);
-      await tick();
-      expect(r3.runs).toHaveLength(1);
+      await vi.waitFor(() => expect(r3.runs).toHaveLength(1));
       expect(r3.runs[0]!.resumeSessionId).toBeUndefined();
       expect(reseededTexts(r3.runs[0]!)).toEqual([]);
-      expect(r3.runs[0]!.prompt).toBe(CONTINUE_TEXT);
+      expect(r3.runs[0]!.prompt).toBe('original ask');
       await r3.drain();
 
       // Reboot 3, after the turn settled: a plain resume with nothing pending.
@@ -910,8 +853,8 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
   });
 });
 
-describe('a restart says so in the chat', () => {
-  it('reports a turn the restart cut off as stopped, once', async () => {
+describe('a restart is not said to be a stop', () => {
+  it('says nothing was stopped, and continues the turn with its own visible message', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
@@ -921,34 +864,19 @@ describe('a restart says so in the chat', () => {
 
     const second = hostOver(home, createMockSdkBackend());
     second.daemon.startup.hydrate();
-    await tick(50);
-
-    const stops = second.events.filter(
-      (e) =>
-        e.type === 'chat.error' && (e as { error: { code: string } }).error.code === 'turn_stopped',
-    );
-    expect(stops).toHaveLength(1);
-  });
-
-  it('records Continue after the stop as its own message', async () => {
-    const g = gatedBackend();
-    const { home, folder } = setup();
-    const first = hostOver(home, g.backend);
-    const chatId = await chatWithHistory(first.daemon, folder, g);
-    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
-    await tick();
-
-    const second = hostOver(home, createMockSdkBackend());
-    second.daemon.startup.hydrate();
-    await tick(50);
-    await second.daemon.continueChat(chatId);
-    await tick(50);
-
-    const replayed = readBack(second.daemon, chatId, { fromSeq: 0 });
-    const users = replayed
-      .filter((e) => e.type === 'chat.message' && (e as { role: string }).role === 'user')
-      .map((e) => (e as { content: string }).content);
-    expect(users.at(-1)).toBe(CONTINUE_TEXT);
-    expect(users.filter((c) => c === 'running')).toHaveLength(1);
+    await until(() => {
+      const users = readBack(second.daemon, chatId, { fromSeq: 0 })
+        .filter((e) => e.type === 'chat.message' && (e as { role: string }).role === 'user')
+        .map((e) => (e as { content: string }).content);
+      expect(users.at(-1)).toBe(CONTINUE_TEXT);
+      expect(users.filter((c) => c === 'running')).toHaveLength(1);
+    });
+    expect(
+      second.events.filter(
+        (e) =>
+          e.type === 'chat.error' &&
+          (e as { error: { code: string } }).error.code === 'turn_stopped',
+      ),
+    ).toHaveLength(0);
   });
 });
