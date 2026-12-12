@@ -92,11 +92,33 @@ function ContextBody({
   if (data === undefined) return <Muted testID="context-loading">Loading</Muted>;
   const { context, captures, judgeRulings } = data;
   const sections = context ? groupContext(context.manifest) : [];
-  const rulings = [...judgeRulings].reverse().slice(0, 10);
   // The ruling a goal row opened this at: the latest one at or before it.
   const focused =
     openedAt === undefined ? undefined : judgeRulings.filter((r) => r.seq <= openedAt).at(-1);
+  // Newest first, except that the ruling a goal row opened this at leads.
+  const latest = [...judgeRulings].reverse().slice(0, 10);
+  const rulings =
+    focused === undefined
+      ? latest
+      : [focused, ...latest.filter((r) => r.rulingId !== focused.rulingId)];
   const choices = ['now', ...captures.map((c) => String(c.seq))];
+  // Opened from a goal row, the judge's rulings come first: that is what was asked for.
+  const judgeFirst = focused !== undefined;
+  const judgeGroup =
+    rulings.length > 0 ? (
+      <View testID="context-group-judge" style={{ gap: space.xs }}>
+        <GroupLabel>Goal judge</GroupLabel>
+        {rulings.map((r) => (
+          <RulingRow
+            key={r.rulingId}
+            chatId={chatId}
+            ruling={r}
+            open={focused?.rulingId === r.rulingId}
+            onOpenPrompt={onClose}
+          />
+        ))}
+      </View>
+    ) : null;
 
   return (
     <View testID="context-body" style={{ gap: space.md }}>
@@ -118,6 +140,7 @@ function ContextBody({
           message={`Context details unavailable: ${context.manifest.error}`}
         />
       ) : null}
+      {judgeFirst ? judgeGroup : null}
       {sections.map(({ group, items }) => (
         <View key={group} testID={`context-group-${group}`} style={{ gap: space.xs }}>
           <GroupLabel>{group}</GroupLabel>
@@ -126,20 +149,7 @@ function ContextBody({
           ))}
         </View>
       ))}
-      {rulings.length > 0 ? (
-        <View testID="context-group-judge" style={{ gap: space.xs }}>
-          <GroupLabel>Goal judge</GroupLabel>
-          {rulings.map((r) => (
-            <RulingRow
-              key={r.rulingId}
-              chatId={chatId}
-              ruling={r}
-              open={focused?.rulingId === r.rulingId}
-              onOpenPrompt={onClose}
-            />
-          ))}
-        </View>
-      ) : null}
+      {judgeFirst ? null : judgeGroup}
     </View>
   );
 }

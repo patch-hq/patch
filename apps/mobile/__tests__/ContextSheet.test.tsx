@@ -266,11 +266,21 @@ describe('ContextSheet', () => {
       history: { chatId: 'c1', throughSeq: seq - 1 },
     });
     const r = await open(
-      answer([], {
+      answer([item({ id: 'agent.tools-guidance', label: 'Patch tools guidance' })], {
         judgeRulings: [ruling('r1', 4, SHA), ruling('r2', 9, 'b'.repeat(64))],
       } as never),
       6,
     );
+    // What the row asked about comes first: the judge's group, led by that row's ruling.
+    const order = (prefix: string): string[] =>
+      r.root
+        .findAll(
+          (n) => typeof n.type === 'string' && String(n.props.testID ?? '').startsWith(prefix),
+        )
+        .map((n) => String(n.props.testID))
+        .filter((id) => /^context-(group|ruling)-[^-]+$/.test(id));
+    expect(order('context-group-')[0]).toBe('context-group-judge');
+    expect(order('context-ruling-')).toEqual(['context-ruling-r1', 'context-ruling-r2']);
     expect(textOf(get(r, 'context-ruling-r1-text'))).toBe('RULE ON THESE GOALS');
     expect(textOf(get(r, 'context-ruling-r1-history'))).toContain('3');
     // The other ruling is listed but stays closed.
