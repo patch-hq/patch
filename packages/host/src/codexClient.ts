@@ -2,10 +2,9 @@ import { CodexRuntime } from './codexRuntime.js';
 import { inWorkSlice } from './workSlice.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdirSync } from 'node:fs';
-import { promisify } from 'node:util';
 import type { DurableCodexProcess } from './codexDurable.js';
 
 export type RpcObject = Record<string, any>;
@@ -40,11 +39,11 @@ export class CodexClient {
   >();
   private listeners = new Set<(message: CodexNotification) => void>();
   private started: Promise<void> | undefined;
-  /** Messages that arrived on a reattached turn before anyone subscribed. */
+  /** Messages that arrived on a reattached process before anyone subscribed. */
   private held: CodexNotification[] | undefined;
   private durableExited = false;
   get processId(): number | undefined {
-    return this.options.durable ? this.options.durable.codexPid() : this.child?.pid;
+    return this.child?.pid;
   }
   get alive(): boolean {
     if (this.options.durable) return !this.durableExited && !this.options.durable.exited;
@@ -62,8 +61,8 @@ export class CodexClient {
       /** Each stderr line, ANSI-stripped and with token-shaped strings redacted. */
       onStderr?: (line: string) => void;
       /**
-       * Run app-server under a detached runner so the turn outlives a host
-       * restart (spec/02 § Host restarts), or reattach to one that already is.
+       * Run app-server under a detached runner so the process outlives a host
+       * restart (spec/02 § Chat sessions), or reattach to one that already is.
        */
       durable?: DurableCodexProcess;
     },
@@ -127,7 +126,7 @@ export class CodexClient {
         this.nextId = durable.recovered?.maxRequestId ?? 0;
         this.held = [];
         durable.attach(handlers);
-        // The turn was initialised, and signed in, by the host that started it.
+        // The process was initialised, and signed in, by the host that started it.
         return;
       }
       durable.start({ command: executable, args: appArgs, cwd: homedir(), env }, handlers);
@@ -276,7 +275,7 @@ export class CodexClient {
       method: 'patch/processFailed',
       params: { message: error.message, ...(stopped ? { stopped } : {}) },
     };
-    // On a reattached turn nobody has subscribed yet: the failure waits behind the replay.
+    // On a reattached process nobody has subscribed yet: the failure waits behind the replay.
     if (this.held) this.held.push(failure);
     for (const listener of this.listeners) listener(failure);
   }
@@ -292,55 +291,17 @@ export class CodexClient {
       if (code !== 'ESRCH' && !(code === 'EPERM' && gone)) throw error;
     }
   }
-  async descendants(): Promise<number[]> {
-    const root = this.processId;
-    if (!root || process.platform === 'win32') return [];
-    const { stdout } = await promisify(execFile)('ps', ['-axo', 'pid=,ppid=']);
-    const rows = stdout
-      .trim()
-      .split('\n')
-      .map((line) => line.trim().split(/\s+/).map(Number));
-    const owned = new Set([root]);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const [pid, parent] of rows)
-        if (pid && parent && owned.has(parent) && !owned.has(pid)) {
-          owned.add(pid);
-          changed = true;
-        }
-    }
-    owned.delete(root);
-    return [...owned].reverse();
-  }
-  terminateDescendants(pids: number[]): void {
-    for (const pid of pids) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      }
-    }
-  }
   async close(): Promise<void> {
     const durable = this.options.durable;
     if (durable) {
-      // The host going down lets the turn carry on under the next one; only a
-      // turn that is over, or abandoned, ends its app-server.
+      // The host going down lets the process carry on under the next one; only
+      // a session that is closed ends its app-server.
       if (durable.letGo) return;
-      this.fail(
-        new Error(
-          'The ChatGPT session was closed while this turn was running, usually because the Patch host restarted',
-        ),
-      );
+      this.fail(new Error('The ChatGPT session was closed'));
       durable.release();
       return;
     }
-    this.fail(
-      new Error(
-        'The ChatGPT session was closed while this turn was running, usually because the Patch host restarted',
-      ),
-    );
+    this.fail(new Error('The ChatGPT session was closed'));
     const child = this.child;
     this.child = undefined;
     if (!child || child.exitCode !== null) return;

@@ -7,7 +7,7 @@ import {
   rejectedLimitOfEvent,
   TurnFailedError,
 } from '../src/providers/claude/limits.js';
-import { codexLimitOf } from '../src/codexBackend.js';
+import { codexLimitOf } from '../src/codexTranslate.js';
 import { isAccountExhausted } from '../src/accountFailover.js';
 
 const rejectedEvent = {

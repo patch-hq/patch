@@ -18,6 +18,7 @@ import {
   type LedgerEntry,
   type TurnMeta,
 } from '../session/ledger.js';
+import { HARNESS_TRAITS } from '../harnesses.js';
 import { SessionRegistry } from '../session/registry.js';
 import { persistedUserContent } from '../history.js';
 import { inspectTurn, retireTurn } from '../durableTurn.js';
@@ -102,7 +103,7 @@ export class SessionTurns {
 
   /** Whether the chat's turns run over a session. */
   handles(chatId: string): boolean {
-    return this.host.chatState.harnessOf(chatId) === 'claude';
+    return HARNESS_TRAITS[this.host.chatState.harnessOf(chatId)].runsOverSession;
   }
 
   /**

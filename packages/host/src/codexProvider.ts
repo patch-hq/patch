@@ -14,12 +14,13 @@ import { ownConfigFile } from './providerSettings.js';
 
 export function codexProvider(o: {
   codexAccounts: CodexAccounts;
-  codexBackend: SdkBackend;
+  codexBackend: Required<SdkBackend>;
   strategy: () => SharedSettings['accountStrategy']['codex'];
 }): ProviderAdapter {
   const { codexAccounts } = o;
   return {
     run: (opts) => o.codexBackend.run(opts),
+    openChatSession: (opts) => o.codexBackend.openChatSession(opts),
     resolveCredential: async (model, turn) => {
       // An endpoint model uses no Codex login; an endpoint that is not set up is
       // refused by the turn itself, naming it.

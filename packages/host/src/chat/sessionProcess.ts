@@ -113,16 +113,18 @@ export async function startProcess(
     resumeId ? 'starting agent process (resume)' : 'starting agent process (fresh session)',
   );
   host.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: host.now() });
+  const provider = await openSessionOn(host.opts.sdkBackend, opts);
+  // A process continues the session it started or minted, so a message that follows it needs no new one.
+  const continued = provider.sessionId ?? newSessionId;
   return {
-    provider: await openSessionOn(host.opts.sdkBackend, opts),
-    // A process continues the session it started or minted, so a message that follows it needs no new one.
+    provider,
     spec: {
       ...wantedSpec(host, chatId, undefined, undefined),
-      resumeSessionId: newSessionId ?? resumeId,
+      resumeSessionId: continued ?? resumeId,
     },
     live: { ...(state.model !== undefined ? { model: state.model } : {}), permissionMode },
     ...(oauth.expiresAt !== undefined ? { credentialExpiresAt: oauth.expiresAt } : {}),
-    newSessionId,
+    newSessionId: continued,
     accessToken: oauth.accessToken,
   };
 }

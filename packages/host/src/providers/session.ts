@@ -45,6 +45,8 @@ export interface Takes {
 
 export interface ProviderSession {
   readonly takes: Takes;
+  /** The provider's own name for the session the process is on, when the provider names it rather than being told one. */
+  readonly sessionId?: string;
   /** Subscribe once, before the first `send`. */
   onEvent(handler: (event: SessionEvent) => void): void;
   send(message: SessionMessage): void;

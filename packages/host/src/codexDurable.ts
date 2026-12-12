@@ -1,30 +1,28 @@
-// Codex turns that outlive the host (spec/02 § Host restarts).
+// A chat's Codex process outlives the host (spec/02 § Chat sessions).
 //
-// A Codex turn runs on its own `codex app-server` process, one per turn
-// (`CodexAccounts.turnClient`). It runs under the same detached runner a Claude
-// turn has (`turnRunner.ts`): the runner owns app-server's stdio and keeps
-// everything said to and by it on disk, under `<patchHome>/turns/<chatId>/`,
+// A chat runs one `codex app-server` for as long as its session does
+// (`CodexAccounts.processClient`). It runs under the same detached runner a
+// Claude process has (`turnRunner.ts`): the runner owns app-server's stdio and
+// keeps everything said to and by it on disk, under `<patchHome>/turns/<chatId>/`,
 // and the host talks to the runner over its socket (`RunnerLink`).
 //
 // The wire is JSON-RPC lines both ways, which the runner already carries as
-// opaque lines. After a restart the next host reattaches (`attach`), and is
-// handed back:
+// opaque lines. After a restart the next host reattaches (`attach`). What it is
+// handed back depends on the kind of process (`DurableProcessKind.replay`): an
+// ACP agent's turn gets what its previous host had not handled; a Codex
+// session gets everything since the chat last settled, and works out for itself
+// what was handled (`handledUpTo`) and which of app-server's requests (an
+// approval, a question) were already answered (`recovered.answered`).
 //
-//   - every message app-server sent after the point the previous host had
-//     handled (`consumed.json`), so nothing is shown twice;
-//   - every request app-server made of the host (an approval, a question) that
-//     the previous host had not yet answered, so the user is asked again.
-//
-// Responses to the previous host's own requests are never replayed: nothing
-// here is waiting for them, and their ids could collide with new ones. The new
-// host's request ids start past the highest the previous one used.
+// Responses to the previous host's own requests are never replayed to a
+// request waiting for them: nothing here is, and their ids could collide with
+// new ones. The new host's request ids start past the highest the previous one used.
 
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   RUNNER_LOG,
   RunnerLink,
-  agentPidFor,
   inspectTurnDir,
   isAlive,
   isDetachingDurableTurns,
@@ -40,7 +38,14 @@ import {
   type DurableTurnRequest,
   type LiveTurn,
 } from './durableTurn.js';
-import { CLAUDE_STDERR, RUNNER_EXIT, RUNNER_IN, RUNNER_INFO, RUNNER_OUT } from './turnRunner.js';
+import {
+  CLAUDE_STDERR,
+  RUNNER_EXIT,
+  RUNNER_IN,
+  RUNNER_INFO,
+  RUNNER_OUT,
+  type RunnerExit,
+} from './turnRunner.js';
 
 type Rpc = Record<string, any>;
 
@@ -61,11 +66,10 @@ function linesOf(path: string): string[] {
     : [];
 }
 
-/** What a turn directory says about the Codex turn it holds. */
-export interface RecoveredCodexTurn {
+/** What a process directory says about the Codex process it holds. */
+export interface RecoveredCodexProcess {
   threadId?: string;
   threadPath?: string;
-  turnId?: string;
   /** The highest request id the previous host used, so new ones start past it. */
   maxRequestId: number;
   /** Ids of app-server's own requests that a host has already answered. */
@@ -73,10 +77,10 @@ export interface RecoveredCodexTurn {
 }
 
 /**
- * Read what the turn's host said to app-server (`in.jsonl`) and what it
- * answered (`out.jsonl`), to find the thread and turn the turn was running.
+ * Read what the process's host said to app-server (`in.jsonl`) and what it
+ * answered (`out.jsonl`), to find the thread the process is on.
  */
-export function recoverCodexTurn(dir: string): RecoveredCodexTurn {
+export function recoverCodexProcess(dir: string): RecoveredCodexProcess {
   const methodById = new Map<number | string, string>();
   const answered = new Set<number | string>();
   let maxRequestId = 0;
@@ -88,16 +92,10 @@ export function recoverCodexTurn(dir: string): RecoveredCodexTurn {
       if (typeof m['id'] === 'number') maxRequestId = Math.max(maxRequestId, m['id']);
     } else answered.add(m['id']);
   }
-  const out: RecoveredCodexTurn = { maxRequestId, answered };
+  const out: RecoveredCodexProcess = { maxRequestId, answered };
   for (const line of linesOf(join(dir, RUNNER_OUT))) {
     const m = parseObject(line);
-    if (!m) continue;
-    if (typeof m['method'] === 'string') {
-      const turn = m['params']?.turn;
-      if (m['method'] === 'turn/started' && typeof turn?.id === 'string' && !out.turnId)
-        out.turnId = turn.id;
-      continue;
-    }
+    if (!m || typeof m['method'] === 'string') continue;
     const method = methodById.get(m['id']);
     const result = m['result'] as Rpc | undefined;
     if (
@@ -106,8 +104,6 @@ export function recoverCodexTurn(dir: string): RecoveredCodexTurn {
     ) {
       out.threadId = result.thread.id;
       if (typeof result.thread.path === 'string') out.threadPath = result.thread.path;
-    } else if (method === 'turn/start' && typeof result?.turn?.id === 'string') {
-      out.turnId = result.turn.id;
     }
   }
   return out;
@@ -146,18 +142,20 @@ export interface DurableCodexHandlers {
 
 /**
  * Which process a runner holds. The class carries any JSON-RPC-over-lines
- * process, not only `codex app-server`: a local-model turn's agent process
- * (`localAgent.ts`) speaks the same shape and rides the same runner.
+ * process, not only `codex app-server`: an ACP agent speaks the same shape and
+ * rides the same runner.
  */
 export interface DurableProcessKind {
   /** Shown in errors: "ChatGPT process exited". */
   name: string;
   /** Written to `turn.json` and used in log lines. */
   harness: string;
+  /** What a reattaching host is handed: only what the previous host had not handled (the default), or all since the chat settled. */
+  replay?: 'unhandled' | 'all';
 }
-const CODEX_KIND: DurableProcessKind = { name: 'ChatGPT', harness: 'codex' };
+const CODEX_KIND: DurableProcessKind = { name: 'ChatGPT', harness: 'codex', replay: 'all' };
 
-/** The host's end of one Codex (or local-model) turn's runner. */
+/** The host's end of a chat's Codex (or ACP agent) runner. */
 export class DurableCodexProcess implements LiveTurn {
   readonly chatId: string;
   readonly dir: string;
@@ -166,8 +164,8 @@ export class DurableCodexProcess implements LiveTurn {
   private replayUntil = 0;
   private handlers: DurableCodexHandlers | undefined;
   private answered: Set<number | string>;
-  /** Recovered state, set when this process carries on a previous host's turn. */
-  readonly recovered: RecoveredCodexTurn | undefined;
+  /** Recovered state, set when this process carries on a previous host's. */
+  readonly recovered: RecoveredCodexProcess | undefined;
 
   constructor(
     private readonly req: DurableTurnRequest,
@@ -176,7 +174,7 @@ export class DurableCodexProcess implements LiveTurn {
     this.link = new RunnerLink(req);
     this.chatId = req.chatId;
     this.dir = this.link.dir;
-    this.recovered = req.attach ? recoverCodexTurn(this.dir) : undefined;
+    this.recovered = req.attach ? recoverCodexProcess(this.dir) : undefined;
     this.answered = this.recovered?.answered ?? new Set();
   }
 
@@ -189,9 +187,9 @@ export class DurableCodexProcess implements LiveTurn {
   get exited(): boolean {
     return this.finished;
   }
-  /** app-server's pid, once the runner has started it. */
-  codexPid(): number | undefined {
-    return agentPidFor(this.req.config, this.chatId);
+  /** Where in app-server's output the previous host had handled everything up to; nothing at or before it need be shown again. */
+  get handledUpTo(): number {
+    return this.link.consumed?.offset ?? 0;
   }
 
   /** Whether the previous host's runner can be carried on at all. */
@@ -265,6 +263,7 @@ export class DurableCodexProcess implements LiveTurn {
   private onOut(line: string, end: number): void {
     if (
       this.attaching &&
+      this.kind.replay !== 'all' &&
       end <= this.replayUntil &&
       !shouldReplay(line, end, this.link.consumed, this.answered)
     )
@@ -285,8 +284,23 @@ export class DurableCodexProcess implements LiveTurn {
   }
 
   /** The host has handled everything app-server said up to `offset`. */
-  noteConsumed(offset: number): void {
-    this.link.noteConsumed(offset, -1);
+  noteConsumed(offset: number, persist = true): void {
+    this.link.noteConsumed(offset, -1, persist);
+  }
+
+  /** The chat has settled everything said so far: a reattach reads on from here. */
+  noteSettled(): void {
+    this.link.noteSettled(this.link.readOffset);
+  }
+
+  /** Bytes app-server has written to the runner's output. */
+  outputBytes(): number {
+    return statSync(join(this.dir, RUNNER_OUT)).size;
+  }
+
+  /** What the runner recorded of app-server's exit, once it has exited. */
+  exitOf(): RunnerExit | undefined {
+    return readJson<RunnerExit>(join(this.dir, RUNNER_EXIT));
   }
 
   persistConsumed(): void {

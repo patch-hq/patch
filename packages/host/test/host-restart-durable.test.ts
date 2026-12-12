@@ -28,11 +28,7 @@ import {
   resetDurableTurnsForTest,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
-import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { CodexBackend } from '../src/codexBackend.js';
-import { CodexClient } from '../src/codexClient.js';
-import { CodexSessions } from '../src/codexSessions.js';
-import type { DurableCodexProcess } from '../src/codexDurable.js';
+import type { SdkBackend } from '../src/sdkBackend.js';
 import { WatchScheduler } from '../src/watch.js';
 import { JobRuns } from '../src/jobExec.js';
 import { isAlive } from '../src/durableTurn.js';
@@ -127,91 +123,6 @@ describe('a host restart is a blip', () => {
 });
 
 describe('a host restart keeps the other long-running work going', () => {
-  it('keeps a Codex turn on the same app-server through two restarts', async () => {
-    const root = mkdtempSync(join('/tmp', 'prc-'));
-    const cwd = join(root, 'cwd');
-    mkdirSync(cwd);
-    const config: DurableTurnConfig = {
-      turnsDir: join(root, 'turns'),
-      runner: {
-        command: process.execPath,
-        args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
-      },
-    };
-    const log = { info: () => undefined, warn: () => undefined, error: () => undefined };
-    const accounts: any = {
-      resolveChosen: async () => ({ accountId: 'a' }),
-      turnClient: async (_id: string, durable?: DurableCodexProcess) => {
-        const client = new CodexClient({
-          home: join(root, 'codex-home'),
-          executable: resolve(here, 'fixtures/fake-codex.mjs'),
-          credentialStore: 'existing',
-          ...(durable ? { durable } : {}),
-        });
-        await client.start();
-        return client;
-      },
-      releaseTurnClient: async (c: CodexClient) => c.close(),
-      markExhausted: () => undefined,
-      refresh: async () => undefined,
-    };
-    const backend = new CodexBackend(accounts, new CodexSessions(root, silent));
-    const run = (
-      attach: { consumed: any } | undefined,
-      approve: () => Promise<{ approve: boolean }>,
-    ) =>
-      backend.run({
-        prompt: 'go',
-        cwd,
-        chatId: 'c1',
-        model: 'gpt',
-        permissionMode: 'default',
-        oauthAccessToken: '',
-        abortController: new AbortController(),
-        durableTurn: { config, chatId: 'c1', localId: 'L1', log, ...(attach ? { attach } : {}) },
-        onPermissionRequest: approve,
-      } as any);
-    const pump = (gen: AsyncIterable<SdkEnvelope>, into: SdkEnvelope[]): void =>
-      void (async () => {
-        for await (const e of gen) into.push(e);
-      })();
-
-    let asked = 0;
-    const never = async (): Promise<{ approve: boolean }> => {
-      asked += 1;
-      return new Promise(() => undefined);
-    };
-    pump(run(undefined, never), []);
-    await until(() => asked === 1, 'the approval to be asked');
-    const pid = agentPidFor(config, 'c1');
-    expect(pid).toBeDefined();
-
-    // Restart 1: the turn is still waiting on the user; the next host asks again.
-    detachDurableTurns();
-    await sleep(100);
-    resetDurableTurnsForTest();
-    pump(run({ consumed: inspectTurn(config, 'c1')?.consumed ?? null }, never), []);
-    await until(() => asked === 2, 'the approval to be asked again');
-    expect(agentPidFor(config, 'c1')).toBe(pid);
-
-    // Restart 2, then the user answers: the same app-server finishes the turn.
-    detachDurableTurns();
-    await sleep(100);
-    resetDurableTurnsForTest();
-    const third: SdkEnvelope[] = [];
-    for await (const e of run(
-      { consumed: inspectTurn(config, 'c1')?.consumed ?? null },
-      async () => ({
-        approve: true,
-      }),
-    ))
-      third.push(e);
-    await until(() => !existsSync(join(config.turnsDir, 'c1')), 'the turn directory to go');
-    expect(third.filter((e) => e.type === 'assistant').map((e: any) => e.content)).toEqual([
-      'second:accept',
-    ]);
-  }, 60000);
-
   it('keeps a watch on the same process, with its output continuous, through two restarts', async () => {
     const home = realpathSync(mkdtempSync(join('/tmp', 'prw-')));
     const delivered: string[] = [];
