@@ -611,7 +611,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     if (activeChatId !== null) keep.add(activeChatId);
     pruneTranscripts(keep);
-    const next = rowsToRecord(rows, get().chats);
+    // The chat on screen outlives a roster that leaves it out (an archived chat opened from a push
+    // or link): dropping its row would discard the history frames it is waiting on.
+    const open = activeChatId !== null ? get().chats[activeChatId] : undefined;
+    const next = {
+      ...(open !== undefined ? { [open.chatId]: open } : {}),
+      ...rowsToRecord(rows, get().chats),
+    };
     const gone = Object.keys(get().chats).filter((id) => next[id] === undefined);
     commitRows(
       { ...next, ...Object.fromEntries(gone.map((id) => [id, null])) },

@@ -74,3 +74,23 @@ describe('hydrate prunes the device copy', () => {
     expect(heldChatIds()).toEqual(new Set(['open', 'in-memory']));
   });
 });
+
+describe('hydrate keeps the chat on screen', () => {
+  it('holds the row of an open chat the roster leaves out, so its history is not discarded', () => {
+    const store = useChatStore.getState();
+    store.mergeRows([toChatListRow({ ...entry('archived-open'), status: 'archived' })]);
+    store.setActiveChat('archived-open');
+
+    store.hydrate([toChatListRow(entry('other'))]);
+
+    expect(useChatStore.getState().chats['archived-open']).toBeDefined();
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'archived-open',
+      seq: 1,
+      role: 'assistant',
+      content: 'hello',
+    } as never);
+    expect(useChatStore.getState().timelines['archived-open']?.length).toBe(1);
+  });
+});
