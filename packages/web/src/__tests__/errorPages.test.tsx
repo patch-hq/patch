@@ -35,6 +35,22 @@ describe('AppErrorBoundary', () => {
     expect(screen.getByTestId('app-error-reload').textContent).toBe('Restart');
   });
 
+  it('the desktop app never shows the previous-version screen: its screens do not go stale mid-run', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    (window as unknown as { patch?: unknown }).patch = { updateWebBundle: vi.fn() };
+    useWebUpdateStore.getState().setAvailable('assets/index-new.js');
+    render(
+      <AppErrorBoundary resetKey="/a">
+        <Boom />
+      </AppErrorBoundary>,
+    );
+    useWebUpdateStore.getState().clear();
+    delete (window as unknown as { patch?: unknown }).patch;
+    expect(screen.getByTestId('app-error').textContent).toContain('Something broke');
+    expect(screen.getByTestId('app-error').textContent).not.toContain('previous version');
+    expect(screen.getByTestId('app-error-reload').textContent).toBe('Reload');
+  });
+
   it('clears when the route changes', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { rerender } = render(
