@@ -102,6 +102,9 @@ function setup() {
 
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** Waits for a fact instead of sleeping: a fixed tick is too short on a loaded machine. */
+const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 10_000 });
+
 const pendingOf = (metaStore: MetaStore, chatId: string) => {
   const turn = metaStore.read(chatId)?.pendingTurn;
   return turn ? [turn] : [];
@@ -111,9 +114,9 @@ const pendingOf = (metaStore: MetaStore, chatId: string) => {
 async function chatWithHistory(daemon: Daemon, folder: string, g: ReturnType<typeof gatedBackend>) {
   const chatId = await daemon.spawner.spawn({ folder });
   void daemon.pump.sendInput({ chatId, message: 'first', localId: 'L0' });
-  await tick();
+  await until(() => expect(g.prompts).toHaveLength(1));
   g.releaseNext();
-  await tick();
+  await until(() => expect(daemon.chatState.get(chatId)?.activity).not.toBe('running'));
   return chatId;
 }
 
@@ -275,8 +278,9 @@ describe('resuming turns a host restart interrupted', () => {
     const chatId = await chatWithHistory(daemon, folder, g);
 
     void daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
-    await tick();
+    await until(() => expect(g.prompts).toHaveLength(2));
     g.releaseNext();
+    await until(() => expect(daemon.chatState.get(chatId)?.activity).not.toBe('running'));
     // The turn genuinely completed — nothing owed, same as the stale-head
     // test above up to this point. Polled, not a fixed sleep: on a loaded CI
     // runner the settle outlasts one 15ms tick.
@@ -295,7 +299,7 @@ describe('resuming turns a host restart interrupted', () => {
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
     second.daemon.startup.hydrate();
-    await tick();
+    await until(() => expect(g2.prompts).toHaveLength(1));
 
     // This is a turn that never began — it goes out like any other queued
     // entry, verbatim and without the cut-off framing — not dropped as a

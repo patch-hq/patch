@@ -153,7 +153,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
 
     for (let i = 0; i < 3; i++) {
       daemon.wakes.schedule(chatId, { in: 0.01, message: `tick ${i}` });
-      await tick(120);
+      await waitFor(() => settledOrigins(events, chatId).length === i + 1);
     }
 
     const origins = settledOrigins(events, chatId);

@@ -7,7 +7,7 @@
 // and three consecutive blocks trip the loop guard instead of resubmitting
 // a fourth time.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,6 +63,19 @@ function lastCheckRequest(events: WireEvent[]): CheckRequest | undefined {
     | CheckRequest
     | undefined;
 }
+
+const checkCount = (events: WireEvent[]): number =>
+  events.filter((e) => e.type === 'hook.agent_response_check_request').length;
+
+/** Waits for a fact instead of sleeping: a fixed tick is too short on a loaded machine. */
+const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 10_000 });
+
+const lastStatusKind = (events: WireEvent[]): string | undefined =>
+  (
+    [...events].reverse().find((e) => e.type === 'chat.state') as
+      | { statusKind?: string }
+      | undefined
+  )?.statusKind;
 
 function outcome(
   req: CheckRequest,
@@ -135,7 +148,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
         },
       ]),
     );
-    await tick(60);
+    await until(() => expect(prompts.some((p) => p.includes('[hook: blocked]'))).toBe(true));
     const resubmit = prompts.find((p) => p.includes('[hook: blocked]'));
     expect(resubmit).toBeDefined();
     expect(resubmit).toContain('no secrets');
@@ -299,7 +312,8 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     for (let i = 1; i <= 3; i++) {
       const req = lastCheckRequest(events)!;
       daemon.agentHooks.handleOutcome(outcome(req, block(`attempt ${i}`)));
-      await tick(60);
+      // The resubmitted turn runs and settles, which asks for its own check.
+      await until(() => expect(checkCount(events)).toBe(i + 1));
     }
     // Three blocks resubmitted (the original turn + 3 resubmits = 4 prompts).
     expect(prompts.filter((p) => p.includes('[hook: blocked]')).length).toBe(3);
@@ -307,7 +321,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     const fourthReq = lastCheckRequest(events)!;
     const promptCountBefore = prompts.length;
     daemon.agentHooks.handleOutcome(outcome(fourthReq, block('attempt 4')));
-    await tick(60);
+    await until(() => expect(lastStatusKind(events)).toBe('report'));
     // No 4th resubmit.
     expect(prompts.length).toBe(promptCountBefore);
 
@@ -340,8 +354,7 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
         },
       ]),
     );
-    await tick(60);
-    expect(prompts.some((p) => p.includes('[hook: blocked]'))).toBe(true);
+    await until(() => expect(prompts.some((p) => p.includes('[hook: blocked]'))).toBe(true));
     const state = [...events].reverse().find((e) => e.type === 'chat.state') as
       | { hidden?: boolean }
       | undefined;
@@ -369,7 +382,9 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     for (let i = 1; i <= 4; i++) {
       const req = lastCheckRequest(events)!;
       daemon.agentHooks.handleOutcome(outcome(req, block(`attempt ${i}`)));
-      await tick(60);
+      // The resubmitted turn runs and settles, which asks for its own check; the 4th block resubmits nothing and surfaces the chat.
+      if (i < 4) await until(() => expect(checkCount(events)).toBe(i + 1));
+      else await until(() => expect(lastStatusKind(events)).toBe('report'));
     }
     expect(prompts.filter((p) => p.includes('[hook: blocked]')).length).toBe(3);
 
@@ -403,17 +418,18 @@ describe('agent-response hooks — the host half (spec/20-hooks.md § On the age
     for (let i = 1; i <= 3; i++) {
       const req = lastCheckRequest(events)!;
       daemon.agentHooks.handleOutcome(outcome(req, block(`attempt ${i}`)));
-      await tick(60);
+      // The resubmitted turn runs and settles, which asks for its own check.
+      await until(() => expect(checkCount(events)).toBe(i + 1));
     }
     expect(prompts.filter((p) => p.includes('[hook: blocked]')).length).toBe(3);
 
     // A genuine user turn breaks the streak.
     await daemon.pump.sendInput({ chatId, message: 'a real follow-up', localId: 'u2' });
-    await tick(60);
+    await until(() => expect(checkCount(events)).toBe(5));
 
     const req = lastCheckRequest(events)!;
     daemon.agentHooks.handleOutcome(outcome(req, block('attempt after reset')));
-    await tick(60);
+    await until(() => expect(prompts.filter((p) => p.includes('[hook: blocked]')).length).toBe(4));
     // Allowed to resubmit again — the guard did not stay tripped.
     expect(prompts.filter((p) => p.includes('[hook: blocked]')).length).toBe(4);
   });

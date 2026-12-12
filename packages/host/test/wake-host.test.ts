@@ -307,21 +307,18 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     await tick();
 
     daemon.wakes.schedule(chatId, { every: '0.03', message: 'check on the build' }); // 30ms
-    await tick(60);
-    const firstCount = b.prompts.filter((p) => p === '[wake] check on the build').length;
-    expect(firstCount).toBeGreaterThanOrEqual(1);
+    const fires = (): number => b.prompts.filter((p) => p === '[wake] check on the build').length;
+    await vi.waitFor(() => expect(fires()).toBeGreaterThanOrEqual(1), { timeout: 10_000 });
+    const firstCount = fires();
     // Still pending (recurring — not cleared like a one-shot).
     expect(daemon.wake.peek(chatId)).not.toBeNull();
     expect(daemon.wake.peek(chatId)?.every).toBe(30);
 
-    await tick(90);
-    const secondCount = b.prompts.filter((p) => p === '[wake] check on the build').length;
     // No one re-armed it — the host did. Real-timer based (not a virtual
-    // clock), so assert monotonic growth rather than an exact count, which
-    // would be flaky under system load — the mechanical property under test
-    // is that MORE fires land with nothing external re-arming it, not a
-    // precise tick count.
-    expect(secondCount).toBeGreaterThan(firstCount);
+    // clock), so wait for MORE fires rather than asserting an exact count — the
+    // mechanical property under test is that more fires land with nothing
+    // external re-arming it.
+    await vi.waitFor(() => expect(fires()).toBeGreaterThan(firstCount), { timeout: 10_000 });
     expect(daemon.wake.peek(chatId)).not.toBeNull();
   });
 
@@ -365,7 +362,10 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // Arm a loop while already busy — its first tick (`every` out) lands
     // squarely inside the still-running turn.
     daemon.wakes.schedule(chatId, { every: '0.3', message: 'check it' }); // 300ms — wide margins so a slow CI runner can't flake the post-turn window
-    await tick(700); // two would-be intervals' worth, turn still blocked
+    // The tick lands inside the blocked turn and is absorbed into a `waiting` loop.
+    await vi.waitFor(() => expect(daemon.wake.peek(chatId)?.waiting).toBe(true), {
+      timeout: 10_000,
+    });
 
     // Never queued, never delivered, however many intervals elapsed.
     const queued = events.find(
@@ -379,7 +379,6 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     // End the running turn.
     b.releaseNext();
     await turn;
-    await tick(20);
 
     // Not delivered the instant the turn ends either — the fresh interval
     // starts counting from now, it isn't already due.
@@ -388,7 +387,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
 
     // Once the fresh (post-turn) interval elapses, exactly one delivery
     // lands — no catch-up stacking for the tick absorbed while busy.
-    await tick(700);
+    await vi.waitFor(() => expect(b.prompts).toContain('[wake] check it'), { timeout: 10_000 });
     expect(b.prompts.filter((p) => p === '[wake] check it').length).toBe(1);
   });
 
@@ -426,14 +425,18 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
 
     const d2 = mk();
     d2.startup.hydrate();
-    await tick(120);
-    expect(b.prompts).toContain('[wake] mid-loop restart');
+    await vi.waitFor(() => expect(b.prompts).toContain('[wake] mid-loop restart'), {
+      timeout: 10_000,
+    });
     // The loop continues after rehydration — a pending wake is still armed,
     // and a SECOND fire lands without anything re-arming it externally.
     expect(d2.wake.peek(chatId)).not.toBeNull();
-    await tick(120);
-    expect(b.prompts.filter((p) => p === '[wake] mid-loop restart').length).toBeGreaterThanOrEqual(
-      2,
+    await vi.waitFor(
+      () =>
+        expect(
+          b.prompts.filter((p) => p === '[wake] mid-loop restart').length,
+        ).toBeGreaterThanOrEqual(2),
+      { timeout: 10_000 },
     );
     d2.shutdown();
   });
