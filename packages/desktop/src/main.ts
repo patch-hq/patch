@@ -2267,12 +2267,21 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       ui,
       installHost: (origin, code, name) =>
         installLocalHost({ serverUrl: origin, code, name, home: app.getPath('home') }),
-      // A host that holds an identity is already paired. Where sudo works the
-      // installer runs it as a system job and leaves no LaunchAgent plist, so
-      // the plist alone would send setup to pair it a second time (a 409).
-      hostInstalled: () => {
+      // Where sudo works the installer runs the host as a system job and leaves
+      // no LaunchAgent plist, so the plist alone would send setup to pair it a
+      // second time (a 409). An identity on disk is not proof either: it is
+      // kept across servers, and a host paired to another server is not paired
+      // to this one. So the identity counts only when this server lists it.
+      hostInstalled: async (origin, credential) => {
         const s = localHostStatus(app.getPath('home'));
-        return s.installed || s.hostId !== null;
+        if (s.installed) return true;
+        if (s.hostId === null) return false;
+        const res = await fetch(`${origin}/api/hosts`, {
+          headers: { authorization: `Bearer ${credential}` },
+        });
+        if (!res.ok) throw new Error(`Asking the server for its hosts failed: HTTP ${res.status}`);
+        const body = (await res.json()) as { hosts: { hostId: string }[] };
+        return body.hosts.some((h) => h.hostId === s.hostId);
       },
     });
     activeLaunch = launched;
