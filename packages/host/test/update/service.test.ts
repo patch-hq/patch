@@ -4,10 +4,12 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { UPDATE_STUCK_AFTER_MS } from '@patch/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT } from '../../src/installer/exitCodes.js';
 import type { InstallerExit } from '../../src/update/apply.js';
-import { readRecord } from '../../src/update/record.js';
+import { afterFailure } from '../../src/update/policy.js';
+import { readRecord, updateRecord } from '../../src/update/record.js';
 import { UpdateService, type UpdateServiceDeps } from '../../src/update/service.js';
 import { quietLogger, release } from './helpers.js';
 
@@ -168,5 +170,49 @@ describe('when it does not act', () => {
     const { svc } = service({ build: '1.0.0' });
     await svc.update();
     expect(rec().wanted).toBeUndefined();
+  });
+});
+
+describe('a release the watchdog rolled back', () => {
+  const rejected = (version: string) =>
+    updateRecord(
+      home,
+      () => undefined,
+      (r) =>
+        afterFailure(
+          { ...r, wanted: version },
+          'a0',
+          version,
+          { code: 'probation', message: 'died 3 times at start', result: 'rolled-back' },
+          0,
+        ),
+    );
+  const scheduledCheck = (svc: UpdateService) =>
+    (svc as unknown as { run(manual: boolean): Promise<unknown> }).run(false);
+
+  it('is not tried again by a scheduled check, and shows as stuck with the reason', async () => {
+    await rejected('1.0.1');
+    const { svc, ran } = service({ now: () => UPDATE_STUCK_AFTER_MS + 1 });
+    await scheduledCheck(svc);
+    expect(ran).not.toHaveBeenCalled();
+    expect(svc.report().update).toMatchObject({
+      stuck: true,
+      outcome: { result: 'rolled-back', message: 'died 3 times at start' },
+    });
+  });
+
+  it('is tried when a person presses Update', async () => {
+    await rejected('1.0.1');
+    const { svc, ran } = service();
+    await svc.update();
+    expect(ran).toHaveBeenCalledOnce();
+  });
+
+  it('does not stop a newer release being tried as normal', async () => {
+    await rejected('1.0.1');
+    const { svc, ran } = service({ build: '1.0.2' });
+    await scheduledCheck(svc);
+    expect(ran).toHaveBeenCalledOnce();
+    expect(rec().attempt).toMatchObject({ to: '1.0.2' });
   });
 });

@@ -88,6 +88,36 @@ for the last call to end (§ Self-update holds for calls).
 The only thing that defers an update is a build whose artifact for this
 host is still being built.
 
+### Update probation
+
+A newly installed build is kept only once it has proved itself. Before the installer
+runs, the host starts a watchdog: a separate process running the old, known-good build,
+because a build that dies while loading can never roll itself back. The server is never
+consulted: a slow boot, or a server that is down, is not a failure.
+
+The new build writes down what it does in `update-probation.health.json`, for that
+attempt only: its pid in a `starts` list as the first thing the program file does, before
+the rest of the host loads (so a crash on load is still a start), and `ready {pid, at}`
+once the control socket is listening and assembly has finished. Both are written only when
+the build is the one on probation, atomically, and a damaged file is reported and read as
+empty. The watchdog decides from those facts and from whether the pids are alive:
+
+- Commit: the ready process is alive and has been for 60 seconds. The update record is
+  settled and the old version folders are then pruned, as the watchdog's last act.
+- Roll back: three distinct starts have died and none became ready (a crash loop).
+- Otherwise it waits. A live process that is not ready yet is a slow boot. Only when no
+  process is alive, or no start was ever recorded, is the update given 30 minutes before
+  it is taken back.
+
+Pruning keeps three things: the version `current` names, the version a probation would
+roll back to, and any version a running turn started from. Everything else is removed,
+by the installer when it finishes and by the watchdog on commit.
+
+A rolled-back build is rejected: the record keeps it as a permanent failure, so no
+scheduled check tries that version again. It shows as a stuck `install` update with the
+reason (§ A stuck update is said out loud). A newer build is tried as normal, and pressing
+Update tries the rejected one again.
+
 ### Host restarts
 
 A host restart, whether a self-update or a service restart, leaves the host's

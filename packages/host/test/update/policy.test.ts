@@ -30,9 +30,8 @@ describe('what kind of failure it is', () => {
       expect(kindOf(code, MAX_ATTEMPTS)).toBe('permanent');
     },
   );
-  it('a build that failed probation once is tried again, and not a second time', () => {
-    expect(kindOf('probation', 1)).toBe('transient');
-    expect(kindOf('probation', 2)).toBe('permanent');
+  it('a build the watchdog rolled back is rejected at once', () => {
+    expect(kindOf('probation', 1)).toBe('permanent');
   });
   it('a build still being published is never given up on', () => {
     expect(kindOf('artifact-pending', 99)).toBe('transient');

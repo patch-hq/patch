@@ -26,7 +26,6 @@ const ctx = (stableNode: string): PostContext => ({
   env: { PATH: '/usr/bin' },
   installDir,
   stableNode,
-  previousDir: undefined,
 });
 const launcher = () => join(home, '.local', 'bin', 'patch');
 

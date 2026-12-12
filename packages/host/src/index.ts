@@ -25,10 +25,10 @@ import { HostEnv } from './hostEnv.js';
 import { checkSandbox } from './sandboxState.js';
 import { flipCurrent } from './update/current.js';
 import { UpdateService } from './update/service.js';
+import { SELF_CHECK_FLAG } from './processFlags.js';
+import { recordReady } from './update/probation.js';
 import { WATCHDOG_FLAG, runWatchdog } from './update/watchdog.js';
 
-/** Makes host.mjs load itself and exit, for the installer's check of a build before it is switched to. */
-const SELF_CHECK_FLAG = '--self-check';
 import { serviceManagerFor } from './installer/artifact.js';
 import { opsFor } from './installer/service/index.js';
 import { ClaudeProvision } from './claudeProvision.js';
@@ -768,6 +768,7 @@ async function startHost(
     dispose: () => boot.dispose(),
   });
   shutdownHook = requestStop;
+  recordReady(config.patchHome, VERSION, (m) => logger.error(m));
   testHooks?.onReady?.({
     shutdown,
     daemon,
